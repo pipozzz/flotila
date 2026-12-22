@@ -452,7 +452,9 @@ func mailMessage(c *store.Channel, e event) []byte {
 	hdr := func(k, v string) { b.WriteString(k + ": " + v + "\r\n") }
 	hdr("From", c.From)
 	hdr("To", strings.Join(c.To, ", "))
-	hdr("Subject", mime.QEncoding.Encode("utf-8", e.title()))
+	// A template's first line can be long: a header line must stay under
+	// 998 bytes, so cap it and fold between encoded words.
+	hdr("Subject", strings.ReplaceAll(mime.QEncoding.Encode("utf-8", truncRunes(e.title(), 250)), "?= =?", "?=\r\n =?"))
 	hdr("Date", e.Time.Format(time.RFC1123Z))
 	hdr("Message-ID", fmt.Sprintf("<%d.%s@flotila>", time.Now().UnixNano(), e.Event))
 	hdr("MIME-Version", "1.0")

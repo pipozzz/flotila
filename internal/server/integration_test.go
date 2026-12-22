@@ -21181,6 +21181,68 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/apps/"+oid, nil)
 	})
 
+	run("notify-templates", func(t *testing.T) {
+		root.t = t
+		var mu sync.Mutex
+		var texts []string
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var m map[string]any
+			json.NewDecoder(r.Body).Decode(&m)
+			mu.Lock()
+			texts = append(texts, fmt.Sprint(m["text"]))
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		ch := "/api/notifications/it-tmpl"
+		defer root.call("DELETE", ch, nil)
+		// Refused at save: a disallowed action, an unknown field, an unknown key.
+		for _, tm := range []map[string]any{{"default": "{{range .}}{{end}}"}, {"default": "{{.Projekt}}"}, {"nope": "x"}} {
+			root.must(422, "PUT", ch, map[string]any{"kind": "webhook", "url": hook.URL, "templates": tm})
+		}
+		// A project no event comes from, so only the test and preview sends
+		// reach the hook (other steps' alerts would make the count flaky).
+		quiet := []string{"it-tmpl-none"}
+		root.must(200, "PUT", ch, map[string]any{"kind": "webhook", "url": hook.URL, "events": []string{"deploy_failed"}, "projects": quiet,
+			"templates": map[string]any{"default": "[{{.Severity}}] {{.App}}\n{{.Message}}", "service_down": "DOWN {{.Name}}"}})
+		// Kept by a PUT without them, listed.
+		root.must(200, "PUT", ch, map[string]any{"kind": "webhook", "events": []string{"deploy_failed", "service_down"}, "projects": quiet})
+		var tm map[string]any
+		for _, c := range get(root.must(200, "GET", "/api/notifications", nil), "channels").([]any) {
+			if get(c, "name") == "it-tmpl" {
+				tm, _ = get(c, "templates").(map[string]any)
+			}
+		}
+		if tm["service_down"] != "DOWN {{.Name}}" {
+			t.Fatalf("templates: %v", tm)
+		}
+		// Preview: sample data, nothing sent.
+		p := root.must(200, "POST", ch+"/preview", map[string]any{"event": "service_down"})
+		if get(p, "title") != "DOWN web" || get(p, "templated") != true {
+			t.Fatalf("preview: %v", p)
+		}
+		p = root.must(200, "POST", ch+"/preview", map[string]any{"event": "deploy_failed", "template": "{{index .Kind 99}}"})
+		if get(p, "error") == nil || get(p, "templated") != false {
+			t.Fatalf("preview error: %v", p)
+		}
+		mu.Lock()
+		n := len(texts)
+		mu.Unlock()
+		if n != 0 {
+			t.Fatalf("preview sent %d", n)
+		}
+		// Send test goes through "default"; a sample send, then 429.
+		root.must(200, "POST", ch+"/test", nil)
+		root.must(200, "POST", ch+"/preview", map[string]any{"event": "service_down", "send": true})
+		root.must(429, "POST", ch+"/preview", map[string]any{"send": true})
+		mu.Lock()
+		defer mu.Unlock()
+		if len(texts) != 2 || !strings.HasPrefix(texts[0], "[info]") || !strings.Contains(texts[0], "this channel works") || texts[1] != "DOWN web" {
+			t.Fatalf("sent: %q", texts)
+		}
+		root.must(200, "PUT", ch, map[string]any{"kind": "webhook", "templates": map[string]any{}})
+		root.must(204, "DELETE", ch, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

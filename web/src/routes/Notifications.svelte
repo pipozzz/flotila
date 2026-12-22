@@ -6,6 +6,7 @@
   import Choice from '../components/form/Choice.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Alerts from '../components/Alerts.svelte'
+  import NotifyTemplates from '../components/NotifyTemplates.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -86,15 +87,16 @@
     ...(ed.kind === 'telegram' && (ed.isNew || ed.token) && !ed.token.trim() ? { token: 'The bot token from @BotFather.' } : {}),
     ...(ed.kind === 'telegram' && !ed.chat.trim() ? { chat: 'The chat ID, e.g. -1001234567890.' } : {}),
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
+    ...(Object.values(ed.templates).some((t) => new TextEncoder().encode(t).length > 4096) ? { templates: 'A template is longer than 4096 bytes.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', region: 'us', projects: [], events: (data?.events ?? []).filter(isBad) }
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', region: 'us', projects: [], templates: {}, events: (data?.events ?? []).filter(isBad) }
     tried = false; open = true
   }
   function openEdit(c) {
     ed = { isNew: false, name: c.name, kind: c.kind, url: ['ntfy', 'gotify', 'matrix'].includes(c.kind) ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
       topic: c.topic ?? '', host: c.host ?? '', port: c.port ?? '', tls: c.tls ?? 'starttls', user: c.user ?? '', oldUser: c.user ?? '', password: '', from: c.from ?? '', to: [...(c.to ?? [])],
-      retry: c.retry ?? '', expire: c.expire ?? '', region: c.region ?? 'us', hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
+      retry: c.retry ?? '', expire: c.expire ?? '', region: c.region ?? 'us', hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target, templates: { ...(c.templates ?? {}) } }
     tried = false; open = true
   }
   const toggle = (e) => (ed.events = ed.events.includes(e) ? ed.events.filter((x) => x !== e) : [...ed.events, e])
@@ -103,7 +105,7 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true
-    const body = { kind: ed.kind, events: ed.events, projects: ed.projects }
+    const body = { kind: ed.kind, events: ed.events, projects: ed.projects, templates: Object.fromEntries(Object.entries(ed.templates).filter(([, t]) => t.trim())) }
     if (ed.kind === 'telegram') { body.chat = ed.chat.trim(); if (ed.token) body.token = ed.token.trim() }
     else if (ed.kind === 'email') {
       Object.assign(body, { host: ed.host.trim(), tls: ed.tls, user: ed.user.trim(), from: ed.from.trim(), to: ed.to })
@@ -169,7 +171,8 @@
         <li class="card flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
           <span class="flex size-10 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold text-white" style="background:{k.swatch}">{k.short}</span>
           <div class="min-w-0 flex-1 basis-56">
-            <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{k.title}</span></p>
+            <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{k.title}</span>
+              {#if c.templates && Object.keys(c.templates).length}{@const n = Object.keys(c.templates).length}<span class="chip ml-1 !text-[11px]" title="Message templates: {Object.keys(c.templates).join(', ')}"><Icon name="code" class="size-3" />{n} template{n === 1 ? '' : 's'}</span>{/if}</p>
             <p class="mono mt-0.5 truncate text-[12px] text-faint" title={c.target}>{c.target}</p>
           </div>
           <div class="flex min-w-0 basis-64 flex-wrap gap-1">
@@ -357,6 +360,8 @@
           {/if}
         </Field>
         <p class="-mt-1 text-[12px] text-faint">Events from before a channel existed are not sent.</p>
+        <NotifyTemplates bind:templates={ed.templates} name={ed.name} kind={ed.kind} saved={!ed.isNew} events={data.events} fields={data.template_fields ?? []} functions={data.template_functions ?? []} />
+        {#if tried && errs.templates}<p class="-mt-3 text-[12px] text-bad">{errs.templates}</p>{/if}
       </form>
     {/if}
   {/snippet}

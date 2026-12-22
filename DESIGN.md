@@ -708,6 +708,24 @@ change events, so successes and tests create a P5 alert and close it at
 once. The region is a setting rather than a URL, so the API key is only
 ever sent to Opsgenie's own hosts.
 
+Message templates (`server/notifytemplates.go`) are text/template, not
+html/template: most channels take text or their own Markdown, so escaping
+is per channel kind and applied to what each action prints, by appending a
+hidden `_esc` command to every printing action of the parsed tree (the way
+html/template rewrites pipelines), so the admin's literal text stays markup
+while values from events (app names, details, log lines) cannot ping
+`<!channel>`, add links or break Markdown. Matrix's HTML is built from the
+rendered text with everything escaped, JSON bodies are encoded by flotila,
+so no template ever writes raw HTML or JSON. text/template cannot be
+interrupted, so the work is bounded rather than timed out: the parse tree
+is checked against an allow list (no `range`, `define`/`template`/`block`,
+`call`, `printf`), the data is a map of strings (no methods), `print` and
+the helpers stop at the 8 KiB output cap, and the writer fails past it; the
+200 ms deadline is a last guard that falls back to the built-in text. A
+template only produces text: the channel's destination and the webhook's
+event fields are never templated. The preview's send goes out as a `test`
+event so PagerDuty and Opsgenie close it at once.
+
 Personal notifications (`flotila/notify-prefs/<user>`,
 `server/notifyprefs.go`) ride on the same claim: the replica whose write
 won delivers the fresh events to the channels and then to each user who

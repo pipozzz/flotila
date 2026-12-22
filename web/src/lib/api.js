@@ -375,6 +375,7 @@ export const api = {
   putChannel: (name, body) => req('PUT', `/api/notifications/${enc(name)}`, body),
   deleteChannel: (name) => req('DELETE', `/api/notifications/${enc(name)}`),
   testChannel: (name) => req('POST', `/api/notifications/${enc(name)}/test`),
+  previewNotifyTemplate: (name, body) => req('POST', `/api/notifications/${enc(name)}/preview`, body),
   // Canary / blue-green: the version waiting for promotion, promote, abort,
   // its live share of the traffic.
   verification: (id) => req('GET', `/api/apps/${enc(id)}/verification`),

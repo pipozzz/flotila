@@ -1212,6 +1212,18 @@ a canvas flame graph (search, zoom, keyboard, tooltip), Compare (diff) and
 a functions table; Components page install; `server/profiles.go`,
 `render/profiling.go`, `deploy/jobs/profiles.nomad.hcl`, `FlameGraph.svelte`,
 `Profiles.svelte`, `web/src/lib/profiles.js`, docs/guide/profiling.md).
+notification message templates (a channel's `templates`: `default` or an
+event kind → a text/template over a map of the event's fields (Kind,
+Severity, Project, Environment, App, Name, Message, Title, Text, Link,
+Time, Resolved, Rule, Icon), allow-listed functions (no range/define/
+template/call/printf), printed values escaped per kind by an injected
+`_esc` (Slack/Google Chat entities, Markdown + mentions for Discord/
+Mattermost/Teams), 20 × 4 KiB, 8 KiB output, 200 ms, built-in text on a
+failure; checked with sample events at save (422 with the line), omitted
+keeps them; `POST /api/notifications/{name}/preview` renders sample data,
+`send` as a test event once per channel per 10 s; Message templates in the
+channel form; `server/notifytemplates.go`, `NotifyTemplates.svelte`,
+docs/guide/notifications.md).
 autoscaling on custom metrics (a service's `autoscale.metric`: `target` per
 instance on a `query` (an app metric as a `MetricQuery` without `by`, some
 service or the named one with `metrics`) or a `queue` (`database`: a linked

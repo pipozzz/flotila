@@ -278,6 +278,9 @@ type Channel struct {
 	Region   string   `json:"region,omitempty"`
 	Events   []string `json:"events"`
 	Projects []string `json:"projects,omitempty"` // empty = all
+	// Templates: message templates (text/template) by event kind or
+	// "default" (server/notifytemplates.go).
+	Templates map[string]string `json:"templates,omitempty"`
 }
 
 func (s *Store) GetChannel(name string) (*Channel, error) {
