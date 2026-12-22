@@ -134,7 +134,7 @@ func (s *EnvSchedule) Validate() error {
 		errs = append(errs, errors.New("exclude: at most 100 apps"))
 	}
 	for i, n := range s.Exclude {
-		if !nameRe.MatchString(n) {
+		if !segRe.MatchString(n) || len(n) > 30 {
 			errs = append(errs, fmt.Errorf("exclude[%d]: %q is not an app name", i, n))
 		}
 	}

@@ -36,7 +36,7 @@ func TestEnvScheduleAt(t *testing.T) {
 }
 
 func TestEnvScheduleValidate(t *testing.T) {
-	ok := EnvSchedule{Pause: []string{"0 20 * * 1-5"}, Resume: []string{"0 7 * * 1-5"}, TimeZone: "Europe/Bratislava", Exclude: []string{"db-admin"}}
+	ok := EnvSchedule{Pause: []string{"0 20 * * 1-5"}, Resume: []string{"0 7 * * 1-5"}, TimeZone: "Europe/Bratislava", Exclude: []string{"db-admin", "c"}}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
