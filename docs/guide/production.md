@@ -24,7 +24,7 @@ your database backups rebuild a lost cluster from nothing
 | No backup repository | databases and volumes are not backed up, and losing the servers loses flotila's state | [checklist](#pre-launch-checklist): a repository and a restore drill |
 | One server | when it is down, everything is down; Raft has no spare | [topologies](#topologies): three servers |
 | A database's node dies | a database's data lives on one node's disk: it is down until the node returns or you restore it | replicas with automatic failover for the important ones |
-| The build registry on a node's disk | images are lost with that node, and apps cannot be rescheduled to a node that never pulled them | the registry on S3 |
+| The build registry on a node's disk (bootstrap.sh's default) | images are lost with that node, and apps cannot be rescheduled to a node that never pulled them | the registry on S3 |
 | The cluster is full | Nomad places by reservations: a deploy, a build or a backup waits with "No room" | [sizing](#sizing) with headroom |
 | Nobody is told | a node or a backup fails silently | [monitoring](#monitoring-flotila-itself): a channel, on-call, an outside check |
 
@@ -46,15 +46,18 @@ from the job files in `deploy/jobs` and the jobs flotila renders:
 | Raft snapshot (`flotila-snapshot`) | hourly at :15, while it runs | 200 + 200 | 256 + 512 MB | |
 | Database or app backup | per schedule, while it runs | 200 + 200 | 256 + 512 MB | |
 | Git build | per build, while it runs | 1000 | 2 GB | |
-| Build registry (`flotila-registry`, zot) | one node, if installed | 300 | 512 MB | 10 GB without S3 |
+| Build registry (`flotila-registry`, zot) | the first node, unless `--no-registry` | 300 | 384 MB | 2 GB without S3 (grows with your builds) |
 | Image scan (Trivy) | while it runs | 500 | 1 GB | |
 | Tracing (opt-in): store + collector on every node | | 300 + 100 per node | 512 MB + 128 MB per node | 4.5 GB |
 | Profiling (opt-in) | one node | 300 | 768 MB | 4.5 GB |
 
-A default install reserves **1.6 GB** on its first node before any app,
-**2.4 GB** with backups (a snapshot running). Every further edge node
-adds 416 MB (edge + collector), a node without the edge 128 MB.
-`CENTRAL_LOGS=false APP_AUTOSCALING=false` leave out 1 GB on small servers
+A default install reserves **2 GB** on its first node before any app
+(control plane, edge, collector, central logs, autoscaler and the build
+registry), **2.8 GB** with backups (a snapshot running). bootstrap.sh's
+preflight prints the same sum for your server. Every further edge node
+adds 416 MB (edge + collector), a node without the edge 128 MB. On small
+servers `CENTRAL_LOGS=false APP_AUTOSCALING=false` leave out 1.1 GB and
+`--no-registry` another 384 MB (then no git builds)
 ([What it needs](/guide/install#what-it-needs)).
 
 ### Headroom per app
@@ -63,7 +66,7 @@ Then add your apps. The defaults, so you can count before you tune:
 
 | What | Default reservation | Extra while it changes |
 |---|---|---|
-| A service (web or worker) | 200 MHz, 256 MB per instance; a web service runs 2 instances | +1 instance during a deploy (it starts the new one first); blue-green doubles it; a service with volumes stops the old one first, no extra |
+| A service (web or worker) | 200 MHz, 256 MB per instance; 2 instances unless you set `count` (1 with volumes) | +1 instance during a deploy (it starts the new one first); blue-green doubles it; a service with volumes stops the old one first, no extra |
 | Postgres, MariaDB | 500 MHz, 512 MB | a backup +768 MB; a restore drill runs a copy of it for a few minutes |
 | MySQL | 500 MHz, 768 MB | the same |
 | MongoDB, Qdrant | 500 MHz, 1 GB | the same |
@@ -71,14 +74,14 @@ Then add your apps. The defaults, so you can count before you tune:
 | ClickHouse | 500 MHz, 1.5 GB | the same |
 | A git build | | 1000 MHz, 2 GB for each build running at once |
 
-An example: a shop with a web service (2 × 256 MB), a worker (256 MB),
+An example: a shop with a web service (2 × 256 MB), a worker with `count: 1` (256 MB),
 Postgres (512 MB) and Redis (256 MB) reserves 1.5 GB, and briefly 2 GB
 more while it builds and 768 MB while it backs up.
 
 **Plan for N+1.** With three nodes, everything must still fit on two:
 otherwise losing a node is survived on paper only, and the instances it
 ran wait for room. Three 8 GB servers leave about 18 GB for apps; two of
-them about 12 GB. Keep apps under that, minus 3 GB for a build and a
+them about 11 GB. Keep apps under that, minus 3 GB for a build and a
 backup running at the same time, and you can lose a node at peak.
 
 The **Cluster** page shows each node's reserved and free memory, and
@@ -173,26 +176,36 @@ larger setups make a few small nodes the edge and nothing else:
 
 ## Pre-launch checklist
 
-Work through it once, top to bottom, before real users arrive.
+Work through it once, top to bottom, before real users arrive. Some
+items are steps of the **Setup** page you met at the first sign-in (admin
+account, backup repository, notification channel, build registry;
+[First-run setup](/guide/getting-started#first-run-setup)): anything you
+skipped there is due now.
 
+- **Your own admin account with a second factor**, not the install token
+  (Setup → Admin account, or **Users**).
 - **A backup repository** at another provider than the servers
   (**System** page, or `bootstrap.sh --backup-repo`), and
   `/etc/flotila/backup.env` copied to a password manager
   ([The backup repository](/guide/databases#the-backup-repository)).
 - **A restore drill** on every database that matters
-  (`backup.drill`, weekly; [Restore drills](/guide/databases#restore-drills)),
+  (`backup.drill` with a schedule, weekly for example; [Restore drills](/guide/databases#restore-drills)),
   and one [disaster recovery](/guide/disaster-recovery) rehearsal on spare
   machines. A backup you have never restored is a hope.
 - **A third server** (or a deliberate decision to live with one).
 - **The build registry on S3** (**Components → Build registry →
-  Storage and login**), if you build from git.
+  Storage and login**), if you build from git: bootstrap.sh puts it on the
+  first node's disk.
 - **An alert channel** under **Notifications** (Slack, email,
   PagerDuty, Opsgenie, ...) with [what to route](#what-to-route), and
   [on-call](/guide/notifications#on-call-and-escalation) with an
   escalation policy if someone must wake up.
 - **Two-factor policy** on for admins and deployers (**Users →
   Two-factor policy**; [Two-factor policy](/guide/sign-in#two-factor-policy)).
-- **Admin exposure** reviewed ([below](#admin-exposure)).
+- **The [Hardening](/guide/hardening#checklist) checklist** worked
+  through: the root token break-glass only, the admin UI limited to your
+  addresses ([below](#admin-exposure)), what may travel in plain text on
+  the private network.
 - **Session policy and rate limits** set (**Users → Session policy**,
   **Users → Rate limits**).
 - **`flotila doctor` green**, or every warning understood:
@@ -209,8 +222,19 @@ needs a session or a token, but that page is the keys to every app. Cut
 down what an attacker can do with it:
 
 - **The install token** (`/etc/flotila/flotila-token`) is the root
-  credential: it skips 2FA, scopes and rate limits. Use it once to create
-  your admin user, then keep it in a password manager.
+  credential: it skips 2FA, scopes and rate limits and never expires. Use
+  it once on the Setup page to create your admin account, keep it in a
+  password manager, and switch it to
+  [break-glass only](/guide/hardening#break-glass-only) (**Users →
+  Hardening**): then every use needs a reason and sends
+  `root_token_used`. [Rotate it](/guide/hardening#rotating-it) with
+  `bootstrap.sh --rotate-token` after anyone who knew it leaves.
+- **The admin UI** can answer only your addresses (an office, a VPN, a
+  bastion) or the private network: **Users → Hardening**, or
+  `bootstrap.sh --admin-allow 203.0.113.7,198.51.100.0/24` (`private`,
+  `off`). Everyone else gets `403`; hooks, heartbeats, badges, status
+  pages and `/healthz` stay open
+  ([Admin UI access](/guide/hardening#admin-ui-access)).
 - **People** sign in with passwords + 2FA or passkeys, or through
   [single sign-on](/guide/sign-in#two-factor-and-single-sign-on); give each
   the smallest role, per project where you can
@@ -225,19 +249,23 @@ down what an attacker can do with it:
   token at all with [keyless CI deploys](/guide/ci).
 - **Rate limits** are on by default (1200 reads, 300 writes a minute per
   credential; [Rate limits](/guide/sign-in#rate-limits)); failed sign-ins
-  count per address and five in 15 minutes send `auth_failures`.
+  are limited per address, and the fifth failure on an account within
+  15 minutes sends `auth_failures`.
 - **The edge** can block known attackers with
   [CrowdSec](/guide/edge#crowdsec).
 
-<!-- A hardening guide (#513) will go deeper; link it from here once it exists. -->
+[Hardening](/guide/hardening) goes deeper: the root token, the admin
+allowlist without locking yourself out, and what travels in plain text
+on the cluster's private network.
 
 ## Monitoring flotila itself
 
 flotila watches your apps. Three things watch flotila.
 
 **1. Health checks.** The platform checks (Raft, versions, nodes, disks,
-clocks, edge, certificates, backups, drills, components, registry, token,
-admins' 2FA, schema) run every hour, and a check that turns to fail sends
+clocks, edge, certificates, backups, drills, volumes, transaction ID
+wraparound, components, platform jobs, registry, token, admins' 2FA,
+schema) run every hour, and a check that turns to fail sends
 `health_check_failed`. That event is **not** subscribed by default: tick
 it on your channel. On demand: `flotila doctor`, the **Health** card on
 the **Cluster** page, or `GET /api/health/checks`
@@ -251,11 +279,13 @@ autoscaler's Prometheus already scrapes it. From your own Prometheus,
 with the scrape token:
 
 ```sh
-nomad var get flotila/metrics-token      # or set FLOTILA_METRICS_TOKEN in nomad/jobs/flotila
+METRICS_TOKEN=$(nomad var get -item token flotila/metrics-token)   # or your own FLOTILA_METRICS_TOKEN in nomad/jobs/flotila
 curl -H "Authorization: Bearer $METRICS_TOKEN" https://admin.example.com/metrics
 ```
 
-Worth an alert there: `flotila_read_only == 1`, a rise in
+With an [admin allowlist](/guide/hardening#admin-ui-access), `/metrics`
+answers only the allowed addresses: scrape from one of them. Worth an
+alert there: `flotila_read_only == 1`, a rise in
 `flotila_http_requests_total{code=~"5.."}`, a loop whose
 `flotila_loop_last_run_timestamp_seconds` stops moving.
 
@@ -263,8 +293,8 @@ Worth an alert there: `flotila_read_only == 1`, a rise in
 cluster cannot tell you it is dead. Point an outside monitor (another
 provider's uptime service) at `https://admin.example.com/healthz`, which
 answers `ok` without signing in, and at one app domain; or run
-`flotila doctor -q` from a machine elsewhere with a read-only admin
-token:
+`flotila doctor -q` from a machine elsewhere (an allowed address, if the
+admin UI is limited) with a read-only admin token:
 
 ```sh
 flotila tokens create monitor -role admin -scope read -expires 90d -allow-ip 203.0.113.7
@@ -276,7 +306,7 @@ flotila tokens create monitor -role admin -scope read -expires 90d -allow-ip 203
 |---|---|
 | `node_down`, `service_down`, `crash_loop`, `disk_high`, `health_check_failed`, `backup_failed`, `db_replication_lag`, `db_wraparound` | the pager ([on-call](/guide/notifications#on-call-and-escalation)) |
 | `drill_failed`, `backup_check_failed`, `cert_expiring`, `memory_high`, `volume_high`, `db_connections`, `deploy_failed`, `token_expiring` | a team channel |
-| `auth_failures`, `auth_new_device`, `access_break_glass` | the admins |
+| `auth_failures`, `auth_new_device`, `access_break_glass`, `root_token_used` | the admins |
 
 The full list with default thresholds is under
 [Alerts](/guide/notifications#alerts); a daily or weekly
