@@ -380,11 +380,16 @@ flotila release retry        # run it again after fixing the cause
 ```sh
 flotila hooks -a shop/prod/web                 # the app's deploy hooks and their last call
 flotila hooks -a shop/prod/web create ci       # prints the URL once
+flotila hooks -a shop/prod/web create ghcr -tags 'v*' -secret   # a registry webhook: release tags, signed
 flotila hooks -a shop/prod/web delete ci
 ```
 
-A deploy hook is a secret URL that deploys the app when POSTed to; see
-[deploys from CI](/guide/ci#deploy-hooks).
+A deploy hook is a secret URL that deploys the app when POSTed to, or
+when a registry calls it after a push; see
+[deploys from CI](/guide/ci#deploy-hooks) and
+[registry webhooks](/guide/ci#registry-webhooks). `-tags` takes
+comma-separated globs a deployed tag must match; `-secret` generates a
+signing secret, printed once.
 
 ## API tokens
 

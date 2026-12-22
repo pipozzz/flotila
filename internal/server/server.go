@@ -486,6 +486,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/scheduled", s.need(V, s.listScheduledDeploys))
 	mux.HandleFunc("POST /api/apps/{name}/scheduled", s.need(D, s.createScheduledDeploy))
 	mux.HandleFunc("DELETE /api/apps/{name}/scheduled/{id}", s.need(D, s.cancelScheduledDeploy))
+	mux.HandleFunc("PATCH /api/apps/{name}/hooks/{hook}", s.need(D, s.patchDeployHook))
 	mux.HandleFunc("POST /hooks/deploy/{token}", s.callDeployHook)
 	mux.HandleFunc("POST /hooks/alerts/{token}", s.callAlertEndpoint)
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))

@@ -881,9 +881,15 @@ POST   /api/apps/{id}/build    {"ref": "...", "no_cache": true} both optional: r
                                  "source":{"upload":true}: no repository, built only from
                                  uploads; saving one before its first upload answers
                                  {"app","waiting":"upload"})
-GET    /api/apps/{id}/hooks    deploy hooks [{"id","app","name","created","by","last_used",
-                                 "last_action","last_status","last_error"}]
-POST   /api/apps/{id}/hooks    {"name"} (deployer) → {"hook","token","url"}: the token only now
+GET    /api/apps/{id}/hooks    deploy hooks [{"id","app","name","created","by","tags","signed",
+                                 "last_used","last_action","last_status","last_error",
+                                 "last_source":"api|dockerhub|github|harbor|quay|generic"}]
+POST   /api/apps/{id}/hooks    {"name","tags":["v*"],"secret"} (deployer; tags and secret
+                                 optional) → {"hook","token","url"}: the token only now. tags: at
+                                 most 10 globs a deployed tag must match; secret: 16-256
+                                 characters without spaces, never returned ("signed": true)
+PATCH  /api/apps/{id}/hooks/{name}  {"tags","secret"} (deployer; each optional, "secret": ""
+                                 removes it) → the hook; the URL stays
 DELETE /api/apps/{id}/hooks/{name}  (deployer; name or id)
 GET    /api/apps/{id}/scheduled  scheduled deploys, by time: [{"id","app","project","environment",
                                  "at","redeploy","summary" (what the patch changes, env keys only),
@@ -931,8 +937,17 @@ POST   /hooks/deploy/{token}   no sign-in (the token is the secret): ?tag= (imag
                                  (git apps), or a JSON body {"tag"} / {"ref"}; without either an
                                  image app is redeployed ("restarted" set), a git app built →
                                  {"app","hook","action":"deploy|redeploy|build","image","build_id",
-                                 "approval","error"} with the API's status (202 approval, 423
-                                 freeze, 422 policy); 404 for an unknown token
+                                 "approval","source","reason","error"} with the API's status (202
+                                 approval, 423 freeze, 422 policy); 404 for an unknown token.
+                                 Also a registry's push webhook (body up to 1 MiB): Docker Hub,
+                                 GitHub package/registry_package events (X-GitHub-Event), Harbor
+                                 PUSH_ARTIFACT, Quay, generic {"image","tag"|"digest"}: the
+                                 repository must be the app's image's (else 422), the first tag
+                                 the hook's tags take is deployed; other events and filtered tags
+                                 → 200 "action":"ignored" with "reason". A hook with a secret
+                                 takes only calls with X-Hub-Signature-256 (HMAC-SHA256 of the
+                                 body) or Authorization: [Bearer ]<secret>, else 401. See
+                                 [Registry webhooks](/guide/ci#registry-webhooks)
 POST   /api/apps/{id}/source   body: a tar.gz of the build context (at most 100 MiB) → build it
                                  instead of the repository (deployer; git apps): {"app",
                                  "build_id","ref":"upload:<sha256 prefix>"}. See

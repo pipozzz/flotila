@@ -489,6 +489,7 @@ export const api = {
   scheduledDeploys: (id) => req('GET', `/api/apps/${enc(id)}/scheduled`),
   scheduleDeploy: (id, body) => req('POST', `/api/apps/${enc(id)}/scheduled`, body),
   cancelScheduledDeploy: (id, sid) => req('DELETE', `/api/apps/${enc(id)}/scheduled/${enc(sid)}`),
+  patchDeployHook: (id, name, body) => req('PATCH', `/api/apps/${enc(id)}/hooks/${enc(name)}`, body),
   deleteIncident: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`),
   // Subscribers: [{id,kind:email|webhook,email,url,confirmed,created,by}]; adding a webhook answers its secret once.
   statusSubscribers: (n) => req('GET', `/api/status-pages/${enc(n)}/subscribers`),
