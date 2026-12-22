@@ -186,7 +186,7 @@ func envChanges(from, to map[string]string) []envChange {
 		default:
 			continue
 		}
-		if strings.HasPrefix(k, "env.") || strings.HasPrefix(k, "backup.source") { // values stay secret
+		if strings.HasPrefix(k, "env.") || strings.Contains(k, "].env.") || strings.HasPrefix(k, "backup.source") { // values stay secret
 			c.From, c.To = "", ""
 		}
 		out = append(out, c)
@@ -444,8 +444,41 @@ func promotePatch(src, dst *app.App, b promoteBody, srcCommit, dstCommit string)
 		}
 		if len(env) > 0 {
 			patch["env"] = env
-			slices.Sort(res.EnvKeys)
 		}
+		// A service's own env: keys of services both sides have, as
+		// "<service>:<KEY>" in the answer.
+		for _, ds := range dst.Services {
+			ss := src.Service(ds.Name)
+			if ss == nil {
+				continue
+			}
+			senv := map[string]any{}
+			for k, v := range ss.Env {
+				if _, ok := ds.Env[k]; ok || linked[k] {
+					continue
+				}
+				if b.Env == "keys" {
+					v = ""
+				}
+				senv[k] = v
+				res.EnvKeys = append(res.EnvKeys, app.ServiceEnvKey(ds.Name, k))
+			}
+			if len(senv) == 0 {
+				continue
+			}
+			svcs, _ := patch["services"].(map[string]any)
+			if svcs == nil {
+				svcs = map[string]any{}
+				patch["services"] = svcs
+			}
+			sp, _ := svcs[ds.Name].(map[string]any)
+			if sp == nil {
+				sp = map[string]any{}
+				svcs[ds.Name] = sp
+			}
+			sp["env"] = senv
+		}
+		slices.Sort(res.EnvKeys)
 	}
 	return patch, res
 }

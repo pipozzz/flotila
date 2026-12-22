@@ -335,7 +335,7 @@ raise the role: a viewer token with `deploy` still cannot deploy.
 |-------|--------|
 | `read` | reading: lists, status, metrics, settings, export, plan (comes with every other scope) |
 | `deploy` | saving apps and databases, builds, redeploys, rollbacks, rollouts, canaries, pause/sleep, deploy hooks, apply, promote |
-| `env` | changing env: an app's `env` (PUT/PATCH, `env_import`, `env_restore`), env groups, `.env` previews |
+| `env` | changing env: an app's `env` and its services' own (PUT/PATCH, `env_import`, `env_restore`), env groups, `.env` previews |
 | `logs` | app, database and build logs, log search, traces, terminal recordings |
 | `exec` | the terminal, file copy, one-off runs, `flotila proxy` |
 | `db` | database data: SQL console, schema, insights, dumps, credentials, database users, the storage browser, backups, restores, upgrades |

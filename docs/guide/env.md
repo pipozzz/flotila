@@ -12,6 +12,9 @@ their names). Two things save repeating them across apps:
 - **External secrets**: a value taken from Vault, 1Password or Infisical,
   `${{secret:vault:myapp/db#password}}`, fetched at deploy time.
 
+A service can also have [variables of its own](#per-service-env), over
+the app's, for that service only.
+
 When a group or a referenced app changes, the apps that take it are
 redeployed (one rollout, one app at a time) with the new values.
 
@@ -143,6 +146,54 @@ Give flotila a read-only identity: in Vault a policy with `read` on the
 paths apps use (`path "secret/data/myapp/*" { capabilities = ["read"] }`)
 and `lookup-self` (part of the default policy).
 
+## Per-service env
+
+Every service of an app gets the app's variables. A service may also have
+its own `env`, set over the app's env and its groups for that service only:
+a worker's `QUEUE`, a different `WEB_CONCURRENCY` for the web service.
+
+```json
+PATCH /api/apps/shop--production--web
+{"services": {"worker": {"env": {"QUEUE": "critical", "JOBS_DB": "${{jobs.URL}}"}}}}
+```
+
+- Values are write-only like the app's: `GET /api/apps/{id}` returns only
+  `service_env_keys` (`{"worker": ["JOBS_DB", "QUEUE"]}`), never values,
+  and the service objects come back without `env`.
+- A `PUT` keeps a service's stored env when the service is sent without
+  `env` (matched by name); `{}` removes it. A `PATCH` merges per key, `null`
+  removes one.
+- The order, last wins: env groups, the app's `env`, the service's `env`.
+  A name a [database link](/guide/databases) sets cannot be in a service's
+  env either.
+- References and external secrets work as in the app's env:
+  `${{api.URL}}`, `${{db.URL}}` (a link for that service only) and
+  `${{secret:…}}`. Other apps' references see only the app's own env
+  (`${{web.KEY}}` never reads a service's).
+- Cron jobs, the release command and one-off runs use the app's env, not a
+  service's; a sidecar with `inherit_env` gets its service's.
+- Changing a service's env needs the `env` [token scope](/guide/sign-in#token-scopes)
+  like the app's, and is a deploy of that app (approvals and freezes
+  apply).
+
+Where it shows up:
+
+- **UI**: the app's Environment variables card lists each service's keys
+  (with **Import .env** per service); the app form's service section has
+  *Service env* (keep, replace or remove its variables).
+- **CLI**: `flotila env set -a shop/production/web -s worker QUEUE=critical`,
+  `flotila env unset … -s worker QUEUE`, `flotila env -a … -s worker` (keys),
+  `flotila env import -s worker .env`.
+- **[History](#history)** and [stale secrets](#stale-secrets): a service's
+  keys appear as `worker:QUEUE`; restoring a version puts the services'
+  env back too.
+- **`flotila.yaml`**: export writes a service's keys with `null` values
+  (keep the current one on apply); a service without `env` in the file has
+  none. Terraform: `services.env` (sensitive) on `flotila_app`.
+- Deploy history, environment compare and promote hash the values;
+  promote with `env: keys|values` adds a service's missing keys too; app
+  clone copies the keys (values for the source project's admin).
+
 ## Import a .env file
 
 An app's variables or an env group can be set from a `.env` file in one
@@ -152,7 +203,8 @@ change (one [history](#history) version, one deploy):
   or **Import .env** on an env group; paste the file or choose it, then
   **Preview** and **Import**.
 - **CLI**: `flotila env import .env` (`-g project/name` for a group,
-  `-dry-run` to only look, `-replace` to also remove what the file lacks).
+  `-s SERVICE` for a service's own env, `-dry-run` to only look,
+  `-replace` to also remove what the file lacks).
 - **API**: `POST /api/import/dotenv?app=ID` (or
   `?project=P&environment=E&group=G`) previews,
   `PATCH /api/apps/{id} {"env_import": {"dotenv": "…"}}` imports.
@@ -254,7 +306,12 @@ The control plane resolves the variables before every deploy: groups
 merged under the app's env, references replaced. The result goes, as one
 value, into each service's own Nomad variable (`nomad/jobs/<app>/<service>`,
 readable only by that service's tasks); the app's own `nomad/jobs/<app>`
-keeps the variables as written. Cron jobs and the release command get the
+keeps the variables as written. A service with env of its own gets its
+own resolved copy (the app's with the service's over it); the services'
+env as written is kept in the control plane's variable
+`flotila/service-env/<app>` (one item per service), which no task reads,
+since every item of `nomad/jobs/<app>` becomes a variable of every
+service. An app with service env is always resolved this way. Cron jobs and the release command get the
 resolved variables as their copy. The job's meta carries a digest of the
 result (`flotila.envref`), so a change makes a new job version and rolls
 out like any other change; comparing that digest with the running job is

@@ -8,7 +8,7 @@
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  // target: { app } or { project, environment, group }
+  // target: { app[, service] } or { project, environment, group }
   let { open = $bindable(false), target, label = '', onapplied = () => {} } = $props()
 
   let text = $state('')
@@ -48,7 +48,7 @@
     busy = true
     try {
       const r = target.app
-        ? await api.importAppEnv(target.app, text, removeMissing)
+        ? await api.importAppEnv(target.app, text, removeMissing, target.service)
         : await api.importGroupEnv(target.project, target.group, target.environment ?? '', text, removeMissing)
       toast(`Imported ${changes} change${changes === 1 ? '' : 's'}${target.app ? '; deploying' : r?.rollout ? ' · redeploying the apps that take the group' : ''}`)
       open = false

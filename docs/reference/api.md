@@ -503,9 +503,14 @@ GET    /api/search?q=&limit=     global search (viewer): projects, environments,
                                  "word"|"substring"}],"truncated"}; q 1-100 characters, a "/" also
                                  matches project/environment/name; limit 1-50 (default 20), at
                                  most 8 per type; see [Search](/guide/ui#search-and-command-palette)
-GET    /api/apps/{id}            env values and backup source are never returned
+GET    /api/apps/{id}            env values and backup source are never returned:
+                                 {"app","env_keys","service_env_keys":{"worker":["QUEUE"]}} (a
+                                 service's own env by key only, never in "app")
 PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" keep
                                  their values (GET never returns them), {} / null clear.
+                                 A service's own "env" likewise: a service sent without it
+                                 keeps the stored service's of that name; see
+                                 [Per-service env](/guide/env#per-service-env)
                                  a save that breaks a deny [policy](/guide/policies) is
                                  422 "policy: …"; a warn policy's findings come back in
                                  "warnings":[…] (the same for PUT /api/dbs/{id})
@@ -636,7 +641,8 @@ POST   /api/import/render        body: a render.yaml Blueprint; ?project=&enviro
                                  Blueprint's first project)
 POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status}],"errors":[{line,error}],
                                  "duplicates":[{key,lines}],"missing"} (changes nothing, never values);
-                                 ?app=ID or ?project=&environment=&group= (deployer there): status
+                                 ?app=ID (&service=S: that service's own env) or
+                                 ?project=&environment=&group= (deployer there): status
                                  added|changed|unchanged against the stored values, "missing" the
                                  target's keys the file lacks; see [Import a .env file](/guide/env#import-a-env-file)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
@@ -913,9 +919,13 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"env_restore":N}: the env of history version N (not with "env")
                                  {"env_import":{"dotenv":"A=1\n…","remove_missing":false}}: set what a
                                  .env file says, one env change (not with "env"); 422 with its errors
-                                 by line; remove_missing also removes the keys it lacks
+                                 by line; remove_missing also removes the keys it lacks;
+                                 "service":"worker" imports into that service's own env
+                                 {"services":{"worker":{"env":{"QUEUE":"low","OLD":null}}}}: a
+                                 service's own env, per key like "env"
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
-                                 "added","changed","removed","keys","restored"}; never values
+                                 "added","changed","removed","keys","restored"}; never values; a
+                                 service's own keys as "<service>:<KEY>"
 GET    /api/apps/{id}/notes    the app's note (viewer): {"kind":"app","id","text" (Markdown),
                                  "version" (0: none yet),"by","updated","history" [{"version",
                                  "by","updated","bytes"}] (the previous 10, newest first)}; see
@@ -927,7 +937,8 @@ PUT    /api/apps/{id}/notes    {"text","version"} (deployer): saves the next ver
 GET    /api/apps/{id}/notes/versions/{n}  a previous version with its "text" (404 when no
                                  longer kept)
 GET|PUT /api/dbs/{id}/notes, GET /api/dbs/{id}/notes/versions/{n}  the same for a database
-GET    /api/apps/{id}/env/ages  when each key of the app's own env last changed:
+GET    /api/apps/{id}/env/ages  when each key of the app's own env (and its services', as
+                                 "<service>:<KEY>") last changed:
                                  {"max_age_days" (the project's secrets policy; absent: none),
                                  "patterns","keys":[{"key","changed","age_days","estimated"
                                  (no record of a change: at least that old),"secret","stale"}]};

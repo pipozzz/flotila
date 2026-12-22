@@ -262,6 +262,16 @@ flotila env unset FEATURE_X
 
 Each change deploys the app (as a PATCH in the UI would).
 
+A service's own variables ([per-service env](/guide/env#per-service-env),
+over the app's for that service only) take `-s SERVICE`; without it,
+`flotila env` also lists them as `KEY (service worker)`:
+
+```sh
+flotila env set -s worker QUEUE=critical
+flotila env unset -s worker QUEUE
+flotila env -s worker                      # that service's names
+```
+
 ```sh
 flotila env history                        # v3  2026-12-19 10:02  eva  +SMTP_URL ~SECRET_KEY_BASE
 flotila env rollback 2                     # the variables of v2 again, deployed
@@ -289,6 +299,7 @@ Keys the file lacks are kept unless `-replace`:
 flotila env import .env -dry-run           # + NEW_KEY  line 4 / ~ SECRET_KEY_BASE  line 2
 flotila env import .env [-replace]
 cat prod.env | flotila env import -g shop/mail -
+flotila env import -s worker worker.env    # into a service's own variables
 ```
 
 Environments of a project (admin): copy one, with a lifetime for demos and

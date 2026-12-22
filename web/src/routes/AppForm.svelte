@@ -187,6 +187,9 @@
     // Config files; a stored secret's content is never returned (hash only).
     files: (s.files ?? []).map((f) => ({ key: ++seq, path: f.path, content: f.content ?? '', mode: f.mode ?? '', secret: !!f.secret,
       stored: f.secret ? (f.content_sha256 ?? '') : '' })),
+    // The service's own env (over the app's): values are never returned,
+    // so an edited service keeps its keys unless replaced or removed.
+    senv: { keys: [], mode: 'replace', text: '' },
     // Sidecar, init and post_stop tasks (sidecars); env as KEY=value lines.
     sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image, command: formatCommand(x.command), lifecycle: x.lifecycle || 'sidecar',
       env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: !!x.inherit_env, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128 })),
@@ -258,7 +261,7 @@
   })
 
   if (editing) {
-    api.app(id).then(({ app: a, env_keys }) => {
+    api.app(id).then(({ app: a, env_keys, service_env_keys }) => {
       name = a.name
       labels = labelsToTags(a.labels)
       mode = a.source ? (a.source.from_app ? 'follow' : a.source.upload ? 'upload' : 'git') : 'image'
@@ -267,7 +270,10 @@
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
       if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
-      services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
+      services = a.services.map((s) => {
+        const keys = service_env_keys?.[s.name] ?? []
+        return { ...svc(s), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } }
+      })
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
       for (const l of a.databases ?? []) {
@@ -466,6 +472,7 @@
         scNames.add(n)
       })
       if (s.sc.length > 5) e[`s${i}.scs`] = 'At most 5 tasks per service.'
+      if (s.senv.mode === 'replace' && parseEnv(s.senv.text).some((r) => !envKeyRe.test(r.k))) e[`s${i}.senv`] = 'KEY=value lines; keys of letters, digits and _, not starting with a digit.'
     })
     const seenCron = new Set()
     cron.forEach((c, i) => {
@@ -624,6 +631,9 @@
       // A stored secret sent without content keeps it.
       if (s.files.length) o.files = s.files.map((f) => ({ path: f.path.trim(), ...(f.mode ? { mode: f.mode } : {}), ...(f.secret ? { secret: true } : {}),
         ...(f.secret && f.stored && !f.content ? {} : { content: f.content }) }))
+      // The service's env: left out keeps the stored one (by name).
+      if (s.senv.mode === 'clear') o.env = {}
+      else if (s.senv.mode === 'replace') o.env = Object.fromEntries(parseEnv(s.senv.text).map((r) => [r.k, r.v]))
       if (s.sc.length) o.sidecars = s.sc.map((x) => {
         const cmd = parseCommand(x.command), env = Object.fromEntries(parseEnv(x.env).map((r) => [r.k, r.v]))
         return { name: x.name.trim(), image: x.image.trim(), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
@@ -1618,6 +1628,29 @@
                       <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No config files: nginx.conf, a Prometheus config or app.yaml can live here instead of in the image. Mounted read-only; a change is a new deploy.</p>
                     {/each}
                     {#if err(`s${i}.files`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.files`)}</p>{/if}
+                  </div>
+                  <div class="sm:col-span-2">
+                    <p class="mb-1.5 text-[13px] font-medium">Service env <span class="text-[11.5px] font-normal text-faint">optional · over the app's variables, for this service only</span></p>
+                    {#if s.senv.keys.length}
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        {#each s.senv.keys as k (k)}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{/each}
+                      </div>
+                      <div class="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="What to do with the env of {s.name || 'the service'}">
+                        {#each [['keep', 'Keep'], ['replace', 'Replace all'], ['clear', 'Remove all']] as [m, l]}
+                          <button type="button" role="radio" aria-checked={s.senv.mode === m}
+                            onclick={() => { s.senv.mode = m; if (m === 'replace' && !s.senv.text.trim()) s.senv.text = s.senv.keys.map((k) => `${k}=`).join('\n') }}
+                            class="h-7 rounded-lg border px-2.5 text-[12.5px] font-medium {s.senv.mode === m ? (m === 'clear' ? 'border-bad bg-bad/10 text-bad' : 'border-accent bg-accent/10 text-accent') : 'border-line text-muted hover:text-ink'}">{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if s.senv.mode === 'replace'}
+                      {#if s.senv.keys.length}<p class="mt-2 text-[12px] text-warn">Saving replaces this service's variables with the ones below. Values are never returned, so fill them in.</p>{/if}
+                      <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={s.senv.text} spellcheck="false" aria-label="Env of service {s.name || 'the service'}" aria-invalid={!!err(`s${i}.senv`)}
+                        placeholder="QUEUE=critical&#10;WORKER_CONCURRENCY=10&#10;(may reference ${'{{'}api.URL{'}}'}, ${'{{'}db.URL{'}}'} or a secret store; secret like the app's env)"></textarea>
+                    {:else if s.senv.mode === 'clear'}
+                      <p class="mt-2 text-[12.5px] text-bad">After saving, this service runs with the app's variables only.</p>
+                    {/if}
+                    {#if err(`s${i}.senv`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.senv`)}</p>{/if}
                   </div>
                   <div class="sm:col-span-2">
                     <div class="mb-1.5 flex items-center justify-between">

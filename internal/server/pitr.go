@@ -446,6 +446,13 @@ func (s *Server) switchApps(r *http.Request, src, dst *app.Database) (*switchRes
 				a.Env[k], mod = nv, true
 			}
 		}
+		for _, sv := range a.Services { // a service's own env too
+			for k, v := range sv.Env {
+				if nv := replaceRef(v, src.Name, dst.Name); nv != v {
+					sv.Env[k], mod = nv, true
+				}
+			}
+		}
 		if !mod {
 			continue
 		}

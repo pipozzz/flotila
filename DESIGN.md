@@ -2701,6 +2701,25 @@ the app anyway); without a target any viewer may parse. Merge by default:
 an import adds and changes, and removing keys the file lacks is an explicit
 `remove_missing`. A file with errors is refused whole rather than imported
 in part.
+### Per-service env
+A service's own `env` is stored with the app's env in `store.Put`, but not
+in `nomad/jobs/<id>`: the app's env template renders every item of that
+variable into every task, so another item there would reach every
+service (and an item whose name is not a valid env name makes Nomad kill
+the running tasks when the template re-renders, before the new job is
+out). It lives in `flotila/service-env/<id>`, one JSON item per service,
+which only the control plane reads, and an app with service env is
+always "derived": each service gets its own resolved copy
+(`ResolvedEnv.Services`, the app's merged env with the service's over it,
+resolved on its own so a `${{db.URL}}` there is a link of that service
+only) in its link variable's `_env` item, and the job's `flotila.envref`
+digest covers it. The record never holds the values (stripped like file
+contents), a PUT keeps a service's env by name when the service comes
+without `env` (as it keeps the app's), and the env history records the
+app's and the services' keys as one flat map, a service's as
+`<service>:<KEY>` (not a valid env name, so no clash), so restore, key
+ages and stale secrets work unchanged. Other apps' `${{app.KEY}}` read
+only the app's env: a reference names an app, not a service.
 ### Keyless CI deploys
 A CI job's OIDC ID token is exchanged for a flotila token instead of
 being accepted on every request: the API keeps one kind of bearer token

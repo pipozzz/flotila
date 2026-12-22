@@ -44,9 +44,10 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 
 // registerApp registers the app's job, keeping autoscaled counts.
 func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
-	if a.HasFiles() && a.FilesResolved == nil {
+	if (a.HasFiles() && a.FilesResolved == nil) || (a.DerivedEnv() && a.Resolved == nil) {
 		// Registered without deployApp (volume restores): the config files'
-		// items must match what the job renders.
+		// items and the resolved env (a service's own env, groups) must
+		// match what the job renders.
 		if err := s.resolveEnv(a); err != nil {
 			return nil, err
 		}

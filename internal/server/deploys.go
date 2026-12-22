@@ -51,6 +51,11 @@ func deploySpec(a *app.App) json.RawMessage {
 	svcs, _ := m["services"].([]any)
 	for _, sv := range svcs {
 		sm, _ := sv.(map[string]any)
+		if env, ok := sm["env"].(map[string]any); ok { // the service's env
+			for k, v := range env {
+				env[k] = valueHash(fmt.Sprint(v))
+			}
+		}
 		files, _ := sm["files"].([]any)
 		for _, f := range files {
 			if fm, ok := f.(map[string]any); ok {
@@ -196,7 +201,7 @@ func specChanges(old, new json.RawMessage) []specChange {
 		default:
 			continue
 		}
-		if strings.HasPrefix(k, "env.") { // values stay secret
+		if strings.HasPrefix(k, "env.") || strings.Contains(k, "].env.") { // values stay secret
 			c.From, c.To = "", ""
 		}
 		out = append(out, c)
@@ -418,6 +423,9 @@ func (s *Server) approvalDiff(w http.ResponseWriter, r *http.Request) {
 				maps.Copy(old, e)
 				v = old
 			}
+			if svcs, ok := v.([]any); ok && k == "services" {
+				keepServiceEnv(m["services"], svcs)
+			}
 			m[k] = v
 		}
 		b, _ := json.Marshal(m)
@@ -435,6 +443,25 @@ func (s *Server) approvalDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{"changes": specChanges(deploySpec(cur), deploySpec(next)),
 		"commits": s.commitsBetween(ctx, next, from, to, false)})
+}
+
+// keepServiceEnv: a PUT's services without "env" keep the env of the
+// stored service of that name (putApp does the same).
+func keepServiceEnv(stored any, svcs []any) {
+	was := map[string]any{}
+	list, _ := stored.([]any)
+	for _, x := range list {
+		if m, ok := x.(map[string]any); ok && m["env"] != nil {
+			was[fmt.Sprint(m["name"])] = m["env"]
+		}
+	}
+	for _, x := range svcs {
+		if m, ok := x.(map[string]any); ok {
+			if _, has := m["env"]; !has && was[fmt.Sprint(m["name"])] != nil {
+				m["env"] = was[fmt.Sprint(m["name"])]
+			}
+		}
+	}
 }
 
 func cloneApp(a *app.App) *app.App {

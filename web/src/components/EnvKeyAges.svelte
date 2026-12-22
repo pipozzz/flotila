@@ -5,7 +5,8 @@
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
 
-  let { id, keys = [] } = $props()
+  // prefix: a service's own keys are aged as "<service>:<KEY>".
+  let { id, keys = [], prefix = '' } = $props()
   let ages = $state(null) // key -> {age_days, estimated, secret, stale, changed}
   let max = $state(0)
   $effect(() => {
@@ -18,12 +19,12 @@
   const age = (a) => (a.estimated ? '≥' : '') + (a.age_days < 1 ? 'today' : `${a.age_days}d`)
   const title = (a) => `${a.estimated ? 'At least this old: no record of a change (the env is older than its history). ' : 'Last changed '}${new Date(a.changed).toLocaleDateString('en', { dateStyle: 'medium' })}` +
     (a.stale ? ` · older than the project's ${max}-day limit for secrets` : a.secret ? ' · a secret by the project\'s patterns' : '')
-  const stale = $derived(ages ? keys.filter((k) => ages[k]?.stale).length : 0)
+  const stale = $derived(ages ? keys.filter((k) => ages[prefix + k]?.stale).length : 0)
 </script>
 
 <div class="mt-3 flex flex-wrap gap-1.5">
   {#each keys as k (k)}
-    {@const a = ages?.[k]}
+    {@const a = ages?.[prefix + k]}
     <span class="chip mono {a?.stale ? 'border-warn/50 bg-warn/10 text-warn' : ''}" title={a ? title(a) : ''}>
       <Icon name="key" class="size-3" />{k}{#if a}<span class="ml-1 font-sans text-[10.5px] {a.stale ? '' : 'text-faint'}">{age(a)}</span>{/if}
     </span>

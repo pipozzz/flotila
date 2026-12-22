@@ -105,6 +105,9 @@ func ApplyRepoConfig(a *App, raw []byte) (*App, *RepoConfigState, error) {
 					return nil, nil, fmt.Errorf("service %s: %s belongs to the environment; set it in flotila, not in the repository", name, f)
 				}
 			}
+			if _, ok := in["env"]; ok {
+				return nil, nil, fmt.Errorf("service %s: env may hold secrets; set a service's env in flotila, not in the repository", name)
+			}
 			j := slices.IndexFunc(out.Services, func(sv Service) bool { return sv.Name == name })
 			base := map[string]json.RawMessage{}
 			if j >= 0 {

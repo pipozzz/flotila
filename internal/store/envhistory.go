@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // Env history: every change of an app's env is a version (who, when,
@@ -120,24 +121,38 @@ func moveKeyChanges(prev map[string]EnvKeyChange, added, changed, removed []stri
 }
 
 // EnvKeyChanges says when each key of the app's current env last changed
-// (key names only: never values).
+// (key names only: never values); the services' keys as
+// "<service>:<KEY>" (app.FlatEnv).
 func (s *Store) EnvKeyChanges(id string) (map[string]EnvKeyChange, error) {
 	env, _, err := s.c.Variables().Peek(EnvPath(id), nil)
 	if err != nil {
 		return nil, err
 	}
-	if env == nil || len(env.Items) == 0 {
+	svcs, svcCreated, err := s.serviceEnv(id, nil)
+	if err != nil {
+		return nil, err
+	}
+	var items map[string]string
+	var created int64
+	if env != nil {
+		items, created = env.Items, env.CreateTime
+	}
+	if created == 0 || (svcCreated != 0 && svcCreated < created) {
+		created = svcCreated
+	}
+	flat := app.FlatEnv(items, svcs)
+	if len(flat) == 0 {
 		return map[string]EnvKeyChange{}, nil
 	}
 	vs, recorded, _, err := s.envHistory(id)
 	if err != nil {
 		return nil, err
 	}
-	fallback := nanoTime(env.CreateTime)
+	fallback := nanoTime(created)
 	if fallback.IsZero() && len(vs) > 0 {
 		fallback = vs[0].Time
 	}
-	return keyChanges(recorded, vs, slices.Collect(maps.Keys(env.Items)), fallback), nil
+	return keyChanges(recorded, vs, slices.Collect(maps.Keys(flat)), fallback), nil
 }
 
 // envDiff: the keys added, changed and removed from old to cur.

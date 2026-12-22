@@ -101,13 +101,24 @@ func (a *App) HasEnvRefs() bool {
 			return true
 		}
 	}
+	for _, sv := range a.Services {
+		for _, v := range sv.Env {
+			if envRefRe.MatchString(v) {
+				return true
+			}
+		}
+	}
 	return false
 }
 
 // DerivedEnv is true when the env the app runs with is not just its own:
 // it takes env groups or references values. The control plane then
 // resolves it (Resolved) before each deploy.
-func (a *App) DerivedEnv() bool { return len(a.EnvGroups) > 0 || a.HasEnvRefs() || a.HasSecretRefs() }
+// Service env (svcenv.go) is derived too: each service gets its own
+// resolved copy.
+func (a *App) DerivedEnv() bool {
+	return len(a.EnvGroups) > 0 || a.HasEnvRefs() || a.HasSecretRefs() || a.HasServiceEnv()
+}
 
 // ResolvedEnv is an app's env with its groups merged in and its
 // references replaced, as of one deploy. Set by the control plane, never
@@ -119,17 +130,36 @@ type ResolvedEnv struct {
 	Links []DBLink
 	// Passwords of the databases in Links, by database ID.
 	Passwords map[string]string
+	// Services: the env of each service with an env of its own (the
+	// app's env with the service's over it, resolved), with the database
+	// references of that env in place of Links.
+	Services map[string]*ServiceResolvedEnv
 	// Digest changes whenever the resolved env does: it is in the job's
 	// meta, so a changed group or reference makes a new job version.
 	Digest string
 }
 
-// SetDigest computes Digest from Env and Links.
+// ServiceResolvedEnv is one service's resolved env (ResolvedEnv.Services).
+type ServiceResolvedEnv struct {
+	Env   map[string]string
+	Links []DBLink
+}
+
+// ForService is the env and reference links service svc runs with.
+func (r *ResolvedEnv) ForService(svc string) (map[string]string, []DBLink) {
+	if s, ok := r.Services[svc]; ok {
+		return s.Env, s.Links
+	}
+	return r.Env, r.Links
+}
+
+// SetDigest computes Digest from Env, Links and Services.
 func (r *ResolvedEnv) SetDigest() {
 	b, _ := json.Marshal(struct {
-		Env   map[string]string
-		Links []DBLink
-	}{r.Env, r.Links})
+		Env      map[string]string
+		Links    []DBLink
+		Services map[string]*ServiceResolvedEnv `json:",omitempty"`
+	}{r.Env, r.Links, r.Services})
 	sum := sha256.Sum256(b)
 	r.Digest = hex.EncodeToString(sum[:8])
 }
@@ -149,6 +179,32 @@ func (a *App) Links() []DBLink {
 		return a.Databases
 	}
 	return append(slices.Clip(a.Databases), a.Resolved.Links...)
+}
+
+// ServiceLinks are the links of service svc: the app's database links
+// plus those its env (with the service's own) references.
+func (a *App) ServiceLinks(svc string) []DBLink {
+	if a.Resolved == nil {
+		return a.Databases
+	}
+	_, refs := a.Resolved.ForService(svc)
+	if len(refs) == 0 {
+		return a.Databases
+	}
+	return append(slices.Clip(a.Databases), refs...)
+}
+
+// AllLinks are the links of the app and of every service (each database
+// once per env name): what uses a database.
+func (a *App) AllLinks() []DBLink {
+	out := a.Links()
+	if a.Resolved == nil {
+		return out
+	}
+	for _, svc := range slices.Sorted(maps.Keys(a.Resolved.Services)) {
+		out = append(slices.Clip(out), a.Resolved.Services[svc].Links...)
+	}
+	return out
 }
 
 // AppRefKeys are the values every app offers to references besides its

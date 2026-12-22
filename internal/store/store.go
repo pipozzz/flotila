@@ -67,6 +67,9 @@ func (s *Store) Get(id string) (*app.App, error) {
 		a.Env = map[string]string(env.Items)
 		a.EnvVersion = env.ModifyIndex
 	}
+	if err := s.loadServiceEnv(&a, Stale); err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 
@@ -123,6 +126,10 @@ func (s *Store) Put(a *app.App) error {
 	spec := *a
 	spec.Env = nil
 	spec.Services = stripFiles(a.Services)
+	svcEnv := a.ServiceEnv()
+	for i := range spec.Services {
+		spec.Services[i].Env = nil // in app.ServiceEnvPath
+	}
 	if a.Source != nil {
 		src := *a.Source
 		src.Token = "" // write-only, lives in the build job's variable
@@ -158,39 +165,44 @@ func (s *Store) Put(a *app.App) error {
 	}, nil); err != nil {
 		return fmt.Errorf("write spec: %w", err)
 	}
+	oldSvc, err := s.putServiceEnv(a.ID, svcEnv)
+	if err != nil {
+		return fmt.Errorf("write service env: %w", err)
+	}
 	// Only write the env when it changed, so EnvVersion (and with it the job
 	// version) moves only on a real change.
 	cur, _, err := s.c.Variables().Peek(EnvPath(a.ID), nil)
 	if err != nil {
 		return err
 	}
-	switch {
-	case len(env) == 0:
-		a.EnvVersion = 0
-		if cur != nil {
-			if _, err = s.c.Variables().Delete(EnvPath(a.ID), nil); err == nil {
-				s.noteEnv(a, cur.Items, nil, cur.CreateTime)
-			}
-		}
-		return err
-	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
-		a.EnvVersion = cur.ModifyIndex
-		return nil
-	}
-	v, _, err := s.c.Variables().Create(&api.Variable{
-		Path:  EnvPath(a.ID),
-		Items: api.VariableItems(env),
-	}, nil)
-	if err != nil {
-		return err
-	}
-	a.EnvVersion = v.ModifyIndex
 	var before map[string]string
 	var created int64
 	if cur != nil {
 		before, created = cur.Items, cur.CreateTime
 	}
-	s.noteEnv(a, before, env, created)
+	switch {
+	case len(env) == 0:
+		a.EnvVersion = 0
+		if cur != nil {
+			if _, err := s.c.Variables().Delete(EnvPath(a.ID), nil); err != nil {
+				return err
+			}
+		}
+	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
+		a.EnvVersion = cur.ModifyIndex
+	default:
+		v, _, err := s.c.Variables().Create(&api.Variable{
+			Path:  EnvPath(a.ID),
+			Items: api.VariableItems(env),
+		}, nil)
+		if err != nil {
+			return err
+		}
+		a.EnvVersion = v.ModifyIndex
+	}
+	// The history records the app's keys and the services' (as
+	// "<service>:<KEY>") as one env.
+	s.noteEnv(a, app.FlatEnv(before, oldSvc), app.FlatEnv(env, svcEnv), created)
 	return nil
 }
 
@@ -210,6 +222,9 @@ func (s *Store) noteEnv(a *app.App, old, cur map[string]string, created int64) {
 
 func (s *Store) Delete(id string) error {
 	if _, err := s.c.Variables().Delete(EnvPath(id), nil); err != nil {
+		return err
+	}
+	if _, err := s.c.Variables().Delete(app.ServiceEnvPath(id), nil); err != nil {
 		return err
 	}
 	if err := s.DeleteEnvHistory(id); err != nil {

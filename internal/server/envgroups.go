@@ -56,46 +56,81 @@ func (s *Server) resolveEnv(a *app.App) error {
 	if err != nil {
 		return err
 	}
+	out := &app.ResolvedEnv{Passwords: map[string]string{}}
+	if out.Env, out.Links, err = s.resolveMap(r, a, m, "", out.Passwords); err != nil {
+		return err
+	}
+	// A service with env of its own: the app's env with the service's
+	// over it, resolved on its own (its references may differ).
+	for _, sv := range a.Services {
+		if len(sv.Env) == 0 {
+			continue
+		}
+		sm := maps.Clone(m)
+		maps.Copy(sm, sv.Env)
+		env, links, err := s.resolveMap(r, a, sm, sv.Name, out.Passwords)
+		if err != nil {
+			return fmt.Errorf("service %s: %w", sv.Name, err)
+		}
+		if out.Services == nil {
+			out.Services = map[string]*app.ServiceResolvedEnv{}
+		}
+		out.Services[sv.Name] = &app.ServiceResolvedEnv{Env: env, Links: links}
+	}
+	out.SetDigest()
+	a.Resolved = out
+	return nil
+}
+
+// resolveMap resolves one merged env (the app's, or with a service's
+// over it): database references become links (their passwords added to
+// pw), the rest is expanded. svc names the service for errors ("" for
+// the app).
+func (s *Server) resolveMap(r *envResolver, a *app.App, m map[string]string, svc string, pw map[string]string) (map[string]string, []app.DBLink, error) {
 	linked := map[string]string{} // env name -> database of an explicit link
 	for _, l := range a.Databases {
 		for _, n := range append([]string{l.Env}, slices.Collect(maps.Values(l.EnvParts))...) {
 			linked[n] = l.DB
 		}
 	}
-	out := &app.ResolvedEnv{Env: map[string]string{}, Passwords: map[string]string{}}
+	at := a.Name
+	if svc != "" {
+		at += "/" + svc
+	}
+	env := map[string]string{}
+	var links []app.DBLink
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if db, ok := linked[k]; ok {
-			return fmt.Errorf("env %q is both set (or in an env group) and linked to database %q", k, db)
+			return nil, nil, fmt.Errorf("env %q is both set (or in an env group) and linked to database %q", k, db)
 		}
 		v := m[k]
 		if ref, whole := app.WholeEnvRef(v); whole {
 			d, err := r.db(ref.Name)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			if d != nil {
 				l, err := dbRefLink(d, k, ref)
 				if err != nil {
-					return err
+					return nil, nil, err
 				}
-				out.Links = append(out.Links, l)
-				if out.Passwords[d.ID], err = s.store.DBPassword(d.ID); err != nil {
-					return err
+				links = append(links, l)
+				if pw[d.ID], err = s.store.DBPassword(d.ID); err != nil {
+					return nil, nil, err
 				}
 				continue
 			}
 		}
-		r.stack = []string{a.Name + "." + k}
+		r.stack = []string{at + "." + k}
+		var err error
 		if v, err = r.expand(v); err != nil {
-			return fmt.Errorf("env %s: %w", k, err)
+			return nil, nil, fmt.Errorf("env %s: %w", k, err)
 		}
-		if out.Env[k], err = r.secrets(v); err != nil {
-			return fmt.Errorf("env %s: %w", k, err)
+		if env[k], err = r.secrets(v); err != nil {
+			return nil, nil, fmt.Errorf("env %s: %w", k, err)
 		}
 	}
-	out.SetDigest()
-	a.Resolved = out
-	return nil
+	return env, links, nil
 }
 
 func (s *Server) newEnvResolver(a *app.App) *envResolver {
@@ -291,7 +326,8 @@ func (s *Server) writeResolvedEnv(a *app.App) error {
 		}
 		if a.Resolved != nil {
 			maps.Copy(next, a.Resolved.Passwords)
-			b, _ := json.Marshal(a.Resolved.Env)
+			env, _ := a.Resolved.ForService(sv.Name)
+			b, _ := json.Marshal(env)
 			next[render.ResolvedEnvKey] = string(b)
 		}
 		next = withFiles(a, sv.Name, next)

@@ -179,6 +179,13 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 				for k := range a.Env {
 					c["env"].(map[string]any)[k] = nil // secrets stay on the server
 				}
+				for _, sv := range c["services"].([]any) { // a service's env too
+					if env, ok := sv.(map[string]any)["env"].(map[string]any); ok {
+						for k := range env {
+							env[k] = nil
+						}
+					}
+				}
 				if b, ok := c["backup"].(map[string]any); ok && b["kind"] != app.BackupVolumes {
 					b["source"] = nil
 				}
@@ -473,6 +480,16 @@ func diff(old, new map[string]any) []string {
 					out = append(out, "services."+n+" (removed)")
 				default:
 					for _, f := range slices.Sorted(maps.Keys(merge(o, nn))) {
+						if f == "env" { // by key, like the app's env
+							oe, _ := norm(o[f]).(map[string]any)
+							ne, _ := norm(nn[f]).(map[string]any)
+							for _, ek := range slices.Sorted(maps.Keys(merge(oe, ne))) {
+								if !reflect.DeepEqual(oe[ek], ne[ek]) {
+									out = append(out, "services."+n+".env."+ek)
+								}
+							}
+							continue
+						}
 						if !reflect.DeepEqual(o[f], nn[f]) {
 							out = append(out, "services."+n+"."+f)
 						}
@@ -932,6 +949,45 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 		}
 	}
 	body["env"] = envOut
+	// A service's env likewise: left out = none, a null value keeps the
+	// current one.
+	outSvcs := make([]any, 0, len(svcs))
+	for _, sv := range svcs {
+		m, ok := sv.(map[string]any)
+		if !ok {
+			outSvcs = append(outSvcs, sv)
+			continue
+		}
+		m = maps.Clone(m)
+		svcName, _ := m["name"].(string)
+		var curSvc map[string]string
+		if cur != nil {
+			if csv := cur.Service(svcName); csv != nil {
+				curSvc = csv.Env
+			}
+		}
+		in, ok := m["env"].(map[string]any)
+		if !ok && m["env"] != nil {
+			return nil, nil, fmt.Errorf("service %s: env: a map of names to values", svcName)
+		}
+		out := map[string]any{}
+		for k, v := range in {
+			switch v := v.(type) {
+			case nil:
+				if !hasKey(curSvc, k) {
+					return nil, nil, fmt.Errorf("service %s: env %s: null keeps the current value, but there is none", svcName, k)
+				}
+				out[k] = curSvc[k]
+			case string:
+				out[k] = v
+			default:
+				out[k] = fmt.Sprint(v)
+			}
+		}
+		m["env"] = out
+		outSvcs = append(outSvcs, m)
+	}
+	body["services"] = outSvcs
 	if b, ok := body["backup"].(map[string]any); ok {
 		if src, _ := b["source"].(string); src == "" && b["kind"] != app.BackupVolumes {
 			if cur == nil || cur.Backup == nil || cur.Backup.Kind != b["kind"] {

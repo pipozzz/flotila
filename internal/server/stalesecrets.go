@@ -20,7 +20,8 @@ import (
 // changed comes from the key times kept next to the env history
 // (store.EnvKeyChange); keys older than any record carry the env's
 // creation as an estimate. Stale keys are listed per app and group, shown
-// with their age on the app's env card, observed as the alert kind
+// with their age on the app's env card (a service's own keys as
+// "<service>:<KEY>"), observed as the alert kind
 // secret_stale and summed up in the digest. Values are never read here.
 
 // secretKeyAge is one env key's age; never its value.
@@ -60,7 +61,8 @@ func keyAges(pol *app.SecretAge, changes map[string]store.EnvKeyChange, now time
 	out := []secretKeyAge{}
 	for _, k := range slices.Sorted(maps.Keys(changes)) {
 		c := changes[k]
-		a := secretKeyAge{Key: k, Changed: c.Time, Estimated: c.Estimated, Secret: pol.Matches(k)}
+		_, bare := app.SplitServiceEnvKey(k) // a service's key: "<service>:<KEY>"
+		a := secretKeyAge{Key: k, Changed: c.Time, Estimated: c.Estimated, Secret: pol.Matches(bare)}
 		if !c.Time.IsZero() && now.After(c.Time) {
 			a.AgeDays = int(now.Sub(c.Time) / (24 * time.Hour))
 		}

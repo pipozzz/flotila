@@ -275,6 +275,11 @@ func (s *Server) abort(a *app.App, why string) error {
 		return err
 	}
 	prev.Env, prev.EnvVersion = cur.Env, cur.EnvVersion
+	for i := range prev.Services { // the services' env stays too
+		if sv := cur.Service(prev.Services[i].Name); sv != nil {
+			prev.Services[i].Env = sv.Env
+		}
+	}
 	if err := s.store.Put(prev); err != nil {
 		return fmt.Errorf("deployment aborted, but the previous settings were not put back: %w", err)
 	}

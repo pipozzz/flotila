@@ -69,8 +69,9 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 	if err := app.ValidSegment("template", name); err != nil {
 		return nil, err
 	}
+	flat := app.FlatEnv(a.Env, a.ServiceEnv()) // a service's keys as "<service>:<KEY>"
 	for k, m := range o.Env {
-		if _, ok := a.Env[k]; !ok {
+		if _, ok := flat[k]; !ok {
 			return nil, fmt.Errorf("env %s: the app has no such key", k)
 		}
 		if m != EnvInput && m != EnvSecret && m != EnvOmit {
@@ -188,6 +189,34 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 			Description: "keeps the text ${" + n + "} of the app as is"}, Kind: "literal"})
 	}
 
+	// envParam makes the env key k (a service's: "<service>:<KEY>") a
+	// param: "" when the options leave it out.
+	envParam := func(k string) string {
+		mode := o.Env[k]
+		_, bare := app.SplitServiceEnvKey(k)
+		if mode == "" {
+			mode = EnvInput
+			if SecretKey(bare) {
+				mode = EnvSecret
+			}
+		}
+		if mode == EnvOmit {
+			return ""
+		}
+		p := param(strings.ReplaceAll(k, app.ServiceEnvSep, "_"))
+		in := Input{Param: Param{Name: p, Title: k}, Kind: "env", Key: k}
+		if mode == EnvSecret {
+			in.Kind, in.Secret, in.Description = "secret", true, "generated when empty"
+		} else {
+			in.HasValue = flat[k] != ""
+			if o.IncludeValues {
+				in.Default = flat[k]
+			}
+		}
+		d.Inputs = append(d.Inputs, in)
+		return "${" + p + "}"
+	}
+
 	// Services: domains become params; what names this app's place at the
 	// edge or carries secrets is left out.
 	var svcs []app.Service
@@ -232,6 +261,18 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 			}
 			sv.Files = kept
 		}
+		if len(sv.Env) > 0 { // the service's own env through params too
+			env := map[string]string{}
+			for _, k := range slices.Sorted(maps.Keys(sv.Env)) {
+				if v := envParam(app.ServiceEnvKey(sv.Name, k)); v != "" {
+					env[k] = v
+				}
+			}
+			sv.Env = env
+			if len(env) == 0 {
+				sv.Env = nil
+			}
+		}
 		for j, dep := range sv.DependsOn {
 			if n, ok := renamed[dep.Database]; ok {
 				sv.DependsOn[j].Database = n
@@ -246,28 +287,9 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 	// Env: every value through a param.
 	env := map[string]any{}
 	for _, k := range slices.Sorted(maps.Keys(a.Env)) {
-		mode := o.Env[k]
-		if mode == "" {
-			mode = EnvInput
-			if SecretKey(k) {
-				mode = EnvSecret
-			}
+		if v := envParam(k); v != "" {
+			env[k] = v
 		}
-		if mode == EnvOmit {
-			continue
-		}
-		p := param(k)
-		in := Input{Param: Param{Name: p, Title: k}, Kind: "env", Key: k}
-		if mode == EnvSecret {
-			in.Kind, in.Secret, in.Description = "secret", true, "generated when empty"
-		} else {
-			in.HasValue = a.Env[k] != ""
-			if o.IncludeValues {
-				in.Default = a.Env[k]
-			}
-		}
-		d.Inputs = append(d.Inputs, in)
-		env[k] = "${" + p + "}"
 	}
 	if len(env) > 0 {
 		body["env"] = env
