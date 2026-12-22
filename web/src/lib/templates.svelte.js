@@ -69,6 +69,7 @@ const brandHue = {
   ghost: 265, wordpress: 240, n8n: 15, plausible: 280, umami: 300, 'uptime-kuma': 150,
   metabase: 250, gitea: 140, listmonk: 230, outline: 275, directus: 295,
   grafana: 55, vaultwarden: 255, nextcloud: 235, mattermost: 262, pocketbase: 200, forgejo: 45,
+  paperless: 145, nocodb: 268, baserow: 250, docmost: 205, immich: 330, 'actual-budget': 300,
 }
 
 // Monogram colour per template name.

@@ -1,0 +1,22 @@
+name: actual-budget
+title: Actual Budget
+version: "1.0.0"
+description: Personal finance and envelope budgeting synced across your devices, with the budgets in files on a volume.
+notes: "Open https://${domain} right away and set the server password: whoever opens it first sets it. The budgets are files on the data volume: back them up with volume backups (backup.kind: volumes). Keep one instance."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. budget.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the actualbudget/actual-server image", default: "26.12.0"}
+apps:
+  "${name}":
+    image: "actualbudget/actual-server:${version}"
+    labels: {template: actual-budget}
+    env:
+      ACTUAL_DATA_DIR: /data
+    services:
+      - name: web
+        port: 5006
+        domains: ["${domain}"]
+        health_path: /health
+        memory_mb: 512
+        # server-files (the account) and user-files (the budgets).
+        volumes: [{name: data, path: /data}]

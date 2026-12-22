@@ -1,0 +1,32 @@
+name: nocodb
+title: NocoDB
+version: "1.0.0"
+description: Spreadsheet-style database app (an open source Airtable alternative) with a PostgreSQL database backed up daily and attachments on a volume.
+notes: "Open https://${domain} right away and sign up: the first account becomes the super admin. Invitations and password resets by mail need NC_SMTP_* env vars."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. tables.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the nocodb/nocodb image", default: "2026.12.0"}
+  - {name: jwt_secret, title: JWT secret, description: "Signs sign-in tokens; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "nocodb/nocodb:${version}"
+    labels: {template: nocodb}
+    # NocoDB reads DATABASE_URL (postgres://…) and migrates its tables on start.
+    env:
+      NC_SITE_URL: "https://${domain}"
+      NC_AUTH_JWT_SECRET: "${jwt_secret}"
+    databases:
+      - db: "${name}-db"          # DATABASE_URL
+    services:
+      - name: web
+        port: 8080
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /api/v1/health
+        memory_mb: 1024
+        start_timeout: 5m   # the first start migrates the database
+        volumes: [{name: data, path: /usr/app/data}]

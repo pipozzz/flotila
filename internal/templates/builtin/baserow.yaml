@@ -1,0 +1,40 @@
+name: baserow
+title: Baserow
+version: "1.0.0"
+description: No-code database, application builder and automations with a PostgreSQL database backed up daily, Redis and uploads on a volume.
+notes: "Open https://${domain} right away and sign up: the first account becomes the instance admin. Mail (invitations, password resets) needs EMAIL_SMTP* env vars. The image starts the web frontend, the API and its workers in one container: the first start takes a few minutes."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. baserow.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the baserow/baserow image", default: "3.0.2"}
+  - {name: secret_key, title: Secret key, description: "Django's secret key; generated if empty, keep it", secret: true}
+  - {name: jwt_signing_key, title: JWT signing key, description: "Signs sign-in tokens; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+  "${name}-redis":
+    kind: redis
+apps:
+  "${name}":
+    image: "baserow/baserow:${version}"
+    labels: {template: baserow}
+    # The all-in-one image: with DATABASE_URL and REDIS_URL set it starts
+    # neither its embedded PostgreSQL nor its Redis, and migrates on start.
+    env:
+      BASEROW_PUBLIC_URL: "https://${domain}"
+      SECRET_KEY: "${secret_key}"
+      BASEROW_JWT_SIGNING_KEY: "${jwt_signing_key}"
+    databases:
+      - db: "${name}-db"          # DATABASE_URL
+      - db: "${name}-redis"       # REDIS_URL
+    services:
+      - name: web
+        port: 80
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        # The image's Caddy and Django answer only the public host.
+        health: {path: /api/_health/, host: "${domain}"}
+        memory_mb: 2048
+        start_timeout: 10m   # the first start migrates the database
+        # Uploads and plugins; the image runs Baserow as uid 9999.
+        volumes: [{name: data, path: /baserow/data, uid: 9999}]

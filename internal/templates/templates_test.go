@@ -23,7 +23,7 @@ func TestBuiltin(t *testing.T) {
 			t.Fatalf("%s: notes %q apps %v", tp.Name, notes, apps)
 		}
 		for n := range dbs {
-			if n != "blog-db" && !(tp.Name == "plausible" && n == "blog-events") && !((tp.Name == "outline" || tp.Name == "nextcloud") && n == "blog-redis") {
+			if n != "blog-db" && n != "blog-redis" && !(tp.Name == "plausible" && n == "blog-events") {
 				t.Fatalf("%s: database %s", tp.Name, n)
 			}
 		}
@@ -158,5 +158,88 @@ func TestNewerTemplates(t *testing.T) {
 	}
 	if env := apps["x"]["env"].(map[string]any); env["SIGNUPS_ALLOWED"] != "false" || env["DOMAIN"] != "https://v.example.com" {
 		t.Fatalf("vaultwarden env %v", env)
+	}
+}
+
+// TestMoreTemplates: the templates of #477 pin a tag, keep their files on a
+// volume, link the databases the app reads in the shape it reads them and
+// answer health checks on the host they accept.
+func TestMoreTemplates(t *testing.T) {
+	byName := map[string]*Template{}
+	for _, tp := range Builtin() {
+		byName[tp.Name] = tp
+	}
+	want := map[string][]string{
+		"paperless": {"x-db", "x-redis"}, "nocodb": {"x-db"}, "baserow": {"x-db", "x-redis"},
+		"docmost": {"x-db", "x-redis"}, "immich": {"x-db", "x-redis"}, "actual-budget": nil,
+	}
+	for n, wantDBs := range want {
+		tp := byName[n]
+		if tp == nil {
+			t.Fatalf("%s: not built in", n)
+		}
+		var version string
+		for _, p := range tp.Params {
+			if p.Name == "version" {
+				version = p.Default
+			}
+		}
+		if version == "" || version == "latest" || !strings.Contains(version, ".") {
+			t.Errorf("%s: version %q is not a pinned tag", n, version)
+		}
+		dbs, apps, notes, err := tp.Expand("x", map[string]string{"domain": "x.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(dbs) != len(wantDBs) {
+			t.Errorf("%s: databases %v, want %v", n, dbs, wantDBs)
+		}
+		for _, d := range wantDBs {
+			if dbs[d] == nil {
+				t.Errorf("%s: no database %s", n, d)
+			}
+		}
+		if !strings.Contains(notes, "https://x.example.com") {
+			t.Errorf("%s: notes %q", n, notes)
+		}
+		svc := apps["x"]["services"].([]any)[0].(map[string]any)
+		if vols, _ := svc["volumes"].([]any); len(vols) == 0 {
+			t.Errorf("%s: no volume", n)
+		}
+		if !strings.Contains(apps["x"]["image"].(string), ":"+version) {
+			t.Errorf("%s: image %v", n, apps["x"]["image"])
+		}
+	}
+
+	_, apps, _, _ := byName["paperless"].Expand("x", map[string]string{"domain": "p.example.com", "ocr_language": "deu+eng"})
+	env := apps["x"]["env"].(map[string]any)
+	if env["PAPERLESS_URL"] != "https://p.example.com" || env["PAPERLESS_DBENGINE"] != "postgresql" || env["PAPERLESS_OCR_LANGUAGE"] != "deu+eng" ||
+		len(env["PAPERLESS_SECRET_KEY"].(string)) != 64 {
+		t.Fatalf("paperless env %v", env)
+	}
+	links := apps["x"]["databases"].([]any)
+	if links[1].(map[string]any)["env"] != "PAPERLESS_REDIS" || links[0].(map[string]any)["env_parts"].(map[string]any)["password"] != "PAPERLESS_DBPASS" {
+		t.Fatalf("paperless links %v", links)
+	}
+	// Django refuses other hosts once PAPERLESS_URL is set.
+	if h := apps["x"]["services"].([]any)[0].(map[string]any)["health"].(map[string]any); h["host"] != "p.example.com" {
+		t.Fatalf("paperless health %v", h)
+	}
+
+	dbs, apps, _, _ := byName["immich"].Expand("x", map[string]string{"domain": "i.example.com"})
+	if ext, _ := dbs["x-db"]["extensions"].([]any); len(ext) != 1 || ext[0] != "vector" {
+		t.Fatalf("immich database %v", dbs["x-db"])
+	}
+	links = apps["x"]["databases"].([]any)
+	if links[0].(map[string]any)["env"] != "DB_URL" || links[1].(map[string]any)["env_parts"].(map[string]any)["host"] != "REDIS_HOSTNAME" {
+		t.Fatalf("immich links %v", links)
+	}
+	var d app.Database
+	b, _ := json.Marshal(dbs["x-db"])
+	json.Unmarshal(b, &d)
+	d.Kind = "postgres"
+	d.Defaults()
+	if !strings.HasPrefix(d.Image(), "pgvector/pgvector:pg") {
+		t.Fatalf("immich database image %s", d.Image())
 	}
 }
