@@ -66,3 +66,17 @@ func TestCheckVersionsAndNodes(t *testing.T) {
 		t.Fatalf("same versions: %+v", c)
 	}
 }
+
+func TestStagingIssuer(t *testing.T) {
+	for issuer, want := range map[string]bool{
+		"(STAGING) Counterfeit Cashew R10": true,
+		"(STAGING) Pretend Pear X1":        true,
+		"R11":                              false,
+		"Caddy Local Authority - ECC Intermediate": false,
+		"": false,
+	} {
+		if got := stagingIssuer(issuer); got != want {
+			t.Errorf("stagingIssuer(%q) = %v", issuer, got)
+		}
+	}
+}

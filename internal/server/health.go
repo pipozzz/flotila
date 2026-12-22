@@ -511,6 +511,14 @@ func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 		case "pending":
 			certs.Status = worse(certs.Status, "warn")
 			problems = append(problems, c.Domain+": the uploaded certificate is not served yet")
+		case "untrusted":
+			if stagingIssuer(c.Issuer) { // chosen with --acme-staging: browsers warn, nothing is broken
+				certs.Status = worse(certs.Status, "warn")
+				problems = append(problems, c.Domain+": Let's Encrypt staging certificate (bootstrap.sh --acme-production switches)")
+				break
+			}
+			certs.Status = "fail"
+			problems = append(problems, c.Domain+": untrusted"+cond(c.ACMEError != "", " ("+firstLine(c.ACMEError)+")", ""))
 		default:
 			certs.Status = "fail"
 			problems = append(problems, c.Domain+": "+c.Status+cond(c.ACMEError != "", " ("+firstLine(c.ACMEError)+")", ""))
@@ -530,6 +538,12 @@ func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 		}
 	}
 	return []healthCheck{edge, certs}
+}
+
+// stagingIssuer: a certificate from Let's Encrypt's staging CA ("(STAGING)
+// Counterfeit Cashew R10" and the like).
+func stagingIssuer(issuer string) bool {
+	return strings.Contains(strings.ToUpper(issuer), "(STAGING)")
 }
 
 func cond(c bool, a, b string) string {
