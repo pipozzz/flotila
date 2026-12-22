@@ -339,7 +339,7 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 ## Prototyp
 
 - Spustenie: `cd web && npm install && npm run dev`, otvoriť `http://localhost:5173/?mock`.
-- Prepínače mocku v URL: `?mock&fresh` čerstvo nainštalovaný klaster (žiadne projekty, appky, databázy, schvaľovania ani cloud účty; `features` v `/api/system` všetky false, takže bočné menu skryje Logs, Traces, Approvals, Access a Autoscaling a logy/trasy odpovedajú 503), samotné `?mock` plný klaster so všetkým nastaveným; ďalej `&readonly`, `&nooversub`, `&conflict`.
+- Prepínače mocku v URL: `?mock&fresh` čerstvo nainštalovaný klaster (žiadne projekty, appky, databázy, schvaľovania ani cloud účty, bez zálohovacieho repozitára ako `&nobackups`; `features` v `/api/system` všetky false, takže bočné menu skryje Logs, Traces, Approvals, Access a Autoscaling a logy/trasy odpovedajú 503), samotné `?mock` plný klaster so všetkým nastaveným; ďalej `&readonly`, `&nooversub`, `&nobackups`, `&conflict`.
 - Proti skutočnej flotile: `FLOTILA_URL=http://127.0.0.1:18080 npm run dev`
   (Vite proxy na `/api`; session cookie sa nastaví pre `localhost:5173`, takže
   stačí login obrazovka v novom UI – v prototype zatiaľ nie je, 401 len vypíše hlášku).

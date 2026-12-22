@@ -1872,12 +1872,12 @@ function rerenderMock(method) {
 const checkRuns = (fail) => Array.from({ length: 6 }, (_, i) => ({ job: `flotila-repocheck-x/periodic-${1766300000 - i * 604800}`, status: fail && i === 0 ? 'failed' : 'succeeded', read_data_percent: 5,
   ...(fail && i === 0 ? { error: 'load indexes\ncheck all packs\nread 5% of the data\npack 3f9a1c0e: not referenced in any index\nFatal: repository contains errors' } : {}),
   started: hAgo(i * 168 + 30), finished: hAgo(i * 168 + 29.6) }))
-// The primary backup repository (GET/PUT /api/backups/repository). ?nobackups: none
-// set up, so the admin banner, the database form's warning and the setup flow show.
+// The primary backup repository (GET/PUT /api/backups/repository). ?nobackups (and
+// ?fresh): none set up, so the admin banner, the database form's warning and the setup flow show.
 // A repository address with "empty" has no restic repository: the test fails unless
 // init is on; one with "fail" cannot be reached.
 let backupCopy = { configured: true, repository: 's3:https://s3.eu-central-003.backblazeb2.com/acme-flotila-copy', access_key_id: '0034f1c8a2be5d0000000003', databases: ['shop--production--main'] }
-const noBackupsDemo = new URLSearchParams(location.search).has('nobackups')
+const noBackupsDemo = ['nobackups', 'fresh'].some((k) => new URLSearchParams(location.search).has(k))
 let backupRepo = noBackupsDemo ? { configured: false } : {
   configured: true, repository: 's3:https://s3.eu-central-1.amazonaws.com/acme-flotila-backups', access_key_id: 'AKIA4EXAMPLE7Q2D', region: 'eu-central-1', password_set: true, secret_access_key_set: true,
   test: { req: 'r1', status: 'ok', by: 'peter', started: new Date(Date.now() - 3 * 864e5 - 9e3).toISOString(), finished: new Date(Date.now() - 3 * 864e5).toISOString() },
@@ -3494,7 +3494,7 @@ const oversubHint = 'nomad operator scheduler set-config -memory-oversubscriptio
 const freshMock = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')
 const sysState = {
   version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
-  backup_repository: !new URLSearchParams(location.search).has('nobackups'),
+  backup_repository: !noBackupsDemo,
   features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
