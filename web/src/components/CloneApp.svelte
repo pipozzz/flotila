@@ -24,7 +24,7 @@
   const projectAdmin = $derived(can.admin(id))
   const projects = $derived(fleet.projects.filter((p) => can.deploy(p.name + '--')))
   const environments = $derived(fleet.projects.find((p) => p.name === project)?.environments ?? [])
-  const webServices = $derived((app?.services ?? []).filter((s) => s.port && !s.tcp_port))
+  const webServices = $derived((app?.services ?? []).filter((s) => s.port && !s.tcp_port && !s.udp_port))
   const same = $derived(project === app?.project && environment === app?.environment && (name || app?.name) === app?.name)
 
   $effect(() => {

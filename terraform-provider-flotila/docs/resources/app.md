@@ -111,6 +111,7 @@ Optional:
 - `start_timeout` (String) How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m).
 - `strip_prefix` (Boolean) Remove the path prefix before the request reaches the service (/api/users becomes /users; the prefix in X-Forwarded-Prefix).
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
+- `udp_port` (Number) Publish port as UDP on every edge node at this port (10000-10999, unique in the cluster, never another service's tcp_port) instead of HTTP: no domains or basic_auth. Without a health check of its own the service has none.
 - `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port. (see [below for nested schema](#nestedatt--services--verify))
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))
 - `waf` (Attributes) Web application firewall at the edge: the OWASP Core Rule Set through Coraza (docs: Edge, Web application firewall). Needs domains and edge image 2.11-5 or later. (see [below for nested schema](#nestedatt--services--waf))

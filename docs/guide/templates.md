@@ -113,7 +113,7 @@ What the template gets:
   never carry one. A saved template is readable by every user, so only
   include values that may be shared.
 - Left out, with a note: env groups (they belong to the project), a
-  `tcp_port` (unique in the cluster), `basic_auth` (password hashes), a
+  `tcp_port` or `udp_port` (unique in the cluster), `basic_auth` (password hashes), a
   backup of kind `postgres`/`volume` (its source), maintenance mode.
 
 Deploying the template gives an equivalent app under the new name.

@@ -118,7 +118,7 @@ func cloneSpec(src *app.App, b cloneBody, values bool, dbIn func(id string) bool
 		switch {
 		case sv == nil:
 			return nil, rep, fmt.Errorf("domains: no service %q", n)
-		case sv.Port == 0 || sv.TCPPort != 0:
+		case sv.Port == 0 || sv.Layer4():
 			return nil, rep, fmt.Errorf("domains: service %s is not a web service", n)
 		}
 	}
@@ -241,18 +241,20 @@ func (s *Server) cloneApp(w http.ResponseWriter, r *http.Request) {
 	}
 	var tcpUsed map[int]string
 	for i := range c.Services {
-		if c.Services[i].TCPPort == 0 {
-			continue
-		}
-		if tcpUsed == nil {
-			if tcpUsed, err = s.tcpPorts(""); err != nil {
-				httpErr(w, 502, err)
+		for _, p := range []*int{&c.Services[i].TCPPort, &c.Services[i].UDPPort} {
+			if *p == 0 {
+				continue
+			}
+			if tcpUsed == nil {
+				if tcpUsed, err = s.tcpPorts(""); err != nil {
+					httpErr(w, 502, err)
+					return
+				}
+			}
+			if *p, err = freeTCPPort(tcpUsed, newID); err != nil {
+				httpErr(w, 409, err)
 				return
 			}
-		}
-		if c.Services[i].TCPPort, err = freeTCPPort(tcpUsed, newID); err != nil {
-			httpErr(w, 409, err)
-			return
 		}
 	}
 	if c.Builds() && c.Source.GitHub == "" && c.Source.Git == "" {

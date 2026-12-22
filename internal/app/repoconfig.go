@@ -19,7 +19,7 @@ import (
 // for what it sets:
 //
 //	services: merged by name, field by field; services the file does not
-//	          name stay as they are (domains, path, tcp_port and redirect_from
+//	          name stay as they are (domains, path, tcp_port, udp_port and redirect_from
 //	          belong to the environment and are refused)
 //	cron:     replaces the app's cron jobs
 //	release:  replaces the release command
@@ -50,7 +50,7 @@ type RepoConfigState struct {
 
 // environmentFields are a service's settings that differ per environment
 // (and per preview): never from the repository.
-var environmentFields = []string{"domains", "path", "tcp_port", "redirect_from"}
+var environmentFields = []string{"domains", "path", "tcp_port", "udp_port", "redirect_from"}
 
 var repoTopLevel = []string{"services", "cron", "release", "env"}
 

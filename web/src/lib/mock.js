@@ -29,7 +29,7 @@ const svc = (name, port, count, running, extra = {}) => ({ name, port, count, ru
 const apps = [
   { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2', env_groups: ['mail', 'stripe'],
     domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
-    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] })] },
+    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] }), svc('turn', 3478, 1, 1, { tcp_port: 10478, udp_port: 10479 })] },
   { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
     domains: ['api.shop.example.com'], status: 'running', services: [svc('api', 3000, 2, 1)] },
   { id: 'shop--production--cron', name: 'cron', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
@@ -233,10 +233,11 @@ function cloneAppMock(id, b = {}) {
     if (given.length) o.domains = given
     else {
       delete o.domains
-      for (const k of edge) if (o[k] && !(k === 'allow_ips' && o.tcp_port)) { dropped.push(`service ${sv.name}: ${k}`); delete o[k] }
+      for (const k of edge) if (o[k] && !(k === 'allow_ips' && (o.tcp_port || o.udp_port))) { dropped.push(`service ${sv.name}: ${k}`); delete o[k] }
       if (o.autoscale?.requests_per_second) { dropped.push(`service ${sv.name}: autoscale.requests_per_second`); o.autoscale = { ...o.autoscale, requests_per_second: undefined } }
     }
     if (o.tcp_port) o.tcp_port = 10950
+    if (o.udp_port) o.udp_port = 10951
     if (o.files && !values) {
       for (const f of o.files.filter((f) => f.secret)) dropped.push(`service ${sv.name}: file ${f.path} (secret)`)
       o.files = o.files.filter((f) => !f.secret)
@@ -1206,9 +1207,9 @@ function appDetail(id) {
       source: s.from_app ? { from_app: s.from_app } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'], platforms: ['linux/amd64', 'linux/arm64'] } : {}) } : undefined,
       databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
-        name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
-        cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port ? '/healthz' : undefined,
-        tcp_port: v.tcp_port, allow_ips: v.allow_ips,
+        name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port && !v.udp_port ? s.domains : undefined,
+        cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port && !v.udp_port ? '/healthz' : undefined,
+        tcp_port: v.tcp_port, udp_port: v.udp_port, allow_ips: v.allow_ips,
         ...(!v.port && s.environment === 'production' ? { memory_max_mb: 2048 } : {}),
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
@@ -2335,6 +2336,7 @@ function appTemplateMock(id, b = {}) {
     if (o.domains) o.domains = o.domains.map((x) => domain(x, 'Domain of ' + sv.name))
     if (o.redirect_from) o.redirect_from = o.redirect_from.map((x) => domain(x, 'Redirect to ' + sv.name + ' from'))
     if (o.tcp_port) { notes.push(`service ${sv.name}: tcp_port ${o.tcp_port} is unique in the cluster: left out`); delete o.tcp_port }
+    if (o.udp_port) { notes.push(`service ${sv.name}: udp_port ${o.udp_port} is unique in the cluster: left out`); delete o.udp_port }
     if (o.basic_auth) { notes.push(`service ${sv.name}: basic_auth (password hashes) left out`); delete o.basic_auth }
     delete o.maintenance
     for (const dep of o.depends_on ?? []) if (renamed[dep.database]) dep.database = renamed[dep.database]
@@ -3936,7 +3938,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     for (const a of as) {
       const want = a.services.reduce((n, s) => n + s.count, 0), have = a.services.reduce((n, s) => n + s.running, 0)
       nodes.push({ id: a.id, kind: 'app', name: a.name, environment: a.environment, detail: a.image, status: !want ? 'sleeping' : !have ? 'stopped' : have < want ? 'partial' : 'running',
-        services: a.services.map((s) => ({ name: s.name, count: s.count, running: s.running, domains: s.domains, tcp_port: s.tcp_port })) })
+        services: a.services.map((s) => ({ name: s.name, count: s.count, running: s.running, domains: s.domains, tcp_port: s.tcp_port, udp_port: s.udp_port })) })
       if (a.domains?.length) edges.push({ from: 'edge', to: a.id, kind: 'route', labels: a.domains, service: a.services[0]?.name })
       for (const [db, envName, o] of links[a.id] ?? []) if (ds.some((d) => d.id === db)) edges.push({ from: a.id, to: db, kind: 'link', labels: [envName + (o?.role ? ` as ${o.role}` : '')] })
     }
@@ -4125,7 +4127,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
         const services = src.services.map((v) => {
           const c = { ...v, domains: undefined }
           if (!v.domains?.length) return c
-          for (const k of needDomain) if (c[k] != null && !(Array.isArray(c[k]) && !c[k].length) && !(k === 'allow_ips' && c.tcp_port)) { dropped.push(`service ${v.name}: ${k}`); delete c[k] }
+          for (const k of needDomain) if (c[k] != null && !(Array.isArray(c[k]) && !c[k].length) && !(k === 'allow_ips' && (c.tcp_port || c.udp_port))) { dropped.push(`service ${v.name}: ${k}`); delete c[k] }
           if (c.autoscale?.requests_per_second) { dropped.push(`service ${v.name}: autoscale.requests_per_second`); c.autoscale = { ...c.autoscale, requests_per_second: undefined } }
           return c
         })
@@ -5186,7 +5188,7 @@ function edgeMock(method, p, body) {
   if (p === '/api/edge/routes') {
     const routes = []
     for (const a of apps) for (const s of a.services) {
-      if (s.tcp_port) continue
+      if (s.tcp_port || s.udp_port) continue
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
@@ -5200,7 +5202,10 @@ function edgeMock(method, p, body) {
     routes.push({ domain: 'shop.example.org', kind: 'redirect', app: 'shop--production--web', project: 'shop', environment: 'production', service: 'web', target: 'shop.example.com', running: 3, count: 3 })
     routes.push({ domain: 'status.example.com', kind: 'status', project: 'shop', target: 'shop', running: 0, count: 0 })
     routes.sort((a, b) => a.domain.localeCompare(b.domain) || (a.path ?? '').localeCompare(b.path ?? ''))
-    return { routes, tcp: [{ port: 10883, app: 'shop--production--web', project: 'shop', environment: 'production', service: 'mqtt', target_port: 1883, allow_ips: 1, running: 1, count: 1 }] }
+    return { routes, tcp: [
+      { port: 10478, protocol: 'tcp', app: 'shop--production--web', project: 'shop', environment: 'production', service: 'turn', target_port: 3478, running: 1, count: 1 },
+      { port: 10479, protocol: 'udp', app: 'shop--production--web', project: 'shop', environment: 'production', service: 'turn', target_port: 3478, running: 1, count: 1 },
+      { port: 10883, protocol: 'tcp', app: 'shop--production--web', project: 'shop', environment: 'production', service: 'mqtt', target_port: 1883, allow_ips: 1, running: 1, count: 1 }] }
   }
   if (p === '/api/edge/certificates') {
     const r = edgeMock('GET', '/api/edge/routes')

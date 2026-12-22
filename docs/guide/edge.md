@@ -597,6 +597,41 @@ services:
 
 Needs edge image 2.11-2 or newer (caddy-l4); `deploy/install.sh` updates it.
 
+## UDP services
+
+Game servers, DNS, WireGuard, syslog or a TURN server speak UDP: set the
+service's `udp_port`, or give a UDP port in the app form (service type
+**TCP / UDP**).
+
+```yaml
+services:
+  - name: dns
+    port: 53            # where the container listens (UDP, and TCP if it does)
+    udp_port: 10053     # where every edge node listens for UDP
+    tcp_port: 10054     # optional: the same service over TCP too
+    allow_ips: [203.0.113.0/24]
+```
+
+- The range is the TCP services' 10000-10999 (bootstrap.sh opens it for
+  UDP too), and one port belongs to one service whatever the protocol:
+  `udp_port` cannot be a port another service, or the same one, holds as
+  `tcp_port` (409 from another app, 422 within one).
+- The edge sorts datagrams into flows by the client's address and port;
+  each flow goes to one instance until it has been idle for 30 seconds,
+  then its next datagram may go to another.
+- Nomad cannot check UDP: a service with only a `udp_port` has no health
+  check and counts as healthy while it runs. Give it a
+  [`health`](/guide/concepts#health-checks) check of its own (a command,
+  or `tcp` when it also listens on TCP) so that the edge and deploys
+  wait for it to be ready. With a `tcp_port` as well, the TCP check is
+  the default.
+- `allow_ips` drops datagrams from other addresses. Behind a load
+  balancer the edge sees the balancer's address.
+- The app page and the Edge page show the port as `udp/:10053`; clones,
+  environment copies and previews get the lowest free port.
+
+Edge nodes behind a cloud firewall need the UDP range opened there too.
+
 ## Behind a CDN or load balancer
 
 With Cloudflare (proxied DNS) or a cloud load balancer in front of the
@@ -671,7 +706,7 @@ The client address: CrowdSec and the bouncer use the address the edge sees
 as the client, so behind a CDN or load balancer set `TRUSTED_PROXIES`
 ([above](#behind-a-cdn-or-load-balancer)); otherwise the proxy's own
 address would be banned. Private addresses are never banned (CrowdSec's
-whitelist). TCP services (`tcp_port`) are not checked. The access log also
+whitelist). TCP and UDP services (`tcp_port`, `udp_port`) are not checked. The access log also
 reaches [central logs](/guide/logs) (job `flotila-edge`).
 
 Turning it off removes the edge's key first (the edge stops checking), then

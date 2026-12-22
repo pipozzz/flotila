@@ -30,6 +30,10 @@ func TestDropDomainSettings(t *testing.T) {
 	if got := tcp.DropDomainSettings(); !slices.Equal(got, []string{"autoscale.requests_per_second"}) || len(tcp.AllowIPs) != 1 || tcp.Autoscale.CPU != 70 || tcp.Autoscale.RPS != 0 {
 		t.Fatalf("tcp: %v %+v", got, tcp)
 	}
+	udp := Service{Name: "wg", Port: 51820, UDPPort: 10820, AllowIPs: []string{"10.0.0.0/8"}}
+	if got := udp.DropDomainSettings(); len(got) != 0 || len(udp.AllowIPs) != 1 {
+		t.Fatalf("udp: %v %+v", got, udp)
+	}
 	var plain Service
 	if got := plain.DropDomainSettings(); len(got) != 0 {
 		t.Fatalf("nothing to drop: %v", got)
@@ -50,5 +54,16 @@ func TestDropSecretFiles(t *testing.T) {
 	only := Service{Files: []File{{Path: "/s", Secret: true}}}
 	if only.DropSecretFiles(); only.Files != nil {
 		t.Fatalf("files %v", only.Files)
+	}
+}
+
+func TestEdgePorts(t *testing.T) {
+	sv := Service{TCPPort: 10053, UDPPort: 10054}
+	if got := sv.EdgePorts(); !sv.Layer4() || !slices.Equal(got, []EdgePort{{"tcp", 10053}, {"udp", 10054}}) || got[1].Field() != "udp_port" {
+		t.Fatalf("edge ports %v", got)
+	}
+	var web Service
+	if web.Layer4() || web.EdgePorts() != nil {
+		t.Fatal("a web service has no edge ports")
 	}
 }

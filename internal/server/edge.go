@@ -238,7 +238,8 @@ type edgeRoute struct {
 }
 
 type tcpRoute struct {
-	Port        int    `json:"port"` // on every edge node
+	Port        int    `json:"port"`     // on every edge node
+	Protocol    string `json:"protocol"` // tcp or udp
 	App         string `json:"app"`
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
@@ -280,9 +281,11 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 			}
 		}
 		for _, sv := range a.Services {
-			if sv.TCPPort > 0 {
-				tcp = append(tcp, tcpRoute{Port: sv.TCPPort, App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
-					Target: sv.Port, AllowIPs: len(sv.AllowIPs), Running: running[sv.Name], Count: sv.Count})
+			if sv.Layer4() {
+				for _, p := range sv.EdgePorts() {
+					tcp = append(tcp, tcpRoute{Port: p.Port, Protocol: p.Proto, App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
+						Target: sv.Port, AllowIPs: len(sv.AllowIPs), Running: running[sv.Name], Count: sv.Count})
+				}
 				continue
 			}
 			for _, d := range sv.Domains {

@@ -105,6 +105,8 @@ func (sv *Service) CheckKind() string {
 		return ""
 	case sv.TCPPort > 0:
 		return CheckTCP
+	case sv.UDPPort > 0:
+		return "" // UDP only: no check unless the service has its own
 	}
 	return CheckHTTP
 }
@@ -140,7 +142,7 @@ var (
 func (sv *Service) validateHealth(pre string) []error {
 	h := sv.Check
 	if h == nil {
-		if sv.Port > 0 && sv.TCPPort == 0 && !strings.HasPrefix(sv.Health, "/") {
+		if sv.Port > 0 && !sv.Layer4() && !strings.HasPrefix(sv.Health, "/") {
 			return []error{errors.New(pre + "health_path must start with /")}
 		}
 		return nil

@@ -945,7 +945,13 @@ pools trusted), node `arch` on the Cluster page and `archs` in
 manifests' `.sig` tags, signed builds sign the index and each platform
 (`cosign.AttachAll`); followers get no constraint; Terraform
 `source.platforms`; `app/platforms.go`, `render/buildargs.go`,
-`render/placement.go`, `server/platforms.go`, docs/guide/builds.md).
+`render/placement.go`, `server/platforms.go`, docs/guide/builds.md); UDP services at the edge (a
+service's `udp_port`: caddy-l4 `udp/:<port>` listeners in the same `layer4`
+block with `udp/` upstreams, tag `flotila.udp=<port>`, one port range and
+uniqueness map with `tcp_port` (`app.EdgePorts`, `server/tcp.go`), no
+check unless its own `health`, bootstrap.sh opens 10000-10999/udp; Edge page
+`protocol`, app chip, Terraform `services.udp_port`; `app/udp.go`,
+`render/udp_test.go`, docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 

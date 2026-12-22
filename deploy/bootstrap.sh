@@ -994,12 +994,15 @@ or --no-firewall and firewall Nomad (4646-4648), Consul (8300-8302) yourself"
 		ss -Hltnp 2>/dev/null | awk '/"sshd"/ { sub(/.*:/, "", $4); print $4 }'
 	} | sort -un | tr '\n' ' ')
 	open=${ssh_ports% }
-	# Edge: HTTP(S) and the range of TCP services (a service's tcp_port).
-	[ "$EDGE" != true ] || open="$open 80 443 10000:10999"
+	# Edge: HTTP(S) and the range of TCP and UDP services (a service's
+	# tcp_port, udp_port).
+	open_udp=''
+	[ "$EDGE" != true ] || { open="$open 80 443 10000:10999"; open_udp=10000:10999; }
 	tmp=$(mktemp)
 	{
 		echo "# Written by flotila bootstrap.sh; re-run it to change."
 		echo "OPEN_TCP='$open'"
+		echo "OPEN_UDP='$open_udp'"
 		if [ -n "$public" ]; then echo "TRUSTED='$TRUSTED'" "IFACE=''"; else echo "TRUSTED=''" "IFACE='$IFACE'"; fi
 	} >"$tmp"
 	install_file "$tmp" $ETC/firewall.env 0644 || true
@@ -1026,6 +1029,7 @@ ipt -A FLOTILA-IN2 -i lo -j ACCEPT
 ipt -A FLOTILA-IN2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 ipt -A FLOTILA-IN2 -p icmp -j ACCEPT
 for p in $OPEN_TCP; do ipt -A FLOTILA-IN2 -p tcp --dport "$p" -j ACCEPT; done
+for p in ${OPEN_UDP:-}; do ipt -A FLOTILA-IN2 -p udp --dport "$p" -j ACCEPT; done
 # Containers never reach the cloud metadata service (user data can hold a
 # join token: cluster autoscaling).
 ipt -A FLOTILA-FWD2 -d 169.254.169.254 -j DROP

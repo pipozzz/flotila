@@ -274,26 +274,30 @@ job "flotila-edge" {
             prefix "flotila/caddytls"
           }
         {{- end }}
-        {{- /* TCP services (tag flotila.tcp=<port>, caddy-l4): a listener per
-               port on every edge node, raw TCP to the passing instances. Only
-               when there is one, so older edge images keep working. A port
-               claimed twice goes to the first service. Unlisted clients
-               (allow_ips) get their connection closed. */}}
-        {{- range services }}{{ if .Tags | contains "flotila" }}{{ range .Tags }}{{ if . | regexMatch "^flotila\\.tcp=[0-9]+$" }}{{ scratch.Set "tcp" true }}{{ end }}{{ end }}{{ end }}{{ end }}
+        {{- /* TCP and UDP services (tags flotila.tcp=<port> and
+               flotila.udp=<port>, caddy-l4): a listener per port on every
+               edge node, raw TCP (":<port>") or UDP ("udp/:<port>", a flow
+               per client address) to the passing instances. Only when there
+               is one, so older edge images keep working. A port claimed
+               twice goes to the first service. Unlisted clients (allow_ips)
+               get their connection closed (UDP: their packets dropped). */}}
+        {{- range services }}{{ if .Tags | contains "flotila" }}{{ range .Tags }}{{ if . | regexMatch "^flotila\\.(tcp|udp)=[0-9]+$" }}{{ scratch.Set "tcp" true }}{{ end }}{{ end }}{{ end }}{{ end }}
         {{- if scratch.Key "tcp" }}
           layer4 {
         {{- range services }}{{ if .Tags | contains "flotila" }}{{ $svc := .Name }}
-        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.tcp=[0-9]+$" }}{{ $port := . | regexReplaceAll "^flotila\\.tcp=" "" }}
-        {{- if not (scratch.Key (printf "tcp_%s" $port)) }}{{ scratch.Set (printf "tcp_%s" $port) true }}
+        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.(tcp|udp)=[0-9]+$" }}
+        {{- $proto := . | regexReplaceAll "^flotila\\.(tcp|udp)=.*$" "$1" }}{{ $port := . | regexReplaceAll "^flotila\\.(tcp|udp)=" "" }}
+        {{- $net := "" }}{{ if eq $proto "udp" }}{{ $net = "udp/" }}{{ end }}
+        {{- if not (scratch.Key (printf "%s_%s" $proto $port)) }}{{ scratch.Set (printf "%s_%s" $proto $port) true }}
         {{- with service $svc }}{{ $m := (index . 0).ServiceMeta }}
-            :{{ $port }} {
+            {{ $net }}:{{ $port }} {
         {{- with $m.flotila_allow }}
               @flotila_allowed remote_ip {{ . }}
               route @flotila_allowed {
         {{- else }}
               route {
         {{- end }}
-                proxy {{ range . }}{{ .Address }}:{{ .Port }} {{ end }}
+                proxy {{ range . }}{{ $net }}{{ .Address }}:{{ .Port }} {{ end }}
               }
             }
         {{- end }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}

@@ -382,6 +382,19 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   of a port twice, because a duplicate listener would stop the whole edge.
   Environment copies and previews get the lowest free port, as they get
   their own domains.
+- **UDP services** (a service's `udp_port`) are the same caddy-l4 block with
+  `udp/:<port>` listeners and `udp/<address>:<port>` upstreams (tag
+  `flotila.udp=<port>`): caddy-l4 sorts datagrams into flows per client
+  address, each flow proxied to one passing instance until idle (30 s).
+  TCP and UDP share one port range and one uniqueness map (a port belongs
+  to one service whatever its protocol, so a port number on the Edge page
+  or in a 409 always means one thing). Nomad and Consul cannot check UDP,
+  so a UDP-only service registers without a check unless it has its own
+  `health` (a command, or TCP when it also listens on TCP): healthy while
+  it runs, which is what the edge and a deploy then go by. Nothing else
+  changes on the nodes: the edge runs on the host network, Nomad's
+  Docker driver publishes a task's ports for both TCP and UDP, and
+  bootstrap.sh opens the range for UDP as well.
 - **DNS-01, any provider** (settings in Nomad variable `nomad/jobs/flotila-edge`):
   - `ACME_DNS` – default provider for all sites, e.g. `cloudflare {env.CF_API_TOKEN}`
   - `DNS_ZONES` – per-zone override, one `zone=provider config` per line;

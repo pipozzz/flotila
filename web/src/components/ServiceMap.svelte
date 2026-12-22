@@ -123,7 +123,7 @@
                 {#if n.status}<span class="ml-auto size-2 shrink-0 rounded-full {dot[n.status] ?? 'bg-faint'}" title={n.status}></span>{/if}
               </span>
               <span class="truncate text-[11px] text-faint">
-                {#if n.kind === 'app'}{n.services?.map((s) => `${s.name} ${s.running}/${s.count}`).join(' · ')}{:else if n.kind === 'database'}{n.detail}{:else if n.kind === 'edge'}domains and TCP ports{:else}external host{/if}
+                {#if n.kind === 'app'}{n.services?.map((s) => `${s.name} ${s.running}/${s.count}`).join(' · ')}{:else if n.kind === 'database'}{n.detail}{:else if n.kind === 'edge'}domains and TCP/UDP ports{:else}external host{/if}
               </span>
             </svelte:element>
           {/each}
