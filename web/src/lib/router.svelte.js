@@ -12,6 +12,7 @@
 //   #/logs[?project=…&…]     central logs: search and live tail
 //   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
 //   #/p/<project>/settings   project settings (admin)
+//   #/dashboards/<project>[/<id>]  project dashboards (viewers read, deployers edit)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
 //   #/import[/<p>/<e>][?from=heroku|render]  docker-compose, Heroku or Render → flotila.yaml (then plan)
@@ -43,6 +44,7 @@ function parse(h) {
       return { name: 'env', project: parts[1], env: parts[2] }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1] } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
+    case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'users': return { name: 'users' }
     case 'invite': return { name: 'invite', token: parts[1] ?? '' }
     case 'account': return { name: 'account' }
@@ -126,6 +128,7 @@ export const href = {
   editWatch: (n) => `#/watches/${encodeURIComponent(n)}/edit`,
   fromTemplate: (p, e, t) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/template${t ? '/' + encodeURIComponent(t) : ''}`,
   project: (p) => `#/p/${encodeURIComponent(p)}/settings`,
+  dashboards: (p, id) => `#/dashboards/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
   db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }
 export const go = (h) => { location.hash = h }

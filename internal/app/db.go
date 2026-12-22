@@ -1068,6 +1068,9 @@ type ProjectFile struct {
 	// IdleDays: the idle app report's window (0: no app_idle events or
 	// digest section); omitted keeps it (admins only).
 	IdleDays *int `json:"idle_days,omitempty"`
+	// Dashboards by ID (server/dashboards.go); omitted keeps them, and
+	// with --prune a listed set removes the dashboards it leaves out.
+	Dashboards map[string]map[string]any `json:"dashboards,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

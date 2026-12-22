@@ -121,6 +121,7 @@
           </button>
         {/each}
       </div>
+      <a href={href.dashboards(projectName)} class="btn-outline" title="Charts, checks, SLOs, log counts and live usage of {projectName} on one page"><Icon name="chart" class="size-3.5" />Dashboards</a>
       <ExportCode project={projectName} />
       {#if can.admin(projectName)}<a href={href.project(projectName)} class="btn-ghost size-9 px-0" aria-label="Project settings" title="Project settings"><Icon name="settings" /></a>{/if}
       <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>

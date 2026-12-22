@@ -2092,6 +2092,111 @@ function sizeSavings(list) {
 
 // Metrics history: smooth made-up curves with a daily rhythm.
 const histRanges = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '15d': 1296000 }
+// Project dashboards: shop has an overview (every kind of panel, one of
+// them naming an app that was deleted) and an on-call board; the others
+// have none (the empty state).
+const dashboards = {
+  shop: [
+    { id: 'overview', title: 'Production overview', description: 'What the on-call person looks at first.', range: '6h', version: 4, updated: new Date(Date.now() - 2 * 86400e3).toISOString(), by: 'jana',
+      panels: [
+        { id: 'a1', kind: 'app_metric', environment: 'production', app: 'web', chart: 'requests', x: 0, y: 0, w: 6, h: 4 },
+        { id: 'a2', kind: 'app_metric', environment: 'production', app: 'web', chart: 'latency', x: 6, y: 0, w: 6, h: 4 },
+        { id: 'a3', kind: 'check', check: 'storefront', x: 0, y: 4, w: 4, h: 4 },
+        { id: 'a4', kind: 'slo', environment: 'production', app: 'web', service: 'web', x: 4, y: 4, w: 4, h: 4 },
+        { id: 'a5', kind: 'log_count', search: 'a1b2c3d4e5f6', title: 'Checkout errors', x: 8, y: 4, w: 4, h: 4 },
+        { id: 'a6', kind: 'db_metric', environment: 'production', database: 'main', chart: 'memory', x: 0, y: 8, w: 4, h: 4 },
+        { id: 'a7', kind: 'custom_metric', environment: 'production', app: 'web', chart: 'c41d9e07', x: 4, y: 8, w: 4, h: 4 },
+        { id: 'a8', kind: 'app_metric', environment: 'production', app: 'legacy', chart: 'cpu', x: 8, y: 8, w: 4, h: 4 },
+        { id: 'a9', kind: 'usage', environment: 'production', x: 0, y: 12, w: 8, h: 5 },
+        { id: 'a10', kind: 'node_metric', chart: 'node_cpu', x: 8, y: 12, w: 4, h: 5 },
+      ] },
+    { id: 'on-call', title: 'On-call', range: '1h', version: 1, updated: new Date(Date.now() - 6 * 3600e3).toISOString(), by: 'peter',
+      panels: [
+        { id: 'b1', kind: 'log_count', environment: 'production', log: { level: 'error' }, x: 0, y: 0, w: 8, h: 3 },
+        { id: 'b2', kind: 'check', check: 'checkout', x: 8, y: 0, w: 4, h: 3 },
+        { id: 'b3', kind: 'app_metric', environment: 'production', app: 'api', chart: 'errors', x: 0, y: 3, w: 12, h: 4 },
+      ] },
+  ],
+}
+const dashSummary = (d) => ({ id: d.id, title: d.title, description: d.description, range: d.range, panels: d.panels.length, version: d.version, updated: d.updated, by: d.by })
+function dashProblems(project, d) {
+  const out = {}
+  for (const p of d.panels) {
+    if (p.app && !apps.some((a) => a.id === `${project}--${p.environment}--${p.app}`)) out[p.id] = `app ${p.environment}/${p.app} is not in project ${project}`
+    if (p.database && !dbs.some((x) => x.id === `${project}--${p.environment}--${p.database}`)) out[p.id] = `database ${p.environment}/${p.database} is not in project ${project}`
+    if (p.check && !checksMock.some((c) => c.id === `${project}--${p.check}`)) out[p.id] = `uptime check ${p.check} is not in project ${project}`
+  }
+  return Object.keys(out).length ? { problems: out } : {}
+}
+async function dashboardsMock(method, project, id, panel, url, body) {
+  if (!projects.some((x) => x.name === project)) fail(404, 'not found')
+  const list = (dashboards[project] ??= [])
+  if (!id) return { dashboards: list.map(dashSummary).sort((a, b) => a.title.localeCompare(b.title)), max: 20, max_panels: 50 }
+  const i = list.findIndex((d) => d.id === id)
+  if (method === 'PUT') {
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) fail(422, 'id: lowercase letters, digits and dashes, at most 40 characters')
+    const title = (body.title ?? '').trim()
+    if (!title || title.length > 80) fail(422, 'title: one line of at most 80 characters')
+    if ((body.panels ?? []).length > 50) fail(422, 'at most 50 panels')
+    if (i < 0 && list.length >= 20) fail(422, `project ${project} has 20 dashboards, the most it may have`)
+    const cur = i >= 0 ? list[i].version : 0
+    if (body.version !== undefined && body.version !== cur) fail(409, body.version === 0 ? `dashboard ${id} exists: pick another id or open it` : 'dashboard changed since you read it: reload it and apply your change again')
+    for (const [n, p] of (body.panels ?? []).entries()) {
+      if (p.app && !apps.some((a) => a.id === `${project}--${p.environment}--${p.app}`) && !(i >= 0 && list[i].panels.some((o) => o.id === p.id && o.app === p.app))) fail(422, `panel ${n + 1}: app ${p.environment}/${p.app} is not in project ${project}`)
+    }
+    const d = { id, title, description: (body.description ?? '').trim(), range: body.range || '1h', panels: body.panels.map((p) => ({ ...p, id: p.id || Math.random().toString(16).slice(2, 10) })), version: cur + 1, updated: new Date().toISOString(), by: me.name }
+    if (i >= 0) list[i] = d; else list.push(d)
+    return { ...structuredClone(d), project, ...dashProblems(project, d) }
+  }
+  if (i < 0) fail(404, 'no such dashboard')
+  const d = list[i]
+  if (method === 'DELETE') { list.splice(i, 1); return null }
+  if (!panel) return { ...structuredClone(d), project, ...dashProblems(project, d) }
+  const p = d.panels.find((x) => x.id === panel) ?? fail(404, 'no such panel')
+  const why = dashProblems(project, { panels: [p] }).problems?.[p.id]
+  if (why) fail(404, why)
+  const range = url.searchParams.get('range') || d.range
+  const h = (kind, oid) => history(kind, oid, range)
+  const one = (hh, key) => { const c = hh.charts.find((x) => x.key === key); return { kind: p.kind, range, start: hh.start, end: hh.end, step: hh.step, chart: c ? { ...c, series: p.service ? c.series.filter((x) => x.name === p.service) : c.series } : undefined } }
+  switch (p.kind) {
+    case 'app_metric': {
+      const aid = `${project}--${p.environment}--${p.app}`, hh = h('apps', aid), out = one(hh, p.chart)
+      if (out.chart) return out
+      // Edge charts: the mock's history knows the services' domains only from the app's detail.
+      const web = (appDetail(aid).app.services ?? []).filter((v) => v.domains?.length && (!p.service || v.name === p.service))
+      if (!web.length) return { ...out, chart: { key: p.chart, title: p.chart, series: [], error: 'no such chart for this app: it has no web service with a domain' } }
+      const [title, unit, base, amp] = { requests: ['Requests', 'per_second', 40, 25], errors: ['Server errors (5xx)', 'per_second', 0.05, 0.04], latency: ['Latency (p95)', 'seconds', 0.09, 0.04],
+        traffic_out: ['Traffic out', 'bytes_per_second', 9e5, 5e5], traffic_in: ['Traffic in', 'bytes_per_second', 4e4, 2e4] }[p.chart]
+      const shape = hh.charts[0].series[0].points
+      return { ...out, chart: { key: p.chart, title, unit, series: web.map((v, i) => ({ name: v.name, points: shape.map(([t], j) => [t, Math.max(0, base + amp * Math.sin(t / 5400 + i) + amp * 0.3 * Math.sin(j / 3 + i))]) })) } }
+    }
+    case 'db_metric': return one(h('dbs', `${project}--${p.environment}--${p.database}`), p.chart)
+    case 'node_metric': return one(h('cluster', ''), p.chart)
+    case 'custom_metric': {
+      const r = customMetrics('GET', `${project}--${p.environment}--${p.app}`, '', url, undefined)
+      const c = r.charts.find((x) => x.key === p.chart) ?? fail(404, `app ${p.environment}/${p.app} has no saved chart ${p.chart}`)
+      return { kind: p.kind, range, start: r.start, end: r.end, step: r.step, chart: c }
+    }
+    case 'check': {
+      const c = checksMock.find((x) => x.id === `${project}--${p.check}`)
+      return { kind: p.kind, range, check: checkView(c, true) }
+    }
+    case 'slo': {
+      const v = sloViews([`${project}--${p.environment}--${p.app}`], true).find((x) => x.service === p.service) ?? fail(404, `service ${p.service} of ${p.environment}/${p.app} has no objectives (slo)`)
+      return { kind: p.kind, range, slo: v }
+    }
+    case 'log_count': {
+      const rng = histRanges[range], step = Math.max(60, Math.round(rng / 60 / 60) * 60), end = Math.ceil(Date.now() / 1000 / step) * step, start = end - rng
+      const base = p.search ? 3 : p.log?.level === 'error' ? 6 : 40
+      const pts = []
+      for (let t = start; t < end; t += step) pts.push([t, Math.max(0, Math.round(base * (1 + Math.sin(t / 2400)) + (t % 7 === 0 ? base * 4 : 0) * (Math.sin(t / 333) > 0.6 ? 1 : 0)))])
+      return { kind: p.kind, range, start, end, step, total: pts.reduce((n, x) => n + x[1], 0), chart: { key: 'lines', title: 'Log lines', unit: 'count', series: [{ name: 'lines', points: pts }] } }
+    }
+    case 'usage': return { kind: p.kind, range, usage: await handleInner('GET', `/api/usage?project=${project}${p.environment ? `&environment=${p.environment}` : ''}`, undefined, {}) }
+  }
+  fail(422, 'unknown panel kind')
+}
+
 // Custom app metrics: what shop/production/web exposes, its saved charts.
 const customNames = ['http_requests_total', 'http_request_duration_seconds_bucket', 'jobs_enqueued_total', 'jobs_failed_total', 'queue_depth', 'db_pool_in_use']
 const customLabels = { http_requests_total: { code: ['200', '302', '404', '500'], method: ['GET', 'POST'] }, http_request_duration_seconds_bucket: { le: ['0.1', '0.5', '1', '+Inf'], route: ['/', '/cart', '/checkout'] },
@@ -4921,6 +5026,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     return { project: pr.name, pricing, items, environments, total, budget, savings: { range: '7d', cpu: sv.cpu, memory_mb: sv.memory_mb, cost: price(sv.cpu, sv.memory_mb, 0) } }
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/dashboards(?:\/([^/]+))?(?:\/panels\/([^/]+))?$/))) return dashboardsMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), m[3] && decodeURIComponent(m[3]), url, body)
   if (p === '/api/usage') {
     // Live usage: each service and database, used now about a third of the CPU and half of the memory it reserves.
     const qp = url.searchParams.get('project'), qe = url.searchParams.get('environment')

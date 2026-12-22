@@ -2196,6 +2196,29 @@ the window's start once per replica and cached 30 s (a page asks for every
 chart at once); the UI shares one answer per window across charts. A
 window is at most 31 days and answers the newest 200 markers.
 
+### Project dashboards
+
+A dashboard stores layout and names, never queries or IDs: a panel says
+`environment` + `app` (or a database, a check's name, a shared search's
+ID, a saved chart's ID), and the control plane resolves the names inside
+the project in the URL and builds the PromQL and LogsQL itself, through
+the same chart specs, saved-chart queries and `logFilter` as the
+features' own pages. A dashboard of one project therefore cannot point at
+another's data, even by a crafted save; the names are checked on save
+(422) and again on every read, so a panel whose app was deleted (or a
+project re-created under the same name) shows a problem and loads nothing.
+Panel data is one request per panel with the caller's identity, not one
+for the whole dashboard: panels load, fail and refresh on their own, and
+a slow Prometheus query does not hold up an uptime check. Node panels show
+cluster-wide data that viewers of a project do not otherwise see, so they
+load for admins only and only admins add or change one (a deployer may
+move it); a log count is read with the `logs` token scope. Saves are
+check-and-set on a version counted in the record (409 to the second
+editor), because layouts are edited for minutes and silently overwriting
+someone's arrangement is worse than asking them to reload. Limits (20
+dashboards, 50 panels, 64 KiB) bound one request's fan-out and the
+variable's size.
+
 ### Idle apps
 
 The idle report stores nothing it can derive: requests come from the

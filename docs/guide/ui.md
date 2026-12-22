@@ -162,6 +162,61 @@ changed against the deploy before) and, for older or other changes, from the
 [event log](/guide/events) (10,000 events). The markers of a window come
 from `GET /api/apps/{id}/markers?from=&to=` (and `/api/dbs/{id}/markers`).
 
+## Dashboards
+
+A project can have up to 20 **dashboards**: a grid of panels that puts what
+the project's apps, databases and checks already measure on one page, with
+one time range for all of them. Open them with **Dashboards** on an
+environment's page (`#/dashboards/<project>`). Everybody who sees the
+project reads them; its deployers create, arrange and remove them.
+
+| Panel | Shows |
+|---|---|
+| App metrics | one chart of an app's [metrics history](#metrics-history) (CPU, memory, instances, restarts, requests, 5xx, latency, traffic), optionally one service's line |
+| Database metrics | CPU, memory or restarts of a database |
+| Custom metric chart | a [saved chart](/guide/app-metrics) of an app's own metrics |
+| Node metrics | CPU, memory or disk per node, or the edge's requests and traffic; loads for admins only, like the Cluster page |
+| Uptime check | a check of the project: status, uptime over 24 hours, 7 and 30 days, response time, daily bars of 30 days |
+| SLO | a web service's [objectives](/guide/slo): budget left and the burn rate |
+| Log count | the lines of a [saved search](/guide/logs) shared with the project, or of an environment, app, service, level and text, counted over the range |
+| Live usage | every service and database of the project (or one environment): instances, CPU and memory now |
+
+**Edit** turns the grid into a layout editor: drag a panel by its header to
+move it, drag its lower right corner to resize it (12 columns; the panels
+below move out of the way), and use **Add panel** to pick what it shows.
+The keyboard works too: focus a panel's handle and move it with the arrow
+keys (Shift + arrows resizes). **Save** stores the layout; when somebody
+else saved the dashboard meanwhile, the save is refused and the dialog
+offers to reload it. Each panel loads on its own, shows its own error (the
+API's message) and is refreshed every minute while the page is visible.
+
+Panels name what they show by environment and name, never by a query: the
+control plane builds every PromQL and LogsQL query itself from the names,
+like the pages the panels come from, and only inside the dashboard's
+project. Names are checked when the dashboard is saved and again whenever it
+is read: a panel whose app, database, check, saved chart or search was
+deleted says so and loads nothing until it is changed. Node panels are
+added or changed by admins only (a deployer may still move or keep them),
+and a log count needs a token's `logs` scope.
+
+A dashboard is stored in `flotila/dashboards/<project>/<id>` (at most 50
+panels and 64 KiB) and goes with the project in [`flotila.yaml`](/guide/as-code):
+
+```yaml
+dashboards:
+  overview:
+    title: Overview
+    range: 6h
+    panels:
+      - {kind: app_metric, environment: production, app: web, chart: requests, x: 0, y: 0, w: 6, h: 4}
+      - {kind: check, check: storefront, x: 6, y: 0, w: 6, h: 4}
+      - {kind: log_count, environment: production, log: {level: error}, x: 0, y: 4, w: 12, h: 3}
+```
+
+Left out, `dashboards` keeps the project's dashboards; listed, plan and
+apply create and update the ones it names, and `--prune` removes the others.
+The API is in the [reference](/reference/api) (`/api/projects/{project}/dashboards`).
+
 ## Terminal
 
 App and database pages have a **Terminal** card: a shell (bash, else sh) in a

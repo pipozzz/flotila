@@ -415,6 +415,14 @@ export const api = {
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),
   // Live usage per service and database (flotila top): { at, rows: [{kind, id, project, environment, name, service,
   // db_kind, status, running, desired, cpu, cpu_reserved, memory_mb, memory_reserved_mb, memory_max_mb, restarts}], metrics_error }
+  // Project dashboards (viewer reads, deployer saves): the list, one with its panels'
+  // problems, create/replace (version: the one read, 0 = create only; 409 when it
+  // moved on), delete, and one panel's data over a range.
+  dashboards: (project) => req('GET', `/api/projects/${enc(project)}/dashboards`),
+  dashboard: (project, id) => req('GET', `/api/projects/${enc(project)}/dashboards/${enc(id)}`),
+  putDashboard: (project, id, body) => req('PUT', `/api/projects/${enc(project)}/dashboards/${enc(id)}`, body),
+  deleteDashboard: (project, id) => req('DELETE', `/api/projects/${enc(project)}/dashboards/${enc(id)}`),
+  dashboardPanel: (project, id, panel, range, signal) => req('GET', `/api/projects/${enc(project)}/dashboards/${enc(id)}/panels/${enc(panel)}?range=${enc(range)}`, undefined, { signal }),
   usage: (project, environment) => req('GET', `/api/usage?${new URLSearchParams(Object.entries({ project, environment }).filter(([, v]) => v))}`),
   globalPolicies: () => req('GET', '/api/policies'),
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),

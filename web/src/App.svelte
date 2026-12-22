@@ -44,6 +44,7 @@
   import AutoscalingForm from './routes/AutoscalingForm.svelte'
   import TemplateDeploy from './routes/TemplateDeploy.svelte'
   import Project from './routes/Project.svelte'
+  import Dashboards from './routes/Dashboards.svelte'
   import Environment from './routes/Environment.svelte'
   import AppDetail from './routes/AppDetail.svelte'
   import DbDetail from './routes/DbDetail.svelte'
@@ -237,6 +238,12 @@
                       </a>
                     </li>
                   {/each}
+                  <li>
+                    <a href={href.dashboards(p.name)} aria-current={cur.name === 'dashboards' && cur.project === p.name ? 'page' : undefined}
+                      class="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] {cur.name === 'dashboards' && cur.project === p.name ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}">
+                      <Icon name="chart" class="size-3.5" /><span class="flex-1 truncate">Dashboards</span>
+                    </a>
+                  </li>
                 </ul>
               {/if}
             </li>
@@ -390,6 +397,8 @@
           {#key JSON.stringify(cur.query)}<Traces query={cur.query} />{/key}
         {:else if cur.name === 'notifications' && can.admin()}
           <Notifications />
+        {:else if cur.name === 'dashboards'}
+          {#key cur.project}<Dashboards project={cur.project} id={cur.id} />{/key}
         {:else if cur.name === 'project' && can.admin(cur.project)}
           {#key cur.project}<Project project={cur.project} />{/key}
         {:else if cur.name === 'account'}

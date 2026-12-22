@@ -22,6 +22,8 @@ package server
 //	        env_groups: [mail, stripe]
 //	        services: [{name: web, port: 2368, domains: [blog.example.com]}]
 //	        notes: "Runbook: ..."
+//	dashboards:
+//	  overview: {title: Overview, range: 6h, panels: [{kind: app_metric, environment: production, app: blog, chart: requests, x: 0, y: 0, w: 6, h: 4}]}
 //
 // The file is the whole truth for what it names: a field left out is empty
 // (not "keep"), except that secrets are never exported, so an env value (of
@@ -63,7 +65,7 @@ type (
 
 // change is one step of a plan.
 type change struct {
-	Kind   string   `json:"kind"`   // project | database | env_group | app | notes
+	Kind   string   `json:"kind"`   // project | database | env_group | app | notes | dashboard
 	ID     string   `json:"id"`     // project name, database/app ID, or env group (groupID)
 	Action string   `json:"action"` // create | update | delete
 	Fields []string `json:"fields,omitempty"`
@@ -221,6 +223,12 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		envs[e] = env
 	}
 	doc["environments"] = envs
+	if ds, err := s.exportDashboards(name); err != nil {
+		httpErr(w, 500, err)
+		return
+	} else if len(ds) > 0 {
+		doc["dashboards"] = ds
+	}
 	js, err := json.Marshal(doc)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -889,6 +897,49 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			body: map[string]any{"text": fn.text}})
 	}
 
+	// Dashboards the file names, after the apps they show.
+	if d.Dashboards != nil {
+		if len(d.Dashboards) > app.DashboardsMax {
+			return nil, fmt.Errorf("dashboards: at most %d", app.DashboardsMax)
+		}
+		cur := map[string]*store.StoredDashboard{}
+		if old != nil {
+			list, err := s.store.ListDashboards(d.Project)
+			if err != nil {
+				return nil, err
+			}
+			for _, x := range list {
+				cur[x.ID] = x
+			}
+		}
+		for _, did := range slices.Sorted(maps.Keys(d.Dashboards)) {
+			if !app.ValidDashboardID(did) {
+				return nil, fmt.Errorf("dashboards: %q: lowercase letters, digits and dashes, at most 40 characters", did)
+			}
+			want, err := readDashboardBody(did, d.Dashboards[did])
+			if err != nil {
+				return nil, err
+			}
+			if c, ok := cur[did]; ok {
+				if f := diff(canonDashboard(&c.Dashboard), canonDashboard(want)); len(f) > 0 {
+					pl.Changes = append(pl.Changes, change{Kind: "dashboard", ID: did, Action: "update", Fields: f, body: want})
+				}
+			} else {
+				pl.Changes = append(pl.Changes, change{Kind: "dashboard", ID: did, Action: "create", body: want})
+			}
+		}
+		for _, did := range slices.Sorted(maps.Keys(cur)) {
+			if _, named := d.Dashboards[did]; named {
+				continue
+			}
+			if prune {
+				pl.Changes = append(pl.Changes, change{Kind: "dashboard", ID: did, Action: "delete"})
+			} else {
+				pl.Notes = append(pl.Notes, "dashboard "+did+" is not in the file (kept; --prune deletes it)")
+			}
+		}
+	}
+
 	// Prune: apps and databases in the file's environments that the file
 	// does not name. Databases keep their data (no purge).
 	var gone []string
@@ -1226,6 +1277,10 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 			continue
 		case c.Kind == "notes":
 			e = s.internal(r, http.MethodPut, s.putNote, c.route, c.ID, "", c.body)
+		case c.Kind == "dashboard" && c.Action == "delete":
+			e = s.internalDashboard(r, http.MethodDelete, pl.Project, c.ID, nil)
+		case c.Kind == "dashboard":
+			e = s.internalDashboard(r, http.MethodPut, pl.Project, c.ID, c.body)
 		case c.Kind == "project":
 			e = s.internalProject(r, c.ID, c.body)
 		case c.Kind == "database" && c.Action == "delete":

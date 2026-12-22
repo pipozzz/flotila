@@ -457,6 +457,41 @@ GET    /api/projects/{project}/idle[?days=1-90]  apps unused over the project's 
                                  "suggestions" (sleep_after|pause|delete),"idle_since"}],"idle",
                                  "unknown","idle_cost","errors"}; idle first, costliest first;
                                  see [Idle apps](/guide/costs#idle-apps)
+GET    /api/projects/{project}/dashboards  the project's dashboards (viewer): {"dashboards":
+                                 [{id,title,description,range,panels (count),version,updated,
+                                 by}],"max" (20),"max_panels" (50)}; see
+                                 [Dashboards](/guide/ui#dashboards)
+GET    /api/projects/{project}/dashboards/{id}  one dashboard (viewer): {id,title,description,
+                                 range (1h|6h|24h|7d|15d),panels:[{id,kind,title,x,y,w,h,
+                                 environment,app,database,service,chart,check,search,log:{level,
+                                 q}}],project,version,updated,by,"problems":{panel id: why}};
+                                 a panel naming what is no longer in the project is listed in
+                                 problems and loads no data
+PUT    /api/projects/{project}/dashboards/{id}  {title,description,range,panels,version}
+                                 (deployer): creates (201) or replaces (200) it; version is the
+                                 one read (0: create only), another one answers 409, left out
+                                 the save replaces what is stored; kinds app_metric
+                                 (environment, app, chart cpu|memory|instances|restarts|
+                                 requests|errors|latency|traffic_out|traffic_in, service),
+                                 db_metric (environment, database, chart cpu|memory|restarts),
+                                 custom_metric (environment, app, chart: a saved chart's ID),
+                                 node_metric (chart node_cpu|node_memory|node_disk|
+                                 edge_requests|edge_traffic; added or changed by admins only,
+                                 403), check (check: the name of a check of the project), slo
+                                 (environment, app, service), log_count (search: a shared
+                                 saved search of the project, or environment, app, service and
+                                 log {level, q}), usage (environment); names checked in the
+                                 project (422), at most 20 dashboards, 50 panels, 64 KiB
+                                 (413), places on a 12-column grid (w 2-12, h 2-12)
+DELETE /api/projects/{project}/dashboards/{id}  (deployer) removes it
+GET    /api/projects/{project}/dashboards/{id}/panels/{panel}?range=  one panel's data
+                                 (viewer): {kind,range,start,end,step,"chart" (metric kinds and
+                                 log_count, as in the metrics history),"total" (log_count),
+                                 "check" (as GET /api/checks/{id}),"slo" (as one service of GET
+                                 /api/apps/{id}/slo),"usage" (as GET /api/usage)}; range
+                                 defaults to the dashboard's; 404 when what the panel names is
+                                 gone, 403 node metrics for non-admins and log counts for tokens
+                                 without the logs scope, 503 without Prometheus or central logs
 GET    /api/projects/{project}/digest[?period=day|week]  the digest of the period ending now
                                  (default: the digest's own): {"title","text","html","report":
                                  {deploys,builds,alerts,incidents,uptime,slos,cost,
