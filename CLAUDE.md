@@ -1430,7 +1430,17 @@ except `adminOpenPaths`, `edge_enforces` from the edge job's template;
 `--rotate-token` (variable merged, then the node file, waits for the new
 token) and `--admin-allow CIDR,...|private|off`; Hardening card on the
 Users page, break-glass reason on the login form; `server/hardening.go`,
-`render/edgeadmin_test.go`, `Hardening.svelte`, docs/guide/hardening.md).
+`render/edgeadmin_test.go`, `Hardening.svelte`, docs/guide/hardening.md);
+first-run setup (`GET /api/login/hint` without sign-in: only `no_users`,
+the login opens on the install token; `GET/PATCH /api/setup` admin: steps
+admin/backups/notifications/registry/project done from the cluster each
+time, skips and the checklist's dismissal check-and-set in `flotila/setup`;
+`POST /api/setup/admin` creates the first admin only under a free name (409)
+and the UI signs in with it; Setup page, Overview "Setup checklist" with the
+health checks, empty Overview with New project / From a template / Install
+the CLI, Setup in the sidebar while open; `?mock&fresh` walks the first run;
+`server/setup.go`, `store/setup.go`, `Setup.svelte`, `SetupChecklist.svelte`,
+`lib/setup.svelte.js`, docs/guide/getting-started.md).
 
 What is planned next: the open GitHub issues.
 

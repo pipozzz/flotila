@@ -32,7 +32,7 @@ flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
 
   Open      https://admin.example.com
   Sign in   with the install token: sudo cat /etc/flotila/flotila-token
-            then add your user under Users (and turn on two-factor sign-in)
+            the Setup page then creates your admin account (with two-factor sign-in)
   CLI       flotila login https://admin.example.com
 
 Health (flotila doctor):

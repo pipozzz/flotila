@@ -4370,6 +4370,13 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   const p = url.pathname
   let m
   // The demo opens on the login screen; any name and password get in.
+  // ?fresh: nobody has an account; the install token (anything of 8+
+  // characters but an flt_ token) signs in as root.
+  if (p === '/api/login/hint') return { no_users: users.length === 0 }
+  if (p === '/api/me' && token && freshMock && !token.startsWith('flt_')) {
+    if (token.length < 8) throw Object.assign(new Error('unauthorized'), { status: 401 })
+    signedIn = true; return { ...structuredClone(me), via: 'root' }
+  }
   if (p === '/api/me' && token) {
     if (!/^flt_\w{8,}$/.test(token)) throw Object.assign(new Error('unauthorized'), { status: 401 })
     signedIn = true; return { ...structuredClone(me), via: 'token' }
@@ -4567,6 +4574,22 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       { id: 'two_factor', category: 'security', title: 'Two-factor sign-in of admins', status: 'warn', finding: '1 of 2 admins sign in with a password alone: ops', items: ['ops'], hint: 'turn on two-factor sign-in (Account page: an authenticator app or a passkey)', docs: '/guide/sign-in' },
       { id: 'schema', category: 'platform', title: 'Data schema', status: 'ok', finding: 'schema v60, flotila dev, writable', docs: '/guide/upgrading' },
     ]
+    // A fresh cluster: one node, no domains, backups and registry not set up.
+    if (freshMock) {
+      const set = (id, v) => Object.assign(checks.find((c) => c.id === id), { items: undefined, hint: undefined }, v)
+      set('raft', { finding: '1 server (no failure tolerated: add two servers for high availability)', status: 'warn', hint: 'join two more servers (bootstrap.sh on two more machines)' })
+      set('nodes', { finding: '1 node(s) ready' })
+      set('disk', { status: 'ok', finding: 'every node under 80% disk and memory' })
+      set('certificates', { status: 'ok', finding: 'no domains yet' })
+      set('backups', backupRepo.configured ? { status: 'ok', finding: 'no databases or volumes to back up yet' } : { status: 'fail', finding: 'no backup repository: scheduled backups fail', hint: 'set one up on the Setup or System page' })
+      set('drills', { status: 'ok', finding: 'no databases to drill yet' })
+      set('components', { status: 'ok', finding: '2 installed, healthy and current' })
+      set('registry', regMock.address || regMock.domain ? { finding: `${regMock.address || regMock.domain} answers (401)` } : { finding: 'no build registry (git builds are off)' })
+      const admins = users.filter((u) => u.role === 'admin')
+      set('two_factor', !admins.length ? { status: 'warn', finding: 'no admin accounts: only the install token signs in', hint: 'create your admin account (Setup page)' }
+        : admins.every((u) => u.totp || u.passkeys || (u.name === me.name && (totp.enabled || passkeys.length))) ? { status: 'ok', finding: `all ${admins.length} admin(s) use two-factor sign-in` }
+        : { status: 'warn', finding: `${admins.length} admin(s) sign in with a password alone`, hint: 'turn on two-factor sign-in (Account page: an authenticator app or a passkey)' })
+    }
     const counts = { ok: 0, warn: 0, fail: 0 }
     for (const c of checks) counts[c.status]++
     return { checked: new Date().toISOString(), status: counts.fail ? 'fail' : counts.warn ? 'warn' : 'ok', counts, checks }
@@ -4691,6 +4714,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/registry/retention')) return retentionMock(method, p, body)
   if (p === '/api/system/rerender') return rerenderMock(method)
   if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
+  if (p === '/api/setup' || p === '/api/setup/admin') return setupMock(method, p, body)
   if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages|licenses)$/.test(p)) return scanMock(method, p, body, url)
   if (p === '/api/edge/waf') return wafMock(url.searchParams.get('domain'))
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
@@ -7526,10 +7550,59 @@ function mockPipeline(pr) {
   return { project: pr.name, pipeline: structuredClone(pl), checked: new Date(now - 12e3).toISOString(), apps: out }
 }
 
+// ---- first-run setup (GET/PATCH /api/setup, POST /api/setup/admin) ----
+// Done comes from the demo's state; skips and the dismissal are kept here.
+const setupRec = { skipped: {}, dismissed: null }
+function setupMock(method, p, body) {
+  if (me.role !== 'admin') fail(403, 'forbidden')
+  if (p === '/api/setup/admin') {
+    const { username = '', password = '' } = body ?? {}
+    if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(username)) fail(422, `username "${username}": 2-31 lowercase letters, digits, dashes`)
+    if (['root', 'dev'].includes(username)) fail(422, `username "${username}" is reserved`)
+    if (password.length < 10) fail(422, 'password must be at least 10 characters')
+    if (users.some((u) => u.name === username)) fail(409, `user ${username} exists: sign in as ${username}, or pick another name`)
+    users.push({ name: username, role: 'admin', has_password: true, tokens: 0, created: new Date().toISOString(), projects: [], totp: false, passkeys: 0, sso: {}, bindings: [] })
+    me.name = username; me.role = 'admin'
+    return { name: username, role: 'admin' }
+  }
+  const by = me.name
+  if (method === 'PATCH') {
+    const ids = ['admin', 'backups', 'notifications', 'registry', 'project']
+    if (!body?.steps && body?.dismissed === undefined) fail(422, 'nothing to change: {"steps": {"backups": "skipped"}} or {"dismissed": true}')
+    for (const [id, state] of Object.entries(body.steps ?? {})) {
+      if (!ids.includes(id)) fail(422, `steps: "${id}" is not a step (admin, backups, notifications, registry, project)`)
+      if (state === 'todo') delete setupRec.skipped[id]
+      else if (state === 'skipped') setupRec.skipped[id] ??= { at: new Date().toISOString(), by }
+      else fail(422, `steps.${id}: "${state}" is not skipped or todo`)
+    }
+    if (body.dismissed === false) setupRec.dismissed = null
+    else if (body.dismissed) setupRec.dismissed ??= { at: new Date().toISOString(), by }
+  }
+  const admins = users.filter((u) => u.role === 'admin' && !u.disabled).map((u) => u.name)
+  const facts = {
+    admin: [admins.length > 0, !admins.length ? 'no admin account yet' : admins.length === 1 ? `admin ${admins[0]}` : `${admins.length} admins`],
+    backups: [!!backupRepo.configured, backupRepo.configured ? backupRepo.repository : 'no repository: scheduled backups fail'],
+    notifications: [channels.length > 0, channels.length ? channels.map((c) => c.name).sort().join(', ') : 'no channel: failures and alerts reach nobody'],
+    registry: [!!(regMock.address || regMock.domain), regMock.address || regMock.domain || 'none: apps run images only (no git or local builds)'],
+    project: [projects.length > 0, projects.length ? `${projects.length} project${projects.length === 1 ? '' : 's'}` : 'no project yet'],
+  }
+  const titles = { admin: 'Admin account', backups: 'Backup repository', notifications: 'Notification channel', registry: 'Build registry', project: 'First project' }
+  const steps = Object.entries(titles).map(([id, title]) => {
+    const [done, detail] = facts[id]
+    const skipped = setupRec.skipped[id]
+    return { id, title, state: done ? 'done' : skipped ? 'skipped' : 'todo', detail, ...(!done && skipped ? { skipped: { ...skipped } } : {}) }
+  })
+  const done = steps.filter((x) => x.state !== 'todo').length
+  return { steps, done, total: steps.length, complete: done === steps.length, ...(setupRec.dismissed ? { dismissed: { ...setupRec.dismissed } } : {}), no_users: users.length === 0 }
+}
+
 // ---- ?mock&fresh: a cluster just installed ----
 // No projects, apps, databases, autoscaling groups, cloud accounts,
 // approvals or access requests, and no optional part set up: the sidebar
 // shows the "No projects yet" state and leaves out Logs, Traces,
 // Approvals, Access and Autoscaling (the command palette still lists
 // them). Plain ?mock is a cluster with everything set up.
-if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs]) list.splice(0)
+if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys]) list.splice(0)
+// Nobody has an account: the login opens on the install token and the
+// Setup page walks through the first run.
+if (freshMock) me.name = 'root'

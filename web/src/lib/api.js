@@ -136,6 +136,14 @@ export const api = {
     setToken(t); setBreakGlass(reason)
     try { return await req('GET', '/api/me') } catch (e) { setToken(''); setBreakGlass(''); throw e }
   },
+  // No sign-in: {no_users} (only the install token signs in yet).
+  loginHint: () => req('GET', '/api/login/hint'),
+  // First-run setup (admin): {steps:[{id,title,state,detail,skipped}], done, total, complete, dismissed, no_users}.
+  setup: () => req('GET', '/api/setup'),
+  // changes: {steps: {<id>: 'skipped'|'todo'}} and/or {dismissed: bool}.
+  patchSetup: (changes) => req('PATCH', '/api/setup', changes),
+  // The first admin account (409 when the name is taken).
+  setupAdmin: (username, password) => req('POST', '/api/setup/admin', { username, password }),
   logout: () => { setToken(''); setBreakGlass(''); return req('POST', '/api/logout') },
 
   projects: () => req('GET', '/api/projects'),

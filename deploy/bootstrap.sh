@@ -2218,7 +2218,7 @@ else
 	echo "            (or run this again with --domain admin.example.com --email you@example.com)"
 fi
 echo "  Sign in   with the install token: sudo cat $ETC/flotila-token"
-echo "            then add your user under Users (and turn on two-factor sign-in)"
+echo "            the Setup page then creates your admin account (with two-factor sign-in)"
 echo "  CLI       flotila login https://${DOMAIN:-<domain>}"
 [ "$ACME_STAGING" != true ] || echo "  Note      Let's Encrypt STAGING: browsers will not trust the certificates (--acme-production to switch)."
 echo

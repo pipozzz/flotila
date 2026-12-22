@@ -3792,6 +3792,30 @@ and `credentials = false` keeps a password out of the state entirely.
   records are purged hourly-ish by a loop under a lease; an expired one
   is also simply replaced on its next use.
 
+### First-run setup
+
+- **Done is read, never stored** (`server/setup.go`): each step's state
+  comes from the cluster on every `GET /api/setup` (an admin account, the
+  primary backup repository, a notification channel, a registry builds
+  push to, a project the caller sees), so the CLI, bootstrap.sh, another
+  admin or another page completes a step without the setup knowing.
+  `flotila/setup` keeps only skips and the checklist's dismissal, written
+  check-and-set with a re-read on conflict; a done step wins over a skip.
+- **The login hint is one boolean** (`GET /api/login/hint`, no sign-in,
+  rate limited like other open routes): whether any account exists. That
+  much already shows (the install token is the only way in), and nothing
+  else (names, counts, the setup state) leaves without a sign-in; an
+  error answers false, the usual password form.
+- **The first admin has its own route** (`POST /api/setup/admin`) instead
+  of the UI calling `PUT /api/users/{name}`: it only creates (a
+  check-and-set create, 409 for a taken name), so a stale Setup page or a
+  second admin racing it can never reset an existing account's password.
+  The UI then signs in with the new password, dropping the install token
+  from the tab, so the second factor is enrolled on the real account.
+- **The checklist ends** when every step is done or skipped, or on
+  **Hide**: platform health findings are shown next to it but do not keep
+  it open, since a real cluster always has some warning.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the
