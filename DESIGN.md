@@ -2502,8 +2502,13 @@ from the caddy task's own variable `nomad/jobs/flotila-edge/caddy/caddy`
 uploaded certificates' group variable so neither eats the other's 64 KiB;
 the service meta carries only `flotila_mtls = "<mode> <hash>"` (Consul meta
 values are 512 bytes). Sets are content-addressed (sorted fingerprints), so
-services sharing a CA share one entry, and an app's refs are replaced as a
-whole on every save, so two saves never remove each other's set. Our
+services sharing a CA share one entry. putApp adds the app's sets before
+the record and the job, and after the record is stored keeps the new and
+the previous record's sets (dropping older ones): the running instances
+name the previous set until the new job replaces them, and the template
+looks at one instance's meta, so dropping it at once would answer 503 for
+the whole rotation. A set nobody's meta names is never used, so a leftover
+one is harmless; a delete drops all of the app's. Our
 `require` is Caddy's `require_and_verify` (Caddy's own `require` accepts
 any certificate). A TLS handshake knows the SNI, not the path, so the
 setting is the site's: putApp refuses services of a domain that disagree
@@ -2514,7 +2519,8 @@ first route's and answers 503 on the others, as it does when the CAs are
 missing; it never proxies without them. Headers: inside the route block
 (ordered, unlike a site's directives, where Caddy sorts matched
 `request_header`s before unmatched ones) the client's `X-Client-Cert-*`
-are deleted, then set from `{http.request.tls.client.*}` under a
+are deleted (by contains-wildcards that also catch the underscore
+spellings CGI-style servers fold into the same name), then set from `{http.request.tls.client.*}` under a
 `vars_regexp` matcher on the fingerprint, because a placeholder without a
 client certificate is left in the value literally. Turning it on is
 refused while the edge job predates it: an old template ignores the meta

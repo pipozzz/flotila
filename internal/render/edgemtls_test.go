@@ -69,14 +69,17 @@ func TestEdgeClientAuth(t *testing.T) {
 	// Each route strips what a client sent, then sets the verified facts
 	// only for a request with a certificate, before the proxy; in a route
 	// block, so in this order.
+	// (Underscore spellings too: CGI-style servers read X_Client_Cert_Subject
+	// as the same header.)
 	for _, h := range []string{"Subject", "Issuer", "Fingerprint"} {
-		strip := "request_header -X-Client-Cert-" + h + "\n"
 		set := "X-Client-Cert-" + h + ` "{http.request.tls.client.` + strings.ToLower(h) + `}"`
-		if strings.Count(site, strip) != 2 || strings.Count(site, set) != 2 {
-			t.Fatalf("a: %s headers:\n%s", h, site)
-		}
-		if strings.Index(site, strip) > strings.Index(site, set) {
-			t.Fatalf("a: %s set before the strip:\n%s", h, site)
+		for _, strip := range []string{"request_header -*cert-" + strings.ToLower(h) + "*\n", "request_header -*cert_" + strings.ToLower(h) + "*\n"} {
+			if strings.Count(site, strip) != 2 || strings.Count(site, set) != 2 {
+				t.Fatalf("a: %s headers:\n%s", h, site)
+			}
+			if strings.Index(site, strip) > strings.Index(site, set) {
+				t.Fatalf("a: %s set before the strip:\n%s", h, site)
+			}
 		}
 	}
 	if !strings.Contains(site, "@flotila_cc0 vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$") ||

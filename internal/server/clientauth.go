@@ -5,9 +5,10 @@ package server
 // certificate and verifies it against the service's CAs. The record keeps
 // the PEM (CA certificates are public); the edge reads the CAs as base64
 // DER from the caddy task's own variable (store/clientcas.go), keyed by
-// the set's hash, which the service meta flotila_mtls names. putApp writes
-// the variable before the job, so a site never names a set the edge lacks
-// (and if it did, the edge answers 503 rather than going without).
+// the set's hash, which the service meta flotila_mtls names. putApp adds
+// the sets before the job and keeps the previous record's until the next
+// save, so a site never names a set the edge lacks (and if it did, the
+// edge answers 503 rather than going without).
 //
 // A TLS handshake knows the host, not the path: every service on a domain
 // must have the same client_auth, checked within an app by Validate and
@@ -16,6 +17,7 @@ package server
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -38,21 +40,29 @@ func clientCASets(a *app.App) map[string]string {
 	return out
 }
 
-// syncClientCAs records the app's CA sets for the edge (nil: none). An
-// app without client_auth that never had one does not touch the variable.
-func (s *Server) syncClientCAs(a, old *app.App) error {
-	sets := clientCASets(a)
-	if len(sets) == 0 && len(clientCASets(old)) == 0 {
-		return nil
-	}
-	return s.store.SetClientCAs(a.ID, sets)
+// syncClientCAs adds the app's CA sets for the edge before the record and
+// the job that name them; the sets it had stay (the running job names
+// them until the new one replaces it). A save that fails leaves them: a
+// set nobody's meta names is never used.
+func (s *Server) syncClientCAs(a *app.App) error {
+	return s.store.AddClientCAs(a.ID, clientCASets(a))
 }
 
-// releaseClientCAs drops a stopped or deleted app's CA sets.
-func (s *Server) releaseClientCAs(id string, rec *app.App) {
-	if rec != nil && len(clientCASets(rec)) == 0 {
-		return
+// pruneClientCAs, after the record is stored, keeps the sets of the new
+// record and of the previous one (still running while the new one
+// deploys, so rotating a CA never leaves a site without its CAs) and
+// drops older ones.
+func (s *Server) pruneClientCAs(a, old *app.App) {
+	sets := clientCASets(a)
+	maps.Copy(sets, clientCASets(old))
+	if err := s.store.SetClientCAs(a.ID, sets); err != nil {
+		slog.Warn("client certificate CAs", "app", a.ID, "err", err)
 	}
+}
+
+// releaseClientCAs drops a stopped or deleted app's CA sets (also those a
+// previous save left).
+func (s *Server) releaseClientCAs(id string) {
 	if err := s.store.SetClientCAs(id, nil); err != nil {
 		slog.Warn("client certificate CAs", "app", id, "err", err)
 	}

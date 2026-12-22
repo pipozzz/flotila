@@ -471,10 +471,15 @@ job "flotila-edge" {
         {{- else if $mt }}
               # Client certificates (app.ClientAuth): the verified one's
               # subject, issuer and SHA-256 fingerprint, set by the edge only;
-              # what a client sent under these names never reaches the app.
-              request_header -X-Client-Cert-Subject
-              request_header -X-Client-Cert-Issuer
-              request_header -X-Client-Cert-Fingerprint
+              # what a client sent under these names never reaches the app,
+              # nor with underscores (X_Client_Cert_Subject), which CGI-style
+              # servers read as the same header (case-insensitive contains).
+              request_header -*cert-subject*
+              request_header -*cert_subject*
+              request_header -*cert-issuer*
+              request_header -*cert_issuer*
+              request_header -*cert-fingerprint*
+              request_header -*cert_fingerprint*
               @flotila_cc{{ $i }} vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$
               request_header @flotila_cc{{ $i }} X-Client-Cert-Subject "{http.request.tls.client.subject}"
               request_header @flotila_cc{{ $i }} X-Client-Cert-Issuer "{http.request.tls.client.issuer}"

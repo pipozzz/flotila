@@ -1160,7 +1160,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	// The edge's client certificate CAs before the record and the job
 	// that name them (clientauth.go).
-	if err := s.syncClientCAs(&a, old); err != nil {
+	if err := s.syncClientCAs(&a); err != nil {
 		code := 500
 		if errors.Is(err, store.ErrClientCAsFull) {
 			code = 422
@@ -1172,14 +1172,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	// and a re-PUT (from any replica) converges.
 	a.Expect = expect
 	if err := s.store.Put(&a); err != nil {
-		if len(clientCASets(&a))+len(clientCASets(old)) > 0 {
-			s.store.SetClientCAs(a.ID, clientCASets(old)) // back to what the stored record names
-		}
 		if !s.writeConflict(w, "app", a.ID, err) {
 			httpErr(w, 500, err)
 		}
 		return
 	}
+	s.pruneClientCAs(&a, old)
 	s.setETag(w, "app", a.ID, nil)
 	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 || a.IsPaused() {
 		// A sleeping service's domains may have changed, or it woke
@@ -1385,7 +1383,7 @@ func (s *Server) stopApp(name string, rec *app.App) ([]string, int, error) {
 	if rec != nil {
 		s.clearWeights(rec)
 	}
-	s.releaseClientCAs(name, rec) // after the job: its sites are gone
+	s.releaseClientCAs(name) // after the job: its sites are gone
 	defer func() {
 		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0 || rec.Paused != nil || rec.Resumed != nil) {
 			s.syncSleepEdge(time.Now().UTC()) // its domains leave the edge's list

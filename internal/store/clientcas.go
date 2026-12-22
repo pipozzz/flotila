@@ -49,6 +49,19 @@ func (s *Store) ClientCASets() (map[string][]string, error) {
 // empty: none) and drops the sets nobody uses any more, in one
 // check-and-set write (retried when the variable changed meanwhile).
 func (s *Store) SetClientCAs(appID string, sets map[string]string) error {
+	return s.updateClientCAs(appID, sets, false)
+}
+
+// AddClientCAs adds CA sets for an app and keeps the ones it has (a save
+// on its way: the running job still names those).
+func (s *Store) AddClientCAs(appID string, sets map[string]string) error {
+	if len(sets) == 0 {
+		return nil
+	}
+	return s.updateClientCAs(appID, sets, true)
+}
+
+func (s *Store) updateClientCAs(appID string, sets map[string]string, keep bool) error {
 	w := &api.WriteOptions{Namespace: "default"}
 	for range 5 {
 		v, _, err := s.c.Variables().Peek(EdgeClientCAsPath, &api.QueryOptions{Namespace: "default"})
@@ -59,7 +72,7 @@ func (s *Store) SetClientCAs(appID string, sets map[string]string) error {
 		if v != nil {
 			items = v.Items
 		}
-		next, err := nextClientCAs(items, appID, sets)
+		next, err := nextClientCAs(items, appID, sets, keep)
 		if err != nil {
 			return err
 		}
@@ -83,16 +96,19 @@ func (s *Store) SetClientCAs(appID string, sets map[string]string) error {
 	return errors.New("client certificate CAs changed meanwhile")
 }
 
-// nextClientCAs is the variable's items after appID's sets became sets.
-func nextClientCAs(items map[string]string, appID string, sets map[string]string) (map[string]string, error) {
+// nextClientCAs is the variable's items after appID's sets became sets
+// (keep: sets were added to the ones appID has).
+func nextClientCAs(items map[string]string, appID string, sets map[string]string, keep bool) (map[string]string, error) {
 	next := map[string]string{}
 	for k, x := range items {
 		h, ok := strings.CutPrefix(k, "refs_")
 		if !ok {
 			continue
 		}
-		refs := slices.DeleteFunc(strings.Fields(x), func(r string) bool { return r == appID })
-		if _, ok := sets[h]; ok {
+		refs := strings.Fields(x)
+		had := slices.Contains(refs, appID)
+		refs = slices.DeleteFunc(refs, func(r string) bool { return r == appID })
+		if _, ok := sets[h]; ok || keep && had {
 			refs = append(refs, appID)
 		}
 		if len(refs) > 0 && items["ca_"+h] != "" {

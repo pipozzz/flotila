@@ -432,8 +432,10 @@ The app gets the verified certificate as request headers:
 | `X-Client-Cert-Issuer` | the issuer, e.g. `CN=Acme Clients CA` |
 | `X-Client-Cert-Fingerprint` | the SHA-256 of the certificate (DER), hex |
 
-The edge removes these headers from every request before it sets them, so
-a client cannot send its own. They are set only for a verified
+The edge removes these headers from every request before it sets them
+(also spelled with underscores, like `X_Client_Cert_Subject`, which
+CGI-style servers read as the same header), so a client cannot send its
+own. They are set only for a verified
 certificate: with `verify_if_given`, a request without a certificate
 arrives **without** them, and the app must check `X-Client-Cert-Subject`
 itself on everything that needs a client certificate. Use `require` unless
@@ -469,7 +471,9 @@ certificate. The CAs' expiry raises the
   (GET `/api/apps/{id}` returns it, with each CA's subject, issuer, expiry
   and fingerprint under `client_cas`). The edge reads them from the Nomad
   variable `nomad/jobs/flotila-edge/caddy/caddy`, one entry per CA set,
-  60 KiB for the whole cluster.
+  60 KiB for the whole cluster. A save keeps the previous CA set there
+  until the app's next save, so the instances still running while a new
+  set deploys keep theirs (rotating a CA never answers `503`).
 - The app page shows a *mTLS* chip with the CAs, and the Edge page's routes
   the mode. With an [uploaded certificate](#own-certificates) for the domain
   both apply.
