@@ -64,3 +64,87 @@ func TestAutoscaleValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestScalingMetric(t *testing.T) {
+	a := &app.App{ID: app.MakeID("shop", "prod", "api"), Name: "api", Project: "shop", Environment: "prod", Image: "acme/api:1",
+		Databases: []app.DBLink{{DB: app.MakeID("shop", "prod", "cache"), Name: "cache", Kind: "redis", Env: "REDIS_URL"}},
+		Services: []app.Service{
+			{Name: "web", Port: 8080, Count: 2, CPU: 100, MemoryMB: 64, Health: "/", Metrics: &app.Metrics{},
+				Autoscale: &app.Autoscale{Min: 1, Max: 6, Metric: &app.AutoscaleMetric{Target: 20,
+					Query: &app.MetricQuery{Metric: "http_in_flight", Func: app.MetricAvg, Service: "web"}}}},
+			{Name: "jobs", Count: 1, CPU: 100, MemoryMB: 64, Autoscale: &app.Autoscale{Min: 1, Max: 10, Metric: &app.AutoscaleMetric{Target: 100,
+				Queue: &app.AutoscaleQueue{Database: "cache", Name: "queue:default"}}}},
+			{Name: "rate", Count: 1, CPU: 100, MemoryMB: 64, Autoscale: &app.Autoscale{Min: 1, Max: 10, CPU: 80, Metric: &app.AutoscaleMetric{Target: 5,
+				Query: &app.MetricQuery{Metric: "jobs_done_total", Func: app.MetricRate, Window: 300}}}},
+		}}
+	a.Defaults()
+	if err := a.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	job := AppJob(a)
+	pol := func(i int) string {
+		b, _ := json.Marshal(job.TaskGroups[i].Scaling.Policy)
+		return string(b)
+	}
+	inst := func(svc string) string {
+		return `clamp_min(count(nomad_client_allocs_memory_usage{namespace=\"default\",job=\"shop--prod--api\",task_group=\"` + svc + `\",task=\"app\"}), 1)`
+	}
+	for i, want := range []string{
+		`"metric":[{"query":"avg (avg_over_time(http_in_flight{flotila_app=\"shop--prod--api\",flotila_service=\"web\"}[120s]))","source":"prometheus","strategy":[{"target-value":[{"target":20}]}]}]`,
+		`"metric":[{"query":"(max(flotila_autoscale_queue_depth{flotila_app=\"shop--prod--api\",flotila_service=\"jobs\"})) / ` + inst("jobs") + `","source":"prometheus","strategy":[{"target-value":[{"target":100}]}]}]`,
+		`"metric":[{"query":"(sum (rate(jobs_done_total{flotila_app=\"shop--prod--api\"}[300s]))) / ` + inst("rate") + `"`,
+	} {
+		if got := pol(i); !strings.Contains(got, want) {
+			t.Errorf("group %d lacks %s:\n%s", i, want, got)
+		}
+	}
+	if !strings.Contains(pol(2), `"cpu":`) {
+		t.Errorf("rate keeps its cpu target: %s", pol(2))
+	}
+}
+
+func TestAutoscaleMetricValidate(t *testing.T) {
+	base := func(m *app.AutoscaleMetric, metrics bool, links ...app.DBLink) *app.App {
+		a := &app.App{ID: app.MakeID("shop", "prod", "api"), Project: "shop", Environment: "prod", Name: "api", Image: "acme/api:1", Databases: links,
+			Services: []app.Service{{Name: "web", Port: 80, Count: 1, Autoscale: &app.Autoscale{Min: 1, Max: 3, Metric: m}}}}
+		if metrics {
+			a.Services[0].Metrics = &app.Metrics{}
+		}
+		a.Defaults()
+		return a
+	}
+	redis := app.DBLink{DB: app.MakeID("shop", "prod", "cache"), Name: "cache", Kind: "redis", Env: "REDIS_URL"}
+	pg := app.DBLink{DB: app.MakeID("shop", "prod", "main"), Name: "main", Kind: "postgres", Env: "DATABASE_URL"}
+	q := &app.MetricQuery{Metric: "pending", Func: app.MetricAvg}
+	if err := base(&app.AutoscaleMetric{Target: 3, Query: q}, true).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := base(&app.AutoscaleMetric{Target: 3, Queue: &app.AutoscaleQueue{Database: "cache", Name: "bull:mail:wait"}}, false, redis).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		a    *app.App
+		want string
+	}{
+		{base(&app.AutoscaleMetric{Target: 0, Query: q}, true), "target: a number above 0"},
+		{base(&app.AutoscaleMetric{Target: 1}, true), "set query"},
+		{base(&app.AutoscaleMetric{Target: 1, Query: q, Queue: &app.AutoscaleQueue{Database: "cache", Name: "q"}}, true, redis), "not both"},
+		{base(&app.AutoscaleMetric{Target: 1, Query: q}, false), "no service of the app has metrics"},
+		{base(&app.AutoscaleMetric{Target: 1, Query: &app.MetricQuery{Metric: "x", Func: app.MetricAvg, By: "queue"}}, true), "leave by out"},
+		{base(&app.AutoscaleMetric{Target: 1, Query: &app.MetricQuery{Metric: "x", Func: app.MetricAvg, Service: "nope"}}, true), `service "nope"`},
+		{base(&app.AutoscaleMetric{Target: 1, Queue: &app.AutoscaleQueue{Database: "cache", Name: "q"}}, false), "link it to the app first"},
+		{base(&app.AutoscaleMetric{Target: 1, Queue: &app.AutoscaleQueue{Database: "main", Name: "q"}}, false, pg), "is postgres"},
+		{base(&app.AutoscaleMetric{Target: 1, Queue: &app.AutoscaleQueue{Database: "cache", Name: "a b"}}, false, redis), "name: the redis key"},
+	} {
+		if err := c.a.Validate(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v, want %q", c.a.Services[0].Autoscale.Metric, err, c.want)
+		}
+	}
+	// A copy without the queue's database drops the target, and the
+	// autoscaling with it when nothing else is left.
+	a := base(&app.AutoscaleMetric{Target: 3, Queue: &app.AutoscaleQueue{Database: "cache", Name: "q"}}, false)
+	a.DropUnlinkedDependencies()
+	if a.Services[0].Autoscale != nil || a.Services[0].Count < 1 {
+		t.Fatalf("dropped: %+v count %d", a.Services[0].Autoscale, a.Services[0].Count)
+	}
+}

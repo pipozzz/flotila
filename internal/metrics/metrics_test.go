@@ -74,3 +74,16 @@ func TestEscapeLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestGaugeDelete(t *testing.T) {
+	r := NewRegistry()
+	g := r.Gauge("x_depth", "Depth.", "queue")
+	g.Set(3, "a")
+	g.Set(4, "b")
+	g.Delete("a")
+	var b strings.Builder
+	r.WriteText(&b)
+	if strings.Contains(b.String(), `queue="a"`) || !strings.Contains(b.String(), `x_depth{queue="b"} 4`) {
+		t.Fatalf("after delete:\n%s", b.String())
+	}
+}

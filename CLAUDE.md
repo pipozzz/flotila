@@ -1152,6 +1152,20 @@ with a tooltip in `TimeChart` (metrics history, custom metrics, traffic,
 SLO burn), a Markers switch remembered in localStorage;
 `server/markers.go`, `web/src/lib/markers.svelte.js`,
 `MarkersToggle.svelte`, docs/guide/ui.md).
+autoscaling on custom metrics (a service's `autoscale.metric`: `target` per
+instance on a `query` (an app metric as a `MetricQuery` without `by`, some
+service or the named one with `metrics`) or a `queue` (`database`: a linked
+redis/valkey/rabbitmq by name, `name`: key or queue); a Prometheus
+target-value check `metric`, totals (queue, rate, sum) divided by the
+running instances; queue depths read every 20 s by a loop under a lease
+through exec (redis-cli EVAL by key type, the management API) and exported
+as `flotila_autoscale_queue_depth` on `/metrics` (max over replicas, a
+value dropped after 90 s); copies drop unlinked queues; `GET
+/api/apps/{id}/scaling` `metric` with the current value; form section
+"Custom metric target", value chip on the app page, Terraform
+`autoscale.metric`; `app/scalemetric.go`, `render/scaling.go`,
+`server/scalequeues.go`, `ScaleMetricFields.svelte`,
+`ScaleMetricNow.svelte`, docs/guide/app-autoscaling.md).
 
 What is planned next: the open GitHub issues.
 

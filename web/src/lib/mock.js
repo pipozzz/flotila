@@ -29,7 +29,7 @@ const svc = (name, port, count, running, extra = {}) => ({ name, port, count, ru
 const apps = [
   { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2', env_groups: ['mail', 'stripe'],
     domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
-    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] }), svc('turn', 3478, 1, 1, { tcp_port: 10478, udp_port: 10479 })] },
+    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2, { autoscale: { min: 1, max: 10, cooldown_seconds: 120, metric: { target: 100, queue: { database: 'cache', name: 'queue:default' } } } }), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] }), svc('turn', 3478, 1, 1, { tcp_port: 10478, udp_port: 10479 })] },
   { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
     domains: ['api.shop.example.com'], status: 'running', services: [svc('api', 3000, 2, 1)] },
   { id: 'shop--production--cron', name: 'cron', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
@@ -3832,7 +3832,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
   }
   if (p === '/api/cluster/control-plane') {
-    const loops = ['autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
+    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
     const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', 'scheduled-deploys': 'scheduled-deploys', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
     const now = Date.now()
     return {
@@ -4907,7 +4907,21 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scaling$/))) {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
     const now = Date.now() * 1e6, min = 60e9 * 1e3 / 1e3
-    return (a?.services ?? []).filter((v) => v.autoscale).map((v) => ({ service: v.name, desired: v.count, running: v.running, events: [
+    // A metric target's current value (autoscale.metric): a queue's depth
+    // divided by the instances, or an app metric as read.
+    const metricNow = (v) => {
+      const mt = v.autoscale.metric
+      if (!mt) return undefined
+      const per = !!mt.queue || ['rate', 'sum'].includes(mt.query?.func)
+      const describe = mt.queue ? `queue ${mt.queue.name} in ${mt.queue.database}` : `${mt.query.func} of ${mt.query.metric}`
+      const query = mt.queue ? `(max(flotila_autoscale_queue_depth{flotila_app="${a.id}",flotila_service="${v.name}"})) / clamp_min(count(nomad_client_allocs_memory_usage{namespace="default",job="${a.id}",task_group="${v.name}",task="app"}), 1)` : `${mt.query.func} (${mt.query.func}_over_time(${mt.query.metric}{flotila_app="${a.id}"}[120s]))`
+      if (a.paused) return { kind: mt.queue ? 'queue' : 'query', describe, target: mt.target, per_instance: per || undefined, query, error: 'no data yet: the metric has no series for this app in the window' }
+      const total = 380 + Math.round(Math.random() * 40), value = per ? total / Math.max(v.running || 1, 1) : 12.5
+      return { kind: mt.queue ? 'queue' : 'query', describe, target: mt.target, value, ...(per ? { total, per_instance: true } : {}), query }
+    }
+    return (a?.services ?? []).filter((v) => v.autoscale).map((v) => ({ service: v.name, desired: v.count, running: v.running, metric: metricNow(v), events: v.autoscale.metric?.queue ? [
+      { time: now - 4 * min, message: 'scaling target from 1 to 2 (metric above 100 per instance)', previous_count: 1, count: 2 },
+    ] : [
       { time: now - 7 * min, message: 'scaling target from 2 to 3 (requests above 50/s per instance)', previous_count: 2, count: 3 },
       { time: now - 95 * min, message: 'scaling target from 4 to 2', previous_count: 4, count: 2 },
     ] }))

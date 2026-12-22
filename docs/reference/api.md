@@ -1178,7 +1178,8 @@ GET    /api/apps/{id}/slo      services with objectives: {"services":[{"service"
                                  "budget_left","burn":{"5m","30m","1h","6h"},"exhausted",
                                  "fast_burn","slow_burn","budget_lasts"}],"history":[{"t","kind",
                                  "burn"}]}]}; see [Service level objectives](/guide/slo)
-GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
+GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events, a metric target's current
+                                 value per instance (metric: value, total, error, query; see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance;
                                  ?release=true the release run's (alloc from GET …/release);

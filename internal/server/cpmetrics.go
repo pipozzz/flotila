@@ -159,6 +159,7 @@ var cpLoops = map[string]*cpLoop{
 	"node-maintenance":     {prefixes: []string{"node maintenance"}},
 	"scheduled-deploys":    {prefixes: []string{"scheduled deploy"}, lease: "scheduled-deploys"},
 	"cron-runs":            {prefixes: []string{"cron runs"}, lease: "cron-record"},
+	"autoscale-queues":     {prefixes: []string{"autoscale queues"}, lease: "autoscale-queues"},
 	"idempotency":          {prefixes: []string{"idempotency"}, lease: "idempotency"},
 }
 

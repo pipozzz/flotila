@@ -261,6 +261,8 @@ type Autoscale struct {
 	Memory int `json:"memory_percent,omitempty"`
 	// Requests per second per instance through the edge (needs domains).
 	RPS float64 `json:"requests_per_second,omitempty"`
+	// Metric: a custom app metric or a queue's depth (scalemetric.go).
+	Metric *AutoscaleMetric `json:"metric,omitempty"`
 	// Seconds between changes (default 120).
 	Cooldown int `json:"cooldown_seconds,omitempty"`
 }
@@ -271,8 +273,11 @@ func (as *Autoscale) validate(pre string, sv *Service) []error {
 	if as.Min < 1 || as.Max < as.Min || as.Max > 100 {
 		errs = append(errs, errors.New(pre+"1 <= min <= max <= 100"))
 	}
-	if as.CPU == 0 && as.Memory == 0 && as.RPS == 0 {
-		errs = append(errs, errors.New(pre+"set at least one target: cpu_percent, memory_percent or requests_per_second"))
+	if as.CPU == 0 && as.Memory == 0 && as.RPS == 0 && as.Metric == nil {
+		errs = append(errs, errors.New(pre+"set at least one target: cpu_percent, memory_percent, requests_per_second or metric"))
+	}
+	if as.Metric != nil {
+		errs = append(errs, as.Metric.validate(pre)...)
 	}
 	if as.CPU < 0 || as.CPU > 100 || as.Memory < 0 || as.Memory > 100 {
 		errs = append(errs, errors.New(pre+"cpu_percent and memory_percent: 1-100"))
@@ -954,6 +959,7 @@ func (a *App) Validate() error {
 	}
 	errs = append(errs, a.validateRoutes()...)
 	errs = append(errs, a.validateDepends()...)
+	errs = append(errs, a.validateScaleMetrics()...)
 	if len(a.Cron) > 20 {
 		errs = append(errs, errors.New("cron: at most 20 entries"))
 	}
