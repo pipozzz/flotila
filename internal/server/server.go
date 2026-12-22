@@ -608,7 +608,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
 	mux.HandleFunc("GET /api/dbs/{name}/refresh", s.need(V, s.getRefresh))
-	mux.HandleFunc("POST /api/dbs/{name}/refresh", s.need(A, s.postRefresh)) // restore the refresh source's latest backup now
+	mux.HandleFunc("POST /api/dbs/{name}/refresh", s.need(A, s.postRefresh))   // restore the refresh source's latest backup now
+	mux.HandleFunc("GET /api/dbs/{name}/import", s.need(V, s.getImport))       // the import in progress and the last ones
+	mux.HandleFunc("POST /api/dbs/{name}/import", s.need(A, s.postImport))     // fill the database from an external one by URL
+	mux.HandleFunc("DELETE /api/dbs/{name}/import", s.need(A, s.cancelImport)) // stop the running import
 	mux.HandleFunc("GET /api/dbs/{name}/update", s.need(V, s.getDBUpdate))
 	mux.HandleFunc("POST /api/dbs/{name}/update", s.need(D, s.postDBUpdate)) // minor version update now
 	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))

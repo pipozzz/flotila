@@ -228,7 +228,7 @@ func TestComplete(t *testing.T) {
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
 		{[]string{"deploy", "-a", "x", "-dir", ""}, []string{":dirs"}},
 		{[]string{"deploy", "-wait", ""}, nil},
-		{[]string{"db", ""}, []string{"backup", "connect", "dump", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
+		{[]string{"db", ""}, []string{"backup", "connect", "dump", "import", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
 		{[]string{"db", "dump", ""}, []string{"shop/prod/pg"}},
 		{[]string{"db", "dump", "-o", ""}, []string{":files"}},
 		{[]string{"db", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},

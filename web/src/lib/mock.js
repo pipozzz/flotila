@@ -1293,6 +1293,77 @@ function dbRefresh(id, method) {
   return { refresh: d.refresh ?? null, next, protected: protectedEnv || undefined, running: refreshRunning[id], runs: refreshRuns[id] }
 }
 
+// Imports from an external database: shop--staging--main has two past
+// imports (one with a table whose count differs, one failed on the
+// password); a started one goes backing_up → waiting → importing →
+// succeeded, or fails for a URL with "fail" in it.
+const importKinds = ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey']
+const importSchemes = { postgres: ['postgres', 'postgresql'], mysql: ['mysql', 'mariadb'], mariadb: ['mysql', 'mariadb'], mongodb: ['mongodb', 'mongodb+srv'], redis: ['redis', 'rediss', 'valkey', 'valkeys'], valkey: ['redis', 'rediss', 'valkey', 'valkeys'] }
+const importRuns = {}
+const importRunning = {}
+const importTimers = {}
+function dbImport(id, method, body) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'no such database')
+  const now = Date.now()
+  if (!importRuns[id]) {
+    const tables = [['public.customers', 1204, 1204], ['public.orders', 18234, 18234], ['public.order_items', 52310, 52310], ['public.products', 412, 412], ['public.sessions', 9120, 9187], ['public.schema_migrations', 57, 57]]
+      .map(([name, source, target]) => ({ name, source, target }))
+    importRuns[id] = id === 'shop--staging--main' ? [
+      { id: 'b71c2e', source: 'postgres://shop:***@old-db.example.com:5432/shop?sslmode=require', by: 'peter', status: 'succeeded', backup: 'flotila-backup-' + id,
+        reason: '1 of 6 tables have other row counts than the source had (did the source change during the dump?)', tables, mismatched: 1,
+        log: 'flotila: dumping the source into shop--staging--main\n-rw-r--r-- 1 root root 48213004 dump.pgc\nflotila: the source has 6 tables\nflotila: loading into shop--staging--main\nflotila: loaded',
+        started: new Date(now - 12 * 864e5).toISOString(), finished: new Date(now - 12 * 864e5 + 431e3).toISOString(), seconds: 431 },
+      { id: 'a03f91', source: 'postgres://shop:***@old-db.example.com:5432/shop', by: 'peter', status: 'failed',
+        reason: 'dumping the source failed: pg_dump: error: connection to server at "old-db.example.com" (203.0.113.7), port 5432 failed: FATAL:  password authentication failed for user "shop"',
+        log: 'flotila: dumping the source into shop--staging--main\npg_dump: error: connection to server at "old-db.example.com" (203.0.113.7), port 5432 failed: FATAL:  password authentication failed for user "shop"',
+        started: new Date(now - 12 * 864e5 - 36e5).toISOString(), finished: new Date(now - 12 * 864e5 - 36e5 + 4e3).toISOString(), seconds: 4 },
+    ] : []
+  }
+  const supported = importKinds.includes(d.kind)
+  if (method === 'POST') {
+    if (!supported) fail(422, `import is for ${importKinds.join(', ')} databases, not ${d.kind}`)
+    const raw = String(body?.url ?? '').trim()
+    if (!raw) fail(422, "url: the external database's URL is required")
+    const m = raw.match(/^([a-z+]+):\/\/(?:([^:@]*)(?::(.*))?@)?([^/?@]+)(?:\/([^?]*))?(?:\?(.*))?$/i)
+    if (!m || !importSchemes[d.kind].includes(m[1].toLowerCase())) fail(422, `url: want ${importSchemes[d.kind][0]}://user:password@host:port/database`)
+    if (!['redis', 'valkey'].includes(d.kind) && (!m[2] || !m[5])) fail(422, `url: a user and a database are required (${importSchemes[d.kind][0]}://user:password@host/database)`)
+    if (importRunning[id]) fail(409, 'an import into this database is running')
+    const source = `${m[1].toLowerCase()}://${m[2] ? m[2] + (m[3] ? ':***' : '') + '@' : m[3] ? ':***@' : ''}${m[4]}${m[5] ? '/' + m[5] : ['redis', 'valkey'].includes(d.kind) ? '/0' : ''}${m[6] ? '?' + m[6] : ''}`
+    const backup = d.backup && !body?.skip_backup
+    const r = { id: now.toString(16).slice(-6), source, by: me.name, status: backup ? 'backing_up' : 'waiting', backup: backup ? 'flotila-backup-' + id : undefined,
+      reason: backup ? 'waiting for the pre-import backup' : 'waiting for the database to be healthy', started: new Date(now).toISOString() }
+    importRunning[id] = r
+    const sql = ['postgres', 'mysql', 'mariadb'].includes(d.kind)
+    const end = (status, reason, extra = {}) => {
+      if (importRunning[id] !== r) return
+      const t = Date.now()
+      importRuns[id].unshift({ ...r, status, reason, ...extra, finished: new Date(t).toISOString(), seconds: Math.round((t - now) / 1000) })
+      delete importRunning[id]
+    }
+    importTimers[id] = [
+      setTimeout(() => Object.assign(r, { status: 'waiting', reason: 'waiting for the database to be healthy' }), backup ? 3000 : 0),
+      setTimeout(() => Object.assign(r, { status: 'importing', reason: undefined, log: `flotila: dumping the source into ${id}` }), backup ? 5000 : 2000),
+      setTimeout(() => Object.assign(r, { log: r.log + (sql ? '\nflotila: the source has 3 tables\nflotila: loading into ' + id : '\nflotila: loading into ' + id) }), backup ? 7000 : 4000),
+      setTimeout(() => raw.includes('fail')
+        ? end('failed', 'dumping the source failed: could not connect: connection refused', { log: r.log + '\nerror: could not connect: connection refused' })
+        : end('succeeded', undefined, { log: r.log + '\nflotila: loaded', ...(sql ? { tables: [{ name: 'users', source: 210, target: 210 }, { name: 'posts', source: 1893, target: 1893 }, { name: 'comments', source: 7720, target: 7720 }] } : {}) }), backup ? 10000 : 7000),
+    ]
+    return { db: id, running: r }
+  }
+  if (method === 'DELETE') {
+    const r = importRunning[id]
+    if (!r) fail(409, 'no import of this database is running')
+    for (const t of importTimers[id] ?? []) clearTimeout(t)
+    const t = Date.now()
+    const run = { ...r, status: 'cancelled', reason: 'cancelled by ' + me.name, finished: new Date(t).toISOString(), seconds: Math.round((t - Date.parse(r.started)) / 1000) }
+    importRuns[id].unshift(run)
+    delete importRunning[id]
+    return { db: id, run }
+  }
+  return { supported, kind: d.kind, backups: !!d.backup, running: importRunning[id], runs: importRuns[id] }
+}
+
 // Restore drills: shop--production--main has a weekly drill with a few
 // recorded runs (one failed); a started drill succeeds after a few seconds.
 const drillChecks = { postgres: "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')", mysql: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mariadb: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mongodb: 'db.getCollectionNames().length', libsql: "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'", redis: 'DBSIZE', valkey: 'DBSIZE', clickhouse: 'SELECT count() FROM system.tables WHERE database = currentDatabase()', s3: '' }
@@ -4891,6 +4962,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {

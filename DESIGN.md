@@ -1183,6 +1183,27 @@ data, so only the project's admins get them.
   an environment they control), and protected environments are refused
   both on save and at the start of each run, since protecting an
   environment later does not touch its databases' settings.
+- **Importing an external database** (`app/dbimport.go`,
+  `render/dbimport.go`, `server/dbimport.go`): the dump runs as a job in
+  the database's own image, not in the control plane, because the client
+  tools are there and the data never passes through flotila; its load is
+  the restore's own script (`restoreScript`), so an import behaves like a
+  restore of a file someone else made (postgres in one transaction, redis
+  by replication from a throwaway server). The URL is parsed in the control
+  plane, which refuses query parameters outside a per-kind allow list (a
+  `password=`, `sslkey=` or `passfile=` would bring secrets or files of
+  their own), and its parts go into the job's own variable, the password
+  separately (`PGPASSWORD`, `MYSQL_PWD`, `REDISCLI_AUTH`, a mongo config
+  file), so no command line or job spec carries it. The variable is
+  removed when the run ends, and output is only shown while it exists,
+  with both passwords replaced: once it is gone the passwords to replace
+  are unknown, so the run keeps its own redacted tail instead. Redis
+  sources that refuse `SYNC` (managed services) are copied key by key
+  with `DUMP` and `RESTORE` through Lua, hex-encoded so redis-cli's text
+  output is binary-safe, into a throwaway server whose `SAVE` becomes the
+  same `dump.rdb`, so both paths end in the same atomic load. Row-count
+  differences are reported, not failed on: unlike a major upgrade's copy,
+  the source is someone else's live database.
 - **Database minor updates** (`Database.Updates`, `app/dbupdates.go`,
   `server/dbupdates.go`): "same major" is a per-kind count of leading tag
   numbers (postgres, redis, valkey: one; the others: two, because MySQL,

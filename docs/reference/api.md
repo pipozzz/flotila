@@ -1625,6 +1625,20 @@ GET    /api/dbs/{id}/refresh   refresh from another database: {"refresh" (the se
 POST   /api/dbs/{id}/refresh   start a refresh now (admin) → 202 {"db","running"}; 422
                                  without refresh or in a protected environment, 409 while
                                  one runs
+GET    /api/dbs/{id}/import    imports from an external database: {"supported","kind",
+                                 "backups","running","runs":[{"id","source" (the URL without
+                                 its password),"by","status":"backing_up|waiting|importing|
+                                 succeeded|failed|cancelled","reason","backup","tables":
+                                 [{"name","source","target"}] (SQL kinds' row counts; -1:
+                                 missing),"mismatched","log" (the job's last lines, passwords
+                                 replaced),"started","finished","seconds"}]}, the last 10,
+                                 newest first
+POST   /api/dbs/{id}/import    fill the database from an external one (admin): {"url",
+                                 "skip_backup"} → 202 {"db","running"}; postgres, mysql,
+                                 mariadb, mongodb, redis, valkey; 422 for a bad URL (never
+                                 quoted back) or kind, 409 while an import, restore or
+                                 refresh runs
+DELETE /api/dbs/{id}/import    stop the running import (admin); 409 when none runs
 GET    /api/dbs/{id}/update    minor version updates: {"updates" (the setting or null),"mode",
                                  "version","series" (leading numbers kept),"unsupported",
                                  "checked","available" (the newest tag of the series),"found",
