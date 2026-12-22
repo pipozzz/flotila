@@ -20,6 +20,7 @@ var HetznerEndpoint = "https://api.hetzner.cloud/v1"
 // must be in that project. A name's addresses are one record set.
 type Hetzner struct {
 	Token string
+	Note  string // the comment of new records ("": Comment)
 	HTTP  *http.Client
 }
 
@@ -120,7 +121,7 @@ type hetznerRecord struct {
 // Create adds the address to the record set (made when missing).
 func (h *Hetzner) Create(ctx context.Context, z Zone, name, ip string, ttl int) error {
 	_, err := h.do(ctx, "POST", h.rrset(z, name)+"/actions/add_records", map[string]any{
-		"records": []hetznerRecord{{Value: ip, Comment: Comment}}, "ttl": ttl,
+		"records": []hetznerRecord{{Value: ip, Comment: note(h.Note)}}, "ttl": ttl,
 	}, nil)
 	return err
 }

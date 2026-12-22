@@ -66,6 +66,7 @@ var alertKinds = []alertKind{
 	{"cron_missed", "Cron run missed", "", 0, 0, true, false, "A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run)."},
 	{"cron_slow", "Cron run slow", "", 0, 0, true, false, "The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it)."},
 	{"backup_check_failed", "Backup repository check failed", "", 0, 0, false, false, "The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds)."},
+	{"dns_record_failed", "DNS record failed", "", 0, 600, true, false, "A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule's time (app is the domain's app; resolved when the name is in sync or no longer managed)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
 	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
@@ -384,6 +385,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "backup_check_failed/")
 	} else {
 		out = append(out, rs...)
+	}
+
+	// App domains whose managed DNS records are in conflict or failing.
+	if ds, err := s.managedDNSObservations(); err != nil {
+		unknown = append(unknown, "dns_record_failed/")
+	} else {
+		out = append(out, ds...)
 	}
 
 	// Postgres transaction ID age (measured by the maintenance loop).

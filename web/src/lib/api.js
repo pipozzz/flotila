@@ -653,6 +653,10 @@ export const api = {
   addDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains`, { domain }),
   verifyDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains/${enc(domain)}/verify`),
   deleteDomainClaim: (project, domain) => req('DELETE', `/api/projects/${enc(project)}/domains/${enc(domain)}`),
+  // Managed DNS records of the project's app domains: {manage, available, unavailable, provider, provider_name, targets, checked, error, names: [{name, apps, managed, status, reason, message, zone, addresses, foreign, checked, changed}]}.
+  managedDNS: (project) => req('GET', `/api/projects/${enc(project)}/dns`),
+  putManagedDNS: (project, b) => req('PUT', `/api/projects/${enc(project)}/dns`, b),
+  syncManagedDNS: (project) => req('POST', `/api/projects/${enc(project)}/dns/sync`),
   domainSettings: () => req('GET', '/api/domain-settings'),
   putDomainSettings: (b) => req('PUT', '/api/domain-settings', b),
   // Rollouts: one merge patch across every app a label selector matches.

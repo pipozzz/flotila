@@ -2,6 +2,7 @@ package edgedns
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"fmt"
@@ -28,6 +29,7 @@ const route53NS = "https://route53.amazonaws.com/doc/2013-04-01/"
 type Route53 struct {
 	AccessKey string
 	SecretKey string
+	Note      string // the comment of changes ("": Comment)
 	HTTP      *http.Client
 }
 
@@ -113,6 +115,19 @@ type r53Set struct {
 	Type   string   `xml:"Type"`
 	TTL    int      `xml:"TTL,omitempty"`
 	Values []string `xml:"ResourceRecords>ResourceRecord>Value"`
+	// Read only (never sent): an alias (AliasTarget, no values) or a set
+	// with a routing policy (SetIdentifier) is not a plain record set
+	// flotila could have made; rewriting it would replace someone's
+	// records.
+	Alias string `xml:"AliasTarget>DNSName,omitempty"`
+	SetID string `xml:"SetIdentifier,omitempty"`
+}
+
+// foreign: s is not a plain set flotila could manage.
+func (s *r53Set) foreign() bool { return s.Alias != "" || s.SetID != "" }
+
+func (s *r53Set) foreignError(name string) error {
+	return &APIError{Provider: "Route 53", Status: 409, Message: "the A record set of " + name + " is an alias or has a routing policy: flotila does not change it"}
 }
 
 // set is name's A record set (nil when there is none). The listing starts
@@ -137,6 +152,18 @@ func (c *Route53) Records(ctx context.Context, z Zone, name string) ([]Record, e
 		return nil, err
 	}
 	var rs []Record
+	if s.foreign() {
+		// Listed as one record nobody can own (its ID is not an address),
+		// so callers see the name as taken and leave it alone.
+		what := cmp.Or(s.Alias, strings.Join(s.Values, ","))
+		if s.Alias != "" {
+			what = "alias " + what
+		}
+		if s.SetID != "" {
+			what += " (set " + s.SetID + ")"
+		}
+		return []Record{{ID: "r53-foreign:" + what, Name: name, Content: what}}, nil
+	}
 	for _, v := range s.Values {
 		rs = append(rs, Record{ID: v, Name: name, Content: v})
 	}
@@ -154,7 +181,7 @@ type r53Change struct {
 }
 
 func (c *Route53) change(ctx context.Context, z Zone, action string, s r53Set) error {
-	body := r53Change{NS: route53NS, Comment: Comment}
+	body := r53Change{NS: route53NS, Comment: note(c.Note)}
 	body.Changes = append(body.Changes, struct {
 		Action string `xml:"Action"`
 		Set    r53Set `xml:"ResourceRecordSet"`
@@ -171,6 +198,9 @@ func (c *Route53) Create(ctx context.Context, z Zone, name, ip string, ttl int) 
 	if s == nil {
 		s = &r53Set{Name: name + ".", Type: "A", TTL: ttl}
 	}
+	if s.foreign() {
+		return s.foreignError(name)
+	}
 	if slices.Contains(s.Values, ip) {
 		return nil
 	}
@@ -184,6 +214,9 @@ func (c *Route53) Delete(ctx context.Context, z Zone, name string, r Record) err
 	s, err := c.set(ctx, z, name)
 	if err != nil {
 		return err
+	}
+	if s != nil && s.foreign() {
+		return s.foreignError(name)
 	}
 	if s == nil || !slices.Contains(s.Values, r.Content) {
 		return &APIError{Provider: "Route 53", Status: 404, Message: "no record " + r.Content + " for " + name}

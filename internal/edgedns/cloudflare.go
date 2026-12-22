@@ -22,6 +22,7 @@ var CloudflareEndpoint = "https://api.cloudflare.com/client/v4"
 // needs Zone:Read and DNS:Edit on the zones of the names.
 type Cloudflare struct {
 	Token string
+	Note  string // the comment of new records ("": Comment)
 	HTTP  *http.Client
 }
 
@@ -117,7 +118,7 @@ func (c *Cloudflare) Records(ctx context.Context, z Zone, name string) ([]Record
 // Create adds an A record (not proxied: the edge terminates TLS itself).
 func (c *Cloudflare) Create(ctx context.Context, z Zone, name, ip string, ttl int) error {
 	return c.do(ctx, "POST", "/zones/"+url.PathEscape(z.ID)+"/dns_records", map[string]any{
-		"type": "A", "name": name, "content": ip, "ttl": ttl, "proxied": false, "comment": Comment,
+		"type": "A", "name": name, "content": ip, "ttl": ttl, "proxied": false, "comment": note(c.Note),
 	}, nil)
 }
 

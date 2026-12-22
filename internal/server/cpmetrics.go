@@ -151,6 +151,7 @@ var cpLoops = map[string]*cpLoop{
 	"webhooks":             {prefixes: []string{"webhooks"}, lease: "webhooks"},
 	"autoscaling":          {prefixes: []string{"autoscaling"}},
 	"edge-dns":             {prefixes: []string{"edge dns"}},
+	"managed-dns":          {prefixes: []string{"managed dns"}, lease: "dns-records"},
 	"upgrades":             {prefixes: []string{"upgrade"}},
 	"scans":                {prefixes: []string{"scans"}, lease: "scans"},
 	"volume-usage":         {prefixes: []string{"volume usage"}, lease: "volumes"},

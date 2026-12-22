@@ -20630,6 +20630,200 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/clouds/itdo", nil)
 	})
 
+	run("managed dns", func(t *testing.T) {
+		// A project's app domains get A records at the edge DNS provider
+		// (a fake Cloudflare): only names the project proved, only records
+		// flotila made; removed with the domain and on purge, kept in the
+		// trash. No deployment: the app runs no instance. (Names another
+		// project's app serves, grandfathered claims and the limit:
+		// TestManagedDNSPlan.)
+		root.t = t
+		const pr, other = "itmdns", "itmdns2"
+		cf := cftest.New("cf-mdns", "mdns.test", "other.test")
+		fake := httptest.NewServer(cf)
+		defer fake.Close()
+		oldEP := edgedns.CloudflareEndpoint
+		edgedns.CloudflareEndpoint = fake.URL + "/client/v4"
+		defer func() { edgedns.CloudflareEndpoint = oldEP }()
+		var txtMu sync.Mutex
+		txt := map[string][]string{}
+		s.lookupTXT = func(_ context.Context, name string) ([]string, error) {
+			txtMu.Lock()
+			defer txtMu.Unlock()
+			return txt[name], nil
+		}
+		defer func() { s.lookupTXT = nil }()
+
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+
+		// Edge DNS: written directly, with one edge node in DNS (no
+		// edge job needed); an earlier one is put back afterwards.
+		prev, perr := s.store.GetEdgeDNS()
+		if errors.Is(perr, store.ErrNotFound) {
+			root.must(422, "PUT", "/api/projects/"+pr+"/dns", map[string]any{"manage": true}) // no edge DNS
+			defer s.store.DeleteEdgeDNS()
+		} else if perr == nil {
+			saved := *prev
+			defer func() {
+				if cur, err := s.store.GetEdgeDNS(); err == nil {
+					saved.Index = cur.Index
+					s.store.PutEdgeDNS(&saved)
+				}
+			}()
+		}
+		setEdge := func(ip string) {
+			d, err := s.store.GetEdgeDNS()
+			if err != nil {
+				d = &store.EdgeDNS{}
+			}
+			d.Provider, d.KeyID, d.Token, d.Names, d.TTL, d.Enabled = "cloudflare", "", "cf-mdns", []string{"edge.mdns.test"}, 60, true
+			d.Status = store.EdgeDNSStatus{Checked: time.Now().UTC(), Nodes: []edgedns.Node{{ID: "n1", Name: "edge-1", PublicIP: ip, Healthy: true, InDNS: true}}}
+			if err := s.store.PutEdgeDNS(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setEdge("203.0.113.50")
+
+		// The project proves *.mdns.test.
+		c := root.must(201, "POST", "/api/projects/"+pr+"/domains", map[string]any{"domain": "*.mdns.test"})
+		txtMu.Lock()
+		txt["_flotila-challenge.mdns.test"] = []string{get(c, "record", "value").(string)}
+		txtMu.Unlock()
+		root.must(200, "POST", "/api/projects/"+pr+"/domains/*.mdns.test/verify", nil)
+
+		id := pr + "--prod--web"
+		web := func(domains ...string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 0, "cpu": 50, "memory_mb": 32, "domains": domains}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, web("shop.mdns.test", "www.mdns.test", "app.other.test"))
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		cf.Add("www.mdns.test", "198.51.100.1") // made by hand
+
+		// Roles: a viewer of the project reads, cannot change; others not even read.
+		root.must(200, "PUT", "/api/users/itmdnsv", map[string]any{"role": "viewer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itmdnsv", nil)
+		tok := root.must(200, "POST", "/api/users/itmdnsv/tokens", map[string]any{"name": "ro"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(200, "PUT", "/api/users/itmdnso", map[string]any{"role": "viewer", "projects": []string{other}, "bindings": []any{map[string]any{"project": other, "role": "admin"}}})
+		defer root.call("DELETE", "/api/users/itmdnso", nil)
+		tok2 := root.must(200, "POST", "/api/users/itmdnso/tokens", map[string]any{"name": "adm"})
+		outsider := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok2, "token"))}
+		viewer.must(200, "GET", "/api/projects/"+pr+"/dns", nil)
+		viewer.must(403, "PUT", "/api/projects/"+pr+"/dns", map[string]any{"manage": true})
+		viewer.must(403, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		for _, m := range []string{"GET", "PUT"} {
+			if code, _ := outsider.call(m, "/api/projects/"+pr+"/dns", map[string]any{"manage": true}); code != 403 && code != 404 {
+				t.Fatalf("another project's admin: %s %d", m, code)
+			}
+		}
+		root.must(400, "PUT", "/api/projects/"+pr+"/dns", map[string]any{"manage": true, "token": "x"})
+		root.must(422, "PUT", "/api/projects/"+pr+"/dns", map[string]any{})
+		root.must(404, "PUT", "/api/projects/itnope/dns", map[string]any{"manage": true})
+
+		name := func(v any, n string) any {
+			for _, x := range get(v, "names").([]any) {
+				if get(x, "name") == n {
+					return x
+				}
+			}
+			t.Fatalf("no %s in %v", n, v)
+			return nil
+		}
+		v := root.must(200, "PUT", "/api/projects/"+pr+"/dns", map[string]any{"manage": true})
+		if get(v, "manage") != true || get(v, "available") != true || get(v, "targets", 0) != "203.0.113.50" || get(name(v, "shop.mdns.test"), "status") != "pending" {
+			t.Fatalf("on: %v", v)
+		}
+		if x := name(v, "app.other.test"); get(x, "status") != "unmanaged" || get(x, "reason") != "not_verified" {
+			t.Fatalf("not proven: %v", x)
+		}
+		v = root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if x := name(v, "shop.mdns.test"); get(x, "status") != "ok" || get(x, "addresses", 0) != "203.0.113.50" || get(x, "zone") != "mdns.test" {
+			t.Fatalf("shop: %v", x)
+		}
+		if x := name(v, "www.mdns.test"); get(x, "status") != "conflict" || get(x, "foreign", 0) != "198.51.100.1" {
+			t.Fatalf("www: %v", x)
+		}
+		if a := cf.A("shop.mdns.test"); !slices.Equal(a, []string{"203.0.113.50"}) || !slices.Equal(cf.Comments("shop.mdns.test"), []string{edgedns.AppNote}) {
+			t.Fatalf("shop records: %v", a)
+		}
+		for n, want := range map[string][]string{"www.mdns.test": {"198.51.100.1"}, "app.other.test": nil} {
+			if a := cf.A(n); !slices.Equal(a, want) {
+				t.Fatalf("%s touched: %v", n, a)
+			}
+		}
+		obs, err := s.managedDNSObservations()
+		if err != nil || !slices.ContainsFunc(obs, func(o observation) bool {
+			return o.kind == "dns_record_failed" && o.target == pr+"/www.mdns.test" && o.ws == "web"
+		}) {
+			t.Fatalf("alert: %+v %v", obs, err)
+		}
+		// Idempotent; then the edge moves and the record follows.
+		calls := cf.Calls
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if cf.Calls != calls {
+			t.Fatalf("a sync without changes wrote %d times", cf.Calls-calls)
+		}
+		setEdge("203.0.113.51")
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if a := cf.A("shop.mdns.test"); !slices.Equal(a, []string{"203.0.113.51"}) {
+			t.Fatalf("moved: %v", a)
+		}
+
+		// The domain removed: deleted on the second pass, never www's.
+		root.must(200, "PUT", "/api/apps/"+id, web("www.mdns.test"))
+		v = root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if x := name(v, "shop.mdns.test"); get(x, "status") != "removing" || len(cf.A("shop.mdns.test")) != 1 {
+			t.Fatalf("first pass: %v", x)
+		}
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if a := cf.A("shop.mdns.test"); len(a) != 0 || !slices.Equal(cf.A("www.mdns.test"), []string{"198.51.100.1"}) {
+			t.Fatalf("removed: %v %v", a, cf.A("www.mdns.test"))
+		}
+
+		// In the trash the records stay; purged they go.
+		root.must(200, "PUT", "/api/apps/"+id, web("shop.mdns.test"))
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge=false", nil)
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		v = root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if a := cf.A("shop.mdns.test"); !slices.Equal(a, []string{"203.0.113.51"}) || get(name(v, "shop.mdns.test"), "status") != "ok" {
+			t.Fatalf("trashed: %v %v", a, v)
+		}
+		root.must(204, "DELETE", "/api/projects/"+pr+"/trash/"+id, nil)
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if a := cf.A("shop.mdns.test"); len(a) != 0 {
+			t.Fatalf("purged: %v", a)
+		}
+
+		// Turned off: flotila's records go, the variable with them.
+		root.must(200, "PUT", "/api/apps/"+id, web("shop.mdns.test"))
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if len(cf.A("shop.mdns.test")) != 1 {
+			t.Fatal("not recreated")
+		}
+		if v := root.must(200, "PUT", "/api/projects/"+pr+"/dns", map[string]any{"manage": false}); get(name(v, "shop.mdns.test"), "status") != "removing" {
+			t.Fatalf("off: %v", v)
+		}
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		root.must(200, "POST", "/api/projects/"+pr+"/dns/sync", nil)
+		if a := cf.A("shop.mdns.test"); len(a) != 0 || !slices.Equal(cf.A("www.mdns.test"), []string{"198.51.100.1"}) {
+			t.Fatalf("off: %v", a)
+		}
+		if st, err := s.store.GetManagedDNS(pr); err != nil || st.Manage || len(st.Records) != 0 {
+			t.Fatalf("state left: %+v %v", st, err)
+		}
+		s.flushEvents()
+		evs := root.must(200, "GET", "/api/events?project="+pr+"&type=dns_records_changed", nil)
+		if n := len(get(evs, "events").([]any)); n < 6 {
+			t.Fatalf("events: %d", n)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -20682,6 +20876,7 @@ var itMove = map[string]int{
 	"bulk actions": 1, "gpu and disk": 1, "db minor updates": 1, "trash": 1,
 	"autoscale-metrics": 1, "release pipelines": 1,
 	"backup repository checks and key rotation": 1,
+	"managed dns": 3,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.
