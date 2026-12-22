@@ -35,6 +35,7 @@
   const typesText = (k) => (k.types?.length ? (k.types.length <= 3 ? k.types.map(eventLabel).join(', ') : `${k.types.length} event types`) : 'every event')
   const privateHost = (h) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[?fd|\[?fc)/i.test(h) || !h.includes('.') || /\.(local|lan|internal|home\.arpa|consul|localhost)$/i.test(h)
   const hostOf = (u) => { try { return new URL(u).hostname } catch { return '' } }
+  const originOf = (u) => { try { const x = new URL(u.trim()); return `${x.protocol}//${x.host}`.toLowerCase() } catch { return '' } }
 
   function status(k) {
     if (k.paused) return { word: 'Paused', icon: 'pause', tone: 'text-muted bg-surface-2' }
@@ -59,7 +60,7 @@
     queueMicrotask(() => document.getElementById('as-name')?.focus())
   }
   function openEdit(k) {
-    ed = { ...structuredClone(blank), ...structuredClone(k), isNew: false, oldKind: k.kind, client_key: '', access_key: '', secret_key: '',
+    ed = { ...structuredClone(blank), ...structuredClone(k), isNew: false, oldKind: k.kind, oldUrl: k.url ?? '', client_key: '', access_key: '', secret_key: '',
       ca_cert: k.ca_cert ?? '', client_cert: k.client_cert ?? '', prefix: k.prefix ?? '', region: k.region ?? '',
       headers: (k.header_names ?? []).map((name) => ({ name, value: '', stored: true })),
       allTypes: !k.types?.length, types: [...(k.types ?? [])] }
@@ -96,6 +97,7 @@
       else if (new Set(names).size !== names.length) e.headers = 'Each header once.'
       else if (names.some((x) => ['host', 'content-type', 'content-length', 'user-agent', 'cookie', 'connection'].includes(x) || x.startsWith('x-flotila-'))) e.headers = 'flotila sets this header itself.'
       else if (ed.headers.some((h) => !h.value && !(keep && h.stored))) e.headers = 'Every new header needs a value.'
+      else if (keep && originOf(ed.url) !== originOf(ed.oldUrl) && ed.headers.some((h) => h.stored && !h.value)) e.headers = 'The URL’s host changed: enter the values of the stored headers again (they only go where they were set for).'
     }
     if (!ed.allTypes && !ed.types.length) e.types = 'Pick at least one type, or send every event.'
     return e
@@ -194,7 +196,7 @@
             </p>
           {/if}
           {#if k.state.lost}
-            <p class="mt-1 text-[12px] text-warn"><Icon name="alert" class="mr-1 inline size-3" />{n(k.state.lost)} events left the log before they were sent (last <time datetime={k.state.lost_at} title={fullTime(k.state.lost_at)}>{ago(k.state.lost_at)}</time>). Export the log to fill the gap.</p>
+            <p class="mt-1 text-[12px] text-warn"><Icon name="alert" class="mr-1 inline size-3" />{n(k.state.lost)} events left the log before they were sent (last <time datetime={k.state.lost_at} title={fullTime(k.state.lost_at)}>{ago(k.state.lost_at)}</time>). They are gone from flotila too; the sink sees the gap in <span class="mono">seq</span> and <span class="mono">prev</span>.</p>
           {/if}
         </div>
         {#if admin}

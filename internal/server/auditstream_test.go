@@ -196,6 +196,50 @@ func TestMergeAuditSecrets(t *testing.T) {
 	}
 }
 
+// A stored header (a token an admin cannot read) is not sent to another
+// origin: a change of the URL's scheme, host or port needs its value again.
+func TestAuditHeadersFollowURL(t *testing.T) {
+	old := &store.AuditSinkSecrets{Headers: map[string]string{"Authorization": "Bearer old"}}
+	if auditOrigin("https://SIEM.example.com:8443/a?x") != "https://siem.example.com:8443" || auditOrigin("https://siem.example.com/b") == auditOrigin("http://siem.example.com/b") {
+		t.Fatal("origin")
+	}
+	v, empty := "Bearer new", ""
+	for _, c := range []struct {
+		in   auditSinkBody
+		kept bool
+	}{
+		{auditSinkBody{}, true}, // omitted: kept
+		{auditSinkBody{Headers: &map[string]string{"authorization": empty}}, true},
+		{auditSinkBody{Headers: &map[string]string{"Authorization": v}}, false},
+		{auditSinkBody{Headers: &map[string]string{}}, false},
+		{auditSinkBody{Headers: &map[string]string{"X-Other": empty}}, false},
+	} {
+		if got := auditHeadersKept(old, &c.in); got != c.kept {
+			t.Errorf("%+v: kept %v", c.in.Headers, got)
+		}
+	}
+	if auditHeadersKept(&store.AuditSinkSecrets{}, &auditSinkBody{}) || auditHeadersKept(nil, &auditSinkBody{}) {
+		t.Error("nothing stored: nothing kept")
+	}
+}
+
+// The dial guard checks the address dialled (after DNS), metadata
+// services outside link-local too.
+func TestAuditDialGuard(t *testing.T) {
+	ctl := auditDialer().Control
+	for _, a := range []string{"127.0.0.1:443", "[::1]:443", "169.254.169.254:80", "[fd00:ec2::254]:80", "100.100.100.200:80",
+		"168.63.129.16:80", "0.0.0.0:80", "[::ffff:127.0.0.1]:80", "224.0.0.1:514"} {
+		if err := ctl("tcp", a, nil); err == nil {
+			t.Errorf("%s allowed", a)
+		}
+	}
+	for _, a := range []string{"10.0.0.5:6514", "192.0.2.10:443", "[2001:db8::1]:443"} {
+		if err := ctl("tcp", a, nil); err != nil {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+}
+
 func TestAuditSinkViewHidesSecrets(t *testing.T) {
 	k := &store.AuditSink{Name: "x", Kind: "http", URL: "http://10.0.0.9/in"}
 	sec := &store.AuditSinkSecrets{ClientKey: "CLIENTKEY", AccessKey: "ACCESSKEY", SecretKey: "SECRETKEY", Headers: map[string]string{"Authorization": "Bearer TOPSECRET"}}

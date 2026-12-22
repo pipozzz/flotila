@@ -211,8 +211,12 @@ func checkAuditSink(k *store.AuditSink, sec *store.AuditSinkSecrets) error {
 	return nil
 }
 
+// metadataAddrs are cloud metadata services outside link-local: AWS over
+// IPv6, Alibaba Cloud, Azure's wire server.
+var metadataAddrs = []netip.Addr{netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("168.63.129.16")}
+
 // auditDialGuard refuses connections to loopback, link-local (cloud
-// metadata), multicast and unspecified addresses, also when a name
+// metadata), metadataAddrs, multicast and unspecified addresses, also when a name
 // resolves to one. Tests turn it off to reach their local fakes.
 var auditDialGuard = true
 
@@ -226,7 +230,7 @@ func auditDialer() *net.Dialer {
 			return fmt.Errorf("refused address %s", address)
 		}
 		if a := ap.Addr().Unmap(); a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
-			a.IsMulticast() || a.IsUnspecified() || a.IsInterfaceLocalMulticast() {
+			a.IsMulticast() || a.IsUnspecified() || a.IsInterfaceLocalMulticast() || slices.Contains(metadataAddrs, a) {
 			return fmt.Errorf("refused address %s (loopback, link-local or multicast)", a)
 		}
 		return nil

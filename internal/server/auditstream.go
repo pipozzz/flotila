@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -163,8 +164,12 @@ func (s *Server) listAuditSinks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadAuditSink(w http.ResponseWriter, r *http.Request) (*store.AuditSink, *store.AuditSinkSecrets, bool) {
+	if !chanNameRe.MatchString(r.PathValue("name")) {
+		httpErr(w, 404, fmt.Errorf("audit sink %q not found", r.PathValue("name")))
+		return nil, nil, false
+	}
 	k, sec, _, err := s.store.GetAuditSink(r.PathValue("name"))
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !chanNameRe.MatchString(r.PathValue("name"))) {
+	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, fmt.Errorf("audit sink %q not found", r.PathValue("name")))
 		return nil, nil, false
 	} else if err != nil {
@@ -240,6 +245,33 @@ func mergeAuditSecrets(old *store.AuditSinkSecrets, sameKind bool, in *auditSink
 	return out
 }
 
+// auditOrigin is scheme://host:port of a URL, lowercase ("" when it
+// does not parse).
+func auditOrigin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Scheme + "://" + u.Host)
+}
+
+// auditHeadersKept: whether a PUT keeps a stored header's value (headers
+// omitted, or one sent with an empty value).
+func auditHeadersKept(old *store.AuditSinkSecrets, in *auditSinkBody) bool {
+	if old == nil || len(old.Headers) == 0 {
+		return false
+	}
+	if in.Headers == nil {
+		return true
+	}
+	for n, v := range *in.Headers {
+		if _, ok := old.Headers[http.CanonicalHeaderKey(n)]; ok && v == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // putAuditSink: PUT /api/audit-stream/sinks/{name} (admin). A new sink
 // starts with the events from now on (start "oldest": every event the log
 // still keeps).
@@ -250,6 +282,10 @@ func (s *Server) putAuditSink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	if !chanNameRe.MatchString(name) || strings.Contains(name, "--") {
+		httpErr(w, 422, errors.New("name: lowercase letters, digits and single dashes, up to 31, starting with a letter"))
+		return
+	}
 	old, oldSec, idx, err := s.store.GetAuditSink(name)
 	created := errors.Is(err, store.ErrNotFound)
 	if err != nil && !created {
@@ -265,6 +301,12 @@ func (s *Server) putAuditSink(w http.ResponseWriter, r *http.Request) {
 		k.By, k.Created = old.By, old.Created
 	}
 	k.UpdatedBy, k.Updated = by, now
+	if old != nil && old.Kind == auditHTTP && k.Kind == auditHTTP && auditOrigin(old.URL) != auditOrigin(k.URL) && auditHeadersKept(oldSec, &in) {
+		// A stored header (a token) only goes where it was set for: an
+		// admin cannot read it, nor send it elsewhere to read it there.
+		httpErr(w, 422, errors.New("headers: the URL's scheme, host or port changed: enter the values of the stored headers again"))
+		return
+	}
 	sec := mergeAuditSecrets(oldSec, old != nil && old.Kind == k.Kind, &in)
 	if err := checkAuditSink(&k, sec); err != nil {
 		httpErr(w, 422, err)
@@ -417,22 +459,21 @@ func (s *Server) deliverAudit(ctx context.Context, k *store.AuditSink, sec *stor
 	if now.Before(st.Next) {
 		return
 	}
-	if oldest, err := s.store.OldestEventSeq(); err == nil && st.Cursor+1 < oldest {
-		n := oldest - 1 - st.Cursor
-		st.Lost += n
-		st.LostAt, st.Alerted, st.AlertedPeriod = now, now, now
-		st.Cursor, changed = oldest-1, true
-		st.AlertDetail = fmt.Sprintf("%d events left the event log before they were sent to %s (the log keeps the newest %d)",
-			n, k.Name, store.EventsPerSegment*store.EventSegmentsMax)
-		slog.Warn("audit stream: events lost", "sink", k.Name, "n", n)
-	}
 	keep, size := auditKeep(k), auditBatchSize(k)
 	deadline := now.Add(auditRoundBudget)
+	var lost uint64
 	for time.Now().Before(deadline) && ctx.Err() == nil {
-		evs, next, err := s.store.EventsAfter(st.Cursor, size, keep)
+		// A strict read: events that left the log (it keeps 10,000) are
+		// never passed over silently, also when they go during this round.
+		evs, next, gone, err := s.store.EventsAfterStrict(st.Cursor, size, keep)
 		if err != nil {
 			slog.Warn("audit stream: events", "sink", k.Name, "err", err)
 			break
+		}
+		if gone > st.Cursor {
+			lost += gone - st.Cursor
+			st.Cursor, changed = gone, true
+			continue
 		}
 		send, cursor, wait := auditBatch(k, evs, next, len(evs) >= size, now)
 		if wait {
@@ -451,8 +492,10 @@ func (s *Server) deliverAudit(ctx context.Context, k *store.AuditSink, sec *stor
 			st.Fail(err.Error(), t)
 			st.Next = t.Add(auditBackoff(st.Attempts))
 			cp.auditStream.Inc("failed")
-			if st.Attempts >= auditAlertAfter && !st.AlertedPeriod.Equal(st.FailingSince) {
-				st.Alerted, st.AlertedPeriod = t, st.FailingSince
+			// Once per failure period (FailAlerted: a lost-events alert
+			// in between does not raise it again).
+			if st.Attempts >= auditAlertAfter && !st.FailAlerted.Equal(st.FailingSince) && !st.AlertedPeriod.Equal(st.FailingSince) {
+				st.Alerted, st.AlertedPeriod, st.FailAlerted = t, st.FailingSince, st.FailingSince
 				st.AlertDetail = fmt.Sprintf("streaming the event log to %s (%s) fails since %s: %s",
 					k.Name, k.Kind, st.FailingSince.Format(time.RFC3339), st.LastError)
 			}
@@ -465,6 +508,13 @@ func (s *Server) deliverAudit(ctx context.Context, k *store.AuditSink, sec *stor
 		if !st.FailingSince.IsZero() {
 			st.FailingSince, st.Recovered = time.Time{}, time.Now().UTC()
 		}
+	}
+	if lost > 0 {
+		st.Lost += lost
+		st.LostAt, st.Alerted, st.AlertedPeriod = now, now, now
+		st.AlertDetail = fmt.Sprintf("%d events left the event log before they were sent to %s (the log keeps the newest %d)",
+			lost, k.Name, store.EventsPerSegment*store.EventSegmentsMax)
+		slog.Warn("audit stream: events lost", "sink", k.Name, "n", lost)
 	}
 	if changed {
 		if err := s.store.PutAuditState(k.Name, st, idx); err != nil {

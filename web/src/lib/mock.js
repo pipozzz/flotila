@@ -3852,6 +3852,9 @@ function auditStreamMock(method, p, body) {
   if (body.kind === 'http' && !/^https:\/\//.test(body.url ?? '') && !/^http:\/\/(10\.|192\.168\.|[a-z0-9-]+(:|\/|$))/.test(body.url ?? '')) fail(422, 'url: https (plain http only to a private address or an internal name)')
   const old = auditSinks[i], same = old && old.kind === body.kind
   const { client_key, access_key, secret_key, headers, start, ...rec } = body
+  const origin = (u) => { try { const x = new URL(u); return `${x.protocol}//${x.host}` } catch { return '' } }
+  if (same && body.kind === 'http' && old.header_names.length && origin(old.url) !== origin(body.url ?? '') && (!headers || Object.entries(headers).some(([h, v]) => !v && old.header_names.includes(h))))
+    fail(422, "headers: the URL's scheme, host or port changed: enter the values of the stored headers again")
   const k = { ...rec, name, types: rec.types ?? [], created_by: old?.created_by ?? me.name, created: old?.created ?? new Date().toISOString(), updated_by: me.name, updated: new Date().toISOString(),
     has_client_key: client_key !== undefined ? !!client_key : !!(same && old.has_client_key),
     has_access_key: access_key !== undefined ? !!access_key : !!(same && old.has_access_key),

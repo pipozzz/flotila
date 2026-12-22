@@ -85,6 +85,8 @@ type AuditStreamState struct {
 	Alerted       time.Time `json:"alerted,omitzero"`
 	AlertedPeriod time.Time `json:"alerted_period,omitzero"`
 	AlertDetail   string    `json:"alert_detail,omitempty"`
+	// FailAlerted: the failure period (FailingSince) already alerted.
+	FailAlerted time.Time `json:"fail_alerted,omitzero"`
 }
 
 // Fail records a failed attempt.

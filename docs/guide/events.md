@@ -263,7 +263,9 @@ never shown again. The API says which are set (`has_client_key`,
 `has_access_key`, `has_secret_key`, `header_names`); a PUT that leaves
 one out keeps it while the kind stays the same, `""` removes it. In
 `headers`, an empty value keeps the stored value of that header, and a
-header left out is removed.
+header left out is removed. Stored headers only go where they were set
+for: a PUT that changes the URL's scheme, host or port must send their
+values again (422 otherwise).
 
 ### What a sink receives
 
@@ -286,8 +288,10 @@ the receiver can check the chain and see a gap.
   followed, nothing waits longer than 20 seconds and only the first 4 KiB
   of an answer are read.
 
-Connections to loopback, link-local (cloud metadata) and multicast
-addresses are refused, also when a name resolves to one.
+Connections to loopback, link-local and multicast addresses and to the
+cloud metadata services (169.254.169.254, `fd00:ec2::254`,
+100.100.100.200, 168.63.129.16) are refused, also when a name resolves
+to one.
 
 ### Delivery
 

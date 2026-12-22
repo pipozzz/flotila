@@ -858,7 +858,8 @@ GET/PUT/DELETE /api/audit-stream/sinks/{name}  (admin) PUT {"kind":"syslog|s3|ht
                                  "bucket","prefix","access_key","secret_key","interval_s"; http:
                                  "url","batch_size","headers":{name: value}; "start":"now|oldest"
                                  on create} → 201 on create; credentials are write-only and kept
-                                 when omitted ("" removes one; an empty header value keeps it)
+                                 when omitted ("" removes one; an empty header value keeps it;
+                                 a new URL origin needs the header values again, 422)
 POST   /api/audit-stream/sinks/{name}/test  (admin) send a "test" event (seq 0) now; s3 writes
                                  <prefix>flotila-test.jsonl → {"ok","error","duration_ms"}
 GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",

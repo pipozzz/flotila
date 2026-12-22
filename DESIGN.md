@@ -303,7 +303,9 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   retry starts at the same event and overwrites its object. A failing
   sink is retried forever (audit events are never given up, unlike
   webhooks); what is lost is what retention drops first, counted and
-  alerted instead of silently skipped. The events go out exactly as
+  alerted instead of silently skipped: the stream reads the log from the
+  leader with `store.EventsAfterStrict`, which never reads across a gap
+  in the numbers (also when a segment is dropped during a round). The events go out exactly as
   stored, with `prev`/`hash`, so the receiver checks completeness
   without trusting flotila. Credentials live in a separate item of the
   sink's variable, so the record type that the API returns cannot carry

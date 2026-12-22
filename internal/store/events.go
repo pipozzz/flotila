@@ -214,20 +214,35 @@ const eventScanSegs = 20
 // that keep returns true for, and the cursor to continue from: the last
 // event looked at (also when it was filtered out).
 func (s *Store) EventsAfter(after uint64, limit int, keep func(*Event) bool) ([]Event, uint64, error) {
+	out, next, _, err := s.eventsAfter(after, limit, keep, Stale, false)
+	return out, next, err
+}
+
+// EventsAfterStrict is EventsAfter for a reader that must not pass an
+// event unseen (audit log streaming): it reads from the leader and never
+// reads across a gap in the numbers. When the events right after `after`
+// left the log (dropped segments), it returns no events and gone, the
+// number of the last missing one, so the caller can count them and move
+// its cursor there; a gap after events it looked at ends the read there.
+func (s *Store) EventsAfterStrict(after uint64, limit int, keep func(*Event) bool) (out []Event, next, gone uint64, err error) {
+	return s.eventsAfter(after, limit, keep, nil, true)
+}
+
+func (s *Store) eventsAfter(after uint64, limit int, keep func(*Event) bool, q *api.QueryOptions, strict bool) ([]Event, uint64, uint64, error) {
 	out := []Event{}
 	next := after
-	head, _, err := s.eventHead(Stale)
+	head, _, err := s.eventHead(q)
 	if err != nil {
-		return nil, after, err
+		return nil, after, 0, err
 	}
 	seg := after / EventsPerSegment
 	if head >= EventSegmentsMax && seg < head-EventSegmentsMax+1 {
 		seg = head - EventSegmentsMax + 1 // older ones were dropped
 	}
 	for range eventScanSegs {
-		evs, _, ok, err := s.eventSegment(seg, Stale)
+		evs, _, ok, err := s.eventSegment(seg, q)
 		if err != nil {
-			return nil, after, err
+			return nil, after, 0, err
 		}
 		if !ok {
 			if seg < head { // a hole (dropped while we read): skip it
@@ -240,8 +255,14 @@ func (s *Store) EventsAfter(after uint64, limit int, keep func(*Event) bool) ([]
 			if evs[i].Seq <= after {
 				continue
 			}
+			if strict && evs[i].Seq != next+1 { // events in between left the log
+				if next == after {
+					return []Event{}, after, evs[i].Seq - 1, nil
+				}
+				return out, next, 0, nil
+			}
 			if len(out) >= limit {
-				return out, next, nil
+				return out, next, 0, nil
 			}
 			next = evs[i].Seq
 			if keep(&evs[i]) {
@@ -253,7 +274,7 @@ func (s *Store) EventsAfter(after uint64, limit int, keep func(*Event) bool) ([]
 		}
 		seg++
 	}
-	return out, next, nil
+	return out, next, 0, nil
 }
 
 // EventsBefore returns up to limit events with Seq < before (0 = from the
