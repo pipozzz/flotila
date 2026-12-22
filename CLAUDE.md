@@ -1295,6 +1295,19 @@ purged, claim gone, opt-in off), kept while the app is in the trash;
 DNS records section of the Domains card; `edgedns/managed.go`,
 `server/manageddns.go`, `store/manageddns.go`, `ManagedDNS.svelte`,
 docs/guide/domains.md).
+license policy (a guardrail policy's `licenses`: `allow`/`deny` SPDX
+identifiers (strict charset, `unknown` for packages without one or with a
+non-SPDX text), package licenses parsed as SPDX expressions (OR any, AND
+all, WITH = the license); checked against the image's SBOM only when the
+image is new to the app (putApp, prepareBuild, plan); no SBOM: `missing`
+warn (default)/deny/allow, builds only warn; violations in
+policies/violations, `GET /api/apps/{id}/licenses` (+ `?format=csv` with
+formula-like cells quoted), `GET /api/scans/licenses` filtered by
+`identity.sees`; Licenses table on the Security page, Licenses card on
+the app's Security tab, policy form fields, Terraform `policies.licenses`;
+`app/license.go`, `server/licenses.go`, `AppLicenses.svelte`,
+`LicenseOverview.svelte`, `web/src/lib/licenses.js`,
+docs/guide/policies.md).
 
 What is planned next: the open GitHub issues.
 

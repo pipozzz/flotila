@@ -107,7 +107,7 @@ type policyFinding struct {
 
 // policyViolations: GET /api/projects/{project}/policies/violations: what
 // the project's apps and databases break now (a policy added after they
-// were saved, or saved before it existed).
+// were saved, or saved before it existed), license rules included.
 func (s *Server) policyViolations(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	if _, err := s.store.GetProject(project); errors.Is(err, store.ErrNotFound) {
@@ -125,8 +125,19 @@ func (s *Server) policyViolations(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	sboms := s.newSBOMCache()
 	for _, a := range apps {
-		if v := appViolations(ps, a); !v.Empty() {
+		v := appViolations(ps, a)
+		if a.Image != "" && len(licensePolicies(ps, a.Environment)) > 0 {
+			sb, err := sboms.get(a.Image)
+			if err != nil {
+				httpErr(w, 502, err)
+				return
+			}
+			lic := licenseViolations(ps, a.Environment, a.Image, a.Source != nil, sb)
+			v.Deny, v.Warn = append(v.Deny, lic.Deny...), append(v.Warn, lic.Warn...)
+		}
+		if !v.Empty() {
 			out = append(out, policyFinding{Kind: "app", ID: a.ID, Environment: a.Environment, Deny: v.Deny, Warn: v.Warn})
 		}
 	}

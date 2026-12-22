@@ -30,6 +30,7 @@ There are two lists:
 | `max_cpu`, `max_memory_mb` | per instance, for app services and databases |
 | `max_memory_max_mb` | what an app service's instance may use: its [`memory_max_mb`](/guide/concepts#memory-above-the-reservation), or `memory_mb` without one (`max_memory_mb` caps the reservation alone) |
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
+| `licenses` | `allow` and/or `deny` lists of SPDX license identifiers for the packages in an app's image, from its [SBOM](/guide/scanning#licenses); see [Licenses](#licenses) |
 
 A policy needs at least one rule. Apps and databases are checked as they
 would be deployed, with defaults filled in (a service without `memory_mb`
@@ -51,6 +52,67 @@ policies:
     mode: warn
     max_memory_mb: 2048
 ```
+
+## Licenses
+
+A policy's `licenses` checks the packages in an app's image against SPDX
+license identifiers, using the SBOM that [image scanning](/guide/scanning)
+keeps for the image:
+
+```yaml
+policies:
+  - name: no-copyleft
+    environments: [production]
+    licenses:
+      deny: [GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later]
+  - name: known-licenses
+    mode: warn
+    licenses:
+      allow: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, unknown]
+      missing: warn
+```
+
+| Field | |
+|---|---|
+| `allow` | only these identifiers pass; empty: anything not denied |
+| `deny` | these identifiers never pass (deny wins over allow) |
+| `missing` | an image without an SBOM yet: `warn` (default), `deny` or `allow` (say nothing) |
+
+- Identifiers are SPDX ones (`MIT`, `Apache-2.0`, `GPL-2.0+`,
+  `LicenseRef-acme`): letters, digits, dots and dashes with an optional
+  `+`, at most 100 per list, compared without regard to case.
+- `unknown` stands for a package without license data, or whose license
+  text is not an SPDX expression (`BSD 3-Clause`). Put it in `deny`, or
+  leave it out of an `allow` list, to refuse such packages.
+- A package's license is an SPDX expression: `MIT OR Apache-2.0` passes
+  when any alternative passes, `MIT AND Zlib` when every part does,
+  `GPL-2.0-only WITH Classpath-exception-2.0` counts as `GPL-2.0-only`.
+  A package with several licenses needs all of them to pass.
+
+**When**: license rules are checked when an image is new to an app (a
+new app, a changed image, a `PATCH`, `flotila apply`, a rollout, a
+build that is about to deploy), not on every save, as only a new image
+changes them and a later policy should not block an env change. A deny
+policy then refuses with the packages it found (the first ten):
+
+```
+422 policy: no-copyleft: image ghcr.io/acme/web:2: 1 package with licenses the policy does not allow: readline 8.2 (GPL-3.0-only)
+```
+
+**Without an SBOM**: an image that has not been scanned yet (or with
+scanning off) has no package list. By default (`missing: warn`) the
+deploy goes through with a warning, so a scan that has not run never
+holds a deploy; the image is scanned right after and shows up in the
+violations if it breaks the rules. `missing: deny` refuses image apps
+until the image has an SBOM (ask for a scan on the app's Security tab
+first). Images flotila builds are deployed before any scan can see them,
+so for them `missing: deny` only warns; the scan after the deploy lists
+them if they break the rules. Only the app's own image is scanned:
+sidecar images are not checked.
+
+Violations show on the project's policy card, in the **Licenses** table
+of the Security page (`GET /api/scans/licenses`) and per package on the
+app's Security tab, with a CSV download.
 
 ## What a save sees
 
@@ -89,6 +151,8 @@ GET  /api/policies                                   global policies
 PUT  /api/policies {"policies":[…]}                  replace them (admin)
 PUT  /api/projects/{project} {"policies":[…]}        a project's own (admin of the project)
 GET  /api/projects/{project}/policies/violations     what breaks them now
+GET  /api/apps/{id}/licenses[?format=csv]            an app's licenses and verdicts
+GET  /api/scans/licenses                             licenses of every app you can see
 ```
 
 See the [API reference](/reference/api).

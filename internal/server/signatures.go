@@ -161,8 +161,8 @@ func (s *Server) signBuild(ctx context.Context, a *app.App, image string) error 
 }
 
 // prepareBuild signs a build's image (when the project signs builds) and
-// checks it against the policy, setting a.Signature for it. a is not
-// changed on an error.
+// checks it against the signature and license policies, setting
+// a.Signature for it. a is not changed on an error.
 func (s *Server) prepareBuild(ctx context.Context, a *app.App, image string) error {
 	if err := s.signBuild(ctx, a, image); err != nil {
 		slog.Warn("sign build", "app", a.ID, "err", err)
@@ -171,6 +171,20 @@ func (s *Server) prepareBuild(ctx context.Context, a *app.App, image string) err
 	cand.Image = image
 	if err := s.checkSignature(ctx, &cand, a); err != nil {
 		return err
+	}
+	ps, err := s.policiesFor(a.Project)
+	if err != nil {
+		return err
+	}
+	lic, err := s.checkLicenses(ps, &cand, a)
+	if err != nil {
+		return err
+	}
+	if err := lic.Error(); err != nil {
+		return err
+	}
+	for _, m := range lic.Warn {
+		slog.Warn("build: license policy", "app", a.ID, "image", image, "warning", m)
 	}
 	a.Signature = cand.Signature
 	return nil

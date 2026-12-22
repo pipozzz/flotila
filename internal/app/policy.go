@@ -42,6 +42,10 @@ type Policy struct {
 	// Backups: databases (that can be backed up) and apps with volumes
 	// have a backup schedule.
 	Backups bool `json:"backups,omitempty"`
+	// Licenses: allowed or denied licenses of the packages in an app's
+	// images, from the image scans' SBOMs (license.go). Checked when an
+	// image is new to the app (server/licenses.go), not on every save.
+	Licenses *LicensePolicy `json:"licenses,omitempty"`
 }
 
 const (
@@ -88,7 +92,12 @@ func (p *Policy) Validate(envs []string) error {
 	if p.MaxCPU < 0 || p.MaxMemoryMB < 0 || p.MaxMemoryMaxMB < 0 {
 		errs = append(errs, errors.New(pre+"max_cpu, max_memory_mb and max_memory_max_mb: positive or 0 (no limit)"))
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups {
+	if p.Licenses != nil {
+		if err := p.Licenses.Validate(pre); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)

@@ -171,6 +171,7 @@ Optional:
 - `backups` (Boolean) Databases and services with volumes have a backup schedule.
 - `digest` (Boolean) Images are pinned by digest.
 - `environments` (List of String) Environments it applies to; omitted: all.
+- `licenses` (Attributes) License rules for the packages in an app's image, from its SBOM (image scanning); checked when the image is new to the app. (see [below for nested schema](#nestedatt--policies--licenses))
 - `max_cpu` (Number) CPU (MHz) per instance at most, apps and databases.
 - `max_memory_max_mb` (Number) Memory (MB) an app's instance may use at most: its memory_max_mb, or memory_mb without one.
 - `max_memory_mb` (Number) Memory (MB) per instance at most, apps and databases.
@@ -179,6 +180,16 @@ Optional:
 - `no_latest` (Boolean) Images name a tag other than latest.
 - `registries` (List of String) An app's image starts with one of these prefixes, e.g. ghcr.io/acme/ (built images are not checked).
 - `verify` (Boolean) Services with domains verify their deploys.
+
+<a id="nestedatt--policies--licenses"></a>
+### Nested Schema for `policies.licenses`
+
+Optional:
+
+- `allow` (List of String) Only these SPDX identifiers pass (unknown: packages without a license); omitted: anything not denied.
+- `deny` (List of String) These SPDX identifiers never pass (unknown too when listed).
+- `missing` (String) An image without an SBOM yet: warn (default), deny (images flotila builds only warn) or allow.
+
 
 
 <a id="nestedatt--previews"></a>
