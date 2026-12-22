@@ -224,7 +224,7 @@
   // Preview data: what each database of the source environment starts
   // with in a preview (empty, the latest backup, or a seed command).
   let pvData = $state({}) // db name → { mode, max_age, app, command }
-  const noBackup = ['meilisearch', 'nats']
+  const noBackup = ['meilisearch', 'nats', 'redpanda']
   const pvDbs = $derived(fleet.dbs.filter((d) => d.project === project && d.environment === pvFrom))
   const pvApps = $derived(fleet.apps.filter((a) => a.project === project && a.environment === pvFrom).map((a) => a.name))
   const pvRow = (name) => (pvData[name] ??= { mode: 'empty', max_age: '', app: '', command: '' })

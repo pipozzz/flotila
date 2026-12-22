@@ -82,6 +82,8 @@ const dbs = [
   { id: 'shop--production--events', name: 'events', kind: 'nats', version: '2.15-alpine', status: 'running', running: 1, node: 'node-2', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--production--jobs', name: 'jobs', kind: 'rabbitmq', version: '4.4-management-alpine', status: 'running', running: 1, node: 'node-3', backup: true, project: 'shop', environment: 'production' },
   { id: 'shop--production--vectors', name: 'vectors', kind: 'qdrant', version: 'v1.21.0', status: 'running', running: 1, node: 'node-1', backup: true, project: 'shop', environment: 'production' },
+  { id: 'shop--production--stream', name: 'stream', kind: 'redpanda', version: 'v26.2.8', status: 'running', running: 1, node: 'node-2', backup: false, project: 'shop', environment: 'production' },
+  { id: 'shop--staging--stream', name: 'stream', kind: 'redpanda', version: 'v26.2.8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'staging' },
 ]
 
 const links = {
@@ -984,6 +986,31 @@ function mockQdrantInsights() {
   return { kind: 'qdrant', data: { version: '1.21.0', collections, collection_count: collections.length, sizes: true } }
 }
 
+// Redpanda insights: topics with messages and retention, consumer groups
+// with lag (the staging one is empty: a new broker).
+function mockRedpandaInsights(id) {
+  if (id !== 'shop--production--stream') {
+    return { kind: 'redpanda', data: { version: 'v26.2.8', alive: true, disk_free: 41.2e9, disk_total: 80e9, data_bytes: 3.1e6, topics: [], topic_count: 0, partitions: 0, messages: 0, groups: [], group_count: 0, total_lag: 0 } }
+  }
+  const week = 604800000
+  const topics = [
+    { name: 'orders.created', partitions: 6, replicas: 1, messages: 1284331, cleanup_policy: 'delete', retention_ms: week, retention_bytes: -1 },
+    { name: 'payments.events', partitions: 3, replicas: 1, messages: 402118, cleanup_policy: 'delete', retention_ms: 30 * 86400000, retention_bytes: 5368709120 },
+    { name: 'inventory.snapshot', partitions: 1, replicas: 1, messages: 18220, cleanup_policy: 'compact', retention_ms: -1, retention_bytes: -1 },
+    { name: 'emails.outbox-with-a-rather-long-name-for-the-retry-queue', partitions: 1, replicas: 1, messages: 0, cleanup_policy: 'delete', retention_ms: 86400000, retention_bytes: -1 },
+  ]
+  const groups = [
+    { name: 'billing-worker', state: 'Stable', members: 3, lag: 1842, topics: [{ topic: 'orders.created', partitions: 6, lag: 1730 }, { topic: 'payments.events', partitions: 3, lag: 112 }] },
+    { name: 'search-indexer', state: 'PreparingRebalance', members: 1, lag: 220, topics: [{ topic: 'inventory.snapshot', partitions: 1, lag: 220 }] },
+    { name: 'analytics-backfill', state: 'Empty', members: 0, lag: 0, topics: [{ topic: 'orders.created', partitions: 6, lag: 0 }] },
+  ]
+  return { kind: 'redpanda', data: {
+    version: 'v26.2.8', alive: true, disk_free: 52.4e9, disk_total: 80e9, data_bytes: 9.8e9,
+    topics, topic_count: topics.length, partitions: 11, messages: 1704669,
+    groups, group_count: groups.length, total_lag: 2062,
+  } }
+}
+
 function mockInsights(id) {
   const kind = dbs.find((x) => x.id === id)?.kind
   if (kind === 'redis' || kind === 'valkey') return mockRedisInsights(id, kind)
@@ -991,6 +1018,7 @@ function mockInsights(id) {
   if (kind === 'mongodb') return mockMongoInsights(id)
   if (kind === 'rabbitmq') return mockRabbitInsights(id)
   if (kind === 'qdrant') return mockQdrantInsights()
+  if (kind === 'redpanda') return mockRedpandaInsights(id)
   const on = id === 'shop--production--main'
   const q = (id, query, calls, mean, rows) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(2), rows })
   const qs = on ? [
@@ -1100,7 +1128,7 @@ function putDB(id, b) {
   }
   if ((primaries[id] ?? 0) > (b.replicas ?? 0)) fail(422, `primary: member ${primaries[id]} does not exist (replicas: ${b.replicas ?? 0}); promote another member before removing replicas`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
-    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine', qdrant: 'v1.21.0' }[b.kind], backup: !!b.backup,
+    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine', qdrant: 'v1.21.0', redpanda: 'v26.2.8' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
     pg_extensions: b.pg_extensions ?? prev?.pg_extensions, params: mockCheckParams(b.kind, b.params), refresh: mockCheckRefresh(id, b), updates: mockCheckUpdates(b),
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
@@ -5612,13 +5640,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
-    const address = `10.0.0.12:${{ redis: 6379, valkey: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222, rabbitmq: 5672, qdrant: 6333 }[d.kind] ?? 5432}`
+    const address = `10.0.0.12:${{ redis: 6379, valkey: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222, rabbitmq: 5672, qdrant: 6333, redpanda: 9092 }[d.kind] ?? 5432}`
     const scheme = { mariadb: 'mysql', clickhouse: 'http' }[d.kind] ?? d.kind
     if (d.kind === 's3') return { access_key_id: 'GK0123456789abcdef01234567', secret_access_key: 'demo-not-a-secret', bucket: d.name, region: 'garage', address, url: `http://${address}` }
     if (d.kind === 'meilisearch') return { master_key: 'demo-not-a-secret', address, url: `http://${address}` }
     if (d.kind === 'nats') return { user: 'app', password: 'demo-not-a-secret', address, url: `nats://app:demo-not-a-secret@${address}` }
     if (d.kind === 'rabbitmq') return { user: 'app', password: 'demo-not-a-secret', vhost: d.name, address, url: `amqp://app:demo-not-a-secret@${address}/${d.name}`, management_url: 'http://app:demo-not-a-secret@10.0.0.12:25672' }
     if (d.kind === 'qdrant') return { api_key: 'demo-not-a-secret', address, url: `http://${address}`, grpc_url: 'http://10.0.0.12:26334' }
+    if (d.kind === 'redpanda') return { user: 'app', password: 'demo-not-a-secret', sasl_mechanism: 'SCRAM-SHA-256', address, brokers: address }
     if (d.kind === 'libsql') return { token: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.e30.demo-not-a-secret', address, url: `http://${address}` }
     return d.kind === 'redis' || d.kind === 'valkey'
       ? { password: 'demo-not-a-secret', address, url: `redis://default:demo-not-a-secret@${address}/0` }

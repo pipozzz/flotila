@@ -3958,7 +3958,7 @@ save or deploy.
 
 ### Databases (one-click templates)
 - `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
-  clickhouse | s3 | meilisearch | nats | rabbitmq | qdrant
+  clickhouse | s3 | meilisearch | nats | rabbitmq | qdrant | redpanda
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
   move freely between the two; mongodb: `app` is a root user in `admin`,
@@ -4039,6 +4039,27 @@ save or deploy.
   plane reads the REST API at the allocation's address, like the s3
   browser and `flotila proxy`; sizes come from `/telemetry` segments and
   are optional because that shape varies between versions.
+- **Redpanda** (`redpanda`): Kafka clients do not stay on the address
+  they bootstrap from; they reconnect to what the broker advertises. So
+  the Kafka API listens three times, all with SASL/SCRAM: `internal` on
+  the `db` port advertises `${NOMAD_HOST_IP_db}:${NOMAD_HOST_PORT_db}`
+  (exactly what Consul publishes, so a link's `KAFKA_BROKERS` and the
+  advertised address agree), `proxy` on its own published port advertises
+  `127.0.0.1:9092`, the local end of `flotila proxy` (hence the fixed
+  local port: a tunnel cannot rewrite Kafka's metadata), and `local` on
+  `127.0.0.1:9094` serves `rpk` through exec, whatever the node's address
+  is. Security is set in `.bootstrap.yaml` (applied when the cluster is
+  first created): `enable_sasl`, `admin_api_require_auth`, `superusers:
+  [app]`; the user comes from `RP_BOOTSTRAP_USER`, rendered from the
+  database's variable into the task env (the password is never in the
+  job spec). Our own `redpanda.yaml` (copied over the image's, which
+  starts the HTTP Proxy and Schema Registry without authentication and
+  binds the Admin API to 0.0.0.0) puts the Admin API and RPC on loopback.
+  `developer_mode` stays on only to skip the start-up hardware checks
+  (2 GB per core, XFS) a shared node fails; `--mode dev-container` (no
+  fsync, write caching) is not used. The data volume is created owned by
+  uid 101 (`app.VolumeUID`): the image does not start as root. No backups
+  at first (`NoBackup`).
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
   created once by the control plane; Nomad picks the node. Single writer: no
   canary, the old alloc stops before the new one starts.

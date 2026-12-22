@@ -3,7 +3,7 @@
 A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
 redis, valkey or clickhouse on a persistent volume, in one environment. The same
 model runs [services](#services-s3-storage-search-and-messaging): S3 object
-storage, Meilisearch, NATS, RabbitMQ and Qdrant. flotila generates the password, and apps
+storage, Meilisearch, NATS, RabbitMQ, Qdrant and Redpanda. flotila generates the password, and apps
 that link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
@@ -41,8 +41,9 @@ Data from a database outside flotila comes in by URL: see
 | `nats` | `2.15-alpine` | `nats` | `NATS_URL` (`nats://`) |
 | `rabbitmq` | `4.4-management-alpine` | `rabbitmq` | `RABBITMQ_URL` (`amqp://`) + `RABBITMQ_MANAGEMENT_URL` |
 | `qdrant` | `v1.21.0` | `qdrant/qdrant` | `QDRANT_URL` (`http://`) + `QDRANT_API_KEY` |
+| `redpanda` | `v26.2.8` | `redpandadata/redpanda` | `KAFKA_BROKERS` (`host:port`) + `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_SASL_MECHANISM` |
 
-Meilisearch and NATS have no backups in flotila (`backup` is refused), so
+Meilisearch, NATS and Redpanda have no backups in flotila (`backup` is refused), so
 no restore, clone or drills either. ClickHouse and S3 storage are backed up
 like the databases; RabbitMQ backs up its definitions, not its messages;
 Qdrant backs up a snapshot of each collection.
@@ -336,6 +337,77 @@ segments in Qdrant's telemetry (`GET /telemetry?details_level=4`). The
 Qdrant image has no curl or wget, so the control plane reads the REST API
 itself at the instance's address (the one `flotila proxy` reaches) with
 the service's API key.
+
+### Redpanda
+
+[Redpanda](https://www.redpanda.com/), a Kafka-compatible event streaming
+broker, as one broker on its volume. Every Kafka client signs in with
+SASL/SCRAM (`SCRAM-SHA-256`) as the user `app` with the generated
+password; anonymous clients are refused:
+
+```
+PUT /api/dbs/shop--production--events
+{"kind": "redpanda", "memory_mb": 2048}
+```
+
+A link sets `KAFKA_BROKERS` (`host:port` of the broker, the address
+Consul publishes, which is also the address the broker advertises to its
+clients), `KAFKA_USERNAME`, `KAFKA_PASSWORD` and `KAFKA_SASL_MECHANISM`
+(for a link with `"env": "EVENTS_BROKERS"`: `EVENTS_USERNAME`, …). With
+[franz-go](https://github.com/twmb/franz-go), for example:
+
+```go
+mech := scram.Auth{User: os.Getenv("KAFKA_USERNAME"), Pass: os.Getenv("KAFKA_PASSWORD")}.AsSha256Mechanism()
+cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(os.Getenv("KAFKA_BROKERS"), ",")...), kgo.SASL(mech))
+```
+
+or in Node.js with KafkaJS:
+`new Kafka({ brokers: [process.env.KAFKA_BROKERS], sasl: { mechanism: 'scram-sha-256', username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD } })`.
+
+The credentials (`GET /api/dbs/{id}/credentials`) carry `user`,
+`password`, `sasl_mechanism` and `brokers`. From your machine,
+`flotila proxy shop/production/events` opens the broker on
+`127.0.0.1:9092`; connect with the same credentials. The tunnel goes to a
+listener of its own that advertises `127.0.0.1:9092` (a Kafka client
+connects to the address the broker advertises, not the one it started
+from), so the local port is always 9092: `-p` with another port is
+refused, and so is a busy 9092.
+
+What flotila sets up:
+
+- Topics are created on first use (`auto_create_topics_enabled`, Kafka's
+  default); producers are refused when less than 1 GiB of the volume's
+  disk is free.
+- The broker runs on one core (`--smp 1`) and takes 80 % of `memory_mb`
+  for itself (at least 512 MB; the default is 1024). It does not run in
+  `dev-container` mode: data is written with fsync like in production.
+  Only the start-up hardware checks (memory per core, XFS) are skipped,
+  which a shared node would fail.
+- The Admin API listens only inside the container (`127.0.0.1:9644`) and
+  asks for the same credentials; the internal RPC listens on `127.0.0.1`.
+  The HTTP Proxy (Pandaproxy) and the Schema Registry are off.
+- The password reaches the broker once, through the task's environment
+  (`RP_BOOTSTRAP_USER`), when the cluster first starts.
+
+In the **terminal** (`flotila exec shop/production/events`), `rpk` needs
+the credentials from the environment:
+
+```sh
+export RPK_USER=app RPK_PASS="${RP_BOOTSTRAP_USER#*:}" RPK_SASL_MECHANISM=SCRAM-SHA-256 RPK_BROKERS=127.0.0.1:9094
+rpk topic create orders -p 6
+```
+
+Redpanda has **no backups** in flotila yet (`backup` is refused).
+
+**Insights** (the Insights tab, deployers) show the version, the disk of
+the volume and the data directory's size, the topics (up to 500, the most
+messages first; internal ones left out) with partitions, messages (the
+offsets between each partition's start and end), retention and cleanup
+policy, and the consumer groups (up to 500, the most lag first) with
+their state, members and lag per topic. They are read by `rpk` through
+exec in the broker's container against its own loopback listener, with
+the credentials from the container's environment, so the password is on
+no command line.
 
 ## Backup retention and a second repository
 

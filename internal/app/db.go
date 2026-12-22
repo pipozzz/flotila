@@ -55,6 +55,40 @@ var Kinds = map[string]Kind{
 	// Qdrant (vector search): REST on 6333, gRPC on 6334 (GRPCService),
 	// one API key. Backups hold a snapshot per collection.
 	"qdrant": {Image: "qdrant/qdrant", Version: "v1.21.0", Port: 6333, DataDir: "/qdrant/storage", Scheme: "http", EnvVar: "QDRANT_URL", MemoryMB: 1024, Service: true},
+	// Redpanda (Kafka API): one broker, SASL/SCRAM for every client
+	// (superuser app), the Admin API only inside the task. No backups.
+	"redpanda": {Image: "redpandadata/redpanda", Version: "v26.2.8", Port: 9092, DataDir: "/var/lib/redpanda/data", Scheme: "kafka", EnvVar: "KAFKA_BROKERS", MemoryMB: 1024, NoBackup: true, Service: true},
+}
+
+// Redpanda's listeners. The Kafka API listens three times, each with SASL:
+// the cluster listener on Port (advertised as the node's address and host
+// port, the address Consul publishes, so apps reach it through links), the
+// proxy listener on RedpandaProxyPort (published like it, advertised as
+// 127.0.0.1:RedpandaProxyLocal: the local end of flotila proxy) and the
+// task's own on RedpandaLocalPort (127.0.0.1, for rpk through exec). The
+// Admin API listens on 127.0.0.1:RedpandaAdminPort only and asks for the
+// superuser's password as well.
+const (
+	RedpandaProxyPort  = 9093
+	RedpandaLocalPort  = 9094
+	RedpandaAdminPort  = 9644
+	RedpandaProxyLocal = 9092
+	// RedpandaMechanism is the SASL mechanism of the user app.
+	RedpandaMechanism = "SCRAM-SHA-256"
+	// RedpandaUID owns the data directory (the image runs as redpanda).
+	RedpandaUID = 101
+	// RedpandaMinMemoryMB: Seastar takes most of the reservation; below
+	// this the broker does not start reliably.
+	RedpandaMinMemoryMB = 512
+)
+
+// VolumeUID is the owner a kind's new data volume needs (0: root's): the
+// images that do not start as root cannot chown it themselves.
+func VolumeUID(kind string) int {
+	if kind == "redpanda" {
+		return RedpandaUID
+	}
+	return 0
 }
 
 // QdrantGRPCPort is Qdrant's gRPC port; the job publishes it as the port
@@ -74,7 +108,7 @@ const RabbitMQManagementPort = 15672
 func ManagementService(id string) string { return id + "--management" }
 
 // KindNames lists the kinds in the order the docs and errors give them.
-var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "valkey", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq", "qdrant"}
+var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "valkey", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq", "qdrant", "redpanda"}
 
 // EngineDB is the name of the database inside the engine: the service's
 // name, except ClickHouse, whose entrypoint does not quote it (dashes
@@ -547,6 +581,8 @@ type DBLink struct {
 //   - rabbitmq: RABBITMQ_URL → RABBITMQ_MANAGEMENT_URL (the management
 //     API with the credentials, part "management")
 //   - qdrant: QDRANT_URL → QDRANT_API_KEY
+//   - redpanda: KAFKA_BROKERS (host:port) → KAFKA_USERNAME,
+//     KAFKA_PASSWORD, KAFKA_SASL_MECHANISM (part "mechanism")
 func (l DBLink) Companions() [][2]string {
 	if l.Env == "" {
 		return nil
@@ -573,6 +609,15 @@ func (l DBLink) Companions() [][2]string {
 		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_MANAGEMENT_URL", "management"}}
 	case "qdrant":
 		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_API_KEY", "password"}}
+	case "redpanda":
+		p := l.Env
+		for _, suf := range []string{"_BOOTSTRAP_SERVERS", "_BROKERS", "_URL"} {
+			if t, ok := strings.CutSuffix(p, suf); ok {
+				p = t
+				break
+			}
+		}
+		return [][2]string{{p + "_USERNAME", "user"}, {p + "_PASSWORD", "password"}, {p + "_SASL_MECHANISM", "mechanism"}}
 	}
 	return nil
 }
@@ -650,6 +695,9 @@ func (d *Database) Validate() error {
 	}
 	if d.Kind == "rabbitmq" && !strings.Contains(d.Version, "management") {
 		errs = append(errs, fmt.Errorf("version %q: a -management tag (insights, backups and the management URL use the management plugin)", d.Version))
+	}
+	if d.Kind == "redpanda" && d.MemoryMB < RedpandaMinMemoryMB {
+		errs = append(errs, fmt.Errorf("memory_mb: redpanda needs at least %d", RedpandaMinMemoryMB))
 	}
 	if d.Kind == "s3" && len(d.Name) < 3 {
 		errs = append(errs, fmt.Errorf("name %q: the bucket name needs at least 3 characters", d.Name))

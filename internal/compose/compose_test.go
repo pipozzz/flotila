@@ -176,6 +176,15 @@ func TestConvert(t *testing.T) {
 			"apps.api.databases.0.env_parts": nil,
 		}, warn: []string{"snapshots/upload"}},
 
+		{file: "redpanda.yml", want: map[string]any{
+			"databases.redpanda.kind":        "redpanda",
+			"databases.redpanda.version":     "v26.2.8",
+			"apps.api.env":                   nil, // brokers and credentials come with the link
+			"apps.api.databases.0.db":        "redpanda",
+			"apps.api.databases.0.env":       nil, // KAFKA_BROKERS is the default
+			"apps.api.databases.0.env_parts": nil,
+		}, warn: []string{"topics start empty", "command dropped"}},
+
 		{file: "depends.yml", want: map[string]any{
 			"apps.web.services.0.name":                      "web",
 			"apps.web.services.0.depends_on.0.database":     "db",

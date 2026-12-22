@@ -66,7 +66,7 @@ type insightsView struct {
 	Data       json.RawMessage `json:"data"`
 }
 
-// insightsDB loads a postgres, mysql, mariadb, redis, valkey, mongodb, rabbitmq or qdrant database and its primary's
+// insightsDB loads a postgres, mysql, mariadb, redis, valkey, mongodb, rabbitmq, qdrant or redpanda database and its primary's
 // running allocation.
 func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Database, *api.Allocation) {
 	d, err := s.store.GetDB(r.PathValue("name"))
@@ -78,9 +78,9 @@ func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Databa
 		return nil, nil
 	}
 	switch d.Kind {
-	case "postgres", "mysql", "mariadb", "redis", "valkey", "mongodb", "rabbitmq", "qdrant":
+	case "postgres", "mysql", "mariadb", "redis", "valkey", "mongodb", "rabbitmq", "qdrant", "redpanda":
 	default:
-		httpErr(w, 422, errors.New("insights are for postgres, mysql, mariadb, redis, valkey, mongodb, rabbitmq and qdrant"))
+		httpErr(w, 422, errors.New("insights are for postgres, mysql, mariadb, redis, valkey, mongodb, rabbitmq, qdrant and redpanda"))
 		return nil, nil
 	}
 	allocs, _, err := s.nomad.Jobs().Allocations(d.ID, false, store.Stale)
@@ -133,6 +133,9 @@ func (s *Server) getInsights(w http.ResponseWriter, r *http.Request) {
 	case "qdrant":
 		s.getQdrantInsights(w, r, d, al)
 		return
+	case "redpanda":
+		s.getRedpandaInsights(w, r, d, al)
+		return
 	}
 	v := insightsView{Kind: d.Kind, Enabled: d.InsightsOn()}
 	pre, err := s.psql(r.Context(), d, al, "SHOW shared_preload_libraries")
@@ -174,7 +177,7 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 	case "mongodb":
 		s.resetMongoInsights(w, r, d, al)
 		return
-	case "rabbitmq", "qdrant":
+	case "rabbitmq", "qdrant", "redpanda":
 		httpErr(w, 422, fmt.Errorf("%s insights have no statistics to reset", d.Kind))
 		return
 	}
@@ -214,7 +217,7 @@ func (s *Server) stopConnection(w http.ResponseWriter, r *http.Request) {
 	case "mongodb":
 		s.killMongoOp(w, r, d, al, pid)
 		return
-	case "rabbitmq", "qdrant":
+	case "rabbitmq", "qdrant", "redpanda":
 		httpErr(w, 422, fmt.Errorf("%s connections are not stopped from insights", d.Kind))
 		return
 	}

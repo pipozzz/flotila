@@ -88,3 +88,24 @@ func TestProxy(t *testing.T) {
 		t.Fatalf("unknown: %v", err)
 	}
 }
+
+// A redpanda tunnel listens on 9092 only: the broker advertises
+// 127.0.0.1:9092 to clients of the proxy. The kind comes from the API's
+// nested record.
+func TestProxyRedpandaPort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/dbs/shop--prod--events" {
+			io.WriteString(w, `{"db":{"kind":"redpanda"}}`)
+			return
+		}
+		w.WriteHeader(404)
+		io.WriteString(w, `{"error":"not found"}`)
+	}))
+	defer srv.Close()
+	t.Setenv("FLOTILA_URL", srv.URL)
+	t.Setenv("FLOTILA_TOKEN", "tok")
+	err := runProxy(context.Background(), []string{"shop/prod/events", "-p", "19092"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "must be 9092") {
+		t.Fatalf("other port: %v", err)
+	}
+}

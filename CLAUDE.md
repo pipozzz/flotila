@@ -955,7 +955,19 @@ in the curl image, restored by snapshot upload with priority snapshot,
 `render/qdrant_*.sh`; insights of collections read by the control plane
 over HTTP (the image has no curl), `server/qdrantinsights.go`,
 `QdrantInsights.svelte`; `flotila proxy -grpc`; compose import maps
-`qdrant/qdrant`; docs/guide/databases.md); database refresh (a database's
+`qdrant/qdrant`; docs/guide/databases.md); Redpanda as a service kind
+(`redpanda`: one broker, SASL/SCRAM user `app` enforced on every Kafka
+listener and the Admin API (loopback only), `.bootstrap.yaml` +
+`RP_BOOTSTRAP_USER` from the variable, own `redpanda.yaml` without HTTP
+Proxy/Schema Registry, volume owned by uid 101 (`app.VolumeUID`);
+listeners `internal` advertising the Consul address, `proxy` advertising
+`127.0.0.1:9092` for `flotila proxy` (fixed local port), `local` for rpk;
+links `KAFKA_BROKERS` (host:port) + `KAFKA_USERNAME`/`KAFKA_PASSWORD`/
+`KAFKA_SASL_MECHANISM`; no backups; insights of topics, partitions and
+consumer group lag by `rpk … --format json` through exec with credentials
+from env; compose import maps `redpandadata/redpanda`; `render/redpanda.go`,
+`server/redpandainsights.go`, `RedpandaInsights.svelte`,
+docs/guide/databases.md); database refresh (a database's
 `refresh`: `from` another database of the project and kind with backups,
 `schedule` cron UTC at most hourly or on demand `POST /api/dbs/{id}/refresh`
 (admin, 202), `mask` with the source's rules, `stop_apps` pauses the linked

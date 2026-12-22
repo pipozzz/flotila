@@ -190,7 +190,7 @@ func idAttrs(what string) map[string]schema.Attribute {
 func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attrs := idAttrs("Database")
 	keepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}
-	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql, mariadb, mongodb, libsql, redis, valkey or clickhouse; services: s3, meilisearch, nats, rabbitmq or qdrant (meilisearch and nats without backups; rabbitmq backs up its definitions, qdrant a snapshot per collection).", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
+	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql, mariadb, mongodb, libsql, redis, valkey or clickhouse; services: s3, meilisearch, nats, rabbitmq, qdrant or redpanda (meilisearch, nats and redpanda without backups; rabbitmq backs up its definitions, qdrant a snapshot per collection).", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
 	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
 	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
 	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}

@@ -158,6 +158,8 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 		out = map[string]string{"master_key": pw}
 	case "qdrant":
 		out = map[string]string{"api_key": pw}
+	case "redpanda":
+		out = map[string]string{"user": app.DBUser, "password": pw, "sasl_mechanism": app.RedpandaMechanism}
 	case "rabbitmq":
 		out = map[string]string{"user": app.DBUser, "password": pw, "vhost": d.Name}
 	case "s3":
@@ -177,6 +179,9 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 		out["url"] = fmt.Sprintf("amqp://%s:%s@%s/%s", app.DBUser, pw, addr, url.PathEscape(d.Name))
 	case "libsql", "meilisearch", "s3", "qdrant":
 		out["url"] = "http://" + addr
+	case "redpanda":
+		// Kafka clients take the bootstrap brokers as host:port.
+		out["brokers"] = addr
 	default:
 		out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s%s", k.Scheme, app.DBUser, pw, addr, dbName, k.URLQuery)
 	}
@@ -449,7 +454,7 @@ func (s *Server) ensureVolume(d *app.Database) error {
 			}
 		}
 	}
-	_, err := s.ensureVol(d.VolumeName(), node, 0)
+	_, err := s.ensureVol(d.VolumeName(), node, app.VolumeUID(d.Kind))
 	return err
 }
 
