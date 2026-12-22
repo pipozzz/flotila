@@ -1480,7 +1480,10 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   registry, no release needed). Use it after changing bootstrap.sh.
   End to end without unit tests behind them: `single.sh` (one node) and
   `fresh.sh` (three servers: registry, an uploaded build on every node,
-  backups, `--rotate-token`); `LOGS_MAX_DISK_MB=1000` on a small disk.
+  backups, `--rotate-token`), `dr.sh` (disaster recovery) and
+  `upgrade-release.sh` (release -> release -> checkout under a request
+  probe; `RELEASE=x.y.z up.sh` builds with a release's bootstrap.sh);
+  `LOGS_MAX_DISK_MB=1000` on a small disk.
 - HA cluster for failure scenarios: `test/ha/up.sh` (Nomad API on host port
   24646, edge https on 28443/29443, `admin.localhost`, install token
   `hatoken`, ACL bootstrap token in `test/ha/.bootstrap.json`). To try a new

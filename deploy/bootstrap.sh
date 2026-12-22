@@ -1273,6 +1273,14 @@ if [ "$MODE" = init ] && registry_on; then
 		REGISTRY_ADDR=''
 	fi
 fi
+# A node that joined before the cluster had a registry (an upgrade from an
+# older release) learns it on a re-run from Consul: the job's service on
+# the default port.
+if [ "$MODE" = join ] && [ -z "$REGISTRY_ADDR" ] && [ -z "$FRESH" ] && [ -z "$O_REG_ADDR" ]; then
+	# (not $r: is_private sets it)
+	known=$(curl -sf --max-time 5 'http://127.0.0.1:8500/v1/catalog/service/flotila-registry' | jq -r '.[0] // empty | "\(.ServiceAddress):\(.ServicePort)"' 2>/dev/null) || known=''
+	case $known in *:"$REGISTRY_PORT") ! is_private "${known%:*}" || REGISTRY_ADDR=$known ;; esac
+fi
 [ -z "$O_REG_ADDR" ] || REGISTRY_ADDR=$O_REG_ADDR
 [ -z "$REGISTRY_ADDR" ] || is_private "${REGISTRY_ADDR%:*}" || die "--registry-address: $REGISTRY_ADDR is not a private address"
 # insecure-registries is reloaded with SIGHUP: running containers stay.

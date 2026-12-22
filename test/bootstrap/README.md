@@ -15,6 +15,8 @@ test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against 
 test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
+test/bootstrap/upgrade-release.sh    # alone: two servers on release FROM (0.23.0), upgraded to VIA (0.24.1),
+                                     # then to the checkout, while a probe requests an app through the edge
 test/bootstrap/fresh.sh              # alone: three servers as a new user builds them (backups, registry,
                                      # an uploaded site built and run on every node, edge, --rotate-token)
 test/bootstrap/single.sh             # alone (not after up.sh): one node with only a public address:
@@ -35,6 +37,15 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
 - Nomad CLI on a node: `docker exec -it bs1 bash -l` (sets `NOMAD_ADDR`
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
+
+## Results (2026-12-22, upgrades through releases, `upgrade-release.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+| Scenario | Result |
+|---|---|
+| Two servers from v0.23.0's bootstrap.sh and GHCR images; an app (count 2, domain, secret, postgres + redis links), postgres with backups | version v0.23.0, first backup |
+| bootstrap.sh v0.24.1 on bs1 (`--version 0.24.1`), then on bs2 without options | 31 s + 3 s; every replica on v0.24.1, not read-only, the same two app allocations (not restarted), the row, a new backup, the build registry installed on the existing cluster; 4 failed requests (2 s) while bs1's edge restarted with its new image |
+| The checkout on bs1, then bs2 | 10 s + 4 s; every replica on the new version, the same app allocations, the row, a new backup, platform jobs re-rendered for the version; 10 failed requests (5 s) during the edge restart |
+| Found and fixed | bs2, joined before the cluster had a registry, never got its address (v0.24.1 left its `daemon.json` absent): a join node's re-run now reads the registry's Consul service (`flotila-registry` on port 5000); the checkout's re-run wrote `["10.88.0.11:5000","127.0.0.0/8"]` |
 
 ## Results (2026-12-22, disaster recovery, `dr.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 

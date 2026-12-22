@@ -7,6 +7,8 @@
 # (bs*, not n*: test/ha uses n1..n3.)
 #   BASE=ubuntu:24.04 test/bootstrap/up.sh
 #   RESTORE=latest RESTIC_REPOSITORY=... RESTIC_PASSWORD=... test/bootstrap/up.sh
+#   RELEASE=0.23.0 test/bootstrap/up.sh   that release's bootstrap.sh and images
+#                                   (from flotila.dev and GHCR; upgrade-release.sh)
 #                                   first node restores the latest Nomad snapshot (dr.sh)
 # No release needed: the checkout is mounted at /root/flotila (--src), and
 # flotila and flotila-caddy are built from it and pushed to a local registry
@@ -52,15 +54,25 @@ run() { # node args...
   [ -z "${CONSUL_VERSION:-}" ] || bk+=(-e CONSUL_VERSION)
   # A host with little free disk: LOGS_MAX_DISK_MB=1000 up.sh (preflight).
   [ -z "${LOGS_MAX_DISK_MB:-}" ] || bk+=(-e LOGS_MAX_DISK_MB)
+  if [ -n "${RELEASE:-}" ]; then
+    docker exec "$n" sh -c "[ -s /root/bs-release.sh ] || curl -fsSL https://flotila.dev/v$RELEASE/bootstrap.sh -o /root/bs-release.sh"
+    docker exec ${bk[@]+"${bk[@]}"} "$n" sh /root/bs-release.sh "$@"
+    return
+  fi
   docker exec ${bk[@]+"${bk[@]}"} "$n" sh /root/flotila/deploy/bootstrap.sh --src /root/flotila --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG "$@"
 }
+# The checkout's images, or nothing extra for a release (it pins its own).
+img=(--image "$REG/flotila:$TAG")
+[ -z "${RELEASE:-}" ] || img=()
 
 start bs1 10.88.0.11
 sleep 3
 # BS1_ARGS: more flags for the first node (fresh.sh: --admin-allow private).
 # shellcheck disable=SC2086
-run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000 ${RESTORE:+--restore "$RESTORE"} ${BS1_ARGS:-}
-out=$(docker exec bs1 sh /root/flotila/deploy/bootstrap.sh --join-command)
+run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000 ${RESTORE:+--restore "$RESTORE"} ${RELEASE:+--version "$RELEASE"} ${BS1_ARGS:-}
+script=/root/flotila/deploy/bootstrap.sh
+[ -z "${RELEASE:-}" ] || script=/root/bs-release.sh
+out=$(docker exec bs1 sh $script --join-command)
 jtok=$(printf '%s\n' "$out" | sed -n 's/.*--join-token \([0-9a-f-]*\).*/\1/p')
 pin=$(printf '%s\n' "$out" | sed -n "s/.*--pin '\([^']*\)'.*/\1/p")
 join=(--join 10.88.0.11 --join-token "$jtok" --pin "$pin")
@@ -69,7 +81,7 @@ for ((i = 2; i <= NODES; i++)); do # not seq: BSD seq 2 1 counts down
   sleep 3
   role=--server
   [ "$i" -ge 4 ] && role=--client
-  run "bs$i" "${join[@]}" "$role" --image $REG/flotila:$TAG --cpu-total-compute 4000
+  run "bs$i" "${join[@]}" "$role" ${img[@]+"${img[@]}"} --cpu-total-compute 4000
 done
 
 echo
