@@ -343,3 +343,32 @@ seconds of a change. The sessions lists (Account, Users → *Sessions*) show
 when each session ends. API tokens are not sessions: the policy does not
 apply to them (use [expiry](#token-expiry) and
 [IP allowlists](#token-ip-allowlists)).
+
+## Two-factor policy
+
+Admins can require a second factor (an authenticator app or a passkey)
+under **Users → Two-factor policy** (`PUT /api/two-factor/policy
+{"enabled":true,"roles":["admin","deployer"],"grace_days":14,"exempt_sso":true}`,
+stored in `flotila/2fa-policy`):
+
+- `roles`: whose highest role (account role, roles in projects, their
+  teams' roles) is one of these must have one; empty = everyone.
+- `grace_days` (0-90): how long a covered user without a second factor
+  has, counted from when the policy was turned on, or from the account's
+  creation for a newer account. Changing the policy while it is on keeps
+  that start; turning it off and on again restarts it.
+- `exempt_sso`: accounts without a password that can only sign in through
+  [single sign-on](#two-factor-and-single-sign-on) are left to the identity
+  provider's own MFA.
+
+During the grace period the UI shows a banner with the deadline. After
+it, the user's browser sessions can only set up a second factor: every
+other call answers 403 with `"code": "2fa_required"`, and the UI shows the
+setup page (authenticator app or passkey) until one is added. `GET /api/me`
+tells a session where it stands (`two_factor.status`: `ok`, `grace`,
+`blocked`, `exempt`). The Users page marks users who are out of policy
+and lists them under the policy. API tokens, CI tokens and the install
+token are not sessions and are not affected. The
+[health check](/guide/cluster#health-checks) *Two-factor sign-in of admins* says whether
+the policy covers admins without a second factor. The policy is read by
+each replica at most every 30 seconds.

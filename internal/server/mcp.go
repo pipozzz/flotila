@@ -587,6 +587,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusUnauthorized, err)
 		return
 	}
+	if id.twoFactorBlocked() {
+		refuseTwoFactor(w, id.TwoFactor)
+		return
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		httpErr(w, 413, err)

@@ -830,7 +830,17 @@ deployers) in `flotila/log-searches/<project>`, 50 each, CAS writes, run through
 `logFilter` as the runner; `POST .../{id}/alert` makes a `log_match` rule (admin);
 Saved searches card on the Logs page, `flotila logs search [-saved|-save|-list]`;
 `server/logsearches.go`, `store/logsearches.go`, `SavedLogSearches.svelte`,
-`cmd/flotila/logsearch.go`, docs/guide/logs.md).
+`cmd/flotila/logsearch.go`, docs/guide/logs.md);
+two-factor policy (`flotila/2fa-policy`: `enabled`, `roles` by the user's
+highest role or everyone, `grace_days` from `since` or the account's
+creation, `exempt_sso` for SSO-only accounts; a covered session without
+TOTP or a passkey after the grace gets 403 `2fa_required` from `need()`
+except `/api/me`, `/api/me/totp|passkeys|sessions`, also refused by MCP,
+edge sign-in and private status pages; tokens never; `two_factor` on
+`/api/me`, `two_factor_policy` on users, the `two_factor` health check;
+`GET/PUT /api/two-factor/policy`, Users page card, setup page in the UI;
+`server/twofapolicy.go`, `TwoFactorPolicy.svelte`,
+`TwoFactorRequired.svelte`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

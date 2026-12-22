@@ -65,6 +65,18 @@ GET    /api/sessions/policy      {"idle_minutes","max_hours"}: the cluster's ses
                                  (0 = none); see [session policy](/guide/sign-in#session-policy)
 PUT    /api/sessions/policy      {"idle_minutes": 0 | 15-720, "max_hours": 0 | 1-12} (admin);
                                  a session past either gets 401 on its next request
+GET    /api/two-factor/policy    {"enabled","roles","grace_days","exempt_sso","since"}: the
+                                 cluster's two-factor policy; see
+                                 [two-factor policy](/guide/sign-in#two-factor-policy)
+PUT    /api/two-factor/policy    {"enabled", "roles": [] (everyone) | ["admin","deployer",…],
+                                 "grace_days": 0-90, "exempt_sso"} (admin); since is set when it
+                                 is turned on and kept while it stays on. A browser session of a
+                                 covered user without a second factor after the grace period gets
+                                 403 {"error","code":"2fa_required"} on everything but GET /api/me,
+                                 /api/me/totp*, /api/me/passkeys*, /api/me/sessions* and the GET
+                                 above; GET /api/me has "two_factor": {"status","deadline"},
+                                 GET /api/users "two_factor_policy" (status: ok, grace, blocked,
+                                 exempt; omitted when not covered)
 GET    /api/me/signins           sign-in history, 90 days, newest first [{"time","ip","agent",
                                  "method","result","reason","new_device"}]; method: password,
                                  password+totp, passkey, password+passkey, sso:<provider>;

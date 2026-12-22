@@ -16392,6 +16392,77 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("two-factor policy", func(t *testing.T) {
+		root.t = t
+		const pw = "it-password-2fapol"
+		root.must(200, "PUT", "/api/users/it2fapol", map[string]any{"role": "deployer", "password": pw})
+		defer root.call("DELETE", "/api/users/it2fapol", nil)
+		root.must(200, "PUT", "/api/users/it2fapolv", map[string]any{"role": "viewer", "password": pw})
+		defer root.call("DELETE", "/api/users/it2fapolv", nil)
+		root.must(422, "PUT", "/api/two-factor/policy", map[string]any{"enabled": true, "grace_days": 400})
+		// Deployers and admins, no grace period; cleared again at the end so
+		// later steps' sessions are not limited.
+		pol := root.must(200, "PUT", "/api/two-factor/policy", map[string]any{"enabled": true, "roles": []string{"deployer", "admin"}})
+		defer root.call("PUT", "/api/two-factor/policy", map[string]any{"enabled": false})
+		if get(pol, "since") == nil {
+			t.Fatalf("policy: %v", pol)
+		}
+		u := sessionClient(t, hs.URL)
+		u.must(200, "POST", "/api/login", map[string]any{"username": "it2fapol", "password": pw})
+		if me := u.must(200, "GET", "/api/me", nil); get(me, "two_factor", "status") != "blocked" {
+			t.Fatalf("me: %v", me)
+		}
+		if out := u.must(403, "GET", "/api/projects", nil); get(out, "code") != "2fa_required" {
+			t.Fatalf("limited session: %v", out)
+		}
+		u.must(403, "POST", "/api/me/tokens", map[string]any{"name": "dodge"})
+		u.must(200, "GET", "/api/two-factor/policy", nil)
+		// The viewer is not covered; tokens never are.
+		v := sessionClient(t, hs.URL)
+		v.must(200, "POST", "/api/login", map[string]any{"username": "it2fapolv", "password": pw})
+		v.must(200, "GET", "/api/projects", nil)
+		if me := v.must(200, "GET", "/api/me", nil); get(me, "two_factor") != nil {
+			t.Fatalf("viewer me: %v", me)
+		}
+		tok := root.must(200, "POST", "/api/users/it2fapol/tokens", map[string]any{"name": "ci"})
+		(&itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}).must(200, "GET", "/api/projects", nil)
+		var row any
+		for _, x := range root.must(200, "GET", "/api/users", nil).([]any) {
+			if get(x, "name") == "it2fapol" {
+				row = x
+			}
+		}
+		if get(row, "two_factor_policy", "status") != "blocked" {
+			t.Fatalf("users list: %v", row)
+		}
+		// Enrolling lifts the limit for the same session.
+		secret := fmt.Sprint(get(u.must(200, "POST", "/api/me/totp", nil), "secret"))
+		code, err := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.must(200, "POST", "/api/me/totp/confirm", map[string]any{"code": code})
+		u.must(200, "GET", "/api/projects", nil)
+		if me := u.must(200, "GET", "/api/me", nil); get(me, "two_factor", "status") != "ok" {
+			t.Fatalf("me after enrolling: %v", me)
+		}
+		// A grace period: an account made now has until its end.
+		root.must(200, "PUT", "/api/two-factor/policy", map[string]any{"enabled": true, "grace_days": 7})
+		if got := root.must(200, "GET", "/api/two-factor/policy", nil); get(got, "since") != get(pol, "since") {
+			t.Fatalf("since moved: %v vs %v", got, pol)
+		}
+		v2 := sessionClient(t, hs.URL)
+		v2.must(200, "POST", "/api/login", map[string]any{"username": "it2fapolv", "password": pw})
+		if me := v2.must(200, "GET", "/api/me", nil); get(me, "two_factor", "status") != "grace" || get(me, "two_factor", "deadline") == nil {
+			t.Fatalf("grace me: %v", me)
+		}
+		v2.must(200, "GET", "/api/projects", nil)
+		root.must(200, "PUT", "/api/two-factor/policy", map[string]any{"enabled": false})
+		if got := root.must(200, "GET", "/api/two-factor/policy", nil); get(got, "enabled") != false {
+			t.Fatalf("off: %v", got)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

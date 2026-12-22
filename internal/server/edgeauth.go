@@ -299,7 +299,7 @@ func (s *Server) edgeAuthStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := s.authenticate(r)
-	if err != nil || id.Via != "session" {
+	if err != nil || id.Via != "session" || id.twoFactorBlocked() {
 		http.Redirect(w, r, "/?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 		return
 	}

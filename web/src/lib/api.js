@@ -54,6 +54,7 @@ async function req(method, path, body, { raw = false, signal, text = false, blob
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
     if (r.status === 503 && /^read-only: /.test(msg)) throw readOnlyError(msg, +r.headers.get('Retry-After') || 30, data)
+    if (r.status === 403 && data?.code === '2fa_required') onTwoFactor()
     throw new HttpError(r.status, msg, data)
   }
   if (raw) return r
@@ -70,6 +71,9 @@ function heldError(data) {
   return Object.assign(new HttpError(202, `${data.message}. It is applied when an approver accepts it (Approvals).`, data), { held: data.approval })
 }
 let onHeld = () => {}
+// 403 2fa_required: the two-factor policy limits the session to enrolling.
+let onTwoFactor = () => {}
+export const setTwoFactorHandler = (fn) => (onTwoFactor = fn)
 export const setHeldHandler = (fn) => (onHeld = fn)
 
 const enc = encodeURIComponent
@@ -624,6 +628,11 @@ export const api = {
   // The cluster's session policy { idle_minutes, max_hours } (0 = none; admin to change).
   sessionPolicy: () => req('GET', '/api/sessions/policy'),
   putSessionPolicy: (body) => req('PUT', '/api/sessions/policy', body),
+  // The cluster's two-factor policy { enabled, roles ([] = everyone), grace_days,
+  // exempt_sso, since } (admin to change). A session past it without a second
+  // factor gets 403 {code: '2fa_required'} outside enrolling.
+  twoFactorPolicy: () => req('GET', '/api/two-factor/policy'),
+  putTwoFactorPolicy: (body) => req('PUT', '/api/two-factor/policy', body),
   // Sign-in history (90 days, newest first): own /api/me/signins, a
   // user's (admin) /api/users/<name>/signins.
   signIns: (base) => req('GET', base),                             // [{time, ip, agent, method, result, reason, new_device}]

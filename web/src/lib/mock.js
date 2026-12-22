@@ -2587,7 +2587,29 @@ const teams = [
   { name: 'blog-team', description: 'Editors and developers of the blog', members: ['marek'], bindings: [{ project: 'blog', role: 'deployer' }] },
   { name: 'platform-ops', description: 'Platform Ops', members: ['marek'], bindings: [], scim: 'okta' },
 ]
-const userView = (u) => ({ ...structuredClone(u), bindings: u.bindings ?? [], teams: teams.filter((t) => t.members.includes(u.name)).map((t) => t.name) })
+const userView = (u) => {
+  const v = { ...structuredClone(u), bindings: u.bindings ?? [], teams: teams.filter((t) => t.members.includes(u.name)).map((t) => t.name) }
+  const st = twoFactorState(u)
+  if (st.status) v.two_factor_policy = st
+  return v
+}
+// The two-factor policy (as twofapolicy.go): deployers and admins, 14 days.
+const twoFactorPolicy = { enabled: true, roles: ['admin', 'deployer'], grace_days: 14, exempt_sso: true, since: new Date(Date.now() - 3 * 864e5).toISOString() }
+const rankOf = { viewer: 1, deployer: 2, admin: 3 }
+function twoFactorState(u) {
+  const p = twoFactorPolicy
+  if (!p.enabled || u.disabled) return {}
+  const top = [u.role, ...(u.bindings ?? []).map((b) => b.role), ...teams.filter((t) => t.members.includes(u.name)).flatMap((t) => t.bindings.map((b) => b.role))]
+    .reduce((a, b) => (rankOf[b] > rankOf[a] ? b : a))
+  if (p.roles.length && !p.roles.includes(top)) return {}
+  const sso = Object.keys(u.sso ?? {}).length > 0
+  if (!u.has_password && !sso && !u.passkeys) return {}
+  if (p.exempt_sso && !u.has_password && sso) return { status: 'exempt' }
+  if (u.totp || u.passkeys) return { status: 'ok' }
+  const start = Math.max(new Date(p.since).getTime(), new Date(u.created).getTime())
+  const deadline = new Date(start + p.grace_days * 864e5)
+  return { status: deadline <= Date.now() ? 'blocked' : 'grace', deadline: deadline.toISOString() }
+}
 const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString()
 const tokens = {
   peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40), last_used: daysAgo(36), expires_at: daysAhead(5) }],
@@ -3331,6 +3353,19 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       list.splice(i, 1); u.tokens = list.length
       return null
     }
+  }
+  if (p === '/api/two-factor/policy') {
+    if (method === 'PUT') {
+      const g = body?.grace_days ?? 0
+      if (!Number.isInteger(g) || g < 0 || g > 90) fail(422, 'grace_days: 0-90')
+      const roles = [...new Set(body?.roles ?? [])].sort()
+      if (roles.some((r) => !rankOf[r])) fail(422, 'roles: admin, deployer or viewer')
+      const on = !!body?.enabled
+      const since = on ? (twoFactorPolicy.enabled && twoFactorPolicy.since) || new Date().toISOString() : undefined
+      Object.assign(twoFactorPolicy, { enabled: on, roles, grace_days: g, exempt_sso: !!body?.exempt_sso, since })
+      if (!on) delete twoFactorPolicy.since
+    }
+    return structuredClone(twoFactorPolicy)
   }
   if (p === '/api/sessions/policy') {
     if (method === 'PUT') {

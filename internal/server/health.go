@@ -851,25 +851,44 @@ func (s *Server) checkTwoFactor() healthCheck {
 	if err != nil {
 		return unknownCheck(id, cat, title, err)
 	}
-	var without []string
+	teams, _ := s.store.ListTeams()
+	pol, now := s.twoFactorPolicy(), time.Now()
+	covers := pol.Enabled && (len(pol.Roles) == 0 || slices.Contains(pol.Roles, auth.Admin))
+	var without, grace []string
 	admins := 0
 	for _, u := range users {
 		if u.Disabled || u.Role != auth.Admin || u.Hash == "" {
 			continue // no password sign-in: SSO or tokens only
 		}
 		admins++
-		if u.TOTP == "" && len(u.Passkeys) == 0 {
-			without = append(without, u.Name)
+		if u.TOTP != "" || len(u.Passkeys) > 0 {
+			continue
+		}
+		without = append(without, u.Name)
+		if covers && pol.state(u, topRole(u, teams), now).Status == "grace" {
+			grace = append(grace, u.Name)
 		}
 	}
 	sort.Strings(without)
 	if len(without) > 0 {
 		c.Status, c.Items = "warn", without
 		c.Finding = fmt.Sprintf("%d of %d admins sign in with a password alone: %s", len(without), admins, strings.Join(without, ", "))
-		c.Hint = "turn on two-factor sign-in (Account page: an authenticator app or a passkey)"
+		switch {
+		case covers && len(grace) == 0:
+			c.Finding += "; the two-factor policy limits them to setting one up"
+			c.Hint = "they can only enroll a second factor until they do (Account page)"
+		case covers:
+			c.Finding += fmt.Sprintf("; %d in the two-factor policy's grace period", len(grace))
+			c.Hint = "the two-factor policy limits them to enrolling once the grace period ends"
+		default:
+			c.Hint = "turn on two-factor sign-in (Account page: an authenticator app or a passkey), or require it with the two-factor policy on the Users page"
+		}
 		return c
 	}
 	c.Finding = fmt.Sprintf("%d admin(s) with a password, all with a second factor", admins)
+	if covers {
+		c.Finding += "; required by the two-factor policy"
+	}
 	return c
 }
 
