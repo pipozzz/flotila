@@ -269,7 +269,7 @@
   {#if app?.paused}
     <div role="status" class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/30 bg-warn/[.06] px-4 py-2.5 text-[13px]">
       <span class="text-warn"><Icon name="pause" class="size-4" /></span>
-      <span class="min-w-0 flex-1">Paused {ago(app.paused.at)}{#if app.paused.by} by <span class="font-medium">{app.paused.by}</span>{/if}: no instance runs and its domains show the maintenance page.
+      <span class="min-w-0 flex-1">Paused {ago(app.paused.at)}{#if app.paused.origin === 'schedule'} by the <a class="underline" href={href.project(app.project)}>environment's schedule</a>{#if app.paused.by && !app.paused.by.startsWith('schedule:')} (applied by <span class="font-medium">{app.paused.by}</span>){/if}{:else if app.paused.by} by <span class="font-medium">{app.paused.by}</span>{/if}: no instance runs and its domains show the maintenance page.
         {#if pausedCounts}<span class="text-muted">Resume starts {pausedCounts}.</span>{/if}
         {#if app.paused.cron?.length}<span class="text-muted">Cron suspended: <span class="mono">{app.paused.cron.join(', ')}</span>.</span>{/if}</span>
       {#if can.deploy(id)}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} onclick={() => setPaused(false)}>Resume</button>{/if}

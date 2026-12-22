@@ -85,6 +85,12 @@ type quotaErr struct{ error }
 
 // pause pauses an app (under the lock sleeps, wakes and schedules take).
 func (s *Server) pause(id, by string, suspendCron bool, now time.Time) (*app.App, error) {
+	return s.pauseAs(id, by, "", suspendCron, now)
+}
+
+// pauseAs pauses an app and records the pause's origin ("" by hand,
+// app.PauseOriginSchedule by the environment's schedule).
+func (s *Server) pauseAs(id, by, origin string, suspendCron bool, now time.Time) (*app.App, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	a, err := s.store.Get(id)
@@ -106,7 +112,7 @@ func (s *Server) pause(id, by string, suspendCron bool, now time.Time) (*app.App
 	for i := range a.Services {
 		a.PausedCounts[a.Services[i].Name] = desiredCount(a, &a.Services[i], live)
 	}
-	a.Paused = &app.Pause{At: now, By: by}
+	a.Paused = &app.Pause{At: now, By: by, Origin: origin}
 	if suspendCron {
 		a.Paused.Cron = a.SuspendCronForPause()
 	}
@@ -137,6 +143,15 @@ func (s *Server) pause(id, by string, suspendCron bool, now time.Time) (*app.App
 
 // resume gives a paused app its instances back.
 func (s *Server) resume(id, by string, now time.Time) (*app.App, error) {
+	return s.resumeAs(id, by, "", now)
+}
+
+// errPausedByHand: a scheduled resume finds a pause someone made by hand.
+var errPausedByHand = errors.New("the app was paused by hand")
+
+// resumeAs resumes an app; with origin app.PauseOriginSchedule only a
+// pause the schedule made (errPausedByHand otherwise).
+func (s *Server) resumeAs(id, by, origin string, now time.Time) (*app.App, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	a, err := s.store.Get(id)
@@ -146,11 +161,14 @@ func (s *Server) resume(id, by string, now time.Time) (*app.App, error) {
 	if !a.IsPaused() {
 		return nil, errNotPaused
 	}
+	if origin == app.PauseOriginSchedule && !a.PausedBySchedule() {
+		return nil, errPausedByHand
+	}
 	old := *a
 	p := a.Paused
 	a.ResumeCounts = a.PausedCounts
 	a.Paused, a.PausedCounts = nil, nil
-	a.Resumed = &app.Pause{At: now, By: by, PausedAt: p.At}
+	a.Resumed = &app.Pause{At: now, By: by, PausedAt: p.At, Origin: origin}
 	if err := s.appQuota(a, &old); err != nil {
 		return nil, quotaErr{err}
 	}

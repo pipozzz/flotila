@@ -132,6 +132,10 @@ const devUsage = `
                                                env keys (values only equal/different)
   flotila env extend PROJECT NAME -ttl 4h      expire 4h from now
   flotila env keep|delete PROJECT NAME         no expiry; remove now (-purge: volumes)
+  flotila env schedule PROJECT [ENV]           environment schedules: show; set with
+                                               -pause CRON -resume CRON [-tz ZONE]
+                                               [-exclude APPS] [-suspend-cron]; -now
+                                               pause|resume until the next entry; -delete
   flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
                                                new image, or build a git app (ref, or
                                                the local directory DIR as it is)
@@ -1047,6 +1051,9 @@ func cmdEnv(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "stale" {
 		return cmdEnvStale(args[1:])
+	}
+	if len(args) > 0 && args[0] == "schedule" {
+		return cmdEnvSchedule(args[1:])
 	}
 	if len(args) > 0 && (args[0] == "create" || args[0] == "extend" || args[0] == "keep" || args[0] == "delete") {
 		return cmdEnvironment(args[0], args[1:])

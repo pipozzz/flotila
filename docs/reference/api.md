@@ -436,6 +436,20 @@ PATCH  /api/projects/{project}/environments/{env}  {"ttl":"1d"}: expires that lo
                                  (also for an existing environment); {"ttl":""} keeps it (admin)
 DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
                                  (admin); ?purge_data=true also their volumes
+GET    /api/projects/{project}/env-schedules  the project's environment schedules →
+                                 {"schedules":[{"project","environment","schedule","by","updated",
+                                 "current","next" ({"action","cron","since"}),"state":{"action",
+                                 "cron","since","applied","override","by","changed","errors"},
+                                 "history","protected","apps","paused","paused_by_hand"}]}
+GET    /api/projects/{project}/environments/{env}/schedule  one of them; 404 without one
+PUT    /api/projects/{project}/environments/{env}/schedule  {"pause":["0 20 * * 1-5"],
+                                 "resume":["0 7 * * 1-5"],"time_zone","exclude":["app"],
+                                 "suspend_cron"} (admin): pause and resume the environment's apps
+                                 on cron; 422 for a protected environment; see
+                                 [Environment schedules](/guide/pausing#environment-schedules)
+DELETE /api/projects/{project}/environments/{env}/schedule  (admin); apps it paused stay paused
+POST   /api/projects/{project}/environments/{env}/schedule/override  {"action":"pause"|"resume"}
+                                 (deployer): applied to the environment now, until the next entry
 GET    /api/projects/{project}/compare?from=staging&to=production  two environments side by
                                  side, matched by name → {"apps":[{name,status (same|different|
                                  only_from|only_to),image (same|different),from:{id,image,commit,

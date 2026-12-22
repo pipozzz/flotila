@@ -414,6 +414,12 @@ export const api = {
   projectRightsizing: (name, range = '7d') => req('GET', `/api/projects/${enc(name)}/rightsizing?range=${range}`),
   appRightsizing: (id, range = '7d') => req('GET', `/api/apps/${enc(id)}/rightsizing?range=${range}`),
   envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
+  // Environment schedules: pause and resume a whole environment on cron;
+  // an override applies pause or resume now, until the next entry.
+  envSchedules: (project) => req('GET', `/api/projects/${enc(project)}/env-schedules`),
+  putEnvSchedule: (project, env, body) => req('PUT', `/api/projects/${enc(project)}/environments/${enc(env)}/schedule`, body),
+  deleteEnvSchedule: (project, env) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}/schedule`),
+  overrideEnvSchedule: (project, env, action) => req('POST', `/api/projects/${enc(project)}/environments/${enc(env)}/schedule/override`, { action }),
   putEnvGroup: (project, name, env, body) => req('PUT', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`, body),
   deleteEnvGroup: (project, name, env) => req('DELETE', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`),
   // .env import: the preview parses and compares by key name (never values)

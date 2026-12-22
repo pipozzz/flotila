@@ -1947,6 +1947,22 @@ from the record like `app_sleep`; the pause's time is kept in `resumed`
 after a resume, so a pause shorter than the notify loop still produces
 both events.
 
+Environment schedules (`server/envschedule.go`) reuse the app's pause and
+resume instead of a state of their own: a scheduled pause is an ordinary
+pause with `origin: "schedule"`, so everything that knows a paused app
+(edge page, alerts, quotas, saves keeping the pause) works unchanged, and a
+scheduled resume ends only those pauses, never one made by hand. The
+schedule is edge-triggered, not level-triggered: its record keeps the
+entry applied (`state`, with `done`, the apps it reached), the loop acts
+only on apps not yet in `done`, and a newer entry starts a new state. That
+is what makes a manual resume (of one app, or an override of the whole
+environment) last until the next entry, lets apps created later get the
+entry in force, and retries failures without redoing the rest. Schedules
+live in their own variable per environment, not on the project record, so
+the loop's frequent state writes never race a project PUT. Freezes do not
+hold them (a pause is not a deploy); protected environments refuse them,
+because a schedule would change apps there without an approval.
+
 ### Bulk actions on apps
 
 `POST /api/apps/bulk` adds no logic of its own: each app is an in-process

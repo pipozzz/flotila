@@ -232,7 +232,7 @@ func TestComplete(t *testing.T) {
 		{[]string{"db", "dump", ""}, []string{"shop/prod/pg"}},
 		{[]string{"db", "dump", "-o", ""}, []string{":files"}},
 		{[]string{"db", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
-		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "import", "keep", "list", "rollback", "set", "stale", "unset"}},
+		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "import", "keep", "list", "rollback", "schedule", "set", "stale", "unset"}},
 		{[]string{"env", "set", "-a", "shop/prod/web", ""}, nil},
 		{[]string{"env", "diff", "-p", "shop", "s"}, []string{"staging"}},
 		{[]string{"env", "create", ""}, []string{"blog", "shop"}},

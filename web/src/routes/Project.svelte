@@ -22,6 +22,8 @@
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
+  import EnvSchedules from '../components/EnvSchedules.svelte'
+  import { untilText } from '../lib/freeze.js'
   import Policies from '../components/Policies.svelte'
   import ImageSignatures from '../components/ImageSignatures.svelte'
   import AccessPolicy from '../components/AccessPolicy.svelte'
@@ -49,6 +51,8 @@
   const isBranchPreview = (e) => e.startsWith('br-')
   const count = (e) => (p?.apps?.[e] ?? 0) + (p?.dbs?.[e] ?? 0)
   const empty = $derived(!!p && p.environments.every((e) => count(e) === 0))
+  let envScheds = $state([]) // environment schedules (EnvSchedules loads them)
+  const schedOf = (e) => envScheds.find((x) => x.environment === e)
 
   // Full body for PUT: the server replaces the project.
   const body = (patch = {}) => ({ description: p.description ?? '', environments: [...p.environments], previews: p.previews ?? null, ...patch })
@@ -289,6 +293,7 @@
           <span class="flex size-8 items-center justify-center rounded-lg {isPreview(e) ? 'bg-info/10 text-info' : 'bg-surface-2 text-muted'}"><Icon name={isPreview(e) ? 'branch' : 'layers'} class="size-4" /></span>
           <a href={href.env(project, e)} class="mono min-w-0 flex-1 text-[14px] font-medium hover:text-accent">{e}
             {#if isBranchPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info" title="Removed when the branch is deleted">branch {p.branch_previews?.[e]?.branch ?? 'preview'}</span>{:else if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
+            {#if schedOf(e)?.next}{@const x = schedOf(e)}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.state?.action === 'pause' ? 'bg-surface-2 text-muted' : 'bg-info/10 text-info'}" title="Environment schedule{x.state?.override ? ` (overridden by ${x.state.by})` : ''}">{x.state?.action === 'pause' ? 'paused' : 'on'} · {x.next.action === 'pause' ? 'pauses' : 'resumes'} {untilText(x.next.since)}</span>{/if}
             {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
             {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
           </a>
@@ -366,6 +371,8 @@
   </form>
 
   <DeployFreezes {p} save={(freezes, msg) => put({ freezes }, msg)} />
+
+  <EnvSchedules {project} environments={p.environments.filter((e) => !isPreview(e))} protectedEnvs={(p.protected ?? []).map((x) => x.environment)} bind:schedules={envScheds} />
 
   <ImageSignatures {p} save={(signatures, msg) => put({ signatures }, msg)} />
 

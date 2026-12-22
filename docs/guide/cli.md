@@ -312,6 +312,18 @@ flotila env keep shop qa-42
 flotila env delete shop qa-42 [-purge]
 ```
 
+[Environment schedules](/guide/pausing#environment-schedules) pause and
+resume a whole environment on cron (setting one needs the project's admin,
+`-now` a deployer):
+
+```sh
+flotila env schedule shop                  # every schedule of the project, the next change
+flotila env schedule shop staging -pause "0 20 * * 1-5" -resume "0 7 * * 1-5" \
+    -tz Europe/Bratislava [-exclude docs,status] [-suspend-cron]
+flotila env schedule shop staging -now resume   # until the next entry
+flotila env schedule shop staging -delete
+```
+
 Compare two environments of a project and promote apps from one to the
 other ([Compare and promote](/guide/promote)); `-p` defaults to the project
 of `FLOTILA_APP`:

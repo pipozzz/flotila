@@ -8,16 +8,19 @@ export function untilText(t) {
   return sameDay ? d.toLocaleTimeString('en', { timeStyle: 'short' }) : d.toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-// "Fridays 16:00 for 64h" for the cron shapes people use, the cron otherwise.
+// "Fri 16:00" for the cron shapes people use, "cron …" otherwise (also
+// environment schedules).
+export function cronText(cron) {
+  const m = cron.trim().match(/^(\d{1,2}) (\d{1,2}) \* \* ([0-7](?:[,-][0-7])*|\*)$/)
+  if (!m) return `cron ${cron}`
+  const at = `${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')}`
+  const dow = m[3] === '*' ? 'Every day' : m[3].replace(/[0-7]/g, (x) => days[x]).replace(/,/g, ', ').replace(/-/g, '–')
+  return `${dow} ${at}`
+}
+
+// "Fri 16:00 for 64h" for the cron shapes people use, the cron otherwise.
 export function recurringText(f) {
-  const m = f.cron.trim().match(/^(\d{1,2}) (\d{1,2}) \* \* ([0-7](?:[,-][0-7])*|\*)$/)
-  let when = `cron ${f.cron}`
-  if (m) {
-    const at = `${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')}`
-    const dow = m[3] === '*' ? 'Every day' : m[3].replace(/[0-7]/g, (x) => days[x]).replace(/,/g, ', ').replace(/-/g, '–')
-    when = `${dow} ${at}`
-  }
-  return `${when} for ${f.duration}${f.time_zone ? ` (${f.time_zone})` : ' (UTC)'}`
+  return `${cronText(f.cron)} for ${f.duration}${f.time_zone ? ` (${f.time_zone})` : ' (UTC)'}`
 }
 
 export function windowText(f) {

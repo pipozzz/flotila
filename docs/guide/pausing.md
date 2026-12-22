@@ -56,3 +56,52 @@ badge; `GET /api/apps` has `paused` (since when) on each paused app, and
 
 The edge uses the sites it has for sleeping domains: after an upgrade,
 update the edge on the [Components](/guide/components) page.
+
+## Environment schedules
+
+A whole environment can pause and resume on a schedule: staging off at
+night and over the weekend, a demo environment only during office hours.
+A schedule has `pause` and `resume` cron entries (five fields) in a time
+zone:
+
+```
+PUT /api/projects/shop/environments/staging/schedule
+{"pause": ["0 20 * * 1-5"], "resume": ["0 7 * * 1-5"], "time_zone": "Europe/Bratislava",
+ "exclude": ["docs"], "suspend_cron": true}
+```
+
+Or **Environment schedules** in the project's settings, or
+`flotila env schedule` ([CLI](/guide/cli#variables)). Setting
+a schedule needs the project's admin.
+
+- **The entry in force.** The entry whose time passed last is in force. A
+  loop on one control-plane replica looks every 30 seconds and applies a new
+  entry once to every app of the environment, through the same pause and
+  resume as the app's own buttons (`suspend_cron` like a pause's). A
+  schedule saved while its pause entry is in force pauses the environment
+  within half a minute.
+- **Apps added later** get the entry in force on the next pass: an app
+  created in a paused environment is paused too. Apps named in `exclude`
+  are left alone.
+- **Pauses by hand stay.** A scheduled pause is recorded as one
+  (`"origin": "schedule"` in the app's `paused`); a scheduled resume ends
+  only those, never a pause someone made by hand.
+- **Overrides until the next entry.** Resuming one app by hand keeps it
+  running until the schedule's next entry. To pause or resume the whole
+  environment now, a deployer uses **Pause now** / **Resume now**
+  (`POST .../schedule/override {"action": "resume"}`, `flotila env schedule
+  shop staging -now resume`); the next entry takes over again.
+- **Freezes and protected environments.** A schedule is not held by a
+  [deploy freeze](/guide/freezes): pausing is not a deploy. A
+  [protected environment](/guide/approvals) cannot have a schedule (422),
+  and one that becomes protected later puts its schedule on hold.
+- **Quotas.** A scheduled resume is checked against the project's quota
+  like any resume; a refusal is shown on the schedule and retried.
+- **Events.** Each entry applied, and each override, is an `env_paused` /
+  `env_resumed` [event](/guide/events) (`name`: project/environment),
+  besides the apps' own `app_paused` / `app_resumed`.
+
+The project page shows each environment's state and its next change.
+Removing a schedule leaves the apps it paused paused; resume them (or the
+environment, with an override) first. Deleting the environment removes
+its schedule.
