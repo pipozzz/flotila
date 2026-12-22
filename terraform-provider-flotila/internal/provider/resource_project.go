@@ -79,33 +79,47 @@ type apiFreeze struct {
 }
 
 type policyModel struct {
-	Name         types.String `tfsdk:"name"`
-	Environments types.List   `tfsdk:"environments"`
-	Mode         types.String `tfsdk:"mode"`
-	Registries   types.List   `tfsdk:"registries"`
-	NoLatest     types.Bool   `tfsdk:"no_latest"`
-	Digest       types.Bool   `tfsdk:"digest"`
-	MinInstances types.Int64  `tfsdk:"min_instances"`
-	Verify       types.Bool   `tfsdk:"verify"`
-	MaxCPU       types.Int64  `tfsdk:"max_cpu"`
-	MaxMemoryMB  types.Int64  `tfsdk:"max_memory_mb"`
-	MaxMemMaxMB  types.Int64  `tfsdk:"max_memory_max_mb"`
-	Backups      types.Bool   `tfsdk:"backups"`
+	Name         types.String         `tfsdk:"name"`
+	Environments types.List           `tfsdk:"environments"`
+	Mode         types.String         `tfsdk:"mode"`
+	Registries   types.List           `tfsdk:"registries"`
+	NoLatest     types.Bool           `tfsdk:"no_latest"`
+	Digest       types.Bool           `tfsdk:"digest"`
+	MinInstances types.Int64          `tfsdk:"min_instances"`
+	Verify       types.Bool           `tfsdk:"verify"`
+	MaxCPU       types.Int64          `tfsdk:"max_cpu"`
+	MaxMemoryMB  types.Int64          `tfsdk:"max_memory_mb"`
+	MaxMemMaxMB  types.Int64          `tfsdk:"max_memory_max_mb"`
+	Backups      types.Bool           `tfsdk:"backups"`
+	Licenses     *policyLicensesModel `tfsdk:"licenses"`
+}
+
+type policyLicensesModel struct {
+	Allow   types.List   `tfsdk:"allow"`
+	Deny    types.List   `tfsdk:"deny"`
+	Missing types.String `tfsdk:"missing"`
+}
+
+type apiPolicyLicenses struct {
+	Allow   []string `json:"allow,omitempty"`
+	Deny    []string `json:"deny,omitempty"`
+	Missing string   `json:"missing,omitempty"`
 }
 
 type apiPolicy struct {
-	Name         string   `json:"name"`
-	Environments []string `json:"environments,omitempty"`
-	Mode         string   `json:"mode,omitempty"`
-	Registries   []string `json:"registries,omitempty"`
-	NoLatest     bool     `json:"no_latest,omitempty"`
-	Digest       bool     `json:"digest,omitempty"`
-	MinInstances int64    `json:"min_instances,omitempty"`
-	Verify       bool     `json:"verify,omitempty"`
-	MaxCPU       int64    `json:"max_cpu,omitempty"`
-	MaxMemoryMB  int64    `json:"max_memory_mb,omitempty"`
-	MaxMemMaxMB  int64    `json:"max_memory_max_mb,omitempty"`
-	Backups      bool     `json:"backups,omitempty"`
+	Name         string             `json:"name"`
+	Environments []string           `json:"environments,omitempty"`
+	Mode         string             `json:"mode,omitempty"`
+	Registries   []string           `json:"registries,omitempty"`
+	NoLatest     bool               `json:"no_latest,omitempty"`
+	Digest       bool               `json:"digest,omitempty"`
+	MinInstances int64              `json:"min_instances,omitempty"`
+	Verify       bool               `json:"verify,omitempty"`
+	MaxCPU       int64              `json:"max_cpu,omitempty"`
+	MaxMemoryMB  int64              `json:"max_memory_mb,omitempty"`
+	MaxMemMaxMB  int64              `json:"max_memory_max_mb,omitempty"`
+	Backups      bool               `json:"backups,omitempty"`
+	Licenses     *apiPolicyLicenses `json:"licenses,omitempty"`
 }
 
 // optBool: false from the API is null unless the prior value was set.
@@ -374,6 +388,13 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max_memory_mb":     schema.Int64Attribute{Optional: true, Description: "Memory (MB) per instance at most, apps and databases."},
 					"max_memory_max_mb": schema.Int64Attribute{Optional: true, Description: "Memory (MB) an app's instance may use at most: its memory_max_mb, or memory_mb without one."},
 					"backups":           schema.BoolAttribute{Optional: true, Description: "Databases and services with volumes have a backup schedule."},
+					"licenses": schema.SingleNestedAttribute{Optional: true,
+						Description: "License rules for the packages in an app's image, from its SBOM (image scanning); checked when the image is new to the app.",
+						Attributes: map[string]schema.Attribute{
+							"allow":   schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Only these SPDX identifiers pass (unknown: packages without a license); omitted: anything not denied."},
+							"deny":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "These SPDX identifiers never pass (unknown too when listed)."},
+							"missing": schema.StringAttribute{Optional: true, Description: "An image without an SBOM yet: warn (default), deny (images flotila builds only warn) or allow."},
+						}},
 				}}},
 			"signatures": schema.SingleNestedAttribute{Optional: true,
 				Description: "Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -522,6 +543,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 				Registries: strList(ctx, p.Registries), NoLatest: p.NoLatest.ValueBool(), Digest: p.Digest.ValueBool(),
 				MinInstances: p.MinInstances.ValueInt64(), Verify: p.Verify.ValueBool(), MaxCPU: p.MaxCPU.ValueInt64(),
 				MaxMemoryMB: p.MaxMemoryMB.ValueInt64(), MaxMemMaxMB: p.MaxMemMaxMB.ValueInt64(), Backups: p.Backups.ValueBool()})
+			if l := p.Licenses; l != nil {
+				ps[len(ps)-1].Licenses = &apiPolicyLicenses{Allow: strList(ctx, l.Allow), Deny: strList(ctx, l.Deny), Missing: l.Missing.ValueString()}
+			}
 		}
 		b["policies"] = ps
 	}
@@ -749,6 +773,20 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 				NoLatest: optBool(po.NoLatest, prior.NoLatest), Digest: optBool(po.Digest, prior.Digest), MinInstances: optInt(po.MinInstances, prior.MinInstances),
 				Verify: optBool(po.Verify, prior.Verify), MaxCPU: optInt(po.MaxCPU, prior.MaxCPU), MaxMemoryMB: optInt(po.MaxMemoryMB, prior.MaxMemoryMB),
 				MaxMemMaxMB: optInt(po.MaxMemMaxMB, prior.MaxMemMaxMB), Backups: optBool(po.Backups, prior.Backups)})
+			if l := po.Licenses; l != nil {
+				pl := policyLicensesModel{Allow: types.ListNull(types.StringType), Deny: types.ListNull(types.StringType), Missing: types.StringNull()}
+				if prior.Licenses != nil {
+					pl = *prior.Licenses
+				}
+				lm := &policyLicensesModel{Allow: pl.Allow, Deny: pl.Deny, Missing: optString(l.Missing, pl.Missing)}
+				if len(l.Allow) > 0 || !pl.Allow.IsNull() {
+					lm.Allow = listOf(l.Allow, pl.Allow)
+				}
+				if len(l.Deny) > 0 || !pl.Deny.IsNull() {
+					lm.Deny = listOf(l.Deny, pl.Deny)
+				}
+				ps[len(ps)-1].Licenses = lm
+			}
 		}
 		m.Policies = ps
 	}

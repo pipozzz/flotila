@@ -1,6 +1,7 @@
 // Demo fixtures, shaped exactly like the real responses (see docs/reference/api.md).
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
 import { toYAML } from "./yaml.js"
+import { allows, validLicenseID } from "./licenses.js"
 import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
@@ -10,7 +11,7 @@ const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') 
 const projects = [
   { name: 'shop', secrets: { max_age_days: 90 }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
     branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
-    policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
+    policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }, { name: 'no-copyleft', environments: ['production'], licenses: { deny: ['GPL-3.0-only', 'AGPL-3.0-only'] } }, { name: 'known-licenses', mode: 'warn', licenses: { deny: ['unknown'] } }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
     budget: { monthly: 60, environments: { production: 40 }, basis: 'reserved', thresholds: [80, 100] },
@@ -3381,6 +3382,7 @@ function systemMock(method, p, body) {
         }
         if (po.no_latest && !a.source && /:latest$|^[^:]+$/.test(a.image ?? '')) out.push(`${po.name}: image ${a.image}: give a version tag, not latest`)
       }
+      if (a.image) { const v = licenseMock(a, ps); deny.push(...(v.deny ?? [])); warn.push(...(v.warn ?? [])) }
       add('app', a, deny, warn)
     }
     for (const d of dbs.filter((x) => x.project === pr.name)) {
@@ -4472,7 +4474,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/registry/retention')) return retentionMock(method, p, body)
   if (p === '/api/system/rerender') return rerenderMock(method)
   if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
-  if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages)$/.test(p)) return scanMock(method, p, body, url)
+  if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages|licenses)$/.test(p)) return scanMock(method, p, body, url)
   if (p === '/api/edge/waf') return wafMock(url.searchParams.get('domain'))
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
@@ -6458,10 +6460,48 @@ function scanResultMock(image) {
 }
 const worstMock = (r) => ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].find((s) => r?.counts?.[s] > 0) ?? ''
 const packagesMock = (image) => {
-  const base = [['libc6', '2.36-9', 'LGPL-2.1'], ['openssl', '3.0.11-1', 'Apache-2.0'], ['zlib1g', '1.2.13', 'Zlib'], ['bash', '5.2.15-2', 'GPL-3.0'], ['ca-certificates', '20230311', 'MPL-2.0']]
-  const app = image.includes('node') || image.includes('web') ? [['express', '4.19.2', 'MIT'], ['lodash', '4.17.21', 'MIT'], ['pg', '8.11.3', 'MIT']] : [['requests', '2.31.0', 'Apache-2.0'], ['django', '5.0.4', 'BSD-3-Clause']]
-  return [...base.map(([name, version, l]) => ({ name, version, purl: `pkg:deb/debian/${name}@${version}`, target: 'debian 12.5', licenses: [l] })),
-    ...app.map(([name, version, l]) => ({ name, version, purl: `pkg:generic/${name}@${version}`, target: 'app', licenses: [l] }))]
+  const base = [['libc6', '2.36-9', 'LGPL-2.1'], ['openssl', '3.0.11-1', 'Apache-2.0'], ['zlib1g', '1.2.13', 'Zlib'], ['bash', '5.2.15-2', 'GPL-3.0'], ['ca-certificates', '20230311', 'MPL-2.0'], ['tzdata', '2024a-0', '']]
+  const shop = image.includes('acme/shop:') ? [['readline-common', '8.2-1.3', 'GPL-3.0-only'], ['libgmp10', '6.2.1', 'LGPL-3.0-or-later OR GPL-2.0-or-later']] : []
+  const app = image.includes('node') || image.includes('web') ? [['express', '4.19.2', 'MIT'], ['lodash', '4.17.21', 'MIT'], ['pg', '8.11.3', 'MIT']] : [['requests', '2.31.0', 'Apache-2.0'], ['django', '5.0.4', 'BSD-3-Clause'], ['uvloop', '0.19.0', 'MIT OR Apache-2.0']]
+  const lic = (l) => (l ? [l] : [])
+  return [...[...base, ...shop].map(([name, version, l]) => ({ name, version, purl: `pkg:deb/debian/${name}@${version}`, target: 'debian 12.5', licenses: lic(l) })),
+    ...app.map(([name, version, l]) => ({ name, version, purl: `pkg:generic/${name}@${version}`, target: 'app', licenses: lic(l) }))]
+}
+
+// licenseMock: an app's license report (server/licenses.go), against the
+// global and project policies with license rules for its environment.
+function licenseMock(a, ps) {
+  const pr = projects.find((x) => x.name === a.project)
+  ps ??= [...globalPolicies, ...(pr?.policies ?? [])]
+  const lps = ps.filter((po) => po.licenses && (!po.environments?.length || po.environments.includes(a.environment)))
+  const r = scanResultMock(a.image)
+  const v = { app: a.id, project: a.project, image: a.image, sbom: !!(r && !r.error), packages: 0, unknown: 0, licenses: [], policies: lps.map((po) => po.name), deny: [], warn: [] }
+  const say = (po, m, deny) => (deny && po.mode !== 'warn' ? v.deny : v.warn).push(`${po.name}: ${m}`)
+  if (!v.sbom) {
+    for (const po of lps) {
+      const mode = po.licenses.missing || 'warn'
+      if (mode === 'allow') continue
+      if (mode === 'deny' && !a.source) say(po, `image ${a.image} has no SBOM yet: the license policy needs one; scan it first (image scanning, Security)`, true)
+      else say(po, `image ${a.image} has no SBOM yet: its licenses are not checked until it is scanned`, false)
+    }
+    return v
+  }
+  const pk = packagesMock(a.image)
+  const counts = {}
+  v.list = pk.map((p) => {
+    const names = p.licenses.length ? p.licenses : ['unknown']
+    for (const l of names) counts[l] = (counts[l] ?? 0) + 1
+    const refused = lps.filter((po) => !allows(po.licenses, p.licenses))
+    const status = !lps.length ? undefined : refused.some((po) => po.mode !== 'warn') ? 'denied' : refused.length ? 'warned' : 'allowed'
+    return { name: p.name, version: p.version, licenses: names, purl: p.purl, target: p.target, ...(status ? { status } : {}), ...(refused.length ? { refused_by: refused.map((po) => po.name) } : {}) }
+  })
+  for (const po of lps) {
+    const bad = pk.filter((p) => !allows(po.licenses, p.licenses))
+    if (bad.length) say(po, `image ${a.image}: ${bad.length} package${bad.length === 1 ? '' : 's'} with licenses the policy does not allow: ${bad.slice(0, 10).map((b) => `${b.name} ${b.version} (${(b.licenses.length ? b.licenses : ['unknown']).join(', ')})`).join('; ')}`, true)
+  }
+  Object.assign(v, { scanned: r.scanned, packages: pk.length, unknown: pk.filter((p) => !p.licenses.length).length,
+    licenses: Object.entries(counts).map(([license, packages]) => ({ license, packages })).sort((x, y) => y.packages - x.packages || x.license.localeCompare(y.license)) })
+  return v
 }
 
 const mockPublicKey = '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3Ivj5u0dJYBJdC2ufS0nqJp4Rk0N\nW2lC6s7mWTZlXy9n5o7vqk2W5yQx2f1zj0zTq3kHq7J8yYzq0m8Z8m6o3w==\n-----END PUBLIC KEY-----\n'
@@ -6481,6 +6521,9 @@ export function scanMock(method, p, body, url) {
       return { app: a.id, project: a.project, image: a.image, scanned: r?.scanned ?? null, ...(r ? { counts: r.counts, worst: worstMock(r) } : {}), ...(r?.error ? { error: r.error } : {}) }
     })
   }
+  if (p === '/api/scans/licenses') return apps.filter((a) => a.image).map((a) => { const { list, ...v } = licenseMock(a); return { ...v, licenses: v.licenses.slice(0, 20) } })
+  const lm = p.match(/^\/api\/apps\/([^/]+)\/licenses$/)
+  if (lm) return licenseMock(apps.find((x) => x.id === decodeURIComponent(lm[1])) ?? fail(404, 'no such app'))
   if (p.startsWith('/api/scans/packages')) {
     const q = url?.searchParams.get('q')?.toLowerCase() ?? ''
     if (q.length < 2) fail(422, 'q: at least 2 characters (name, or name@version)')
@@ -6617,7 +6660,13 @@ function mockCheckPolicies(ps, envs) {
     seen.add(po.name)
     if (po.mode && !['deny', 'warn'].includes(po.mode)) fail(422, `policy ${po.name}: mode: deny or warn`)
     for (const e of po.environments ?? []) if (envs && !envs.includes(e)) fail(422, `policy ${po.name}: no environment "${e}"`)
-    if (!(po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups)) fail(422, `policy ${po.name}: no rules`)
+    if (po.licenses) {
+      const l = po.licenses
+      for (const id of [...(l.allow ?? []), ...(l.deny ?? [])]) if (!validLicenseID(id)) fail(422, `policy ${po.name}: licenses: "${id}" is not an SPDX identifier (letters, digits, dots, dashes, an optional +; or unknown)`)
+      if (l.missing && !['warn', 'deny', 'allow'].includes(l.missing)) fail(422, `policy ${po.name}: licenses: missing: warn, deny or allow`)
+      if (!l.allow?.length && !l.deny?.length && l.missing !== 'deny') fail(422, `policy ${po.name}: licenses: set allow or deny (or missing: deny)`)
+    }
+    if (!(po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups || po.licenses)) fail(422, `policy ${po.name}: no rules`)
   }
 }
 

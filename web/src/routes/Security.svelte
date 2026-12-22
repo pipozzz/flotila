@@ -4,6 +4,7 @@
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TerminalSessions from '../components/TerminalSessions.svelte'
+  import LicenseOverview from '../components/LicenseOverview.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -120,6 +121,7 @@
         </table>
       </div>
     </section>
+    <LicenseOverview />
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-pf">
       <form class="flex flex-wrap items-center gap-2 px-5 py-3.5 {hits ? 'border-b border-line' : ''}" onsubmit={findPackage}>
         <div class="mr-auto min-w-0 flex-1 basis-64">

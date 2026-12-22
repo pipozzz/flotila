@@ -10,6 +10,7 @@
   import Cron from '../components/Cron.svelte'
   import Release from '../components/Release.svelte'
   import Runs from '../components/Runs.svelte'
+  import AppLicenses from '../components/AppLicenses.svelte'
   import Vulnerabilities from '../components/Vulnerabilities.svelte'
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
@@ -315,6 +316,7 @@
       <Release {id} />
     {:else if tab === 'security' && app?.image}
       <Vulnerabilities {id} />
+      <AppLicenses {id} project={app.project} />
     {:else if tab === 'traffic'}
       <Traffic {id} services={app?.services ?? []} />
     {:else if tab === 'profiles'}

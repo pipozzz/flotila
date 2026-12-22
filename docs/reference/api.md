@@ -334,7 +334,8 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  [Image signatures](/guide/signatures)
                                  "policies":[{"name","environments","mode","registries",
                                  "no_latest","digest","min_instances","verify","max_cpu",
-                                 "max_memory_mb","max_memory_max_mb","backups"}]: guardrail policies (an admin of
+                                 "max_memory_mb","max_memory_max_mb","backups","licenses":{"allow",
+                                 "deny","missing"}}]: guardrail policies (an admin of
                                  the project; omitted keeps them, [] removes them), see
                                  [Policies](/guide/policies)
                                  "access":{"max_hours","approvers","break_glass"}: just-in-time
@@ -379,7 +380,8 @@ GET    /api/policies             {"policies":[…]}: the global policies, for ev
 PUT    /api/policies             {"policies":[…]}: replace them (admin)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
                                  "database","id","environment","deny":[…],"warn":[…]}]}: what
-                                 breaks the policies now (refused or warned on its next save)
+                                 breaks the policies now (refused or warned on its next save;
+                                 license rules: on its next image)
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} or
                                  {"verified":false,"error"}: what a deploy would find
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} (or
@@ -861,6 +863,15 @@ GET    /api/apps/{id}/sbom       the same as CycloneDX 1.5 JSON (a download); 40
 GET    /api/apps/{id}/builds/{build}/sbom  of that build's image
 GET    /api/scans/packages?q=    apps whose image has a matching package: [{"app","project","image",
                                  "packages"}]; q = name or name@version prefix
+GET    /api/apps/{id}/licenses   the licenses of the app's image and the license policies' verdicts:
+                                 {"app","project","image","sbom","scanned","truncated","packages":n,
+                                 "unknown":n,"licenses":[{"license","packages"}],"policies":[names],
+                                 "deny":[…],"warn":[…],"list":[{"name","version","licenses","purl",
+                                 "target","status":"allowed"|"warned"|"denied","refused_by"}]};
+                                 ?format=csv: the list as CSV (404 before a scan), see [License
+                                 policy](/guide/policies#licenses)
+GET    /api/scans/licenses       every app the caller sees: the same without "list", the 20 most
+                                 common licenses
 GET    /api/checks               uptime checks with state and uptime (24h/7d/30d/90d), see
                                  [Uptime and status pages](/guide/uptime)
 GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"http-steps"|"tcp"|"dns","target","interval_seconds",

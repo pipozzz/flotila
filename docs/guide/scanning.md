@@ -73,6 +73,18 @@ on.
 To deploy only images signed by a key you trust, see
 [Image signatures](/guide/signatures).
 
+## Licenses
+
+Each package in an SBOM carries the licenses Trivy found for it. The
+**Licenses** table on the Security page sums them up per app (the most
+common licenses, packages without a license as `unknown`) and shows what
+the [license rules of the policies](/guide/policies#licenses) say; the
+app's **Security** tab lists every package with its verdict and downloads
+them as CSV (`GET /api/apps/{id}/licenses?format=csv`). Cells that a
+spreadsheet would read as a formula (starting with `=`, `+`, `-` or `@`)
+get a leading `'`, as package names and licenses come from whoever built
+the image.
+
 ## Notifications
 
 `vulnerabilities_found` is sent when a scan finds critical vulnerabilities
@@ -102,4 +114,6 @@ GET  /api/apps/{id}/packages    the image's packages (?q= filters)
 GET  /api/apps/{id}/sbom        CycloneDX 1.5 JSON of the app's image
 GET  /api/apps/{id}/builds/{build}/sbom   of that build's image (when it was scanned)
 GET  /api/scans/packages?q=     apps whose image has a matching package (name or name@version)
+GET  /api/apps/{id}/licenses    the image's licenses and the license policies' verdicts (?format=csv)
+GET  /api/scans/licenses        license summary and violations of every app you can see
 ```

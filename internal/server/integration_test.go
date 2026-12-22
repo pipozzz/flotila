@@ -20824,6 +20824,97 @@ envVarGroups:
 		}
 	})
 
+	run("license policy", func(t *testing.T) {
+		// License rules of a project policy against SBOMs written straight
+		// into the store (no scan job, no pulls: count 0, tags that do not
+		// exist).
+		root.t = t
+		const pr = "itlic"
+		id := pr + "--prod--w"
+		pol := func(lic map[string]any) map[string]any {
+			return map[string]any{"environments": []string{"prod"}, "policies": []any{map[string]any{"name": "lic", "licenses": lic}}}
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, pol(map[string]any{"deny": []string{"GPL-3.0-only"}}))
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if r := root.must(422, "PUT", "/api/projects/"+pr, pol(map[string]any{"deny": []string{"MIT; rm -rf /"}})); !strings.Contains(fmt.Sprint(r), "not an SPDX identifier") {
+			t.Fatalf("bad id: %v", r)
+		}
+		root.must(422, "PUT", "/api/projects/"+pr, pol(map[string]any{"missing": "block", "deny": []string{"MIT"}}))
+
+		img1, img2, img3 := "busybox:itlic-1", "busybox:itlic-2", "busybox:itlic-3"
+		for _, im := range []string{img1, img2, img3} {
+			defer s.store.DeleteScanResult(im)
+		}
+		now := time.Now().UTC()
+		for im, pk := range map[string][]store.Package{
+			img2: {{Name: "musl", Version: "1.2", Licenses: []string{"MIT"}}, {Name: "readline", Version: "8.2", Licenses: []string{"GPL-3.0-only"}}},
+			img3: {{Name: "dual", Version: "1", Licenses: []string{"MIT OR GPL-3.0-only"}}, {Name: "=cmd|' /C calc'!A0", Version: "1", Licenses: []string{"MIT"}}, {Name: "bare", Version: "2"}},
+		} {
+			if err := s.store.PutScanResult(&store.ScanResult{Image: im, Scanned: now, Counts: map[string]int{}, Packages: pk}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		idle := []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}
+
+		// No SBOM yet: a warning by default, the save goes through.
+		out := root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": img1, "services": idle})
+		if !strings.Contains(fmt.Sprint(get(out, "warnings")), "lic: image busybox:itlic-1 has no SBOM yet") {
+			t.Fatalf("no warning: %v", out)
+		}
+		// A denied license refuses the new image, naming the package.
+		if r := root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"image": img2}); !strings.Contains(fmt.Sprint(r), "readline 8.2 (GPL-3.0-only)") || strings.Contains(fmt.Sprint(r), "musl") {
+			t.Fatalf("refusal: %v", r)
+		}
+		// MIT OR GPL-3.0-only passes.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": img3})
+
+		// A rule added later reports the app but does not block a save
+		// that keeps its image.
+		root.must(200, "PUT", "/api/projects/"+pr, pol(map[string]any{"deny": []string{"GPL-3.0-only", "unknown"}}))
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": img3, "services": idle})
+		v := root.must(200, "GET", "/api/projects/"+pr+"/policies/violations", nil)
+		if !strings.Contains(fmt.Sprint(get(v, "findings", 0, "deny")), "bare 2 (unknown)") {
+			t.Fatalf("violations %v", v)
+		}
+		lic := root.must(200, "GET", "/api/apps/"+id+"/licenses", nil)
+		if get(lic, "sbom") != true || get(lic, "packages") != 3.0 || get(lic, "unknown") != 1.0 || get(lic, "policies", 0) != "lic" {
+			t.Fatalf("licenses %v", lic)
+		}
+		status := map[string]any{}
+		for _, p := range get(lic, "list").([]any) {
+			status[fmt.Sprint(get(p, "name"))] = get(p, "status")
+		}
+		if status["dual"] != "allowed" || status["bare"] != "denied" {
+			t.Fatalf("statuses %v", status)
+		}
+		code, csvOut := root.call("GET", "/api/apps/"+id+"/licenses?format=csv", nil)
+		if code != 200 || !strings.HasPrefix(fmt.Sprint(csvOut), "package,version,licenses,status") || !strings.Contains(fmt.Sprint(csvOut), "\n'=cmd|") {
+			t.Fatalf("csv %d %v", code, csvOut)
+		}
+		all := root.must(200, "GET", "/api/scans/licenses", nil)
+		if !slices.Contains(names(all, "app"), id) {
+			t.Fatalf("scans/licenses %v", all)
+		}
+
+		// missing: deny refuses an image app without an SBOM.
+		root.must(200, "PUT", "/api/projects/"+pr, pol(map[string]any{"deny": []string{"GPL-3.0-only"}, "missing": "deny"}))
+		if r := root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"image": img1}); !strings.Contains(fmt.Sprint(r), "has no SBOM yet: the license policy needs one") {
+			t.Fatalf("missing deny: %v", r)
+		}
+
+		// A viewer of another project gets nothing of it.
+		root.must(200, "PUT", "/api/users/itlicv", map[string]any{"role": "viewer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itlicv", nil)
+		tok := root.must(200, "POST", "/api/users/itlicv/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		lim.must(403, "GET", "/api/apps/"+id+"/licenses", nil)
+		lim.must(403, "GET", "/api/apps/"+id+"/licenses?format=csv", nil)
+		if l := lim.must(200, "GET", "/api/scans/licenses", nil); len(l.([]any)) != 0 {
+			t.Fatalf("other project's licenses: %v", l)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

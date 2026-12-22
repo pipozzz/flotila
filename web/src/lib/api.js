@@ -190,6 +190,9 @@ export const api = {
   appPackages: (id, q = '') => req('GET', `/api/apps/${enc(id)}/packages${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   sbomURL: (id, build = '') => `/api/apps/${enc(id)}${build ? `/builds/${enc(build)}` : ''}/sbom`,
   searchPackages: (q) => req('GET', `/api/scans/packages?q=${encodeURIComponent(q)}`),
+  appLicenses: (id) => req('GET', `/api/apps/${enc(id)}/licenses`),
+  licensesCSVURL: (id) => `/api/apps/${enc(id)}/licenses?format=csv`,
+  scanLicenses: () => req('GET', '/api/scans/licenses'),
   // Every app's scan summary (project-scoped); settings (admin writes).
   scans: () => req('GET', '/api/scans'),
   scanning: () => req('GET', '/api/scanning'),

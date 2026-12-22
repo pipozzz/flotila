@@ -10,6 +10,7 @@
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { splitLicenses, licenseErrors, canonID } from '../lib/licenses.js'
 
   let { list = [], envs = null, project = '', save, title = 'Policies', intro = '' } = $props() // save(policies, message)
 
@@ -21,7 +22,7 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, lic_allow: '', lic_deny: '', lic_missing: 'warn' }
   }
 
   async function loadFindings() {
@@ -36,7 +37,13 @@
     if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(f.name)) e.name = 'Lowercase letters, digits and dashes, at most 40.'
     else if (list.some((p, i) => p.name === f.name && i !== editing)) e.name = 'Another policy has this name.'
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (!(Number.isInteger(num(f[k])) && num(f[k]) >= 0)) e[k] = 'A whole number.'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups
+    const la = splitLicenses(f.lic_allow), ld = splitLicenses(f.lic_deny)
+    if (licenseErrors(la)) e.lic_allow = licenseErrors(la)
+    if (licenseErrors(ld)) e.lic_deny = licenseErrors(ld)
+    const both = la.find((x) => ld.some((y) => canonID(y) === canonID(x)))
+    if (both && !e.lic_deny) e.lic_deny = `${both} is also allowed.`
+    const lic = la.length || ld.length || f.lic_missing === 'deny'
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
@@ -50,13 +57,21 @@
     if (regs.length) p.registries = regs
     for (const k of ['no_latest', 'digest', 'verify', 'backups']) if (f[k]) p[k] = true
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
+    const la = splitLicenses(f.lic_allow), ld = splitLicenses(f.lic_deny)
+    if (la.length || ld.length || f.lic_missing === 'deny') {
+      p.licenses = {}
+      if (la.length) p.licenses.allow = la
+      if (ld.length) p.licenses.deny = ld
+      if (f.lic_missing !== 'warn') p.licenses.missing = f.lic_missing
+    }
     return p
   }
 
   function edit(i) {
     const p = list[i]
     f = { ...blank(), ...p, mode: p.mode || 'deny', envs: [...(p.environments ?? [])], envText: (p.environments ?? []).join(', '), registries: (p.registries ?? []).join(', '),
-      min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '', max_memory_max_mb: p.max_memory_max_mb || '' }
+      min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '', max_memory_max_mb: p.max_memory_max_mb || '',
+      lic_allow: (p.licenses?.allow ?? []).join(', '), lic_deny: (p.licenses?.deny ?? []).join(', '), lic_missing: p.licenses?.missing || 'warn' }
     editing = i
     open = true
     tried = false
@@ -92,6 +107,9 @@
     if (p.max_memory_mb) r.push(`at most ${p.max_memory_mb} MB`)
     if (p.max_memory_max_mb) r.push(`limit at most ${p.max_memory_max_mb} MB`)
     if (p.backups) r.push('backups')
+    if (p.licenses?.allow?.length) r.push(`licenses only ${p.licenses.allow.length > 4 ? `${p.licenses.allow.slice(0, 4).join(', ')} +${p.licenses.allow.length - 4}` : p.licenses.allow.join(', ')}`)
+    if (p.licenses?.deny?.length) r.push(`no ${p.licenses.deny.length > 4 ? `${p.licenses.deny.slice(0, 4).join(', ')} +${p.licenses.deny.length - 4}` : p.licenses.deny.join(', ')}`)
+    if (p.licenses?.missing === 'deny') r.push('an SBOM')
     return r.join(' · ')
   }
 
@@ -200,6 +218,24 @@
             <input id="pol-mmx-{project}" type="number" min="0" class="input" bind:value={f.max_memory_max_mb} placeholder="none" />
           </Field>
         </div>
+        <fieldset class="grid gap-3 rounded-lg border border-line p-3">
+          <legend class="px-1 text-[12.5px] font-medium">Licenses <span class="font-normal text-muted">· the packages in an app's image, from its SBOM (image scanning); checked when the image is new to the app</span></legend>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Allowed licenses" id="pol-la-{project}" error={tried ? err.lic_allow : ''} hint="SPDX identifiers, comma separated; empty: anything not denied. unknown: packages without one.">
+              <input id="pol-la-{project}" class="input mono" bind:value={f.lic_allow} placeholder="MIT, Apache-2.0, BSD-3-Clause" autocomplete="off" spellcheck="false" aria-invalid={tried && !!err.lic_allow} />
+            </Field>
+            <Field label="Denied licenses" id="pol-ld-{project}" error={tried ? err.lic_deny : ''} hint="Never these; A OR B passes when either does, A AND B needs both.">
+              <input id="pol-ld-{project}" class="input mono" bind:value={f.lic_deny} placeholder="GPL-3.0-only, AGPL-3.0-only" autocomplete="off" spellcheck="false" aria-invalid={tried && !!err.lic_deny} />
+            </Field>
+          </div>
+          <Field label="Image without an SBOM yet" id="pol-lm-{project}" hint="Not scanned yet, or scanning off. Images flotila builds deploy before their first scan, so for them refuse only warns.">
+            <select id="pol-lm-{project}" class="input sm:w-80" bind:value={f.lic_missing}>
+              <option value="warn">Warn (default): deploys are not held by a scan</option>
+              <option value="deny">Refuse until the image is scanned</option>
+              <option value="allow">Say nothing</option>
+            </select>
+          </Field>
+        </fieldset>
         {#if tried && err.rules}<p role="alert" class="text-[12.5px] text-bad">{err.rules}</p>{/if}
       </fieldset>
       <div class="flex justify-end gap-2">

@@ -338,6 +338,24 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   `flotila/scans/sbom/<hash>`, cut to fit a variable) because the Security
   page lists every result; CycloneDX is rendered on download from that
   list rather than stored, so the stored format stays small and ours.
+- **License policy** (`app/license.go`, `server/licenses.go`): license
+  rules are part of the guardrail policies, not a scanning setting, so they
+  get environments, deny/warn and the global/project split for free. They
+  are checked only when an image is new to an app (putApp, prepareBuild),
+  unlike the other rules that run on every save: a license changes only
+  with the image, and a rule added later must not block an env change or a
+  secret rotation; what breaks it now is listed instead. An image without
+  an SBOM warns by default (`missing: warn`): scans run after the deploy,
+  so denying would hold every new tag; `missing: deny` exists for image
+  apps (the refused image is queued for a scan, which also scans images
+  no app runs yet when asked for), but builds only warn, as a build
+  deploys before any scan sees it. Identifiers match by SPDX's
+  equivalences (case, `X+` = `X-or-later`, bare GNU ids = `-only`).
+  Package licenses are parsed as SPDX expressions with a small parser
+  (OR: any alternative, AND: every part, WITH counts as the license); a
+  text that is not one counts as `unknown`, so it can be denied rather
+  than silently pass. The CSV export quotes formula-like cells, as the
+  package data comes from whoever built the image.
 - **The Edge page** reads no Consul: the control plane's ACL is Nomad
   only, and giving it Consul KV access (where the certificates and their
   private keys live) for a status page is the wrong trade. Routes come

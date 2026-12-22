@@ -194,6 +194,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/scans/packages", s.need(V, s.searchPackages))
 	mux.HandleFunc("GET /api/apps/{name}/packages", s.need(V, s.appPackages))
 	mux.HandleFunc("GET /api/apps/{name}/sbom", s.need(V, s.appSBOM))
+	mux.HandleFunc("GET /api/apps/{name}/licenses", s.need(V, s.appLicenses)) // licenses of the app's image and the license policies' verdicts; ?format=csv
+	mux.HandleFunc("GET /api/scans/licenses", s.need(V, s.scanLicenses))      // license summary and violations of every app the caller sees
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/sbom", s.need(V, s.appSBOM))
 	mux.HandleFunc("POST /api/projects/{project}/signatures/verify", s.need(V, s.verifySignature))
 	mux.HandleFunc("GET /api/signatures/trust-root", s.need(V, s.getTrustRoot))
@@ -1065,7 +1067,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viol := appViolations(ps, &a)
+	lic, noSBOM, err := s.checkLicenses(ps, &a, old)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	viol.Deny, viol.Warn = append(viol.Deny, lic.Deny...), append(viol.Warn, lic.Warn...)
 	if err := viol.Error(); err != nil {
+		if noSBOM && len(lic.Deny) > 0 {
+			s.queueLicenseScan(a.Image)
+		}
 		httpErr(w, 422, err)
 		return
 	}

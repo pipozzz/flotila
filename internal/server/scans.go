@@ -284,9 +284,8 @@ func (s *Server) appImages() (map[string][]*app.App, error) {
 	return out, nil
 }
 
-// dueImages picks the next images to scan: the requested ones, then those
-// never scanned, then the oldest results. It also forgets results of
-// images no app has run for a while.
+// dueImages picks the next images to scan (pickDue). It also forgets
+// results of images no app has run for a while.
 func (s *Server) dueImages(set *store.ScanSettings, st *store.ScanState, now time.Time) ([]string, error) {
 	inUse, err := s.appImages()
 	if err != nil {
@@ -304,9 +303,22 @@ func (s *Server) dueImages(set *store.ScanSettings, st *store.ScanState, now tim
 		}
 	}
 	rescan := time.Duration(cmp.Or(max(set.RescanHours, 0), 24)) * time.Hour
-	var due []string
-	for _, img := range st.Requested {
-		if _, used := inUse[img]; used && !slices.Contains(due, img) {
+	return pickDue(st.Requested, inUse, have, rescan, now), nil
+}
+
+// pickDue orders the images to scan: requested ones an app runs, those
+// never scanned, requested ones no app runs yet (queueScan: an image a
+// license policy refused without an SBOM; after the never-scanned ones so
+// refused deploys cannot starve the apps' first scans), then the oldest
+// results; at most scanBatch.
+func pickDue(requested []string, inUse map[string][]*app.App, have map[string]*store.ScanResult, rescan time.Duration, now time.Time) []string {
+	var due, unused []string
+	for _, img := range requested {
+		if _, used := inUse[img]; !used {
+			if !slices.Contains(unused, img) {
+				unused = append(unused, img)
+			}
+		} else if !slices.Contains(due, img) {
 			due = append(due, img)
 		}
 	}
@@ -323,8 +335,8 @@ func (s *Server) dueImages(set *store.ScanSettings, st *store.ScanState, now tim
 	}
 	slices.Sort(never)
 	slices.SortFunc(old, func(a, b string) int { return have[a].Scanned.Compare(have[b].Scanned) })
-	due = append(append(due, never...), old...)
-	return due[:min(len(due), scanBatch)], nil
+	due = append(append(append(due, never...), unused...), old...)
+	return due[:min(len(due), scanBatch)]
 }
 
 // scanDockerConfig is a docker config.json with the credentials of the
@@ -528,6 +540,36 @@ func (s *Server) getAppScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+// scanRequestMax caps the images waiting for a scan on request.
+const scanRequestMax = 100
+
+// errScanQueueFull: too many images no app runs wait for a scan.
+var errScanQueueFull = errors.New("too many images wait for a scan; try again later")
+
+// queueScan asks for a scan of image on the next round (also an image no
+// app runs yet: the license policy's missing: deny needs its SBOM first).
+// capped: image is not an app's, so it counts against scanRequestMax (an
+// app's own image is always queued).
+func (s *Server) queueScan(image string, capped bool) error {
+	for range 5 {
+		st, idx, err := s.store.ScanState()
+		if err != nil {
+			return err
+		}
+		if slices.Contains(st.Requested, image) || slices.Contains(st.Images, image) {
+			return nil
+		}
+		if capped && len(st.Requested) >= scanRequestMax {
+			return errScanQueueFull
+		}
+		st.Requested = append(st.Requested, image)
+		if err := s.store.PutScanState(st, idx); err == nil {
+			return nil
+		}
+	}
+	return errors.New("the scan state keeps changing; try again")
+}
+
 // scanApp asks for a scan of the app's image on the next round.
 func (s *Server) scanApp(w http.ResponseWriter, r *http.Request) {
 	a, err := s.store.Get(r.PathValue("name"))
@@ -546,19 +588,9 @@ func (s *Server) scanApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, errors.New("image scanning is off (Edge → Image scanning, or PUT /api/scanning)"))
 		return
 	}
-	for range 5 {
-		st, idx, err := s.store.ScanState()
-		if err != nil {
-			httpErr(w, 502, err)
-			return
-		}
-		if slices.Contains(st.Requested, a.Image) || slices.Contains(st.Images, a.Image) {
-			break
-		}
-		st.Requested = append(st.Requested, a.Image)
-		if err := s.store.PutScanState(st, idx); err == nil {
-			break
-		}
+	if err := s.queueScan(a.Image, false); err != nil {
+		httpErr(w, 502, err)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)

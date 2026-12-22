@@ -847,7 +847,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				if _, ok := dbAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("app %s/%s: a database has this name", e, n)
 				}
-				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body, Policy: violations(appViolations(policies, want))})
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body, Policy: violations(s.planAppViolations(policies, want, nil))})
 				continue
 			}
 			token := ""
@@ -865,7 +865,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				nc["source.token"] = token // omitted: kept
 			}
 			if f := diff(oc, nc); len(f) > 0 {
-				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body, Policy: violations(appViolations(policies, want))})
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body, Policy: violations(s.planAppViolations(policies, want, cur))})
 			}
 		}
 	}
