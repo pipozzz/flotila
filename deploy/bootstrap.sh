@@ -227,8 +227,45 @@ check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
 check --cpu-total-compute "$O_CPU" '[0-9]+'
 check --node-pool "$O_POOL" '[A-Za-z0-9_-]{1,128}'
 check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
-ADMIN_CIDR='[0-9A-Fa-f:.]+(/[0-9]{1,3})?'
-check --admin-allow "$O_ADMIN_ALLOW" "off|private|$ADMIN_CIDR(,$ADMIN_CIDR){0,19}"
+# --admin-allow: off, private, or up to 20 real IPv4/IPv6 addresses or CIDR
+# ranges (a malformed one would break the edge's Caddyfile; /0 is everyone).
+valid_admin_allow() {
+	case $1 in
+	off | private) return 0 ;;
+	*[!0-9A-Fa-f:./,]* | '') return 1 ;;
+	esac
+	printf '%s\n' "$1" | tr ',' '\n' | awk -F/ '
+	function v4(a,   n, p, i) {
+		n = split(a, p, ".")
+		if (n != 4) return 0
+		for (i = 1; i <= 4; i++) if (p[i] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || p[i] + 0 > 255) return 0
+		return 1
+	}
+	function v6(a,   n, g, i, dbl, last, groups) {
+		if (a !~ /:/ || a ~ /:::/) return 0
+		dbl = gsub(/::/, ":z:", a)
+		if (dbl > 1) return 0
+		n = split(a, g, ":")
+		groups = 0
+		for (i = 1; i <= n; i++) {
+			if (g[i] == "" || g[i] == "z") continue
+			if (i == n && g[i] ~ /\./) { if (!v4(g[i])) return 0; groups += 2; continue }
+			if (g[i] !~ /^[0-9A-Fa-f]+$/ || length(g[i]) > 4) return 0
+			groups++
+		}
+		return dbl ? groups < 8 : groups == 8
+	}
+	NF < 1 || NF > 2 { bad = 1; next }
+	{
+		if (v4($1)) max = 32
+		else if (v6($1)) max = 128
+		else { bad = 1; next }
+		if (NF == 2 && ($2 !~ /^[0-9]+$/ || length($2) > 3 || $2 + 0 > max || $2 + 0 == 0)) bad = 1
+	}
+	END { exit (bad || NR == 0 || NR > 20) }'
+}
+[ -z "$O_ADMIN_ALLOW" ] || valid_admin_allow "$O_ADMIN_ALLOW" ||
+	die "invalid --admin-allow: off, private, or up to 20 IPv4/IPv6 addresses and CIDR ranges separated by commas: $O_ADMIN_ALLOW"
 # Platform settings from the environment (first node), kept in node.env.
 E_LOGS=${CENTRAL_LOGS:-} E_AUTOSCALING=${APP_AUTOSCALING:-} E_LOGS_DISK=${LOGS_MAX_DISK_MB:-}
 check CENTRAL_LOGS "$E_LOGS" 'true|false'
@@ -647,9 +684,11 @@ rotate_token() {
 	cur=$(nomad var get -out json nomad/jobs/flotila) || die "cannot read the variable nomad/jobs/flotila"
 	(umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' >"$ETC/flotila-token.new")
 	[ -s "$ETC/flotila-token.new" ] || die "could not generate a token"
-	# The token through the environment, never in a command line (ps).
+	# The token through the environment, never in a command line (ps). No
+	# -force: the spec's ModifyIndex makes it check-and-set, so a change in
+	# between fails instead of being overwritten.
 	if ! printf '%s' "$cur" | NEW_TOKEN=$(cat "$ETC/flotila-token.new") jq '.Items.FLOTILA_TOKEN = env.NEW_TOKEN' |
-		nomad var put -force -in json nomad/jobs/flotila - >/dev/null; then
+		nomad var put -in json nomad/jobs/flotila - >/dev/null; then
 		rm -f "$ETC/flotila-token.new"
 		die "could not write the new token to nomad/jobs/flotila (the old one stays)"
 	fi
@@ -664,15 +703,18 @@ rotate_token() {
 }
 
 # set_admin_allow VALUE: the edge variable's ADMIN_ALLOW ("" removes it),
-# other items kept. The edge re-renders its routes within seconds.
+# other items kept, check-and-set (the control plane writes the variable
+# too). The edge re-renders its routes within seconds.
 set_admin_allow() {
 	if cur=$(nomad var get -out json nomad/jobs/flotila-edge 2>/dev/null); then
 		next=$(printf '%s' "$cur" | V=$1 jq 'if env.V == "" then del(.Items.ADMIN_ALLOW) else .Items.ADMIN_ALLOW = env.V end') ||
 			die "could not read the edge variable"
 		if [ "$(printf '%s' "$next" | jq '.Items | length')" = 0 ]; then
-			nomad var purge nomad/jobs/flotila-edge >/dev/null || die "could not update the edge variable"
+			nomad var purge -check-index "$(printf '%s' "$cur" | jq -r .ModifyIndex)" nomad/jobs/flotila-edge >/dev/null ||
+				die "could not update the edge variable (changed meanwhile? run this again)"
 		else
-			printf '%s' "$next" | nomad var put -force -in json nomad/jobs/flotila-edge - >/dev/null || die "could not update the edge variable"
+			printf '%s' "$next" | nomad var put -in json nomad/jobs/flotila-edge - >/dev/null ||
+				die "could not update the edge variable (changed meanwhile? run this again)"
 		fi
 	elif [ -n "$1" ]; then
 		nomad var put nomad/jobs/flotila-edge ADMIN_ALLOW="$1" >/dev/null || die "could not write the edge variable"

@@ -158,6 +158,9 @@ func parseAllowIP(v string) (netip.Prefix, error) {
 			return netip.Prefix{}, err
 		}
 		if p.Addr().Is4In6() {
+			if p.Bits() < 96 {
+				return netip.Prefix{}, errors.New("an IPv4-mapped range wider than ::ffff:0:0/96")
+			}
 			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
 		}
 		return p.Masked(), nil

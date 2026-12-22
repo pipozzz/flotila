@@ -87,8 +87,11 @@ On a cluster installed without bootstrap.sh, do the same by hand:
 ```sh
 nomad var get -out json nomad/jobs/flotila |
   NEW=$(head -c 32 /dev/urandom | base64 | tr -d '\n=+/') jq '.Items.FLOTILA_TOKEN = env.NEW' |
-  nomad var put -force -in json nomad/jobs/flotila -
+  nomad var put -in json nomad/jobs/flotila -
 ```
+
+(Without `-force` the write is check-and-set on the variable's
+`ModifyIndex`: a change in between fails instead of being lost.)
 
 ## Admin UI access
 
@@ -97,9 +100,11 @@ the edge, like any app. To keep the sign-in page off the open internet:
 
 - **Only these addresses**: an office, a VPN's exit, a bastion host;
   up to 20 IPv4/IPv6 addresses or CIDR ranges.
-- **Private networks only**: RFC 1918 and loopback addresses. Reach the
-  UI through a VPN into the cluster's network (WireGuard, Tailscale) or an
-  SSH tunnel to an edge node:
+- **Private networks only**: RFC 1918, IPv6 unique local and loopback
+  addresses (Tailscale and other VPNs in the CGNAT range `100.64.0.0/10`
+  are not: list that range under **Only these addresses** instead). Reach
+  the UI through a VPN into the cluster's network (WireGuard) or an SSH
+  tunnel to an edge node:
   ```sh
   ssh -L 8443:127.0.0.1:443 root@edge-node
   # then https://admin.example.com:8443 with admin.example.com -> 127.0.0.1 in /etc/hosts
@@ -138,7 +143,7 @@ front, set the edge's trusted proxies first (Edge page,
   ```
   or directly: remove the item `ADMIN_ALLOW` from the edge's variable
   (`nomad var get -out json nomad/jobs/flotila-edge | jq 'del(.Items.ADMIN_ALLOW)' |
-  nomad var put -force -in json nomad/jobs/flotila-edge -`). The edge
+  nomad var put -in json nomad/jobs/flotila-edge -`). The edge
   re-renders its routes within seconds.
 - The control plane itself stays reachable on the private network (an
   SSH tunnel to its address, `nomad job status flotila`), whatever the

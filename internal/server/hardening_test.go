@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/store"
@@ -271,5 +272,63 @@ func TestAdminOpenPathsInEdge(t *testing.T) {
 	}
 	if !strings.Contains(string(src), "$adminAllow = ."+adminAllowItem+".Value") {
 		t.Error("edge template does not read " + adminAllowItem)
+	}
+}
+
+// Review fixes: reasons with invisible formatting characters, IPv4-mapped
+// ranges, MCP tool calls of a break-glass root token, old use records.
+func TestBreakGlassReview(t *testing.T) {
+	reason := func(v string) (string, error) {
+		r := httptest.NewRequest("GET", "/api/apps", nil)
+		r.Header.Set(breakGlassHeader, v)
+		return breakGlassReason(r)
+	}
+	for _, bad := range []string{"ok‮drawkcab", "zero​width", "line\nbreak", "\xe1\xe9\xed latin-1"} {
+		if _, err := reason(bad); !errors.As(err, new(breakGlassRequired)) {
+			t.Errorf("reason %q accepted", bad)
+		}
+	}
+	if v, err := reason("SSO je dole, tiket č. 4711"); err != nil || v != "SSO je dole, tiket č. 4711" {
+		t.Errorf("UTF-8 reason: %q %v", v, err)
+	}
+
+	// An IPv4-mapped range wider than /96 has no IPv4 equivalent: refused,
+	// never written as "invalid Prefix" (the edge would close to everyone).
+	if _, _, err := normalizeAdminAllow([]string{"::ffff:10.0.0.0/64"}); err == nil {
+		t.Error("::ffff:10.0.0.0/64 accepted")
+	}
+	if list, item, err := normalizeAdminAllow([]string{"::ffff:10.0.0.0/104"}); err != nil || item != "10.0.0.0/8" || len(list) != 1 {
+		t.Errorf("mapped /104: %v %q %v", list, item, err)
+	}
+
+	// MCP: tool calls go through the routes with the caller's reason.
+	s := &Server{token: "root-token"}
+	var got string
+	fake := http.NewServeMux()
+	fake.HandleFunc("GET /api/apps", func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get(breakGlassHeader)
+		writeJSON(w, []any{})
+	})
+	s.mux = fake
+	r := httptest.NewRequest("POST", "/api/mcp", nil)
+	r.Header.Set("Authorization", "Bearer root-token")
+	r.Header.Set(breakGlassHeader, "agent fixing an outage")
+	if _, err := (&mcpCall{s: s, r: r}).api("GET", "/api/apps", nil); err != nil || got != "agent fixing an outage" {
+		t.Fatalf("mcp: %q %v", got, err)
+	}
+
+	// Use records older than a minute are dropped.
+	var down atomic.Bool
+	nc, _, done := fakeFeatureNomad(t, nil, &down)
+	defer done()
+	s2 := &Server{nomad: nc, store: store.New(nc)}
+	now := time.Now()
+	s2.hard.rootUse.Store("old", now.Add(-2*rootUseEvery))
+	rq := httptest.NewRequest("GET", "/api/apps", nil)
+	s2.rootUsed(rq, "new reason", now)
+	n := 0
+	s2.hard.rootUse.Range(func(k, _ any) bool { n++; return k != "old" })
+	if _, ok := s2.hard.rootUse.Load("old"); ok || n != 1 {
+		t.Errorf("records: %d, old kept: %v", n, ok)
 	}
 }

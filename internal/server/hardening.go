@@ -147,8 +147,12 @@ func breakGlassReason(r *http.Request) (string, error) {
 	switch {
 	case v == "":
 		return "", breakGlassRequired{"the root token is for break-glass use only: sign in as a user, or give a reason in " + breakGlassHeader + " (the CLI: FLOTILA_BREAK_GLASS=<reason>)"}
-	case !utf8.ValidString(v) || strings.ContainsFunc(v, unicode.IsControl):
-		return "", breakGlassRequired{"break-glass reason: control characters are not allowed"}
+	case !utf8.ValidString(v):
+		return "", breakGlassRequired{"break-glass reason: not UTF-8 (a browser sends plain ASCII only)"}
+	case strings.ContainsFunc(v, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }):
+		// Control and format characters (bidi overrides, zero-width
+		// characters) would disguise the reason in logs and notifications.
+		return "", breakGlassRequired{"break-glass reason: control or invisible formatting characters are not allowed"}
 	case utf8.RuneCountInString(v) < 3 || utf8.RuneCountInString(v) > breakGlassMaxLen:
 		return "", breakGlassRequired{fmt.Sprintf("break-glass reason: 3-%d characters", breakGlassMaxLen)}
 	}
@@ -187,6 +191,14 @@ func (s *Server) rootUsed(r *http.Request, reason string, now time.Time) {
 		return
 	}
 	s.hard.rootUse.Store(key, now)
+	// Forget what no longer limits anything (the map would otherwise grow
+	// with every address and reason).
+	s.hard.rootUse.Range(func(k, v any) bool {
+		if now.Sub(v.(time.Time)) >= rootUseEvery {
+			s.hard.rootUse.Delete(k)
+		}
+		return true
+	})
 	slog.Warn("audit", "user", "root", "method", "BREAK-GLASS", "ip", from, "path", r.URL.Path, "reason", reason)
 	s.authEvent(event{Key: "root/" + now.Format(time.RFC3339Nano), Event: "root_token_used", Name: "root", Time: now,
 		Detail: fmt.Sprintf("the root token was used from %s (%s %s): %s", from, r.Method, r.URL.Path, reason)}, false)

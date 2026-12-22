@@ -38,6 +38,13 @@
 
   async function submit(e) {
     e.preventDefault()
+    // The reason travels in a header: browsers send only Latin-1 there and
+    // the server wants UTF-8, so plain ASCII it is.
+    if (mode === 'token' && needReason && /[^\x20-\x7e]/.test(reason.trim())) {
+      error = 'Write the reason in plain ASCII (no diacritics): it is sent in a request header.'
+      await tick(); reasonEl?.focus()
+      return
+    }
     busy = true; error = ''
     try {
       session.me = mode === 'token' ? await api.tokenLogin(token.trim(), needReason ? reason.trim() : '') : await api.login(username, password, needCode ? code.trim() : undefined)
