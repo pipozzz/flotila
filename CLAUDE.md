@@ -977,7 +977,15 @@ authentication; limits per minute in `flotila/rate-limits` (defaults
 class, `flotila_api_rate_limited_total{class}`; root token, dev mode and
 in-process calls (`withInternal`) exempt, MCP tools counted, `/_flotila/`
 not limited; `GET/PUT /api/rate-limits`, Rate limits card on the Users
-page; `server/ratelimits.go`, `RateLimits.svelte`, docs/guide/sign-in.md).
+page; `server/ratelimits.go`, `RateLimits.svelte`, docs/guide/sign-in.md);
+Terraform data sources (`flotila_project`, `flotila_environment`,
+`flotila_app`, `flotila_apps`, `flotila_database`: existing endpoints only,
+apps/databases filtered by environment in the provider, a database's
+`host`/`port`/sensitive `url` from `GET /api/dbs/{id}/credentials`, null
+with a warning when the token may not, `credentials = false` skips it;
+tested against a fake API by calling Read directly;
+`terraform-provider-flotila/internal/provider/data_source_*.go`,
+docs/guide/as-code.md).
 
 What is planned next: the open GitHub issues.
 

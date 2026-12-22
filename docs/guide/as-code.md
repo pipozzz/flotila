@@ -157,3 +157,42 @@ terraform {
 
 provider "flotila" {}   # FLOTILA_URL and FLOTILA_TOKEN (an API token)
 ```
+
+### Data sources
+
+Data sources read what already exists (made in the UI, by `flotila.yaml`
+or by another Terraform state) without managing it:
+
+| Data source | Arguments | Gives |
+|---|---|---|
+| `flotila_project` | `name` | `environments`, `protected_environments`, apps and databases per environment |
+| `flotila_environment` | `project`, `name` | names of its `apps` and `databases`, `protected`, `frozen`, `expires` (ephemeral environments) |
+| `flotila_app` | `id`, or `project` + `environment` + `name` | `image`, `git_repo`, `domains`, `services`, `status`, `version`, `env_keys` (names only, never values), `labels` |
+| `flotila_apps` | `project`, optional `environment` | `ids` and `apps` (id, name, environment, image, domains, status, count, running) |
+| `flotila_database` | `id`, or `project` + `environment` + `name` | `kind`, `version`, `status`, `linked_apps`; `host`, `port` and the sensitive `url` |
+
+```hcl
+data "flotila_app" "api" {
+  project     = "shop"
+  environment = "production"
+  name        = "api"
+}
+
+data "flotila_database" "db" {
+  id = "shop--production--db"
+}
+
+output "api_domain" { value = data.flotila_app.api.domains[0] }
+output "db_url" {
+  value     = data.flotila_database.db.url
+  sensitive = true
+}
+```
+
+`flotila_database` reads `host`, `port` and `url` through
+`GET /api/dbs/{id}/credentials`, so only a token that may read the
+database's credentials gets them: deployer in the project, and the `db`
+scope for a token limited to [scopes](/guide/sign-in#token-scopes).
+With any other token they are null and the read warns; `credentials = false`
+skips them (and keeps the password out of the Terraform state). The address
+is cluster-internal and empty while the database does not run.

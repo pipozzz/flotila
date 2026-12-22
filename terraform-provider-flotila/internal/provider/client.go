@@ -15,6 +15,20 @@ import (
 
 var errNotFound = errors.New("not found")
 
+// apiError is an answer of the API with a status code >= 300 (but 404).
+type apiError struct {
+	Code int
+	msg  string
+}
+
+func (e *apiError) Error() string { return e.msg }
+
+// isDenied: the token may not do it (401, 403).
+func isDenied(err error) bool {
+	var e *apiError
+	return errors.As(err, &e) && (e.Code == http.StatusUnauthorized || e.Code == http.StatusForbidden)
+}
+
 type client struct {
 	base, token string
 	http        *http.Client
@@ -67,9 +81,9 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 				Error string `json:"error"`
 			}
 			if json.Unmarshal(b, &e) == nil && e.Error != "" {
-				return fmt.Errorf("%s %s: %s (HTTP %d)", method, path, e.Error, resp.StatusCode)
+				return &apiError{Code: resp.StatusCode, msg: fmt.Sprintf("%s %s: %s (HTTP %d)", method, path, e.Error, resp.StatusCode)}
 			}
-			return fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
+			return &apiError{Code: resp.StatusCode, msg: fmt.Sprintf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))}
 		}
 		// A protected environment: nothing changed; an approver applies it.
 		if resp.StatusCode == http.StatusAccepted {

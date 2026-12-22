@@ -10,7 +10,9 @@ description: |-
 This provider manages projects, databases, apps and image watches through
 the flotila API. Each change goes through the same handlers as the UI
 (validation, roles, audit log), and by default waits until the change is
-deployed and healthy.
+deployed and healthy. Data sources (`flotila_project`, `flotila_environment`,
+`flotila_app`, `flotila_apps`, `flotila_database`) read existing objects
+without managing them.
 
 Create an API token in flotila (Account → API tokens) as a user whose role
 may make the changes: deployer for apps, databases and watches; admin for

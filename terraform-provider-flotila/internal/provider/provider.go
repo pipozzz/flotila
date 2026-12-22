@@ -70,7 +70,7 @@ func (p *flotilaProvider) Resources(context.Context) []func() resource.Resource 
 }
 
 func (p *flotilaProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return nil
+	return []func() datasource.DataSource{newProjectDataSource, newEnvironmentDataSource, newAppDataSource, newAppsDataSource, newDatabaseDataSource}
 }
 
 // clientFrom is the Configure step shared by the resources.

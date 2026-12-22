@@ -3054,6 +3054,18 @@ task because its metrics are per task and a sidecar has no knobs there.
 Init tasks run alongside the `depends_on` waiter (Nomad starts all
 prestart tasks together); chaining them would need a shell in every image.
 
+### Terraform data sources
+The provider's data sources (`flotila_project`, `flotila_environment`,
+`flotila_app`, `flotila_apps`, `flotila_database`) read the same endpoints
+as the UI and add none: the API has no filter by environment, so
+`flotila_apps` and `flotila_environment` list what the token sees and
+filter in the provider, which keeps one code path for project scoping. A
+database's `url` and `host`/`port` come only from the credentials endpoint
+(deployer, and the `db` scope for a scoped token)
+rather than a new read-only field: a viewer token gets the rest with a
+warning instead of an error, so one configuration plans for every role,
+and `credentials = false` keeps a password out of the state entirely.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the
