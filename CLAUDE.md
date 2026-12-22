@@ -967,7 +967,17 @@ against `r.Pattern` after the role (a new route needs an entry:
 changes in `putApp` need `env`, explain drops log lines without `logs`;
 tokens made by a scoped token stay inside; `flotila tokens create -scope`,
 Terraform `flotila_ci_trust.scopes`, token dialog and CI rule form;
-`server/scopes.go`, docs/guide/sign-in.md).
+`server/scopes.go`, docs/guide/sign-in.md); API rate limits (token
+buckets per credential (session, API token, CI rule, deploy hook) and
+class read/write/exec, per client address for routes without sign-in and
+failed authentication (`s.open`, class `auth`), checked in `need()` after
+authentication; limits per minute in `flotila/rate-limits` (defaults
+1200/300/300/300, 0 = none), cached 30 s, counted per replica in memory;
+429 + `Retry-After`, `RATE-LIMIT` audit once a minute per credential and
+class, `flotila_api_rate_limited_total{class}`; root token, dev mode and
+in-process calls (`withInternal`) exempt, MCP tools counted, `/_flotila/`
+not limited; `GET/PUT /api/rate-limits`, Rate limits card on the Users
+page; `server/ratelimits.go`, `RateLimits.svelte`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

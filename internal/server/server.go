@@ -48,6 +48,7 @@ type Server struct {
 	latest    latestCache // newest Nomad, Consul and flotila releases
 	key       []byte      // session signing key, cached
 	logins    limiter
+	rates     rateLimiter // API rate limits (ratelimits.go)
 	sessCache sessionCache
 
 	uptimeState
@@ -112,10 +113,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /metrics", s.metricsHandler)
 	mux.Handle("GET /", uiHandler())
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
-	mux.HandleFunc("POST /api/login", s.login)
-	mux.HandleFunc("POST /api/auth/ci-token", s.ciToken)
-	mux.HandleFunc("POST /api/login/passkey/options", s.passkeyLoginOptions)
-	mux.HandleFunc("POST /api/login/passkey", s.passkeyLogin)
+	mux.HandleFunc("POST /api/login", s.open(s.login))
+	mux.HandleFunc("POST /api/auth/ci-token", s.open(s.ciToken))
+	mux.HandleFunc("POST /api/login/passkey/options", s.open(s.passkeyLoginOptions))
+	mux.HandleFunc("POST /api/login/passkey", s.open(s.passkeyLogin))
 	mux.HandleFunc("GET /api/system", s.need(V, s.system))
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
@@ -281,14 +282,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/users/{name}/sessions/{id}", s.need(A, s.deleteSession))
 	mux.HandleFunc("GET /api/me/signins", s.need(V, s.listSignIns))
 	mux.HandleFunc("GET /api/users/{name}/signins", s.need(A, s.listSignIns))
-	mux.HandleFunc("GET /api/sso", s.publicSSO)
-	mux.HandleFunc("GET /api/invites/{token}", s.getInvite)
-	mux.HandleFunc("POST /api/invites/{token}/accept", s.acceptInvite)
-	mux.HandleFunc("GET /invite/{token}", s.inviteRedirect)
-	mux.HandleFunc("GET /api/sso/{name}/login", s.ssoLogin)
-	mux.HandleFunc("GET /api/sso/{name}/callback", s.ssoCallback)
-	mux.HandleFunc("POST /api/sso/{name}/callback", s.samlACS)
-	mux.HandleFunc("GET /api/sso/{name}/metadata", s.samlMetadata)
+	mux.HandleFunc("GET /api/sso", s.open(s.publicSSO))
+	mux.HandleFunc("GET /api/invites/{token}", s.open(s.getInvite))
+	mux.HandleFunc("POST /api/invites/{token}/accept", s.open(s.acceptInvite))
+	mux.HandleFunc("GET /invite/{token}", s.open(s.inviteRedirect))
+	mux.HandleFunc("GET /api/sso/{name}/login", s.open(s.ssoLogin))
+	mux.HandleFunc("GET /api/sso/{name}/callback", s.open(s.ssoCallback))
+	mux.HandleFunc("POST /api/sso/{name}/callback", s.open(s.samlACS))
+	mux.HandleFunc("GET /api/sso/{name}/metadata", s.open(s.samlMetadata))
 	mux.HandleFunc("GET /api/edge", s.need(A, s.getEdge))
 	mux.HandleFunc("GET /api/edge/routes", s.need(A, s.getEdgeRoutes))
 	mux.HandleFunc("GET /api/edge/certificates", s.need(A, s.getEdgeCertificates))
@@ -365,6 +366,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/users/{name}/tokens/{id}", s.need(A, s.patchToken))
 	mux.HandleFunc("GET /api/sessions/policy", s.need(V, s.getSessionPolicy))
 	mux.HandleFunc("PUT /api/sessions/policy", s.need(A, s.putSessionPolicy))
+	mux.HandleFunc("GET /api/rate-limits", s.need(A, s.getRateLimits))
+	mux.HandleFunc("PUT /api/rate-limits", s.need(A, s.putRateLimits))
 	mux.HandleFunc("GET /api/two-factor/policy", s.need(V, s.getTwoFactorPolicy))
 	mux.HandleFunc("PUT /api/two-factor/policy", s.need(A, s.putTwoFactorPolicy))
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
@@ -437,13 +440,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status-pages/{name}/feed-token", s.needAny(D, s.statusFeedToken))
 	mux.HandleFunc("POST /api/status-pages/{name}/feed-token", s.needAny(D, s.statusFeedToken))
 	// Public status pages (no authentication).
-	mux.HandleFunc("GET /ack/{token}", s.ackPage)
-	mux.HandleFunc("POST /ack/{token}", s.ackPage)
-	mux.HandleFunc("GET /dl/dump/{token}", s.downloadDump)
-	mux.HandleFunc("GET /badge/{token}", s.serveBadge) // status badges, the token is the secret
-	mux.HandleFunc("GET /status/{name}", s.publicStatusPage)
-	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
-	mux.HandleFunc("POST /status/{name}/{rest...}", s.publicStatusPage)
+	mux.HandleFunc("GET /ack/{token}", s.open(s.ackPage))
+	mux.HandleFunc("POST /ack/{token}", s.open(s.ackPage))
+	mux.HandleFunc("GET /dl/dump/{token}", s.open(s.downloadDump))
+	mux.HandleFunc("GET /badge/{token}", s.open(s.serveBadge)) // status badges, the token is the secret
+	mux.HandleFunc("GET /status/{name}", s.open(s.publicStatusPage))
+	mux.HandleFunc("GET /status/{name}/{rest...}", s.open(s.publicStatusPage))
+	mux.HandleFunc("POST /status/{name}/{rest...}", s.open(s.publicStatusPage))
 	// A sleeping service's domain, through the edge (sleep.go).
 	mux.HandleFunc("GET /wake/_domain/{rest...}", s.wakePage)
 	mux.HandleFunc("GET /_flotila/auth/check", s.edgeAuthCheck)
@@ -494,8 +497,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/scheduled", s.need(D, s.createScheduledDeploy))
 	mux.HandleFunc("DELETE /api/apps/{name}/scheduled/{id}", s.need(D, s.cancelScheduledDeploy))
 	mux.HandleFunc("PATCH /api/apps/{name}/hooks/{hook}", s.need(D, s.patchDeployHook))
-	mux.HandleFunc("POST /hooks/deploy/{token}", s.callDeployHook)
-	mux.HandleFunc("POST /hooks/alerts/{token}", s.callAlertEndpoint)
+	mux.HandleFunc("POST /hooks/deploy/{token}", s.open(s.callDeployHook))
+	mux.HandleFunc("POST /hooks/alerts/{token}", s.open(s.callAlertEndpoint))
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
 	mux.HandleFunc("POST /api/apps/{name}/release", s.need(D, s.gate("release", s.retryRelease)))
 	mux.HandleFunc("POST /api/apps/{name}/source", s.need(D, s.gate("upload", s.uploadSource)))
@@ -626,13 +629,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/promote", s.need(A, s.promoteDB))
 	mux.HandleFunc("POST /api/dbs/{name}/resync", s.need(A, s.resyncDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
-	mux.HandleFunc("POST /hooks/{name}", s.webhook)
+	mux.HandleFunc("POST /hooks/{name}", s.open(s.webhook))
 	for _, m := range []string{"GET", "POST", "HEAD"} { // heartbeat checks, the token is the secret
-		mux.HandleFunc(m+" /ping/{token}", s.ping)
-		mux.HandleFunc(m+" /ping/{token}/{kind}", s.ping)
+		mux.HandleFunc(m+" /ping/{token}", s.open(s.ping))
+		mux.HandleFunc(m+" /ping/{token}/{kind}", s.open(s.ping))
 	}
-	mux.HandleFunc("POST /hooks/github/{name}", s.githubWebhook) // HMAC with the GitHub App's secret
-	mux.HandleFunc("POST /hooks/git/{name}", s.gitWebhook)       // GitLab token or Gitea HMAC
+	mux.HandleFunc("POST /hooks/github/{name}", s.open(s.githubWebhook)) // HMAC with the GitHub App's secret
+	mux.HandleFunc("POST /hooks/git/{name}", s.open(s.gitWebhook))       // GitLab token or Gitea HMAC
 	// MCP for AI agents: authenticates itself, its tools go through need(...).
 	mux.HandleFunc("POST /api/mcp", s.mcp)
 	mux.HandleFunc("GET /api/mcp", func(w http.ResponseWriter, _ *http.Request) {

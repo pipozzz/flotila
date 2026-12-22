@@ -655,6 +655,11 @@ export const api = {
   // The cluster's session policy { idle_minutes, max_hours } (0 = none; admin to change).
   sessionPolicy: () => req('GET', '/api/sessions/policy'),
   putSessionPolicy: (body) => req('PUT', '/api/sessions/policy', body),
+  // API rate limits (admin): { limits, defaults, custom, recent } with requests a
+  // minute per class read/write/exec/auth (0 = none); PUT { class: n | null }
+  // (null or left out = the default). Counted per replica.
+  rateLimits: () => req('GET', '/api/rate-limits'),
+  putRateLimits: (body) => req('PUT', '/api/rate-limits', body),
   // The cluster's two-factor policy { enabled, roles ([] = everyone), grace_days,
   // exempt_sso, since } (admin to change). A session past it without a second
   // factor gets 403 {code: '2fa_required'} outside enrolling.

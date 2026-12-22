@@ -382,6 +382,54 @@ when each session ends. API tokens are not sessions: the policy does not
 apply to them (use [expiry](#token-expiry) and
 [IP allowlists](#token-ip-allowlists)).
 
+## Rate limits
+
+flotila limits how fast one client may call the API, so a runaway script
+or a CI loop cannot starve the control plane. Each credential has a token
+bucket per class of request: a browser session, an API token, the tokens
+of one [CI trust rule](/guide/ci) and a [deploy hook](/guide/builds).
+Routes without sign-in (login, passkey and SSO sign-in, the CI token
+exchange, invites, deploy/alert/git webhooks, heartbeat pings, badges,
+status pages, `/ack/` and dump links) count per client address, as do
+requests whose credentials fail. The address is the one
+[token allowlists](#token-ip-allowlists) use: `X-Forwarded-For` counts only
+from trusted proxies.
+
+| Class | Default | What counts |
+|---|---|---|
+| `read` | 1200 / min | `GET` requests |
+| `write` | 300 / min | `POST`, `PUT`, `PATCH`, `DELETE` |
+| `exec` | 300 / min | terminals and other websockets (`logs -f`, proxies), file copy, the SQL console |
+| `auth` | 300 / min | routes without sign-in and failed authentication, per address |
+
+A bucket holds one minute's worth of requests, so a client may burst up to
+the limit and then gets limit/60 requests a second. Over it the answer is
+`429 Too Many Requests` with `Retry-After` (seconds until the next request
+fits) and an error naming the class. The first refusal of a credential and
+class in a minute is written to the audit log (method `RATE-LIMIT`), and
+every refusal counts in the metric `flotila_api_rate_limited_total{class}`
+(see [control plane metrics](/guide/cluster#control-plane-metrics)).
+
+Admins change the limits under **Users → Rate limits** (`PUT
+/api/rate-limits {"read":600,"write":120}`, stored in
+`flotila/rate-limits`): a class left out takes the default, `0` turns it
+off, otherwise 10-100000 requests a minute. Replicas re-read the limits
+within 30 seconds. The card also lists the credentials this replica
+refused lately.
+
+Never limited: the root token (`FLOTILA_TOKEN`), dev mode without users,
+and flotila's own in-process calls (environment copies, `flotila apply`,
+approvals replayed, templates). Tools of the [MCP endpoint](/guide/mcp)
+count as the caller's requests. The edge's own calls (`/_flotila/...`:
+sign-in checks, probes, waking apps) and `/metrics` are not limited.
+
+::: info Per replica
+Buckets live in each replica's memory and are not shared. With two
+replicas behind the edge, a client spread over both may make up to twice
+the limit; a restart empties them. This keeps the check free of Nomad
+writes on every request.
+:::
+
 ## Two-factor policy
 
 Admins can require a second factor (an authenticator app or a passkey)

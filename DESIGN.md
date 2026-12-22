@@ -1308,6 +1308,24 @@ data, so only the project's admins get them.
   inherit the scopes; a CI rule's scopes are read from the rule on every
   request, like its allowlist, so narrowing a rule narrows tokens already
   given.
+- **API rate limits** (`server/ratelimits.go`): token buckets in each
+  replica's memory, not in Nomad Variables: a shared counter would mean a
+  Raft write per request, which is the load the limits exist to prevent.
+  The price is that a client spread over N replicas gets up to N times the
+  limit, which is documented and fine for "runaway client" protection.
+  Buckets are keyed by credential (session ID, token ID, CI rule, deploy
+  hook), not by user, so one user's noisy CI token does not lock them out
+  of the UI. The check sits in `need()` right after authentication (a
+  forbidden request still costs a token) and failed authentication counts
+  against the client address like the routes without sign-in, so guessing
+  tokens is throttled too. The root token, dev mode and in-process calls
+  (`s.internal`, marked by a context key) are exempt so environment copies
+  and `apply` cannot trip over their own fan-out; MCP tool calls are
+  counted because the outer `/api/mcp` request is not. Edge calls
+  (`/_flotila/...`) are not limited: every request to a `sign_in` app
+  passes through them from one edge address. Defaults are high (1200
+  reads/min) because the UI polls; refusals are audited once a minute per
+  credential and class so a runaway client cannot flood the event log.
 - **Two-factor policy** (`server/twofapolicy.go`): the verdict is worked
   out per request from the user record `authenticate` already reads and the
   policy cached 30 s, so nothing is stored per user and enrolling lifts the
