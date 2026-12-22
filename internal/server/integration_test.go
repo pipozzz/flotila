@@ -21561,7 +21561,7 @@ var itMove = map[string]int{
 	"autoscale-metrics": 1, "release pipelines": 1,
 	"backup repository checks and key rotation": 1,
 	"redpanda":    3,
-	"managed dns": 3,
+	"managed dns": 3, "backup repository": 3, "system-features": 3,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.

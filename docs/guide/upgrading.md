@@ -3,7 +3,10 @@
 A release can change more than the control plane's image: its ACL policy,
 the edge job and its image, the autoscaler and snapshot jobs, or the host
 firewall. Upgrade with the release's own scripts, which apply all of it.
-The release notes say what changed and whether anything else is needed.
+The release notes say what changed and whether anything else is needed;
+[CHANGELOG.md](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md)
+lists every release's **Breaking / action needed** items, and
+[Stability](/reference/stability) says what a 0.x release may change.
 
 ## Clusters made with bootstrap.sh
 

@@ -158,6 +158,7 @@ export default defineConfig({
           { text: 'API', link: '/reference/api' },
           { text: 'Design', link: '/reference/design' },
           { text: 'Development', link: '/reference/development' },
+          { text: 'Stability', link: '/reference/stability' },
         ],
       },
     ],

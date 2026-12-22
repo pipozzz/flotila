@@ -99,7 +99,10 @@ curl -fsSL https://flotila.dev/cli.sh | sh
 More: [install on an existing cluster](https://flotila.dev/guide/install#on-an-existing-cluster),
 [concepts](https://flotila.dev/guide/concepts),
 [API](https://flotila.dev/reference/api),
-[design](DESIGN.md), [development and tests](https://flotila.dev/reference/development).
+[design](DESIGN.md), [development and tests](https://flotila.dev/reference/development),
+[stability](https://flotila.dev/reference/stability).
+What changed in each release: [CHANGELOG.md](CHANGELOG.md). Reporting a
+vulnerability: [SECURITY.md](SECURITY.md).
 The documentation lives in [`docs/`](docs/) (VitePress: `cd docs && npm ci && npm run dev`).
 
 ## License
