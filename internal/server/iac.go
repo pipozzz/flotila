@@ -148,6 +148,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	if p.TrashDays != nil {
 		doc["trash_days"] = *p.TrashDays
 	}
+	if !p.Logs.Empty() {
+		doc["logs"] = p.Logs
+	}
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -570,7 +573,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays, Logs: d.Logs}
 	if want.Quota != nil { // {} removes it (sent as {}: omitted would keep it)
 		if err := want.Quota.Validate(); err != nil {
 			return nil, err
@@ -656,6 +659,16 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			want.TrashDays = old.TrashDays // omitted: kept
 		} else if !reflect.DeepEqual(old.TrashDays, want.TrashDays) {
 			fields = append(fields, "trash_days")
+		}
+		if d.Logs == nil {
+			want.Logs = old.Logs // omitted: kept
+		} else {
+			if want.Logs.Empty() {
+				want.Logs = &app.ProjectLogs{} // {} removes them (sent as {}: nil would keep them)
+			}
+			if !reflect.DeepEqual(norm(old.Logs), norm(want.Logs)) && !(old.Logs.Empty() && want.Logs.Empty()) {
+				fields = append(fields, "logs")
+			}
 		}
 		if d.Quota == nil {
 			want.Quota = old.Quota // omitted: kept

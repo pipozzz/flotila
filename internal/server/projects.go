@@ -445,6 +445,19 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Log exclusions: omitted keep them, {} removes them; admins of the
+	// project only (logexclusions.go).
+	var logsBefore *app.ProjectLogs
+	{
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			logsBefore = old.Logs
+		}
+		p.Logs = keepLogs(p.Logs, logsBefore, p.Environments)
+		if !reflect.DeepEqual(logsBefore, p.Logs) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("logs: only an admin of the project can change them"))
+			return
+		}
+	}
 	// Digest: omitted keeps it, {} removes it; its channels must exist,
 	// take the project and not be PagerDuty or Opsgenie.
 	{
@@ -514,6 +527,7 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.syncLogExclusionsAfter(logsBefore, p.Logs)
 	s.setETag(w, "project", p.Name, nil)
 	writeJSON(w, p)
 }
@@ -523,7 +537,8 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.ifMatch(w, r, "project", name); !ok {
 		return
 	}
-	if _, err := s.store.GetProject(name); errors.Is(err, store.ErrNotFound) {
+	gone, err := s.store.GetProject(name)
+	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, err)
 		return
 	}
@@ -605,6 +620,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	s.store.DeleteDigestState(name)
 	s.deleteEnvSchedules(name, "")
 	s.store.DeleteLogSearches(store.LogSearchPath(name, "")) // shared saved log searches (logsearches.go)
+	if gone != nil {
+		s.syncLogExclusionsAfter(gone.Logs, nil) // its exclusion filters leave the collector's config
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -994,6 +1012,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })
 	p.DropFreezeEnv(env)
 	p.DropPipelineEnv(env)
+	p.Logs = keepLogs(nil, p.Logs, p.Environments) // without the environment's exclusion filters
 	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)
 	return out, s.store.PutProject(p)
 }

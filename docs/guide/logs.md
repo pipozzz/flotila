@@ -49,6 +49,51 @@ flotila logs search -saved "Shop errors"        # run one
 flotila logs search -saved "Shop errors" -range 24h -json   # flags change it for this run
 ```
 
+## Exclusion filters
+
+Health checks, load balancer probes and chatty debug output can be most
+of a project's lines. **Exclusion filters** (the card on the Logs page
+once a project is picked; admins of the project edit them) drop such
+lines in the collector on each node, before they reach central logs and
+any [log drain](/guide/log-drains), so they cost neither disk nor a
+drain's bill. A project has up to 20 rules; a rule matches a line when
+all of its fields do:
+
+| Field | Meaning |
+|---|---|
+| `environment`, `app`, `service` | narrow it to an environment, an app, a service (task group); empty: any |
+| `stream` | `stdout` or `stderr`; empty: both |
+| `contains` | a piece of text the line has (case-sensitive), or |
+| `regex` | a regular expression searched in the line (RE2 syntax, at most 500 characters; `(?i)` ignores case) |
+| `sample` | keep one in this many matching lines (2-100000) instead of dropping them all |
+| `note` | why the rule is there |
+
+Only the lines of the project's apps and databases are filtered, never the
+platform's own jobs. **Try** runs a rule over the newest 1000 lines of its
+scope from the last hour and says how many it would drop, with examples.
+Each rule shows how many lines it dropped in the last hour, counted by
+the collectors (a sampled rule: the lines it did not keep); the counters
+start again when the collectors restart, which every change of the
+rules or drains does, so they are approximate.
+
+The rules are kept in the project (`logs.exclude`, also through `PUT
+/api/projects/{project}`, where an omitted `logs` keeps them and `{}`
+removes them) and every change is in the audit log. The collector runs a
+Vector `filter` transform per rule (a `sample` one for sampled rules)
+between its parsing and its sinks. Regular expressions are checked so
+they mean the same in Vector (Rust's regex): `\Q…\E`, `\<`, `\>`, octal
+escapes and a `{` that does not start a repetition are refused; `\d` and
+`\w` match Unicode digits and letters in Vector.
+
+A collector installed by an older release ignores the rules until it is
+reinstalled on the Components page; the card says so.
+
+```sh
+curl -X PUT -H "Authorization: Bearer $TOKEN" https://flotila.example.com/api/projects/shop/log-exclusions \
+  -d '{"exclude": [{"app": "web", "contains": "GET /healthz"},
+                   {"regex": "(?i)^debug", "sample": 100, "note": "keep 1% of debug lines"}]}'
+```
+
 ## How it works
 
 | Part | Job (namespace `flotila-system`) | What it does |
@@ -107,6 +152,9 @@ GET /api/logs/searches                                  saved searches (own + sh
 POST /api/logs/searches {"name": "Shop errors", "shared": true, "project": "shop", "level": "error"}
 DELETE /api/logs/searches/<id>
 POST /api/logs/searches/<id>/alert {"name": "shop-errors", "threshold": 5}   (admin)
+GET /api/projects/<project>/log-exclusions              exclusion filters with dropped lines
+PUT /api/projects/<project>/log-exclusions {"exclude": [...]}   (admin of the project)
+POST /api/projects/<project>/log-exclusions/preview {"app": "web", "contains": "GET /healthz"}
 ```
 
 `scope=platform` (the platform's jobs) and `scope=all` are for admins; the

@@ -75,6 +75,8 @@ environments:
   (`require_recording`; left out: kept; `{}` removes it; admins only).
 - `trash_days`: how long deleted apps and databases stay in the
   [trash](/guide/trash) (0-90, default 7, 0: off; left out: kept; admins only).
+- `logs` holds the project's [log exclusion filters](/guide/logs#exclusion-filters)
+  (`exclude`: a list of rules; left out: kept; `{}` removes them; admins only).
 - `quota` is the project's [quota](/guide/concepts#quotas-and-usage)
   (`cpu`, `memory_mb`, `apps`, `databases`, `volumes`, `volume_gb`; left
   out: kept; `{}` removes it; only a global admin changes it).

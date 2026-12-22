@@ -358,6 +358,9 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  "trash_days":0-90: how long deleted apps and databases stay
                                  in the trash (default 7, 0: deletes are final; an admin of the
                                  project; omitted keeps it), see [Trash](/guide/trash)
+                                 "logs":{"exclude":[…]}: log exclusion filters (an admin of the
+                                 project; omitted keeps them, {} removes them), see [Exclusion
+                                 filters](/guide/logs#exclusion-filters)
                                  "backups":{"max_pinned":10}: pinned snapshots per database or
                                  app and repository, 1-100 (an admin of the project; omitted
                                  keeps it, {} removes it: 10), see [Pinned
@@ -539,6 +542,16 @@ PUT    /api/projects/{project}/log-drains/{name}  the fields above plus write-on
 DELETE /api/projects/{project}/log-drains/{name}  (admin)
 POST   /api/projects/{project}/log-drains/{name}/test  (deployer): one test line from the
                                  control plane → {"ok","error"?}
+GET    /api/projects/{project}/log-exclusions  {"exclude":[…],"collector":"ok"|"outdated"|
+                                 "missing","max":20,"status_error"?}: environment, app, service,
+                                 stream, contains | regex, sample, note, id, status (dropped,
+                                 nodes, last_seen: the last hour)
+PUT    /api/projects/{project}/log-exclusions  {"exclude":[…]} (admin) replaces the project's
+                                 rules (up to 20; regex RE2 as Vector reads it, 500 characters)
+                                 → the list without status; see [Exclusion filters](/guide/logs#exclusion-filters)
+POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope logs): 422 when
+                                 invalid, else tried on the newest 1000 lines of its scope of the
+                                 last hour → {"id","checked","matched","examples","error"?}
 ```
 
 `{id}` below is `<project>--<environment>--<name>` (older apps: their name).

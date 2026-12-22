@@ -845,6 +845,19 @@ scrape_configs:
 			drainLines = append(drainLines, strings.Split(strings.TrimSpace(string(b)), "\n")...)
 		}))
 		defer sink.Close()
+		// Exclusion filters, set before the drain so every config with the
+		// drain has them: the traced lines dropped, the stderr ones sampled
+		// (both transforms must compile in Vector).
+		xpath := "/api/projects/" + proj + "/log-exclusions"
+		xs := root.must(200, "PUT", xpath, map[string]any{"exclude": []any{
+			map[string]any{"app": "logger", "contains": `"msg":"it-traced"`},
+			map[string]any{"app": "logger", "stream": "stderr", "regex": `^ERROR it-boom \d+$`, "sample": 2},
+		}})
+		defer root.call("PUT", xpath, map[string]any{"exclude": []any{}})
+		tracedRule := "exclude__" + proj + "__" + fmt.Sprint(get(xs, "exclude", 0, "id"))
+		if get(xs, "collector") != "ok" {
+			t.Fatalf("exclusions %v", xs)
+		}
 		dpath := "/api/projects/" + proj + "/log-drains/it-hook"
 		root.must(422, "PUT", dpath, map[string]any{"kind": "http", "url": "ftp://x"})
 		d := root.must(200, "PUT", dpath, map[string]any{"kind": "http", "url": sink.URL + "/in", "token": "it$tok", "apps": []string{"logger"}})
@@ -860,6 +873,10 @@ scrape_configs:
 			n, auth := 0, drainAuth
 			for _, l := range drainLines {
 				var e map[string]any
+				if json.Unmarshal([]byte(l), &e) == nil && strings.Contains(fmt.Sprint(e["message"]), "it-traced") {
+					drainMu.Unlock()
+					t.Fatalf("an excluded line reached the drain: %v", e)
+				}
 				if json.Unmarshal([]byte(l), &e) == nil && strings.HasPrefix(fmt.Sprint(e["message"]), "it-logline") {
 					if e["app"] != "logger" || e["project"] != proj {
 						drainMu.Unlock()
@@ -882,17 +899,26 @@ scrape_configs:
 		if res := root.must(200, "POST", dpath+"/test", nil); get(res, "ok") != true {
 			t.Fatalf("test send %v", res)
 		}
-		// Status: the collectors report each drain's counters every 30 s.
+		// Status: the collectors report each drain's and each exclusion
+		// rule's counters every 30 s.
+		drainSeen, droppedSeen := false, false
 		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(5 * time.Second) {
 			l := root.must(200, "GET", "/api/projects/"+proj+"/log-drains", nil)
 			if sent, _ := get(l, "drains", 0, "status", "sent").(float64); sent > 0 {
 				if get(l, "drains", 0, "status", "nodes") != float64(1) {
 					t.Fatalf("status %v", l)
 				}
+				drainSeen = true
+			}
+			x := root.must(200, "GET", xpath, nil)
+			if d, _ := get(x, "exclude", 0, "status", "dropped").(float64); d > 0 {
+				droppedSeen = true
+			}
+			if drainSeen && droppedSeen {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("no drain status: %v", l)
+				t.Fatalf("no drain status or dropped lines of %s: %v %v", tracedRule, l, x)
 			}
 		}
 		root.must(204, "DELETE", dpath, nil)
@@ -20025,6 +20051,86 @@ envVarGroups:
 		root.must(422, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": "https://example.com/f.yaml", "pr_comments": true})
 		if g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil); get(g, "config", "pr_comments") != false {
 			t.Fatalf("pr_comments: %v", g)
+		}
+	})
+
+	run("log exclusions", func(t *testing.T) {
+		// A project's log exclusion filters: validated (RE2 as Vector reads
+		// it), kept by a project PUT without them, rendered into the
+		// collector's variable as a filter/sample chain ending in logs_kept,
+		// admins only, gone with the project. Lines actually dropped by the
+		// collector: the central logs step.
+		root.t = t
+		const pr = "itlogx"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod", "dev"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		path := "/api/projects/" + pr + "/log-exclusions"
+		if l := root.must(200, "GET", path, nil); len(get(l, "exclude").([]any)) != 0 || get(l, "max") != float64(20) {
+			t.Fatalf("empty %v", l)
+		}
+		for _, bad := range []map[string]any{
+			{"contains": ""}, {"contains": "a", "regex": "a"}, {"regex": "(a"}, {"regex": "a{"}, {"regex": `\Qx\E`},
+			{"contains": "a", "environment": "staging"}, {"contains": "a", "stream": "both"}, {"contains": "a", "sample": 1},
+		} {
+			root.must(422, "PUT", path, map[string]any{"exclude": []any{bad}})
+			root.must(422, "POST", path+"/preview", bad)
+		}
+		rules := []any{
+			map[string]any{"app": "web", "contains": "GET /healthz", "note": "probes"},
+			map[string]any{"environment": "dev", "stream": "stderr", "regex": `(?i)^debug\b.*it's`, "sample": 10},
+		}
+		out := root.must(200, "PUT", path, map[string]any{"exclude": rules})
+		ex := get(out, "exclude").([]any)
+		if len(ex) != 2 || get(ex[0], "id") == nil || get(ex[0], "note") != "probes" || get(ex[1], "sample") != float64(10) {
+			t.Fatalf("put %v", out)
+		}
+		id0, id1 := fmt.Sprint(get(ex[0], "id")), fmt.Sprint(get(ex[1], "id"))
+		root.must(422, "PUT", path, map[string]any{"exclude": []any{rules[0], rules[0]}}) // the same rule twice
+		cfg := func() string {
+			v, _, err := nc.Variables().Peek("nomad/jobs/flotila-log-collector", &api.QueryOptions{Namespace: render.SystemNamespace})
+			if err != nil || v == nil {
+				t.Fatalf("collector variable %v %v", v, err)
+			}
+			return v.Items["drains"]
+		}
+		c := cfg()
+		for _, want := range []string{"exclude__" + pr + "__" + id0, "exclude__" + pr + "__" + id1, `"logs_kept"`, `"type": "sample"`, `it\\x27s`, `.project == \"` + pr + `\"`} {
+			if !strings.Contains(c, want) {
+				t.Fatalf("collector config lacks %s: %s", want, c)
+			}
+		}
+		// A project PUT without logs keeps them; one that drops the
+		// environment drops its rule; {} removes them.
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod", "dev"}, "description": "x"})
+		if l := root.must(200, "GET", path, nil); len(get(l, "exclude").([]any)) != 2 {
+			t.Fatalf("kept %v", l)
+		}
+		if e := root.must(200, "GET", "/api/projects/"+pr+"/export?format=json", nil); get(e, "logs", "exclude", 0, "contains") != "GET /healthz" {
+			t.Fatalf("export %v", e)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		if l := root.must(200, "GET", path, nil); len(get(l, "exclude").([]any)) != 1 || get(l, "exclude", 0, "id") != id0 {
+			t.Fatalf("after dropping dev %v", l)
+		}
+		// Only an admin of the project changes them; a deployer reads and tries.
+		root.must(200, "PUT", "/api/users/itlogx", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itlogx", nil)
+		tok := root.must(200, "POST", "/api/users/itlogx/tokens", map[string]any{"name": "d"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(200, "GET", path, nil)
+		dep.must(403, "PUT", path, map[string]any{"exclude": []any{}})
+		dep.must(403, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "logs": map[string]any{}})
+		if p := dep.must(200, "POST", path+"/preview", map[string]any{"contains": "x"}); get(p, "id") == nil {
+			t.Fatalf("preview %v", p)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "logs": map[string]any{}})
+		if l := root.must(200, "GET", path, nil); len(get(l, "exclude").([]any)) != 0 {
+			t.Fatalf("removed %v", l)
+		}
+		root.must(200, "PUT", path, map[string]any{"exclude": rules[:1]})
+		root.must(204, "DELETE", "/api/projects/"+pr, nil)
+		if strings.Contains(cfg(), "exclude__"+pr+"__") {
+			t.Fatal("rules left in the collector's config after the project's delete")
 		}
 	})
 

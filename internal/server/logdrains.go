@@ -61,20 +61,35 @@ func logDrainOut(d *app.LogDrain) logDrainView {
 // drains: "missing" (not installed), "outdated" (installed from an older
 // job file: reinstall it on the Components page) or "ok".
 func (s *Server) collectorState() string {
+	state, _, _ := s.collectorInfo()
+	return state
+}
+
+// collectorInfo is collectorState plus whether the collector's job file
+// reads render.LogKept (log exclusions; a collector not installed yet
+// will, from this release's file). err: the job could not be read.
+func (s *Server) collectorInfo() (state string, kept bool, err error) {
 	job, _, err := s.nomad.Jobs().Info(render.LogCollectorJob, &api.QueryOptions{Namespace: render.SystemNamespace, AllowStale: true})
-	if err != nil || job == nil || job.Stop != nil && *job.Stop {
-		return "missing"
+	if err != nil && !isNotFound(err) {
+		return "missing", false, err
 	}
+	if err != nil || job == nil || job.Stop != nil && *job.Stop {
+		return "missing", true, nil
+	}
+	state = "outdated"
 	for _, g := range job.TaskGroups {
 		for _, t := range g.Tasks {
 			for _, tp := range t.Templates {
 				if tp.DestPath != nil && *tp.DestPath == "local/drains.json" {
-					return "ok"
+					state = "ok"
+				}
+				if tp.EmbeddedTmpl != nil && strings.Contains(*tp.EmbeddedTmpl, render.LogKept) {
+					kept = true
 				}
 			}
 		}
 	}
-	return "outdated"
+	return state, kept, nil
 }
 
 // listLogDrains: GET /api/projects/{project}/log-drains.
@@ -221,8 +236,8 @@ func (s *Server) deleteProjectDrains(project string) error {
 
 var drainSyncMu sync.Mutex
 
-// syncLogDrains writes every project's drains into the collector's
-// variable (only when changed, as a change restarts the collectors).
+// syncLogDrains writes every project's drains and log exclusions
+// (logexclusions.go) into the collector's variable (only when changed, as a change restarts the collectors).
 // LogDrainSync repeats it, so two replicas saving at once settle.
 func (s *Server) syncLogDrains() error {
 	drainSyncMu.Lock()
@@ -231,7 +246,18 @@ func (s *Server) syncLogDrains() error {
 	if err != nil {
 		return err
 	}
+	_, kept, err := s.collectorInfo()
+	if err != nil {
+		return err
+	}
 	want := render.LogDrains(drains)
+	if kept {
+		projects, err := s.store.ListProjects()
+		if err != nil {
+			return err
+		}
+		want = render.LogCollector(drains, projects)
+	}
 	items, err := s.store.GetVar(render.SystemNamespace, logCollectorVar)
 	if err != nil {
 		return err

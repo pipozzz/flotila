@@ -3601,6 +3601,27 @@ minutes. The test send goes from the control plane, which checks the URL
 and credentials but not the nodes' route out; that trade is stated in the
 UI and docs.
 
+Log exclusion filters run in the same collector and the same rendered file
+as drains, so a dropped line costs nothing anywhere: a chain of one Vector
+`filter` (or `sample`) transform per rule between the shaping step and a
+pass-through `logs_kept`, which the store's sink and every drain read. One
+transform per rule, rather than one remap for all, is what makes a
+per-rule dropped-line counter free: Vector already counts each
+component's discarded events, and they travel back as lines like a
+drain's counters. A rule's ID is a hash of what it matches (not its note),
+so its counter survives reordering and starts over when it changes. The
+job file defines a pass-through `logs_kept` while the variable is empty,
+and the control plane renders the chain only for a collector whose job
+file reads `logs_kept` (an older one keeps the drains-only config), so an
+upgrade never breaks a running collector. Patterns are validated in Go
+but run in Rust's regex, so validation refuses the constructs the two
+read differently, and every pattern (a `contains` too, quoted) is written
+as a VRL regex literal with `'` spelled `\x27`, the one character that
+could end the literal. The rules live in the project record because they
+are project settings like freezes or policies (exported, applied,
+Terraform); the endpoint replaces the whole list so the UI cannot race
+itself rule by rule.
+
 The metrics history reuses the Prometheus the app autoscaling job already
 runs rather than adding a metrics stack: it scrapes the Nomad agents and the
 edge anyway, so keeping a few more series (node CPU/memory/disk, allocation

@@ -873,6 +873,9 @@ type Project struct {
 	// Pipeline: the release pipeline between environments
 	// (app/pipeline.go). Omitted in a PUT keeps it; {} removes it.
 	Pipeline *Pipeline `json:"pipeline,omitempty"`
+	// Logs: log exclusion filters (app/logexclude.go). Omitted in a PUT
+	// keeps them; {} removes them.
+	Logs *ProjectLogs `json:"logs,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -999,6 +1002,9 @@ func (p *Project) Validate() error {
 	if err := p.Pipeline.Validate(p.Environments); err != nil {
 		errs = append(errs, err)
 	}
+	if err := p.Logs.Validate(p.Environments); err != nil {
+		errs = append(errs, err)
+	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
 		errs = append(errs, err)
@@ -1049,6 +1055,9 @@ type ProjectFile struct {
 	// TrashDays: how long deleted apps and databases stay in the trash
 	// (0: off); omitted keeps it (admins only).
 	TrashDays *int `json:"trash_days,omitempty"`
+	// Logs: log exclusion filters; omitted keeps them, {} removes them
+	// (admins only).
+	Logs *ProjectLogs `json:"logs,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

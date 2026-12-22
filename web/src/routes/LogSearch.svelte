@@ -7,6 +7,7 @@
   import Icon from '../components/Icon.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
   import SavedLogSearches from '../components/SavedLogSearches.svelte'
+  import LogExclusions from '../components/LogExclusions.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -153,6 +154,7 @@
     </form>
 
     <SavedLogSearches filters={f} onopen={openSaved} />
+    {#if f.project && f.scope !== 'platform'}<LogExclusions project={f.project} />{/if}
 
     {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="central logs and the log collector" />{/if}{/if}
 
