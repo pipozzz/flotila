@@ -209,22 +209,23 @@ func TestIntegration(t *testing.T) {
 	root := &itClient{t: t, base: hs.URL, token: itToken}
 	anon := &itClient{t: t, base: hs.URL}
 
-	// The steps run in two halves in parallel CI jobs (FLOTILA_IT_PART=1/2
-	// and 2/2, each on its own agents): the setup steps and "delete" run in
-	// both, the steps before itSplit in the first, the rest in the second.
-	// Without FLOTILA_IT_PART every step runs, in order.
-	part, half := itPart(t), 1
+	// The steps run in parts in parallel CI jobs (FLOTILA_IT_PART=1/4 to
+	// 4/4, each on its own agents): the setup steps and "delete" run in
+	// all, the others in the part between the itSplits they stand in (or
+	// the one itMove names). Without FLOTILA_IT_PART every step runs, in
+	// order.
+	part, cur := itPart(t), 1
 	seen := map[string]bool{}
 	run := func(name string, f func(t *testing.T)) bool {
 		seen[name] = true
-		if name == itSplit {
-			half = 2
+		if i := slices.Index(itSplits, name); i >= 0 {
+			cur = i + 2
 		}
-		h := half
-		if slices.Contains(itHalf1, name) {
-			h = 1
+		p := cur
+		if m, ok := itMove[name]; ok {
+			p = m
 		}
-		if part != 0 && part != h && !slices.Contains(itAlways, name) {
+		if part != 0 && part != p && !slices.Contains(itAlways, name) {
 			return true
 		}
 		return t.Run(name, f)
@@ -20651,42 +20652,50 @@ envVarGroups:
 			t.Fatal("app job still there")
 		}
 	})
-	for _, n := range append([]string{itSplit}, itHalf1...) {
+	for _, n := range itSplits {
 		if !seen[n] {
-			t.Errorf("itSplit/itHalf1 name %q is not a step", n)
+			t.Errorf("itSplits name %q is not a step", n)
+		}
+	}
+	for n, p := range itMove {
+		if !seen[n] || p < 1 || p > len(itSplits)+1 {
+			t.Errorf("itMove %q: %d: not a step or no such part", n, p)
 		}
 	}
 }
 
-// itSplit is the first step of the second half; itAlways are the steps
-// both halves need (the project, database and app the others build on, and
-// removing them). Move itSplit when one half gets much slower than the
-// other: ci.yml gives each 30 minutes.
-const itSplit = "volume backups"
+// itSplits are the first steps of parts 2, 3 and 4; itAlways are the
+// steps every part needs (the project, database and app the others build
+// on, and removing them). A step after a split must not need what an
+// earlier non-setup step of another part made. ci.yml gives each part 30
+// minutes (run.sh's go test timeout is 28): keep each well under, moving a
+// split when one part gets much slower than the others.
+var itSplits = []string{"pgvector", "volume backups", "postgres maintenance"}
 
 var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"}
 
-// itHalf1 are steps after itSplit that run in the first half anyway: new
-// steps are appended at the end (the second half), so self-contained ones
-// (their own project, or only what itAlways makes) are listed here to keep
-// the halves even. Check the halves' times in CI (the jobs' "--- PASS"
-// lines) and add new steps here or leave them in the second half,
-// whichever half is shorter.
-var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash", "autoscale-metrics", "release pipelines", "backup repository checks and key rotation"}
+// itMove runs self-contained steps (their own project, or only what
+// itAlways makes) in another part than where they stand: new steps are
+// appended at the end (the last part), so list a new one here for a
+// shorter part. Compare the parts' "--- PASS" times in the last CI run.
+var itMove = map[string]int{
+	"bulk actions": 1, "gpu and disk": 1, "db minor updates": 1, "trash": 1,
+	"autoscale-metrics": 1, "release pipelines": 1,
+	"backup repository checks and key rotation": 1,
+}
 
-// itPart reads FLOTILA_IT_PART ("1/2" or "2/2"); 0 runs every step.
+// itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.
 func itPart(t *testing.T) int {
-	switch v := os.Getenv("FLOTILA_IT_PART"); v {
-	case "":
-		return 0
-	case "1/2":
-		return 1
-	case "2/2":
-		return 2
-	default:
-		t.Fatalf("FLOTILA_IT_PART=%q: want 1/2 or 2/2", v)
+	v := os.Getenv("FLOTILA_IT_PART")
+	if v == "" {
 		return 0
 	}
+	n := len(itSplits) + 1
+	var p, of int
+	if _, err := fmt.Sscanf(v, "%d/%d", &p, &of); err != nil || of != n || p < 1 || p > n || fmt.Sprintf("%d/%d", p, of) != v {
+		t.Fatalf("FLOTILA_IT_PART=%q: want 1/%d .. %d/%d", v, n, n, n)
+	}
+	return p
 }
 
 // setSchema overwrites the stored schema version (as another build would).
