@@ -14,6 +14,12 @@ func TestKeepPause(t *testing.T) {
 	if !a.IsPaused() || a.Paused.By != "ann" || len(a.PausedCounts) != 1 || a.PausedCounts["web"] != 2 || a.ResumeCounts != nil {
 		t.Fatalf("%+v %v %v", a.Paused, a.PausedCounts, a.ResumeCounts)
 	}
+	// The cron entries the pause suspended stay suspended after a save.
+	c := &App{Cron: []Cron{{Name: "tick"}, {Name: "other"}}}
+	c.KeepPause(&App{Paused: &Pause{At: now, Cron: []string{"tick"}}})
+	if !c.Cron[0].Suspended || c.Cron[1].Suspended {
+		t.Fatalf("cron after a save: %+v", c.Cron)
+	}
 	// A PUT cannot pause an app.
 	b := &App{Services: []Service{{Name: "web"}}, Paused: &Pause{At: now}}
 	b.KeepPause(&App{})

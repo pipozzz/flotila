@@ -31,6 +31,17 @@ func (a *App) KeepPause(old *App) {
 		return
 	}
 	a.Paused, a.Resumed = old.Paused, old.Resumed
+	if a.Paused != nil {
+		// The cron entries the pause suspended stay suspended until the
+		// resume, whatever the new version says.
+		for _, n := range a.Paused.Cron {
+			for i := range a.Cron {
+				if a.Cron[i].Name == n {
+					a.Cron[i].Suspended = true
+				}
+			}
+		}
+	}
 	for svc, n := range old.PausedCounts {
 		if a.Service(svc) != nil {
 			if a.PausedCounts == nil {
