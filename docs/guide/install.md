@@ -1,5 +1,11 @@
 # Install
 
+::: tip New to flotila?
+The [tutorial](/guide/getting-started) walks from a bare server to an
+HTTPS app with Postgres and git builds in about 15 minutes. This page is
+the reference for every install option.
+:::
+
 ## One server
 
 The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04 server
@@ -120,15 +126,6 @@ page's join command are not available.
 A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, sizes
 [above](#what-it-needs)) with a private address (private network, WireGuard
 or Tailscale). First node:
-::: tip New to flotila?
-The [tutorial](/guide/getting-started) walks from a bare server to an
-HTTPS app with Postgres and git builds in about 15 minutes. This page is
-the reference for every install option.
-:::
-
-A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
-RAM or more) with a private address (private network, WireGuard or
-Tailscale). First node:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \

@@ -33,6 +33,10 @@ Lightweight and HA by design:
 
 ## Install
 
+New here? The [tutorial](https://flotila.dev/guide/getting-started) goes
+from a bare server to an HTTPS app with Postgres and git builds in about
+15 minutes.
+
 A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 4 GB
 RAM and 20 GB disk or more). One server with only a public IPv4 is enough:
 without a private address it runs as a single node (Nomad and Consul on a
@@ -41,13 +45,6 @@ private network (or WireGuard, Tailscale). A preflight checks memory, disk,
 ports, DNS, outbound access and the clock before anything is installed, and
 the run ends with a summary: URL, how to sign in, what is still to set up.
 First node:
-New here? The [tutorial](https://flotila.dev/guide/getting-started) goes
-from a bare server to an HTTPS app with Postgres and git builds in about
-15 minutes.
-
-A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
-RAM or more) with a private address (private network, WireGuard or
-Tailscale). First node:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \
@@ -75,15 +72,18 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 (root only).
 
 - Nomad and Consul listen on the private address only (Consul's HTTP API on
-  loopback); without one the script stops (`--private-ip`, `--allow-public`).
+  loopback); without one the first node becomes a single node (above) and
+  a joining node stops (`--private-ip`, `--allow-public`).
   Task ports are published on the private interface, so only the edge's 80
   and 443 face the internet. Point the domains at the edge nodes.
 - The join command carries no keys: a 24 h ACL token that can read only the
   join bundle (gossip keys, agent certificates, an introduction token) and
   the pin of the servers' HTTPS key, so the bundle travels over verified TLS.
-- Backups (hourly Raft snapshots to restic):
-  `sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s -- ...`
-  on the first node (kept in `/etc/flotila/backup.env`).
+- Backups (databases, volumes and an hourly Raft snapshot, to restic):
+  `--backup-repo s3:... --backup-access-key ... --backup-secret-key-file FILE`
+  on the first node (kept in `/etc/flotila/backup.env`: copy it off the
+  cluster), or later on the System page. Without one the run ends with a
+  NO BACKUPS warning.
 - Consul ACLs deny by default: anonymous requests may only read the catalog,
   the edge has a token for its certificates, job services register through
   Nomad workload identity.

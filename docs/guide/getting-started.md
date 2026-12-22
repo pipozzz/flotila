@@ -28,18 +28,14 @@ API.
 ## 1. Before you start
 
 **A server.** A fresh Debian 12/13 or Ubuntu 22.04/24.04 machine, amd64
-or arm64, that you can SSH into as root (or with sudo). flotila runs on
-2 GB of RAM, but this tutorial builds images on the same machine (a build
-reserves 2 GB while it runs) next to Postgres, central logs and metrics:
-take **4 vCPUs and 8 GB** to have room to spare. Any cloud works.
-
-**A private network.** Nomad and Consul never listen on a public address,
-so the server needs a private one: attach your cloud's private network
-(Hetzner Cloud Networks, DigitalOcean or Vultr VPC, AWS VPC, ...) or a
-WireGuard or Tailscale interface. Check with `ip -4 addr`: an address in
-`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `100.64.0.0/10` is what
-you want. (Only a public address? See
-[No private address found](#no-private-address-found).)
+or arm64, that you can SSH into as root (or with sudo), with a **public
+IPv4 address**. That is all the network it needs: a server without a
+private address becomes a single node, with Nomad and Consul on an
+interface only the server itself reaches. flotila needs at least 4 GB of
+memory and 20 GB of disk, but this tutorial also builds images on the
+same machine (a build reserves 2 GB while it runs) next to Postgres:
+take **4 vCPUs, 8 GB and 40 GB of disk** to have room to spare. Any cloud
+or VPS provider works.
 
 **Ports 80 and 443 open** to the internet. If your cloud has its own
 firewall in front of the server, allow them there (and SSH); flotila
@@ -60,8 +56,9 @@ certificates as soon as it starts, and Let's Encrypt checks DNS.
 **An S3 bucket for backups** (recommended). Database backups and the hourly
 snapshots of flotila's own state go to a [restic](https://restic.net)
 repository: any S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3,
-Wasabi, MinIO) with an access key. You can skip it for a first try and add
-it later by running the bootstrap command again.
+Wasabi, MinIO), ideally at another provider than the server, with an
+access key. You can skip it for a first try and set it later on the
+**System** page.
 
 **An app in a git repository.** Bring your own (it must listen on the port
 in `$PORT`, see [Builds](/guide/builds#without-a-dockerfile-railpack)), or
@@ -112,14 +109,16 @@ reads it to offer a Postgres database.)
 
 ## 2. Bootstrap the server
 
-SSH into the server and run one command. With backups:
+SSH into the server. If you have a bucket, put its secret key in a file
+first (so it stays out of your shell history and the process list), then
+run one command:
 
 ```sh
-curl -fsSL https://flotila.dev/bootstrap.sh | sudo env \
-  RESTIC_REPOSITORY=s3:https://<s3 endpoint>/<bucket> \
-  RESTIC_PASSWORD='<a long passphrase: keep it safe, it unlocks every backup>' \
-  AWS_ACCESS_KEY_ID=<key id> AWS_SECRET_ACCESS_KEY=<secret> \
-  sh -s -- --domain admin.example.com --email you@example.com
+printf '%s\n' '<S3 secret key>' | sudo tee /root/s3.secret >/dev/null
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- \
+  --domain admin.example.com --email you@example.com \
+  --backup-repo s3:https://<s3 endpoint>/<bucket>/flotila \
+  --backup-access-key <S3 key ID> --backup-secret-key-file /root/s3.secret
 ```
 
 Without backups for now:
@@ -130,54 +129,90 @@ curl -fsSL https://flotila.dev/bootstrap.sh \
 ```
 
 `--domain` is where the UI will live, `--email` the contact Let's Encrypt
-uses for certificate notices. The script installs Docker, Nomad and
+uses for certificate notices, `--backup-repo` the restic repository (it is
+created, with a new generated password, when there is none at that
+address; `--backup-region` sets the S3 region if your provider needs one).
+
+First the script checks the server, **before it installs anything**:
+memory, CPU, disk, ports 80 and 443, the DNS of `--domain`, outbound HTTPS
+to what it downloads, and the clock. Then it installs Docker, Nomad and
 Consul (pinned versions), creates the cluster's certificate authorities,
 turns on ACLs, mTLS and a host firewall, installs flotila's latest release
 and makes the server an edge node. It talks as it goes:
 
 ```
-==> private address 10.0.0.2 (enp7s0), mode init
+==> no private address on this host: single-node mode (--single-node)
+==> single node: Nomad and Consul on 10.250.0.1 (flotila0, reachable from this host only), public address 203.0.113.10
+==> preflight: checking this server before installing
+  ok    network: no private address, single node (Nomad and Consul on 10.250.0.1, a dummy interface)
+  ok    memory: 7940 MB (4652 MB for apps and databases; Nomad, Consul and Docker 888 MB, platform jobs 2400 MB)
+  ok    CPU: 9600 MHz (7250 MHz for apps)
+  ok    disk: 38211 MB free (25139 MB for apps and databases)
+  ok    ports 80 and 443 are free
+  ok    DNS: admin.example.com -> 203.0.113.10
+  ok    outbound HTTPS: download.docker.com apt.releases.hashicorp.com github.com ghcr.io registry-1.docker.io
+  ok    clock: synchronized (0 s off)
 ==> installing Docker
 ==> installing Nomad and Consul
-==> downloading flotila v0.23.0
+==> downloading flotila v0.24.0
 ==> creating the cluster CAs and agent certificates (10 years)
-==> firewall: open tcp 22 80 443 10000:10999; cluster from enp7s0
+==> firewall: open tcp 22 80 443 10000:10999; cluster from flotila0
 ==> (re)starting consul
 ==> (re)starting nomad
 ==> bootstrapping Nomad ACL
-==> installing flotila (ghcr.io/pipozzz/flotila:0.23.0)
+==> installing flotila (ghcr.io/pipozzz/flotila:0.24.0)
 ==> waiting for flotila (pulls images)
 ```
 
 The last step waits while the images download, typically a minute or two.
-Then it prints what you need next (your versions and addresses will
-differ):
+Then it ends with a summary of where to go and what is left (your
+versions, numbers and addresses will differ):
 
 ```
-flotila is installed (Nomad 2.1.1, Consul 2.1.1).
+flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
 
-Sign in with the token in /etc/flotila/flotila-token (sudo cat /etc/flotila/flotila-token),
-then add users under Users.
-  https://admin.example.com  (DNS: admin.example.com -> this node's public address, 203.0.113.10; ports 80 and 443 open)
+  Open      https://admin.example.com
+            (the certificate comes from Let's Encrypt within a minute of DNS pointing here)
+  Sign in   with the install token: sudo cat /etc/flotila/flotila-token
+            then add your user under Users (and turn on two-factor sign-in)
+  CLI       flotila login https://admin.example.com
+
+Health (flotila doctor):
+  WARN  Raft quorum: 1 server(s): losing one stops all changes (expected with one server)
+  WARN  Edge nodes: one edge node: it is a single point of failure for every domain (expected with one server)
+  14 ok, 2 warning(s), 0 failure(s); some settle in a few minutes (certificates, metrics): flotila doctor, or the Health card on the Cluster page
+
+Still to set up:
+  - Git builds: a build registry (Components page -> Build registry)
+  - Alerts: a notification channel (Notifications page: email, Slack, ...), or nobody hears of a failure
+  (backups: to s3:https://<s3 endpoint>/<bucket>/flotila (Raft snapshots hourly))
+  A new backup repository password was generated: copy /etc/flotila/backup.env off this cluster (a restore needs it).
 
 Nomad management token: /etc/flotila/nomad-management.token
   export NOMAD_TOKEN=$(sudo cat /etc/flotila/nomad-management.token)
 ...
-Backups: Raft snapshots hourly to s3:https://<s3 endpoint>/<bucket>.
-
-Add a node (servers until there are 3, then clients; token valid 24 h,
-a new one: the same curl | sudo sh -s -- --join-command):
-
-curl -fsSL https://flotila.dev/v0.23.0/bootstrap.sh | sudo sh -s -- \
-  --join 10.0.0.2 --join-token <token> \
-  --pin 'sha256//<hash>'
-
-One server so far: add two more nodes (they join as servers) to survive a failed one.
+One server: Nomad and Consul listen on 10.250.0.1 (flotila0), only this host reaches them.
+To add nodes later: give it a private network (provider's or WireGuard), run this again
+with --private-ip <its address there>, then --join-command.
 ```
 
-Keep the join command for later: it is how the cluster grows (see
-[Make it production-ready](#make-it-production-ready)). Running the
-script again is always safe; it only changes what differs.
+The two warnings are what one server means: no spare for Nomad's Raft and
+for the edge (see [Make it production-ready](#make-it-production-ready)).
+The build registry is [step 4](#_4-turn-on-the-build-registry).
+
+::: warning Copy backup.env now
+With a generated password, `/etc/flotila/backup.env` holds the only copy
+of the key to every backup. Copy it to a password manager or another
+machine before you go on: a [restore](/guide/disaster-recovery) needs it.
+:::
+
+Without `--backup-repo` the summary shows a boxed **NO BACKUPS** warning
+and the backups health check fails instead. Nothing is lost by waiting:
+set the repository later on the **System** page (**Set up the backup
+repository**: the address, *Generate one for a new repository*, the S3
+key and secret, **Save and test**), or run the bootstrap command again
+with `--backup-repo`. Running the script again is always safe; it only
+changes what differs.
 
 ## 3. Sign in and make yourself an admin
 
@@ -235,9 +270,9 @@ Click **Database** at the top of the environment.
 
 - **Engine**: Postgres (the default), **Name**: `db`. Leave the version
   (`17-alpine`) and memory as they are.
-- **Backups**: leave **Back up** on if you gave bootstrap a restic
-  repository (a dump every night at 03:00 UTC, 14 days kept); turn it off
-  if you did not.
+- **Backups**: leave **Back up** on (a dump every night at 03:00 UTC, 14
+  days kept). Without a backup repository the form warns you that the
+  backups will fail until one is set on the **System** page.
 
 **Create database**. The environment now shows `db` starting; within a
 minute it runs. Its page has a **Show credentials** button, a SQL
@@ -442,16 +477,21 @@ the Builds tab. The **Deploys** tab lists every deploy with what changed.
 You now have a working platform on one server. Before real users depend
 on it:
 
-- **Three servers.** Run the join command bootstrap printed on two more
-  machines on the same private network. They join as Nomad and Consul
-  servers, so the cluster survives losing any one of them, and every node
-  is an edge too. Point your DNS at all of them, or let
-  [edge DNS](/guide/edge#edge-dns) keep a name on the healthy ones. Later
-  nodes join as clients ([Cluster](/guide/cluster#add-a-node)).
-- **Backups you have tested.** With a restic repository, turn on a
-  [restore drill](/guide/databases#restore-drills) for each important database, and read
-  [Disaster recovery](/guide/disaster-recovery): keep `RESTIC_PASSWORD`
-  outside the cluster.
+- **Three servers.** One server is a fine start, but when it is down
+  everything is. To grow, give it a private network (the provider's, or
+  WireGuard), run bootstrap again with `--private-ip <its address there>`,
+  then `--join-command` prints the command for the next machines
+  ([Growing past one server](/guide/install#growing-past-one-server)).
+  The next two join as Nomad and Consul servers, so the cluster survives
+  losing any one of them, and every node is an edge too. Point your DNS at
+  all of them, or let [edge DNS](/guide/edge#edge-dns) keep a name on the
+  healthy ones. Later nodes join as clients
+  ([Cluster](/guide/cluster#add-a-node)).
+- **Backups you have tested.** With the backup repository set, turn on a
+  [restore drill](/guide/databases#restore-drills) for each important
+  database, and read [Disaster recovery](/guide/disaster-recovery): keep
+  `/etc/flotila/backup.env` (the repository's password) outside the
+  cluster.
 - **The registry on S3**, so images survive the loss of a node
   (**Components** → **Build registry** → **Storage and login**).
 - **Alerts.** Add a channel (Slack, email, PagerDuty, ...) under
@@ -462,31 +502,35 @@ on it:
 - **A health check of the platform**: `flotila doctor` (or the Health
   card on the **Cluster** page) checks Raft, nodes, disks, clocks, the
   edge, certificates, backups and more. On one server it warns that Raft
-  has no server to spare: the cure is the first point of this list.
+  and the edge have no spare: the cure is the first point of this list.
 
 ## Troubleshooting
 
-### No private address found
+### The preflight failed
 
-bootstrap stops with `no private address found (RFC 1918, 100.64/10 or
-VPN)`: the server has only a public address. Attach the cloud's private
-network (or set up WireGuard or Tailscale) and run the command again.
+bootstrap checks the server before it installs anything, and stops with
+`preflight: N check(s) failed, nothing installed`. Each `FAIL` line comes
+with a `fix:` line under it; the usual ones:
 
-For a single server that will never have a second node you can let Nomad
-and Consul use the public address behind the host firewall, which then
-lets in only the server itself:
+| Check | Fix |
+|---|---|
+| `memory: ... nothing left for apps` | a server with 4 GB or more, or leave out central logs and the autoscaler: `sudo env CENTRAL_LOGS=false APP_AUTOSCALING=false sh -s -- ...` ([sizes](/guide/install#what-it-needs)) |
+| `disk: ... MB free, the platform needs ...` | a larger disk, or a smaller logs store: `sudo env LOGS_MAX_DISK_MB=2000 sh -s -- ...` |
+| `ports 80/443 are in use` | another web server runs: `systemctl disable --now nginx apache2 caddy` |
+| `outbound HTTPS fails to: ...` | the server must reach Docker's and HashiCorp's package repositories, GitHub, ghcr.io and Docker Hub on port 443 |
+| `clock: ... s off` | `timedatectl set-ntp true` (or install chrony), then check `date -u` |
 
-```sh
-curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- \
-  --domain admin.example.com --email you@example.com \
-  --private-ip 203.0.113.10 --allow-public --trusted 203.0.113.10/32
-```
+`--preflight` runs only the checks (to try a server before you commit to
+it); `--skip-preflight` turns failures into warnings when you know better.
+`DNS: admin.example.com does not resolve yet` is only a warning: the
+certificate is issued as soon as the record points at the server.
 
 ### Several private addresses
 
-`several private addresses, pick one with --private-ip` (a private network
-and a VPN, for example): add `--private-ip` with the address the other
-nodes will reach this one on.
+`several private addresses, pick one with --private-ip (or
+--single-node)` (a private network and a VPN, for example): add
+`--private-ip` with the address other nodes will reach this one on, or
+`--single-node` to keep everything on this server.
 
 ### The UI does not load, or shows a certificate warning
 
@@ -539,11 +583,15 @@ On GitHub, the webhook's **Recent Deliveries** show what flotila
 answered. The content type must be `application/json` and the secret must
 match; only pushes to the app's branch build.
 
-### Backups fail with "no backup repository is configured"
+### No backups
 
-bootstrap ran without `RESTIC_REPOSITORY`. Run the command from
-[step 2](#_2-bootstrap-the-server) again with the repository variables on
-the same server: it adds them and keeps everything else.
+A red **No backups** banner in the UI, a failing `Backups` health check
+or backup jobs that fail with `no backup repository is configured`: the
+cluster has no backup repository yet. Set it on the **System** page
+(**Backup repository**; **Save and test** checks it at once), or run the
+command from [step 2](#_2-bootstrap-the-server) again with
+`--backup-repo`: it adds it and keeps everything else
+([The backup repository](/guide/databases#the-backup-repository)).
 
 ## What next
 
