@@ -29,10 +29,11 @@
     { key: 'databases', label: 'Databases', unit: '' },
     { key: 'volumes', label: 'Volumes', unit: '' },
     { key: 'volume_gb', label: 'Volume size', unit: 'GB' },
+    { key: 'gpus', label: 'GPUs', unit: '' },
   ]
   const GiB = 1024 ** 3
   // volume_gb is measured (every hour), not reserved: the volumes' sizes.
-  const val = (r, key) => (key === 'volume_gb' ? (r.volume_bytes ?? 0) / GiB : r[key])
+  const val = (r, key) => (key === 'volume_gb' ? (r.volume_bytes ?? 0) / GiB : (r[key] ?? 0))
   const fmt = (v, unit) =>
     unit === 'GB' ? `${+v.toFixed(v && v < 10 ? 2 : 1)} GB` : unit === 'MB' && v >= 1024 ? `${(v / 1024).toFixed(v % 1024 ? 1 : 0)} GB` : `${v}${unit ? ' ' + unit : ''}`
   const pct = (v, lim) => Math.min(100, Math.round((100 * v) / lim))

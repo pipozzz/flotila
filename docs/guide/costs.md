@@ -28,6 +28,10 @@ the same prices:
   on a node's disk without a fixed size: each counts at its size
   [measured every hour](/guide/volumes), and one not measured yet as
   `volume_size_gb` (default 10).
+- `gpu_hour` (optional): per GPU and hour. A reserved
+  [GPU](/guide/concepts#gpus-and-ephemeral-disk) counts 730 hours a month
+  (each instance's `gpu.count`); the estimate shows GPUs apart from CPU,
+  memory and volumes.
 - Instead of the CPU and memory prices, `node` derives them from one
   server type: half of its monthly price goes to its CPU, half to its
   memory, so a full server costs exactly its price:
@@ -50,8 +54,8 @@ The project settings show, under **Quota and usage**:
   every database with its replicas and pooler, at their CPU and memory
   reservations (`memory_mb`; a service's
   [`memory_max_mb`](/guide/concepts#memory-above-the-reservation) is not
-  reserved and costs nothing here), plus their volumes. Split into CPU,
-  memory and volumes.
+  reserved and costs nothing here), plus their volumes and GPUs. Split
+  into CPU, memory, volumes and GPUs.
 - **Used, per month**: the same at the CPU and memory the instances use
   now (from the metrics Prometheus, see
   [metrics history](/guide/ui#metrics-history)); volumes as reserved. The

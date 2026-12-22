@@ -84,9 +84,11 @@ Optional:
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
 - `cpu` (Number) MHz per instance.
 - `depends_on` (Attributes List) Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
+- `disk_mb` (Number) MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300.
 - `domains` (List of String)
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
 - `files` (Attributes List) Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files). (see [below for nested schema](#nestedatt--services--files))
+- `gpu` (Attributes) GPUs each instance asks Nomad for (docs: Concepts, GPUs and ephemeral disk), from a node whose device plugin advertises them; saving is refused while no ready node has enough. (see [below for nested schema](#nestedatt--services--gpu))
 - `headers` (Attributes) Response headers the edge sets or removes on the service's responses (docs: Edge, Response headers). Needs domains; at most 20 set and removed together. (see [below for nested schema](#nestedatt--services--headers))
 - `health` (Attributes) The service's own health check instead of an HTTP GET on health_path (docs: Health checks). health.path wins over health_path, which then only mirrors it. (see [below for nested schema](#nestedatt--services--health))
 - `health_path` (String) HTTP check path (default /); the short form of health. With health set it is ignored.
@@ -183,6 +185,19 @@ Optional:
 - `content` (String) The file's text. For a secret file write-only (the API never returns it): pass a sensitive value.
 - `mode` (String) Octal permissions (default 0644).
 - `secret` (Boolean) The content is never shown again (API, exports, deploy diffs).
+
+
+<a id="nestedatt--services--gpu"></a>
+### Nested Schema for `services.gpu`
+
+Required:
+
+- `count` (Number) GPUs per instance (1-8), from one group of identical devices on a node.
+
+Optional:
+
+- `model` (String) Only GPUs whose model name contains this text, case ignored, e.g. A100.
+- `vendor` (String) Only this vendor's GPUs, e.g. nvidia (the device "nvidia/gpu"). Default: any vendor.
 
 
 <a id="nestedatt--services--headers"></a>

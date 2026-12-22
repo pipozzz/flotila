@@ -90,7 +90,7 @@ func monthStart(month string) (time.Time, error) {
 }
 
 func samePricing(a, b *app.Pricing) bool {
-	return a.Currency == b.Currency && a.CPU == b.CPU && a.Memory == b.Memory && a.Volume == b.Volume && a.VolumeSizeGB == b.VolumeSizeGB
+	return a.Currency == b.Currency && a.CPU == b.CPU && a.Memory == b.Memory && a.Volume == b.Volume && a.VolumeSizeGB == b.VolumeSizeGB && a.GPU == b.GPU
 }
 
 // mergeCostSample adds one estimate (with prices) to a month's record.

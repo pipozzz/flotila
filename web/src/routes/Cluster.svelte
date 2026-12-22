@@ -191,6 +191,9 @@
                   {#if n.edge}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">edge</span>{/if}
                   {#if n.pool !== 'default'}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">pool {n.pool}</span>{/if}
                   {#if n.arch}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted" title="CPU architecture: apps built with source.platforms run on nodes of their architectures">{n.arch}</span>{/if}
+                  {#each n.devices ?? [] as d (`${d.vendor}/${d.type}/${d.model}`)}
+                    <span class="rounded bg-info/10 px-1.5 py-px text-[11px] font-medium text-info" title="{d.vendor}/{d.type}: {d.healthy} of {d.count} healthy, {d.used ?? 0} in use">{d.count}× {d.model || `${d.vendor} ${d.type}`}{d.used ? ` · ${d.used} used` : ''}{d.healthy < d.count ? ` · ${d.count - d.healthy} unhealthy` : ''}</span>
+                  {/each}
                 </p>
               </td>
               <td class="whitespace-nowrap px-5 py-3">

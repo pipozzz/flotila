@@ -34,7 +34,7 @@
   let f = $state({})
   function edit() {
     const p = c?.pricing ?? {}
-    f = { currency: p.currency ?? 'EUR', byNode: !!p.node, cpu: p.cpu_ghz_month ?? '', memory: p.memory_gb_month ?? '', volume: p.volume_gb_month ?? '', size: p.volume_size_gb ?? 10,
+    f = { currency: p.currency ?? 'EUR', byNode: !!p.node, cpu: p.cpu_ghz_month ?? '', memory: p.memory_gb_month ?? '', volume: p.volume_gb_month ?? '', size: p.volume_size_gb ?? 10, gpu: p.gpu_hour ?? '',
       nodeName: p.node?.name ?? '', monthly: p.node?.monthly ?? '', ghz: p.node?.cpu_ghz ?? '', gb: p.node?.memory_gb ?? '' }
     open = true
   }
@@ -43,7 +43,7 @@
     e?.preventDefault()
     busy = true
     try {
-      await api.putPricing({ currency: f.currency, volume_gb_month: +f.volume || 0, volume_size_gb: +f.size || 0,
+      await api.putPricing({ currency: f.currency, volume_gb_month: +f.volume || 0, volume_size_gb: +f.size || 0, gpu_hour: +f.gpu || 0,
         ...(f.byNode ? { node: { name: f.nodeName.trim(), monthly: +f.monthly, cpu_ghz: +f.ghz, memory_gb: +f.gb } } : { cpu_ghz_month: +f.cpu || 0, memory_gb_month: +f.memory || 0 }) })
       await load()
       toast('Prices saved: every project\'s estimate uses them')
@@ -105,7 +105,7 @@
       <div class="rounded-lg border border-line p-3">
         <dt class="text-[12px] text-muted">Reserved, per month</dt>
         <dd class="mt-1 text-[20px] font-semibold tabular-nums">{money(c.total.cost.total)}</dd>
-        <p class="mt-1 text-[11.5px] text-faint">CPU {money(c.total.cost.cpu)} · memory {money(c.total.cost.memory)} · volumes {money(c.total.cost.volumes)}</p>
+        <p class="mt-1 text-[11.5px] text-faint">CPU {money(c.total.cost.cpu)} · memory {money(c.total.cost.memory)} · volumes {money(c.total.cost.volumes)}{c.total.cost.gpus ? ` · GPUs ${money(c.total.cost.gpus)}` : ''}</p>
       </div>
       <div class="rounded-lg border border-line p-3">
         <dt class="text-[12px] text-muted">Used, per month</dt>
@@ -175,7 +175,7 @@
             {#each shown as it (it.id)}
               <tr class="border-t border-line">
                 <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={it.kind === 'app' ? href.app(it.id) : href.db(it.id)}>{short(it.id)}</a> <span class="text-faint">{it.environment}{it.kind === 'database' ? ' · database' : ''}</span></td>
-                <td class="pr-3 text-muted">{it.instances} × · {it.reserved.cpu} MHz · {mem(it.reserved.memory_mb)}{it.reserved.volumes ? ` · ${it.reserved.volumes} vol` : ''}</td>
+                <td class="pr-3 text-muted">{it.instances} × · {it.reserved.cpu} MHz · {mem(it.reserved.memory_mb)}{it.reserved.volumes ? ` · ${it.reserved.volumes} vol` : ''}{it.reserved.gpus ? ` · ${it.reserved.gpus} GPU` : ''}</td>
                 <td class="pr-3 text-right">{money(it.cost.total)}</td>
                 <td class="text-right text-muted">{it.running_cost ? money(it.running_cost.total) : '—'}</td>
               </tr>
@@ -185,7 +185,7 @@
         {#if c.items.length > 8}<button type="button" class="btn-ghost mt-2 h-8 text-[12.5px]" onclick={() => (all = !all)}>{all ? 'Show fewer' : `Show ${c.items.length - 8} more`}</button>{/if}
       </div>
     {/if}
-    <p class="mt-3 text-[12px] text-faint">Prices: {money(c.pricing.cpu_ghz_month)} per vCPU-GHz, {money(c.pricing.memory_gb_month)} per GB of memory, {money(c.pricing.volume_gb_month)} per GB of volume (at their measured size; {c.pricing.volume_size_gb} GB for one not measured yet), each per month{c.pricing.node ? `; from ${c.pricing.node.name || 'a server'} at ${money(c.pricing.node.monthly)}` : ''}.</p>
+    <p class="mt-3 text-[12px] text-faint">Prices: {money(c.pricing.cpu_ghz_month)} per vCPU-GHz, {money(c.pricing.memory_gb_month)} per GB of memory, {money(c.pricing.volume_gb_month)} per GB of volume (at their measured size; {c.pricing.volume_size_gb} GB for one not measured yet), each per month{c.pricing.gpu_hour ? `, ${money(c.pricing.gpu_hour)} per GPU-hour` : ''}{c.pricing.node ? `; from ${c.pricing.node.name || 'a server'} at ${money(c.pricing.node.monthly)}` : ''}.</p>
   {:else if !error}
     <div class="mt-5 h-20 animate-pulse rounded-lg bg-surface-2"></div>
   {/if}
@@ -217,6 +217,7 @@
     <div class="grid gap-3 sm:grid-cols-2">
       <Field label="Per GB of volume" id="pr-vol" optional><input id="pr-vol" class="input mono" type="number" min="0" step="0.01" bind:value={f.volume} /></Field>
       <Field label="Assumed size of a volume (GB)" id="pr-size" hint="For a volume not measured yet; measured ones count at their size."><input id="pr-size" class="input mono" type="number" min="0" step="1" bind:value={f.size} /></Field>
+      <Field label="Per GPU-hour" id="pr-gpu" optional hint="A reserved GPU counts 730 hours a month."><input id="pr-gpu" class="input mono" type="number" min="0" step="0.01" bind:value={f.gpu} /></Field>
     </div>
   </form>
   {#snippet footer()}

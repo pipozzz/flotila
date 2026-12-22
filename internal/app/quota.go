@@ -22,6 +22,8 @@ type Quota struct {
 	// VolumeGB: the sum of the measured sizes of the project's volumes
 	// (apps' and databases'); a volume not measured yet counts 0.
 	VolumeGB int `json:"volume_gb,omitempty"`
+	// GPUs: devices the services ask for (gpu.go), each instance's.
+	GPUs int `json:"gpus,omitempty"`
 }
 
 // Usage is what apps and databases reserve, in the quota's units.
@@ -35,13 +37,14 @@ type Usage struct {
 	// Volumes; server/volumeusage.go), limited by Quota.VolumeGB.
 	VolumeBytes  int64 `json:"volume_bytes,omitempty"`
 	VolumesSized int   `json:"volumes_sized,omitempty"`
+	GPUs         int   `json:"gpus,omitempty"`
 }
 
 // Empty: no limit at all.
 func (q Quota) Empty() bool { return q == Quota{} }
 
 func (q Quota) Validate() error {
-	if q.CPU < 0 || q.MemoryMB < 0 || q.Apps < 0 || q.Databases < 0 || q.Volumes < 0 || q.VolumeGB < 0 {
+	if q.CPU < 0 || q.MemoryMB < 0 || q.Apps < 0 || q.Databases < 0 || q.Volumes < 0 || q.VolumeGB < 0 || q.GPUs < 0 {
 		return errors.New("quota: limits are 0 (none) or more")
 	}
 	return nil
@@ -49,7 +52,7 @@ func (q Quota) Validate() error {
 
 func (u Usage) Add(o Usage) Usage {
 	return Usage{CPU: u.CPU + o.CPU, MemoryMB: u.MemoryMB + o.MemoryMB, Apps: u.Apps + o.Apps, Databases: u.Databases + o.Databases,
-		Volumes: u.Volumes + o.Volumes, VolumeBytes: u.VolumeBytes + o.VolumeBytes, VolumesSized: u.VolumesSized + o.VolumesSized}
+		Volumes: u.Volumes + o.Volumes, VolumeBytes: u.VolumeBytes + o.VolumeBytes, VolumesSized: u.VolumesSized + o.VolumesSized, GPUs: u.GPUs + o.GPUs}
 }
 
 // AppUsage is what an app reserves (after Defaults). Cron jobs, release
@@ -75,6 +78,7 @@ func AppUsage(a *App) Usage {
 		}
 		u.CPU += n * s.GroupCPU() // with its sidecars (sidecars.go)
 		u.MemoryMB += n * s.GroupMemoryMB()
+		u.GPUs += n * s.GPUs()
 		u.Volumes += len(s.Volumes)
 	}
 	return u
@@ -119,6 +123,7 @@ func (q Quota) Check(total, before, after Usage) error {
 	check("apps", "", q.Apps, total.Apps, before.Apps, after.Apps)
 	check("databases", "", q.Databases, total.Databases, before.Databases, after.Databases)
 	check("volumes", "", q.Volumes, total.Volumes, before.Volumes, after.Volumes)
+	check("gpus", "", q.GPUs, total.GPUs, before.GPUs, after.GPUs)
 	if q.VolumeGB > 0 && after.Volumes > before.Volumes && total.VolumeBytes >= q.VolumeBytes() {
 		over = append(over, fmt.Sprintf("volume size %s of %d GB measured (new volumes are refused until it is under)",
 			FmtGB(total.VolumeBytes), q.VolumeGB))

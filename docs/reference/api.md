@@ -174,7 +174,8 @@ POST   /api/registry/retention/run  prune every app's repository now → the run
                                  replica runs or without a build registry)
 GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, archs (the
                                  nodes' cpu.arch, for source.platforms) (every role)
-GET    /api/cluster              nodes (status, roles, pool, arch, load, versions), Raft servers
+GET    /api/cluster              nodes (status, roles, pool, arch, load, versions, "devices":
+                                 [{vendor,type,model,count,healthy,used}] such as GPUs), Raft servers
                                  and their health, quorum, failure tolerance,
                                  "scheduler":{"algorithm","memory_oversubscription","hint"}
                                  (admin); see [Cluster](/guide/cluster)
@@ -286,7 +287,7 @@ POST   /api/system/rerender      re-render every backup, drill and WAL job now: 
 GET    /api/projects             with environments and app/database counts; "branch_previews":
                                  {"<env>":{"branch","repo","created"}} for branch previews
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
-                                 "apps","databases","volumes","volume_gb"}} (admin); only empty
+                                 "apps","databases","volumes","volume_gb","gpus"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after","data":[{"db",
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
@@ -518,6 +519,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  422 with the command to turn it on while Nomad's memory
                                  oversubscription is off, unless the stored value is kept;
                                  see [Concepts](/guide/concepts#memory-above-the-reservation))
+                                 "gpu":{"count" 1-8,"vendor","model"} (GPUs per instance; 422
+                                 with the ready nodes' GPUs when none can satisfy a new or changed
+                                 one), "disk_mb" (ephemeral disk, 10-1048576, default Nomad's
+                                 300); see [Concepts](/guide/concepts#gpus-and-ephemeral-disk)
                                  "sidecars":[{"name","image","command":[…],"lifecycle":
                                  "sidecar"|"init"|"post_stop","env":{…},"inherit_env":true,
                                  "cpu","memory_mb"}] (at most 5 per service; names not app or
@@ -1163,7 +1168,9 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
 DELETE /api/notifications/{name}
 POST   /api/notifications/{name}/test   send a test message now
 GET    /api/pricing              {"pricing":{currency,cpu_ghz_month,memory_gb_month,volume_gb_month,
-                                 volume_size_gb,node:{name,monthly,cpu_ghz,memory_gb}}} or null
+                                 volume_size_gb,gpu_hour,node:{name,monthly,cpu_ghz,memory_gb}}} or null
+                                 (gpu_hour: per GPU and hour, 730 hours a month; costs then
+                                 carry "gpus" in reserved and cost)
 PUT    /api/pricing              the cluster's prices for cost estimates; "node" derives the CPU and
                                  memory prices from a server's monthly price (admin); see
                                  [Cost estimates](/guide/costs)

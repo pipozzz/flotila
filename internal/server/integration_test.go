@@ -17991,6 +17991,106 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	run("gpu and disk", func(t *testing.T) {
+		// A service's gpu is validated and refused at save while no ready
+		// node has the device (this node has no GPU); disk_mb is rendered as
+		// the group's ephemeral_disk on a real deploy; Nomad's planner
+		// cannot place the GPU job (missing devices), which explain names.
+		root.t = t
+		const p = "itgpu"
+		id := p + "--prod--ml"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 64}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{{"gpu": map[string]any{"count": 0}}, {"gpu": map[string]any{"count": 9}},
+			{"gpu": map[string]any{"count": 1, "vendor": "nv/idia"}}, {"disk_mb": 5}} {
+			maps.Copy(web, bad)
+			code, out := root.call("PUT", "/api/apps/"+id, spec)
+			if code != 422 || !strings.Contains(fmt.Sprint(out), "gpu") && !strings.Contains(fmt.Sprint(out), "disk_mb") {
+				t.Fatalf("%v: %d %v", bad, code, out)
+			}
+			delete(web, "gpu")
+			delete(web, "disk_mb")
+		}
+		web["gpu"] = map[string]any{"count": 1, "vendor": "nvidia"}
+		code, out := root.call("PUT", "/api/apps/"+id, spec)
+		if code != 422 || !strings.Contains(fmt.Sprint(out), "no ready node has 1 nvidia/gpu") || !strings.Contains(fmt.Sprint(out), "device plugin") {
+			t.Fatalf("no GPU node: %d %v", code, out)
+		}
+		delete(web, "gpu")
+		web["disk_mb"] = 512
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		waitHealthy(t, root, "apps", id, 0)
+		if sv := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0); get(sv, "disk_mb") != 512.0 || get(sv, "gpu") != nil {
+			t.Fatalf("stored service %v", sv)
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := job.TaskGroups[0].EphemeralDisk; d == nil || d.SizeMB == nil || *d.SizeMB != 512 {
+			t.Fatalf("ephemeral disk %+v", d)
+		}
+		allocs, _, err := nc.Jobs().Allocations(id, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sized := false
+		for _, al := range allocs {
+			if al.ClientStatus != "running" {
+				continue
+			}
+			full, _, err := nc.Allocations().Info(al.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if full.AllocatedResources != nil && full.AllocatedResources.Shared.DiskMB == 512 ||
+				full.Resources != nil && full.Resources.DiskMB != nil && *full.Resources.DiskMB == 512 {
+				sized = true
+			}
+		}
+		if !sized {
+			t.Fatalf("no running allocation with 512 MB of disk: %d allocations", len(allocs))
+		}
+		// The GPU job as putApp would render it: planned, never registered.
+		a, err := s.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Services[0].GPU = &app.GPU{Count: 1, Vendor: "nvidia", Model: "A100"}
+		pj := render.AppJob(a)
+		pj.ID, pj.Name = ptrTo("itgpu-plan"), ptrTo("itgpu-plan")
+		if ds := pj.TaskGroups[0].Tasks[len(pj.TaskGroups[0].Tasks)-1].Resources.Devices; len(ds) != 1 || ds[0].Name != "nvidia/gpu" {
+			t.Fatalf("rendered devices %+v", ds)
+		}
+		res, _, err := nc.Jobs().Plan(pj, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := res.FailedTGAllocs["web"]
+		if m == nil || !strings.Contains(fmt.Sprint(m.ConstraintFiltered, m.DimensionExhausted), "device") {
+			t.Fatalf("plan: %+v", res.FailedTGAllocs)
+		}
+		v := uint64(0)
+		pj.Version = &v
+		e := explainFrom(pj, 0, &api.Deployment{JobVersion: 0, Status: "running"},
+			[]*api.Evaluation{{ID: "e1", BlockedEval: "e2", FailedTGAllocs: res.FailedTGAllocs}, {ID: "e2", Status: "blocked"}}, nil)
+		if e.Kind != "placement" || !strings.Contains(e.Reason, "1 nvidia/gpu (model A100)") || !strings.Contains(e.Hint, "device plugin") {
+			t.Fatalf("explain %+v", e)
+		}
+		if _, _, err := nc.Jobs().Info("itgpu-plan", nil); err == nil {
+			t.Fatal("the planned job was registered")
+		}
+		// Node devices on the Cluster page: a node without a device plugin has none.
+		for _, n := range get(root.must(200, "GET", "/api/cluster", nil), "nodes").([]any) {
+			if ds, ok := n.(map[string]any)["devices"]; ok && strings.Contains(fmt.Sprint(ds), "gpu") {
+				t.Logf("node with GPUs: %v", ds)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

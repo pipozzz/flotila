@@ -165,6 +165,21 @@ function putApp(id, b) {
     const was = prev?.services?.find((x) => x.name === sv.name)?.memory_max_mb ?? 0
     if (!mockOversub && sv.memory_max_mb > was) fail(422, `service ${sv.name}: memory_max_mb needs memory oversubscription in Nomad's scheduler configuration, which is off; an operator turns it on with: ${oversubHint}`)
   }
+  // gpu / disk_mb (app/gpu.go): a new or changed GPU request needs a ready node with enough healthy GPUs.
+  for (const sv of b.services ?? []) {
+    if (sv.disk_mb && (sv.disk_mb < 10 || sv.disk_mb > 1048576)) fail(422, `service ${sv.name}: disk_mb: 0 (Nomad's default of 300) or 10-1048576`)
+    const g = sv.gpu
+    if (!g) continue
+    if (!(g.count >= 1 && g.count <= 8)) fail(422, `service ${sv.name}: gpu: count 1-8`)
+    const was = prev?.services?.find((x) => x.name === sv.name)?.gpu
+    if (was && was.count === g.count && (was.vendor ?? '') === (g.vendor ?? '') && (was.model ?? '') === (g.model ?? '')) continue
+    const fits = cluster.nodes.some((n) => n.status === 'ready' && (n.devices ?? []).some((d) => d.type === 'gpu' && (!g.vendor || d.vendor === g.vendor) &&
+      (!g.model || d.model.toLowerCase().includes(g.model.toLowerCase())) && d.healthy >= g.count))
+    if (!fits) {
+      const have = cluster.nodes.filter((n) => n.status === 'ready').flatMap((n) => (n.devices ?? []).map((d) => `${n.name}: ${d.count} ${d.vendor}/${d.type} ${d.model}`)).join('; ') || 'none'
+      fail(422, `service ${sv.name}: gpu: no ready node has ${g.count} ${g.vendor ? g.vendor + '/' : ''}gpu${g.model ? ` (model ${g.model})` : ''} healthy (GPUs of the ready nodes: ${have}); install a GPU device plugin on the GPU nodes (for NVIDIA: nomad-device-nvidia with the NVIDIA container toolkit) and check the node's devices on the Cluster page`)
+    }
+  }
   const def = { ...(prev ?? {}), ...b, id, name: prev?.name ?? b.name ?? name, project: prev?.project ?? project, environment: prev?.environment ?? environment }
   if (!('databases' in b) && prev) def.databases = prev.databases
   def.databases = (def.databases ?? []).map((l) => { const d = dbs.find((x) => x.id === l.db); return { ...l, name: d?.name, kind: d?.kind } })
@@ -1276,6 +1291,7 @@ function appDetail(id) {
           { path: '/run/config/stripe.json', mode: '0600', secret: true, content_sha256: 'sha256:9b2e61f0c4d8a7e3' },
         ] } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
+        ...(s.id === 'shop--production--web' && v.name === 'worker' ? { gpu: { count: 1, vendor: 'nvidia', model: 'L4' }, disk_mb: 8192 } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { sidecars: [
           { name: 'migrate', image: 'ghcr.io/acme/shop-api:2.14.0', command: ['bin/migrate', 'up'], lifecycle: 'init', inherit_env: true, cpu: 200, memory_mb: 256 },
@@ -3124,6 +3140,8 @@ const cluster = {
     mkNode(2, { edge: true }),
     mkNode(3, { edge: true, cpu_used: 6900, memory_used_mb: 13900, allocs: 17 }),
     mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', arch: 'arm64', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
+    mkNode(6, { name: 'gpu-l4-1', pool: 'default', server: false, cpu: 15800, memory_mb: 63000, cpu_used: 1000, memory_used_mb: 8192, allocs: 1,
+      devices: [{ vendor: 'nvidia', type: 'gpu', model: 'NVIDIA L4', count: 2, healthy: 2, used: 1 }] }),
     mkNode(5, { name: 'nbg1-old', status: 'down', agent: undefined, cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
   ],
   servers: [1, 2, 3].map((i) => ({ name: `fsn1-${i}.global`, address: `10.0.0.${10 + i}`, node_id: `node-${i}`, version: '2.1.1', leader: i === 1, voter: true, healthy: true, serf_status: 'alive', stable_since: ago(86400 * 4 + i * 3600) })),
@@ -3960,7 +3978,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (!/^[A-Za-z]{3}$/.test(body.currency ?? '')) fail(422, 'currency: a three-letter code such as EUR or USD')
       const cpu = n ? +(n.monthly / 2 / n.cpu_ghz).toFixed(4) : body.cpu_ghz_month || 0, memory = n ? +(n.monthly / 2 / n.memory_gb).toFixed(4) : body.memory_gb_month || 0
       if (!cpu && !memory && !body.volume_gb_month) fail(422, 'set at least one price (or a node)')
-      pricing = { currency: body.currency.toUpperCase(), cpu_ghz_month: cpu, memory_gb_month: memory, volume_gb_month: body.volume_gb_month || 0, volume_size_gb: body.volume_size_gb || 10, ...(n ? { node: n } : {}), updated_by: 'admin' }
+      pricing = { currency: body.currency.toUpperCase(), cpu_ghz_month: cpu, memory_gb_month: memory, volume_gb_month: body.volume_gb_month || 0, volume_size_gb: body.volume_size_gb || 10, ...(body.gpu_hour ? { gpu_hour: body.gpu_hour } : {}), ...(n ? { node: n } : {}), updated_by: 'admin' }
     } else if (method === 'DELETE') { pricing = null; return null }
     return { pricing }
   }
@@ -4147,30 +4165,33 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
-    const price = (cpu, mb, vols) => {
+    const price = (cpu, mb, vols, gpus = 0) => {
       if (!pricing) return undefined
       const r2 = (x) => Math.round(x * 100) / 100
       const c = { cpu: r2((cpu / 1000) * pricing.cpu_ghz_month), memory: r2((mb / 1024) * pricing.memory_gb_month), volumes: r2(vols * pricing.volume_size_gb * pricing.volume_gb_month) }
-      return { ...c, total: r2(c.cpu + c.memory + c.volumes) }
+      if (gpus) c.gpus = r2(gpus * 730 * (pricing.gpu_hour ?? 0))
+      return { ...c, total: r2(c.cpu + c.memory + c.volumes + (c.gpus ?? 0)) }
     }
     const items = []
     for (const a of apps.filter((x) => x.project === pr.name)) {
-      let n = 0, cpu = 0, mb = 0, vols = 0, rc = 0, rm = 0
+      let n = 0, cpu = 0, mb = 0, vols = 0, rc = 0, rm = 0, gpus = 0
       for (const sv of a.services ?? []) {
         const k = sv.running ?? sv.count ?? 1
         n += k; cpu += k * (sv.cpu || 200); mb += k * (sv.memory_mb || 256); vols += sv.volumes?.length ?? 0
+        gpus += k * (appDetail(a.id).app.services.find((x) => x.name === sv.name)?.gpu?.count ?? 0)
         rc += Math.round(k * (sv.cpu || 200) * 0.35); rm += Math.round(k * (sv.memory_mb || 256) * 0.6)
       }
-      items.push({ id: a.id, kind: 'app', environment: a.environment, instances: n, reserved: { cpu, memory_mb: mb, apps: 1, databases: 0, volumes: vols }, cost: price(cpu, mb, vols), running: { cpu: rc, memory_mb: rm }, running_cost: price(rc, rm, vols) })
+      items.push({ id: a.id, kind: 'app', environment: a.environment, instances: n, reserved: { cpu, memory_mb: mb, apps: 1, databases: 0, volumes: vols, ...(gpus ? { gpus } : {}) }, cost: price(cpu, mb, vols, gpus), running: { cpu: rc, memory_mb: rm }, running_cost: price(rc, rm, vols, gpus) })
     }
     for (const d of dbs.filter((x) => x.project === pr.name)) {
       items.push({ id: d.id, kind: 'database', environment: d.environment, instances: 1, reserved: { cpu: 500, memory_mb: 512, apps: 0, databases: 1, volumes: 1 }, cost: price(500, 512, 1), running: { cpu: 120, memory_mb: 300 }, running_cost: price(120, 300, 1) })
     }
     items.sort((a, b) => (b.cost?.total ?? 0) - (a.cost?.total ?? 0) || a.id.localeCompare(b.id))
     const sumUp = (list) => {
-      const r = { cpu: 0, memory_mb: 0, apps: 0, databases: 0, volumes: 0 }, run = { cpu: 0, memory_mb: 0 }
-      for (const it of list) { for (const k in r) r[k] += it.reserved[k]; run.cpu += it.running.cpu; run.memory_mb += it.running.memory_mb }
-      return { reserved: r, cost: price(r.cpu, r.memory_mb, r.volumes), running: run, running_cost: price(run.cpu, run.memory_mb, r.volumes) }
+      const r = { cpu: 0, memory_mb: 0, apps: 0, databases: 0, volumes: 0, gpus: 0 }, run = { cpu: 0, memory_mb: 0 }
+      for (const it of list) { for (const k in r) r[k] += it.reserved[k] ?? 0; run.cpu += it.running.cpu; run.memory_mb += it.running.memory_mb }
+      if (!r.gpus) delete r.gpus
+      return { reserved: r, cost: price(r.cpu, r.memory_mb, r.volumes, r.gpus), running: run, running_cost: price(run.cpu, run.memory_mb, r.volumes, r.gpus) }
     }
     const environments = Object.fromEntries([...new Set(items.map((i) => i.environment))].map((e) => [e, sumUp(items.filter((i) => i.environment === e))]))
     const sv = sizeSavings(apps.filter((x) => x.project === pr.name).flatMap((a) => rightsize(appDetail(a.id).app, '7d')))
@@ -5869,7 +5890,7 @@ function wafMock(domain) {
 }
 // Cluster prices for cost estimates (PUT /api/pricing): derived from a
 // server's monthly price.
-let pricing = { currency: 'EUR', cpu_ghz_month: 1.6, memory_gb_month: 1, volume_gb_month: 0.05, volume_size_gb: 10, node: { name: '4 vCPU / 16 GB server', monthly: 32, cpu_ghz: 10, memory_gb: 16 }, updated_by: 'admin' }
+let pricing = { currency: 'EUR', cpu_ghz_month: 1.6, memory_gb_month: 1, volume_gb_month: 0.05, volume_size_gb: 10, gpu_hour: 0.6, node: { name: '4 vCPU / 16 GB server', monthly: 32, cpu_ghz: 10, memory_gb: 16 }, updated_by: 'admin' }
 
 // Monthly cost reports: the last six months (the running one partial).
 function costMonths() {

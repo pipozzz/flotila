@@ -187,6 +187,7 @@ Optional:
 - `apps` (Number) Apps in all environments, previews included.
 - `cpu` (Number) CPU in MHz: every instance of every service (an autoscaled one at its max) plus every database.
 - `databases` (Number) Databases in all environments, previews included.
+- `gpus` (Number) GPUs the services ask for: each instance's gpu.count, counted like cpu.
 - `memory_mb` (Number) Memory in MB, counted like cpu.
 - `volume_gb` (Number) The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running.
 - `volumes` (Number) Service volumes and one per database, counted.
