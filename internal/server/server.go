@@ -431,6 +431,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/traces", s.need(V, s.searchTraces))
 	mux.HandleFunc("GET /api/traces/status", s.need(V, s.tracesStatus))
 	mux.HandleFunc("GET /api/traces/{id}", s.need(V, s.getTrace))
+	mux.HandleFunc("GET /api/profiles/status", s.need(V, s.profilesStatus))
+	mux.HandleFunc("GET /api/apps/{name}/profiles", s.need(V, s.getProfile))         // a service's flame graph in a window
+	mux.HandleFunc("GET /api/apps/{name}/profiles/types", s.need(V, s.profileTypes)) // the profile types a service sent
+	mux.HandleFunc("GET /api/apps/{name}/profiles/diff", s.need(V, s.diffProfile))   // two windows in one flame graph
 	mux.HandleFunc("GET /api/alerts/history", s.need(A, s.alertHistory))
 	mux.HandleFunc("PUT /api/alerts/rules/{name}", s.need(A, s.putAlertRule))
 	mux.HandleFunc("DELETE /api/alerts/rules/{name}", s.need(A, s.deleteAlertRule))

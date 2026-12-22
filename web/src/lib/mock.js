@@ -1897,6 +1897,108 @@ function seeded(str) {
   for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296 }
 }
+// ---- continuous profiling: flame graphs built from a call tree ----
+const profTypes = {
+  cpu: { id: 'process_cpu:cpu:nanoseconds:cpu:nanoseconds', name: 'process_cpu', sample_type: 'cpu', unit: 'nanoseconds', period_type: 'cpu' },
+  alloc: { id: 'memory:alloc_space:bytes:space:bytes', name: 'memory', sample_type: 'alloc_space', unit: 'bytes', period_type: 'space' },
+  objects: { id: 'memory:alloc_objects:count:space:bytes', name: 'memory', sample_type: 'alloc_objects', unit: 'count', period_type: 'space' },
+  inuse: { id: 'memory:inuse_space:bytes:space:bytes', name: 'memory', sample_type: 'inuse_space', unit: 'bytes', period_type: 'space' },
+  goroutines: { id: 'goroutines:goroutine:count:goroutine:count', name: 'goroutines', sample_type: 'goroutine', unit: 'count', period_type: 'goroutine' },
+}
+const profApps = { 'shop--production--web': ['cpu', 'alloc', 'objects', 'inuse', 'goroutines'], 'shop--production--api': ['cpu', 'alloc'], 'shop--staging--web': ['cpu'] }
+// A Go web service's call tree; weights are self samples. `shift` (the
+// comparison window) makes JSON encoding heavier and the cache cheaper.
+function profTree(type, rnd, shift) {
+  const f = (name, self, ...children) => ({ name, self: Math.round(self * (0.85 + rnd() * 0.3)), children })
+  const json = shift ? 2.6 : 1
+  const deep = (n) => (n ? f('shop/catalog.(*Tree).walk', 1, deep(n - 1)) : f('shop/catalog.matchFacet', 14))
+  const handler = f('net/http.HandlerFunc.ServeHTTP', 0,
+    f('shop/web.(*Server).checkout', 3,
+      f('shop/db.(*Store).Query', 2, f('database/sql.(*DB).QueryContext', 1, f('github.com/jackc/pgx/v5.(*Conn).Query', 4, f('github.com/jackc/pgx/v5/pgproto3.(*Frontend).Receive', 22), f('net.(*conn).Read', 31)))),
+      f('encoding/json.Marshal', 2 * json, f('encoding/json.(*encodeState).marshal', 1, f('encoding/json.structEncoder.encode', 18 * json, f('encoding/json.stringEncoder', 26 * json), f('reflect.Value.Field', 9 * json)))),
+      f('shop/pricing.Total', 6, f('math/big.(*Float).Mul', 11))),
+    f('shop/web.(*Server).product', 2,
+      f('shop/cache.(*LRU).Get', shift ? 4 : 19, f('sync.(*Mutex).Lock', shift ? 2 : 12)),
+      f('html/template.(*Template).Execute', 4, f('text/template.(*state).walk', 9, f('text/template.(*state).evalField', 15), f('html/template.htmlEscaper', 12))),
+      f('shop/catalog.Search', 3, deep(28))),
+    f('shop/web.(*Server).health', 1))
+  const tree = f('total', 0,
+    f('runtime.goexit', 0,
+      f('net/http.(*conn).serve', 4, f('net/http.serverHandler.ServeHTTP', 1, f('github.com/go-chi/chi/v5.(*Mux).ServeHTTP', 2, handler)), f('bufio.(*Reader).ReadLine', 7)),
+      f('runtime.gcBgMarkWorker', 2, f('runtime.gcDrain', 6, f('runtime.scanobject', 34), f('runtime.markroot', 9))),
+      f('shop/worker.(*Queue).run', 2, f('shop/mail.Send', 3, f('crypto/tls.(*Conn).Write', 13)))),
+    f('runtime.mcall', 0, f('runtime.park_m', 1, f('runtime.schedule', 4, f('runtime.findRunnable', 11)))))
+  if (type === 'goroutines') { tree.children.splice(1, 1); tree.children[0].children.splice(1, 1) }
+  return tree
+}
+function profTotals(n) { n.total = n.self + n.children.reduce((s, c) => s + profTotals(c), 0); return n.total }
+function profileMock(appId, service, type, from, to, shift) {
+  const rnd = seeded(`${appId}/${service}/${type}/${shift ? 'r' : 'l'}`)
+  const tree = profTree(type, rnd, shift)
+  profTotals(tree)
+  const unit = profTypes[type].unit
+  const scale = (unit === 'nanoseconds' ? 1e7 : unit === 'bytes' ? 524288 : 40) * Math.max(1, (to - from) / 36e5)
+  return { tree, scale }
+}
+// Flatten one tree (single) or two trees merged by path (diff) into levels.
+function profLevels(left, right) {
+  const names = ['total'], idx = new Map([['total', 0]])
+  const name = (s) => { if (!idx.has(s)) { idx.set(s, names.length); names.push(s) } return idx.get(s) }
+  const levels = []
+  const diff = !!right
+  const ends = []
+  // rows: [{l, r, x}] per level with absolute x of both sides.
+  const visit = (l, r, level, lx, rx) => {
+    levels[level] ??= []; ends[level] ??= [0, 0]
+    const lt = l ? Math.round(l.total * left.scale) : 0, ls = l ? Math.round(l.self * left.scale) : 0
+    const rt = r ? Math.round(r.total * right.scale) : 0, rs = r ? Math.round(r.self * right.scale) : 0
+    if (diff) {
+      levels[level].push(lx - ends[level][0], lt, ls, rx - ends[level][1], rt, rs, name((l ?? r).name))
+      ends[level] = [lx + lt, rx + rt]
+    } else {
+      levels[level].push(lx - ends[level][0], lt, ls, name(l.name))
+      ends[level] = [lx + lt, 0]
+    }
+    const kids = [...new Set([...(l?.children ?? []).map((c) => c.name), ...(r?.children ?? []).map((c) => c.name)])]
+    let cl = lx, cr = rx
+    for (const k of kids) {
+      const a = l?.children.find((c) => c.name === k), b = r?.children.find((c) => c.name === k)
+      visit(a, b, level + 1, cl, cr)
+      if (a) cl += Math.round(a.total * left.scale)
+      if (b) cr += Math.round(b.total * right.scale)
+    }
+  }
+  visit(left.tree, right?.tree, 0, 0, 0)
+  const lt = Math.round(left.tree.total * left.scale), rt = right ? Math.round(right.tree.total * right.scale) : 0
+  let maxSelf = 0
+  for (const row of levels) for (let i = 0; i < row.length; i += diff ? 7 : 4) maxSelf = Math.max(maxSelf, diff ? row[i + 2] + row[i + 5] : row[i + 2])
+  return { names, levels, total: lt + rt, max_self: maxSelf, ...(diff ? { left_ticks: lt, right_ticks: rt } : {}) }
+}
+function profilesMock(id, sub, q) {
+  const a = apps.find((x) => x.id === id) ?? fail(404, `app ${id} not found`)
+  let service = q.get('service') || (a.services.length === 1 ? a.services[0].name : '')
+  if (!service) fail(422, "service: name one of the app's services")
+  if (!a.services.some((s) => s.name === service)) fail(404, `no service "${service}" in this app`)
+  const spans = { '15m': 9e5, '1h': 36e5, '6h': 216e5, '24h': 864e5, '7d': 6048e5 }
+  const now = Date.now()
+  const win = (pre) => {
+    if (!q.get(pre + 'from')) { const d = spans[q.get('range') || '1h'] ?? fail(422, 'range: 15m, 1h, 6h, 24h or 7d'); return [now - d, now] }
+    return [Date.parse(q.get(pre + 'from')), q.get(pre + 'to') ? Date.parse(q.get(pre + 'to')) : now]
+  }
+  const keys = profApps[id] ?? (a.project === 'blog' || a.status !== 'running' ? [] : ['cpu'])
+  // Only the first service of an app sends profiles in the mock.
+  const sent = service === a.services[0].name ? keys : []
+  if (sub === '/types') { const [f, t] = win(''); return { service, name: `${id}--${service}`, types: sent.map((k) => profTypes[k]), from: new Date(f).toISOString(), to: new Date(t).toISOString() } }
+  const key = Object.keys(profTypes).find((k) => profTypes[k].id === q.get('type')) ?? fail(422, 'type: a profile type ID like process_cpu:cpu:nanoseconds:cpu:nanoseconds (see …/profiles/types)')
+  if (sub === '/diff') {
+    const [lf, lt] = win('left_'), [rf, rt] = win('right_')
+    const g = sent.includes(key) ? profLevels(profileMock(id, service, key, lf, lt, false), profileMock(id, service, key, rf, rt, true)) : { names: [], levels: [], total: 0, max_self: 0 }
+    return { service, type: profTypes[key], max_nodes: 8192, left: { from: new Date(lf).toISOString(), to: new Date(lt).toISOString() }, right: { from: new Date(rf).toISOString(), to: new Date(rt).toISOString() }, flamegraph: g }
+  }
+  const [f, t] = win('')
+  const g = sent.includes(key) ? profLevels(profileMock(id, service, key, f, t, false)) : { names: [], levels: [], total: 0, max_self: 0 }
+  return { service, type: profTypes[key], from: new Date(f).toISOString(), to: new Date(t).toISOString(), max_nodes: 8192, flamegraph: g }
+}
 const trafficSpans = { '1h': [3600, 60], '6h': [21600, 300], '24h': [86400, 900], '7d': [604800, 7200] }
 function trafficMock(id, range, service) {
   const a = appDetail(id)?.app ?? fail(404, 'not found')
@@ -5155,6 +5257,12 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/logs/searches')) { const r = logSearchesMock(method, p, url, body); if (r !== undefined) return r }
   if (p === '/api/logs') return searchLogsMock(url.searchParams)
   if (p === '/api/logs/tail') return tailLogsMock(url.searchParams, signal)
+  // ---- continuous profiling ----
+  if (p === '/api/profiles/status') {
+    const on = !!compDefs.find((c) => c.key === 'profiles')?.state
+    return on ? { available: true, env: true } : { available: false, env: false, reason: 'continuous profiling is not running (job flotila-profiles; install it on the Components page)' }
+  }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/profiles(\/types|\/diff)?$/))) return profilesMock(decodeURIComponent(m[1]), m[2] ?? '', url.searchParams)
   // ---- traces ----
   if (p === '/api/traces/status') return { available: true, collector: true }
   if (p === '/api/traces') return searchTracesMock(url.searchParams)
@@ -6352,6 +6460,8 @@ const compDefs = [
     state: { type: 'service', image: 'victoriametrics/victoria-traces:v0.13.0', job_version: 1, desired: 1, running: 1, nodes: ['node-3'], health: 'ok' } },
   { key: 'trace-collector', title: 'Trace collector', job: 'flotila-trace-collector', namespace: 'flotila-system', description: "OpenTelemetry Collector on every node: receives the apps' spans (OTLP) and sends them to tracing. While it runs, deploys set OTEL_EXPORTER_OTLP_ENDPOINT in every service.", needed_for: ['traces from apps (the OTEL_* env)'], docs: '/guide/tracing', spec: 'deploy/jobs/trace-collector.nomad.hcl',
     state: { type: 'system', image: 'otel/opentelemetry-collector:0.167.0', job_version: 1, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
+  { key: 'profiles', title: 'Continuous profiling', job: 'flotila-profiles', namespace: 'flotila-system', description: "Pyroscope: keeps the apps' CPU and memory profiles for flame graphs. While it runs, deploys set PYROSCOPE_SERVER_ADDRESS in every service.", needed_for: ['flame graphs per app and service', 'profiles from apps (the PYROSCOPE_* env)'], docs: '/guide/profiling', spec: 'deploy/jobs/profiles.nomad.hcl',
+    state: { type: 'service', image: 'grafana/pyroscope:2.5.1', job_version: 1, desired: 1, running: 1, nodes: ['node-2'], health: 'ok' } },
   { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
   { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-system', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to S3 with restic.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
     state: { type: 'batch', image: 'restic/restic:0.17.3', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
@@ -6371,6 +6481,7 @@ const compVars = {
   'log-collector': [{ name: 'image', type: 'string', default: 'timberio/vector:0.63.0-alpine' }],
   traces: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-traces:v0.13.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '4000', description: 'Oldest days are dropped beyond this much disk.' }],
   'trace-collector': [{ name: 'image', type: 'string', default: 'otel/opentelemetry-collector:0.167.0' }],
+  profiles: [{ name: 'image', type: 'string', default: 'grafana/pyroscope:2.5.1' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'port', type: 'number', default: '4040', description: 'The port apps push to (static, so restarts keep the address).' }, { name: 'max_disk_mb', type: 'number', default: '4000', description: 'Disk reserved for the profiles.' }],
   autoscaler: [{ name: 'autoscaler_image', type: 'string', default: 'hashicorp/nomad-autoscaler:0.6.0' }, { name: 'retention', type: 'string', default: '15d' }, { name: 'retention_size', type: 'string', default: '1GB' }, { name: 'prometheus_image', type: 'string', default: 'prom/prometheus:v3.16.0' }],
   snapshots: [{ name: 'schedule', type: 'string', default: '15 * * * *' }],
 }

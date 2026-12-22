@@ -3641,6 +3641,27 @@ lines, so neither store depends on the other. Tracing is opt-in (unlike
 logs): it costs a collector per node and does nothing until apps are
 instrumented.
 
+Continuous profiling is one Pyroscope (single binary) without a collector:
+the SDKs and agents push to it directly, and Pyroscope's push API has no
+node-local relay as small as the trace collector. So the address apps get
+is resolved at deploy time from Pyroscope's Nomad service, and its port is
+static (4040) so restarts and job updates keep it; only a move to another
+node needs a redeploy (its sticky disk keeps it in place otherwise). The
+service is a Nomad service, never in the Consul catalog, so the edge cannot
+route to it. The UI reads profiles only under an app
+(`/api/apps/{id}/profiles…`), so need() checks the project like any app
+route, and the control plane writes the whole label selector itself:
+`service_name` is `<app id>--<service>` (IDs and service names have single
+dashes only, so the name maps back to one service), set as
+`PYROSCOPE_APPLICATION_NAME` on deploy and checked against a strict regexp
+before it is quoted; the request contributes only the profile type
+(Pyroscope's five-part format), windows and a node cap. Answers are capped
+in size and time. Pyroscope itself has no authentication, which leaves the
+same gap as logs and traces: workloads in the cluster can reach it, so
+profiles are treated as written (and readable) by the apps. The flame
+graph is drawn on a canvas (16k nodes stay fast); its accessible form is
+the live region of the focused frame and the functions table.
+
 Log drains are sinks of the same collector, not a forwarder of their own:
 Vector already has the lines with their project, app and level, speaks
 Loki, Datadog, HTTP and syslog, and batches and retries. The control plane

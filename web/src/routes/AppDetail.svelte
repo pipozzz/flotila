@@ -32,6 +32,7 @@
   import ScheduledDeploys from '../components/ScheduledDeploys.svelte'
   import Deploys from '../components/Deploys.svelte'
   import Traffic from '../components/Traffic.svelte'
+  import Profiles from '../components/Profiles.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
   import DeployProblem from '../components/DeployProblem.svelte'
   import { api, streamLines } from '../lib/api.js'
@@ -100,6 +101,7 @@
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
     ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
     ...(app?.services?.some((s) => s.domains?.length) ? [{ key: 'traffic', label: 'Traffic', icon: 'chart', href: href.app(id, 'traffic') }] : []),
+    { key: 'profiles', label: 'Profiles', icon: 'cpu', href: href.app(id, 'profiles') },
     { key: 'deploys', label: 'Deploys', icon: 'rollout', href: href.app(id, 'deploys') },
     { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
     ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
@@ -315,6 +317,8 @@
       <Vulnerabilities {id} />
     {:else if tab === 'traffic'}
       <Traffic {id} services={app?.services ?? []} />
+    {:else if tab === 'profiles'}
+      <Profiles {id} services={app?.services ?? []} />
     {:else if tab === 'deploys'}
       <Deploys {id} />
     {:else if tab === 'runs'}

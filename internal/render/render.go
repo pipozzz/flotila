@@ -190,6 +190,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	if a.Tracing {
 		maps.Copy(task.Env, OTelEnv(a, sv.Name))
 	}
+	if a.Profiling != "" {
+		maps.Copy(task.Env, ProfilingEnv(a, sv.Name))
+	}
 	if len(task.Env) == 0 {
 		task.Env = nil
 	}

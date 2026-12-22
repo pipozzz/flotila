@@ -20426,6 +20426,102 @@ envVarGroups:
 		}
 	})
 
+	run("profiling", func(t *testing.T) {
+		// Continuous profiling through the control plane, against a fake
+		// Pyroscope (no image pulled): the selector is built from the app
+		// and its service, never from the query; project scoping, refusals,
+		// the diff; the job file plans.
+		root.t = t
+		if p := root.must(200, "POST", "/api/components/profiles/plan", map[string]any{"variables": map[string]string{"retention": "3d"}}); get(p, "type") != "Added" {
+			t.Fatalf("plan: %v", p)
+		}
+		if st := root.must(200, "GET", "/api/profiles/status", nil); get(st, "available") != false || get(st, "env") != false || get(st, "reason") == nil {
+			t.Fatalf("status without Pyroscope: %v", st)
+		}
+		id := proj + "--staging--profiled"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}},
+			map[string]any{"name": "jobs", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		if job, _, err := nc.Jobs().Info(id, nil); err != nil || job.TaskGroups[0].Tasks[0].Env["PYROSCOPE_SERVER_ADDRESS"] != "" {
+			t.Fatalf("profiling env without Pyroscope: %v", err)
+		}
+		root.must(503, "GET", "/api/apps/"+id+"/profiles/types?service=worker", nil)
+
+		var mu sync.Mutex
+		var seen []string
+		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			seen = append(seen, r.URL.Path+" "+string(b))
+			mu.Unlock()
+			switch r.URL.Path {
+			case "/querier.v1.QuerierService/Series":
+				_, _ = io.WriteString(w, `{"labelsSet":[{"labels":[{"name":"__profile_type__","value":"memory:alloc_space:bytes:space:bytes"}]},{"labels":[{"name":"__profile_type__","value":"process_cpu:cpu:nanoseconds:cpu:nanoseconds"}]}]}`)
+			case "/querier.v1.QuerierService/SelectMergeStacktraces":
+				_, _ = io.WriteString(w, `{"flamegraph":{"names":["total","main","work"],"levels":[{"values":["0","100","0","0"]},{"values":["0","100","10","1"]},{"values":["0","90","90","2"]}],"total":"100","maxSelf":"90"}}`)
+			case "/querier.v1.QuerierService/Diff":
+				_, _ = io.WriteString(w, `{"flamegraph":{"names":["total","main"],"levels":[{"values":["0","10","0","0","20","0","0"]},{"values":["0","10","10","0","20","20","1"]}],"total":"30","maxSelf":"20","leftTicks":"10","rightTicks":"20"}}`)
+			default:
+				http.Error(w, "no", 404)
+			}
+		}))
+		defer fake.Close()
+		defer func(a string) { ProfilesAddr = a }(ProfilesAddr)
+		ProfilesAddr = strings.TrimPrefix(fake.URL, "http://")
+
+		base := "/api/apps/" + id + "/profiles"
+		tp := root.must(200, "GET", base+"/types?service=worker&range=6h", nil)
+		if get(tp, "name") != id+"--worker" || get(tp, "types", 0, "name") != "process_cpu" || get(tp, "types", 1, "unit") != "bytes" {
+			t.Fatalf("types: %v", tp)
+		}
+		cpu := url.QueryEscape("process_cpu:cpu:nanoseconds:cpu:nanoseconds")
+		fg := root.must(200, "GET", base+"?service=worker&type="+cpu+"&range=1h&max_nodes=1000", nil)
+		if get(fg, "flamegraph", "total") != 100.0 || get(fg, "flamegraph", "names", 2) != "work" || get(fg, "type", "unit") != "nanoseconds" {
+			t.Fatalf("flame graph: %v", fg)
+		}
+		now := time.Now().UTC()
+		ts := func(d time.Duration) string { return url.QueryEscape(now.Add(-d).Format(time.RFC3339)) }
+		df := root.must(200, "GET", base+"/diff?service=worker&type="+cpu+"&left_from="+ts(2*time.Hour)+"&left_to="+ts(time.Hour)+"&right_from="+ts(time.Hour)+"&right_to="+ts(0), nil)
+		if get(df, "flamegraph", "right_ticks") != 20.0 || len(get(df, "flamegraph", "levels", 1).([]any)) != 7 {
+			t.Fatalf("diff: %v", df)
+		}
+		// Every query selected exactly this service, whatever was asked.
+		mu.Lock()
+		for _, q := range seen {
+			if !strings.Contains(q, `service_name=\"`+id+`--worker\"`) {
+				t.Errorf("query without the service's selector: %s", q)
+			}
+		}
+		n := len(seen)
+		mu.Unlock()
+
+		// Refusals, before Pyroscope is asked.
+		root.must(422, "GET", base+"?type="+cpu, nil)                                           // two services: which one
+		root.must(404, "GET", base+"?service=nope&type="+cpu, nil)                              // not the app's
+		root.must(422, "GET", base+"?service=worker&type="+url.QueryEscape(`a"}:b:c:d:e`), nil) // not a type ID
+		root.must(422, "GET", base+"?service=worker&type="+cpu+"&range=2y", nil)
+		root.must(422, "GET", base+"?service=worker&type="+cpu+"&max_nodes=999999", nil)
+		root.must(422, "GET", base+"/diff?service=worker&type="+cpu+"&left_from="+ts(time.Hour), nil)
+		root.must(404, "GET", "/api/apps/"+proj+"--staging--nothere/profiles/types?service=web", nil)
+
+		// A user of another project reads nothing of this one.
+		root.must(200, "PUT", "/api/users/itprofiles", map[string]any{"role": "viewer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itprofiles", nil)
+		tok := root.must(200, "POST", "/api/users/itprofiles/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		lim.must(403, "GET", base+"/types?service=worker", nil)
+		lim.must(403, "GET", base+"?service=worker&type="+cpu, nil)
+		mu.Lock()
+		if len(seen) != n {
+			t.Errorf("refused requests reached Pyroscope: %v", seen[n:])
+		}
+		mu.Unlock()
+		if st := root.must(200, "GET", "/api/profiles/status", nil); get(st, "available") != true || get(st, "env") != false {
+			t.Fatalf("status with Pyroscope: %v", st)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

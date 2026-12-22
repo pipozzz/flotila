@@ -664,3 +664,21 @@ func TestDBParamsRender(t *testing.T) {
 		t.Fatalf("redis: %s", a)
 	}
 }
+
+func TestAppJobProfiling(t *testing.T) {
+	a := &app.App{ID: "shop--prod--api", Name: "api", Project: "shop", Environment: "prod", Image: "x",
+		Services: []app.Service{{Name: "web", Count: 1, CPU: 100, MemoryMB: 64, Port: 8080}, {Name: "worker", Count: 1, CPU: 100, MemoryMB: 64}}}
+	if env := AppJob(a).TaskGroups[1].Tasks[0].Env; env != nil {
+		t.Fatalf("profiling off: %v", env)
+	}
+	a.Profiling = "http://10.0.0.5:4040"
+	job := AppJob(a)
+	web, worker := job.TaskGroups[0].Tasks[0].Env, job.TaskGroups[1].Tasks[0].Env
+	if web["PYROSCOPE_SERVER_ADDRESS"] != "http://10.0.0.5:4040" || web["PYROSCOPE_APPLICATION_NAME"] != "shop--prod--api--web" ||
+		web["PYROSCOPE_LABELS"] != "flotila_project=shop,flotila_environment=prod,flotila_app=api,flotila_service=web" {
+		t.Fatalf("web env %v", web)
+	}
+	if worker["PYROSCOPE_APPLICATION_NAME"] != "shop--prod--api--worker" {
+		t.Fatalf("worker env %v", worker)
+	}
+}

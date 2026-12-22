@@ -394,6 +394,12 @@ export const api = {
   tracesStatus: () => req('GET', '/api/traces/status'),
   searchTraces: (params) => req('GET', `/api/traces?${params}`),
   trace: (id, start) => req('GET', `/api/traces/${enc(id)}${start ? `?start=${enc(start)}` : ''}`),
+  // Continuous profiling (Pyroscope through the control plane): params are
+  // URLSearchParams (service, type, range or from/to, left_/right_ windows).
+  profilesStatus: () => req('GET', '/api/profiles/status'),
+  profileTypes: (id, params) => req('GET', `/api/apps/${enc(id)}/profiles/types?${params}`),
+  profile: (id, params) => req('GET', `/api/apps/${enc(id)}/profiles?${params}`),
+  profileDiff: (id, params) => req('GET', `/api/apps/${enc(id)}/profiles/diff?${params}`),
   // Alert rules (admin): { kinds, rules, firing, pending, silences }
   alerts: () => req('GET', '/api/alerts'),
   alertHistory: () => req('GET', '/api/alerts/history'),

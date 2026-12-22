@@ -62,6 +62,10 @@ type App struct {
 	// Tracing: the cluster runs the trace collector, so the services get
 	// the OpenTelemetry env (set by the control plane for each deploy).
 	Tracing bool `json:"-"`
+	// Profiling: the address of the cluster's Pyroscope (http://host:port)
+	// while it runs, so the services get the profiling env (set by the
+	// control plane for each deploy; "" = none).
+	Profiling string `json:"-"`
 	// FirstVersion: the app has no job yet (set by the control plane for
 	// each deploy); its services get at least FirstStartTimeout.
 	FirstVersion bool    `json:"-"`

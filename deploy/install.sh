@@ -21,6 +21,9 @@
 #           jobs/traces.nomad.hcl and jobs/trace-collector.nomad.hcl): off by
 #           default; TRACING=true installs them (or the Components page later).
 #           TRACES_RETENTION (default 7d), TRACES_MAX_DISK_MB (4000).
+# Continuous profiling (Pyroscope, jobs/profiles.nomad.hcl): off by default;
+#           PROFILING=true installs it (or the Components page later).
+#           PROFILES_RETENTION (default 7d), PROFILES_MAX_DISK_MB (4000).
 set -eu
 cd "$(dirname "$0")"
 
@@ -81,6 +84,10 @@ fi
 if [ "${TRACING:-false}" = true ]; then
   nomad job run -detach -var "retention=${TRACES_RETENTION:-7d}" -var "max_disk_mb=${TRACES_MAX_DISK_MB:-4000}" jobs/traces.nomad.hcl >/dev/null
   nomad job run -detach jobs/trace-collector.nomad.hcl >/dev/null
+fi
+
+if [ "${PROFILING:-false}" = true ]; then
+  nomad job run -detach -var "retention=${PROFILES_RETENTION:-7d}" -var "max_disk_mb=${PROFILES_MAX_DISK_MB:-4000}" jobs/profiles.nomad.hcl >/dev/null
 fi
 
 # The edge image has its own version (caddy/VERSION), released when it changes.

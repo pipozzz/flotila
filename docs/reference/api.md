@@ -1667,6 +1667,27 @@ GET    /api/traces/{id}         one trace (?start=<its start> narrows the search
                                  spans are the caller's
 GET    /api/traces/status       {"available","collector","reason"}: whether the trace
                                  store and the collectors run
+GET    /api/profiles/status     {"available","env","reason"}: whether Pyroscope runs (the
+                                 control plane can read it) and deploys give the services
+                                 the PYROSCOPE_* env. See [Continuous profiling](/guide/profiling)
+GET    /api/apps/{id}/profiles/types  ?service= (required with more than one service)
+                                 &range=15m|1h|6h|24h|7d (or from=&to=, RFC 3339, at most 31
+                                 days) → {"service","name" (the service_name label),
+                                 "types":[{id,name,sample_type,unit,period_type}],"from","to"}:
+                                 the profile types the service sent, CPU first
+GET    /api/apps/{id}/profiles  ?service=&type=<a type id>&range= (or from=&to=)&max_nodes=
+                                 (100-16384, 8192) → {"service","type","from","to",
+                                 "max_nodes","flamegraph":{names,levels,total,max_self}}:
+                                 the merged flame graph; each level is a run of 4 numbers per
+                                 node [x offset after the previous node, total, self, name
+                                 index]. Answers over 32 MB or 30 s fail (502); 503 when
+                                 Pyroscope is not running
+GET    /api/apps/{id}/profiles/diff  ?service=&type=&left_from=&left_to=&right_from=
+                                 &right_to=&max_nodes= → {"service","type","left":{from,to},
+                                 "right":{from,to},"flamegraph":{names,levels,total,
+                                 max_self,left_ticks,right_ticks}}: 7 numbers per node [left
+                                 offset, left total, left self, right offset, right total,
+                                 right self, name index]
 GET    /api/dbs/{id}/credentials   user, password, database, cluster-internal address and URL
 GET    /api/dbs/{id}/temp-credentials   temporary users [{"user","db","role","by","reason","created",
                                  "expires"}] (deployer; postgres, mysql, mariadb)

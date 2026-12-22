@@ -16,7 +16,7 @@ const (
 	scopeRead   = "read"   // reading what the role sees (implied by every other scope)
 	scopeDeploy = "deploy" // apps and databases saved, builds, redeploys, rollbacks, rollouts
 	scopeEnv    = "env"    // env changes: an app's env, env groups, .env imports
-	scopeLogs   = "logs"   // app, database and build logs, log search, traces, recordings
+	scopeLogs   = "logs"   // app, database and build logs, log search, traces, profiles, recordings
 	scopeExec   = "exec"   // terminal, file copy, one-off runs, proxy
 	scopeDB     = "db"     // database data: console, dumps, credentials, users, insights, backups, restore
 	scopeAdmin  = "admin"  // every other change: settings, users, tokens, checks, on-call, ...
@@ -374,6 +374,10 @@ var routeScopes = map[string]string{
 	"GET /api/traces":                                     scopeLogs,
 	"GET /api/traces/status":                              scopeLogs,
 	"GET /api/traces/{id}":                                scopeLogs,
+	"GET /api/profiles/status":                            scopeLogs,
+	"GET /api/apps/{name}/profiles":                       scopeLogs,
+	"GET /api/apps/{name}/profiles/types":                 scopeLogs,
+	"GET /api/apps/{name}/profiles/diff":                  scopeLogs,
 	// exec
 	"GET /api/apps/{name}/exec":          scopeExec,
 	"GET /api/apps/{name}/files":         scopeExec,
