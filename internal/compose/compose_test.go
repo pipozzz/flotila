@@ -167,6 +167,15 @@ func TestConvert(t *testing.T) {
 			"apps.worker.databases.0.env": "AMQP_URL",
 		}, warn: []string{`version "3.13-alpine" does not apply`}},
 
+		{file: "qdrant.yml", want: map[string]any{
+			"databases.qdrant.kind":          "qdrant",
+			"databases.qdrant.version":       "v1.13.2",
+			"apps.api.env":                   nil, // the URL and the key come with the link
+			"apps.api.databases.0.db":        "qdrant",
+			"apps.api.databases.0.env":       nil, // QDRANT_URL is the default
+			"apps.api.databases.0.env_parts": nil,
+		}, warn: []string{"snapshots/upload"}},
+
 		{file: "depends.yml", want: map[string]any{
 			"apps.web.services.0.name":                      "web",
 			"apps.web.services.0.depends_on.0.database":     "db",

@@ -3,7 +3,7 @@
 A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
 redis, valkey or clickhouse on a persistent volume, in one environment. The same
 model runs [services](#services-s3-storage-search-and-messaging): S3 object
-storage, Meilisearch, NATS and RabbitMQ. flotila generates the password, and apps
+storage, Meilisearch, NATS, RabbitMQ and Qdrant. flotila generates the password, and apps
 that link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
@@ -38,10 +38,12 @@ restored to any second of its retention: see
 | `meilisearch` | `v1.60` | `getmeili/meilisearch` | `MEILI_URL` (`http://`) + `MEILI_MASTER_KEY` |
 | `nats` | `2.15-alpine` | `nats` | `NATS_URL` (`nats://`) |
 | `rabbitmq` | `4.4-management-alpine` | `rabbitmq` | `RABBITMQ_URL` (`amqp://`) + `RABBITMQ_MANAGEMENT_URL` |
+| `qdrant` | `v1.21.0` | `qdrant/qdrant` | `QDRANT_URL` (`http://`) + `QDRANT_API_KEY` |
 
 Meilisearch and NATS have no backups in flotila (`backup` is refused), so
 no restore, clone or drills either. ClickHouse and S3 storage are backed up
-like the databases; RabbitMQ backs up its definitions, not its messages.
+like the databases; RabbitMQ backs up its definitions, not its messages;
+Qdrant backs up a snapshot of each collection.
 
 ### Names
 
@@ -278,6 +280,60 @@ messages ready and unacked, consumers, rates and memory. A queue with
 ready messages and no consumer is marked. The data comes from the
 management API on `127.0.0.1` inside the broker's container (through exec,
 with the credentials from the container's environment).
+
+### Qdrant
+
+[Qdrant](https://qdrant.tech/), the vector database, with one generated
+API key (`QDRANT__SERVICE__API_KEY`) and anonymous telemetry off:
+
+```
+PUT /api/dbs/shop--production--vectors
+{"kind": "qdrant", "backup": {"schedule": "0 3 * * *"}}
+```
+
+A link sets `QDRANT_URL` (`http://<address>`, the REST API on 6333) and
+`QDRANT_API_KEY` (for a link with `"env": "VECTORS_URL"`:
+`VECTORS_API_KEY`); Qdrant's clients take both:
+
+```python
+from qdrant_client import QdrantClient
+client = QdrantClient(url=os.environ["QDRANT_URL"], api_key=os.environ["QDRANT_API_KEY"])
+```
+
+The gRPC API (6334) is its own Consul service `<id>--grpc`; the
+credentials (`GET /api/dbs/{id}/credentials`) carry `api_key`, `url` and
+`grpc_url`. From your machine, `flotila proxy shop/production/vectors`
+opens the REST API (and Qdrant's web UI at `/dashboard`) on
+`127.0.0.1:6333`; `-grpc` opens the gRPC API on 6334. The default
+`memory_mb` is 1024: Qdrant keeps vectors and their index in memory unless
+a collection puts them `on_disk`.
+
+**Backups** take a **snapshot of each collection** through Qdrant's API
+(`POST /collections/<name>/snapshots`), download it into the backup job
+and delete it on the server again; the aliases are saved next to them.
+restic stores the directory. A restore uploads each snapshot
+(`POST /collections/<name>/snapshots/upload?priority=snapshot`): the
+collection is created, or its points replaced by the backup's, and the
+aliases are created again; collections that are not in the backup stay.
+A clone from another Qdrant service creates the same collections. A drill
+starts a throwaway Qdrant in its allocation, uploads the snapshots there
+and runs its check, a REST API path (default `collections`); its result is
+the names and point counts in the answer. Full storage snapshots
+(`POST /snapshots`) are not used: Qdrant restores those only at startup
+with `--storage-snapshot`, while collection snapshots load into a running
+service. A backup needs room for one collection's snapshot at a time on
+the node of the service (Qdrant writes it to `/qdrant/snapshots` in the
+container) and for all of them in the backup job.
+
+**Insights** (the Insights tab, deployers) show the version and the
+collections (up to 200 by name; the most points first) with their status
+(green, yellow while optimizing, grey, red), the optimizer's state, points,
+indexed vectors, segments, each (named) vector's size, distance and
+`on_disk`, aliases, and the size on disk and in RAM summed from the
+segments in Qdrant's telemetry (`GET /telemetry?details_level=4`). The
+Qdrant image has no curl or wget, so the control plane reads the REST API
+itself at the instance's address (the one `flotila proxy` reaches) with
+the service's API key.
 
 ## Backup retention and a second repository
 

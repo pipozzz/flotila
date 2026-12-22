@@ -39,6 +39,9 @@ var DefaultCheck = map[string]string{
 	// rabbitmq: the check is a management API path; the drill prints the
 	// names in its answer.
 	"rabbitmq": `queues`,
+	// qdrant: the check is a REST API path; the drill prints the names
+	// (collections) and point counts in its answer.
+	"qdrant": `collections`,
 }
 
 // drillPort is where the throwaway database listens. MongoDB's entrypoint
@@ -68,6 +71,7 @@ var drillReady = map[string]string{
 	"s3": `rclone lsf "s3:$BUCKET" --max-depth 1`,
 	// The vhost exists once the broker has booted.
 	"rabbitmq": `curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/vhosts/$VHOST"`,
+	"qdrant":   `curl -fsS "http://$DBHOST:$DBPORT/readyz"`,
 }
 
 // drillCheck runs $CHECK and prints its result; an error fails the drill.
@@ -97,6 +101,9 @@ vals=$(printf '%s' "$out" | grep -o '"value":"\([^"\\]\|\\.\)*"' | sed 's/^"valu
 	case "rabbitmq":
 		return `out=$(curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/${CHECK#/}")
 out=$(printf '%s' "$out" | grep -o '"name":"[^"]*"' | cut -d'"' -f4)`
+	case "qdrant":
+		return `out=$(curl -fsS -H "api-key: $PASSWORD" "http://$DBHOST:$DBPORT/${CHECK#/}")
+out=$(printf '%s' "$out" | { grep -oE '"name":"[^"]*"|"points_count":[0-9]+' || true; } | cut -d: -f2 | tr -d '"')`
 	case "redis", "valkey":
 		return redisBins(d.Kind, `out=$(redis-cli -h "$DBHOST" -p "$DBPORT" $CHECK)
 case "$out" in ERR*|WRONGTYPE*|NOAUTH*|"(error)"*) echo "check failed: $out" >&2; exit 1 ;; esac`)

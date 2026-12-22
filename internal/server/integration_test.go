@@ -17261,6 +17261,133 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("qdrant", func(t *testing.T) {
+		// A Qdrant service: the REST API with its key, a collection with
+		// points in insights, and the rendered backup and restore scripts
+		// in their image against it (restic is the same for every kind).
+		root.t = t
+		const p = "itqdrant"
+		id := p + "--prod--vectors"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer func() {
+			for i := 0; i < 10; i++ {
+				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+					break
+				}
+				time.Sleep(time.Second)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "qdrant", "memory_mb": 256})
+		waitHealthy(t, root, "dbs", id, 0)
+		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		key := fmt.Sprint(get(cr, "api_key"))
+		base := fmt.Sprint(get(cr, "url"))
+		if key == "" || base != "http://"+fmt.Sprint(get(cr, "address")) || !strings.HasPrefix(fmt.Sprint(get(cr, "grpc_url")), "http://") {
+			t.Fatalf("credentials %v", cr)
+		}
+		qd := func(method, path, body, k string) (int, string, error) {
+			req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
+			if k != "" {
+				req.Header.Set("api-key", k)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0, "", err
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b), nil
+		}
+		retry := func(what string, ok func() error) {
+			t.Helper()
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+				err := ok()
+				if err == nil {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: %v", what, err)
+				}
+			}
+		}
+		retry("create a collection", func() error {
+			code, body, err := qd("PUT", "/collections/docs", `{"vectors":{"size":4,"distance":"Cosine"}}`, key)
+			if err == nil && code != 200 {
+				err = fmt.Errorf("HTTP %d %s", code, body)
+			}
+			return err
+		})
+		if code, _, err := qd("GET", "/collections", "", ""); err != nil || code != 401 {
+			t.Fatalf("without the key: %d %v", code, err)
+		}
+		points := `{"points":[{"id":1,"vector":[0.1,0.2,0.3,0.4],"payload":{"t":"a"}},{"id":2,"vector":[0.4,0.3,0.2,0.1]},{"id":3,"vector":[0.5,0.5,0.5,0.5]}]}`
+		if code, body, err := qd("PUT", "/collections/docs/points?wait=true", points, key); err != nil || code != 200 {
+			t.Fatalf("upsert: %d %s %v", code, body, err)
+		}
+		if code, body, err := qd("POST", "/collections/aliases", `{"actions":[{"create_alias":{"alias_name":"docs-live","collection_name":"docs"}}]}`, key); err != nil || code != 200 {
+			t.Fatalf("alias: %d %s %v", code, body, err)
+		}
+
+		// Insights: the collection with its points and alias, read by the
+		// control plane over HTTP.
+		retry("insights", func() error {
+			code, v := root.call("GET", "/api/dbs/"+id+"/insights", nil)
+			if code != 200 {
+				return fmt.Errorf("HTTP %d %v", code, v)
+			}
+			for _, c := range get(v, "data", "collections").([]any) {
+				if get(c, "name") == "docs" && fmt.Sprint(get(c, "points")) == "3" && fmt.Sprint(get(c, "aliases")) == "[docs-live]" &&
+					fmt.Sprint(get(c, "vectors", 0, "size")) == "4" {
+					return nil
+				}
+			}
+			return fmt.Errorf("no collection docs with 3 points: %v", v)
+		})
+		root.must(422, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+
+		// Backups: the rendered scripts in the curl image.
+		dump := t.TempDir()
+		os.Chmod(dump, 0o777)
+		mu, _ := url.Parse(base)
+		rdb := &app.Database{ID: id, Name: "vectors", Kind: "qdrant", Version: "v1.21.0", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
+		runScript := func(j *api.Job, task string) string {
+			t.Helper()
+			var sc string
+			for _, tk := range j.TaskGroups[0].Tasks {
+				if tk.Name == task {
+					sc = tk.Config["args"].([]string)[0]
+				}
+			}
+			out, err := exec.Command("docker", "run", "--rm", "--network", "host", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+				"-v", dump+":/alloc/data", "-e", "DBHOST="+mu.Hostname(), "-e", "DBPORT="+mu.Port(), "-e", "PASSWORD="+key,
+				"--entrypoint", "/bin/sh", "curlimages/curl:8.11.1", "-c", sc).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v: %s", task, err, out)
+			}
+			return string(out)
+		}
+		if out := runScript(render.DBBackupJob(rdb), "dump"); !strings.Contains(out, "backed up 1 collections") {
+			t.Fatalf("qdrant dump: %s", out)
+		}
+		if code, body, _ := qd("GET", "/collections/docs/snapshots", "", key); code != 200 || strings.Contains(body, ".snapshot") {
+			t.Fatalf("snapshots left on the server: %d %s", code, body)
+		}
+		if code, body, err := qd("DELETE", "/collections/docs", "", key); err != nil || code != 200 {
+			t.Fatalf("delete the collection: %d %s %v", code, body, err)
+		}
+		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234"), "restore"); !strings.Contains(out, "restored 1 collections") || !strings.Contains(out, "alias docs-live") {
+			t.Fatalf("qdrant restore: %s", out)
+		}
+		if code, body, _ := qd("GET", "/collections/docs", "", key); code != 200 || !strings.Contains(body, `"points_count":3`) {
+			t.Fatalf("after the restore: %d %s", code, body)
+		}
+		if code, body, _ := qd("GET", "/aliases", "", key); code != 200 || !strings.Contains(body, `"alias_name":"docs-live","collection_name":"docs"`) {
+			t.Fatalf("aliases after the restore: %d %s", code, body)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

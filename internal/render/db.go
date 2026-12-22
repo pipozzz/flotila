@@ -86,8 +86,11 @@ func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
 
 	task := dbTask(d, d.ID)
 	task.SetConfig("ports", []string{"db"})
-	if d.Kind == "rabbitmq" {
+	switch d.Kind {
+	case "rabbitmq":
 		rabbitManagement(tg, task, d.ID)
+	case "qdrant":
+		qdrantGRPC(tg, task, d.ID)
 	}
 	task.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(k.DataDir)}}
 	tg.Tasks = []*api.Task{task}
@@ -163,6 +166,10 @@ func dbTask(d *app.Database, varID string) *api.Task {
 		// The memory alarm (publishers blocked at 40 %) against the
 		// task's limit, not the node's memory.
 		task.SetConfig("volumes", []string{"local/flotila.conf:/etc/rabbitmq/conf.d/90-flotila.conf"})
+	case "qdrant":
+		// The API key guards REST and gRPC; /healthz and /readyz stay open.
+		task.Env = map[string]string{"QDRANT__TELEMETRY_DISABLED": "true"}
+		env = "QDRANT__SERVICE__API_KEY"
 	case "s3":
 		// Garage reads /etc/garage.toml; its secrets make it a secret file.
 		task.SetConfig("volumes", []string{"secrets/garage.toml:/etc/garage.toml"})
@@ -304,6 +311,24 @@ func rabbitManagement(tg *api.TaskGroup, task *api.Task, id string) {
 	})
 }
 
+// qdrantGRPC publishes Qdrant's gRPC port (label "grpc") and registers it
+// as its own Consul service for gRPC clients and flotila proxy -grpc.
+func qdrantGRPC(tg *api.TaskGroup, task *api.Task, id string) {
+	tg.Networks[0].DynamicPorts = append(tg.Networks[0].DynamicPorts, api.Port{Label: "grpc", To: app.QdrantGRPCPort})
+	task.SetConfig("ports", []string{"db", "grpc"})
+	tg.Services = append(tg.Services, &api.Service{
+		Name:      app.GRPCService(id),
+		PortLabel: "grpc",
+		Provider:  "consul",
+		Tags:      []string{DBTag, "flotila.kind=qdrant-grpc"},
+		Checks: []api.ServiceCheck{{
+			Type:     "tcp",
+			Interval: 10 * time.Second,
+			Timeout:  3 * time.Second,
+		}},
+	})
+}
+
 //go:embed garage_setup.sh
 var garageSetup string
 
@@ -389,6 +414,11 @@ DBPORT={{ .Port }}
 		bj.dump(curlImage, rabbitVhost(d)+`curl -fsS -u "`+app.DBUser+`:$PASSWORD" "http://$DBHOST:$DBPORT/api/definitions/$VHOST" -o /alloc/data/`+DumpFile["rabbitmq"]+`
 echo "flotila: exported the definitions of vhost $VHOST ($(wc -c < /alloc/data/`+DumpFile["rabbitmq"]+`) bytes)"`, addr)
 		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
+	case "qdrant":
+		// A snapshot per collection through the API (qdrant_backup.sh).
+		bj.dump(curlImage, strings.TrimSpace(qdrantBackup), addr)
+		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
+		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 	case "s3":
 		// A copy of the bucket as files: restic keeps the unchanged ones
 		// once, so each backup stores only what changed.
@@ -421,6 +451,12 @@ const rcloneEnv = `touch /tmp/rclone.conf
 export RCLONE_CONFIG=/tmp/rclone.conf RCLONE_CONFIG_S3_TYPE=s3 RCLONE_CONFIG_S3_PROVIDER=Other RCLONE_CONFIG_S3_ENDPOINT="http://$DBHOST:$DBPORT" RCLONE_CONFIG_S3_REGION=` + app.S3Region + ` RCLONE_CONFIG_S3_FORCE_PATH_STYLE=true
 export RCLONE_CONFIG_S3_ACCESS_KEY_ID="GK$(printf %s "$PASSWORD" | cut -c1-24)" RCLONE_CONFIG_S3_SECRET_ACCESS_KEY="$(printf %s "$PASSWORD" | cut -c25-)"
 `
+
+//go:embed qdrant_backup.sh
+var qdrantBackup string
+
+//go:embed qdrant_restore.sh
+var qdrantRestore string
 
 //go:embed clickhouse_dump.sh
 var clickhouseDump string
@@ -482,7 +518,7 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 	case "rabbitmq":
 		// The vhost is the service's name (a path segment, escaped).
 		url = fmt.Sprintf(`printf "amqp://%s:%%s@%%s:%%d/%s" %s .Address .Port`, app.DBUser, strings.ReplaceAll(neturl.PathEscape(dbName), "%", "%%"), pw)
-	case "libsql", "meilisearch", "s3":
+	case "libsql", "meilisearch", "s3", "qdrant":
 		// The URL carries no secret; it goes next to it (Companions).
 		url = `printf "http://%s:%d" .Address .Port`
 		if l.Kind == "s3" {

@@ -9,11 +9,11 @@ import (
 )
 
 // DumpFile is the file a database backup stores (under /alloc/data).
-// ClickHouse and s3 store a directory of files (dumpDir).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "valkey": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3", "rabbitmq": "definitions.json"}
+// ClickHouse, s3 and qdrant store a directory of files (dumpDir).
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "valkey": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3", "rabbitmq": "definitions.json", "qdrant": "qdrant"}
 
 // dumpDir: the kind's backup is a directory under /alloc/data.
-var dumpDir = map[string]bool{"clickhouse": true, "s3": true}
+var dumpDir = map[string]bool{"clickhouse": true, "s3": true, "qdrant": true}
 
 // fetchBackup puts a database backup from the snapshot under /alloc/data.
 func fetchBackup(snapshot, kind string) string {
@@ -27,7 +27,7 @@ func fetchBackup(snapshot, kind string) string {
 // is not the database's own.
 func toolImage(d *app.Database) string {
 	switch d.Kind {
-	case "libsql", "clickhouse", "rabbitmq":
+	case "libsql", "clickhouse", "rabbitmq", "qdrant":
 		return curlImage
 	case "s3":
 		return rcloneImage
@@ -226,6 +226,8 @@ func restoreScript(d *app.Database) string {
 		// declared since stays.
 		script = rabbitVhost(d) + `curl -fsS -u "` + app.DBUser + `:$PASSWORD" -H 'content-type: application/json' --data-binary @/alloc/data/` + file + ` "http://$DBHOST:$DBPORT/api/definitions/$VHOST"
 echo "vhost $VHOST holds $(curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/queues/$VHOST?columns=name" | grep -o '"name"' | wc -l) queues"`
+	case "qdrant":
+		script = strings.TrimSpace(qdrantRestore)
 	case "s3":
 		// sync: the bucket ends up as in the backup (objects added since
 		// are deleted).

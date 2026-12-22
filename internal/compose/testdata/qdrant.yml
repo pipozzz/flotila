@@ -1,0 +1,14 @@
+services:
+  api:
+    image: ghcr.io/acme/rag:1.0
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: secret
+  qdrant:
+    image: qdrant/qdrant:v1.13.2
+    environment:
+      QDRANT__SERVICE__API_KEY: secret
+    volumes:
+      - qdrant-data:/qdrant/storage
+volumes:
+  qdrant-data:
