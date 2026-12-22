@@ -43,9 +43,22 @@ type SSOProvider struct {
 	NameAttr    string `json:"name_attribute,omitempty"`
 	GroupsAttr  string `json:"groups_attribute,omitempty"`
 
+	// GroupMappings give people in a group (an OIDC "groups" claim value,
+	// a SAML groups attribute value, a GitHub organisation) a team and/or
+	// a role in a project, synced at every sign-in.
+	GroupMappings []GroupMapping `json:"group_mappings,omitempty"`
+
 	// SCIMHash is the SHA-256 (hex) of the SCIM provisioning token; empty =
 	// SCIM off. Never in the API.
 	SCIMHash string `json:"scim_hash,omitempty"`
+}
+
+// GroupMapping: members of Group join Team and/or get Role in Project.
+type GroupMapping struct {
+	Group   string `json:"group"`
+	Team    string `json:"team,omitempty"`
+	Project string `json:"project,omitempty"`
+	Role    string `json:"role,omitempty"`
 }
 
 func (s *Store) GetSSO(name string) (*SSOProvider, error) {

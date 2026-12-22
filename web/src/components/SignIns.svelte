@@ -39,6 +39,11 @@
               {#if x.result === 'failed'}<span class="chip !text-[10.5px] text-bad">failed</span>{:else if x.result === 'refused'}<span class="chip !text-[10.5px] text-bad">refused</span>{/if}
             </p>
             <p class="text-[12px] text-faint">{x.ip || 'unknown address'} · {method(x.method)}{x.reason ? ` · ${x.reason}` : ''}</p>
+            {#if x.groups?.length || x.synced?.length}
+              <p class="truncate text-[12px] text-muted" title={[x.groups?.length && `Mapped groups: ${x.groups.join(', ')}`, x.synced?.length && `Changed: ${x.synced.join(', ')}`].filter(Boolean).join('\n')}>
+                {#if x.groups?.length}<span class="text-faint">groups</span> {x.groups.join(', ')}{/if}{#if x.synced?.length}{x.groups?.length ? ' · ' : ''}<span class="text-faint">changed</span> {x.synced.join(', ')}{/if}
+              </p>
+            {/if}
           </div>
           <span class="text-[12px] text-faint" title={new Date(x.time).toLocaleString()}>{ago(x.time)}</span>
         </li>

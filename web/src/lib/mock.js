@@ -3198,7 +3198,8 @@ const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 const users = [
   { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [], totp: false, passkeys: 1, sso: {}, bindings: [] },
   { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, passkeys: 2, sso: { google: 'eva@firma.sk' }, bindings: [{ project: 'shop', role: 'admin' }] },
-  { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk' }, bindings: [] },
+  { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk', okta: 'marek@firma.sk' }, bindings: [],
+    sso_bindings: [{ project: 'shop', role: 'deployer', provider: 'okta' }] },
   { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'], totp: false, sso: {}, bindings: [] },
 ]
 const teams = [
@@ -3582,8 +3583,16 @@ function tickUpgrade() {
 }
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
-  { name: 'okta', kind: 'saml', title: 'Okta', metadata_url: 'https://firma.okta.com/app/exk1/sso/saml/metadata', metadata: '<EntityDescriptor/>', groups: ['flotila'], auto_create: 'viewer', scim: true },
+  { name: 'okta', kind: 'saml', title: 'Okta', metadata_url: 'https://firma.okta.com/app/exk1/sso/saml/metadata', metadata: '<EntityDescriptor/>', groups: ['flotila'], auto_create: 'viewer', scim: true,
+    group_mappings: [{ group: 'blog-editors', team: 'blog-team' }, { group: 'shop-devs', project: 'shop', role: 'deployer' }, { group: 'shop-leads', project: 'shop', role: 'admin' }] },
 ]
+// GET /api/sso/providers/{name}/groups: linked users' groups at their last sign-in.
+const ssoGroupsOf = {
+  okta: [
+    { user: 'marek', key: 'marek@firma.sk', groups: ['blog-editors', 'everyone', 'flotila', 'shop-devs', 'cn=vpn-users,ou=groups,dc=firma,dc=sk'], at: hoursAgo(3), teams: [], bindings: [{ project: 'shop', role: 'deployer' }] },
+    { user: 'eva', key: 'eva@firma.sk', groups: ['everyone', 'flotila', 'shop-leads'], at: daysAgo(2), teams: [], bindings: [{ project: 'shop', role: 'admin' }] },
+  ],
+}
 const totp = { enabled: false, recovery_left: 0, has_password: true, pending: false }
 const passkeys = [{ id: 'pk-mac', name: 'MacBook Touch ID', synced: true, created: daysAgo(40), last_used: hoursAgo(20) }]
 const sessionsOf = {
@@ -3599,7 +3608,7 @@ const signInsOf = {
     { time: hoursAgo(2), ip: '178.41.22.10', agent: 'Safari on macOS', method: 'passkey', result: 'ok' },
     { time: hoursAgo(7), ip: '89.173.4.201', agent: 'Safari on iOS', method: 'password+totp', result: 'ok', new_device: true },
     { time: hoursAgo(7.1), ip: '89.173.4.201', agent: 'Safari on iOS', method: 'password+totp', result: 'failed', reason: 'wrong two-factor code' },
-    { time: hoursAgo(11), ip: '10.8.0.14', agent: 'Firefox on Linux', method: 'sso:google', result: 'ok' },
+    { time: hoursAgo(11), ip: '10.8.0.14', agent: 'Firefox on Linux', method: 'sso:okta', result: 'ok', groups: ['blog-editors', 'shop-devs'], synced: ['+deployer in shop'] },
     ...[1, 2, 3, 4, 5].map((i) => ({ time: hoursAgo(30 + i * 0.01), ip: '45.155.205.' + (100 + i), agent: 'Script', method: 'password', result: 'failed', reason: 'wrong password' })),
     ...Array.from({ length: 8 }, (_, i) => ({ time: hoursAgo(48 + i * 24), ip: '178.41.22.10', agent: 'Safari on macOS', method: 'passkey', result: 'ok' })),
   ],
@@ -4064,6 +4073,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   const ssoView = (x) => ({ ...structuredClone(x), callback: `${location.origin}/api/sso/${x.name}/callback`, scim_url: `${location.origin}/api/scim/${x.name}/v2`,
     ...(x.kind === 'saml' ? { entity_id: `${location.origin}/api/sso/${x.name}/metadata` } : {}) })
   if (p === '/api/sso/providers') return ssoProviders.map(ssoView)
+  if ((m = p.match(/^\/api\/sso\/providers\/([^/]+)\/groups$/))) {
+    const name = decodeURIComponent(m[1])
+    if (!ssoProviders.some((x) => x.name === name)) fail(404, 'not found')
+    return structuredClone(ssoGroupsOf[name] ?? [])
+  }
   if ((m = p.match(/^\/api\/sso\/providers\/([^/]+)\/scim$/))) {
     const x = ssoProviders.find((y) => y.name === decodeURIComponent(m[1]))
     if (!x) fail(404, 'not found')
@@ -4077,6 +4091,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (body.kind === 'oidc' && !/^https:\/\//.test(body.issuer ?? '')) fail(422, 'issuer: an https URL, e.g. https://accounts.google.com')
     if (body.kind !== 'saml' && i < 0 && !body.client_secret) fail(422, 'client_id and client_secret are required')
     if (body.kind === 'saml' && !body.metadata_url && !body.metadata && !ssoProviders[i]?.metadata) fail(422, 'metadata: the identity provider\'s metadata (XML or metadata_url) is required')
+    for (const [j, gm] of (body.group_mappings ?? []).entries()) {
+      if (gm.team && !teams.some((t) => t.name === gm.team)) fail(422, `group_mappings[${j}].team: no team "${gm.team}"`)
+      if (gm.team && teams.find((t) => t.name === gm.team)?.scim) fail(422, `group_mappings[${j}].team: "${gm.team}" is managed by SCIM`)
+    }
+    body.group_mappings = (body.group_mappings ?? []).map((gm) => Object.fromEntries(Object.entries(gm).filter(([, v]) => v)))
     const rec = { ...(ssoProviders[i] ?? {}), ...body, name, has_secret: body.kind !== 'saml' }
     if (body.kind === 'saml' && body.metadata_url) rec.metadata = '<EntityDescriptor/>'
     delete rec.client_secret

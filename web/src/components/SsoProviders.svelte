@@ -7,6 +7,7 @@
   import Field from './form/Field.svelte'
   import Choice from './form/Choice.svelte'
   import TagInput from './form/TagInput.svelte'
+  import SsoGroupMappings from './SsoGroupMappings.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { roles } from '../lib/forms.js'
@@ -29,6 +30,7 @@
   let ed = $state(null)
   let tried = $state(false)
   let saving = $state(false)
+  let mapErr = $state('')
   const nameRe = /^[a-z][a-z0-9-]{1,30}$/
   const errs = $derived(!ed ? {} : {
     ...(ed.isNew && (!nameRe.test(ed.name) || ed.name === 'providers') ? { name: '2–31 lowercase letters, digits and dashes.' } : {}),
@@ -38,16 +40,18 @@
     ...(ed.kind !== 'saml' && !ed.has_secret && !ed.client_secret ? { client_secret: 'Required.' } : {}),
     ...(ed.kind === 'saml' && ed.mdMode === 'url' && !/^https:\/\/\S+$/.test(ed.metadata_url.trim()) ? { metadata: 'The metadata URL, https://…' } : {}),
     ...(ed.kind === 'saml' && ed.mdMode === 'xml' && !ed.metadata.includes('EntityDescriptor') && !(ed.has_metadata && !ed.metadata) ? { metadata: 'Paste the identity provider’s metadata XML.' } : {}),
+    ...(mapErr ? { mappings: mapErr } : {}),
     ...(ed.auto_create && !ed.domains.length && !(ed.kind === 'github' ? ed.orgs : ed.groups).length ? { auto: 'Limit who gets in with domains or ' + (ed.kind === 'github' ? 'organisations' : 'groups') + ' first.' } : {}),
   })
 
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'oidc', title: '', issuer: '', client_id: '', client_secret: '', has_secret: false, domains: [], orgs: [], groups: [], auto_create: '',
+    ed = { isNew: true, name: '', kind: 'oidc', title: '', issuer: '', client_id: '', client_secret: '', has_secret: false, domains: [], orgs: [], groups: [], auto_create: '', group_mappings: [],
       mdMode: 'url', metadata_url: '', metadata: '', has_metadata: false, email_attribute: '', name_attribute: '', groups_attribute: '' }
     tried = false; open = true
   }
   function openEdit(p) {
     ed = { isNew: false, ...$state.snapshot(p), client_secret: '', domains: p.domains ?? [], orgs: p.orgs ?? [], groups: p.groups ?? [], auto_create: p.auto_create ?? '',
+      group_mappings: (p.group_mappings ?? []).map((m) => ({ group: m.group, team: m.team ?? '', project: m.project ?? '', role: m.role ?? '' })),
       mdMode: p.metadata_url ? 'url' : 'xml', metadata_url: p.metadata_url ?? '', metadata: '', has_metadata: !!p.metadata,
       email_attribute: p.email_attribute ?? '', name_attribute: p.name_attribute ?? '', groups_attribute: p.groups_attribute ?? '' }
     tried = false; open = true
@@ -65,7 +69,8 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true
-    const body = { kind: ed.kind, title: ed.title.trim(), domains: ed.domains, auto_create: ed.auto_create }
+    const body = { kind: ed.kind, title: ed.title.trim(), domains: ed.domains, auto_create: ed.auto_create,
+      group_mappings: ed.group_mappings.map((m) => ({ group: m.group.trim(), team: m.team, project: m.project.trim(), role: m.role })) }
     if (ed.kind !== 'saml') body.client_id = ed.client_id.trim()
     if (ed.kind === 'oidc') { body.issuer = ed.issuer.trim(); body.groups = ed.groups } else if (ed.kind === 'github') body.orgs = ed.orgs
     if (ed.kind === 'saml') {
@@ -105,6 +110,7 @@
     p.domains?.length && `domains ${p.domains.join(', ')}`,
     p.orgs?.length && `orgs ${p.orgs.join(', ')}`,
     p.groups?.length && `groups ${p.groups.join(', ')}`,
+    p.group_mappings?.length && `${p.group_mappings.length} group ${p.group_mappings.length === 1 ? 'mapping' : 'mappings'}`,
   ].filter(Boolean)
 </script>
 
@@ -224,6 +230,11 @@
           </Field>
         {/if}
         <div>
+          <p class="text-[13px] font-medium">Group mappings <span class="font-normal text-faint">(optional)</span></p>
+          <p class="mb-2 mt-0.5 text-[12px] text-faint">{ed.kind === 'github' ? 'Members of a GitHub organisation' : ed.kind === 'saml' ? 'People with a value of the groups attribute' : 'People with a value of the “groups” claim'} join a team and/or get a role in a project, checked at every sign-in: leaving the group takes back what its mapping gave, never more.</p>
+          <SsoGroupMappings bind:values={ed.group_mappings} bind:error={mapErr} kind={ed.kind} provider={ed.isNew ? '' : ed.name} {tried} />
+        </div>
+        <div>
           <p class="mb-1.5 text-[13px] font-medium">New people</p>
           <Choice bind:value={ed.auto_create} label="Create accounts on first sign-in" options={autoOptions} />
           <p class="mt-1.5 text-[12px] {tried && errs.auto ? 'text-bad' : 'text-faint'}">
@@ -254,7 +265,7 @@
 </Modal>
 
 <Modal bind:open={delOpen} title="Remove {del?.title || del?.name}?">
-  {#snippet children()}Nobody can sign in through it any more. Users keep their accounts, passwords and tokens.{/snippet}
+  {#snippet children()}Nobody can sign in through it any more. Users keep their accounts, passwords and tokens.{#if del?.group_mappings?.length} The teams and project roles its group mappings gave are taken back.{/if}{/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
     <button type="button" class="btn-danger" onclick={doDelete}>Remove</button>

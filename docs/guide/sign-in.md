@@ -129,6 +129,52 @@ and that the response answers the sign-in this browser started; sign-ins
 started at the identity provider (IdP-initiated) are refused. Users are
 linked by the email as for OpenID Connect, and the NameID is pinned.
 
+### Group mappings
+
+A provider's `group_mappings` turn the groups people have at the identity
+provider into flotila access: each maps a group (a value of the OpenID
+Connect `groups` claim, of the SAML groups attribute, or a GitHub
+organisation login) to a team, a role in a project, or both. Under Users,
+edit the provider and add rows under **Group mappings**; the preview below
+them picks a user who signed in through the provider, shows the groups
+they had then (matching ones marked) and what the mappings would give.
+
+```
+PUT /api/sso/providers/okta
+{"kind":"saml", …, "group_mappings":[
+  {"group":"platform-ops","team":"ops"},
+  {"group":"shop-devs","project":"shop","role":"deployer"},
+  {"group":"shop-leads","project":"shop","role":"admin"}]}
+```
+
+- They are applied at **every sign-in** through the provider: groups the
+  user joined add their team and role, groups they left take back what
+  their mapping gave. A sync that fails refuses the sign-in, so a role the
+  provider took away cannot outlive it.
+- **Project roles** from mappings are kept on the user per provider, apart
+  from the roles an admin gives (they show with a shield next to the user).
+  With several matching mappings for one project, the highest role counts;
+  the user's role there is the highest of the account role, their own and
+  their teams' bindings and these. A mapping never changes the account
+  role or a binding an admin set.
+- **Teams**: a mapping adds the user to the team and records that it did.
+  Only such memberships are removed again: someone an admin put in the team
+  by hand stays when their groups change. Teams managed by SCIM cannot be
+  mapped (SCIM sets their members); a mapped team must exist when saving.
+- Changing the mappings applies them at once to everyone who signed in
+  through the provider, from the groups of their last sign-in. Removing the
+  provider, or unlinking a user from it, takes back what it gave.
+- Every change is an `sso_groups_synced` event in the event log (who, which
+  provider, why: sign-in, mappings changed, provider removed) and is in the
+  user's sign-in history with the groups that matched.
+- `GET /api/sso/providers/{name}/groups` lists each linked user's groups
+  from their last sign-in (at most 100) and what the mappings gave.
+- GitHub: organisation logins compare without case, and flotila asks for
+  `read:org` once a provider has mappings. OpenID Connect and SAML groups
+  compare exactly. SAML providers send groups only when the app at the
+  identity provider releases them (an attribute `groups`, or set
+  `groups_attribute`).
+
 ## SCIM provisioning
 
 With SCIM the identity provider creates, updates and deactivates flotila

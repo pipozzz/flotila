@@ -1541,6 +1541,22 @@ data, so only the project's admins get them.
   out, but not raise anyone's role. `disabled` is checked wherever a user
   is loaded for a request (session, token, password and SSO sign-in) and
   bumps `gen`.
+- **SSO group mappings** (`group_mappings` on the provider,
+  `server/ssogroups.go`): unlike SCIM they do set roles, but only what an
+  admin wrote into the mapping, so the provider decides who, never how
+  much. Ownership is what makes removal safe: the per-provider record on
+  the user (`sso_groups`: last groups, the teams it added, its project
+  roles) is the only thing a sync may take back. Project roles therefore
+  stay in that record, apart from `bindings`, and `identityFor`/`topRole`
+  add them in: a sync can neither raise nor lower a binding an admin set,
+  and an admin's edit cannot be clobbered. Team memberships must live in
+  the team (teams are read per request), so the record lists the ones the
+  provider added; one that existed before is never claimed, and one that
+  another provider of the same user also gave stays until both drop it.
+  A failed sync refuses the sign-in (a revoked group must not keep its
+  role). Mapping changes, provider removal and unlinking re-run the sync
+  from the stored groups at once instead of waiting for each user's next
+  sign-in, so a removed mapping is not a latent grant.
 
 ### Projects
 

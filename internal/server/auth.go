@@ -165,6 +165,9 @@ func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity
 	for _, b := range u.Bindings {
 		roles[b.Project] = auth.Max(roles[b.Project], b.Role)
 	}
+	for _, b := range ssoBindings(u) {
+		roles[b.Project] = auth.Max(roles[b.Project], b.Role)
+	}
 	if teams, err := s.store.ListTeams(); err == nil {
 		for _, t := range teams {
 			if !slices.Contains(t.Members, u.Name) {
@@ -699,6 +702,8 @@ type userView struct {
 	// TwoFactorPolicy: where the user stands under the cluster's
 	// two-factor policy (omitted: not covered).
 	TwoFactorPolicy *twoFactorState `json:"two_factor_policy,omitempty"`
+	// SSOBindings: project roles from SSO group mappings (provider set).
+	SSOBindings []ssoBinding `json:"sso_bindings,omitempty"`
 }
 
 func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
@@ -706,10 +711,11 @@ func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
 	if sso == nil {
 		sso = map[string]string{}
 	}
-	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys), nil}
+	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys), nil, nil}
 	if v.Bindings == nil {
 		v.Bindings = []auth.Binding{}
 	}
+	v.SSOBindings = ssoBindings(u)
 	for _, t := range teams {
 		if slices.Contains(t.Members, u.Name) {
 			v.Teams = append(v.Teams, t.Name)
@@ -857,6 +863,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		if key == "" {
 			delete(u.SSO, prov)
 			delete(u.SSOSubject, prov)
+			// Unlinked: what the provider's group mappings gave goes too.
+			if _, _, _, err := s.applySSOGroups(prov, nil, u, nil, false, true); err != nil {
+				httpErr(w, 500, err)
+				return
+			}
 			continue
 		}
 		if u.SSO[prov] != key {

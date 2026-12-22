@@ -305,6 +305,16 @@ sessions with revocation (records in `flotila/sessions/<user>`,
 SAML 2.0 via gosaml2 with the fake IdP `internal/samltest`, `server/saml.go`);
 SCIM 2.0 provisioning per provider (users with `disabled`, groups as teams
 owned by the IdP; `server/scim.go`);
+SSO group mappings (a provider's `group_mappings`: an OIDC `groups`/SAML
+groups value or GitHub org → a team and/or a project role, synced at every
+sign-in; what a provider gave is kept per provider in the user's
+`sso_groups` (last groups, teams it added, its project roles counted by
+`identityFor`/`topRole` apart from `bindings`), only that is taken back;
+mapping changes, provider removal and unlinking re-sync from the last
+groups; a failed sync refuses the sign-in; `sso_groups_synced` events,
+`groups`/`synced` in the sign-in history, `GET
+/api/sso/providers/{name}/groups` for the form's preview;
+`server/ssogroups.go`, `SsoGroupMappings.svelte`, docs/guide/sign-in.md);
 cron jobs per app (periodic jobs with the app's image, env and links);
 release command per app (runs once per new image before the deploy,
 `server/release.go`, `render/release.go`; rollouts wait for it);

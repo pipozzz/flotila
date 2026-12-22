@@ -95,7 +95,7 @@ PUT    /api/two-factor/policy    {"enabled", "roles": [] (everyone) | ["admin","
                                  GET /api/users "two_factor_policy" (status: ok, grace, blocked,
                                  exempt; omitted when not covered)
 GET    /api/me/signins           sign-in history, 90 days, newest first [{"time","ip","agent",
-                                 "method","result","reason","new_device"}]; method: password,
+                                 "method","result","reason","groups","synced","new_device"}]; method: password,
                                  password+totp, passkey, password+passkey, sso:<provider>;
                                  result: ok, failed, refused
 GET    /api/users/{name}/signins the same for any user (admin)
@@ -103,7 +103,15 @@ GET    /api/sso                  sign-in buttons (no auth)
 GET|PUT|DELETE /api/sso/providers[/{name}]               (admin); kind oidc, github or saml
                                  (metadata_url or metadata, email/name/groups_attribute); views
                                  carry callback (SAML: the ACS URL), entity_id, scim, scim_url;
-                                 see [Sign-in](/guide/sign-in)
+                                 group_mappings [{"group","team","project","role"}] (at most 100;
+                                 a team and/or a project role; teams must exist, not SCIM's):
+                                 applied at every sign-in, and to everyone from their last
+                                 sign-in's groups when they change; DELETE takes back what they
+                                 gave; see [Sign-in](/guide/sign-in#group-mappings)
+GET    /api/sso/providers/{name}/groups  [{"user","key","groups","at","teams","bindings"}]: each
+                                 linked user's groups at the last sign-in through the provider
+                                 and the teams and project roles its mappings gave, newest first
+                                 (admin)
 GET    /api/sso/{name}/metadata  the SAML service provider's metadata (no auth)
 GET    /api/sso/{name}/callback  OpenID Connect and GitHub: the provider redirects here after sign-in
 POST   /api/sso/{name}/callback  SAML ACS (the IdP posts SAMLResponse here)

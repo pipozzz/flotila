@@ -770,6 +770,9 @@ export const api = {
   ssoProviders: () => req('GET', '/api/sso/providers'),
   putSsoProvider: (name, body) => req('PUT', `/api/sso/providers/${enc(name)}`, body),
   deleteSsoProvider: (name) => req('DELETE', `/api/sso/providers/${enc(name)}`),
+  // [{user, key, groups, at, teams, bindings}]: each linked user's groups at
+  // their last sign-in through the provider and what its mappings gave (admin).
+  ssoProviderGroups: (name) => req('GET', `/api/sso/providers/${enc(name)}/groups`),
   // SCIM: { token, url } (the token is shown once); DELETE turns it off.
   enableScim: (name) => req('POST', `/api/sso/providers/${enc(name)}/scim`),
   disableScim: (name) => req('DELETE', `/api/sso/providers/${enc(name)}/scim`),
