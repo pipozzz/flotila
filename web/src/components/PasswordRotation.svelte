@@ -50,7 +50,7 @@
   {:else if !v}
     <div class="mt-3 h-10 animate-pulse rounded-xl bg-surface-2"></div>
   {:else if !v.enabled}
-    <p class="mt-2 text-[13px] text-muted">Off. With rotation on, flotila sets a new password in the running database and hands it to the linked apps, on demand or on a schedule.{#if can.deploy(id)} <a class="text-accent hover:underline" href={href.editDB(id)}>Turn it on in Settings</a>{/if}</p>
+    <p class="mt-2 text-[13px] text-muted">Off. With rotation on, flotila sets a new password in the running database and hands it to the linked apps, on demand or on a schedule.{#if can.deploy(id)}{' '}<a class="text-accent hover:underline" href={href.editDB(id)}>Turn it on in Settings</a>{/if}</p>
   {:else}
     <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
       <span class="flex items-center gap-1.5"><span class="text-ok"><Icon name="key" /></span>{v.every ? `Every ${v.every}` : 'On demand'}</span>

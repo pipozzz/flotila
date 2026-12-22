@@ -98,7 +98,7 @@
   {:else if !c.configured}
     <div role="alert" class="card mt-4 border-bad/40 bg-bad/5 p-4 text-[13px]">
       <p class="flex items-center gap-2 font-semibold text-bad"><Icon name="alert" class="size-4" />No backups: no repository is set up</p>
-      <p class="mt-1 text-muted">{c.backups ? `${c.backups} database${c.backups === 1 ? '' : 's'} and app${c.backups === 1 ? '' : 's'} have scheduled backups that fail every run.` : 'Databases and volumes are not backed up anywhere.'} A lost disk loses their data. Set up a repository at another provider than the servers.</p>
+      <p class="mt-1 text-muted">{c.backups ? `${c.backups} scheduled backup${c.backups === 1 ? '' : 's'} of databases and apps fail${c.backups === 1 ? 's' : ''} every run.` : 'Databases and volumes are not backed up anywhere.'} A lost disk loses their data. Set up a repository at another provider than the servers.</p>
       <button type="button" class="btn-primary mt-3 h-8 px-3 text-[12.5px]" onclick={edit}><Icon name="plus" class="size-3.5" />Set up the backup repository</button>
     </div>
   {:else}

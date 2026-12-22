@@ -49,7 +49,7 @@
 
 <div class="mt-4 border-t border-line pt-3">
   <button type="button" class="inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-ink" aria-expanded={open} onclick={toggle}>
-    <Icon name="chevron" class="size-3 transition-transform {open ? 'rotate-90' : ''}" />History{#if list?.length} <span class="chip !text-[10.5px]">{list.length}</span>{/if}
+    <Icon name="chevron" class="size-3 transition-transform {open ? 'rotate-90' : ''}" />History{#if list?.length}{' '}<span class="chip !text-[10.5px]">{list.length}</span>{/if}
   </button>
   {#if open}
     {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}

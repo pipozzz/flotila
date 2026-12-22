@@ -444,7 +444,7 @@
     {#if kind === 'mongodb'}
       <div class="mt-6 border-t border-line pt-5">
         <p class="text-[14px] font-medium">Profiler</p>
-        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Records operations slower than the threshold in each database's <span class="mono">system.profile</span> (1 MB per database) for the slow operations on the Insights tab. Costs a write per slow operation.{#if editing && slowms.trim() !== slowms0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Records operations slower than the threshold in each database's <span class="mono">system.profile</span> (1 MB per database) for the slow operations on the Insights tab. Costs a write per slow operation.{#if editing && slowms.trim() !== slowms0}{' '}<span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
         <div class="mt-4 grid gap-5 sm:grid-cols-2">
           <Field label="Slow operation threshold (ms)" id="d-slowms" error={err('slowms')} hint="Empty: the profiler is off. E.g. 100.">
             <input id="d-slowms" class="input mono" inputmode="numeric" placeholder="off" bind:value={slowms} />

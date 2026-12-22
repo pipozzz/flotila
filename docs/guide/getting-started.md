@@ -286,6 +286,11 @@ Click **Database** at the top of the environment.
 **Create database**. The environment now shows `db` starting; within a
 minute it runs. Its page has a **Show credentials** button, a SQL
 **Console** tab and, once a backup ran, its snapshots on **Backups**.
+Do not wait for 03:00: **Back up now** on the Overview's Backups card
+takes one at once. A backup you never restored is a hope, not a backup:
+switch on **Restore drill** in the database's settings, and **Run drill
+now** under **Backups** restores the newest snapshot into a throwaway
+copy, runs a check against it and records the result.
 
 ### The app
 
