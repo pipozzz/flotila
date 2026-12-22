@@ -34,6 +34,7 @@
   import Trash from '../components/Trash.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
+  import IdleApps from '../components/IdleApps.svelte'
   import GitOps from '../components/GitOps.svelte'
   import SealedValues from '../components/SealedValues.svelte'
   import Icon from '../components/Icon.svelte'
@@ -367,6 +368,8 @@
   <ProjectTraffic {project} />
 
   <Rightsizing {project} />
+
+  <IdleApps {p} save={(idle_days, msg) => put({ idle_days }, msg)} />
 
   <Webhooks {project} />
 

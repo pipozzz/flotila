@@ -143,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
 	mux.HandleFunc("GET /api/projects/{project}/compare", s.need(V, s.compareEnvironments))
 	mux.HandleFunc("GET /api/projects/{project}/stale-secrets", s.need(V, s.getStaleSecrets))
+	mux.HandleFunc("GET /api/projects/{project}/idle", s.need(V, s.getIdleApps)) // idle apps: no requests, deploys, CPU (idle.go)
 	mux.HandleFunc("POST /api/projects/{project}/promote", s.need(D, s.promoteApps))
 	mux.HandleFunc("GET /api/projects/{project}/pipeline", s.need(V, s.getPipeline)) // release pipeline: each app per stage and its move to the next
 	mux.HandleFunc("GET /api/projects/{project}/domains", s.need(V, s.listDomainClaims))

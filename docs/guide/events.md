@@ -45,6 +45,7 @@ without polling the whole API.
 | `db_refresh_failed` | a database's refresh from another one failed |
 | `db_imported` | a database was [imported](/guide/databases#importing-an-external-database) from an external one |
 | `db_import_failed` | a database's import from an external one failed or was cancelled |
+| `app_idle` | an app had no requests, deploys or CPU use over the project's window ([idle apps](/guide/costs#idle-apps)); again once per window it stays idle |
 | `db_update_available` | a newer tag of a database's series was found ([minor version updates](/guide/databases#minor-version-updates)) |
 | `db_updated`, `db_update_failed` | a database's minor version update finished or failed |
 | `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/databases#maintenance) failed |

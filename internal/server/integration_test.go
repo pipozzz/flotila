@@ -20134,6 +20134,90 @@ envVarGroups:
 		}
 	})
 
+	run("idle apps", func(t *testing.T) {
+		// The idle report: a just deployed worker is in use (a deploy in the
+		// window); without central logs or metrics their signals say so
+		// instead of calling anything idle. idle_days is validated and kept
+		// like trash_days; the loop's record feeds app_idle and the digest;
+		// a paused app is listed as paused.
+		root.t = t
+		const pr = "itidle"
+		id := pr + "--prod--worker"
+		p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "idle_days": 14})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		if get(p, "idle_days") != nil {
+			t.Fatalf("the default idle_days stored: %v", p)
+		}
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "idle_days": 91})
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "idle_days": 30}); get(p, "idle_days") != 30.0 {
+			t.Fatalf("idle_days %v", p)
+		}
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}}); get(p, "idle_days") != 30.0 {
+			t.Fatalf("idle_days not kept: %v", p)
+		}
+		root.must(400, "GET", "/api/projects/"+pr+"/idle?days=0", nil)
+		if rep := root.must(200, "GET", "/api/projects/"+pr+"/idle", nil); get(rep, "days") != 30.0 || len(get(rep, "apps").([]any)) != 0 {
+			t.Fatalf("empty report %v", rep)
+		}
+
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		rep := root.must(200, "GET", "/api/projects/"+pr+"/idle?days=7", nil)
+		a := get(rep, "apps", 0)
+		if get(rep, "days") != 7.0 || get(a, "id") != id || get(a, "status") != "active" || get(rep, "idle") != 0.0 ||
+			get(a, "signals", "deploys", "state") != "active" || get(a, "signals", "traffic", "state") != "none" || get(a, "last_deploy") == nil {
+			t.Fatalf("report %v", rep)
+		}
+		if get(rep, "metrics", "available") == false && (get(a, "signals", "cpu", "state") != "unknown" || get(rep, "metrics", "reason") == nil) {
+			t.Fatalf("no metrics, CPU not unknown: %v", rep)
+		}
+		t.Logf("traffic %v, metrics %v", get(rep, "traffic"), get(rep, "metrics"))
+
+		// The loop's record: nothing idle; a mark written by hand goes out
+		// as app_idle and into the digest.
+		pj, err := s.store.GetProject(pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.idleProject(context.Background(), pj, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		st, err := s.store.GetIdleState(pr)
+		if err != nil || st.Checked.IsZero() || st.Days != 30 || len(st.Apps) != 0 {
+			t.Fatalf("state %+v %v", st, err)
+		}
+		cost := 3.5
+		now := time.Now().UTC()
+		st.Currency = "EUR"
+		st.Apps = map[string]*store.IdleMark{id: {Since: now, Notified: now, Reasons: []string{"no requests in 30 days"}, Cost: &cost, Suggestions: []string{"pause", "delete"}}}
+		if err := s.store.PutIdleState(pr, st); err != nil {
+			t.Fatal(err)
+		}
+		evs := s.idleEvents(now.Add(-time.Minute))
+		if !slices.ContainsFunc(evs, func(e event) bool {
+			return e.Event == "app_idle" && e.Name == id && e.Project == pr && strings.Contains(e.Detail, "about 3.50 EUR a month")
+		}) {
+			t.Fatalf("events %+v", evs)
+		}
+		d := root.must(200, "GET", "/api/projects/"+pr+"/digest?period=day", nil)
+		if get(d, "report", "idle_apps", 0, "app") != pr+"/prod/worker" || !strings.Contains(fmt.Sprint(get(d, "text")), "Idle apps: 1 unused") {
+			t.Fatalf("digest %v", d)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "idle_days": 0})
+		if d := root.must(200, "GET", "/api/projects/"+pr+"/digest?period=day", nil); get(d, "report", "idle_apps") != nil {
+			t.Fatalf("digest with idle_days 0: %v", d)
+		}
+		if rep := root.must(200, "GET", "/api/projects/"+pr+"/idle", nil); get(rep, "notify") != false || get(rep, "days") != 14.0 {
+			t.Fatalf("idle_days 0: %v", rep)
+		}
+
+		root.must(200, "POST", "/api/apps/"+id+"/pause", map[string]any{})
+		if rep := root.must(200, "GET", "/api/projects/"+pr+"/idle", nil); get(rep, "apps", 0, "status") != "paused" {
+			t.Fatalf("paused %v", rep)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

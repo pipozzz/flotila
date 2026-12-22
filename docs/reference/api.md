@@ -361,6 +361,9 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  "logs":{"exclude":[…]}: log exclusion filters (an admin of the
                                  project; omitted keeps them, {} removes them), see [Exclusion
                                  filters](/guide/logs#exclusion-filters)
+                                 "idle_days":0-90: the idle app window (default 14, 0: no
+                                 app_idle events or digest section; an admin of the project;
+                                 omitted keeps it), see [Idle apps](/guide/costs#idle-apps)
                                  "backups":{"max_pinned":10}: pinned snapshots per database or
                                  app and repository, 1-100 (an admin of the project; omitted
                                  keeps it, {} removes it: 10), see [Pinned
@@ -444,10 +447,20 @@ GET    /api/projects/{project}/stale-secrets[?all=true]  env keys of the project
                                  "changed","age_days","estimated","secret","stale"}]}],"groups":
                                  [{"environment","name","keys"}]}; never values; see
                                  [Stale secrets](/guide/env#stale-secrets)
+GET    /api/projects/{project}/idle[?days=1-90]  apps unused over the project's idle_days
+                                 (default 14): {"project","days","from","notify","traffic"
+                                 and "metrics":{available,reason,covered_days},"currency",
+                                 "apps":[{"id","environment","name","status" (idle|unknown|
+                                 paused|active),"signals":{traffic,deploys,cpu: {state (idle|
+                                 active|unknown|none),detail}},"reasons","domains","requests",
+                                 "bots","last_deploy","cpu_p95_mhz","instances","monthly_cost",
+                                 "suggestions" (sleep_after|pause|delete),"idle_since"}],"idle",
+                                 "unknown","idle_cost","errors"}; idle first, costliest first;
+                                 see [Idle apps](/guide/costs#idle-apps)
 GET    /api/projects/{project}/digest[?period=day|week]  the digest of the period ending now
                                  (default: the digest's own): {"title","text","html","report":
                                  {deploys,builds,alerts,incidents,uptime,slos,cost,
-                                 vulnerabilities,expiring,approvals_waiting,stale_secrets,errors},"digest",
+                                 vulnerabilities,expiring,approvals_waiting,stale_secrets,idle_apps,errors},"digest",
                                  "last_sent","last_error"}
 POST   /api/projects/{project}/digest/send  send it now to the digest's channels (admin of the
                                  project): {"sent","errors"}; 422 without a digest

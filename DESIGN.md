@@ -2181,6 +2181,26 @@ the window's start once per replica and cached 30 s (a page asks for every
 chart at once); the UI shares one answer per window across charts. A
 window is at most 31 days and answers the newest 200 markers.
 
+### Idle apps
+
+The idle report stores nothing it can derive: requests come from the
+edge's access log the way traffic analytics reads it, deploys from the
+deploy records' variable metadata (one list per project, their creation
+times, no reads), CPU from the metrics history, the cost from the cost
+estimate. Its verdict is deliberately one-sided: an app is idle only when
+every signal that applies says so, and a signal whose source is missing
+or reaches back less than half the window is unknown, which makes the app
+unknown rather than idle. Calling a busy app idle invites someone to
+pause or delete it; calling an idle app unknown only costs money. Bots
+(the traffic analytics' user agent rule) do not count as use, because
+crawlers and monitors keep every public site "busy". A domain shared at
+paths is counted per host for the app serving the rest of it, which can
+only overcount, in the safe direction; apps served only at paths get a
+query of their own. The loop keeps just the idle apps per project, with
+when each was first found and when its `app_idle` last went out, so the
+event goes out once per window an app stays idle and the digest reads the
+record instead of running the report again.
+
 ### Bulk actions on apps
 
 `POST /api/apps/bulk` adds no logic of its own: each app is an in-process

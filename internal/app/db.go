@@ -876,6 +876,10 @@ type Project struct {
 	// Logs: log exclusion filters (app/logexclude.go). Omitted in a PUT
 	// keeps them; {} removes them.
 	Logs *ProjectLogs `json:"logs,omitempty"`
+	// IdleDays: the window of the idle app report (app/idle.go; nil:
+	// DefaultIdleDays, 0: no app_idle events or digest section).
+	// Omitted in a PUT keeps it.
+	IdleDays *int `json:"idle_days,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -1005,6 +1009,9 @@ func (p *Project) Validate() error {
 	if err := p.Logs.Validate(p.Environments); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validIdleDays(p.IdleDays); err != nil {
+		errs = append(errs, err)
+	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
 		errs = append(errs, err)
@@ -1058,6 +1065,9 @@ type ProjectFile struct {
 	// Logs: log exclusion filters; omitted keeps them, {} removes them
 	// (admins only).
 	Logs *ProjectLogs `json:"logs,omitempty"`
+	// IdleDays: the idle app report's window (0: no app_idle events or
+	// digest section); omitted keeps it (admins only).
+	IdleDays *int `json:"idle_days,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

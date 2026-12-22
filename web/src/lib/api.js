@@ -619,6 +619,8 @@ export const api = {
   noteVersion: (kind, id, v) => req('GET', `/api/${kind}/${enc(id)}/notes/versions/${v}`),
   // Stale secrets: when each env key last changed (names, never values).
   envAges: (id) => req('GET', `/api/apps/${enc(id)}/env/ages`),
+  // Idle apps: {project, days, notify, traffic, metrics, currency, apps: [{id, status, signals, reasons, monthly_cost, suggestions, ...}], idle, unknown, idle_cost}.
+  idleApps: (name, days) => req('GET', `/api/projects/${enc(name)}/idle` + (days ? `?days=${days}` : '')),
   staleSecrets: (name, all) => req('GET', `/api/projects/${enc(name)}/stale-secrets` + (all ? '?all=true' : '')),
   restoreEnv: (id, version) => req('PATCH', `/api/apps/${enc(id)}`, { env_restore: version }),
   // CI trust rules (keyless deploys from GitHub Actions / GitLab CI).

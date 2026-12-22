@@ -68,6 +68,9 @@ type digestReport struct {
 	Approvals       int            `json:"approvals_waiting"`
 	// StaleSecrets: env keys older than the project's secrets policy allows.
 	StaleSecrets []digestStale `json:"stale_secrets,omitempty"`
+	// IdleApps: apps unused over the project's idle window (idle.go).
+	IdleApps     []digestIdle `json:"idle_apps,omitempty"`
+	IdleCurrency string       `json:"idle_currency,omitempty"`
 	// Partial: waiting changes some (not all) of their approvers approved.
 	Partial []digestPartial `json:"approvals_partial,omitempty"`
 	Errors  []string        `json:"errors,omitempty"` // parts that could not be read
@@ -321,6 +324,12 @@ scan:
 		}
 	}
 
+	if idle, cur, err := s.digestIdleApps(p); err != nil {
+		fail("idle apps", err)
+	} else if len(idle) > 0 {
+		r.IdleApps, r.IdleCurrency = idle, cur
+	}
+
 	if as, err := s.store.ListApprovals(); err == nil {
 		for _, a := range as {
 			if a.Project == project && a.Status == "pending" {
@@ -461,6 +470,29 @@ func (r *digestReport) lines() []string {
 			u = append(u, fmt.Sprintf("%s %s (%s%d d)", k.Owner, k.Key, at, k.AgeDays))
 		}
 		l = append(l, fmt.Sprintf("Stale secrets: %d key(s) not rotated in time: %s", n, strings.Join(u, ", ")))
+	}
+	if n := len(r.IdleApps); n > 0 {
+		var u []string
+		var total float64
+		priced := false
+		for i, a := range r.IdleApps {
+			if a.Cost != nil {
+				total += *a.Cost
+				priced = true
+			}
+			if i == 5 {
+				u = append(u, fmt.Sprintf("and %d more", n-5))
+				continue
+			}
+			if i < 5 {
+				u = append(u, fmt.Sprintf("%s (%s)", a.App, strings.Join(a.Reasons, "; ")))
+			}
+		}
+		cost := ""
+		if priced && r.IdleCurrency != "" {
+			cost = fmt.Sprintf(", about %s %s a month", money2(total), r.IdleCurrency)
+		}
+		l = append(l, fmt.Sprintf("Idle apps: %d unused%s: %s", n, cost, strings.Join(u, ", ")))
 	}
 	if r.Approvals > 0 {
 		l = append(l, fmt.Sprintf("Approvals waiting: %d", r.Approvals))

@@ -450,22 +450,13 @@ func (s *Server) getProjectTraffic(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	hostApp := map[string]string{}
-	var domains []string
+	var mine []*app.App
 	for _, id := range ids {
-		a, err := s.store.Get(id)
-		if err != nil || a.Project != project {
-			continue
-		}
-		// A domain shared at paths counts for the app serving the rest of
-		// it (per host: the stats below are by host).
-		for _, rt := range appRoutes(a, "") {
-			if h := strings.ToLower(rt.Domain); rt.Path == "" || hostApp[h] == "" {
-				hostApp[h] = a.ID
-			}
-			domains = append(domains, rt.Domain)
+		if a, err := s.store.Get(id); err == nil && a.Project == project {
+			mine = append(mine, a)
 		}
 	}
+	hostApp, domains := trafficHostApps(mine)
 	addr, err := s.logStore()
 	switch {
 	case len(domains) == 0:
@@ -486,13 +477,7 @@ func (s *Server) getProjectTraffic(w http.ResponseWriter, r *http.Request) {
 	}
 	per := map[string]*projectTrafficApp{}
 	for _, m := range rows {
-		host, _, _ := strings.Cut(strings.ToLower(m["request.host"]), ":")
-		id := hostApp[host]
-		if id == "" {
-			if _, rest, ok := strings.Cut(host, "."); ok {
-				id = hostApp["*."+rest]
-			}
-		}
+		id := hostAppOf(hostApp, m["request.host"])
 		if id == "" {
 			continue
 		}
@@ -513,4 +498,33 @@ func (s *Server) getProjectTraffic(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(apps, func(i, j int) bool { return apps[i].Requests > apps[j].Requests })
 	out["apps"], out["available"] = apps, true
 	writeJSON(w, out)
+}
+
+// trafficHostApps maps the hosts of apps' routes to the app (lower case):
+// a domain shared at paths counts for the app serving the rest of it
+// (stats by host cannot tell the paths apart).
+func trafficHostApps(apps []*app.App) (hostApp map[string]string, domains []string) {
+	hostApp = map[string]string{}
+	for _, a := range apps {
+		for _, rt := range appRoutes(a, "") {
+			if h := strings.ToLower(rt.Domain); rt.Path == "" || hostApp[h] == "" {
+				hostApp[h] = a.ID
+			}
+			domains = append(domains, rt.Domain)
+		}
+	}
+	return hostApp, domains
+}
+
+// hostAppOf is the app of an access line's host (any port; a wildcard
+// domain covers one label).
+func hostAppOf(hostApp map[string]string, host string) string {
+	host, _, _ = strings.Cut(strings.ToLower(host), ":")
+	if id := hostApp[host]; id != "" {
+		return id
+	}
+	if _, rest, ok := strings.Cut(host, "."); ok {
+		return hostApp["*."+rest]
+	}
+	return ""
 }

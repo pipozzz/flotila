@@ -149,6 +149,57 @@ digest's channels on the 1st: email with an HTML summary and the CSV
 attached, chat channels the totals. The digest itself shows last month's
 total in a line.
 
+## Idle apps
+
+Apps nobody uses still reserve CPU and memory. The project page's **Idle
+apps** card lists them: an app is **idle** when, over the project's
+window (`idle_days`, default 14), all of these hold:
+
+- **no requests** at the edge to its domains, apart from bots (user
+  agents that look like crawlers, monitors and scripts, the same rule as
+  [traffic analytics](/guide/traffic)); an app without domains (a worker)
+  skips this one;
+- **no deploy**: the app's [deploy history](/guide/concepts#deploy-history) has none in
+  the window (an app older than the history: its job's submit time);
+- **low CPU**: its busiest 5 minutes, at the 95th percentile and summed
+  over its instances, stay at or below 5% of what it reserves (at least
+  5 MHz); an app with no instance running in the window counts as low.
+
+Requests come from the edge's access log in
+[central logs](/guide/logs) and CPU from the
+[metrics history](/guide/ui#metrics-history). When one of them is
+not installed, or does not reach back half the window (central logs keep
+7 days by default: a 14-day window counts them), that signal is
+**unknown**, and so is the app: the card says what is missing instead of
+calling it idle. Any request, deploy or busy CPU makes an app **in use**;
+a paused app is listed as paused (it reserves only its volumes).
+
+Each idle app shows why, what it costs a month at the
+[cluster's prices](#prices) (its running instances and volumes, like the
+estimate), and what to do with it:
+
+- `sleep_after`: let a web service with its own domain
+  [sleep](/guide/sleeping) without requests (a request wakes it);
+- pause it: **Pause** on the card scales every service to 0 at once
+  ([pausing apps](/guide/pausing); resume on the app page);
+- delete it (to the [trash](/guide/trash) while the project keeps one).
+
+**Events and the digest.** One replica (under a lease) looks at every
+project's apps hourly and keeps the idle ones in
+`flotila/idle-apps/<project>`. An app found idle sends `app_idle` (see
+[events](/guide/events)) with its reasons and cost, and again once per
+window while it stays idle; the project's
+[digest](/guide/notifications#digests) lists them, the costliest first.
+`idle_days: 0` turns both off (the card still reports over 14 days).
+
+```json
+PUT /api/projects/shop  {"idle_days": 30}
+```
+
+`idle_days` is 0-90 (an admin of the project; left out: kept). `GET
+/api/projects/{project}/idle?days=` reports over another window (1-90)
+without changing it.
+
 ## API
 
 ```
@@ -159,6 +210,7 @@ GET    /api/projects/{project}/costs    the estimate (?environment= for one)
 GET    /api/costs/reports               months with a report per project (its admins; ?project=)
 GET    /api/projects/{project}/cost-reports/{YYYY-MM}   one month (?format=json|csv)
 POST   /api/projects/{project}/cost-reports             the running month now (?format=json|csv)
+GET    /api/projects/{project}/idle                     idle apps (?days= 1-90, default idle_days)
 ```
 
 See the [API reference](/reference/api) for the fields.
