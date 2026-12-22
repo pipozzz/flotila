@@ -7133,6 +7133,72 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("graceful shutdown", func(t *testing.T) {
+		// A service's shutdown: validated, the signal normalized, rendered
+		// as the app task's kill_signal/kill_timeout and the group's
+		// shutdown_delay on a real deploy; a change is in the deploy diff;
+		// a save without it goes back to Nomad's defaults. Self-contained
+		// (its own project): it runs in the first CI half.
+		root.t = t
+		const p = "itstop"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{{"timeout": "31m"}, {"timeout": "100ms"}, {"delay": "6m"}, {"signal": "SIGKILL"}} {
+			web["shutdown"] = bad
+			code, out := root.call("PUT", "/api/apps/"+id, spec)
+			if code != 422 || !strings.Contains(fmt.Sprint(out), "shutdown") {
+				t.Fatalf("%v: %d %v", bad, code, out)
+			}
+		}
+		web["shutdown"] = map[string]any{"timeout": "20s", "signal": "quit", "delay": "2s"}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		waitHealthy(t, root, "apps", id, 0)
+		if sd := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0, "shutdown"); get(sd, "signal") != "SIGQUIT" || get(sd, "timeout") != "20s" || get(sd, "delay") != "2s" {
+			t.Fatalf("stored shutdown %v", sd)
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg := job.TaskGroups[0]
+		if tg.ShutdownDelay == nil || *tg.ShutdownDelay != 2*time.Second {
+			t.Fatalf("shutdown_delay %v", tg.ShutdownDelay)
+		}
+		task := tg.Tasks[len(tg.Tasks)-1]
+		if task.Name != "app" || task.KillTimeout == nil || *task.KillTimeout != 20*time.Second || task.KillSignal != "SIGQUIT" {
+			t.Fatalf("task %s: kill_timeout %v kill_signal %q", task.Name, task.KillTimeout, task.KillSignal)
+		}
+		// A changed timeout is a new deploy whose changes name it.
+		web["shutdown"] = map[string]any{"timeout": "25s", "signal": "SIGQUIT", "delay": "2s"}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		rs := root.must(200, "GET", "/api/apps/"+id+"/deploys", nil).([]any)
+		found := false
+		for _, r := range rs {
+			found = found || strings.Contains(fmt.Sprint(get(r, "changes")), "services[web].shutdown.timeout")
+		}
+		if !found {
+			t.Fatalf("deploys: %v", rs)
+		}
+		// Without it: Nomad's defaults again.
+		delete(web, "shutdown")
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		if job, _, err = nc.Jobs().Info(id, nil); err != nil {
+			t.Fatal(err)
+		}
+		tg = job.TaskGroups[0]
+		task = tg.Tasks[len(tg.Tasks)-1]
+		if tg.ShutdownDelay != nil && *tg.ShutdownDelay != 0 || task.KillSignal != "" || task.KillTimeout != nil && *task.KillTimeout != 5*time.Second {
+			t.Fatalf("defaults: delay %v signal %q timeout %v", tg.ShutdownDelay, task.KillSignal, task.KillTimeout)
+		}
+		if sv := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0); get(sv, "shutdown") != nil {
+			t.Fatalf("stored service %v", sv)
+		}
+	})
+
 	run("volume backups", func(t *testing.T) {
 		// backup kind volumes: a backup group per service on its volumes'
 		// node; a restore stops the service, restores and starts it again.

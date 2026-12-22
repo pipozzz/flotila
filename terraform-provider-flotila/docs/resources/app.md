@@ -107,6 +107,7 @@ Optional:
 - `rewrites` (Attributes List) Path rewrites at the edge: the app gets the request at another path (the query string stays). Applied in order after the redirects, each on the path the ones before it left, before strip_prefix. Needs domains. (see [below for nested schema](#nestedatt--services--rewrites))
 - `schedule` (Attributes List) Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance. (see [below for nested schema](#nestedatt--services--schedule))
 - `schedule_time_zone` (String) IANA time zone of the schedule (default UTC).
+- `shutdown` (Attributes) How an instance stops (docs: Concepts, Graceful shutdown): it leaves the edge, waits delay, gets signal, and is killed after timeout. (see [below for nested schema](#nestedatt--services--shutdown))
 - `sidecars` (Attributes List) Extra tasks in the service's group (at most 5): a sidecar running next to the app, an init task that must exit 0 before the app starts, or a post_stop task run after it stops. They share the instance's network (localhost) and /alloc (docs: Sidecar and init tasks). (see [below for nested schema](#nestedatt--services--sidecars))
 - `sign_in` (Attributes) Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila). (see [below for nested schema](#nestedatt--services--sign_in))
 - `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
@@ -330,6 +331,16 @@ Optional:
 - `count` (Number) Instances (without autoscale); with autoscale only 0.
 - `max` (Number) Autoscale maximum while the entry is in force.
 - `min` (Number) Autoscale minimum while the entry is in force.
+
+
+<a id="nestedatt--services--shutdown"></a>
+### Nested Schema for `services.shutdown`
+
+Optional:
+
+- `delay` (String) Wait between leaving the edge's rotation and the signal (the group's shutdown_delay), 0-5m; default none.
+- `signal` (String) Signal sent to the app task first: SIGTERM (default), SIGINT, SIGQUIT, SIGHUP, SIGUSR1, SIGUSR2 or SIGWINCH.
+- `timeout` (String) How long the app may take to exit after the signal before it is killed (Nomad's kill_timeout), 1s-30m; default 5s. Nomad clients cap it at their max_kill_timeout (bootstrap.sh sets 30m).
 
 
 <a id="nestedatt--services--sidecars"></a>

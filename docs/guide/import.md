@@ -131,7 +131,8 @@ project.
   `standard` 1 CPU / 2 GB, `pro` 2 CPUs / 4 GB …): right-size it later
   ([right-sizing](/guide/rightsizing)). `numInstances` is the count,
   `scaling` [autoscaling](/guide/app-autoscaling) (min, max, CPU/memory
-  target).
+  target), `maxShutdownDelaySeconds` the
+  [shutdown](/guide/concepts#graceful-shutdown) timeout.
 - **disk** is a [volume](/guide/volumes) at `mountPath` (no size: it grows
   with the node's disk); such a service runs one instance.
 - **envVars**: `value` copied; `generateValue` random; `sync: false` a

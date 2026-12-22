@@ -207,8 +207,14 @@ func TestConvert(t *testing.T) {
 			"apps.api.services.0.health.interval":     "2s",
 			"apps.api.services.0.health.timeout":      "1s",
 			"apps.quiet.services.0.health":            nil,
+			"apps.web.services.0.shutdown.timeout":    "1m30s",
+			"apps.web.services.0.shutdown.signal":     "SIGQUIT",
+			"apps.worker.services.0.shutdown.timeout": "30m",
+			"apps.worker.services.0.shutdown.signal":  nil,
+			"apps.quiet.services.0.shutdown":          nil,
 		}, warn: []string{"web: healthcheck: an instance is restarted after 4", "api: healthcheck interval 1s: flotila allows 2s-5m, 2s is used",
-			"timeout 3s: flotila's must be shorter than the interval, 1s is used"}},
+			"timeout 3s: flotila's must be shorter than the interval, 1s is used", "worker: stop_grace_period 2h: flotila allows 1s-30m, 30m is used",
+			"worker: stop_signal SIGKILL dropped"}},
 
 		{file: "listenv.yml", want: map[string]any{
 			"apps.kuma.env.TZ": "Europe/Bratislava",

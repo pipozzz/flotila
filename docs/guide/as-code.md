@@ -121,7 +121,8 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   healthcheck ([health check](/guide/concepts#health-checks): a test that
   fetches `http://localhost…/path` on the service's port is `health_path`,
   any other a `command` check; interval, timeout, retries → `failures`,
-  start_period → `grace`), Traefik `Host()` / caddy / `VIRTUAL_HOST` →
+  start_period → `grace`), `stop_grace_period` / `stop_signal` →
+  [shutdown](/guide/concepts#graceful-shutdown) timeout and signal, Traefik `Host()` / caddy / `VIRTUAL_HOST` →
   domains. `build:` with a git URL becomes `source`; a local one leaves
   `image: ""` and plan fails until you set it. Services with the same image
   and env become one app (web + worker); `restart: "no"` gets count 0.

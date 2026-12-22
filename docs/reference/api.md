@@ -545,6 +545,11 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  with the ready nodes' GPUs when none can satisfy a new or changed
                                  one), "disk_mb" (ephemeral disk, 10-1048576, default Nomad's
                                  300); see [Concepts](/guide/concepts#gpus-and-ephemeral-disk)
+                                 "shutdown":{"timeout" 1s-30m (kill_timeout, default 5s),
+                                 "signal" SIGTERM|SIGINT|SIGQUIT|SIGHUP|SIGUSR1|SIGUSR2|SIGWINCH,
+                                 "delay" 0-5m (shutdown_delay: out of the edge before the
+                                 signal)} on the app task; see
+                                 [Concepts](/guide/concepts#graceful-shutdown)
                                  "sidecars":[{"name","image","command":[…],"lifecycle":
                                  "sidecar"|"init"|"post_stop","env":{…},"inherit_env":true,
                                  "cpu","memory_mb"}] (at most 5 per service; names not app or

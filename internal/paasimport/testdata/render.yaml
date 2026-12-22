@@ -13,6 +13,7 @@ services:
     healthCheckPath: /healthz
     plan: standard
     numInstances: 2
+    maxShutdownDelaySeconds: 60
     domains:
       - api.example.com
       - not_a_domain

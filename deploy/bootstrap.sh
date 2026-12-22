@@ -895,6 +895,8 @@ client {
   enabled = true
   # Task ports (apps, databases) are published on this interface only.
   network_interface = "$IFACE"
+  # A service's shutdown timeout may be up to 30m (Nomad's default cap: 30s).
+  max_kill_timeout = "30m"
 EOF
 	# shellcheck disable=SC2046
 	[ "$ROLE" = server ] || cat <<EOF

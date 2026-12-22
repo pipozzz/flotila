@@ -160,6 +160,9 @@ type Service struct {
 	// ephemeral disk, 0 = Nomad's default (gpu.go).
 	GPU    *GPU `json:"gpu,omitempty"`
 	DiskMB int  `json:"disk_mb,omitempty"`
+	// Shutdown: how an instance stops (signal, timeout, delay after it
+	// leaves the edge; shutdown.go).
+	Shutdown *Shutdown `json:"shutdown,omitempty"`
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
@@ -578,6 +581,7 @@ func (sv *Service) validate() []error {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
 	errs = append(errs, sv.validateGPU(pre)...)
+	errs = append(errs, sv.validateShutdown(pre)...)
 	errs = append(errs, sv.validateEdge(pre)...)
 	errs = append(errs, sv.validatePath(pre)...)
 	errs = append(errs, sv.validateSignIn(pre)...)
@@ -747,6 +751,7 @@ func (a *App) Defaults() {
 		sv.normalizeEdge()
 		sv.normalizePath()
 		sv.normalizeGPU()
+		sv.normalizeShutdown()
 		if sv.SignIn != nil {
 			sv.SignIn.normalize()
 		}

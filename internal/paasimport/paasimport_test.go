@@ -283,6 +283,7 @@ func TestRender(t *testing.T) {
 		"apps.api.services.0.domains":                   []any{"api.example.com"},
 		"apps.api.services.0.health_path":               "/healthz",
 		"apps.api.services.0.count":                     2,
+		"apps.api.services.0.shutdown":                  map[string]any{"timeout": "60s"},
 		"apps.api.services.0.cpu":                       1000,
 		"apps.api.services.0.memory_mb":                 2048,
 		"apps.api.services.0.command":                   []any{"npm", "start"},

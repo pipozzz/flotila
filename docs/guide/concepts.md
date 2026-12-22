@@ -328,6 +328,49 @@ service card shows the check. flotila.yaml and Terraform
 (`services.health`) carry it, and the
 [compose import](/guide/as-code#from-docker-compose) maps `healthcheck`.
 
+## Graceful shutdown
+
+When an instance stops (a deploy replaces it, it is scaled down, its node
+is drained), Nomad first takes it out of Consul, so the edge stops
+sending it new requests, then signals the app and kills it if it has not
+exited in time. A service's `shutdown` tunes each step:
+
+```json
+{"services":[{"name":"web","port":8080,"count":2,
+  "shutdown":{"delay":"5s","signal":"SIGQUIT","timeout":"1m"}}]}
+```
+
+| Field | Nomad | Default | Range |
+|-------|-------|---------|-------|
+| `delay` | the group's `shutdown_delay`: the wait between leaving the edge's rotation and the signal | none | 0-5m |
+| `signal` | the app task's `kill_signal` | `SIGTERM` | `SIGTERM`, `SIGINT`, `SIGQUIT`, `SIGHUP`, `SIGUSR1`, `SIGUSR2`, `SIGWINCH` |
+| `timeout` | the app task's `kill_timeout`: how long the app may take to exit after the signal before it is killed | 5s | 1s-30m |
+
+- Use `delay` when requests that the edge routed a moment before still
+  arrive, or a web server stops accepting at once on the signal: a few
+  seconds let the edge see the change and in-flight requests finish.
+- Use `timeout` for workers that finish their current job before they
+  exit (Sidekiq, Celery, queue consumers) and servers that drain
+  long requests. A deploy, a drain and a scale-down take that much
+  longer per instance.
+- `signal` is for images that stop on something other than SIGTERM:
+  nginx and php-fpm finish their requests on SIGQUIT, Apache's httpd on
+  SIGWINCH. A signal is written with or without `SIG` and in any case;
+  it is stored as `SIGQUIT`.
+- Only the app task gets the signal and timeout:
+  [sidecars](/guide/sidecars) keep Nomad's defaults.
+- A Nomad client cuts any `timeout` to its `max_kill_timeout` (30s by
+  default). Nodes set up by `bootstrap.sh` allow 30m; on other clients
+  add `max_kill_timeout = "30m"` to the `client` block.
+
+The change shows in the [deploy diff](#deploy-history) and
+is exported with the app. In the UI: **Graceful shutdown** on each service
+in the app form; the service card shows the settings. Terraform:
+`services.shutdown` of `flotila_app`. The
+[compose import](/guide/as-code#from-docker-compose) maps
+`stop_grace_period` (the timeout) and `stop_signal`, the
+[Render import](/guide/import) `maxShutdownDelaySeconds`.
+
 ## Why a deploy failed
 
 When a deploy fails or does not get healthy, the app's page says why in
