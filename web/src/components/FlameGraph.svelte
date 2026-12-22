@@ -66,8 +66,14 @@
 
   const view = $derived.by(() => {
     const z = zoom !== null ? model.list[zoom] : null
-    return z ? { x0: z.x, x1: z.x + z.w, level: z.level } : { x0: 0, x1: model.total || 1, level: 0 }
+    if (!z) return { x0: 0, x1: model.total || 1, level: 0, up: new Set() }
+    // The zoomed node's ancestors: the only frames drawn above it.
+    const up = new Set()
+    for (let p = z.parent; p >= 0; p = model.list[p].parent) up.add(p)
+    return { x0: z.x, x1: z.x + z.w, level: z.level, up }
   })
+  // A frame is on screen: an ancestor of the zoomed frame or inside its range.
+  const visible = (n) => (n.level < view.level ? view.up.has(n.i) : n.x + n.w > view.x0 && n.x < view.x1 && n.w > 0)
 
   const needle = $derived(search.trim().toLowerCase())
   const matches = (n) => needle && n.name.toLowerCase().includes(needle)
@@ -148,6 +154,7 @@
     const { x0, x1, level: zl } = view
     const scale = width / (x1 - x0)
     for (const n of model.list) {
+      if (n.level < zl && !view.up.has(n.i)) continue
       const ax = n.level < zl ? 0 : (n.x - x0) * scale
       const aw = n.level < zl ? width : n.w * scale
       if (ax + aw <= 0 || ax >= width || aw < 0.5) continue
@@ -233,13 +240,23 @@
     if (e.key === 'ArrowUp') next = n.parent >= 0 ? n.parent : null
     else if (e.key === 'ArrowDown') next = n.children.length ? n.children.reduce((a, b) => (model.list[b].w > model.list[a].w ? b : a)) : null
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      const row = model.levels[n.level]
-      const k = row.indexOf(cur) + (e.key === 'ArrowLeft' ? -1 : 1)
-      next = row[k] ?? null
+      // The next frame on screen in this row (not one hidden by the zoom).
+      const row = model.levels[n.level], step = e.key === 'ArrowLeft' ? -1 : 1
+      for (let k = row.indexOf(cur) + step; k >= 0 && k < row.length; k += step) {
+        if (visible(model.list[row[k]])) { next = row[k]; break }
+      }
     } else return
     e.preventDefault()
     if (next !== null) cursor = next
     else if (cursor === null) cursor = cur
+    reveal(cursor)
+  }
+  // Scroll the focused frame's row into the graph's scrolled area.
+  function reveal(i) {
+    if (!wrap || i === null) return
+    const y = model.list[i].level * ROW
+    if (y < wrap.scrollTop) wrap.scrollTop = y
+    else if (y + ROW > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = y + ROW - wrap.clientHeight
   }
 
   const share = (v, of) => (of ? `${(Math.round((v / of) * 1000) / 10).toLocaleString('en')} %` : '–')

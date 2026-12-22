@@ -7,9 +7,9 @@ import (
 )
 
 // ProfileName is the Pyroscope application name (its service_name label)
-// of an app's service: the app's ID and the service joined by "--". IDs
-// and service names have single dashes only, so the name splits back into
-// one (app, service) pair, and the control plane selects one service's
+// of an app's service: the app's ID and the service joined by "--".
+// Project, environment, app and service names have single dashes only, so
+// the name splits back into one (app, service) pair, and the control plane selects one service's
 // profiles by this exact label value (server/profiles.go).
 func ProfileName(appID, service string) string {
 	return appID + "--" + service

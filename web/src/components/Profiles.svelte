@@ -48,11 +48,12 @@
   $effect(() => { service; range; status; loadTypes() })
 
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
-  const windows = $derived.by(() => {
+  // Computed at each load (not a $derived: Refresh must move the windows to now).
+  const windowsNow = () => {
     const now = Math.floor(Date.now() / 6e4) * 6e4, d = spans[range]
     const shift = baseline === 'previous' ? d : baseline === 'day' ? 864e5 : 6048e5
     return { right: [now - d, now], left: [now - d - shift, now - shift] }
-  })
+  }
   let seq = 0
   async function load() {
     if (!type) { data = null; return }
@@ -60,13 +61,13 @@
     loading = true; error = ''
     try {
       let r
-      if (mode === 'diff') {
-        const w = windows
+      const w = mode === 'diff' ? windowsNow() : null
+      if (w) {
         r = await api.profileDiff(id, new URLSearchParams({ service, type, left_from: iso(w.left[0]), left_to: iso(w.left[1]), right_from: iso(w.right[0]), right_to: iso(w.right[1]) }))
       } else {
         r = await api.profile(id, new URLSearchParams({ service, type, range }))
       }
-      if (my === seq) data = { ...r, diff: mode === 'diff', windows: mode === 'diff' ? windows : null }
+      if (my === seq) data = { ...r, diff: !!w, windows: w }
     } catch (e) { if (my === seq) { error = e.message; data = null } } finally { if (my === seq) loading = false }
   }
   $effect(() => { type; mode; baseline; load() })

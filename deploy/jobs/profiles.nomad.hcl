@@ -81,13 +81,17 @@ job "flotila-profiles" {
       config {
         image = var.image
         ports = ["http"]
-        # The data directories are relative (./data): on the sticky disk.
+        # The data directories are relative (./data, ./data/v2/...): on the
+        # sticky disk. /alloc/data is 0777, so the image's non-root user
+        # (pyroscope, 10001) can write it.
         work_dir = "/alloc/data"
         args = [
           "-target=all",
           "-server.http-listen-port=4040",
           "-retention-period=${var.retention}",
           "-log.level=warn",
+          # No anonymous usage reports to Grafana Labs from the cluster.
+          "-usage-stats.enabled=false",
         ]
       }
 
