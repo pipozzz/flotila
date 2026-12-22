@@ -38,7 +38,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
@@ -151,6 +151,11 @@ const devUsage = `
                                                env and databases (-i: a terminal,
                                                default when stdin is one; -d: start
                                                and print its ID)
+  flotila cron    -a APP                       cron entries: schedule, next and last run
+  flotila cron    -a APP runs NAME [-n 20] [-status failed] [-log] [-json]
+                                               an entry's runs of the last 30 days: exit
+                                               code, duration, the last lines of output
+  flotila cron    -a APP run NAME              start a run now (deployer)
   flotila canary -a APP [promote|abort|weight N] [-s service]
                                                a canary or blue-green version waiting
                                                for promotion: show, promote, abort, or

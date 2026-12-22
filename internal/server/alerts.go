@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -59,6 +60,8 @@ var alertKinds = []alertKind{
 	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"quota_exceeded", "Quota exceeded", "percent", 100, 0, true, false, "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before."},
 	{"db_wraparound", "Transaction ID wraparound", "percent", 50, 0, true, false, "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down."},
+	{"cron_missed", "Cron run missed", "", 0, 0, true, false, "A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run)."},
+	{"cron_slow", "Cron run slow", "", 0, 0, true, false, "The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
 	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
@@ -197,6 +200,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	// reserved and memory_max_mb (memory_high compares with the limit).
 	bursts := map[string][2]int{}
 	paused := map[string]bool{} // paused apps (pause.go): scaled to 0 on purpose
+	var crons []*app.App        // apps with cron entries (cron_missed, cron_slow)
 	if names, err := s.store.List(); err == nil {
 		for _, n := range names {
 			if a, err := s.store.Get(n); err == nil {
@@ -204,6 +208,9 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 				if a.IsPaused() {
 					paused[n] = true
 					continue // its domains answer with the maintenance page
+				}
+				if len(a.Cron) > 0 {
+					crons = append(crons, a)
 				}
 				for _, sv := range a.Services {
 					if sv.Bursts() {
@@ -250,8 +257,10 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 
 	// Services running fewer instances than they should.
 	jobs, _, err := s.nomad.Jobs().List(stale)
+	cronJobs := jobs // nil: unknown (cron_missed)
 	if err != nil {
 		unknown = append(unknown, "service_down/")
+		cronJobs = nil
 	}
 	for _, j := range jobs {
 		_, ours := refs[j.ID]
@@ -316,6 +325,10 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 			}
 		}
 	}
+
+	// Cron entries that missed a run or run too long (cronruns.go).
+	cs, cu := s.cronAlertObservations(crons, cronJobs, now)
+	out, unknown = append(out, cs...), append(unknown, cu...)
 
 	// Uptime checks failing now.
 	if cs, err := s.checkObservations(); err != nil {

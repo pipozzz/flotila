@@ -333,6 +333,7 @@ var routeScopes = map[string]string{
 	// logs
 	"GET /api/apps/{name}/builds/{id}/logs": scopeLogs,
 	"GET /api/apps/{name}/logs":             scopeLogs,
+	"GET /api/apps/{name}/cron/{cron}/runs": scopeLogs,
 	"GET /api/dbs/{name}/logs":              scopeLogs,
 	"GET /api/logs":                         scopeLogs,
 	"GET /api/logs/searches":                scopeLogs,

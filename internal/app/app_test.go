@@ -166,3 +166,15 @@ func TestUploadSource(t *testing.T) {
 		t.Fatalf("no repo and no upload: %v", err)
 	}
 }
+
+func TestCronAlertBounds(t *testing.T) {
+	for _, tc := range []struct {
+		max, grace string
+		ok         bool
+	}{{"", "", true}, {"30m", "10m", true}, {"5s", "", false}, {"", "30s", false}, {"200h", "", false}, {"soon", "", false}} {
+		c := Cron{Name: "x", Schedule: "0 * * * *", Command: []string{"true"}, CPU: 100, MemoryMB: 64, MaxDuration: tc.max, Grace: tc.grace}
+		if errs := c.validate(); (len(errs) == 0) != tc.ok {
+			t.Errorf("%q %q: %v", tc.max, tc.grace, errs)
+		}
+	}
+}

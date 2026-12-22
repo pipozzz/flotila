@@ -957,6 +957,12 @@ DELETE /api/apps/{id}           204; a git app that others follow (source.from_a
                                  {"app","warnings":[...]}: its followers are detached (image apps
                                  that keep the image they run)
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
+GET    /api/apps/{id}/cron/{name}/runs[?limit=50&status=failed]   the entry's recorded runs of
+                                 30 days, newest first: {"name","since","max_duration","grace",
+                                 "stats":{"runs","succeeded","failed","avg_seconds","max_seconds",
+                                 "slow"},"runs":[{"id","started","finished","status","exit_code",
+                                 "alloc","error","log"}]} (limit 1-150; scope logs); see
+                                 [Cron jobs](/guide/cron#run-history)
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/release  the release command's latest run: {"command","image","released",
                                  "status":"none|running|succeeded|failed","pending","attempt",

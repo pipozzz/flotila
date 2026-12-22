@@ -226,7 +226,13 @@
   const cronRow = (c = {}) => ({
     key: ++seq, name: c.name ?? '', schedule: c.schedule ?? '0 3 * * *', time_zone: c.time_zone ?? '',
     command: formatCommand(c.command), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
+    max_duration: c.max_duration ?? '', grace: c.grace ?? '',
   })
+  // A Go duration ("90s", "1h30m") in seconds; NaN when it is not one.
+  const durSecs = (v) => {
+    const m = v.trim().match(/^((\d+(\.\d+)?)(h|m|s))+$/) ? [...v.trim().matchAll(/(\d+(?:\.\d+)?)(h|m|s)/g)] : null
+    return m ? m.reduce((t, x) => t + +x[1] * { h: 3600, m: 60, s: 1 }[x[2]], 0) : NaN
+  }
   let cron = $state([])
   let release = $state('')
   let links = $state({}) // dbId -> { on, env, parts: {host: 'DB_HOST', …}, adv }
@@ -482,6 +488,9 @@
       seenCron.add(c.name)
       if (c.schedule.trim().split(/\s+/).length !== 5) e[`c${i}.schedule`] = 'Five fields: minute hour day month weekday.'
       if (!parseCommand(c.command).length) e[`c${i}.command`] = 'Enter the command to run.'
+      const md = durSecs(c.max_duration), gr = durSecs(c.grace)
+      if (c.max_duration.trim() && !(md >= 10 && md <= 168 * 3600)) e[`c${i}.max`] = 'A duration from 10s to 168h, e.g. 30m.'
+      if (c.grace.trim() && !(gr >= 60 && gr <= 168 * 3600)) e[`c${i}.grace`] = 'A duration from 1m to 168h, e.g. 10m.'
     })
     if (mode === 'git' || mode === 'upload') {
       const ba = buildArgsError(src.build_args)
@@ -655,6 +664,7 @@
     b.cron = cron.map((c) => ({
       name: c.name, schedule: c.schedule.trim().replace(/\s+/g, ' '), command: parseCommand(c.command),
       cpu: +c.cpu, memory_mb: +c.memory_mb, ...(c.time_zone.trim() ? { time_zone: c.time_zone.trim() } : {}), ...(c.on ? {} : { suspended: true }),
+      ...(c.max_duration.trim() ? { max_duration: c.max_duration.trim() } : {}), ...(c.grace.trim() ? { grace: c.grace.trim() } : {}),
     }))
     b.release = parseCommand(release)
     b.labels = tagsToLabels(labels)
@@ -1755,6 +1765,12 @@
                 </div>
                 <Field label="CPU" id="c{c.key}-cpu"><Stepper id="c{c.key}-cpu" bind:value={c.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
                 <Field label="Memory" id="c{c.key}-mem"><Stepper id="c{c.key}-mem" bind:value={c.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+                <Field label="Max duration" id="c{c.key}-max" optional error={err(`c${i}.max`)} hint="A run taking longer raises the cron_slow alert.">
+                  <input id="c{c.key}-max" class="input mono" bind:value={c.max_duration} placeholder="30m" autocomplete="off" aria-invalid={!!err(`c${i}.max`)} />
+                </Field>
+                <Field label="Grace" id="c{c.key}-grace" optional error={err(`c${i}.grace`)} hint="No run started this long after a scheduled time raises cron_missed.">
+                  <input id="c{c.key}-grace" class="input mono" bind:value={c.grace} placeholder="10m" autocomplete="off" aria-invalid={!!err(`c${i}.grace`)} />
+                </Field>
               </div>
             </article>
           {:else}

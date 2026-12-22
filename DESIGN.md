@@ -592,6 +592,26 @@ children with failed or lost allocations, carrying the parent's meta).
 Copies of an environment get the entries suspended (`periodic.enabled =
 false`), since a cron job acts on the outside world.
 
+- **Run history** (`server/cronruns.go`, `store/cronruns.go`): Nomad's
+  job GC removes children after hours, so one replica under a lease copies
+  each run into `flotila/cron-runs/<app>/<entry>` twice (seen running, then
+  final with exit code and log tail) and never touches a final run again,
+  which keeps the loop to one job list plus allocation reads for unfinished
+  runs. One variable per entry, bounded (30 days, 150 runs, log tails 1 KiB
+  on the newest 20, and a 48 KiB size check that drops the oldest) instead
+  of one per run or per day: the Cron tab and the alerts read it in one
+  call, and Nomad caps a variable at 64 KiB. The tail is read with
+  `ReadAt` from the end of the newest log file, never the whole file.
+- **cron_missed and cron_slow are alerts (conditions), not events**: they
+  last until the next good run, so they resolve. Both are opt-in per entry
+  (`grace`, `max_duration`). Missed is judged from the latest of the newest
+  run's start, the history's `since` and the periodic job's submit time
+  (a save, a resume or a new image re-registers it), so a resumed or new
+  entry is not "missed" for times it could not have run; the next
+  scheduled time after that plus the grace is the deadline. A run that
+  Nomad collected while still recorded as running becomes `lost`, so a
+  stale record cannot keep `cron_slow` firing.
+
 ### Terminal
 `GET …/exec` upgrades to a websocket (gorilla/websocket, already a Nomad API
 dependency) and runs `Allocations().Exec` with a TTY, piping frames both
