@@ -15,6 +15,8 @@ test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against 
 test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
+test/bootstrap/fresh.sh              # alone: three servers as a new user builds them (backups, registry,
+                                     # an uploaded site built and run on every node, edge, --rotate-token)
 test/bootstrap/single.sh             # alone (not after up.sh): one node with only a public address:
                                      # preflight, single-node mode on flotila0, summary, restart, --private-ip
 ```
@@ -33,6 +35,19 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
 - Nomad CLI on a node: `docker exec -it bs1 bash -l` (sets `NOMAD_ADDR`
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
+
+## Results (2026-12-22, three servers, `fresh.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+| Scenario | Result |
+|---|---|
+| `up.sh` NODES=3 with a restic REST server and `--admin-allow private` | 243 s; 3 Raft servers, 3 nodes ready; summary: health with 0 failures, no NO BACKUPS box |
+| Build registry out of the box | zot running on bs1's private address, answers 401 to anonymous requests from bs2; every node's `daemon.json` lists it and 127.0.0.0/8 |
+| Static site uploaded (`source.upload` + `static`), count 3, spread over nodes | built in the cluster, pushed to the registry, pulled and healthy on all three nodes |
+| Edge on every node | the site over https through 10.88.0.11, .12 and .13 |
+| Backups | Raft snapshot in the REST repository; the repository in `GET /api/backups/repository` |
+| `--rotate-token` | new token in the file, the API answers it, the old one 401 |
+| First minutes: events and alerts | only the build and deploy; `disk_high` pending from the host's real disk use; certificates fail for `.localhost` (Caddy's internal CA, no ACME), staging certificates now warn (#545) |
+| Not covered | admin UI refused from a public address (the test has none), bs4 as a client (covered 2026-12-10) |
 
 ## Results (2026-12-22, single node, `single.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 

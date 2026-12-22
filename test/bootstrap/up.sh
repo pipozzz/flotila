@@ -50,12 +50,16 @@ run() { # node args...
   # Older Nomad/Consul to upgrade from (upgrade.sh): NOMAD_VERSION/CONSUL_VERSION.
   [ -z "${NOMAD_VERSION:-}" ] || bk+=(-e NOMAD_VERSION)
   [ -z "${CONSUL_VERSION:-}" ] || bk+=(-e CONSUL_VERSION)
+  # A host with little free disk: LOGS_MAX_DISK_MB=1000 up.sh (preflight).
+  [ -z "${LOGS_MAX_DISK_MB:-}" ] || bk+=(-e LOGS_MAX_DISK_MB)
   docker exec ${bk[@]+"${bk[@]}"} "$n" sh /root/flotila/deploy/bootstrap.sh --src /root/flotila --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG "$@"
 }
 
 start bs1 10.88.0.11
 sleep 3
-run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000 ${RESTORE:+--restore "$RESTORE"}
+# BS1_ARGS: more flags for the first node (fresh.sh: --admin-allow private).
+# shellcheck disable=SC2086
+run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000 ${RESTORE:+--restore "$RESTORE"} ${BS1_ARGS:-}
 out=$(docker exec bs1 sh /root/flotila/deploy/bootstrap.sh --join-command)
 jtok=$(printf '%s\n' "$out" | sed -n 's/.*--join-token \([0-9a-f-]*\).*/\1/p')
 pin=$(printf '%s\n' "$out" | sed -n "s/.*--pin '\([^']*\)'.*/\1/p")
