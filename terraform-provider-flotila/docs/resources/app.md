@@ -438,11 +438,12 @@ Optional:
 - `config_path` (String) A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference.
 - `context` (String) Subdirectory.
 - `dockerfile` (String)
+- `from_app` (String) The ID of a git app of the same project (<project>--<environment>--<name>) whose builds this app deploys: no repository and no builds of its own, every other source attribute left out. Each successful build of that app is deployed here too (freezes and approvals apply).
 - `git` (String) Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews.
 - `github` (String) Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app.
 - `keep_images` (Number) Newest build images kept in the build registry (1-1000; default: the cluster's, 20). Images in use (the current one, deploys of the rollback window, running allocations) are always kept.
 - `ref` (String) Branch, tag or commit (default main).
-- `repo` (String) https URL (required unless upload).
+- `repo` (String) https URL (required unless upload or from_app).
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.
 - `upload` (Boolean) No repository: the app is built only from directories uploaded with flotila deploy -dir.
 - `watch_paths` (List of String) Glob patterns relative to the repository root (`**` for any directories, `!` in front excludes, e.g. ["services/api/**", "!**/*.md"]): a push builds only when one of its changed files matches. Empty: every push builds. Manual builds and deploy hooks always build.

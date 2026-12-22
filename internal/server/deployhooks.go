@@ -335,7 +335,10 @@ func (s *Server) hookCall(w http.ResponseWriter, r *http.Request, h *store.Deplo
 // code and error are the handler's.
 func (s *Server) runHook(ctx context.Context, h *store.DeployHook, a *app.App, ref, tag string, res *hookResult) (int, error) {
 	id := worker("hook:"+a.ID+"/"+h.Name, "deploy hook", []string{a.Project})
-	if a.Source != nil {
+	if f := a.FollowsApp(); f != "" && (ref != "" || tag != "") {
+		return 422, errors.New("the app deploys the builds of app " + f + " (source.from_app): its hooks redeploy; a hook of that app builds")
+	}
+	if a.Builds() {
 		res.Action = "build"
 		if tag != "" {
 			return 422, errors.New("tag: a git app builds its own image; give a ref")

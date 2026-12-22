@@ -255,7 +255,7 @@ func (s *Server) cloneApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if c.Source != nil && c.Source.GitHub == "" && c.Source.Git == "" {
+	if c.Builds() && c.Source.GitHub == "" && c.Source.Git == "" {
 		// A plain repository's token (connection sources get theirs per build).
 		c.Source.Token, _ = s.store.GitToken(render.SystemNamespace, render.BuildJobID(src.ID))
 	}

@@ -16950,6 +16950,108 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("from app builds", func(t *testing.T) {
+		// source.from_app: a follower deploys each successful build of a
+		// git app of its project; freezes hold it; deleting the source
+		// detaches it. The builds are fake jobs, as in "repository config".
+		root.t = t
+		const pr = "itfollow"
+		src, fol := pr+"--staging--web", pr+"--prod--worker"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+src, nil)
+		defer root.call("DELETE", "/api/apps/"+fol, nil)
+		svc := []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}
+		follow := func(from string, extra map[string]any) map[string]any {
+			s := map[string]any{"from_app": from}
+			maps.Copy(s, extra)
+			return map[string]any{"source": s, "services": svc}
+		}
+		root.must(422, "PUT", "/api/apps/"+fol, follow(src, nil)) // no such app yet
+		root.must(200, "PUT", "/api/apps/"+src, map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web"}, "services": svc})
+		root.must(422, "PUT", "/api/apps/"+fol, follow(src, map[string]any{"repo": "https://github.com/acme/web"}))
+		root.must(422, "PUT", "/api/apps/"+fol, follow("other--staging--web", nil))
+		if r := root.must(200, "PUT", "/api/apps/"+fol, follow(src, nil)); get(r, "waiting") != "build" || get(r, "from_app") != src {
+			t.Fatalf("follower before the first build: %v", r)
+		}
+		root.must(422, "PUT", "/api/apps/"+pr+"--prod--chain", follow(fol, nil)) // no chains
+		root.must(422, "PUT", "/api/apps/"+src, map[string]any{"image": "busybox:1.37", "services": svc})
+		root.must(409, "POST", "/api/apps/"+fol+"/build", map[string]any{})
+		if a := root.must(200, "GET", "/api/apps/"+fol, nil); get(a, "app", "source", "from_app") != src || get(a, "app", "source", "ref") != nil || get(a, "webhook_url_path") != nil {
+			t.Fatalf("follower: %v", a)
+		}
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		build := func(buildID, image string) {
+			t.Helper()
+			fake := api.NewBatchJob(render.BuildJobID(src), render.BuildJobID(src), "", 60)
+			fake.Namespace = ptrTo(render.SystemNamespace)
+			fake.Datacenters = []string{"*"}
+			fake.Meta = map[string]string{"flotila": "build", "flotila.app": src, "flotila.build": buildID, "flotila.ref": "main", "flotila.image": image}
+			tg := api.NewTaskGroup("build", 1)
+			tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
+			tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
+			task := api.NewTask("build", "docker")
+			task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c", "echo building"}}
+			task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
+			tg.AddTask(task)
+			fake.AddTaskGroup(tg)
+			if _, _, err := nc.Jobs().Register(fake, &api.WriteOptions{Namespace: render.SystemNamespace}); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+				j, _, _ := nc.Jobs().Info(render.BuildJobID(src), sysq)
+				allocs, _, _ := nc.Jobs().Allocations(render.BuildJobID(src), false, sysq)
+				done := false
+				for _, al := range allocs {
+					if j != nil && al.JobVersion == *j.Version && al.ClientStatus == "complete" {
+						done = true
+					}
+				}
+				if done {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("fake build %s did not finish", buildID)
+				}
+			}
+			s.reconcileOnce()
+		}
+		image := func(id string) any { return get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "image") }
+		build("20261221-100000-aaaaaa", "busybox:1.37")
+		if image(src) != "busybox:1.37" || image(fol) != "busybox:1.37" {
+			t.Fatalf("first build: %v %v", image(src), image(fol))
+		}
+		var found bool
+		for _, b := range root.must(200, "GET", "/api/apps/"+fol+"/builds", nil).([]any) {
+			if get(b, "id") == "20261221-100000-aaaaaa" {
+				found = get(b, "deployed") == true
+			}
+		}
+		if !found {
+			t.Fatalf("follower's builds: %v", root.must(200, "GET", "/api/apps/"+fol+"/builds", nil))
+		}
+		// A freeze of the follower's environment holds the next build there.
+		now := time.Now().UTC()
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "freezes": []any{
+			map[string]any{"environments": []string{"prod"}, "from": now.Add(-time.Hour), "until": now.Add(time.Hour), "reason": "it follow"}}})
+		build("20261221-100100-bbbbbb", "busybox:1.36")
+		if image(src) != "busybox:1.36" || image(fol) != "busybox:1.37" {
+			t.Fatalf("frozen: %v %v", image(src), image(fol))
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "freezes": []any{}})
+		s.reconcileOnce()
+		if image(fol) != "busybox:1.36" {
+			t.Fatalf("after the freeze: %v", image(fol))
+		}
+		// Deleting the source detaches the follower, which keeps its image.
+		if r := root.must(200, "DELETE", "/api/apps/"+src, nil); !strings.Contains(fmt.Sprint(get(r, "warnings")), fol) {
+			t.Fatalf("delete: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+fol, nil); get(a, "app", "source") != nil || get(a, "app", "image") != "busybox:1.36" {
+			t.Fatalf("detached: %v", a)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

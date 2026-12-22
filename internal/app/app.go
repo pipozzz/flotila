@@ -575,6 +575,10 @@ type GitSource struct {
 	// Upload: no repository; the app builds only from directories
 	// uploaded with flotila deploy -dir (flotila init without a git remote).
 	Upload bool `json:"upload,omitempty"`
+	// FromApp: the ID of a git app of the same project whose builds this
+	// app deploys (a follower): no repository and no builds of its own,
+	// every other source field empty (app/fromapp.go).
+	FromApp string `json:"from_app,omitempty"`
 	// Cache: false stops builds from exporting and importing the BuildKit
 	// cache in the build registry (<registry>/<app>:buildcache). Nil or
 	// true: on.
@@ -710,7 +714,7 @@ func (a *App) Defaults() {
 			sv.Count = max(as.Min, min(sv.Count, as.Max))
 		}
 	}
-	if g := a.Source; g != nil {
+	if g := a.Source; g != nil && g.FromApp == "" {
 		if g.Ref == "" {
 			g.Ref = "main"
 		}
@@ -793,7 +797,9 @@ func (a *App) Validate() error {
 	if a.Image == "" && a.Source == nil {
 		errs = append(errs, errors.New("image or source is required"))
 	}
-	if g := a.Source; g != nil {
+	if g := a.Source; g != nil && g.FromApp != "" {
+		errs = append(errs, a.validateFromApp()...)
+	} else if g != nil {
 		if g.Upload {
 			if g.Repo != "" || g.Token != "" || g.GitHub != "" || g.Git != "" || g.ConfigPath != "" {
 				errs = append(errs, errors.New("source.upload: builds come from flotila deploy -dir; no repo, token, github, git or config_path"))

@@ -147,7 +147,7 @@ func (s *Store) Put(a *app.App) error {
 	// Keep (or mint) the per-app webhook secret alongside the spec.
 	if old != nil && old.Items["webhook_secret"] != "" {
 		items["webhook_secret"] = old.Items["webhook_secret"]
-	} else if a.Source != nil {
+	} else if a.Builds() {
 		buf := make([]byte, 24)
 		rand.Read(buf)
 		items["webhook_secret"] = hex.EncodeToString(buf)

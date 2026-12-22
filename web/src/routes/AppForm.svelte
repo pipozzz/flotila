@@ -33,7 +33,10 @@
 
   // ---- form state ----
   let name = $state('')
-  let mode = $state('image')
+  let mode = $state('image') // image | git | upload | follow
+  // follow: the git app whose builds this app deploys (source.from_app).
+  let fromApp = $state('')
+  const buildApps = $derived(fleet.apps.filter((a) => a.project === where.project && a.builds && a.id !== id))
   let image = $state('')
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
   let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '' })
@@ -243,11 +246,12 @@
     api.app(id).then(({ app: a, env_keys }) => {
       name = a.name
       labels = labelsToTags(a.labels)
-      mode = a.source ? (a.source.upload ? 'upload' : 'git') : 'image'
+      mode = a.source ? (a.source.from_app ? 'follow' : a.source.upload ? 'upload' : 'git') : 'image'
+      fromApp = a.source?.from_app ?? ''
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -277,7 +281,8 @@
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
     if (mode === 'git' && src.conn && !src.repo.trim()) e.repo = 'Pick a repository.'
     else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
-    if (mode !== 'image' && src.builder === 'static') {
+    if (mode === 'follow' && !fromApp) e.fromApp = buildApps.length ? 'Pick the app whose builds to deploy.' : 'No app of this project builds from Git yet.'
+    if ((mode === 'git' || mode === 'upload') && src.builder === 'static') {
       const bad = site.redirects.split('\n').findIndex((l) => {
         if (!l.trim()) return false
         const [from, to, code, extra] = redirectLine(l)
@@ -444,7 +449,7 @@
       if (c.schedule.trim().split(/\s+/).length !== 5) e[`c${i}.schedule`] = 'Five fields: minute hour day month weekday.'
       if (!parseCommand(c.command).length) e[`c${i}.command`] = 'Enter the command to run.'
     })
-    if (mode !== 'image') {
+    if (mode === 'git' || mode === 'upload') {
       const ba = buildArgsError(src.build_args)
       if (ba) e.buildArgs = ba
       const dup = src.build_secrets.find((k) => k in parseBuildArgs(src.build_args))
@@ -467,7 +472,7 @@
     return e
   })
   const sectionErr = $derived({
-    source: ['name', 'image', 'repo', 'buildArgs', 'buildSecrets'].some((k) => errors[k]),
+    source: ['name', 'image', 'repo', 'fromApp', 'buildArgs', 'buildSecrets'].some((k) => errors[k]),
     services: Object.keys(errors).some((k) => k === 'services' || /^s\d/.test(k)),
     cron: Object.keys(errors).some((k) => /^c\d/.test(k)),
     env: Object.keys(errors).some((k) => k.startsWith('env')),
@@ -481,6 +486,7 @@
     const b = {}
     if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
     if (mode === 'image') b.image = image.trim()
+    else if (mode === 'follow') b.source = { from_app: fromApp }
     else {
       b.source = mode === 'upload'
         ? { upload: true, builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim() }
@@ -638,7 +644,7 @@
     const target = id ?? `${where.project}--${where.environment}--${name}`
     try {
       const r = await api.putApp(target, body())
-      toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
+      toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
       for (const w of r?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
@@ -724,10 +730,19 @@
             { value: 'image', title: 'Docker image', sub: 'From any registry', icon: 'box' },
             { value: 'git', title: 'Git repository', sub: ghConnected.length ? 'Builds on every push' : 'BuildKit build, webhook', icon: 'branch' },
             { value: 'upload', title: 'Local directory', sub: 'flotila deploy -dir', icon: 'upload' },
+            { value: 'follow', title: "Another app's builds", sub: 'A git app of this project', icon: 'layers' },
           ]} />
           {#if mode === 'image'}
             <Field label="Image" id="f-image" error={err('image')} hint="Prefer a specific tag over :latest, so rollbacks know where to go.">
               <input id="f-image" class="input mono" bind:value={image} placeholder="ghcr.io/acme/web:1.4.2" autocomplete="off" aria-invalid={!!err('image')} />
+            </Field>
+          {:else if mode === 'follow'}
+            <Field label="Builds of" id="f-from" error={err('fromApp')} hint="Each successful build of that app is deployed here too: one build for a worker next to its web app, or for staging and production. Freezes and approvals of this environment apply; this app has no builds of its own.">
+              <select id="f-from" class="input mono" bind:value={fromApp} aria-invalid={!!err('fromApp')}>
+                <option value="" disabled>{buildApps.length ? 'Pick a git app' : 'No git app in this project'}</option>
+                {#if fromApp && !buildApps.some((a) => a.id === fromApp)}<option value={fromApp}>{fromApp}</option>{/if}
+                {#each buildApps as a (a.id)}<option value={a.id}>{a.environment}/{a.name}</option>{/each}
+              </select>
             </Field>
           {:else}
             <div class="grid gap-5 sm:grid-cols-2">
@@ -1813,7 +1828,7 @@
       {#if tried && Object.keys(errors).length}
         <span class="flex items-center gap-1.5 text-[13px] text-bad"><Icon name="alert" class="size-3.5" />Fix {Object.keys(errors).length} {Object.keys(errors).length === 1 ? 'error' : 'errors'}</span>
       {:else}
-        <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : mode === 'upload' ? 'Saving creates the app; the first upload builds and deploys it.' : 'Saving deploys the app (rolling update).'}</span>
+        <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : mode === 'follow' ? "Saving deploys that app's current build." : mode === 'upload' ? 'Saving creates the app; the first upload builds and deploys it.' : 'Saving deploys the app (rolling update).'}</span>
       {/if}
       <a href={back} class="btn-ghost ml-auto">Cancel</a>
       <button type="submit" class="btn-primary h-9 px-4" disabled={saving}>

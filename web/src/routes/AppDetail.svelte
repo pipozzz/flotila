@@ -86,6 +86,9 @@
     return () => { alive = false; clearInterval(t) }
   })
   const hasSource = $derived(!!app?.source)
+  // A follower (source.from_app): its builds are that app's.
+  const follows = $derived(app?.source?.from_app ?? '')
+  const followers = $derived(fleet.apps.filter((a) => a.from_app === id))
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
@@ -232,7 +235,7 @@
           {#if app.paused}<button type="button" class="btn-outline" disabled={busy} title="Start its services with the counts they had" onclick={() => setPaused(false)}><Icon name="play" class="size-3.5" />Resume</button>
           {:else}<button type="button" class="btn-outline" title="Scale every service to 0 until resumed" onclick={() => (pauseOpen = true)}><Icon name="pause" class="size-3.5" />Pause</button>{/if}
         {/if}
-        {#if hasSource && can.deploy(id)}
+        {#if hasSource && !follows && can.deploy(id)}
           <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
         {/if}
       </div>
@@ -324,6 +327,11 @@
           ? 'Files are written back to the host path on the node the backup ran on; files that are not in the backup are deleted. The app keeps running: restart it afterwards if it caches data.'
           : 'Tables in the backup are dropped and re-created in the database the backup reads from; current data in them is replaced.' }} />
     {:else if tab === 'builds' && hasSource}
+      {#if follows}
+        <p class="mb-3 flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted"><Icon name="layers" class="mt-0.5 size-4 shrink-0" /><span>The builds of <a class="mono text-accent hover:underline" href={href.app(follows, 'builds')}>{follows.replaceAll('--', '/')}</a>: each successful one is deployed here too (this environment's freezes and approvals apply). Deploy an older one to roll back.</span></p>
+      {:else if followers.length}
+        <p class="mb-3 flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted"><Icon name="layers" class="mt-0.5 size-4 shrink-0" /><span>Each successful build is also deployed to {#each followers as f, i (f.id)}<a class="mono text-accent hover:underline" href={href.app(f.id)}>{f.environment}/{f.name}</a>{i < followers.length - 1 ? ', ' : ''}{/each} (they deploy this app's builds).</span></p>
+      {/if}
       <div class="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <ol class="card divide-y divide-line overflow-hidden">
           {#each builds as b (b.id)}
@@ -350,14 +358,14 @@
           {:else}
             <li class="px-4 py-8 text-center text-[13px] text-faint">No builds yet.</li>
           {/each}
-          <li class="px-4 py-2.5 text-[12px] text-muted">Build what you have locally, without a push: <span class="mono">flotila deploy -dir .</span> (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#deploy-and-roll-back" target="_blank" rel="noopener">CLI</a>)</li>
+          {#if !follows}<li class="px-4 py-2.5 text-[12px] text-muted">Build what you have locally, without a push: <span class="mono">flotila deploy -dir .</span> (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#deploy-and-roll-back" target="_blank" rel="noopener">CLI</a>)</li>{/if}
         </ol>
         <div class="card overflow-hidden">
           <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? (openSkipped ? `Push #${openBuild} (skipped)` : `Build #${openBuild} log`) : 'Select a build to see its log'}</div>
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
         </div>
       </div>
-      <BuildImages {id} class="mt-4" />
+      {#if !follows}<BuildImages {id} class="mt-4" />{/if}
     {:else if tab === 'config'}
       {#if app}
         <div class="grid gap-4 lg:grid-cols-2">
@@ -368,7 +376,9 @@
               {#if app.signature?.image === app.image}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Signature</dt><dd class="min-w-0 text-[12.5px]"><span class="text-ok"><Icon name="shield" class="mr-1 inline size-3.5" />signed by <span class="mono">{app.signature.key}</span></span> <span class="text-faint">· runs pinned to</span> <span class="mono break-all">{app.signature.digest}</span></dd></div>
               {/if}
-              {#if app.source}
+              {#if follows}
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builds of</dt><dd class="min-w-0"><a class="mono text-accent hover:underline" href={href.app(follows)}>{follows.replaceAll('--', '/')}</a> <span class="block text-[12px] text-faint">Each successful build of that app is deployed here too.</span></dd></div>
+              {:else if app.source}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}{#if app.source.github}<a class="ml-2 font-sans text-[12px] text-accent hover:underline" href="{app.source.repo}/deployments/{encodeURIComponent(app.environment)}" target="_blank" rel="noopener">deployments on GitHub<Icon name="external" class="ml-0.5 inline size-3" /></a>{/if}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>
                 {#if app.source.watch_paths?.length}
@@ -413,7 +423,7 @@
           </section>
           <div class="lg:col-span-2"><ScheduledDeploys {id} image={app.image ?? ''} git={!!app.source} onchange={reload} /></div>
           {#if !app.source?.upload}
-            <div class="lg:col-span-2"><DeployHooks {id} git={!!app.source} /></div>
+            <div class="lg:col-span-2"><DeployHooks {id} git={!!app.source} {follows} /></div>
           {/if}
           <section class="card overflow-hidden lg:col-span-2">
             <div class="flex items-center justify-between border-b border-line px-5 py-3">
@@ -425,7 +435,7 @@
           {#if can.deploy(id)}
             <div class="lg:col-span-2">
               <DangerZone what="app" name={app.name} dataLabel={app.services.some((s) => s.volumes?.length) ? 'Also delete the data on volumes' : ''}
-                ondelete={async (purge) => { await api.deleteApp(id, purge); toast(`App ${app.name} deleted`); await refresh(); go(href.env(app.project, app.environment)) }} />
+                ondelete={async (purge) => { const r = await api.deleteApp(id, purge); toast(`App ${app.name} deleted`); for (const w of r?.warnings ?? []) toast(w, 'bad', 10000); await refresh(); go(href.env(app.project, app.environment)) }} />
             </div>
           {/if}
         </div>

@@ -94,7 +94,7 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 
 	// The app's body: the fields a template carries.
 	body := map[string]any{}
-	if a.Source != nil {
+	if a.Builds() { // a follower (source.from_app) carries the image it runs
 		src := *a.Source
 		src.Token = ""
 		body["source"] = src

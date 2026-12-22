@@ -701,7 +701,18 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			c.Databases = append(c.Databases, app.DBLink{DB: newID(src.Name), Env: l.Env})
 		}
 		c.DropUnlinkedDependencies()
-		if a.Source != nil {
+		if f := a.FollowsApp(); f != "" {
+			// A follower of an app of this environment follows its copy.
+			src := *a.Source
+			for _, o := range apps[from] {
+				if o == f {
+					if fa, err := s.store.Get(o); err == nil {
+						src.FromApp = newID(fa.Name)
+					}
+				}
+			}
+			c.Source = &src
+		} else if a.Source != nil {
 			src := *a.Source
 			if src.GitHub == "" && src.Git == "" { // connection sources get their token per build
 				src.Token, _ = s.store.GitToken(render.SystemNamespace, render.BuildJobID(a.ID))
@@ -712,7 +723,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			c.Source = &src
 		}
 		e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(a.Name), "", c)
-		if strings.Contains(e, "${{") {
+		if strings.Contains(e, "${{") || strings.HasPrefix(e, "source.from_app") {
 			refFailed = append(refFailed, c)
 			continue
 		}
@@ -724,7 +735,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		var errs []string
 		for _, c := range refFailed {
 			e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(c.Name), "", c)
-			if strings.Contains(e, "${{") {
+			if strings.Contains(e, "${{") || strings.HasPrefix(e, "source.from_app") {
 				still, errs = append(still, c), append(errs, e)
 				continue
 			}

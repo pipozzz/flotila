@@ -862,7 +862,9 @@ GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the o
                                  (to is older: the commits are undone),"commits" [{sha,message,
                                  author,time,url}],"total","url"}} through the repository's
                                  connection
-DELETE /api/apps/{id}
+DELETE /api/apps/{id}           204; a git app that others follow (source.from_app) answers 200
+                                 {"app","warnings":[...]}: its followers are detached (image apps
+                                 that keep the image they run)
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/release  the release command's latest run: {"command","image","released",
@@ -901,6 +903,11 @@ POST   /api/apps/{id}/hooks    {"name","tags":["v*"],"secret"} (deployer; tags a
                                  characters without spaces, never returned ("signed": true)
 PATCH  /api/apps/{id}/hooks/{name}  {"tags","secret"} (deployer; each optional, "secret": ""
                                  removes it) → the hook; the URL stays
+                                 {"app","waiting":"upload"}; 409 for a follower,
+                                 "source":{"from_app":"<app id>"}: it deploys that app's builds)
+GET    /api/apps/{id}/hooks    deploy hooks [{"id","app","name","created","by","last_used",
+                                 "last_action","last_status","last_error"}]
+POST   /api/apps/{id}/hooks    {"name"} (deployer) → {"hook","token","url"}: the token only now
 DELETE /api/apps/{id}/hooks/{name}  (deployer; name or id)
 GET    /api/apps/{id}/scheduled  scheduled deploys, by time: [{"id","app","project","environment",
                                  "at","redeploy","summary" (what the patch changes, env keys only),
@@ -1220,7 +1227,9 @@ GET    /api/apps/{id}/restore  last restore: status + logs
 GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, error (a succeeded
                                  build whose repository config was invalid: status failed);
                                  pushes skipped by source.watch_paths: status "skipped",
-                                 reason, files (some of the changed paths; newest 20 kept)
+                                 reason, files (some of the changed paths; newest 20 kept);
+                                 a follower (source.from_app): its source app's builds, deployed
+                                 meaning deployed to the follower
 GET    /api/apps/{id}/builds/{id}/logs
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
 GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
@@ -1749,6 +1758,16 @@ of the app's env keys given to the build as BuildKit secrets
 name not in the app's env (after env groups) is refused with 422, also by
 `POST /api/apps/{id}/build`
 ([build arguments and secrets](../guide/builds.md#build-arguments-and-secrets)).
+`from_app` (alone, no other source field): the ID of a git app of the same
+project (any environment) whose builds this app deploys: each successful
+build of that app is deployed here too, through this app's freezes and
+approvals; no builds, webhook or repository of its own. 422 for an app that
+does not build (an image app, a follower: no chains) or one of another
+project, and for a git app that others follow becoming a follower or an
+image app. Saving one whose source has no image yet answers
+`{"app","waiting":"build","from_app"}`. `GET /api/apps` lists `builds`
+(a git app) and `from_app`
+([apps that deploy another app's builds](../guide/builds.md#apps-that-deploy-another-app-s-builds)).
 
 ```json
 PUT /api/apps/api

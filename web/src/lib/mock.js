@@ -56,7 +56,9 @@ const apps = [
     // Paused (pause.go): scaled to 0 until resumed, the counts kept.
     paused: new Date(Date.now() - 26 * 3600e3).toISOString(), paused_by: 'eva', paused_counts: { ghost: 1 } },
 ]
-for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' }
+for (const a of apps) if (a.project === 'shop') Object.assign(a, { labels: { team: 'storefront' }, builds: true })
+// source.from_app: the cron app deploys the web app's builds (a follower).
+Object.assign(apps.find((a) => a.id === 'shop--production--cron'), { builds: undefined, from_app: 'shop--production--web' })
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
@@ -150,7 +152,10 @@ function putApp(id, b) {
       return { ...f, content_sha256: hash, ...(f.secret ? { content: undefined } : {}) }
     }) }
   })
-  if (b.source) def.image = prev?.image ?? ''
+  // A follower (source.from_app): a git app of the project, not itself a follower.
+  const from = b.source?.from_app ? apps.find((a) => a.id === b.source.from_app) : null
+  if (b.source?.from_app && (!from || !from.builds || from.project !== project)) fail(422, `source.from_app ${b.source.from_app}: not a git app of project ${project}`)
+  if (b.source) def.image = from ? (prev?.source?.from_app === from.id ? prev.image : from.image) : prev?.image ?? ''
   defs[id] = def
   links[id] = def.databases.map((l) => [l.db, l.env, { pooled: l.pooled, replica: l.replica }])
   const sum = {
@@ -158,12 +163,15 @@ function putApp(id, b) {
     labels: def.labels && Object.keys(def.labels).length ? def.labels : undefined,
     domains: def.services.flatMap((v) => v.domains ?? []), status: b.source && !prev?.image ? 'awaiting build' : 'pending',
     services: def.services.map((v) => ({ name: v.name, port: v.port ?? 0, count: v.count ?? 2, running: 0 })),
+    ...(from ? { from_app: from.id } : b.source ? { builds: true } : {}),
   }
+  if (from && !def.image) sum.status = 'awaiting build'
   const i = apps.findIndex((a) => a.id === id)
   if (i >= 0) apps[i] = sum; else apps.push(sum)
   // Pretend the rollout finishes a few seconds later.
   setTimeout(() => { if (sum.status === 'pending') sum.status = 'running'; sum.services.forEach((v) => (v.running = v.count)) }, 4000)
   if (b.source?.upload && !prev?.image) return { app: id, waiting: 'upload' }
+  if (from) return def.image ? { app: id } : { app: id, waiting: 'build', from_app: from.id }
   return b.source ? { build_id: '1' } : { app: id }
 }
 
@@ -1100,7 +1108,7 @@ function appDetail(id) {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { watch_paths: ['services/api/**', 'libs/**', '!**/*.md'] } : {}) } : undefined,
-      source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'] } : {}) } : undefined,
+      source: s.from_app ? { from_app: s.from_app } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'] } : {}) } : undefined,
       databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
@@ -1298,6 +1306,7 @@ function volumesMock(method, p) {
 
 const builds = {}
 function buildsFor(id) {
+  id = apps.find((a) => a.id === id)?.from_app ?? id // a follower lists its source's builds
   return (builds[id] ??= [
     { id: '8', ref: '4e1f0c9a2b7d5e3f6a8c1b0d9e2f4a6c8b1d3e5f', image: '', status: 'skipped', deployed: false,
       reason: 'no changed file matches source.watch_paths (2 files changed)', files: ['docs/deploy.md', 'services/web/src/app.ts'] },
@@ -4102,7 +4111,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const list = m[1] === 'apps' ? apps : dbs, id = decodeURIComponent(m[2])
     list.splice(list.findIndex((x) => x.id === id), 1)
     delete defs[id]; delete links[id]
-    return null
+    // Deleting a git app detaches its followers (source.from_app): image apps now.
+    const warnings = m[1] === 'apps' ? apps.filter((a) => a.from_app === id).map((a) => {
+      if (defs[a.id]) delete defs[a.id].source
+      else defs[a.id] = { ...appDetail(a.id).app, source: undefined }
+      delete a.from_app
+      return `app ${a.id} deployed this app's builds; it now deploys the image ${a.image} and gets no new builds`
+    }) : []
+    return warnings.length ? { app: id, warnings } : null
   }
   if (p === '/api/search') return mockSearch(url.searchParams.get('q') ?? '', +(url.searchParams.get('limit') || 20))
   if (p === '/api/apps') return structuredClone(apps)

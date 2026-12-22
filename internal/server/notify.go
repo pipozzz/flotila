@@ -317,7 +317,7 @@ func (s *Server) findEvents(from time.Time) []event {
 					Project: a.Project, Detail: fmt.Sprintf("release of %s: %s (the previous version keeps running)", v.Image, v.Error), Time: v.Finished})
 			}
 		}
-		if a.Source == nil {
+		if !a.Builds() { // a follower's builds are its source's
 			continue
 		}
 		bs, _ := s.builds(n)

@@ -732,6 +732,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	}
 
 	// Apps.
+	appStart := len(pl.Changes)
 	for _, e := range envs {
 		for _, n := range slices.Sorted(maps.Keys(d.Environments[e].Apps)) {
 			appID := app.MakeID(d.Project, e, n)
@@ -769,6 +770,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			}
 		}
 	}
+
+	// Followers (source.from_app) after the apps whose builds they deploy.
+	slices.SortStableFunc(pl.Changes[appStart:], func(x, y change) int { return cmpFollows(x.body) - cmpFollows(y.body) })
 
 	// Prune: apps and databases in the file's environments that the file
 	// does not name. Databases keep their data (no purge).
@@ -1111,4 +1115,13 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 		warnings = []string{}
 	}
 	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": warnings})
+}
+
+// cmpFollows: 1 for an app body with source.from_app, else 0.
+func cmpFollows(b any) int {
+	body, _ := b.(map[string]any)
+	if src, ok := body["source"].(map[string]any); ok && src["from_app"] != nil && src["from_app"] != "" {
+		return 1
+	}
+	return 0
 }

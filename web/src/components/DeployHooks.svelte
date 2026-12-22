@@ -13,7 +13,7 @@
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { id, git = false } = $props()
+  let { id, git = false, follows = '' } = $props() // follows: source.from_app (hooks only redeploy)
   let list = $state(null)
   let error = $state('')
   let name = $state('')
@@ -88,8 +88,8 @@
 <section class="card p-5" aria-labelledby="hooks-h">
   <h2 id="hooks-h" class="text-[14px] font-semibold">Deploy hooks</h2>
   <p class="mt-1 text-xs text-faint">
-    Secret URLs for CI or a cron elsewhere: a POST {git ? 'builds the branch (or ?ref=) and deploys it' : 'with ?tag= deploys that image tag; without one it redeploys'}.
-    {#if !git}A registry's push webhook (Docker Hub, GitHub packages, Harbor, Quay) deploys the pushed tag when the repository is the app's image.{/if}
+    Secret URLs for CI or a cron elsewhere: a POST {follows ? `redeploys it (its images are the builds of ${follows})` : git ? 'builds the branch (or ?ref=) and deploys it' : 'with ?tag= deploys that image tag; without one it redeploys'}.
+    {#if !git && !follows}A registry's push webhook (Docker Hub, GitHub packages, Harbor, Quay) deploys the pushed tag when the repository is the app's image.{/if}
     Approvals, freezes and policies apply.
   </p>
   {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
@@ -152,11 +152,13 @@
 sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$HOOK_SECRET" | cut -d' ' -f2)
 curl -fsS -X POST -H "X-Hub-Signature-256: sha256=$sig" -H 'Content-Type: application/json' -d "$body" "$HOOK_URL"`}</pre>
     {:else}
-      <pre class="mono mt-3 overflow-x-auto rounded-lg bg-surface-2 px-3 py-2 text-[12px] leading-relaxed">{git
+      <pre class="mono mt-3 overflow-x-auto rounded-lg bg-surface-2 px-3 py-2 text-[12px] leading-relaxed">{follows
+        ? `curl -fsS -X POST "$HOOK_URL"                # redeploy`
+        : git
         ? `curl -fsS -X POST "$HOOK_URL"                # build the branch\ncurl -fsS -X POST "$HOOK_URL?ref=v1.2.3"     # a tag or commit`
         : `curl -fsS -X POST "$HOOK_URL?tag=v1.2.3"     # deploy that tag\ncurl -fsS -X POST "$HOOK_URL"                # redeploy`}</pre>
     {/if}
-    {#if !git}
+    {#if !git && !follows}
       <h3 class="mt-4 text-[13px] font-semibold">From a registry</h3>
       <div class="mt-2 flex flex-wrap gap-1" role="tablist" aria-label="Registry">
         {#each registries as g (g.key)}

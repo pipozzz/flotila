@@ -27,7 +27,7 @@ import (
 // previews do not apply (off, another environment, a's own branch); the
 // caller then treats the push as usual.
 func (s *Server) branchPush(r *http.Request, a *app.App, branch, after string, deleted bool, ch *pushChanges) (int, map[string]any) {
-	if a.Source == nil || a.Source.Upload || branch == "" || branch == a.Source.Ref {
+	if !a.Builds() || a.Source.Upload || branch == "" || branch == a.Source.Ref {
 		return 0, nil
 	}
 	p, err := s.store.GetProject(a.Project)
