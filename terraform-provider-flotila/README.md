@@ -41,6 +41,24 @@ All support `terraform import <address> <id>`.
 - Fields with server defaults (`count`, `cpu`, `memory_mb`, `health_path`,
   `version`) are computed when left out.
 
+## Data sources
+
+Read what exists in flotila (made in the UI, by `flotila.yaml` or by
+another Terraform state) without managing it:
+
+| Data source | Arguments | Attributes |
+|---|---|---|
+| `flotila_project` | `name` | `environments`, `protected_environments`, apps and databases per environment |
+| `flotila_environment` | `project`, `name` | `apps`, `databases` (names), `protected`, `frozen`, `expires` |
+| `flotila_app` | `id`, or `project` + `environment` + `name` | `image`, `git_repo`, `domains`, `services`, `status`, `version`, `env_keys` (never values), `labels` |
+| `flotila_apps` | `project`, optional `environment` | `ids`, `apps` (id, name, environment, image, domains, status, count, running) |
+| `flotila_database` | `id`, or `project` + `environment` + `name` | `kind`, `version`, `status`, `linked_apps`; `host`, `port` and the sensitive `url` from the credentials endpoint |
+
+`flotila_database` reads `host`, `port` and `url` only when the token may
+read the database's credentials (deployer in the project, and the `db`
+scope for a token limited to scopes); otherwise they are null and
+the read warns. `credentials = false` skips them.
+
 ## Build and use locally
 
 ```bash
