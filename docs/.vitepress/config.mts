@@ -51,6 +51,7 @@ export default defineConfig({
         items: [
           { text: 'Tutorial: your first app', link: '/guide/getting-started' },
           { text: 'Install', link: '/guide/install' },
+          { text: 'Running in production', link: '/guide/production' },
           { text: 'Projects, environments, services', link: '/guide/concepts' },
           { text: 'The UI, metrics and terminal', link: '/guide/ui' },
         ],

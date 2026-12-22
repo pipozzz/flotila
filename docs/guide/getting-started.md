@@ -484,7 +484,8 @@ the Builds tab. The **Deploys** tab lists every deploy with what changed.
 ## Make it production-ready
 
 You now have a working platform on one server. Before real users depend
-on it:
+on it (the full list, with sizing and what each layout survives, is in
+[Running in production](/guide/production)):
 
 - **Three servers.** One server is a fine start, but when it is down
   everything is. To grow, give it a private network (the provider's, or

@@ -18,6 +18,9 @@ hero:
       text: Concepts
       link: /guide/concepts
     - theme: alt
+      text: Production
+      link: /guide/production
+    - theme: alt
       text: GitHub
       link: https://github.com/pipozzz/flotila
 features:

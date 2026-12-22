@@ -6,6 +6,11 @@ HTTPS app with Postgres and git builds in about 15 minutes. This page is
 the reference for every install option.
 :::
 
+::: info Going to production?
+[Running in production](/guide/production) covers sizing, which layout
+survives what, and a pre-launch checklist.
+:::
+
 ## One server
 
 The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04 server
@@ -244,6 +249,8 @@ limits who reaches the admin UI.
   start.
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
+- How many nodes and how large, and what each layout survives:
+  [Running in production](/guide/production).
 
 ## Your first app
 
