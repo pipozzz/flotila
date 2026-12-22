@@ -89,6 +89,7 @@ type serviceModel struct {
 	Headers      *headersModel     `tfsdk:"headers"`
 	CORS         *corsModel        `tfsdk:"cors"`
 	Limits       *limitsModel      `tfsdk:"limits"`
+	ClientAuth   *clientAuthModel  `tfsdk:"client_auth"`
 	Redirects    []redirectModel   `tfsdk:"redirects"`
 	Rewrites     []rewriteModel    `tfsdk:"rewrites"`
 	SignIn       *signInModel      `tfsdk:"sign_in"`
@@ -703,22 +704,23 @@ type apiApp struct {
 			Min   int64  `json:"min,omitempty"`
 			Max   int64  `json:"max,omitempty"`
 		} `json:"schedule,omitempty"`
-		ScheduleTZ string        `json:"schedule_time_zone,omitempty"`
-		Placement  *apiPlacement `json:"placement,omitempty"`
-		Verify     *apiVerify    `json:"verify,omitempty"`
-		SLO        *apiSLO       `json:"slo,omitempty"`
-		DependsOn  []apiDepends  `json:"depends_on,omitempty"`
-		Metrics    *apiMetrics   `json:"metrics,omitempty"`
-		Files      []apiFile     `json:"files,omitempty"`
-		Sidecars   []apiSidecar  `json:"sidecars,omitempty"`
-		Check      *apiHealth    `json:"health,omitempty"`
-		WAF        *apiWAF       `json:"waf,omitempty"`
-		Headers    *apiHeaders   `json:"headers,omitempty"`
-		CORS       *apiCORS      `json:"cors,omitempty"`
-		Limits     *apiLimits    `json:"limits,omitempty"`
-		Redirects  []apiRedirect `json:"redirects,omitempty"`
-		Rewrites   []apiRewrite  `json:"rewrites,omitempty"`
-		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
+		ScheduleTZ string         `json:"schedule_time_zone,omitempty"`
+		Placement  *apiPlacement  `json:"placement,omitempty"`
+		Verify     *apiVerify     `json:"verify,omitempty"`
+		SLO        *apiSLO        `json:"slo,omitempty"`
+		DependsOn  []apiDepends   `json:"depends_on,omitempty"`
+		Metrics    *apiMetrics    `json:"metrics,omitempty"`
+		Files      []apiFile      `json:"files,omitempty"`
+		Sidecars   []apiSidecar   `json:"sidecars,omitempty"`
+		Check      *apiHealth     `json:"health,omitempty"`
+		WAF        *apiWAF        `json:"waf,omitempty"`
+		Headers    *apiHeaders    `json:"headers,omitempty"`
+		CORS       *apiCORS       `json:"cors,omitempty"`
+		Limits     *apiLimits     `json:"limits,omitempty"`
+		ClientAuth *apiClientAuth `json:"client_auth,omitempty"`
+		Redirects  []apiRedirect  `json:"redirects,omitempty"`
+		Rewrites   []apiRewrite   `json:"rewrites,omitempty"`
+		SignIn     *apiSignIn     `json:"sign_in,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
 			Per      string   `json:"per"`
@@ -874,14 +876,15 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"paranoia": schema.Int64Attribute{Optional: true, Description: "The CRS paranoia level, 1 (default) to 4."},
 					"exclude":  schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Rule IDs to remove for this service, e.g. [942100]."},
 				}},
-			"headers":   headersSchema(),
-			"cors":      corsSchema(),
-			"limits":    limitsSchema(),
-			"gpu":       gpuSchema(),
-			"shutdown":  shutdownSchema(),
-			"disk_mb":   schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
-			"redirects": redirectsSchema(),
-			"rewrites":  rewritesSchema(),
+			"headers":     headersSchema(),
+			"cors":        corsSchema(),
+			"limits":      limitsSchema(),
+			"client_auth": clientAuthSchema(),
+			"gpu":         gpuSchema(),
+			"shutdown":    shutdownSchema(),
+			"disk_mb":     schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
+			"redirects":   redirectsSchema(),
+			"rewrites":    rewritesSchema(),
 			"sign_in": schema.SingleNestedAttribute{Optional: true,
 				Description: "Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila).",
 				Attributes: map[string]schema.Attribute{
@@ -1110,6 +1113,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.Limits != nil {
 			sm["limits"] = limitsBody(s.Limits)
+		}
+		if s.ClientAuth != nil {
+			sm["client_auth"] = clientAuthBody(s.ClientAuth)
 		}
 		if len(s.Redirects) > 0 {
 			sm["redirects"] = redirectsBody(s.Redirects)
@@ -1381,6 +1387,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.Headers = headersState(ctx, s.Headers, p.Headers)
 		sm.CORS = corsState(ctx, s.CORS, p.CORS)
 		sm.Limits = limitsState(s.Limits, p.Limits)
+		sm.ClientAuth = clientAuthState(s.ClientAuth, p.ClientAuth)
 		sm.Redirects = redirectsState(s.Redirects, p.Redirects)
 		sm.Rewrites = rewritesState(s.Rewrites, p.Rewrites)
 		sm.SignIn = signInState(s.SignIn, p.SignIn)

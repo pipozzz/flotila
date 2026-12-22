@@ -835,6 +835,9 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	if next := a.NextScheduled(time.Now().UTC()); next != nil {
 		out["schedule_next"] = next
 	}
+	if cas := clientCAViews(a, time.Now()); len(cas) > 0 {
+		out["client_cas"] = cas // facts of each service's client_auth CAs
+	}
 	if a.Builds() {
 		out["webhook_url_path"] = "/hooks/" + a.ID
 		if who(r).Role.Allows(auth.Deployer) { // a secret: not for viewers
@@ -1061,6 +1064,20 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := checkClientAuth(&a, old, time.Now()); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if clientAuthChanged(&a, old) {
+		if err := s.edgeKnowsClientAuth(); err != nil {
+			code := 502
+			if err == errEdgeTooOld {
+				code = 422
+			}
+			httpErr(w, code, err)
+			return
+		}
+	}
 	ps, err := s.policiesFor(a.Project)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -1141,6 +1158,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if n, ok := r.Context().Value(envRestoreKey{}).(int); ok {
 		a.EnvRestored = n
 	}
+	// The edge's client certificate CAs before the record and the job
+	// that name them (clientauth.go).
+	if err := s.syncClientCAs(&a); err != nil {
+		code := 500
+		if errors.Is(err, store.ErrClientCAsFull) {
+			code = 422
+		}
+		httpErr(w, code, err)
+		return
+	}
 	// Persist first: if registration fails, the desired state is still recorded
 	// and a re-PUT (from any replica) converges.
 	a.Expect = expect
@@ -1150,6 +1177,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.pruneClientCAs(&a, old)
 	s.setETag(w, "app", a.ID, nil)
 	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 || a.IsPaused() {
 		// A sleeping service's domains may have changed, or it woke
@@ -1355,6 +1383,7 @@ func (s *Server) stopApp(name string, rec *app.App) ([]string, int, error) {
 	if rec != nil {
 		s.clearWeights(rec)
 	}
+	s.releaseClientCAs(name) // after the job: its sites are gone
 	defer func() {
 		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0 || rec.Paused != nil || rec.Resumed != nil) {
 			s.syncSleepEdge(time.Now().UTC()) // its domains leave the edge's list

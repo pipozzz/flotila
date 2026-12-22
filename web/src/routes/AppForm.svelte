@@ -188,6 +188,7 @@
     cors: { on: !!s.cors, origins: s.cors?.origins ?? [], methods: s.cors?.methods ?? [], headers: s.cors?.headers ?? [], expose: s.cors?.expose ?? [],
       credentials: !!s.cors?.credentials, max_age: s.cors?.max_age || 600 },
     lim: { on: !!s.limits, max_body: s.limits?.max_body ?? '', dial: s.limits?.dial_timeout ?? '', read: s.limits?.read_timeout ?? '', write: s.limits?.write_timeout ?? '' },
+    mtls: { on: !!s.client_auth, mode: s.client_auth?.mode || 'require', ca: s.client_auth?.ca ?? '' },
     redirs: (s.redirects ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to, code: r.code || 301 })),
     rewrites: (s.rewrites ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to })),
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
@@ -288,11 +289,13 @@
     for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
 
+  let cas = $state({}) // the saved client_auth CAs' facts per service (GET client_cas)
   function loadApp() {
     loading = true; loadError = ''
     for (const k of Object.keys(links)) links[k] = { ...links[k], on: false, role: '', ro: { ...links[k].ro, on: false } } // a reload starts from the stored links
-    api.app(id).then(({ app: a, env_keys, service_env_keys, etag: et }) => {
+    api.app(id).then(({ app: a, env_keys, service_env_keys, etag: et, client_cas }) => {
       etag = et ?? ''
+      cas = client_cas ?? {}
       name = a.name
       labels = labelsToTags(a.labels)
       mode = a.source ? (a.source.from_app ? 'follow' : a.source.upload ? 'upload' : 'git') : 'image'
@@ -444,6 +447,13 @@
           else if (!l.max_body.trim() && !l.dial.trim() && !l.read.trim() && !l.write.trim()) e[`s${i}.lim`] = 'Set a body limit or a timeout (or turn limits off).'
           else if (l.max_body.trim() && !limSizeRe.test(l.max_body.trim())) e[`s${i}.lim`] = 'Max body: a number and a unit, like 10MB or 512KiB (1KiB to 10GiB).'
           else if ([l.dial, l.read, l.write].some((v) => v.trim() && !limDurRe.test(v.trim()))) e[`s${i}.lim`] = 'Timeouts: durations like 500ms, 30s, 5m or 1h.'
+        }
+        const m = s.mtls
+        if (m.on) {
+          if (!s.domains.length) e[`s${i}.mtls`] = 'Client certificates are checked by the edge: add a domain.'
+          else if (/PRIVATE KEY/.test(m.ca)) e[`s${i}.mtls`] = 'Only the CA certificates belong here, never a private key.'
+          else if (!m.ca.includes('-----BEGIN CERTIFICATE-----')) e[`s${i}.mtls`] = 'Paste the PEM certificate of the CA that issues your client certificates.'
+          else if (m.ca.length > 32768) e[`s${i}.mtls`] = 'At most 32 KiB of PEM (10 CA certificates).'
         }
         const ruleErr = (r, toRe, toHint, earlier) => {
           const from = r.from.trim(), to = r.to.trim(), rest = to.replace('{path}', '')
@@ -667,6 +677,7 @@
           const lim = { max_body: l.max_body.trim(), dial_timeout: l.dial.trim(), read_timeout: l.read.trim(), write_timeout: l.write.trim() }
           o.limits = Object.fromEntries(Object.entries(lim).filter(([, v]) => v))
         }
+        if (s.mtls.on) o.client_auth = { ...(s.mtls.mode !== 'require' ? { mode: s.mtls.mode } : {}), ca: s.mtls.ca.trim() + '\n' }
         if (s.redirs.length) o.redirects = s.redirs.map((r) => ({ from: r.from.trim(), to: r.to.trim(), ...(+r.code !== 301 ? { code: +r.code } : {}) }))
         if (s.rewrites.length) o.rewrites = s.rewrites.map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
         const v = s.vf
@@ -1278,6 +1289,49 @@
                               <input id="s{s.key}-limw" class="input mono" bind:value={s.lim.write} placeholder="60s" />
                             </Field>
                           </div>
+                        {/if}
+                      </div>
+                    </details>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.mtls.on}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Client certificates <span class="text-[12px] font-normal text-faint">mutual TLS at the edge</span></summary>
+                      {#if err(`s${i}.mtls`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mtls`)}</p>{/if}
+                      <div class="mt-3 grid gap-3">
+                        <div class="flex items-start gap-3">
+                          <Toggle id="s{s.key}-mtls" bind:checked={s.mtls.on} label="Client certificates" />
+                          <div>
+                            <label for="s{s.key}-mtls" class="text-[13px] font-medium">Ask clients for a certificate from your CA</label>
+                            <p class="mt-0.5 text-[12px] text-muted">The edge verifies it in the TLS handshake and passes the verified one to the app as <span class="mono">X-Client-Cert-Subject</span>, <span class="mono">X-Client-Cert-Issuer</span> and <span class="mono">X-Client-Cert-Fingerprint</span>; whatever a client sends under these names is removed. It applies to whole domains: every service on a domain needs the same setting.</p>
+                          </div>
+                        </div>
+                        {#if s.mtls.on}
+                          <fieldset class="grid gap-2">
+                            <legend class="label mb-1">Mode</legend>
+                            <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.mtls.mode} value="require" /><span><span class="font-medium">Require</span> <span class="text-muted">: no connection without a certificate your CA issued.</span></span></label>
+                            <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.mtls.mode} value="verify_if_given" /><span><span class="font-medium">Verify if given</span> <span class="text-muted">: a certificate is verified when sent, but requests without one reach the app too.</span></span></label>
+                          </fieldset>
+                          {#if s.mtls.mode === 'verify_if_given'}
+                            <p class="flex items-start gap-1.5 rounded-md bg-warn/10 px-3 py-2 text-[12px] text-warn" role="note"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />The app must check <span class="mono">X-Client-Cert-Subject</span> itself: a request without a certificate arrives without it.</p>
+                          {/if}
+                          <div>
+                            <div class="mb-1 flex items-center gap-2">
+                              <label class="label" for="s{s.key}-mtlsca">CA certificates (PEM)</label>
+                              <label class="btn-ghost ml-auto h-7 cursor-pointer text-[12px]"><Icon name="upload" class="size-3.5" />Choose file
+                                <input type="file" accept=".pem,.crt,.cer,text/plain" class="sr-only" onchange={async (ev) => { const f = ev.currentTarget.files?.[0]; if (f) { s.mtls.ca = f.size > 32768 ? s.mtls.ca : await f.text(); if (f.size > 32768) toast(`${f.name} is over 32 KiB`, 'bad') } ev.currentTarget.value = '' }} /></label>
+                            </div>
+                            <textarea id="s{s.key}-mtlsca" bind:value={s.mtls.ca} spellcheck="false" autocomplete="off" aria-invalid={!!err(`s${i}.mtls`)}
+                              placeholder={'-----BEGIN CERTIFICATE-----\n(the CA that issues your client certificates)\n-----END CERTIFICATE-----'}
+                              class="input mono h-32 resize-y py-2 text-[12px] leading-snug"></textarea>
+                            <p class="mt-1 text-[12px] text-faint">1 to 10 CA certificates, no keys. Several CAs: paste them one after another; rotate by adding the new CA before the old one expires.</p>
+                          </div>
+                          {#if cas?.[s.name]?.length}
+                            <ul class="grid gap-1 text-[12px] text-muted" aria-label="Saved CA certificates">
+                              {#each cas[s.name] as c (c.fingerprint)}
+                                <li class="flex flex-wrap items-center gap-x-2"><Icon name="lock" class="size-3.5 text-faint" /><span class="mono truncate" title={c.subject}>{c.subject}</span>
+                                  <span class:text-warn={c.days_left < 14} title={new Date(c.not_after).toLocaleString()}>{c.days_left < 0 ? 'expired' : `until ${new Date(c.not_after).toLocaleDateString()}`}</span>
+                                  <span class="mono text-faint" title="SHA-256 {c.fingerprint}">{c.fingerprint.slice(0, 16)}</span></li>
+                              {/each}
+                            </ul>
+                          {/if}
                         {/if}
                       </div>
                     </details>

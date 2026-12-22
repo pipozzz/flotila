@@ -206,6 +206,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	bursts := map[string][2]int{}
 	paused := map[string]bool{} // paused apps (pause.go): scaled to 0 on purpose
 	var crons []*app.App        // apps with cron entries (cron_missed, cron_slow)
+	var mtls []*app.App         // apps with client_auth (their CAs' cert_expiring)
 	if names, err := s.store.List(); err == nil {
 		for _, n := range names {
 			if a, err := s.store.Get(n); err == nil {
@@ -216,6 +217,9 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 				}
 				if len(a.Cron) > 0 {
 					crons = append(crons, a)
+				}
+				if slices.ContainsFunc(a.Services, func(sv app.Service) bool { return sv.ClientAuth != nil }) {
+					mtls = append(mtls, a)
 				}
 				for _, sv := range a.Services {
 					if sv.Bursts() {
@@ -379,6 +383,8 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	} else {
 		out = append(out, cs...)
 	}
+	// Client certificate CAs running out (clientauth.go).
+	out = append(out, clientCAObservations(mtls, now)...)
 
 	// Backup repositories whose newest check failed.
 	if rs, err := s.repoCheckObservations(); err != nil {

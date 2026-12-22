@@ -126,7 +126,7 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers,cors (origins),
-                                 redirects,rewrites,limits}],"tcp":[{port,protocol:tcp|udp,app,
+                                 redirects,rewrites,limits,client_auth (mode),client_cas (count)}],"tcp":[{port,protocol:tcp|udp,app,
                                  service,target_port,allow_ips,running,count}]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing|
@@ -620,7 +620,10 @@ GET    /api/search?q=&limit=     global search (viewer): projects, environments,
                                  most 8 per type; see [Search](/guide/ui#search-and-command-palette)
 GET    /api/apps/{id}            env values and backup source are never returned:
                                  {"app","env_keys","service_env_keys":{"worker":["QUEUE"]},"etag"}
-                                 (a service's own env by key only, never in "app"); ETag header
+                                 (a service's own env by key only, never in "app"); ETag header;
+                                 "client_cas":{"web":[{"subject","issuer","not_before","not_after",
+                                 "fingerprint","self_signed","days_left"}]} for services with
+                                 client_auth ([Client certificates](/guide/edge#client-certificates))
 PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":"etag_mismatch",
                                  "etag"} when the app (spec, env or service env) changed since;
                                  the answer carries the new ETag.
@@ -689,6 +692,11 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "code":301|302|307|308}], "rewrites":[{"from":"/v1/*",
                                  "to":"/api/v1/{path}"}] (path rules at the edge, at most 100
                                  together; see [Edge](/guide/edge#redirects-and-rewrites)),
+                                 "client_auth":{"mode":"require"|"verify_if_given","ca":"<PEM of
+                                 1-10 CA certificates>"} (TLS client certificates per domain:
+                                 services sharing a domain must agree, 422 otherwise; the app
+                                 gets X-Client-Cert-Subject/-Issuer/-Fingerprint; see
+                                 [Edge](/guide/edge#client-certificates)),
                                  "placement":{"pool","prefer","spread"} (node pool, required or
                                  preferred; spread over nodes, "none" or a node meta key; see
                                  [Placement](/guide/placement)),

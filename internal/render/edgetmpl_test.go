@@ -112,7 +112,15 @@ func renderEdge(t *testing.T, cat *edgeCatalog, vars map[string]string) string {
 // (nomad/jobs/flotila-edge/caddy) too.
 func renderEdgeCerts(t *testing.T, cat *edgeCatalog, vars, certs map[string]string) string {
 	t.Helper()
+	return renderEdgeAll(t, cat, vars, certs, nil)
+}
+
+// renderEdgeAll renders it with the client certificate CAs' variable
+// (nomad/jobs/flotila-edge/caddy/caddy) too.
+func renderEdgeAll(t *testing.T, cat *edgeCatalog, vars, certs, cas map[string]string) string {
+	t.Helper()
 	const certsPath = "nomad/jobs/flotila-edge/caddy"
+	const casPath = "nomad/jobs/flotila-edge/caddy/caddy"
 	sc := &edgeScratch{keys: map[string]any{}, maps: map[string]map[string]any{}}
 	type item struct{ Value string }
 	fns := template.FuncMap{
@@ -120,15 +128,22 @@ func renderEdgeCerts(t *testing.T, cat *edgeCatalog, vars, certs map[string]stri
 			return map[string]string{"NOMAD_PORT_http": "80", "NOMAD_PORT_https": "443", "NOMAD_IP_metrics": "10.0.0.1", "NOMAD_PORT_metrics": "9180"}[k]
 		},
 		"nomadVarExists": func(p string) bool {
-			if p == certsPath {
+			switch p {
+			case certsPath:
 				return certs != nil
+			case casPath:
+				return cas != nil
 			}
 			return vars != nil
 		},
 		"nomadVar": func(p string) map[string]item {
-			if p == certsPath {
+			if p == certsPath || p == casPath {
+				src := certs
+				if p == casPath {
+					src = cas
+				}
 				m := map[string]item{}
-				for k, v := range certs {
+				for k, v := range src {
 					m[k] = item{v}
 				}
 				return m

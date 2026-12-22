@@ -511,6 +511,11 @@
                   {#if s.gpu}<span class="chip" title="GPUs per instance">{s.gpu.count}× {s.gpu.vendor ? `${s.gpu.vendor} ` : ''}GPU{s.gpu.model ? ` · ${s.gpu.model}` : ''}</span>{/if}
                   {#if s.disk_mb}<span class="chip" title="Ephemeral disk per instance">disk {s.disk_mb} MB</span>{/if}
                   {#if s.shutdown}<span class="chip" title="Graceful shutdown: out of the edge, {s.shutdown.delay ? `wait ${s.shutdown.delay}, ` : ''}{s.shutdown.signal || 'SIGTERM'}, killed after {s.shutdown.timeout || '5s'}"><Icon name="clock" class="size-3" />stop {[s.shutdown.delay ? `+${s.shutdown.delay}` : '', s.shutdown.signal && s.shutdown.signal !== 'SIGTERM' ? s.shutdown.signal : '', s.shutdown.timeout || ''].filter(Boolean).join(' · ') || 'default'}</span>{/if}
+                  {#if s.client_auth}
+                    {@const cs = detail?.client_cas?.[s.name] ?? []}
+                    {@const soon = cs.filter((c) => c.days_left < 14)}
+                    <span class="chip {soon.length ? '!border-warn/40 !text-warn' : ''}" title="Client certificates (mutual TLS): {s.client_auth.mode === 'verify_if_given' ? 'verified when sent; requests without one reach the app without X-Client-Cert-Subject' : 'required at the edge'}. CAs: {cs.map((c) => `${c.subject} (until ${new Date(c.not_after).toLocaleDateString()})`).join('; ') || '—'}"><Icon name="lock" class="size-3" />mTLS {s.client_auth.mode === 'verify_if_given' ? 'optional' : 'required'}{#if soon.length} · CA {soon.some((c) => c.days_left < 0) ? 'expired' : 'expires soon'}{/if}</span>
+                  {/if}
                   {#if app.sleeping?.[s.name]}<span class="chip !border-info/40 !text-info" title="Asleep since {new Date(app.sleeping[s.name]).toLocaleString()}: the next request to its domains wakes it"><Icon name="pause" class="size-3" />asleep {ago(app.sleeping[s.name])}</span>
                   {:else if s.sleep_after}<span class="chip" title="Scales to 0 after {s.sleep_after} without requests"><Icon name="clock" class="size-3" />sleeps after {s.sleep_after}</span>{/if}
                   {#if app.scheduled?.[s.name]}

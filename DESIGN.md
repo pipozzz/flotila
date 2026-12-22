@@ -2489,6 +2489,45 @@ uploaded certificate by the served fingerprint and expiry, not by system
 roots, and `cert_expiring` is a threshold-less alert because uploads do
 not renew.
 
+### Client certificates per service
+
+A service's `client_auth` (`app/clientauth.go`, `server/clientauth.go`)
+becomes Caddy's `client_auth` in the site's one `tls` block (merged with an
+uploaded certificate's files or the zone's DNS-01 provider: Caddy takes one
+`tls` per site), with the CAs inline as `trust_pool inline { trust_der … }`
+rather than files: CA certificates are public, so no secret file slots are
+needed, and the Caddyfile itself changes with them. The base64 DER comes
+from the caddy task's own variable `nomad/jobs/flotila-edge/caddy/caddy`
+(`ca_<hash>` + `refs_<hash>`, one CAS write per change), separate from the
+uploaded certificates' group variable so neither eats the other's 64 KiB;
+the service meta carries only `flotila_mtls = "<mode> <hash>"` (Consul meta
+values are 512 bytes). Sets are content-addressed (sorted fingerprints), so
+services sharing a CA share one entry. putApp adds the app's sets before
+the record and the job, and after the record is stored keeps the new and
+the previous record's sets (dropping older ones): the running instances
+name the previous set until the new job replaces them, and the template
+looks at one instance's meta, so dropping it at once would answer 503 for
+the whole rotation. A set nobody's meta names is never used, so a leftover
+one is harmless; a delete drops all of the app's. Our
+`require` is Caddy's `require_and_verify` (Caddy's own `require` accepts
+any certificate). A TLS handshake knows the SNI, not the path, so the
+setting is the site's: putApp refuses services of a domain that disagree
+(within an app in Validate, across a project's apps in `checkRoutes`, only
+for domains whose setting the save changes, so an unrelated save is not
+blocked), and the template, should they still differ (a race), takes the
+first route's and answers 503 on the others, as it does when the CAs are
+missing; it never proxies without them. Headers: inside the route block
+(ordered, unlike a site's directives, where Caddy sorts matched
+`request_header`s before unmatched ones) the client's `X-Client-Cert-*`
+are deleted (by contains-wildcards that also catch the underscore
+spellings CGI-style servers fold into the same name), then set from `{http.request.tls.client.*}` under a
+`vars_regexp` matcher on the fingerprint, because a placeholder without a
+client certificate is left in the value literally. Turning it on is
+refused while the edge job predates it: an old template ignores the meta
+and would serve the service openly. Caddy turns on strict SNI/Host
+matching for the whole server once any policy has client auth, which closes
+connection reuse across domains.
+
 ### Path routing: several services on one domain
 
 A service's `path` is Consul service meta (`flotila_path`, `flotila_strip`),

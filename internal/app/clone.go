@@ -66,6 +66,9 @@ func (sv *Service) DropDomainSettings() []string {
 	if drop("limits", sv.Limits != nil) {
 		sv.Limits = nil
 	}
+	if drop("client_auth", sv.ClientAuth != nil) {
+		sv.ClientAuth = nil
+	}
 	if as := sv.Autoscale; as != nil && as.RPS > 0 {
 		c := *as
 		c.RPS = 0

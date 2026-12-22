@@ -24,6 +24,10 @@
 # flotila_limits ("<max_body> <dial> <read> <write> <regexp>": request_body
 # max_size, a 413 for a Content-Length matching <regexp>, and the proxy's
 # transport timeouts; "-" for an unset one);
+# flotila_mtls ("<require|verify_if_given> <hash>": client certificates
+# for the whole site, verified against the CAs in item ca_<hash> of the
+# variable nomad/jobs/flotila-edge/caddy/caddy; the app gets the verified
+# certificate's subject, issuer and fingerprint as X-Client-Cert-*);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -199,18 +203,37 @@ job "flotila-edge" {
                with the DNS-01 provider of its zone (DNS_ZONES). */}}
         {{- define "flotila_tls" }}{{ $d := . }}
         {{- $c := scratch.Get (printf "crt_%s" $d) }}{{ if not $c }}{{ $c = scratch.Get (printf "crt_%s" ($d | regexReplaceAll "^[^.]+\\." "*.")) }}{{ end }}
+        {{- $mm := scratch.Get (printf "mtlsm_%s" $d) }}
         {{- if $c }}
-          tls /secrets/certs/{{ $c }}.pem /secrets/certs/{{ $c }}.pem
+          tls /secrets/certs/{{ $c }}.pem /secrets/certs/{{ $c }}.pem{{ if $mm }} {
+        {{- template "flotila_client_auth" $d }}
+          }{{ end }}
         {{- else }}
         {{- $p := "" }}{{ range scratch.Get "zones" | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
         {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
         {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
         {{- end }}{{ end }}
-        {{- with $p }}
+        {{- if or $p $mm }}
           tls {
+        {{- with $p }}
             dns {{ . }}
+        {{- end }}
+        {{- template "flotila_client_auth" $d }}
           }
         {{- end }}{{ end }}{{ end }}
+        {{- /* Client certificates (app.ClientAuth, server/clientauth.go): the
+               site's mode (require_and_verify or verify_if_given) and its
+               CAs as base64 DER, set by the site from its services' meta
+               flotila_mtls and the CA variable. Nothing without CAs: a
+               trust pool may not be empty. */}}
+        {{- define "flotila_client_auth" }}{{ $d := . }}{{ with scratch.Get (printf "mtlsm_%s" $d) }}
+            client_auth {
+              mode {{ . }}
+              trust_pool inline {
+                trust_der {{ scratch.Get (printf "mtlsc_%s" $d) }}
+              }
+            }
+        {{- end }}{{ end }}
         {
           # The admin API on a socket inside the container: with host
           # networking, localhost:2019 may belong to another Caddy on the node.
@@ -262,6 +285,12 @@ job "flotila-edge" {
         {{- range .sites.Value | split " " }}{{ if . | regexMatch "^[^=]+=[0-9]+$" }}
         {{- scratch.Set (printf "crt_%s" (. | regexReplaceAll "=.*$" "")) (. | regexReplaceAll "^.*=" "") }}
         {{- end }}{{ end }}{{ end }}{{ end }}
+        {{- /* Client certificate authorities (server/clientauth.go): the
+               variable nomad/jobs/flotila-edge/caddy/caddy, ca_<hash> =
+               base64 DER certificates separated by spaces. */}}
+        {{- if nomadVarExists "nomad/jobs/flotila-edge/caddy/caddy" }}{{ range $k, $v := nomadVar "nomad/jobs/flotila-edge/caddy/caddy" }}
+        {{- if and ($k | regexMatch "^ca_[0-9a-f]+$") ($v.Value | regexMatch "^[A-Za-z0-9+/=]+( [A-Za-z0-9+/=]+)*$") }}{{ scratch.Set (printf "cader_%s" ($k | regexReplaceAll "^ca_" "")) $v.Value }}{{ end }}
+        {{- end }}{{ end }}
         {{- /* The control plane: status pages with their own domain, and the
                waking page of sleeping services (server/sleep.go). */}}
         {{- $cpw := "" }}{{ $cpd := "" }}{{ range service "flotila" }}{{ $cpw = printf "%s%s:%d " $cpw .Address .Port }}
@@ -360,6 +389,17 @@ job "flotila-edge" {
         {{- scratch.MapSetX "sites" $d $d }}{{ scratch.MapSetX (printf "routes_%s" $d) (printf "%03d%s" (subtract (len $path) 900) ($path | toLower)) $svc }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         {{- range $d := scratch.MapValues "sites" }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $routes := scratch.MapValues (printf "routes_%s" $d) }}{{ $root := false }}
+        {{- /* Client certificates are per TLS site: the first route's
+               flotila_mtls ("<require|verify_if_given> <hash>") is the
+               site's. A route that differs, or one whose CAs are missing,
+               answers 503 rather than going without them (putApp keeps the
+               services of a domain in agreement). */}}
+        {{- $mt := "" }}{{ range $routes }}{{ with service (printf "%s|any" .) }}{{ with (index . 0).ServiceMeta.flotila_mtls }}{{ if not $mt }}{{ $mt = . }}{{ end }}{{ end }}{{ end }}{{ end }}
+        {{- $mbad := false }}
+        {{- if $mt }}{{ $mc := "" }}{{ if $mt | regexMatch "^(require|verify_if_given) [0-9a-f]+$" }}{{ $mc = scratch.Get (printf "cader_%s" ($mt | regexReplaceAll "^[a-z_]+ " "")) }}{{ end }}
+        {{- if $mc }}{{ scratch.Set (printf "mtlsc_%s" $d) $mc }}
+        {{- if $mt | regexMatch "^require " }}{{ scratch.Set (printf "mtlsm_%s" $d) "require_and_verify" }}{{ else }}{{ scratch.Set (printf "mtlsm_%s" $d) "verify_if_given" }}{{ end }}
+        {{- else }}{{ $mbad = true }}{{ end }}{{ end }}
 
         {{ $d }} {
         {{- template "flotila_tls" $d }}
@@ -418,11 +458,38 @@ job "flotila-edge" {
           # {{ $svc }}: the rest of the domain.
           handle {
         {{- end }}
-            # In this order: response headers, CORS, maintenance, IP allowlist,
+            # In this order: client certificate headers, response headers,
+            # CORS, maintenance, IP allowlist,
             # rate limit, body limit, WAF, sign-in or basic auth, redirects,
             # rewrites, the proxy.
             route {
               vars flotila_route r{{ $i }}
+        {{- if or $mbad (ne (index $m "flotila_mtls") $mt) }}
+              # Client certificates: this route's settings differ from the
+              # site's, or its CAs are missing; never without them.
+              respond "client certificate settings unavailable" 503
+        {{- else if $mt }}
+              # Client certificates (app.ClientAuth): the verified one's
+              # subject, issuer and SHA-256 fingerprint, set by the edge only;
+              # what a client sent under these names never reaches the app,
+              # nor with underscores (X_Client_Cert_Subject), which CGI-style
+              # servers read as the same header (case-insensitive contains).
+              request_header -*cert-subject*
+              request_header -*cert_subject*
+              request_header -*cert-issuer*
+              request_header -*cert_issuer*
+              request_header -*cert-fingerprint*
+              request_header -*cert_fingerprint*
+              # Only with a certificate: without one Caddy's fingerprint is
+              # the SHA-256 of nothing (e3b0c442...), never a client's.
+              @flotila_cc{{ $i }} {
+                vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$
+                not vars {http.request.tls.client.fingerprint} e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+              }
+              request_header @flotila_cc{{ $i }} X-Client-Cert-Subject "{http.request.tls.client.subject}"
+              request_header @flotila_cc{{ $i }} X-Client-Cert-Issuer "{http.request.tls.client.issuer}"
+              request_header @flotila_cc{{ $i }} X-Client-Cert-Fingerprint "{http.request.tls.client.fingerprint}"
+        {{- end }}
         {{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}
               # Response headers (app.Headers; names and values validated by
               # the control plane: no quotes, backslashes or braces). Applied

@@ -15,6 +15,7 @@ func (s *Server) checkRoutes(a, old *app.App) error {
 	if len(a.Routes())+len(a.RedirectDomains()) == 0 {
 		return nil
 	}
+	// (An app without routes has no client_auth either: Validate.)
 	var had []string
 	var hadRedir []string
 	if old != nil {
@@ -36,7 +37,10 @@ func (s *Server) checkRoutes(a, old *app.App) error {
 			others = append(others, o)
 		}
 	}
-	return routeConflict(a, had, hadRedir, others)
+	if err := routeConflict(a, had, hadRedir, others); err != nil {
+		return err
+	}
+	return clientAuthConflict(a, old, others)
 }
 
 // routeConflict checks a's new routes and redirect domains (those not in

@@ -1310,6 +1310,18 @@ the app's Security tab, policy form fields, Terraform `policies.licenses`;
 `app/license.go`, `server/licenses.go`, `AppLicenses.svelte`,
 `LicenseOverview.svelte`, `web/src/lib/licenses.js`,
 docs/guide/policies.md).
+`server/idle.go`, `store/idle.go`, `IdleApps.svelte`, docs/guide/costs.md).
+client certificates per web service (`client_auth`: mode
+`require`/`verify_if_given` + 1-10 CA PEMs, CA only, not expired when
+added; the site's `tls { client_auth { trust_pool inline } }`, base64 DER
+in `nomad/jobs/flotila-edge/caddy/caddy` as `ca_<hash>`/`refs_<hash>`,
+meta `flotila_mtls`; `X-Client-Cert-Subject|Issuer|Fingerprint` stripped
+then set only for a verified certificate; services of a domain agree
+(Validate, `checkRoutes`), a route that differs or lacks its CAs answers
+503; refused while the edge job predates it; `client_cas` facts on GET,
+CA `cert_expiring`; Edge page routes, mTLS chip, form section, Terraform
+`services.client_auth`; `app/clientauth.go`, `store/clientcas.go`,
+`server/clientauth.go`, `render/edgemtls_test.go`, docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 
