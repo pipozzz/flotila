@@ -21429,6 +21429,7 @@ var itMove = map[string]int{
 	"bulk actions": 1, "gpu and disk": 1, "db minor updates": 1, "trash": 1,
 	"autoscale-metrics": 1, "release pipelines": 1,
 	"backup repository checks and key rotation": 1,
+	"redpanda": 3,
 	"managed dns": 3,
 }
 
