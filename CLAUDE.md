@@ -1182,6 +1182,19 @@ in `flotila/dashboards/<project>/<id>`, export/apply `dashboards` (kind
 `app/dashboard.go`, `store/dashboards.go`, `server/dashboards.go`,
 `Dashboards.svelte`, `DashboardPanel.svelte`, `lib/dashboards.js`,
 docs/guide/ui.md).
+`MarkersToggle.svelte`, docs/guide/ui.md).
+continuous profiling (Pyroscope single binary `flotila-profiles` in
+flotila-system on a static port, a Nomad service only (never the edge),
+retention; while it runs deploys set `PYROSCOPE_SERVER_ADDRESS`/
+`PYROSCOPE_APPLICATION_NAME` (`<app id>--<service>`, `render.ProfileName`)/
+`PYROSCOPE_LABELS`, `render.ProfilingEnv`, `App.Profiling`; `GET
+/api/apps/{id}/profiles[/types|/diff]` + `/api/profiles/status` through the
+control plane, the selector built from the app and service (strict regexp),
+type IDs checked, 32 MB/30 s limits, `FLOTILA_PROFILES`; Profiles tab with
+a canvas flame graph (search, zoom, keyboard, tooltip), Compare (diff) and
+a functions table; Components page install; `server/profiles.go`,
+`render/profiling.go`, `deploy/jobs/profiles.nomad.hcl`, `FlameGraph.svelte`,
+`Profiles.svelte`, `web/src/lib/profiles.js`, docs/guide/profiling.md).
 autoscaling on custom metrics (a service's `autoscale.metric`: `target` per
 instance on a `query` (an app metric as a `MetricQuery` without `by`, some
 service or the named one with `metrics`) or a `queue` (`database`: a linked

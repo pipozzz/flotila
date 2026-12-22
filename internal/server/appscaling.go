@@ -36,6 +36,7 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 		return nil, s.startRelease(a, false)
 	}
 	a.Tracing = s.tracingOn()
+	a.Profiling = s.profilingAddr()
 	resp, err := s.registerApp(a)
 	if err == nil {
 		s.clearWeights(a) // a new version starts at its own weight

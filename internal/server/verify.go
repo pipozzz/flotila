@@ -127,7 +127,7 @@ func sameSpec(x, y json.RawMessage) bool {
 		for i := range a.Services {
 			a.Services[i].Count = 0
 		}
-		a.Scheduled, a.Sleeping, a.Slept, a.Released, a.FirstVersion, a.Tracing = nil, nil, nil, "", false, false
+		a.Scheduled, a.Sleeping, a.Slept, a.Released, a.FirstVersion, a.Tracing, a.Profiling = nil, nil, nil, "", false, false, ""
 		a.Paused, a.PausedCounts, a.Resumed = nil, nil, nil
 		b, _ := json.Marshal(a)
 		return string(b)

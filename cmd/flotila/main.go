@@ -58,6 +58,9 @@ func main() {
 	if v := os.Getenv("FLOTILA_TRACES"); v != "" { // a VictoriaTraces of your own (host:port)
 		server.TracesAddr = v
 	}
+	if v := os.Getenv("FLOTILA_PROFILES"); v != "" { // a Pyroscope of your own (host:port)
+		server.ProfilesAddr = v
+	}
 	if token == "" {
 		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
 	}
