@@ -61,6 +61,16 @@ migrates the stored data if its format changed, after backing it up under
 answering reads all along. Writes on a replica that does not match the
 data answer 503 with `Retry-After` for the moments in between.
 
+When a release changes the edge's image, Caddy restarts on each edge node
+in turn: requests to that node fail for a few seconds (2-5 s in the
+upgrade test). With two or more edge nodes in DNS
+([Edge DNS](/guide/edge#edge-dns)), clients retry the others.
+
+Nodes that joined before the cluster had a [build
+registry](/guide/builds#the-build-registry) learn its address when
+bootstrap.sh runs again on them (from v0.25.0): run it on every node after
+the first.
+
 Some releases change what flotila puts in app jobs. An app then gets a new
 job version at its next deploy, not during the upgrade itself.
 

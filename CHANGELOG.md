@@ -22,6 +22,10 @@ the full text with links to the docs.
   disk is 90% full (Nomad's default 80% removed them at once, so flotila
   could not read one-shot jobs' output such as backup lists); run
   bootstrap.sh again on each node to apply it.
+- Nodes that joined before the cluster had a build registry (clusters
+  upgraded from v0.23 or older) learn its address when bootstrap.sh runs
+  again on them; before, Docker on those nodes could not pull built
+  images (#542).
 
 ## [0.24.1] - 2026-12-22
 
