@@ -1,6 +1,6 @@
 <script>
   // Cluster autoscaling groups: node pools whose node count flotila keeps
-  // between min and max with Hetzner Cloud servers.
+  // between min and max with Hetzner Cloud servers or DigitalOcean droplets.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import CloudAccountModal from '../components/CloudAccountModal.svelte'
@@ -8,7 +8,7 @@
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
-  import { decision, pct, loadTone, madeByGroup } from '../lib/autoscaling.js'
+  import { decision, pct, loadTone, madeByGroup, providers, groupProvider, serversLine } from '../lib/autoscaling.js'
 
   let list = $state(null)
   let clouds = $state(null)
@@ -18,6 +18,7 @@
   }
   let cloudOpen = $state(false)
   let cloudAccount = $state(null) // replacing its token
+  let cloudProvider = $state('hetzner')
   let delCloud = $state(null)
   let deleting = $state(false)
   async function removeCloud() {
@@ -40,7 +41,7 @@
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
       <h1 class="text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
-      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Each group keeps a Nomad node pool between a minimum and a maximum number of nodes. It adds a Hetzner Cloud server when the pool runs out of room and removes servers it made when they sit idle. Nodes you added yourself are never removed.</p>
+      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Each group keeps a Nomad node pool between a minimum and a maximum number of nodes. It adds a Hetzner Cloud server or a DigitalOcean droplet when the pool runs out of room and removes servers it made when they sit idle. Nodes you added yourself are never removed.</p>
     </div>
     <a class="btn-primary" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>
   </div>
@@ -69,7 +70,7 @@
               <p class="flex flex-wrap items-center gap-2">
                 <span class="text-[14.5px] font-semibold group-hover:text-accent">{g.name}</span>
                 <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium {g.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{g.enabled ? 'On' : 'Off'}</span>
-                <span class="mono text-[12px] text-faint">pool {g.node_pool} · {g.hetzner?.server_types?.join(', ')} · {g.hetzner?.location}</span>
+                <span class="mono min-w-0 truncate text-[12px] text-faint" title={serversLine(g)}>pool {g.node_pool} · {providers[groupProvider(g)].name} · {serversLine(g)}</span>
               </p>
               <p class="mt-1.5 text-[12px] text-faint">
                 {st.ready ?? 0} ready{st.joining ? `, ${st.joining} joining` : ''} · desired {g.desired} ({g.min}–{g.max}) · {madeByGroup(g)} made by this group{st.checked ? ` · checked ${ago(st.checked)}` : ''}
@@ -96,25 +97,26 @@
     <div class="flex flex-wrap items-end gap-3">
       <div class="min-w-0 flex-1">
         <h2 id="h-clouds" class="text-[17px] font-semibold">Cloud accounts</h2>
-        <p class="mt-0.5 text-[13px] text-muted">API tokens of Hetzner Cloud projects. Groups make their servers in one, and their form lists the project's locations, server types, networks, firewalls and SSH keys.</p>
+        <p class="mt-0.5 text-[13px] text-muted">API tokens of Hetzner Cloud projects and DigitalOcean teams. Groups make their servers in one, and their form lists what it offers: locations or regions, server types or sizes, networks or VPCs, firewalls, tags and SSH keys.</p>
       </div>
-      <button type="button" class="btn-ghost" onclick={() => { cloudAccount = null; cloudOpen = true }}><Icon name="plus" class="size-3.5" />Add account</button>
+      <button type="button" class="btn-ghost" onclick={() => { cloudAccount = null; cloudProvider = 'hetzner'; cloudOpen = true }}><Icon name="plus" class="size-3.5" />Add account</button>
     </div>
     {#if clouds === null}
       <div class="card mt-4 h-14 animate-pulse bg-surface-2" aria-busy="true"></div>
     {:else if !clouds.length}
-      <p class="card mt-4 px-5 py-4 text-[13.5px] text-muted">No cloud accounts yet. A group needs one: add the API token of the Hetzner Cloud project your cluster runs in.</p>
+      <p class="card mt-4 px-5 py-4 text-[13.5px] text-muted">No cloud accounts yet. A group needs one: add the API token of the Hetzner Cloud project or DigitalOcean team your cluster runs in.</p>
     {:else}
       <ul class="card mt-4 divide-y divide-line">
         {#each clouds as c (c.name)}
           {@const used = usedBy(c.name)}
+          {@const pr = providers[c.provider] ?? providers.hetzner}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
-            <span class="flex size-8 items-center justify-center rounded-lg bg-[#d50c2d]/10 text-[11px] font-bold text-[#d50c2d]" aria-hidden="true">H</span>
+            <span class="flex size-8 items-center justify-center rounded-lg text-[11px] font-bold" style="background: color-mix(in srgb, {pr.color} 12%, transparent); color: {pr.color}" aria-hidden="true">{pr.short}</span>
             <div class="min-w-0 flex-1">
-              <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">Hetzner Cloud</span></p>
+              <p class="truncate text-[14px] font-medium" title={c.name}>{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{pr.name}</span></p>
               <p class="text-[12px] text-faint">added {ago(c.created)}{c.created_by ? ` by ${c.created_by}` : ''}{c.updated ? ` · token replaced ${ago(c.updated)}` : ''} · {used.length ? `used by ${used.join(', ')}` : 'not used'}</p>
             </div>
-            <button type="button" class="btn-ghost h-8 px-3 text-[12.5px]" onclick={() => { cloudAccount = c.name; cloudOpen = true }}>Replace token</button>
+            <button type="button" class="btn-ghost h-8 px-3 text-[12.5px]" onclick={() => { cloudAccount = c.name; cloudProvider = c.provider; cloudOpen = true }}>Replace token</button>
             <button type="button" class="btn-ghost h-8 px-3 text-[12.5px] text-bad" disabled={used.length > 0} title={used.length ? 'Used by a group' : ''} onclick={() => (delCloud = c.name)}>Delete</button>
           </li>
         {/each}
@@ -123,9 +125,9 @@
   </section>
 </div>
 
-<CloudAccountModal bind:open={cloudOpen} account={cloudAccount} onsaved={load} />
+<CloudAccountModal bind:open={cloudOpen} account={cloudAccount} accountProvider={cloudProvider} onsaved={load} />
 <Modal open={!!delCloud} title="Delete cloud account {delCloud}?">
-  <p>flotila forgets the token. The Hetzner project and its servers are not touched.</p>
+  <p>flotila forgets the token of <span class="mono">{delCloud}</span>. The project or team and its servers are not touched.</p>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delCloud = null)}>Cancel</button>
     <button type="button" class="btn-danger" disabled={deleting} onclick={removeCloud}>{deleting ? 'Deleting…' : 'Delete'}</button>

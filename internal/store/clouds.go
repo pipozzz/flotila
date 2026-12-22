@@ -13,10 +13,10 @@ import (
 const cloudPrefix = "flotila/clouds/"
 
 // CloudAccount is an API token of a cloud provider (a Hetzner Cloud
-// project). Autoscaling groups name the account they make servers in.
+// project or a DigitalOcean team). Autoscaling groups name the account they make servers in.
 type CloudAccount struct {
 	Name      string    `json:"name"`
-	Provider  string    `json:"provider"`        // hetzner
+	Provider  string    `json:"provider"`        // hetzner | digitalocean
 	Token     string    `json:"token,omitempty"` // write-only, in its own item
 	TokenSet  bool      `json:"token_set"`
 	Created   time.Time `json:"created,omitzero"`
@@ -36,6 +36,9 @@ func (s *Store) GetCloud(name string) (*CloudAccount, error) {
 	var c CloudAccount
 	if err := json.Unmarshal([]byte(v.Items["cloud"]), &c); err != nil {
 		return nil, fmt.Errorf("decode cloud account %s: %w", name, err)
+	}
+	if c.Provider == "" {
+		c.Provider = "hetzner"
 	}
 	c.Token = v.Items["token"]
 	c.TokenSet = c.Token != ""

@@ -30,3 +30,23 @@ export const pct = (v) => `${Math.round(v ?? 0)}%`
 export const loadTone = (v, up) => (v >= up ? 'bg-warn' : 'bg-accent')
 
 export const madeByGroup = (g) => (g.status?.nodes ?? []).filter((n) => n.server_id).length
+
+// Cloud providers of accounts and groups: name, monogram and its colour.
+export const providers = {
+  hetzner: { name: 'Hetzner Cloud', short: 'H', color: '#d50c2d', server: 'server' },
+  digitalocean: { name: 'DigitalOcean', short: 'DO', color: '#0069ff', server: 'droplet' },
+}
+export const groupProvider = (g) => (g?.digitalocean ? 'digitalocean' : 'hetzner')
+
+// How a group's servers are made, in one line (sizes or types in order).
+export function serversLine(g, sep = ', ') {
+  const d = g?.digitalocean
+  if (d) return [d.sizes?.join(sep), d.region, d.image].filter(Boolean).join(' · ')
+  const h = g?.hetzner
+  return [h?.server_types?.join(sep), h?.location, h?.image].filter(Boolean).join(' · ')
+}
+
+// DigitalOcean tags a group may add (flotila's own are refused).
+export const doTagError = (t) =>
+  !/^[A-Za-z0-9_:-]{1,64}$/.test(t) ? 'Letters, digits, :, - and _, at most 64.'
+    : /^flotila/i.test(t) ? 'Tags starting with flotila are flotila\'s own.' : ''

@@ -2,9 +2,9 @@
 
 An autoscaling group keeps a Nomad node pool between a minimum and a
 maximum number of nodes. When the pool runs out of room, flotila creates a
-Hetzner Cloud server that joins the cluster on its own; when the pool sits
-idle, it drains one of the servers it made and deletes it. Nodes you added
-yourself are never removed.
+Hetzner Cloud server or a DigitalOcean droplet that joins the cluster on
+its own; when the pool sits idle, it drains one of the servers it made and
+deletes it. Nodes you added yourself are never removed.
 
 To scale an app's *instances* by load, see [App autoscaling](/guide/app-autoscaling).
 
@@ -20,26 +20,39 @@ thresholds, what the last check decided, and the group's activity.
   `flotila/cluster/join`: a token that can read only the *client* join
   bundle (no server certificates), the pin of the servers' HTTPS key, and
   the bootstrap.sh URL of the cluster's release.
-- The cluster's private network is a Hetzner network: new servers are
-  attached to it and join over it.
+- The cluster's private network is a Hetzner network or a DigitalOcean
+  VPC: new servers are attached to it and join over it.
 - A **cloud account**: the API token of the Hetzner Cloud project
-  (project → Security → API tokens, read & write). Add it once under
-  Autoscaling → Cloud accounts; flotila checks it with Hetzner, stores it
-  in `flotila/clouds/<name>` and never returns it. Several groups can use
-  one account, and replacing its token changes them all.
+  (project → Security → API tokens, read & write) or of the DigitalOcean
+  team (API → Tokens: full access, or custom scopes with create, read and
+  delete for droplets and tags and read for VPCs, SSH keys, regions, sizes
+  and images). Add it once under Autoscaling → Cloud accounts; flotila
+  checks it with the provider, stores it in `flotila/clouds/<name>` and
+  never returns it. Several groups can use one account, and replacing its
+  token changes them all.
 
 ## Cloud accounts
 
 ```
 PUT /api/clouds/production
 {"provider": "hetzner", "token": "<hetzner token>"}
+
+PUT /api/clouds/do-fra
+{"provider": "digitalocean", "token": "<digitalocean token>"}
 ```
 
-`GET /api/clouds/production/options` lists what the project offers: its
-locations, server types (cores, memory, disk, architecture, monthly price
-per location), system images, private networks (with the network zones of
-their subnets), firewalls and SSH keys. The group form picks from these.
-An account used by a group cannot be deleted.
+`provider` is `hetzner` (the default) or `digitalocean` and cannot change
+later (make a new account). A PUT without `token` keeps the stored one.
+
+`GET /api/clouds/production/options` lists what the account offers. For
+Hetzner: its locations, server types (cores, memory, disk, architecture,
+monthly price per location), system images, private networks (with the
+network zones of their subnets), firewalls and SSH keys. For DigitalOcean
+(`"provider": "digitalocean"` in the answer): regions (and whether they
+take new droplets), sizes (vCPUs, memory, disk, monthly price, the regions
+they are offered in), distribution images, VPCs with their region, SSH keys
+and existing tags. The group form picks from these. An account used by a
+group cannot be deleted.
 
 ## A group
 
@@ -76,8 +89,49 @@ PUT /api/autoscaling/workers
   nodes, e.g. `--cpu-total-compute 4000`.
 - `enabled: false`: the group only reports what it sees and would do.
 
-Terraform: `flotila_cloud_account` and `flotila_autoscaling_group` (it
-sets min and max and leaves `desired` to the autoscaler).
+### DigitalOcean droplets
+
+A group in a DigitalOcean account describes its droplets under
+`digitalocean` instead of `hetzner`:
+
+```
+PUT /api/autoscaling/batch
+{"enabled": true, "node_pool": "batch", "cloud": "do-fra",
+ "digitalocean": {"sizes": ["c-4", "s-4vcpu-8gb"], "region": "fra1",
+                  "image": "ubuntu-24-04-x64",
+                  "vpc": "5a4e1b2c-7d1f-4a3e-9c55-0e2a9f6b1c01",
+                  "tags": ["nodes-fw"], "ssh_keys": ["512189"]},
+ "min": 0, "max": 4}
+```
+
+- `sizes`: 1 to 5 size slugs, tried in order when one is out of capacity
+  or not offered (DigitalOcean answers 422).
+- `region`: a region slug; `vpc`: the UUID of the cluster's VPC, which
+  must be in that region.
+- `image`: a distribution slug (default `ubuntu-24-04-x64`) or a snapshot
+  ID.
+- `tags`: up to 10 more droplet tags, e.g. the tag a cloud firewall
+  applies to (letters, digits, `:`, `-`, `_`; tags starting with
+  `flotila` are refused, they are flotila's own).
+- `ssh_keys`: up to 10 key IDs or MD5 fingerprints; without one
+  DigitalOcean mails a root password.
+- Every droplet gets the tags `flotila-autoscaling` and
+  `flotila-group:<group>` and a name `<group>-<6 hex>`. The group lists
+  droplets by its tag and counts only those with both tags and the name
+  prefix; before deleting one, flotila reads it again and refuses one that
+  lacks them, so droplets you made yourself in the same team are never
+  touched, even with the group's tag.
+- When `cloud` or `digitalocean` change, flotila checks them against the
+  team: an unknown region or one that takes no new droplets, a size that
+  is unknown, unavailable or not offered in the region, an image not
+  offered there, a VPC in another region, an unknown SSH key. A
+  DigitalOcean account takes only `digitalocean` groups and a Hetzner
+  account only `hetzner` ones (422 otherwise).
+
+Terraform: `flotila_cloud_account` (`provider_name = "digitalocean"` for a
+DigitalOcean team) and `flotila_autoscaling_group` (the `digitalocean`
+attribute instead of `server_types`/`location`/`network`; it sets min and
+max and leaves `desired` to the autoscaler).
 
 ## How it decides
 
@@ -120,6 +174,12 @@ until its servers are removed, then delete it.
   name, for 30 minutes. Containers cannot reach the cloud metadata service
   where user data lives (the host firewall drops `169.254.169.254` for
   them).
+- Cloud tokens are write-only: no answer, event, log line or export
+  carries them. The DigitalOcean client talks only to
+  `https://api.digitalocean.com/v2`, follows no redirects and pages by
+  number (never by a URL from an answer). Should a provider's error echo
+  the user data back, flotila replaces the join secrets in it before it
+  goes into the group's events.
 - To rotate it: delete the token in Nomad (`nomad acl token list`, name
   "flotila cluster autoscaling") and re-run bootstrap.sh on the first node.
 - The control plane's ACL policy has `node { policy = "write" }` for

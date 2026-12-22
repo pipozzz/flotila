@@ -43,6 +43,27 @@ type groupModel struct {
 	Cooldown        types.Int64  `tfsdk:"cooldown_seconds"`
 	DrainDeadline   types.Int64  `tfsdk:"drain_deadline_seconds"`
 	BootstrapArgs   types.String `tfsdk:"bootstrap_args"`
+	DigitalOcean    *doModel     `tfsdk:"digitalocean"`
+}
+
+// doModel is a group's DigitalOcean droplets (instead of the Hetzner
+// attributes).
+type doModel struct {
+	Sizes   types.List   `tfsdk:"sizes"`
+	Region  types.String `tfsdk:"region"`
+	Image   types.String `tfsdk:"image"`
+	VPC     types.String `tfsdk:"vpc"`
+	Tags    types.List   `tfsdk:"tags"`
+	SSHKeys types.List   `tfsdk:"ssh_keys"`
+}
+
+type apiDO struct {
+	Sizes   []string `json:"sizes"`
+	Region  string   `json:"region"`
+	Image   string   `json:"image"`
+	VPC     string   `json:"vpc"`
+	Tags    []string `json:"tags"`
+	SSHKeys []string `json:"ssh_keys"`
 }
 
 type apiGroup struct {
@@ -58,6 +79,7 @@ type apiGroup struct {
 		Firewalls   []string `json:"firewalls"`
 		SSHKeys     []string `json:"ssh_keys"`
 	} `json:"hetzner"`
+	DigitalOcean    *apiDO `json:"digitalocean"`
 	Min             int64  `json:"min"`
 	Max             int64  `json:"max"`
 	Desired         int64  `json:"desired"`
@@ -79,18 +101,19 @@ func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 		return schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(d), Description: desc}
 	}
 	resp.Schema = schema.Schema{
-		Description: "Keeps a Nomad node pool between min and max nodes with Hetzner Cloud servers (cluster autoscaling).",
+		Description: "Keeps a Nomad node pool between min and max nodes with Hetzner Cloud servers or DigitalOcean droplets (cluster autoscaling). " +
+			"A Hetzner group sets server_types, location and network; a DigitalOcean group sets the digitalocean block instead.",
 		Attributes: map[string]schema.Attribute{
 			"id":        schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name":      schema.StringAttribute{Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 			"enabled":   schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
 			"node_pool": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("default")},
 			"cloud": schema.StringAttribute{Required: true,
-				Description: "Name of the flotila_cloud_account (Hetzner Cloud project) the servers are made in."},
-			"server_types":           schema.ListAttribute{Required: true, ElementType: types.StringType, Description: "Tried in order, e.g. [\"cpx32\", \"cpx42\"]."},
-			"location":               schema.StringAttribute{Required: true, Description: "e.g. nbg1, fsn1, hel1."},
-			"image":                  schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("ubuntu-24.04")},
-			"network":                schema.StringAttribute{Required: true, Description: "ID of the cluster's private network."},
+				Description: "Name of the flotila_cloud_account (Hetzner Cloud project or DigitalOcean team) the servers are made in."},
+			"server_types":           schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner: tried in order, e.g. [\"cpx32\", \"cpx42\"]."},
+			"location":               schema.StringAttribute{Optional: true, Description: "Hetzner: e.g. nbg1, fsn1, hel1."},
+			"image":                  schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("ubuntu-24.04"), Description: "Hetzner: system image name or snapshot ID."},
+			"network":                schema.StringAttribute{Optional: true, Description: "Hetzner: ID of the cluster's private network."},
 			"firewalls":              schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner firewall IDs."},
 			"ssh_keys":               schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner SSH key names or IDs."},
 			"min":                    schema.Int64Attribute{Required: true},
@@ -102,6 +125,16 @@ func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"cooldown_seconds":       pct(300, "Seconds between changes."),
 			"drain_deadline_seconds": pct(600, "Drain deadline of a node being removed."),
 			"bootstrap_args":         schema.StringAttribute{Optional: true, Description: "More bootstrap.sh flags for new nodes."},
+			"digitalocean": schema.SingleNestedAttribute{Optional: true,
+				Description: "DigitalOcean droplets (for a cloud account of provider digitalocean). Droplets get the tags flotila-autoscaling and flotila-group:<name>; only those are ever deleted.",
+				Attributes: map[string]schema.Attribute{
+					"sizes":    schema.ListAttribute{Required: true, ElementType: types.StringType, Description: "Size slugs tried in order, e.g. [\"s-4vcpu-8gb\"]."},
+					"region":   schema.StringAttribute{Required: true, Description: "Region slug, e.g. fra1."},
+					"image":    schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("ubuntu-24-04-x64"), Description: "Distribution slug or snapshot ID."},
+					"vpc":      schema.StringAttribute{Required: true, Description: "UUID of the cluster's VPC (in the region)."},
+					"tags":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "More droplet tags, e.g. one a cloud firewall applies to (not starting with flotila)."},
+					"ssh_keys": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "SSH key IDs or fingerprints."},
+				}},
 		},
 	}
 }
@@ -113,15 +146,22 @@ func (r *groupResource) Configure(_ context.Context, req resource.ConfigureReque
 func (r *groupResource) write(ctx context.Context, m *groupModel) error {
 	b := map[string]any{
 		"enabled": m.Enabled.ValueBool(), "node_pool": m.NodePool.ValueString(), "cloud": m.Cloud.ValueString(),
-		"hetzner": map[string]any{
-			"server_types": strList(ctx, m.ServerTypes), "location": m.Location.ValueString(), "image": m.Image.ValueString(),
-			"network": m.Network.ValueString(), "firewalls": strList(ctx, m.Firewalls), "ssh_keys": strList(ctx, m.SSHKeys),
-		},
 		"min": m.Min.ValueInt64(), "max": m.Max.ValueInt64(),
 		"scale_up_cpu": m.ScaleUpCPU.ValueInt64(), "scale_up_memory": m.ScaleUpMemory.ValueInt64(),
 		"scale_down_cpu": m.ScaleDownCPU.ValueInt64(), "scale_down_memory": m.ScaleDownMemory.ValueInt64(),
 		"cooldown_seconds": m.Cooldown.ValueInt64(), "drain_deadline_seconds": m.DrainDeadline.ValueInt64(),
 		"bootstrap_args": m.BootstrapArgs.ValueString(),
+	}
+	if d := m.DigitalOcean; d != nil {
+		b["digitalocean"] = map[string]any{
+			"sizes": strList(ctx, d.Sizes), "region": d.Region.ValueString(), "image": d.Image.ValueString(),
+			"vpc": d.VPC.ValueString(), "tags": strList(ctx, d.Tags), "ssh_keys": strList(ctx, d.SSHKeys),
+		}
+	} else {
+		b["hetzner"] = map[string]any{
+			"server_types": strList(ctx, m.ServerTypes), "location": m.Location.ValueString(), "image": m.Image.ValueString(),
+			"network": m.Network.ValueString(), "firewalls": strList(ctx, m.Firewalls), "ssh_keys": strList(ctx, m.SSHKeys),
+		}
 	}
 	// Keep the autoscaler's desired count, moved into the new range.
 	var cur apiGroup
@@ -143,9 +183,26 @@ func (r *groupResource) read(ctx context.Context, name string, m *groupModel) er
 	}
 	m.ID, m.Name = types.StringValue(g.Name), types.StringValue(g.Name)
 	m.Enabled, m.NodePool, m.Cloud = types.BoolValue(g.Enabled), types.StringValue(g.NodePool), types.StringValue(g.Cloud)
-	m.ServerTypes = listOf(g.Hetzner.ServerTypes, m.ServerTypes)
-	m.Location, m.Image, m.Network = types.StringValue(g.Hetzner.Location), types.StringValue(g.Hetzner.Image), types.StringValue(g.Hetzner.Network)
-	m.Firewalls, m.SSHKeys = listOf(g.Hetzner.Firewalls, m.Firewalls), listOf(g.Hetzner.SSHKeys, m.SSHKeys)
+	if d := g.DigitalOcean; d != nil {
+		// The Hetzner attributes stay as configured (empty but the image's
+		// default).
+		prior := m.DigitalOcean
+		if prior == nil {
+			prior = &doModel{Sizes: types.ListNull(types.StringType), Tags: types.ListNull(types.StringType), SSHKeys: types.ListNull(types.StringType)}
+		}
+		m.DigitalOcean = &doModel{Sizes: listOf(d.Sizes, prior.Sizes), Region: types.StringValue(d.Region), Image: types.StringValue(d.Image),
+			VPC: types.StringValue(d.VPC), Tags: listOf(d.Tags, prior.Tags), SSHKeys: listOf(d.SSHKeys, prior.SSHKeys)}
+		if m.Image.IsNull() || m.Image.IsUnknown() {
+			m.Image = types.StringValue("ubuntu-24.04")
+		}
+		m.ServerTypes, m.Firewalls, m.SSHKeys = listOf(nil, m.ServerTypes), listOf(nil, m.Firewalls), listOf(nil, m.SSHKeys)
+		m.Location, m.Network = optString("", m.Location), optString("", m.Network)
+	} else {
+		m.DigitalOcean = nil
+		m.ServerTypes = listOf(g.Hetzner.ServerTypes, m.ServerTypes)
+		m.Location, m.Image, m.Network = types.StringValue(g.Hetzner.Location), types.StringValue(g.Hetzner.Image), types.StringValue(g.Hetzner.Network)
+		m.Firewalls, m.SSHKeys = listOf(g.Hetzner.Firewalls, m.Firewalls), listOf(g.Hetzner.SSHKeys, m.SSHKeys)
+	}
 	m.Min, m.Max = types.Int64Value(g.Min), types.Int64Value(g.Max)
 	m.ScaleUpCPU, m.ScaleUpMemory = types.Int64Value(g.ScaleUpCPU), types.Int64Value(g.ScaleUpMemory)
 	m.ScaleDownCPU, m.ScaleDownMemory = types.Int64Value(g.ScaleDownCPU), types.Int64Value(g.ScaleDownMemory)

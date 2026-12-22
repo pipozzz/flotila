@@ -6,7 +6,7 @@
   import { api } from '../lib/api.js'
   import { href, go } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
-  import { nodeStatus, eventTone, decision, pct, loadTone } from '../lib/autoscaling.js'
+  import { nodeStatus, eventTone, decision, pct, loadTone, providers, groupProvider } from '../lib/autoscaling.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let { id: name } = $props()
@@ -66,7 +66,12 @@
       <div class="min-w-0 flex-1">
         <h1 class="flex items-center gap-2.5 text-[26px] font-semibold tracking-tight">{g.name}
           <span class="rounded-full px-2 py-0.5 text-[12px] font-medium {g.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{g.enabled ? 'On' : 'Off'}</span></h1>
-        <p class="mono mt-1.5 text-[12.5px] text-faint">pool {g.node_pool} · {g.cloud}: {g.hetzner?.server_types?.join(' → ')} · {g.hetzner?.location} · {g.hetzner?.image} · network {g.hetzner?.network}</p>
+        {#if g.digitalocean}
+          {@const d = g.digitalocean}
+          <p class="mono mt-1.5 break-words text-[12.5px] text-faint">pool {g.node_pool} · {g.cloud} (DigitalOcean): {d.sizes?.join(' → ')} · {d.region} · {d.image} · VPC <span title={d.vpc}>{d.vpc?.slice(0, 8)}…</span>{d.tags?.length ? ` · tags ${d.tags.join(', ')}` : ''}</p>
+        {:else}
+          <p class="mono mt-1.5 text-[12.5px] text-faint">pool {g.node_pool} · {g.cloud}: {g.hetzner?.server_types?.join(' → ')} · {g.hetzner?.location} · {g.hetzner?.image} · network {g.hetzner?.network}</p>
+        {/if}
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn-outline" disabled={!!busy} onclick={() => check('dry')} title="What a check would do now; changes nothing">
@@ -127,7 +132,7 @@
                   <td class="px-5 py-3"><span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium {s.tone}"><span class="size-1.5 rounded-full {s.dot}"></span>{s.label}</span>
                     {#if leaving}<span class="ml-1.5 text-[12px] text-warn">being removed</span>{/if}</td>
                   <td class="px-5 py-3 tabular-nums text-muted">{n.node_id ? n.allocs : '—'}</td>
-                  <td class="px-5 py-3 text-[12.5px] text-muted">{n.server_id ? `this group (${n.server_type || 'server'} #${n.server_id})` : 'you (never removed)'}</td>
+                  <td class="px-5 py-3 text-[12.5px] text-muted">{n.server_id ? `this group (${n.server_type || providers[groupProvider(g)].server} #${n.server_id})` : 'you (never removed)'}</td>
                 </tr>
               {/each}
             </tbody>

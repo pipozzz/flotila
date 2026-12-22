@@ -43,11 +43,12 @@ var (
 	extraArgsRe = regexp.MustCompile(`^[A-Za-z0-9 ._=/:,-]{0,512}$`)
 )
 
-// cloud is what a group needs from its provider (Hetzner; a fake in tests).
+// cloud is what a group needs from its provider (Hetzner or DigitalOcean
+// with the group's template; a fake API in tests).
 type cloud interface {
 	List(ctx context.Context, group string) ([]autoscale.Server, error)
-	Create(ctx context.Context, group, name, userData string, t autoscale.Template) (*autoscale.Server, error)
-	Delete(ctx context.Context, id string) error
+	Create(ctx context.Context, group, name, userData string) (*autoscale.Server, error)
+	Delete(ctx context.Context, group, id string) error
 }
 
 func groupView(g *store.ScalingGroup) *store.ScalingGroup {
@@ -142,9 +143,9 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		g.Desired = max(g.Min, min(g.Desired, g.Max)) // a new range moves the kept one
 		// Check the servers' settings against the project when they change
-		// (not on every PUT: turning a group off must work while Hetzner
-		// is down).
-		if old == nil || old.Cloud != g.Cloud || !reflect.DeepEqual(old.Hetzner, g.Hetzner) {
+		// (not on every PUT: turning a group off must work while the
+		// provider's API is down).
+		if old == nil || old.Cloud != g.Cloud || !reflect.DeepEqual(old.Hetzner, g.Hetzner) || !reflect.DeepEqual(old.DigitalOcean, g.DigitalOcean) {
 			if !s.groupCloudOK(w, r, &g) {
 				return
 			}
@@ -163,9 +164,10 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 	httpErr(w, 409, errors.New("autoscaling group keeps changing; try again"))
 }
 
-// groupCloudOK checks that the group's cloud account exists and its
-// project has the location, server types, image, network, firewalls and
-// SSH keys the group names; otherwise it answers.
+// groupCloudOK checks that the group's cloud account exists, is of the
+// provider the group's template is for, and has what the template names
+// (Hetzner: location, server types, image, network, firewalls, SSH keys;
+// DigitalOcean: region, sizes, image, VPC, SSH keys); otherwise it answers.
 func (s *Server) groupCloudOK(w http.ResponseWriter, r *http.Request, g *store.ScalingGroup) bool {
 	c, err := s.store.GetCloud(g.Cloud)
 	if errors.Is(err, store.ErrNotFound) {
@@ -175,14 +177,25 @@ func (s *Server) groupCloudOK(w http.ResponseWriter, r *http.Request, g *store.S
 		httpErr(w, 500, err)
 		return false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	o, err := (&autoscale.Hetzner{Token: c.Token}).Options(ctx)
-	if err != nil {
-		hetznerErr(w, fmt.Errorf("checking against Hetzner Cloud: %w", err))
+	if c.Provider != g.Provider() {
+		httpErr(w, 422, fmt.Errorf("cloud: %s is a %s account; describe the servers under %q, not %q", g.Cloud, cloudProviders[c.Provider], c.Provider, g.Provider()))
 		return false
 	}
-	if p := o.Problems(g.Hetzner); len(p) > 0 {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	o, err := cloudOptionsOf(ctx, c)
+	if err != nil {
+		cloudErr(w, c.Provider, fmt.Errorf("checking against %s: %w", cloudProviders[c.Provider], err))
+		return false
+	}
+	var p []string
+	switch o := o.(type) {
+	case *autoscale.Options:
+		p = o.Problems(g.Hetzner)
+	case *autoscale.DOOptions:
+		p = o.Problems(*g.DigitalOcean)
+	}
+	if len(p) > 0 {
 		httpErr(w, 422, errors.New(strings.Join(p, "; ")))
 		return false
 	}
@@ -193,8 +206,18 @@ func groupDefaults(g *store.ScalingGroup) error {
 	if g.NodePool == "" {
 		g.NodePool = "default"
 	}
+	var errs []error
+	if d := g.DigitalOcean; d != nil {
+		g.Hetzner = autoscale.Template{} // one provider per group
+		if d.Image == "" {
+			d.Image = "ubuntu-24-04-x64"
+		}
+		if err := d.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	t := &g.Hetzner
-	if t.Image == "" {
+	if g.DigitalOcean == nil && t.Image == "" {
 		t.Image = "ubuntu-24.04"
 	}
 	def := func(p *int, v int) {
@@ -208,7 +231,6 @@ func groupDefaults(g *store.ScalingGroup) error {
 	def(&g.ScaleDownMemory, 25)
 	def(&g.Cooldown, 300)
 	def(&g.DrainDeadline, 600)
-	var errs []error
 	bad := func(cond bool, format string, args ...any) {
 		if cond {
 			errs = append(errs, fmt.Errorf(format, args...))
@@ -217,18 +239,20 @@ func groupDefaults(g *store.ScalingGroup) error {
 	bad(app.ValidSegment("cloud", g.Cloud) != nil, "cloud: the name of a cloud account")
 	bad(!poolRe.MatchString(g.NodePool), "node_pool: letters, digits, - and _")
 	bad(g.Min < 0 || g.Max < g.Min || g.Max > 100, "min, max: 0 <= min <= max <= 100")
-	bad(len(t.ServerTypes) == 0, "hetzner.server_types: at least one (e.g. cpx32)")
-	for _, st := range t.ServerTypes {
-		bad(!hetznerName.MatchString(st), "hetzner.server_types: %q", st)
-	}
-	bad(!hetznerName.MatchString(t.Location), "hetzner.location: e.g. nbg1, fsn1, hel1")
-	bad(!hetznerName.MatchString(t.Image), "hetzner.image: e.g. ubuntu-24.04")
-	bad(!numericRe.MatchString(t.Network), "hetzner.network: the ID of the cluster's private network")
-	for _, f := range t.Firewalls {
-		bad(!numericRe.MatchString(f), "hetzner.firewalls: IDs, got %q", f)
-	}
-	for _, k := range t.SSHKeys {
-		bad(!hetznerName.MatchString(strings.ToLower(k)), "hetzner.ssh_keys: names or IDs, got %q", k)
+	if g.DigitalOcean == nil {
+		bad(len(t.ServerTypes) == 0, "hetzner.server_types: at least one (e.g. cpx32)")
+		for _, st := range t.ServerTypes {
+			bad(!hetznerName.MatchString(st), "hetzner.server_types: %q", st)
+		}
+		bad(!hetznerName.MatchString(t.Location), "hetzner.location: e.g. nbg1, fsn1, hel1")
+		bad(!hetznerName.MatchString(t.Image), "hetzner.image: e.g. ubuntu-24.04")
+		bad(!numericRe.MatchString(t.Network), "hetzner.network: the ID of the cluster's private network")
+		for _, f := range t.Firewalls {
+			bad(!numericRe.MatchString(f), "hetzner.firewalls: IDs, got %q", f)
+		}
+		for _, k := range t.SSHKeys {
+			bad(!hetznerName.MatchString(strings.ToLower(k)), "hetzner.ssh_keys: names or IDs, got %q", k)
+		}
 	}
 	for _, p := range []struct {
 		n string
@@ -367,7 +391,7 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 		n := ps.nodes[rm.Name]
 		overdue := now.After(rm.Since.Add(time.Duration(g.DrainDeadline)*time.Second + 5*time.Minute))
 		if act && (n == nil || !n.Drain || overdue) {
-			if err := c.Delete(ctx, rm.ServerID); err != nil {
+			if err := c.Delete(ctx, g.Name, rm.ServerID); err != nil {
 				g.Event("error", "deleting server %s: %v", rm.Name, err)
 				removing = append(removing, rm)
 				continue
@@ -402,7 +426,7 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 			if n != nil {
 				why = "its node is " + n.Status
 			}
-			if err := c.Delete(ctx, sv.ID); err != nil {
+			if err := c.Delete(ctx, g.Name, sv.ID); err != nil {
 				g.Event("error", "deleting server %s (%s): %v", sv.Name, why, err)
 				continue
 			}
@@ -605,10 +629,26 @@ func (s *Server) addNode(ctx context.Context, g *store.ScalingGroup, c cloud) (s
 		return "", fmt.Errorf("introduction token: %w", err)
 	}
 	ud := userData(script, joinIP, token, pin, intro.JWT, g.NodePool, g.ExtraArgs)
-	if _, err := c.Create(ctx, g.Name, name, ud, g.Hetzner); err != nil {
-		return "", err
+	if _, err := c.Create(ctx, g.Name, name, ud); err != nil {
+		// The error goes into the group's events and status: never with
+		// the join secrets, should a provider echo the user data back.
+		return "", redactSecrets(err, ud, token, intro.JWT)
 	}
 	return name, nil
+}
+
+// redactSecrets returns err with every non-empty secret replaced.
+func redactSecrets(err error, secrets ...string) error {
+	msg := err.Error()
+	for _, s := range secrets {
+		if len(s) >= 8 && strings.Contains(msg, s) {
+			msg = strings.ReplaceAll(msg, s, "[redacted]")
+		}
+	}
+	if msg == err.Error() {
+		return err
+	}
+	return errors.New(msg)
 }
 
 // userData is the shell script cloud-init runs on a new server.
