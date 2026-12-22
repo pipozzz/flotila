@@ -34,10 +34,10 @@ and says what to do about each:
 | Clocks | a node's clock 2 s off the control plane's | 30 s off |
 | Edge nodes | one edge node only, or some unhealthy | no edge, or none healthy, while apps have domains |
 | Certificates | an edge domain's expiring within 14 days; an [uptime check's](/guide/uptime#tls-certificates) expiring within its `cert_expiry_days` or not verifying | an edge domain's expired, untrusted or missing; an uptime check's expired |
-| Backups | a database without backups, or none succeeded in 48 h on a daily schedule | no [backup repository](/guide/databases#the-backup-repository) is configured, the last run failed, the last [check of a backup repository](/guide/databases#repository-checks-and-key-rotation) or the last test of the repository failed |
+| Backups | a database without backups, or none succeeded in 48 h on a daily schedule | no [backup repository](/guide/database-backups#the-backup-repository) is configured, the last run failed, the last [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) or the last test of the repository failed |
 | Restore drills | none run, or the last older than 45 days | the last drill failed |
 | Volume disk space | a disk with volumes 85% full or full within 14 days at the volumes' growth, measuring failed on a node, or no measurement in 3 hours | 95% full, or full within 3 days ([volume usage](/guide/volumes)) |
-| Transaction ID wraparound | a postgres database past 50% of the way to wraparound ([maintenance](/guide/databases#maintenance)) | past 75% |
+| Transaction ID wraparound | a postgres database past 50% of the way to wraparound ([maintenance](/guide/database-insights#maintenance)) | past 75% |
 | Components | degraded, or older than this release | down |
 | Platform jobs | the backup, drill and WAL jobs not yet [re-rendered](/guide/upgrading#platform-jobs) for this version, or some could not be | |
 | Build registry | | `/v2/` not reachable or 5xx |

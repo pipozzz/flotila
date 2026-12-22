@@ -537,7 +537,7 @@ func (s *Server) checkWraparound() healthCheck {
 }
 
 func wraparoundCheck(recs []*store.DBMaint, now time.Time) healthCheck {
-	c := healthCheck{ID: "db_wraparound", Category: "data", Title: "Transaction ID wraparound", Status: "ok", Docs: "/guide/databases#maintenance"}
+	c := healthCheck{ID: "db_wraparound", Category: "data", Title: "Transaction ID wraparound", Status: "ok", Docs: "/guide/database-insights#maintenance"}
 	var fails, warns []string
 	n := 0
 	var worst float64

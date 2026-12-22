@@ -223,7 +223,7 @@ limits who reaches the admin UI.
   settings are kept in `/etc/flotila/backup.env`: **copy that file off the
   cluster**, a restore needs it. Without a repository bootstrap.sh ends with
   a boxed **NO BACKUPS** warning; set one later on the **System** page
-  ([The backup repository](/guide/databases#the-backup-repository)). A
+  ([The backup repository](/guide/database-backups#the-backup-repository)). A
   repository set or changed there wins on later runs of bootstrap.sh without
   backup flags, which then only installs the snapshot job; a run with
   `--backup-repo` of the same address keeps the cluster's password (and S3

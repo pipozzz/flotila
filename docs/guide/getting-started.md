@@ -498,7 +498,7 @@ on it (the full list, with sizing and what each layout survives, is in
   healthy ones. Later nodes join as clients
   ([Cluster](/guide/cluster#add-a-node)).
 - **Backups you have tested.** With the backup repository set, turn on a
-  [restore drill](/guide/databases#restore-drills) for each important
+  [restore drill](/guide/database-backups#restore-drills) for each important
   database, and read [Disaster recovery](/guide/disaster-recovery): keep
   `/etc/flotila/backup.env` (the repository's password) outside the
   cluster.
@@ -605,7 +605,7 @@ cluster has no backup repository yet. Set it on the **System** page
 (**Backup repository**; **Save and test** checks it at once), or run the
 command from [step 2](#_2-bootstrap-the-server) again with
 `--backup-repo`: it adds it and keeps everything else
-([The backup repository](/guide/databases#the-backup-repository)).
+([The backup repository](/guide/database-backups#the-backup-repository)).
 
 ## What next
 

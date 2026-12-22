@@ -70,7 +70,7 @@ flotila also renders jobs of its own from database and app records: the
 backup job of a database or an app, a database's restore drill and the
 WAL stream of a postgres database with point-in-time recovery. A release
 can change them (for example a backup's `restic forget` keeping
-[pinned snapshots](/guide/databases#pinned-backups)), so after an upgrade
+[pinned snapshots](/guide/database-backups#pinned-backups)), so after an upgrade
 one control-plane replica renders each of them again from its record and
 re-registers those that this version renders otherwise. It runs once per
 version, within five minutes of the first new replica starting:

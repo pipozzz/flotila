@@ -8,7 +8,7 @@ to be declared.
 | Edge | From |
 | --- | --- |
 | **route** | the edge to an app's service with domains (or a [TCP port](/guide/edge#tcp-services)) |
-| **database link** | an app's [database links](/guide/databases), with the env name, `pooled`, `replica` or its [own user](/guide/databases#users-per-app) |
+| **database link** | an app's [database links](/guide/databases), with the env name, `pooled`, `replica` or its [own user](/guide/database-users#users-per-app) |
 | **env reference** | <code v-pre>${{name.KEY}}</code> in an app's env or its [env groups](/guide/env), to another app or a database |
 | **traced call** | the apps' client spans when [tracing](/guide/tracing) runs: calls per minute over the window and the share with errors (red from 5%) |
 

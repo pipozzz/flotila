@@ -9,7 +9,31 @@ own domain.
 [Status badges](/guide/badges) put a check's uptime or a page's state into
 a README.
 
-## Checks
+In three steps, from nothing to a public page that tells your users
+what is going on:
+
+```sh
+# 1. watch the storefront every minute; it must answer with "Add to cart"
+curl -X PUT $FLOTILA/api/checks/shop--storefront -H "Authorization: Bearer $TOKEN" \
+  -d '{"target":"https://shop.example.com/","keyword":"Add to cart","interval_seconds":60}'
+# 2. nothing to do: check_down fires after 2 failed runs to the channels of
+#    the built-in alert rule (Notifications → Alerts)
+# 3. a status page with the check as a component, on its own domain
+curl -X PUT $FLOTILA/api/status-pages/shop -H "Authorization: Bearer $TOKEN" \
+  -d '{"project":"shop","title":"Shop status","domain":"status.shop.example.com",
+       "components":[{"name":"Storefront","check":"shop--storefront"}]}'
+```
+
+| Section | For |
+| --- | --- |
+| [Set up a check](#set-up-a-check) | the fields of a check and how the control plane runs them |
+| [Check types](#check-types) | [JSON assertions](#json-assertions), [multi-step checks](#multi-step-checks), [DNS checks](#dns-checks) and [heartbeats](#heartbeats) for jobs that must ping |
+| [From the edge nodes](#from-the-edge-nodes) | running a check from every edge node's network as well |
+| [TLS certificates](#tls-certificates) | failing on a bad certificate and warning before one expires |
+| [Alerts](#alerts) | when `check_down` fires and where it goes |
+| [Status pages](#status-pages) | components, incidents, an own domain, [feeds and embedding](#feeds-json-and-embedding), [private pages](#private-pages), [branding](#branding), [scheduled maintenance](#scheduled-maintenance) and [subscribers](#subscribers) |
+
+## Set up a check
 
 Uptime → **New check** (deployer), or `PUT /api/checks/<project>--<name>`:
 
@@ -38,6 +62,8 @@ curl -X PUT $FLOTILA/api/checks/shop--storefront -H "Authorization: Bearer $TOKE
 A check belongs to a project: users limited to projects see only theirs,
 and a status page can show only the checks of its project.
 
+### How checks run
+
 The control plane runs the checks: every replica ticks every 10 s and the
 one holding a lease (`flotila/uptime/lease`, 30 s) runs the checks that are
 due, up to 16 at a time, so a check runs once per interval however many
@@ -51,6 +77,13 @@ The checks run from inside the cluster, so they see what a visitor from
 the internet would see only for public URLs going through the edge. A
 check of an internal address (a database port, a service on a private
 network) works as well, but does not prove the edge or DNS work.
+
+## Check types
+
+Besides a status code and a keyword, an HTTP check can test the JSON an
+API answers or walk through several requests like a user; a DNS check
+watches a record; a heartbeat turns the direction around and waits for
+a job to ping it.
 
 ### JSON assertions
 
@@ -175,7 +208,45 @@ answers (systemd-resolved, a node-local cache) may report a change late;
 name an authoritative server or a public resolver in `resolver` to see it
 sooner.
 
-### From the edge nodes
+### Heartbeats
+
+A **heartbeat** check makes no request: a job pings its URL when it ran,
+and the check goes down when the ping does not come. Use it for cron jobs
+(flotila's or any other), backups and reports that run outside flotila, or
+a CI pipeline that must run every night: a job that silently stops running
+is noticed.
+
+```sh
+curl -X PUT -H "Authorization: Bearer $T" $URL/api/checks/shop--nightly-export \
+  -d '{"type":"heartbeat","interval_seconds":86400,"grace_seconds":1800}'
+# → "ping_path": "/ping/3f9a…"
+```
+
+- `interval_seconds` is how often the job runs (30 seconds to 35 days,
+  default a day) and `grace_seconds` how late a ping may be (default 5
+  minutes, at most 7 days). No ping within interval + grace after the
+  last one (or after the check was created) records a failure, *missed*,
+  and another one every interval while none comes.
+- `GET|POST|HEAD <flotila>/ping/<token>` records a successful run.
+  `/start` before the job runs lets the success ping record how long the
+  run took (the chart shows run times), and a missed ping after a start
+  says the run did not finish. `/fail` records a failed run; the request
+  body (its first 200 bytes) becomes the error.
+- The token is the only secret: the API never returns it, only the
+  `ping_path` to deployers of the check's project (the check page shows
+  the full URL with a copy button and a crontab example). **New URL** on
+  the check page (`PUT …?rotate_token=true`) replaces it; the old one
+  answers 404 from then on.
+- A paused heartbeat records pings but never a missed one. Alerts and
+  status pages treat it like any other check.
+
+```sh
+0 3 * * * curl -fsS -m 10 https://flotila.example.com/ping/3f9a…/start; \
+  ./export.sh && curl -fsS -m 10 https://flotila.example.com/ping/3f9a… \
+  || curl -fsS -m 10 --data-raw "exit $?" https://flotila.example.com/ping/3f9a…/fail
+```
+
+## From the edge nodes
 
 A check that passes on the control plane may still fail for your users
 when an edge node or its network is broken. With `locations` including
@@ -222,7 +293,7 @@ the probes must reach the control plane another way. Results live in
 An edge job installed before this release has no probe group: update the
 edge on the Components page (or run `deploy/jobs/edge.nomad.hcl` again).
 
-### TLS certificates
+## TLS certificates
 
 An `https://` check verifies the server's certificate like a browser
 would: a trusted chain, the URL's host among its names, not expired. A
@@ -261,45 +332,7 @@ that until it is updated on the Components page). The certificate's
 details come from the control plane's runs only: an edge-only check has
 none; add `control-plane` to its locations to record them.
 
-### Heartbeats
-
-A **heartbeat** check makes no request: a job pings its URL when it ran,
-and the check goes down when the ping does not come. Use it for cron jobs
-(flotila's or any other), backups and reports that run outside flotila, or
-a CI pipeline that must run every night: a job that silently stops running
-is noticed.
-
-```sh
-curl -X PUT -H "Authorization: Bearer $T" $URL/api/checks/shop--nightly-export \
-  -d '{"type":"heartbeat","interval_seconds":86400,"grace_seconds":1800}'
-# → "ping_path": "/ping/3f9a…"
-```
-
-- `interval_seconds` is how often the job runs (30 seconds to 35 days,
-  default a day) and `grace_seconds` how late a ping may be (default 5
-  minutes, at most 7 days). No ping within interval + grace after the
-  last one (or after the check was created) records a failure, *missed*,
-  and another one every interval while none comes.
-- `GET|POST|HEAD <flotila>/ping/<token>` records a successful run.
-  `/start` before the job runs lets the success ping record how long the
-  run took (the chart shows run times), and a missed ping after a start
-  says the run did not finish. `/fail` records a failed run; the request
-  body (its first 200 bytes) becomes the error.
-- The token is the only secret: the API never returns it, only the
-  `ping_path` to deployers of the check's project (the check page shows
-  the full URL with a copy button and a crontab example). **New URL** on
-  the check page (`PUT …?rotate_token=true`) replaces it; the old one
-  answers 404 from then on.
-- A paused heartbeat records pings but never a missed one. Alerts and
-  status pages treat it like any other check.
-
-```sh
-0 3 * * * curl -fsS -m 10 https://flotila.example.com/ping/3f9a…/start; \
-  ./export.sh && curl -fsS -m 10 https://flotila.example.com/ping/3f9a… \
-  || curl -fsS -m 10 --data-raw "exit $?" https://flotila.example.com/ping/3f9a…/fail
-```
-
-### Alerts
+## Alerts
 
 `check_down` fires when a check failed a number of times in a row:
 built-in rule 2 failed runs, at once. Change the threshold in Notifications
@@ -308,6 +341,8 @@ App field), with their own channels. A paused or deleted check resolves its
 alert.
 
 ## Status pages
+
+### Create a page
 
 Uptime → **New status page** (deployer) takes a name (the address
 `/status/<name>`), a project and a title. On the page:

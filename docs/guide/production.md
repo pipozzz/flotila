@@ -137,8 +137,8 @@ What the HA tests measured (the
   promoted at about 75 s without a committed row lost.
 
 Databases are the exception: each lives on one node's volume. For the
-ones that matter, add [replicas](/guide/databases#postgres-replicas) with
-[automatic failover](/guide/databases#automatic-failover); the rest come
+ones that matter, add [replicas](/guide/database-replicas#postgres-replicas) with
+[automatic failover](/guide/database-replicas#automatic-failover); the rest come
 back with their node or from their last backup. Central logs and the
 metrics history also live on one node each: if it is lost, they start
 again empty on another.
@@ -187,9 +187,9 @@ skipped there is due now.
 - **A backup repository** at another provider than the servers
   (**System** page, or `bootstrap.sh --backup-repo`), and
   `/etc/flotila/backup.env` copied to a password manager
-  ([The backup repository](/guide/databases#the-backup-repository)).
+  ([The backup repository](/guide/database-backups#the-backup-repository)).
 - **A restore drill** on every database that matters
-  (`backup.drill` with a schedule, weekly for example; [Restore drills](/guide/databases#restore-drills)),
+  (`backup.drill` with a schedule, weekly for example; [Restore drills](/guide/database-backups#restore-drills)),
   and one [disaster recovery](/guide/disaster-recovery) rehearsal on spare
   machines. A backup you have never restored is a hope.
 - **A third server** (or a deliberate decision to live with one).
