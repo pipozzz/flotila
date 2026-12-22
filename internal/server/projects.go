@@ -638,6 +638,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	s.store.DeleteIdleState(name)
 	s.deleteEnvSchedules(name, "")
 	s.store.DeleteLogSearches(store.LogSearchPath(name, "")) // shared saved log searches (logsearches.go)
+	// The project's dashboards (dashboards.go).
+	if err := s.store.DeleteDashboards(name); err != nil {
+		slog.Warn("delete project: dashboards", "project", name, "err", err)
+	}
 	if gone != nil {
 		s.syncLogExclusionsAfter(gone.Logs, nil) // its exclusion filters leave the collector's config
 	}

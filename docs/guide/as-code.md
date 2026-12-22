@@ -87,6 +87,10 @@ environments:
   (Markdown, up to 32 KiB; left out or `null`: kept; `""` clears it).
   Export writes the notes there are. A changed note is a change of
   kind `notes` in the plan, written after the apps and databases.
+- `dashboards` are the project's [dashboards](/guide/ui#dashboards) by
+  ID (title, description, range, panels; left out: kept; deployers). A
+  created or changed one is a change of kind `dashboard`, written after
+  the apps; `-prune` removes the dashboards a listed set leaves out.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

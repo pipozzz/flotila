@@ -1169,7 +1169,19 @@ cached 30 s per replica, at most 31 days and 200 markers; dashed lines
 with a tooltip in `TimeChart` (metrics history, custom metrics, traffic,
 SLO burn), a Markers switch remembered in localStorage;
 `server/markers.go`, `web/src/lib/markers.svelte.js`,
-`MarkersToggle.svelte`, docs/guide/ui.md).
+`MarkersToggle.svelte`, docs/guide/ui.md);
+project dashboards (`GET/PUT/DELETE /api/projects/{p}/dashboards[/{id}]`, viewers
+read, deployers save with a `version` check (409); a 12-column grid of panels
+`app.Panel`: app/database/node metrics history, saved custom charts, checks,
+SLOs, log counts (shared search or filters), live usage, named by environment
++ name inside the project, never a query; checked on save (422) and on read
+(`problems`), node panels admins only; `GET .../{id}/panels/{panel}?range=` one
+panel's data through the features' own code; 20 per project, 50 panels, 64 KiB;
+in `flotila/dashboards/<project>/<id>`, export/apply `dashboards` (kind
+`dashboard`, prune); `#/dashboards/<p>[/<id>]` with drag to arrange;
+`app/dashboard.go`, `store/dashboards.go`, `server/dashboards.go`,
+`Dashboards.svelte`, `DashboardPanel.svelte`, `lib/dashboards.js`,
+docs/guide/ui.md).
 autoscaling on custom metrics (a service's `autoscale.metric`: `target` per
 instance on a `query` (an app metric as a `MetricQuery` without `by`, some
 service or the named one with `metrics`) or a `queue` (`database`: a linked

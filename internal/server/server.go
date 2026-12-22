@@ -143,7 +143,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
 	mux.HandleFunc("GET /api/projects/{project}/compare", s.need(V, s.compareEnvironments))
 	mux.HandleFunc("GET /api/projects/{project}/stale-secrets", s.need(V, s.getStaleSecrets))
-	mux.HandleFunc("GET /api/projects/{project}/idle", s.need(V, s.getIdleApps)) // idle apps: no requests, deploys, CPU (idle.go)
+	mux.HandleFunc("GET /api/projects/{project}/dashboards", s.need(V, s.listDashboards))                     // the project's dashboards
+	mux.HandleFunc("GET /api/projects/{project}/dashboards/{id}", s.need(V, s.getDashboard))                  // one dashboard with its panels' problems
+	mux.HandleFunc("PUT /api/projects/{project}/dashboards/{id}", s.need(D, s.putDashboard))                  // create or replace a dashboard
+	mux.HandleFunc("DELETE /api/projects/{project}/dashboards/{id}", s.need(D, s.deleteDashboard))            // remove a dashboard
+	mux.HandleFunc("GET /api/projects/{project}/dashboards/{id}/panels/{panel}", s.need(V, s.dashboardPanel)) // one panel's data over ?range=
+	mux.HandleFunc("GET /api/projects/{project}/idle", s.need(V, s.getIdleApps))                              // idle apps: no requests, deploys, CPU (idle.go)
 	mux.HandleFunc("POST /api/projects/{project}/promote", s.need(D, s.promoteApps))
 	mux.HandleFunc("GET /api/projects/{project}/pipeline", s.need(V, s.getPipeline)) // release pipeline: each app per stage and its move to the next
 	mux.HandleFunc("GET /api/projects/{project}/domains", s.need(V, s.listDomainClaims))

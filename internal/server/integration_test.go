@@ -20275,6 +20275,153 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	run("dashboards", func(t *testing.T) {
+		// Project dashboards: panels name apps, checks and searches inside
+		// the project only (another project's names are refused on save and
+		// a deleted app shows as a problem on read), no field takes a query,
+		// size and version checks, viewers read but do not write, node
+		// panels are for admins, export/plan/apply carry them, and the
+		// project's delete removes them.
+		root.t = t
+		const pr, other = "itdash", "itdash2"
+		web, foreign := pr+"--prod--web", other+"--prod--secret"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod", "staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+		worker := map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		root.must(200, "PUT", "/api/apps/"+web, worker)
+		defer root.call("DELETE", "/api/apps/"+web, nil)
+		root.must(200, "PUT", "/api/apps/"+foreign, worker)
+		defer root.call("DELETE", "/api/apps/"+foreign, nil)
+		root.must(200, "PUT", "/api/checks/"+pr+"--front", map[string]any{"type": "tcp", "target": "127.0.0.1:9", "interval_seconds": 60, "paused": true})
+		defer root.call("DELETE", "/api/checks/"+pr+"--front", nil)
+		root.must(200, "PUT", "/api/checks/"+other+"--login", map[string]any{"type": "tcp", "target": "127.0.0.1:9", "interval_seconds": 60, "paused": true})
+		defer root.call("DELETE", "/api/checks/"+other+"--login", nil)
+
+		base := "/api/projects/" + pr + "/dashboards"
+		if l := root.must(200, "GET", base, nil); len(get(l, "dashboards").([]any)) != 0 || get(l, "max") != 20.0 {
+			t.Fatalf("empty list %v", l)
+		}
+		panel := func(kind string, kv ...string) map[string]any {
+			m := map[string]any{"kind": kind, "w": 6, "h": 4}
+			for i := 0; i+1 < len(kv); i += 2 {
+				m[kv[i]] = kv[i+1]
+			}
+			return m
+		}
+		dash := map[string]any{"title": "Ops", "range": "6h", "version": 0, "panels": []any{
+			panel("app_metric", "environment", "prod", "app", "web", "chart", "cpu"),
+			panel("check", "check", "front"),
+			panel("usage"),
+			panel("log_count", "environment", "prod", "app", "web"),
+		}}
+		d := root.must(201, "PUT", base+"/ops", dash)
+		if get(d, "version") != 1.0 || get(d, "project") != pr || len(get(d, "panels").([]any)) != 4 || get(d, "problems") != nil {
+			t.Fatalf("created %v", d)
+		}
+		pid := fmt.Sprint(get(d, "panels", 0, "id"))
+		root.must(409, "PUT", base+"/ops", dash) // version 0: create only
+
+		// Names of the other project, raw queries, unknown fields, too
+		// much: refused.
+		bad := func(code int, p map[string]any) {
+			t.Helper()
+			root.must(code, "PUT", base+"/bad", map[string]any{"title": "Bad", "panels": []any{p}})
+		}
+		bad(422, panel("app_metric", "environment", "prod", "app", "secret", "chart", "cpu"))
+		bad(422, panel("check", "check", "login"))
+		bad(422, panel("app_metric", "environment", "prod", "app", "web", "chart", `sum(rate(x[5m]))`))
+		bad(422, panel("usage", "environment", "qa"))
+		bad(400, map[string]any{"kind": "usage", "w": 6, "h": 4, "promql": "up"})
+		root.must(413, "PUT", base+"/bad", map[string]any{"title": "Big", "description": strings.Repeat("x", 70<<10)})
+		root.must(404, "GET", base+"/bad", nil)
+		root.must(404, "GET", "/api/projects/"+other+"/dashboards/ops", nil)
+
+		// Versions: a stale save is refused.
+		dash["version"], dash["title"] = 1, "Operations"
+		root.must(200, "PUT", base+"/ops", dash)
+		root.must(409, "PUT", base+"/ops", dash)
+
+		// Panel data with the caller's identity: usage of this project only;
+		// metrics and log counts answer 503 without Prometheus or central logs.
+		u := root.must(200, "GET", base+"/ops/panels/"+fmt.Sprint(get(d, "panels", 2, "id"))+"?range=1h", nil)
+		for _, r := range get(u, "usage", "rows").([]any) {
+			if get(r, "project") != pr {
+				t.Fatalf("usage of another project: %v", r)
+			}
+		}
+		for _, i := range []int{0, 3} {
+			code, out := root.call("GET", base+"/ops/panels/"+fmt.Sprint(get(d, "panels", i, "id")), nil)
+			if code != 200 && code != 503 {
+				t.Fatalf("panel %d: %d %v", i, code, out)
+			}
+			t.Logf("panel %d: %d", i, code)
+		}
+		if c := root.must(200, "GET", base+"/ops/panels/"+fmt.Sprint(get(d, "panels", 1, "id")), nil); get(c, "check", "name") != "front" {
+			t.Fatalf("check panel %v", c)
+		}
+		root.must(422, "GET", base+"/ops/panels/"+pid+"?range=2d", nil)
+		root.must(404, "GET", base+"/ops/panels/nope", nil)
+
+		// A viewer of the project reads; writes and node metrics are not theirs.
+		root.must(200, "PUT", "/api/users/itdash", map[string]any{"role": "viewer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itdash", nil)
+		tok := root.must(200, "POST", "/api/users/itdash/tokens", map[string]any{"name": "ro"})
+		ro := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		ro.must(200, "GET", base+"/ops", nil)
+		ro.must(403, "PUT", base+"/ops", dash)
+		ro.must(403, "DELETE", base+"/ops", nil)
+		ro.must(403, "GET", "/api/projects/"+other+"/dashboards", nil)
+		withNode := root.must(200, "PUT", base+"/ops", map[string]any{"title": "Operations", "panels": append(get(d, "panels").([]any), panel("node_metric", "chart", "node_cpu"))})
+		ro.must(403, "GET", base+"/ops/panels/"+fmt.Sprint(get(withNode, "panels", 4, "id")), nil)
+
+		// Export carries the dashboard; the exported file plans nothing;
+		// a change in the file is applied; prune removes the unlisted.
+		doc := root.must(200, "GET", "/api/projects/"+pr+"/export?format=json", nil)
+		if get(doc, "dashboards", "ops", "title") != "Operations" || get(doc, "dashboards", "ops", "id") != nil {
+			t.Fatalf("export %v", get(doc, "dashboards"))
+		}
+		if pl := root.must(200, "POST", "/api/plan", doc); strings.Contains(fmt.Sprint(get(pl, "changes")), "dashboard") {
+			t.Fatalf("exported file plans a dashboard change: %v", pl)
+		}
+		get(doc, "dashboards", "ops").(map[string]any)["title"] = "From the file"
+		get(doc, "dashboards").(map[string]any)["team"] = map[string]any{"title": "Team", "panels": []any{panel("usage", "environment", "staging")}}
+		pl := root.must(200, "POST", "/api/apply", doc)
+		if cs := fmt.Sprint(get(pl, "changes")); strings.Count(cs, "kind:dashboard") != 2 || strings.Contains(cs, "error") {
+			t.Fatalf("apply %v", pl)
+		}
+		if d := root.must(200, "GET", base+"/ops", nil); get(d, "title") != "From the file" {
+			t.Fatalf("applied %v", d)
+		}
+		delete(get(doc, "dashboards").(map[string]any), "team")
+		pruned := false
+		for _, c := range get(root.must(200, "POST", "/api/apply?prune=true", doc), "changes").([]any) {
+			pruned = pruned || get(c, "kind") == "dashboard" && get(c, "id") == "team" && get(c, "action") == "delete" && get(c, "done") == true
+		}
+		if !pruned {
+			t.Fatal("prune did not remove dashboard team")
+		}
+		root.must(404, "GET", base+"/team", nil)
+
+		// The app goes: its panel shows the problem and loads nothing.
+		root.must(204, "DELETE", "/api/apps/"+web, nil)
+		d = root.must(200, "GET", base+"/ops", nil)
+		if !strings.Contains(fmt.Sprint(get(d, "problems", pid)), "app prod/web is not in project "+pr) {
+			t.Fatalf("problems %v", get(d, "problems"))
+		}
+		root.must(404, "GET", base+"/ops/panels/"+pid, nil)
+
+		root.must(204, "DELETE", base+"/ops", nil)
+		root.must(404, "DELETE", base+"/ops", nil)
+		root.must(201, "PUT", base+"/again", map[string]any{"title": "Again", "panels": []any{}})
+		root.must(204, "DELETE", "/api/projects/"+pr, nil)
+		if left, err := s.store.ListDashboards(pr); err != nil || len(left) != 0 {
+			t.Fatalf("dashboards left after the project: %v %v", left, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
