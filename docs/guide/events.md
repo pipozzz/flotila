@@ -23,6 +23,7 @@ without polling the whole API.
 | `auth_new_device`, `auth_failures` | a [sign-in from a new device](/guide/sign-in), five failed sign-ins to one account within 15 minutes |
 | `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |
 | `token_expiring`, `token_expired` | an API token [expires](/guide/sign-in#token-expiry) in 7 days or a day, or expired (`user`: its owner) |
+| `deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed` | a [scheduled deploy](/guide/scheduled-deploys) was created, applied (or held for an approval) or failed (`name`: the app) |
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |

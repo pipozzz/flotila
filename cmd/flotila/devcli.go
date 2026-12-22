@@ -119,6 +119,10 @@ const devUsage = `
   flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
                                                new image, or build a git app (ref, or
                                                the local directory DIR as it is)
+  flotila deploy  -a APP -at TIME [-image IMAGE] [-note TEXT]
+                                               schedule it (RFC 3339 or 2h from now;
+                                               without -image a redeploy)
+  flotila deploy  -a APP -scheduled|-cancel ID list or cancel scheduled deploys
   flotila promote [-p PROJECT] FROM TO [APP...] [-resources] [-env keys|values]
                   [-no-image] [-dry-run]       the source's images (and optionally cpu/
                                                memory, missing env keys) to the same
@@ -1019,6 +1023,10 @@ func cmdDeploy(args []string) error {
 	dir := a.fs.String("dir", "", "build this local directory instead of the repository (git apps)")
 	wait := a.fs.Bool("wait", false, "wait until the build (if any) and the deployment finish")
 	noCache := a.fs.Bool("no-cache", false, "build every layer again instead of reusing the build cache (git apps)")
+	at := a.fs.String("at", "", "schedule it: an RFC 3339 time or a duration from now (2h, 30m); -image or a redeploy")
+	note := a.fs.String("note", "", "a note for a scheduled deploy (-at)")
+	scheduled := a.fs.Bool("scheduled", false, "list the app's scheduled deploys")
+	cancel := a.fs.String("cancel", "", "cancel a scheduled deploy by its ID")
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -1029,6 +1037,48 @@ func cmdDeploy(args []string) error {
 	c, err := newClient()
 	if err != nil {
 		return err
+	}
+	switch {
+	case *scheduled:
+		return listScheduledDeploys(c, id)
+	case *cancel != "":
+		out, code, err := c.do("DELETE", appPath(id, "/scheduled/"+url.PathEscape(*cancel)), nil)
+		if err != nil {
+			return err
+		}
+		if code == 204 {
+			fmt.Println("Removed scheduled deploy", *cancel)
+		} else {
+			var d cliScheduledDeploy
+			json.Unmarshal(out, &d)
+			fmt.Printf("Cancelled scheduled deploy %s (%s at %s)\n", d.ID, d.Summary, d.At.Local().Format("2006-01-02 15:04 MST"))
+		}
+		return nil
+	case *at != "":
+		if *ref != "" || *dir != "" || *wait || *noCache {
+			return errors.New("-at schedules -image or a redeploy; -ref, -dir, -wait and -no-cache are for deploys now")
+		}
+		when, err := parseAt(*at, time.Now())
+		if err != nil {
+			return err
+		}
+		body := map[string]any{"at": when.UTC().Format(time.RFC3339), "note": *note}
+		if *image != "" {
+			body["patch"] = map[string]string{"image": *image}
+		} else {
+			body["redeploy"] = true
+		}
+		b, _ := json.Marshal(body)
+		out, _, err := c.do("POST", appPath(id, "/scheduled"), b)
+		if err != nil {
+			return err
+		}
+		var d cliScheduledDeploy
+		json.Unmarshal(out, &d)
+		fmt.Printf("Scheduled %s for %s (ID %s; cancel: flotila deploy -a %s -cancel %s)\n", d.Summary, d.At.Local().Format("2006-01-02 15:04 MST"), d.ID, id, d.ID)
+		return nil
+	case *note != "":
+		return errors.New("-note goes with -at")
 	}
 	var cur struct {
 		App struct {
@@ -1091,6 +1141,61 @@ func cmdDeploy(args []string) error {
 		}
 	}
 	return c.waitDeployment(id, before)
+}
+
+// cliScheduledDeploy is a scheduled deploy as /api/apps/{id}/scheduled
+// returns it.
+type cliScheduledDeploy struct {
+	ID       string    `json:"id"`
+	At       time.Time `json:"at"`
+	Summary  string    `json:"summary"`
+	Note     string    `json:"note"`
+	By       string    `json:"by"`
+	Status   string    `json:"status"`
+	Waiting  string    `json:"waiting"`
+	Error    string    `json:"error"`
+	Approval string    `json:"approval"`
+}
+
+func listScheduledDeploys(c *client, id string) error {
+	var list []cliScheduledDeploy
+	if err := c.getJSON(appPath(id, "/scheduled"), &list); err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Println("No scheduled deploys.")
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tAT\tSTATUS\tCHANGE\tBY\tNOTE")
+	for _, d := range list {
+		st := d.Status
+		switch {
+		case d.Waiting != "":
+			st += ": " + d.Waiting
+		case d.Error != "":
+			st += ": " + d.Error
+		case d.Approval != "":
+			st += " (approval " + d.Approval + ")"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", d.ID, d.At.Local().Format("2006-01-02 15:04 MST"), st, d.Summary, d.By, d.Note)
+	}
+	return tw.Flush()
+}
+
+// parseAt reads -at: an RFC 3339 time, a local "2006-01-02 15:04", or a
+// duration from now ("2h", "+90m").
+func parseAt(s string, now time.Time) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02 15:04", s, time.Local); err == nil {
+		return t, nil
+	}
+	if d, err := time.ParseDuration(strings.TrimPrefix(s, "+")); err == nil && d > 0 {
+		return now.Add(d).Truncate(time.Second), nil
+	}
+	return time.Time{}, fmt.Errorf("-at %q: an RFC 3339 time (2026-12-24T02:00:00Z), a local \"2026-12-24 02:00\" or a duration from now (2h)", s)
 }
 
 func (c *client) jobVersion(id string) int64 {

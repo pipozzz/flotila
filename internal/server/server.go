@@ -483,6 +483,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/hooks", s.need(V, s.listDeployHooks))
 	mux.HandleFunc("POST /api/apps/{name}/hooks", s.need(D, s.createDeployHook))
 	mux.HandleFunc("DELETE /api/apps/{name}/hooks/{hook}", s.need(D, s.deleteDeployHook))
+	mux.HandleFunc("GET /api/apps/{name}/scheduled", s.need(V, s.listScheduledDeploys))
+	mux.HandleFunc("POST /api/apps/{name}/scheduled", s.need(D, s.createScheduledDeploy))
+	mux.HandleFunc("DELETE /api/apps/{name}/scheduled/{id}", s.need(D, s.cancelScheduledDeploy))
 	mux.HandleFunc("POST /hooks/deploy/{token}", s.callDeployHook)
 	mux.HandleFunc("POST /hooks/alerts/{token}", s.callAlertEndpoint)
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
@@ -1157,6 +1160,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteDeployHooks(name)
+	s.store.DeleteScheduledDeploys(name)
 	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
 	if rec != nil {
 		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)

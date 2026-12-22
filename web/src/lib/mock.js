@@ -3042,8 +3042,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
   }
   if (p === '/api/cluster/control-plane') {
-    const loops = ['autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
-    const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
+    const loops = ['autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
+    const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', 'scheduled-deploys': 'scheduled-deploys', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
     const now = Date.now()
     return {
       replica: 'flotila-7f9c4-a1b2c3', version: '0.13.0', started: new Date(now - 3 * 86400e3).toISOString(),
@@ -4097,6 +4097,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/scheduled(?:\/([^/]+))?$/))) return scheduledDeploysMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/hooks(?:\/([^/]+))?$/))) {
     const app = decodeURIComponent(m[1])
     const list = (deployHooksMock[app] ??= app.endsWith('--api') ? [
@@ -4491,6 +4492,42 @@ function checkView(c, detail) {
 const tempCredsMock = {}
 const dbUsersMock = {}
 const deployHooksMock = {}
+const scheduledDeploysStore = {}
+// Scheduled deploys of an app: pending ones with a countdown, one waiting
+// for a freeze, finished ones; env values never listed.
+function scheduledDeploysMock(method, app, sid, body) {
+  const ahead = (n) => new Date(Date.now() + n * 60e3).toISOString()
+  const [project, environment] = app.split('--')
+  const list = (scheduledDeploysStore[app] ??= app.endsWith('--web') ? [
+    { id: '3fa9c1e2', app, project, environment, at: ahead(60 * 14), summary: 'image ghcr.io/acme/shop:1.15.0', note: 'after the sale', by: 'ana', by_user: true, role: 'deployer', created: mins(90), status: 'pending' },
+    { id: '7be01d44', app, project, environment, at: ahead(60 * 24 * 3), summary: 'env FEATURE_CHECKOUT_V2', by: 'admin', by_user: true, role: 'admin', created: mins(30), status: 'pending' },
+    { id: 'c0ffee12', app, project, environment, at: mins(12), summary: 'redeploy', note: 'nightly', by: 'ana', by_user: true, role: 'deployer', created: mins(60 * 20), status: 'pending', attempts: 12, waiting: `environment ${environment} of ${project} is frozen until Dec 27 08:00 UTC (holidays)` },
+    { id: 'a1b2c3d4', app, project, environment, at: mins(60 * 26), summary: 'image ghcr.io/acme/shop:1.14.2; services web', by: 'admin', by_user: true, role: 'admin', created: mins(60 * 30), status: 'done', attempts: 1, code: 200, finished: mins(60 * 26) },
+    { id: 'deadbeef', app, project, environment, at: mins(60 * 50), summary: 'image ghcr.io/acme/shop:1.14.1-rc', by: 'ci', role: 'deployer', created: mins(60 * 60), status: 'failed', attempts: 1, code: 422, error: 'policy no-rc-tags: images tagged -rc are not allowed in prod', finished: mins(60 * 50) },
+  ] : [])
+  if (method === 'GET') return structuredClone(list)
+  if (method === 'DELETE') {
+    const i = list.findIndex((d) => d.id === sid)
+    if (i < 0) fail(404, 'no such scheduled deploy')
+    if (list[i].status === 'pending') { Object.assign(list[i], { status: 'cancelled', cancelled_by: 'admin', finished: new Date().toISOString(), waiting: undefined }); return structuredClone(list[i]) }
+    list.splice(i, 1)
+    return null
+  }
+  const at = Date.parse(body?.at ?? '')
+  if (!at) fail(422, 'at: an RFC 3339 time such as 2026-12-24T02:00:00Z')
+  if (at <= Date.now()) fail(422, 'at: a time in the future')
+  if (at - Date.now() > 30 * 864e5) fail(422, 'at: at most 30 days ahead')
+  if (!!body.redeploy === !!body.patch) fail(422, 'patch (a PATCH body) or redeploy: one of them')
+  let summary = 'redeploy'
+  if (body.patch) {
+    if (typeof body.patch !== 'object' || Array.isArray(body.patch) || !Object.keys(body.patch).length) fail(422, 'patch: a JSON object, the body of PATCH /api/apps/{id}')
+    summary = Object.keys(body.patch).sort().map((k) => k === 'image' ? `image ${body.patch.image}` : k === 'env' ? `env ${Object.keys(body.patch.env).filter((e) => body.patch.env[e] !== null).sort().join(', ')}` : k).join('; ')
+  }
+  const d = { id: Math.random().toString(16).slice(2, 10), app, project, environment, at: new Date(at).toISOString(), redeploy: !!body.redeploy || undefined, summary, note: body.note || undefined, by: 'admin', by_user: true, role: 'admin', created: new Date().toISOString(), status: 'pending' }
+  list.push(d)
+  list.sort((a, b) => a.at.localeCompare(b.at))
+  return structuredClone(d)
+}
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
   subscriptions: { email: true, via: 'ops-mail' }, embed_origins: ['https://shop.example.com'],

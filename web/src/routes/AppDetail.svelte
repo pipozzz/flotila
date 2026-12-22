@@ -27,6 +27,7 @@
   import EnvHistory from '../components/EnvHistory.svelte'
   import EnvImport from '../components/EnvImport.svelte'
   import DeployHooks from '../components/DeployHooks.svelte'
+  import ScheduledDeploys from '../components/ScheduledDeploys.svelte'
   import Deploys from '../components/Deploys.svelte'
   import Traffic from '../components/Traffic.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
@@ -383,6 +384,7 @@
             {/if}
             <EnvHistory {id} onchange={reload} />
           </section>
+          <div class="lg:col-span-2"><ScheduledDeploys {id} image={app.image ?? ''} git={!!app.source} onchange={reload} /></div>
           {#if !app.source?.upload}
             <div class="lg:col-span-2"><DeployHooks {id} git={!!app.source} /></div>
           {/if}

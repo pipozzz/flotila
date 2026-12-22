@@ -3,7 +3,7 @@ export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_hi
 
 export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
-  { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'build_skipped', 'release_failed'] },
+  { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'build_skipped', 'release_failed', 'deploy_scheduled', 'scheduled_deploy_done', 'scheduled_deploy_failed'] },
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available'] },
   { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'terminal_session', 'file_copy'] },
@@ -28,7 +28,8 @@ export function eventTone(t, e) {
   if (t === 'access_break_glass') return 'text-bad bg-bad/10'
   if (t === 'access_decided') return / rejected by /.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'terminal_session' || t === 'file_copy') return /not recorded|recording failed/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-muted bg-surface-2'
-  if (t === 'update_available') return 'text-info bg-info/10'
+  if (t === 'update_available' || t === 'deploy_scheduled') return 'text-info bg-info/10'
+  if (t === 'scheduled_deploy_done') return / waits for approval /.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'build_skipped') return 'text-muted bg-surface-2'
   if (t === 'vulnerabilities_found') return 'text-bad bg-bad/10'
   if (t === 'node_maintenance') return / did not start: /.test(e?.detail ?? '') ? 'text-bad bg-bad/10' : 'text-info bg-info/10'
@@ -36,5 +37,5 @@ export function eventTone(t, e) {
 }
 
 export const eventIcon = (t) =>
-  t === 'audit' ? 'settings' : alertTypes.includes(t) ? 'alert' : t.startsWith('build') ? 'hammer' : t.startsWith('rollout') ? 'rollout'
+  t === 'audit' ? 'settings' : alertTypes.includes(t) ? 'alert' : t.startsWith('build') ? 'hammer' : t.startsWith('rollout') ? 'rollout' : t === 'deploy_scheduled' || t.startsWith('scheduled_deploy') ? 'clock'
     : t.startsWith('deploy') || t === 'release_failed' ? 'rocket' : t === 'update_available' ? 'download' : t === 'vulnerabilities_found' ? 'shield' : t.startsWith('approval') ? 'check' : t.startsWith('access') ? 'key' : t === 'terminal_session' ? 'terminal' : t === 'file_copy' ? 'download' : 'clock'

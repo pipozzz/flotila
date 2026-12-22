@@ -840,7 +840,17 @@ edge sign-in and private status pages; tokens never; `two_factor` on
 `/api/me`, `two_factor_policy` on users, the `two_factor` health check;
 `GET/PUT /api/two-factor/policy`, Users page card, setup page in the UI;
 `server/twofapolicy.go`, `TwoFactorPolicy.svelte`,
-`TwoFactorRequired.svelte`, docs/guide/sign-in.md).
+`TwoFactorRequired.svelte`, docs/guide/sign-in.md);
+scheduled deploys (`POST /api/apps/{id}/scheduled`: `at` up to 30 days
+ahead and a PATCH body or `redeploy`, in `flotila/scheduled-deploys/<app>/<id>`
+with the patch in its own item, never listed; a loop under a lease sends due
+ones through `asHook` → `need()`/`gate()`/`patchApp` as the creator with the
+lower of the recorded and current project role, a freeze (423) retried every
+minute for a week, a protected environment's approval counts as done;
+`deploy_scheduled`/`scheduled_deploy_done|failed`, cancel by DELETE, Scheduled
+deploys card on the app page, `flotila deploy -at|-scheduled|-cancel`;
+`server/scheduleddeploys.go`, `store/scheduleddeploys.go`,
+`ScheduledDeploys.svelte`, docs/guide/scheduled-deploys.md).
 
 What is planned next: the open GitHub issues.
 

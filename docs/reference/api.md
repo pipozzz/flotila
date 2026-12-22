@@ -885,6 +885,19 @@ GET    /api/apps/{id}/hooks    deploy hooks [{"id","app","name","created","by","
                                  "last_action","last_status","last_error"}]
 POST   /api/apps/{id}/hooks    {"name"} (deployer) → {"hook","token","url"}: the token only now
 DELETE /api/apps/{id}/hooks/{name}  (deployer; name or id)
+GET    /api/apps/{id}/scheduled  scheduled deploys, by time: [{"id","app","project","environment",
+                                 "at","redeploy","summary" (what the patch changes, env keys only),
+                                 "note","by","by_user","role","created","status":"pending|running|
+                                 done|failed|cancelled","attempts","waiting" (why a due one waits:
+                                 a freeze),"finished","code" (the PATCH's status),"error","approval"
+                                 (held in a protected environment),"cancelled_by"}]; never the patch
+POST   /api/apps/{id}/scheduled  {"at": RFC 3339 (in the future, at most 30 days ahead),"patch": the
+                                 body of PATCH /api/apps/{id} (at most 32 KiB) | "redeploy": true,
+                                 "note"} (deployer) → 201 the record; at most 20 pending per app.
+                                 It runs as its creator with the lower of their project role then
+                                 and now; see [Scheduled deploys](/guide/scheduled-deploys)
+DELETE /api/apps/{id}/scheduled/{sid}  (deployer) a pending one → 200 cancelled (listed 30
+                                 days); a finished one → 204 removed; 409 while running
 GET    /api/projects/{p}/badges  status badges (admin of the project): [{"id","project","kind",
                                  "target","metric","label","created","by","value","color"}] (value
                                  and color: what it shows now; never the URL)

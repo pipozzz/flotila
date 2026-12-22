@@ -16463,6 +16463,123 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("scheduled deploys", func(t *testing.T) {
+		// A change at a time: the loop sends it as its creator through
+		// the gate (a freeze makes it wait), and records how it ended.
+		root.t = t
+		const pr = "itsched"
+		id := pr + "--staging--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?override_freeze=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		root.must(200, "PUT", "/api/users/itsdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itsdep", nil)
+		tok := root.must(200, "POST", "/api/users/itsdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		base := "/api/apps/" + id + "/scheduled"
+		later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		dep.must(422, "POST", base, map[string]any{"at": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), "redeploy": true})
+		dep.must(422, "POST", base, map[string]any{"at": time.Now().Add(31 * 24 * time.Hour).UTC().Format(time.RFC3339), "redeploy": true})
+		dep.must(422, "POST", base, map[string]any{"at": later})
+		dep.must(422, "POST", base, map[string]any{"at": later, "redeploy": true, "patch": map[string]any{"image": "busybox:1.36"}})
+		dep.must(422, "POST", base, map[string]any{"at": later, "patch": map[string]any{"project": "other"}})
+		begin := time.Now().UTC().Add(-time.Second)
+		mk := func(c *itClient, body map[string]any) string {
+			t.Helper()
+			body["at"] = later
+			return fmt.Sprint(get(c.must(201, "POST", base, body), "id"))
+		}
+		rec := func(sid string) any {
+			t.Helper()
+			for _, x := range root.must(200, "GET", base, nil).([]any) {
+				if get(x, "id") == sid {
+					return x
+				}
+			}
+			t.Fatalf("scheduled deploy %s not listed", sid)
+			return nil
+		}
+		// Make it due now and run the loop once.
+		fire := func(sid string) any {
+			t.Helper()
+			d, err := s.store.GetScheduledDeploy(id, sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.At, d.LeaseUntil = time.Now().UTC().Add(-time.Second), time.Time{}
+			if err := s.store.PutScheduledDeploy(d); err != nil {
+				t.Fatal(err)
+			}
+			s.loopRun("scheduled-deploys", func() { s.scheduledDeploysOnce(time.Now().UTC()) })
+			return rec(sid)
+		}
+		img := mk(dep, map[string]any{"patch": map[string]any{"image": "busybox:1.36", "env": map[string]any{"SECRET": "sched-secret-value"}}, "note": "it"})
+		if r := rec(img); get(r, "status") != "pending" || get(r, "summary") != "env SECRET; image busybox:1.36" || get(r, "by") != "itsdep" {
+			t.Fatalf("scheduled: %v", r)
+		}
+		if l := root.must(200, "GET", base, nil); strings.Contains(fmt.Sprint(l), "sched-secret-value") {
+			t.Fatalf("the patch's env value listed: %v", l)
+		}
+		if r := fire(img); get(r, "status") != "done" || get(r, "code") != 200.0 {
+			t.Fatalf("after its time: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "image") != "busybox:1.36" {
+			t.Fatalf("image after the scheduled deploy: %v", get(a, "app", "image"))
+		}
+		// A freeze: it waits and is retried.
+		now := time.Now().UTC()
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"},
+			"freezes": []any{map[string]any{"from": now.Add(-time.Hour), "until": now.Add(time.Hour), "reason": "it sched"}}})
+		re := mk(dep, map[string]any{"redeploy": true})
+		if r := fire(re); get(r, "status") != "pending" || !strings.Contains(fmt.Sprint(get(r, "waiting")), "frozen") || get(r, "attempts") != 1.0 {
+			t.Fatalf("frozen: %v", r)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}, "freezes": []any{}})
+		if r := fire(re); get(r, "status") != "done" || get(r, "waiting") != nil {
+			t.Fatalf("after the freeze: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "restarted") == nil {
+			t.Fatalf("not redeployed: %v", get(a, "app"))
+		}
+		// Cancelled, then removed from the list.
+		c := mk(root, map[string]any{"patch": map[string]any{"image": "busybox:1.35"}})
+		if r := root.must(200, "DELETE", base+"/"+c, nil); get(r, "status") != "cancelled" {
+			t.Fatalf("cancel: %v", r)
+		}
+		root.must(204, "DELETE", base+"/"+c, nil)
+		root.must(404, "DELETE", base+"/"+c, nil)
+		// Its creator lost the role: refused when it runs.
+		lost := mk(dep, map[string]any{"patch": map[string]any{"image": "busybox:1.35"}})
+		root.must(200, "PUT", "/api/users/itsdep", map[string]any{"role": "viewer", "projects": []string{pr}})
+		if r := fire(lost); get(r, "status") != "failed" || !strings.Contains(fmt.Sprint(get(r, "error")), "can no longer deploy") {
+			t.Fatalf("creator without the role: %v", r)
+		}
+		dep.must(403, "POST", base, map[string]any{"at": later, "redeploy": true})
+		kinds := map[string]int{}
+		for _, e := range s.scheduledDeployEvents(begin) {
+			if e.Name == id {
+				kinds[e.Event]++
+			}
+		}
+		// The events come from the records: the removed (cancelled) one has none.
+		if kinds["deploy_scheduled"] != 3 || kinds["scheduled_deploy_done"] != 2 || kinds["scheduled_deploy_failed"] != 1 {
+			t.Fatalf("events: %v", kinds)
+		}
+		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+			if evs := root.must(200, "GET", "/api/events?type=audit&project="+pr+"&limit=50", nil); strings.Contains(fmt.Sprint(evs), "scheduled deploy "+img) {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("no scheduled deploy in the audit log: %v", evs)
+			}
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if ds, _ := s.store.ScheduledDeploys(id); len(ds) != 0 {
+			t.Fatalf("scheduled deploys kept after the app: %v", ds)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
