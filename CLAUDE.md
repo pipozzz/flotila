@@ -959,7 +959,15 @@ app through its own route in-process as the caller in `need()` (role,
 approvals 202 per app, freezes, policies, audit), no-op changes skipped, a
 result per app; checkboxes + action bar in the environment's List view,
 `flotila apps bulk`, MCP `bulk_apps`; `server/bulk.go`,
-`BulkActions.svelte`, docs/guide/bulk-actions.md).
+`BulkActions.svelte`, docs/guide/bulk-actions.md); API token scopes (`scopes` on
+tokens and CI trust rules: read, deploy, env, logs, exec, db, admin;
+`routeScopes` maps every ServeMux pattern behind `need()` to one, checked
+against `r.Pattern` after the role (a new route needs an entry:
+`TestRouteScopes`), read comes with any scope, none = the role alone; env
+changes in `putApp` need `env`, explain drops log lines without `logs`;
+tokens made by a scoped token stay inside; `flotila tokens create -scope`,
+Terraform `flotila_ci_trust.scopes`, token dialog and CI rule form;
+`server/scopes.go`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

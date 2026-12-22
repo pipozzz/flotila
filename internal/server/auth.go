@@ -46,6 +46,9 @@ type identity struct {
 	// TwoFactor: where a session's user stands under the cluster's
 	// two-factor policy (nil: not covered; twofapolicy.go).
 	TwoFactor *twoFactorState `json:"two_factor,omitempty"`
+	// Scopes: what an API or CI token is for (empty: everything its role
+	// allows; scopes.go).
+	Scopes []string `json:"scopes,omitempty"`
 
 	base    auth.Role // the account's role (Role before need())
 	baseIn  []string  // projects base applies in (nil = all, see baseAll)
@@ -308,6 +311,10 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 			httpErr(w, http.StatusForbidden, fmt.Errorf("role %q cannot do this (needs %s)", eff, role))
 			return
 		}
+		if err := id.checkScope(r.Pattern); err != nil {
+			httpErr(w, http.StatusForbidden, err)
+			return
+		}
 		id.Role, id.need = eff, role
 		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
 			if err := s.writable(); err != nil {
@@ -375,7 +382,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		}
 		s.touchToken(user, rec, now)
 		ident := s.identityFor(u, "token", rec)
-		ident.allowIPs = rec.AllowIPs
+		ident.allowIPs, ident.Scopes = rec.AllowIPs, rec.Scopes
 		return ident, nil
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
@@ -956,6 +963,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		// AllowIPs: CIDRs or addresses the token may be used from
 		// (empty: anywhere; clientaddr.go).
 		AllowIPs []string `json:"allow_ips"`
+		// Scopes: what the token is for (scopes.go); empty = everything
+		// the role allows.
+		Scopes []string `json:"scopes"`
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body)
 	body.Name = strings.TrimSpace(body.Name)
@@ -984,6 +994,14 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	scopes, err := normalizeScopes(body.Scopes)
+	if err == nil {
+		scopes, err = scopesWithin(scopes, who(r).Scopes)
+	}
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	now := time.Now().UTC()
 	exp, err := tokenExpiry(body.ExpiresIn, body.ExpiresAt, s.tokenMaxDays(), now)
 	if err != nil {
@@ -1002,13 +1020,13 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret, rec := auth.NewToken(user, body.Name)
-	rec.Projects, rec.Role, rec.ExpiresAt, rec.AllowIPs = body.Projects, body.Role, exp, allow
+	rec.Projects, rec.Role, rec.ExpiresAt, rec.AllowIPs, rec.Scopes = body.Projects, body.Role, exp, allow, scopes
 	if err := s.store.PutToken(user, rec); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
 	// The only time the token is ever returned.
-	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role, "expires_at": nilTime(rec.ExpiresAt), "allow_ips": rec.AllowIPs})
+	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role, "expires_at": nilTime(rec.ExpiresAt), "allow_ips": rec.AllowIPs, "scopes": rec.Scopes})
 }
 
 func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {

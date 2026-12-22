@@ -218,10 +218,10 @@ const devUsage = `
                                                the app (POST; ?tag= for an image
                                                tag, ?ref= for a git app's build)
   flotila tokens [-u USER]                     API tokens: id, name, last used, expiry
-  flotila tokens create NAME [-expires 90d] [-projects P,Q] [-role R]
+  flotila tokens create NAME [-expires 90d] [-projects P,Q] [-role R] [-scope deploy,logs]
                                                a new token (printed once; -expires is
                                                required when the cluster sets a
-                                               maximum lifetime)
+                                               maximum lifetime; -scope: only that work)
   flotila tokens revoke ID [-u USER]           revoke a token (-u: a user's, admin)
   flotila tokens unused [-days 30]             every user's tokens idle that long (admin)
   flotila invites                              pending user invitations (admin)

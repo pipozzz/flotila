@@ -17763,6 +17763,90 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("token scopes", func(t *testing.T) {
+		// Scopes narrow a token to kinds of work: a route outside them is
+		// 403, read comes with any scope, an env change needs env, tokens a
+		// scoped token makes stay inside, MCP tools inherit them, and a CI
+		// trust rule's scopes apply to the tokens it gave.
+		root.t = t
+		const pr = "itscope"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(200, "PUT", "/api/users/itscope", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itscope", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "1"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "3600"}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		tokens := "/api/users/itscope/tokens"
+		root.must(422, "POST", tokens, map[string]any{"name": "bad", "scopes": []string{"root"}})
+		mk := func(name string, scopes ...string) *itClient {
+			tk := root.must(200, "POST", tokens, map[string]any{"name": name, "scopes": scopes})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		}
+		dep := mk("deploy", "deploy", "deploy")
+		if v := root.must(200, "GET", tokens, nil); !strings.Contains(fmt.Sprint(v), "[deploy]") {
+			t.Fatalf("token list %v", v)
+		}
+		if v := dep.must(200, "GET", "/api/me", nil); fmt.Sprint(get(v, "scopes")) != "[deploy]" {
+			t.Fatalf("me %v", v)
+		}
+		dep.must(200, "GET", "/api/apps/"+id, nil) // read comes with deploy
+		dep.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.36"})
+		if code, out := dep.call("PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"B": "2"}}); code != 403 || !strings.Contains(fmt.Sprint(out), "env") {
+			t.Fatalf("env change with deploy: %d %v", code, out)
+		}
+		if code, out := dep.call("GET", "/api/apps/"+id+"/logs", nil); code != 403 || !strings.Contains(fmt.Sprint(out), "logs") {
+			t.Fatalf("logs with deploy: %d %v", code, out)
+		}
+		dep.must(403, "GET", "/api/apps/"+id+"/exec", nil)
+		dep.must(403, "POST", "/api/me/tokens", map[string]any{"name": "child"}) // admin scope
+		dep.must(403, "PUT", "/api/projects/"+pr+"/env-groups/shared", map[string]any{"env": map[string]string{"X": "1"}})
+		// MCP tools call the API with the caller's token.
+		res := dep.must(200, "POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": "app_logs", "arguments": map[string]any{"app": id, "instance": "abcdef12"}}})
+		if get(res, "result", "isError") != true || !strings.Contains(fmt.Sprint(get(res, "result", "content", 0, "text")), "scopes") {
+			t.Fatalf("mcp app_logs with deploy: %v", res)
+		}
+
+		env := mk("deploy-env", "env", "deploy")
+		env.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"B": "2"}})
+		if code, _ := mk("logs", "logs").call("GET", "/api/apps/"+id+"/logs", nil); code == 403 {
+			t.Fatal("logs refused to a logs token")
+		}
+		// A token with scopes makes tokens only inside them.
+		adm := mk("admin", "admin", "read")
+		if v := adm.must(200, "POST", "/api/me/tokens", map[string]any{"name": "child"}); fmt.Sprint(get(v, "scopes")) != "[read admin]" {
+			t.Fatalf("inherited %v", v)
+		}
+		adm.must(422, "POST", "/api/me/tokens", map[string]any{"name": "wider", "scopes": []string{"exec"}})
+		// Without scopes: everything the role allows.
+		mk("all").must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"C": "3"}})
+
+		// CI trust rules: scopes read from the rule on every request.
+		is := citest.New()
+		defer is.Close()
+		rule := map[string]any{"issuer": is.URL, "claims": map[string]string{"repository": "acme/scoped"}, "scopes": []string{"deploy"}}
+		root.must(422, "PUT", "/api/projects/"+pr+"/ci-trust/gha", map[string]any{"issuer": is.URL, "claims": map[string]string{"repository": "acme/scoped"}, "scopes": []string{"all"}})
+		if r := root.must(200, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule); fmt.Sprint(get(r, "scopes")) != "[deploy]" {
+			t.Fatalf("rule %v", r)
+		}
+		defer root.call("DELETE", "/api/projects/"+pr+"/ci-trust/gha", nil)
+		idt := is.Sign(map[string]any{"aud": "flotila", "sub": "repo:acme/scoped", "repository": "acme/scoped"})
+		ex := (&itClient{t: t, base: hs.URL}).must(200, "POST", "/api/auth/ci-token", map[string]any{"token": idt})
+		if fmt.Sprint(get(ex, "scopes")) != "[deploy]" {
+			t.Fatalf("exchange %v", ex)
+		}
+		ci := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(ex, "token"))}
+		ci.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.37"})
+		ci.must(403, "GET", "/api/apps/"+id+"/logs", nil)
+		rule["scopes"] = []string{"deploy", "logs"}
+		root.must(200, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule)
+		if code, _ := ci.call("GET", "/api/apps/"+id+"/logs", nil); code == 403 {
+			t.Fatal("logs refused after the rule gained the scope")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

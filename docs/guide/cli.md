@@ -418,6 +418,7 @@ flotila tokens create "CI: shop" -expires 90d -projects shop -role deployer
                                                 # prints the token once (stdout)
 flotila tokens create deploy-bot -allow-ip 203.0.113.0/24,2001:db8::/32
                                                 # usable only from these addresses
+flotila tokens create ci-deploy -scope deploy,logs   # only deploys and logs (+ read)
 flotila tokens allow 3f9a1c2e04 -allow-ip 198.51.100.7   # change the allowlist
 flotila tokens allow 3f9a1c2e04                 # usable from anywhere again
 flotila tokens revoke 3f9a1c2e04

@@ -32,6 +32,7 @@ type ciTrustModel struct {
 	Role     types.String `tfsdk:"role"`
 	TTL      types.Int64  `tfsdk:"ttl_minutes"`
 	AllowIPs types.List   `tfsdk:"allow_ips"`
+	Scopes   types.List   `tfsdk:"scopes"`
 }
 
 type apiCITrust struct {
@@ -43,6 +44,7 @@ type apiCITrust struct {
 	Role     string            `json:"role"`
 	TTL      int64             `json:"ttl_minutes"`
 	AllowIPs []string          `json:"allow_ips"`
+	Scopes   []string          `json:"scopes"`
 }
 
 func (r *ciTrustResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -66,6 +68,8 @@ func (r *ciTrustResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"ttl_minutes": schema.Int64Attribute{Optional: true, Computed: true, Description: "Lifetime of the tokens it gives, 5-60 (default 15)."},
 			"allow_ips": schema.ListAttribute{Optional: true, ElementType: types.StringType,
 				Description: "Up to 20 IPv4/IPv6 CIDR ranges or addresses the exchange and its tokens may be used from (empty: anywhere); requests from elsewhere get 403."},
+			"scopes": schema.ListAttribute{Optional: true, ElementType: types.StringType,
+				Description: "What its tokens are for: read, deploy, env, logs, exec, db, admin (empty: everything the role allows). read comes with any scope; e.g. [\"deploy\"] deploys but cannot read logs, exec or change env."},
 		},
 	}
 }
@@ -93,6 +97,27 @@ func (r *ciTrustResource) fill(t *apiCITrust, m *ciTrustModel) {
 	if !slices.Equal(canonicalCIDRs(strList(context.Background(), m.AllowIPs)), t.AllowIPs) {
 		m.AllowIPs = listOf(t.AllowIPs, m.AllowIPs)
 	}
+	if !slices.Equal(canonicalScopes(strList(context.Background(), m.Scopes)), t.Scopes) {
+		m.Scopes = listOf(t.Scopes, m.Scopes)
+	}
+}
+
+// tokenScopes in the order the server stores them.
+var tokenScopes = []string{"read", "deploy", "env", "logs", "exec", "db", "admin"}
+
+// canonicalScopes writes scopes as the server stores them (lower case,
+// once each, in tokenScopes order; nil when none).
+func canonicalScopes(in []string) []string {
+	var out []string
+	for _, sc := range tokenScopes {
+		for _, v := range in {
+			if strings.ToLower(strings.TrimSpace(v)) == sc {
+				out = append(out, sc)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // canonicalCIDRs writes ranges as the server stores them.
@@ -125,6 +150,7 @@ func (r *ciTrustResource) write(ctx context.Context, m *ciTrustModel) error {
 		body["ttl_minutes"] = *v
 	}
 	body["allow_ips"] = strList(ctx, m.AllowIPs)
+	body["scopes"] = strList(ctx, m.Scopes)
 	var t apiCITrust
 	if err := r.c.do(ctx, "PUT", ciTrustPath(m.Project.ValueString(), m.Name.ValueString()), body, &t); err != nil {
 		return err

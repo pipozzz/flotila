@@ -63,6 +63,9 @@ func (s *Server) explainApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if !who(r).can(scopeLogs) {
+		e.Logs = nil // log lines need the logs scope (scopes.go)
+	}
 	writeJSON(w, e)
 }
 

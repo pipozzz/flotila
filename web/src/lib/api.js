@@ -583,7 +583,8 @@ export const api = {
   // Accounts. Tokens live under /api/me/tokens (own) or /api/users/<name>/tokens (admin).
   changePassword: (current, next) => req('PUT', '/api/me/password', { current, new: next }),
   tokens: (base) => req('GET', base),
-  // opts: { projects, role, allow_ips } limit the token (empty = the user's access);
+  // opts: { projects, role, allow_ips, scopes } limit the token (empty = the user's access;
+  // scopes: read, deploy, env, logs, exec, db, admin);
   // expires_in ("90d", "12h") or expires_at set its expiry.
   createToken: (base, name, opts = {}) => req('POST', base, { name, ...opts }),
   revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),

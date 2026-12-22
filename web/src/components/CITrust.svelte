@@ -9,7 +9,7 @@
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
-  import { nameError, ipRangeError } from '../lib/forms.js'
+  import { nameError, ipRangeError, tokenScopes } from '../lib/forms.js'
   import TagInput from './form/TagInput.svelte'
   import { toast } from '../lib/toast.svelte.js'
 
@@ -37,9 +37,10 @@
   let role = $state('deployer')
   let ttl = $state(15)
   let allowIPs = $state([])
+  let scopes = $state([])
   let tried = $state(false)
   let busy = $state(false)
-  function start() { kind = 'github'; name = ''; issuerUrl = ''; audience = 'flotila'; role = 'deployer'; ttl = 15; allowIPs = []; tried = false; rows = presets.github.claims.map(([k, v]) => ({ k, v })); open = true }
+  function start() { kind = 'github'; name = ''; issuerUrl = ''; audience = 'flotila'; role = 'deployer'; ttl = 15; allowIPs = []; scopes = []; tried = false; rows = presets.github.claims.map(([k, v]) => ({ k, v })); open = true }
   $effect(() => { const k = kind; rows = presets[k].claims.map(([c, v]) => ({ k: c, v })) })
 
   const err = $derived({
@@ -57,7 +58,7 @@
     busy = true
     try {
       await api.putCITrust(project, name, { issuer: kind === 'custom' ? issuerUrl.trim() : kind, audience: audience.trim() || 'flotila',
-        claims: Object.fromEntries(rows.map((r) => [r.k.trim(), r.v.trim()])), role, ttl_minutes: +ttl, allow_ips: allowIPs })
+        claims: Object.fromEntries(rows.map((r) => [r.k.trim(), r.v.trim()])), role, ttl_minutes: +ttl, allow_ips: allowIPs, scopes })
       toast(`CI trust rule ${name} saved`)
       open = false
       load()
@@ -107,7 +108,7 @@ jobs:
           <div class="min-w-0 flex-1">
             <p class="text-[13.5px]"><span class="mono font-medium">{t.name}</span> <span class="text-muted">· {issuerLabel(t.issuer)} · {t.role}, {t.ttl_minutes} min</span></p>
             <p class="mt-1 flex flex-wrap gap-1">{#each Object.entries(t.claims) as [k, v] (k)}<span class="chip mono !text-[11px]">{k} = {v}</span>{/each}</p>
-            <p class="mt-1 text-[12px] text-faint">{#if t.last_used}Last used <time datetime={t.last_used}>{ago(t.last_used)}</time> by <span class="mono">{t.last_subject}</span>{:else}Not used yet{/if}{#if t.audience !== 'flotila'} · audience <span class="mono">{t.audience}</span>{/if}{#if t.allow_ips?.length} · only from <span class="mono">{t.allow_ips.join(', ')}</span>{/if}</p>
+            <p class="mt-1 text-[12px] text-faint">{#if t.last_used}Last used <time datetime={t.last_used}>{ago(t.last_used)}</time> by <span class="mono">{t.last_subject}</span>{:else}Not used yet{/if}{#if t.audience !== 'flotila'} · audience <span class="mono">{t.audience}</span>{/if}{#if t.allow_ips?.length} · only from <span class="mono">{t.allow_ips.join(', ')}</span>{/if}{#if t.scopes?.length} · scopes {t.scopes.join(', ')}{/if}</p>
           </div>
           {#if can.admin(project)}<button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={() => remove(t)} aria-label="Remove the rule {t.name}"><Icon name="x" class="size-3.5" />Remove</button>{/if}
         </li>
@@ -152,6 +153,15 @@ jobs:
       <Field label="Allowed addresses" id="ci-ips" optional hint="CIDR ranges of your own runners (up to 20). Empty = anywhere; hosted runners change addresses.">
         <TagInput id="ci-ips" bind:values={allowIPs} mono max={20} placeholder="203.0.113.0/24" validate={ipRangeError} />
       </Field>
+      <fieldset>
+        <legend class="label">Scopes <span class="font-normal normal-case text-muted">(optional)</span></legend>
+        <div class="mt-2 grid gap-1.5 sm:grid-cols-2">
+          {#each tokenScopes as sc (sc.value)}
+            <label class="flex items-start gap-2 text-[12.5px]"><input type="checkbox" class="mt-0.5" value={sc.value} bind:group={scopes} /><span><span class="font-medium">{sc.title}</span> <span class="text-faint">{sc.sub}</span></span></label>
+          {/each}
+        </div>
+        <p class="mt-1 text-[12px] text-faint">None = everything the role allows. A pipeline that only deploys needs Deploy (and Env if it sets env).</p>
+      </fieldset>
       <div class="flex justify-end gap-2">
         <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
         <button class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Add rule'}</button>

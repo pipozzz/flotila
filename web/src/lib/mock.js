@@ -2831,11 +2831,17 @@ const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString()
 const tokens = {
   peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40), last_used: daysAgo(36), expires_at: daysAhead(5) }],
   'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150), last_used: hoursAgo(2), allow_ips: ['203.0.113.0/24', '2001:db8:42::/48'] },
-    { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3), expires_at: daysAhead(87) },
+    { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3), expires_at: daysAhead(87), scopes: ['deploy', 'env'] },
     { id: '9d0e3b77', name: 'old deploy script', created: daysAgo(120), last_used: daysAgo(95), expires_at: daysAgo(4) }],
 }
 const tokenSettings = { max_days: 90 }
 const sessionPolicy = { idle_minutes: 60, max_hours: 0 }
+// scopes as the server writes them: known names, once, in this order.
+const mockScopeOrder = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
+function mockScopes(list) {
+  for (const v of list ?? []) if (!mockScopeOrder.includes(v)) fail(422, `scopes: "${v}" is not one of ${mockScopeOrder.join(', ')}`)
+  return mockScopeOrder.filter((v) => (list ?? []).includes(v))
+}
 // allow_ips as the server writes them: CIDRs, sorted, at most 20.
 function mockAllowIPs(list = []) {
   const out = []
@@ -3554,9 +3560,10 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (list.length >= 20) fail(422, 'token limit reached (20); revoke one first')
       if (body?.role && !['viewer', 'deployer', 'admin'].includes(body.role)) fail(422, `role "${body.role}": one of admin, deployer, viewer`)
       const allow = mockAllowIPs(body?.allow_ips)
+      const scopes = mockScopes(body?.scopes)
       const rec = { id: Math.random().toString(16).slice(2, 10), name, created: new Date().toISOString(),
         ...(body?.projects?.length ? { projects: [...new Set(body.projects)].sort() } : {}), ...(body?.role ? { role: body.role } : {}),
-        ...(life ? { expires_at: daysAhead(+life[1]) } : {}), ...(allow.length ? { allow_ips: allow } : {}) }
+        ...(life ? { expires_at: daysAhead(+life[1]) } : {}), ...(allow.length ? { allow_ips: allow } : {}), ...(scopes.length ? { scopes } : {}) }
       list.push(rec); u.tokens = list.length
       return { ...rec, token: 'flt_' + Array.from({ length: 40 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('') }
     }
@@ -3735,7 +3742,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (method === 'DELETE') { ciTrust[pj] = list.filter((t) => t.name !== name); return null }
     const iss = { github: 'https://token.actions.githubusercontent.com', gitlab: 'https://gitlab.com' }[body.issuer] ?? body.issuer
     const allow = mockAllowIPs(body.allow_ips)
-    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, ...(allow.length ? { allow_ips: allow } : {}), created: new Date().toISOString(), created_by: me.name }
+    const scopes = mockScopes(body.scopes)
+    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, ...(allow.length ? { allow_ips: allow } : {}), ...(scopes.length ? { scopes } : {}), created: new Date().toISOString(), created_by: me.name }
     ciTrust[pj] = [...list.filter((x) => x.name !== name), t].sort((a, b) => a.name.localeCompare(b.name))
     return structuredClone(t)
   }
@@ -5534,7 +5542,7 @@ const domainClaims = {
 
 const ciTrust = {
   shop: [{ name: 'web-main', project: 'shop', issuer: 'https://token.actions.githubusercontent.com', audience: 'flotila', claims: { repository: 'acme/shop-web', ref: 'refs/heads/main' },
-    role: 'deployer', ttl_minutes: 15, created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',
+    role: 'deployer', ttl_minutes: 15, scopes: ['deploy'], created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',
     last_used: new Date(Date.now() - 2 * 3600e3).toISOString(), last_subject: 'repo:acme/shop-web:ref:refs/heads/main' }],
 }
 

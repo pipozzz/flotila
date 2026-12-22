@@ -1292,6 +1292,22 @@ data, so only the project's admins get them.
   when a replica re-reads the record (every 10 s), the policy itself is
   cached 30 s, and a read error keeps the last policy (sessions go on
   without quorum, as sign-in does).
+- **API token scopes** (`server/scopes.go`): one table maps each ServeMux
+  pattern behind `need()` to a scope, and `need()` checks it against
+  `r.Pattern`, instead of a third argument on 460 `need()` calls; a unit
+  test reads `server.go` so a new route without a scope fails CI, and a
+  scoped token on a route missing from the table is refused (fail closed).
+  Scopes only take away (the role check runs first), `read` comes with any
+  scope so a `deploy` token can follow its own deploy, and identities
+  without scopes (sessions, the root token, hooks, workers) skip the check.
+  The one route that is two kinds of work, saving an app, is `deploy` with
+  a check in `putApp` (where PATCH, apply, promote, clone and approvals
+  all end) that refuses an env that differs from the stored one without
+  `env`; a PUT that omits `env` keeps it, so image-only CI needs only
+  `deploy`. MCP and in-process calls carry the caller's identity, so they
+  inherit the scopes; a CI rule's scopes are read from the rule on every
+  request, like its allowlist, so narrowing a rule narrows tokens already
+  given.
 - **Two-factor policy** (`server/twofapolicy.go`): the verdict is worked
   out per request from the user record `authenticate` already reads and the
   policy cached 30 s, so nothing is stored per user and enrolling lifts the
