@@ -15,6 +15,8 @@ test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against 
 test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
+test/bootstrap/single.sh             # alone (not after up.sh): one node with only a public address:
+                                     # preflight, single-node mode on flotila0, summary, restart, --private-ip
 ```
 
 - Network `10.88.0.0/24` (bs1 = 10.88.0.11 …; not n1…: test/ha uses those names). The checkout is mounted

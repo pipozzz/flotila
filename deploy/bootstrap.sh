@@ -9,6 +9,12 @@
 # the same (or no) flags at any time: it only changes what differs. State and
 # secrets: /etc/flotila (root only).
 #
+# One server with only a public address (a cheap VPS): it is detected (or
+# --single-node) and Nomad, Consul and task ports use a private dummy
+# interface (flotila0, 10.250.0.1) that nothing outside the host reaches.
+# A preflight checks memory, disk, ports, DNS, outbound access and the clock
+# before anything is installed (--preflight: only that).
+#
 # Security: Nomad and Consul listen on the private address only, with gossip
 # encryption, Nomad ACLs, and mTLS between all agents (Nomad RPC + HTTPS API,
 # Consul RPC; CAs in /etc/flotila/tls on the first node). A host firewall
@@ -35,6 +41,9 @@ Usage: bootstrap.sh [flags]
 
 First node (Nomad + Consul server, flotila, edge):
   --domain HOST          admin UI host, routed by the edge (TLS via Let's Encrypt)
+  --single-node          one server without a private network: Nomad, Consul
+                         and task ports on a dummy interface (10.250.0.1);
+                         the default when the host has no private address
   --email ADDR           ACME contact
   --acme-staging         Let's Encrypt staging CA (tests: no rate limits,
                          untrusted certificates); --acme-production undoes it
@@ -60,6 +69,10 @@ Any node:
   --public-ip IP         this edge node's public IPv4 for edge DNS (default:
                          the source address of the default route, if public)
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
+  --preflight            only check this server (memory, disk, ports 80/443,
+                         DNS of --domain, outbound HTTPS, clock) and exit
+  --skip-preflight       continue when a preflight check fails (a fresh node
+                         is checked before anything is installed)
 Disaster recovery (a new first node, same flags as the lost cluster's):
   --restore FILE|latest  load a Nomad snapshot (the hourly backup) into the
                          new cluster: every app, database record, secret and
@@ -70,6 +83,10 @@ On a server:
 Backups (first node; Nomad Raft snapshots to restic every hour): set
   RESTIC_REPOSITORY RESTIC_PASSWORD [AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY]
   in the environment (sudo env ... sh -s --) or in /etc/flotila/backup.env.
+Smaller servers (first node; kept for later runs): CENTRAL_LOGS=false and
+  APP_AUTOSCALING=false leave out the logs store (640 MB of memory) and the
+  autoscaler with its Prometheus (448 MB); LOGS_MAX_DISK_MB (default 8000)
+  sizes the logs store's disk.
 Development:
   --image REF --edge-image REF   images instead of ghcr.io/pipozzz/...:<version>
   --src DIR                      repo checkout instead of the release tarball
@@ -89,6 +106,7 @@ value() {
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
+O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -120,6 +138,9 @@ while [ $# -gt 0 ]; do
 	--allow-public) O_PUBLIC=1 ;;
 	--public-ip) value O_PUBLIC_IP "$a" "$@"; shift ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
+	--single-node) O_SINGLE=1 ;;
+	--preflight) PREFLIGHT_ONLY=1 ;;
+	--skip-preflight) O_SKIP_PRE=1 ;;
 	--restore) value O_RESTORE "$a" "$@"; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; die "unknown flag: $a" ;;
@@ -149,6 +170,14 @@ check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
 check --cpu-total-compute "$O_CPU" '[0-9]+'
 check --node-pool "$O_POOL" '[A-Za-z0-9_-]{1,128}'
 check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
+# Platform settings from the environment (first node), kept in node.env.
+E_LOGS=${CENTRAL_LOGS:-} E_AUTOSCALING=${APP_AUTOSCALING:-} E_LOGS_DISK=${LOGS_MAX_DISK_MB:-}
+check CENTRAL_LOGS "$E_LOGS" 'true|false'
+check APP_AUTOSCALING "$E_AUTOSCALING" 'true|false'
+check LOGS_MAX_DISK_MB "$E_LOGS_DISK" '[1-9][0-9]{2,6}'
+# Read by the preflight's disk estimate (and install.sh).
+check TRACES_MAX_DISK_MB "${TRACES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
+check PROFILES_MAX_DISK_MB "${PROFILES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo sh -s -- ...)"
 
@@ -156,18 +185,23 @@ check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
 TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP=''
+SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
 	# shellcheck disable=SC1090
 	. "$STATE"
 fi
+[ -z "$E_LOGS" ] || P_LOGS=$E_LOGS
+[ -z "$E_AUTOSCALING" ] || P_AUTOSCALING=$E_AUTOSCALING
+[ -z "$E_LOGS_DISK" ] || P_LOGS_DISK=$E_LOGS_DISK
 
 save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
-		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP; do
+		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP \
+			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -216,21 +250,48 @@ addresses() {
 	done
 }
 
+# One server without a private network: Nomad, Consul and task ports on a
+# dummy interface (single_net below). Not routed anywhere, so only this host
+# (and its containers) reach it; the firewall stays closed as on a cluster.
+SINGLE_IFACE=flotila0 SINGLE_IP=10.250.0.1
+
 detect_ip() {
 	if [ -n "$O_PRIV" ]; then
 		PRIV=$O_PRIV
+		# Leaving single-node mode: a private network to grow the cluster on.
+		[ "$PRIV" = "$SINGLE_IP" ] || SINGLE=''
+	elif [ -n "$O_SINGLE" ]; then
+		SINGLE=1
 	elif [ -z "$PRIV" ]; then
+		# A private address on an interface that also has a public one is
+		# not a private network (DigitalOcean's anchor IP, Linode's private
+		# IP on eth0): the firewall trusts the whole interface. Neither is a
+		# dummy left by an earlier, interrupted single-node run.
+		pubif=$(addresses | while read -r ifc a; do is_private "$a" || echo "$ifc"; done | sort -u | tr '\n' ' ')
 		c=$(addresses | while read -r ifc a; do
+			[ "$ifc" != "$SINGLE_IFACE" ] || continue
+			case " $pubif " in *" $ifc "*) is_vpn "$ifc" || continue ;; esac
 			if is_private "$a" || is_vpn "$ifc"; then echo "$a ($ifc)"; fi
 		done)
 		case $(printf '%s' "$c" | grep -c .) in
 		1) PRIV=${c%% *} ;;
-		0) die "no private address found (RFC 1918, 100.64/10 or VPN). Nomad and Consul
+		0)
+			if [ "$MODE" = init ] && [ -n "$FRESH" ]; then
+				SINGLE=1
+				log "no private address on this host: single-node mode (--single-node)"
+			else
+				die "no private address found (RFC 1918, 100.64/10 or VPN). Nomad and Consul
 must not listen on a public address: set up a private network or WireGuard, or
-pass --private-ip (with --allow-public if it is public, firewall it yourself)." ;;
-		*) die "several private addresses, pick one with --private-ip:
+pass --private-ip (with --allow-public if it is public, firewall it yourself)."
+			fi
+			;;
+		*) die "several private addresses, pick one with --private-ip (or --single-node):
 $c" ;;
 		esac
+	fi
+	if [ "$SINGLE" = 1 ]; then
+		PRIV=$SINGLE_IP IFACE=$SINGLE_IFACE
+		return
 	fi
 	IFACE=$(addresses | while read -r ifc a; do [ "$a" = "$PRIV" ] && echo "$ifc" && break; done)
 	[ -n "$IFACE" ] || die "$PRIV is not an address of this host"
@@ -241,6 +302,34 @@ Use a private address, or --allow-public if a firewall protects it."
 	fi
 	n=$(ip -o -4 addr show dev "$IFACE" scope global | grep -c .)
 	[ "$n" -le 1 ] || warn "$IFACE has $n IPv4 addresses; Nomad may publish task ports on any of them. A dedicated private interface is safer."
+}
+
+# single_net: the dummy interface, now and at every boot (before Docker,
+# Consul and Nomad start).
+single_net() {
+	tmp=$(mktemp)
+	cat >"$tmp" <<EOF
+[Unit]
+Description=flotila single-node network ($SINGLE_IFACE, $SINGLE_IP)
+DefaultDependencies=no
+After=local-fs.target
+Before=network-online.target docker.service consul.service nomad.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'ip link show $SINGLE_IFACE >/dev/null 2>&1 || ip link add $SINGLE_IFACE type dummy; ip addr replace $SINGLE_IP/32 dev $SINGLE_IFACE; ip link set $SINGLE_IFACE up'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	install_file "$tmp" /etc/systemd/system/flotila-net.service 0644 && systemctl daemon-reload
+	systemctl enable -q flotila-net
+	systemctl start flotila-net ||
+		die "cannot create the dummy interface $SINGLE_IFACE (no dummy kernel module? OpenVZ/LXC containers lack it):
+use a KVM server, or a private network with --private-ip"
+	ip -o -4 addr show dev "$SINGLE_IFACE" | grep -q " $SINGLE_IP/" ||
+		die "$SINGLE_IFACE has no $SINGLE_IP: journalctl -u flotila-net"
 }
 
 # install_file SRC DST MODE [OWNER]: replaces DST if different; returns 0 if changed
@@ -446,9 +535,20 @@ autoscale_join() {
 		die "could not store the autoscaling join settings"
 }
 
+# Single-node mode: other machines cannot reach Nomad on the dummy address.
+single_grow() {
+	cat <<EOF
+this server runs alone (single-node mode, Nomad and Consul on $SINGLE_IP).
+To add nodes: give it a private network (the provider's private network or
+WireGuard), run bootstrap.sh again with --private-ip <its address there>
+(Nomad and Consul move to it), then --join-command.
+EOF
+}
+
 if [ -n "$JOIN_CMD_ONLY" ]; then
 	[ "$ROLE" = server ] && [ -f "$ETC/nomad-management.token" ] ||
 		die "--join-command runs on the first node (needs $ETC/nomad-management.token)"
+	[ "$SINGLE" != 1 ] || die "$(single_grow)"
 	print_join
 	exit 0
 fi
@@ -470,6 +570,12 @@ elif [ -z "$MODE" ]; then
 	MODE=init
 fi
 [ "$MODE" = join ] || [ -z "$O_ROLE$O_POOL" ] || die "--server/--client/--node-pool go with --join"
+if [ -n "$O_SINGLE" ]; then
+	[ "$MODE" = init ] || die "--single-node is for the first (and only) node, not with --join"
+	[ -z "$O_PRIV" ] || die "--single-node and --private-ip exclude each other"
+	[ -n "$FRESH" ] || [ "$SINGLE" = 1 ] ||
+		die "--single-node: this node already runs a cluster on $PRIV (Nomad and Consul cannot move to a dummy address)"
+fi
 [ -z "$O_POOL" ] || [ "$O_ROLE" = client ] || [ "$ROLE" = client ] || die "--node-pool needs --client"
 [ -z "$O_POOL" ] || NODE_POOL=$O_POOL
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
@@ -517,7 +623,11 @@ if [ -z "$PUBLIC_IP" ]; then
 	PUBLIC_IP=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 	[ -z "$PUBLIC_IP" ] || ! is_private "$PUBLIC_IP" || PUBLIC_IP=''
 fi
-log "private address $PRIV ($IFACE), mode $MODE"
+if [ "$SINGLE" = 1 ]; then
+	log "single node: Nomad and Consul on $PRIV ($IFACE, reachable from this host only)${PUBLIC_IP:+, public address $PUBLIC_IP}"
+else
+	log "private address $PRIV ($IFACE), mode $MODE"
+fi
 
 # --- packages ----------------------------------------------------------------
 export DEBIAN_FRONTEND=noninteractive
@@ -530,6 +640,231 @@ missing=
 for p in ca-certificates curl jq iproute2 openssl iptables; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
 # shellcheck disable=SC2086
 [ -z "$missing" ] || { log "installing$missing"; apt_install $missing; }
+
+# --- preflight ---------------------------------------------------------------
+# Before Docker, Nomad and Consul are installed (a fresh node, or --preflight):
+# what would make the install fail or the platform not fit. A failed check
+# stops here with its fix (--skip-preflight: a warning); warnings only print.
+#
+# Memory and CPU the platform jobs reserve (resources blocks in deploy/jobs):
+# control plane 2 x 128 MB / 200 MHz (flotila.nomad.hcl), edge 256 + 32 MB /
+# 350 MHz on edge nodes (edge.nomad.hcl, caddy + probe), autoscaler with
+# Prometheus 384 + 64 MB / 300 MHz, central logs 512 MB / 300 MHz plus the
+# collector 128 MB / 100 MHz on every node, the hourly Raft snapshot
+# 256 + 512 MB / 400 MHz while it runs (with backups), tracing 512 + 128 MB,
+# profiling 768 MB (opt-in). Disk: the logs store's sticky ephemeral disk
+# (LOGS_MAX_DISK_MB + 500), the metrics history (1500), plus about 3 GB of
+# packages and images.
+logs_on() { [ "${P_LOGS:-true}" != false ]; }
+autoscaling_on() { [ "${P_AUTOSCALING:-true}" != false ]; }
+backups_on() { [ -n "${RESTIC_REPOSITORY:-}" ] || [ -f "$ETC/backup.env" ]; }
+platform_mem() { # MB the platform jobs reserve on this node
+	m=0
+	if [ "$MODE" = init ]; then
+		m=256
+		! logs_on || m=$((m + 512))
+		! autoscaling_on || m=$((m + 448))
+		! backups_on || m=$((m + 768))
+		[ "${TRACING:-}" != true ] || m=$((m + 640))
+		[ "${PROFILING:-}" != true ] || m=$((m + 768))
+	fi
+	[ "$EDGE" != true ] || m=$((m + 288))
+	! logs_on || m=$((m + 128))
+	echo "$m"
+}
+platform_cpu() { # MHz
+	c=0
+	if [ "$MODE" = init ]; then
+		c=400
+		! logs_on || c=$((c + 300))
+		! autoscaling_on || c=$((c + 300))
+		! backups_on || c=$((c + 400))
+	fi
+	[ "$EDGE" != true ] || c=$((c + 350))
+	! logs_on || c=$((c + 100))
+	echo "$c"
+}
+platform_disk() { # MB: sticky ephemeral disks + packages and images
+	d=3072
+	if [ "$MODE" = init ]; then
+		! logs_on || d=$((d + ${P_LOGS_DISK:-8000} + 500))
+		! autoscaling_on || d=$((d + 1500))
+		[ "${TRACING:-}" != true ] || d=$((d + ${TRACES_MAX_DISK_MB:-4000} + 500))
+		[ "${PROFILING:-}" != true ] || d=$((d + ${PROFILES_MAX_DISK_MB:-4000} + 500))
+	fi
+	echo "$d"
+}
+mem_total() { awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo; }
+cpu_total() { # MHz of all cores, as Nomad counts it; empty when unknown
+	if [ -n "$CPU" ]; then echo "$CPU"; return; fi
+	n=$(nproc 2>/dev/null || echo 1)
+	f=$(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null || true)
+	case $f in '' | *[!0-9]*) f='' ;; *) f=$((f / 1000)) ;; esac
+	[ -n "$f" ] || f=$(awk -F: '/^cpu MHz/ { print int($2); exit }' /proc/cpuinfo)
+	case $f in '' | 0 | *[!0-9]*) ;; *) echo $((n * f)) ;; esac
+}
+# What the Nomad client keeps for the OS, Docker, Nomad and Consul (its
+# reserved block): servers 640 MB, clients 384 MB, plus 1/32 of the memory
+# (page tables, caches); CPU 500 / 250 MHz, at most a fifth of the host.
+reserve_mem() { # role
+	b=384
+	[ "$1" != server ] || b=640
+	echo $((b + $(mem_total) / 32))
+}
+reserve_cpu() { # role
+	c=250
+	[ "$1" != server ] || c=500
+	t=$(cpu_total)
+	[ -z "$t" ] || [ $((t / 5)) -ge "$c" ] || c=$((t / 5))
+	echo "$c"
+}
+
+PF_FAIL=0
+pf() { # ok|warn|fail MESSAGE [FIX]
+	case $1 in
+	ok) printf '  ok    %s\n' "$2" ;;
+	warn) printf '  warn  %s\n' "$2" ;;
+	fail) printf '  FAIL  %s\n' "$2"; PF_FAIL=$((PF_FAIL + 1)) ;;
+	esac
+	[ -z "${3:-}" ] || printf '        fix: %s\n' "$3"
+}
+# a host answers HTTPS (any status): curl's exit code
+reach() { curl -s -o /dev/null --max-time 10 "https://$1/" >/dev/null 2>&1; }
+
+preflight() {
+	log "preflight: checking this server before installing"
+	role=server
+	[ "$MODE" = init ] || [ "$O_ROLE" != client ] || role=client
+	# Network
+	if [ "$SINGLE" = 1 ]; then
+		pf ok "network: no private address, single node (Nomad and Consul on $SINGLE_IP, a dummy interface)"
+	else
+		pf ok "network: Nomad and Consul on $PRIV ($IFACE)"
+	fi
+	# Memory
+	mt=$(mem_total) rm=$(reserve_mem $role) pm=$(platform_mem)
+	free=$((mt - rm - pm))
+	small="sudo env CENTRAL_LOGS=false APP_AUTOSCALING=false sh -s -- ... (the logs store and the autoscaler: 1088 MB less)"
+	if [ $free -lt 256 ]; then
+		if [ "$MODE" = init ] && { logs_on || autoscaling_on; }; then
+			pf fail "memory: $mt MB; Nomad, Consul and Docker keep $rm MB, the platform jobs reserve $pm MB: nothing left for apps" \
+				"a server with 4 GB of memory, or fewer platform jobs: $small"
+		else
+			pf fail "memory: $mt MB; Nomad, Consul and Docker keep $rm MB, the platform jobs reserve $pm MB: nothing left for apps" \
+				"a server with more memory"
+		fi
+	elif [ $free -lt 1024 ]; then
+		pf warn "memory: $mt MB leaves $free MB for apps and databases (Nomad, Consul and Docker $rm MB, platform jobs $pm MB)"
+	else
+		pf ok "memory: $mt MB ($free MB for apps and databases; Nomad, Consul and Docker $rm MB, platform jobs $pm MB)"
+	fi
+	# CPU
+	ct=$(cpu_total) pc=$(platform_cpu)
+	if [ -z "$ct" ]; then
+		pf warn "CPU: speed unknown (Nomad may not detect it either)" \
+			"--cpu-total-compute <MHz of all cores together>, e.g. $(($(nproc 2>/dev/null || echo 1) * 2000)) for $(nproc 2>/dev/null || echo 1) x 2 GHz"
+	elif [ $((ct - $(reserve_cpu $role) - pc)) -lt 500 ]; then
+		pf warn "CPU: $ct MHz leaves $((ct - $(reserve_cpu $role) - pc)) MHz for apps (platform jobs $pc MHz)" "a server with 2 or more cores"
+	else
+		pf ok "CPU: $ct MHz ($((ct - $(reserve_cpu $role) - pc)) MHz for apps)"
+	fi
+	# Disk: Nomad's data (ephemeral disks, volumes) and Docker's images
+	need=$(platform_disk)
+	avail=$(df -Pm /opt 2>/dev/null | awk 'NR == 2 { print $4 }')
+	if [ -z "$avail" ]; then
+		pf warn "disk: cannot read the free space of /opt"
+	elif [ "$avail" -lt "$need" ]; then
+		fix="a larger disk"
+		[ "$MODE" != init ] || ! logs_on || fix="a larger disk, or a smaller logs store: sudo env LOGS_MAX_DISK_MB=2000 sh -s -- ..."
+		pf fail "disk: $avail MB free, the platform needs $need MB (packages, images, the logs store and metrics history)" "$fix"
+	elif [ "$avail" -lt $((need + 10240)) ]; then
+		pf warn "disk: $avail MB free leaves $((avail - need)) MB for app images, volumes and databases"
+	else
+		pf ok "disk: $avail MB free ($((avail - need)) MB for apps and databases)"
+	fi
+	# Ports 80 and 443 (the edge), on a node that does not run it yet
+	if [ "$EDGE" = true ] && [ -n "$FRESH" ]; then
+		busy=$(ss -Hltnp 2>/dev/null | awk '$4 ~ /:(80|443)$/ { p = $6; sub(/^users:\(\("/, "", p); sub(/".*/, "", p); print $4 " (" (p == "" ? "?" : p) ")" }' | sort -u | tr '\n' ' ')
+		if [ -n "$busy" ]; then
+			pf fail "ports 80/443 are in use: ${busy% }" \
+				"stop that server (e.g. systemctl disable --now nginx apache2 caddy), or --no-edge on this node"
+		else
+			pf ok "ports 80 and 443 are free"
+		fi
+	fi
+	# DNS of the admin domain: the certificate needs it to point here
+	if [ -n "$DOMAIN" ] && [ "$EDGE" = true ]; then
+		ips=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{ print $1 }' | sort -u | tr '\n' ' ')
+		ips=${ips% }
+		if [ -z "$ips" ]; then
+			pf warn "DNS: $DOMAIN does not resolve yet" \
+				"an A record $DOMAIN -> ${PUBLIC_IP:-the public IPv4 of this server}; the certificate is issued once it resolves"
+		elif [ -n "$PUBLIC_IP" ] && ! printf ' %s ' "$ips" | grep -q " $PUBLIC_IP "; then
+			pf warn "DNS: $DOMAIN resolves to $ips, not to this server ($PUBLIC_IP)" \
+				"point the A record at $PUBLIC_IP (expected behind a CDN, a load balancer or NAT)"
+		else
+			pf ok "DNS: $DOMAIN -> $ips"
+		fi
+	fi
+	# Outbound HTTPS to what the install downloads from
+	hosts=''
+	command -v dockerd >/dev/null || hosts="$hosts download.docker.com"
+	{ dpkg -s nomad >/dev/null 2>&1 && dpkg -s consul >/dev/null 2>&1; } || hosts="$hosts apt.releases.hashicorp.com"
+	[ "$MODE" != init ] || [ -n "${O_SRC:-$SRC}" ] || hosts="$hosts github.com"
+	case ${O_IMAGE:-${IMAGE:-ghcr.io/}}${O_EDGE_IMAGE:-${EDGE_IMAGE:-ghcr.io/}} in *ghcr.io/*) hosts="$hosts ghcr.io" ;; esac
+	hosts="$hosts registry-1.docker.io"
+	bad=''
+	for h in $hosts; do
+		reach "$h" || bad="$bad $h($?)"
+	done
+	if [ -z "$bad" ]; then
+		pf ok "outbound HTTPS:$hosts"
+	else
+		case $bad in
+		*'(60)'* | *'(35)'*) fix="TLS fails: check the clock (date -u) and any HTTPS proxy" ;;
+		*'(6)'*) fix="names do not resolve: check /etc/resolv.conf" ;;
+		*) fix="allow outbound HTTPS (port 443) from this server" ;;
+		esac
+		pf fail "outbound HTTPS fails to:$bad (curl exit codes)" "$fix"
+	fi
+	# Clock: TLS between the agents and Let's Encrypt need it right
+	d=$(curl -sI --max-time 10 https://registry-1.docker.io/v2/ 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -n 1)
+	off=''
+	[ -z "$d" ] || off=$(($(date -u +%s) - $(date -u -d "$d" +%s 2>/dev/null || date -u +%s)))
+	[ -z "$off" ] || [ "$off" -ge 0 ] || off=$((-off))
+	sync=$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)
+	if [ -n "$off" ] && [ "$off" -gt 120 ]; then
+		pf fail "clock: $off s off (TLS certificates would be refused)" "timedatectl set-ntp true (or install chrony), then check date -u"
+	elif [ -n "$off" ] && [ "$off" -gt 10 ]; then
+		pf warn "clock: $off s off" "timedatectl set-ntp true (or install chrony)"
+	elif [ "$sync" != yes ]; then
+		pf warn "clock: ${off:+${off} s off now, }not synchronized by NTP" "timedatectl set-ntp true (or apt install systemd-timesyncd)"
+	else
+		pf ok "clock: synchronized${off:+ (${off} s off)}"
+	fi
+	if [ "$PF_FAIL" -gt 0 ]; then
+		if [ -n "$PREFLIGHT_ONLY" ] || [ -z "$O_SKIP_PRE" ]; then
+			die "preflight: $PF_FAIL check(s) failed, nothing installed. Fix them and run this again (or --skip-preflight)."
+		fi
+		warn "continuing despite $PF_FAIL failed preflight check(s) (--skip-preflight)"
+	fi
+}
+if [ -n "$FRESH" ] || [ -n "$PREFLIGHT_ONLY" ]; then
+	preflight
+	if [ -n "$PREFLIGHT_ONLY" ]; then
+		echo "preflight passed: run the same command without --preflight to install."
+		exit 0
+	fi
+fi
+if [ "$SINGLE" = 1 ]; then
+	single_net
+	[ "$FIREWALL" = true ] || warn "single node without the firewall: hosts next to this one could route to $SINGLE_IP (Nomad, Consul, task ports); keep the firewall on (drop --no-firewall)"
+elif [ -f /etc/systemd/system/flotila-net.service ]; then
+	# Left single-node mode (--private-ip): the dummy goes at the next boot.
+	systemctl disable -q flotila-net || true
+	rm -f /etc/systemd/system/flotila-net.service
+	systemctl daemon-reload
+fi
 
 repo() { # name key-url line
 	install -d -m 0755 /etc/apt/keyrings
@@ -714,6 +1049,18 @@ if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
 fi
 [ -z "$SERVERS" ] || case " $SERVERS " in *" $JOIN "*) ;; *) SERVERS="$JOIN $SERVERS" ;; esac
 [ "$MODE" = init ] || [ -n "$SERVERS" ] || SERVERS=$JOIN
+# What the Nomad client keeps for the host, sized once (kept in node.env, so
+# a re-run does not restart Nomad for a CPU clock that moved). Nodes from an
+# older bootstrap.sh keep none (0): an upgrade must not shrink what a running
+# cluster can place; set RESERVED_CPU/RESERVED_MEM in node.env to opt in.
+if [ -z "$RESERVED_MEM" ] || [ -z "$RESERVED_CPU" ]; then
+	if [ -n "$FRESH" ]; then
+		RESERVED_MEM=$(reserve_mem "$ROLE") RESERVED_CPU=$(reserve_cpu "$ROLE")
+	else
+		RESERVED_MEM=0 RESERVED_CPU=0
+	fi
+fi
+case $RESERVED_CPU$RESERVED_MEM in *[!0-9]*) die "invalid RESERVED_CPU/RESERVED_MEM in $STATE" ;; esac
 save_state
 
 # Agent certificates: servers (they run a client too) use the server ones.
@@ -905,6 +1252,14 @@ EOF
   }
 EOF
 	[ -z "$CPU" ] || echo "  cpu_total_compute = $CPU"
+	[ "$RESERVED_CPU$RESERVED_MEM" = 00 ] || cat <<EOF
+  # Kept for the OS, Docker, Nomad and Consul (bootstrap.sh sizes it from
+  # the host's memory): jobs are placed in the rest, never overcommitting it.
+  reserved {
+    cpu    = $RESERVED_CPU
+    memory = $RESERVED_MEM
+  }
+EOF
 	[ -z "$NODE_POOL" ] || echo "  node_pool = \"$NODE_POOL\""
 	if [ "$EDGE" = true ]; then
 		echo '  meta {'
@@ -963,12 +1318,24 @@ install_file "$tmp" /etc/nomad.d/nomad.hcl 0600 root:root && nomad_changed=1
 
 mkdir -p /etc/systemd/system/nomad.service.d
 tmp=$(mktemp)
-cat >"$tmp" <<'EOF'
+net=''
+[ "$SINGLE" != 1 ] || net=' flotila-net.service'
+cat >"$tmp" <<EOF
 [Unit]
-Wants=consul.service docker.service
-After=consul.service docker.service
+Wants=consul.service docker.service$net
+After=consul.service docker.service$net
 EOF
 install_file "$tmp" /etc/systemd/system/nomad.service.d/flotila.conf 0644 && { systemctl daemon-reload; nomad_changed=1; }
+# Consul binds the dummy address too: after it exists.
+if [ "$SINGLE" = 1 ]; then
+	mkdir -p /etc/systemd/system/consul.service.d
+	tmp=$(mktemp)
+	printf '[Unit]\nWants=flotila-net.service\nAfter=flotila-net.service\n' >"$tmp"
+	install_file "$tmp" /etc/systemd/system/consul.service.d/flotila.conf 0644 && systemctl daemon-reload
+elif [ -f /etc/systemd/system/consul.service.d/flotila.conf ]; then
+	rm -f /etc/systemd/system/consul.service.d/flotila.conf
+	systemctl daemon-reload
+fi
 
 if [ -n "$O_INTRO" ]; then
 	mkdir -p "$NOMAD_DATA/client"
@@ -1499,6 +1866,9 @@ else
 	snap=http://$PRIV:4646
 fi
 [ "$CACL" != 1 ] || EDGE_CONSUL_TOKEN=$(cat "$ETC/consul-edge.token")
+# Platform jobs (kept from earlier runs): see "Smaller servers" in --help.
+CENTRAL_LOGS=${P_LOGS:-true} APP_AUTOSCALING=${P_AUTOSCALING:-true} LOGS_MAX_DISK_MB=${P_LOGS_DISK:-8000}
+export CENTRAL_LOGS APP_AUTOSCALING LOGS_MAX_DISK_MB
 EDGE_CONSUL_TOKEN=${EDGE_CONSUL_TOKEN:-} SNAPSHOT_NOMAD_ADDR=$snap FLOTILA_IMAGE=$IMAGE EDGE_IMAGE=$EDGE_IMAGE \
 	FLOTILA_TOKEN=$(cat "$ETC/flotila-token") FLOTILA_DOMAIN=$DOMAIN ACME_EMAIL=$EMAIL ACME_CA=$acme_ca \
 	sh "$SRC/deploy/install.sh" >/dev/null
@@ -1508,32 +1878,72 @@ log "waiting for flotila (pulls images)"
 wait_for 600 "flotila to pass its health check" flotila_up ||
 	warn "flotila is not healthy yet: nomad job status flotila"
 
-pub=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-[ -z "$pub" ] || ! is_private "$pub" || pub=''
+# --- summary -------------------------------------------------------------------
+# Where to go, how to sign in, the platform health checks (what flotila
+# doctor prints) and what is still to set up.
+pub=$PUBLIC_IP
+[ -n "$pub" ] || { pub=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -z "$pub" ] || ! is_private "$pub" || pub=''; }
+api_addr=$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq -r '.[0].Service | "\(.Address):\(.Port)"' 2>/dev/null) || api_addr=''
+case $api_addr in *:[0-9]*) ;; *) api_addr='' ;; esac
+fapi() { # PATH: flotila's API with the install token
+	[ -n "$api_addr" ] || return 1
+	# The token through curl's config on stdin, not in its arguments (ps).
+	printf 'header = "Authorization: Bearer %s"\n' "$(cat "$ETC/flotila-token")" |
+		curl -sf --max-time 60 -K - "http://$api_addr$1"
+}
+health=$(fapi '/api/health/checks?refresh=true') || health=''
+channels=$(fapi /api/notifications | jq '.channels | length' 2>/dev/null) || channels=''
+
 echo
-echo "flotila is installed (Nomad $(nomad version | sed -n '1s/Nomad v//p'), Consul $(consul version | sed -n '1s/Consul v//p'))."
+echo "flotila is installed (Nomad $(nomad version | sed -n '1s/Nomad v//p'), Consul $(consul version | sed -n '1s/Consul v//p'))$([ "$SINGLE" = 1 ] && echo ' on one server')."
 echo
-echo "Sign in with the token in $ETC/flotila-token (sudo cat $ETC/flotila-token),"
-echo "then add users under Users."
 if [ -n "$DOMAIN" ]; then
-	echo "  https://$DOMAIN  (DNS: $DOMAIN -> this node's public address${pub:+, $pub}; ports 80 and 443 open)"
+	echo "  Open      https://$DOMAIN"
+	ips=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{ print $1 }' | sort -u | tr '\n' ' ')
+	if [ -z "$ips" ]; then
+		echo "            DNS: $DOMAIN does not resolve yet: add an A record -> ${pub:-the public IPv4 of this server}"
+	elif [ -n "$pub" ] && ! printf ' %s ' "$ips" | grep -q " $pub "; then
+		echo "            DNS: $DOMAIN -> ${ips% }, this server is $pub (fine behind a CDN or NAT)"
+	fi
+	echo "            (the certificate comes from Let's Encrypt within a minute of DNS pointing here)"
 else
-	addr=$(curl -sf http://127.0.0.1:8500/v1/catalog/service/flotila | jq -r '.[0] | "\(.ServiceAddress):\(.ServicePort)"')
-	echo "No --domain: the UI is reachable over the private network only, e.g."
-	echo "  ssh -L 8080:$addr root@<this server>   then http://localhost:8080"
+	echo "  Open      no --domain: only through an SSH tunnel, e.g."
+	echo "            ssh -L 8080:${api_addr:-<flotila address>} root@${pub:-<this server>}   then http://localhost:8080"
+	echo "            (or run this again with --domain admin.example.com --email you@example.com)"
+fi
+echo "  Sign in   with the install token: sudo cat $ETC/flotila-token"
+echo "            then add your user under Users (and turn on two-factor sign-in)"
+echo "  CLI       flotila login https://${DOMAIN:-<domain>}"
+[ "$ACME_STAGING" != true ] || echo "  Note      Let's Encrypt STAGING: browsers will not trust the certificates (--acme-production to switch)."
+echo
+echo "Health (flotila doctor):"
+if [ -n "$health" ]; then
+	printf '%s' "$health" | jq -r --arg single "$SINGLE" '.checks[] | select(.status != "ok") |
+		"  \(.status | ascii_upcase)  \(.title): \(.finding)" +
+		(if $single == "1" and .status == "warn" and (.id == "raft" or .id == "edge") then " (expected with one server)"
+		 elif (.hint // "") != "" then "\n        -> \(.hint)" else "" end)'
+	printf '%s' "$health" | jq -r '"  \(.counts.ok) ok, \(.counts.warn) warning(s), \(.counts.fail) failure(s); some settle in a few minutes (certificates, metrics): flotila doctor, or the Health card on the Cluster page"'
+else
+	echo "  not available yet (flotila is still starting: nomad job status flotila); later: flotila doctor"
 fi
 echo
-echo "Nomad management token: $ETC/nomad-management.token"
-echo "  export NOMAD_TOKEN=\$(sudo cat $ETC/nomad-management.token)"
-[ "$CACL" != 1 ] || echo "Consul management token: $ETC/consul-management.token (CONSUL_HTTP_TOKEN)"
-[ "$TLS" != 1 ] || echo "  (Nomad API: https://127.0.0.1:4646 with the CA $TLSD/nomad-ca.pem; login shells here set NOMAD_ADDR/NOMAD_CACERT)"
-[ "$ACME_STAGING" != true ] || echo "Let's Encrypt STAGING: browsers will not trust the certificates (--acme-production to switch)."
-echo
-if [ -n "$backups" ]; then
-	echo "Backups: $backups."
-else
-	echo "No backups: set RESTIC_REPOSITORY and RESTIC_PASSWORD (see --help) and run this again."
+echo "Still to set up:"
+todo=''
+if [ -z "$backups" ]; then
+	todo=1
+	echo "  - Backups (flotila's state and databases): run this again with a restic repository,"
+	echo "    curl -fsSL $(script_url) | sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s --"
 fi
+if [ -n "$health" ] && printf '%s' "$health" | jq -e '.checks[] | select(.id == "registry") | .finding | startswith("no build registry")' >/dev/null; then
+	todo=1
+	echo "  - Git builds: a build registry (Components page -> Build registry)"
+fi
+if [ "$channels" = 0 ]; then
+	todo=1
+	echo "  - Alerts: a notification channel (Notifications page: email, Slack, ...), or nobody hears of a failure"
+fi
+[ -n "$todo" ] || echo "  nothing: backups, builds and alerts are configured"
+[ -z "$backups" ] || echo "  (backups: $(printf '%s' "$backups" | sed 's#://[^/@]*@#://***@#'))"
 if [ -n "${restored:-}" ]; then
 	echo
 	echo "Restored from the snapshot. Database (and app volume) data lived on the old"
@@ -1541,6 +1951,18 @@ if [ -n "${restored:-}" ]; then
 	echo "recovery). Certificates are issued anew."
 fi
 echo
+echo "Nomad management token: $ETC/nomad-management.token"
+echo "  export NOMAD_TOKEN=\$(sudo cat $ETC/nomad-management.token)"
+[ "$CACL" != 1 ] || echo "Consul management token: $ETC/consul-management.token (CONSUL_HTTP_TOKEN)"
+[ "$TLS" != 1 ] || echo "  (Nomad API: https://127.0.0.1:4646 with the CA $TLSD/nomad-ca.pem; login shells here set NOMAD_ADDR/NOMAD_CACERT)"
+echo
+if [ "$SINGLE" = 1 ]; then
+	# No join settings: nothing outside this host reaches Nomad here.
+	echo "One server: Nomad and Consul listen on $SINGLE_IP ($SINGLE_IFACE), only this host reaches them."
+	echo "To add nodes later: give it a private network (provider's or WireGuard), run this again"
+	echo "with --private-ip <its address there>, then --join-command."
+	exit 0
+fi
 [ "$TLS" != 1 ] || autoscale_join
 echo "Add a node (servers until there are 3, then clients; token valid 24 h,"
 echo "a new one: the same curl | sudo sh -s -- --join-command):"
