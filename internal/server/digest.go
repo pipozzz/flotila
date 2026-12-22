@@ -506,7 +506,7 @@ func (r *digestReport) html() string {
 // ---------- sending ----------
 
 // digestChannels checks the digest's channels: they exist, take the
-// project, and are not PagerDuty (a digest is no incident).
+// project, and are not PagerDuty or Opsgenie (a digest is no incident).
 func (s *Server) digestChannels(project string, names []string) error {
 	for _, n := range names {
 		c, err := s.store.GetChannel(n)
@@ -515,8 +515,8 @@ func (s *Server) digestChannels(project string, names []string) error {
 		} else if err != nil {
 			return err
 		}
-		if c.Kind == "pagerduty" {
-			return fmt.Errorf("digest.channels: %q is a PagerDuty channel (incidents only)", n)
+		if c.Kind == "pagerduty" || c.Kind == "opsgenie" {
+			return fmt.Errorf("digest.channels: %q is a %s channel (incidents only)", n, map[string]string{"pagerduty": "PagerDuty", "opsgenie": "Opsgenie"}[c.Kind])
 		}
 		if len(c.Projects) > 0 && !slices.Contains(c.Projects, project) {
 			return fmt.Errorf("digest.channels: channel %q is limited to other projects", n)

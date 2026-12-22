@@ -251,14 +251,15 @@ const (
 
 // Channel is where notifications go. URL (slack, discord, teams,
 // mattermost, googlechat, webhook), Token (telegram, ntfy, pagerduty's
-// routing key, gotify's and pushover's app token) and Password (email)
-// are secrets; ntfy's and gotify's URL is the server, not a secret.
+// routing key, gotify's and pushover's app token, matrix's access token,
+// opsgenie's API key) and Password (email) are secrets; ntfy's, gotify's
+// and matrix's URL is the server, not a secret.
 type Channel struct {
 	Name  string `json:"name"`
-	Kind  string `json:"kind"` // slack | discord | telegram | webhook | email | ntfy | teams | pagerduty | mattermost | googlechat | gotify | pushover
+	Kind  string `json:"kind"` // slack | discord | telegram | webhook | email | ntfy | teams | pagerduty | mattermost | googlechat | gotify | pushover | matrix | opsgenie
 	URL   string `json:"url,omitempty"`
 	Token string `json:"token,omitempty"`
-	Chat  string `json:"chat,omitempty"`
+	Chat  string `json:"chat,omitempty"`  // telegram's chat, matrix's room ID
 	Topic string `json:"topic,omitempty"` // ntfy
 	// email: SMTP server, TLS "starttls" (default), "tls" or "none".
 	Host     string   `json:"host,omitempty"`
@@ -271,8 +272,10 @@ type Channel struct {
 	// pushover: User is the user or group key; emergency messages (firing
 	// critical alerts) repeat every Retry seconds until acknowledged or
 	// Expire seconds pass (defaults 60 and 3600).
-	Retry    int      `json:"retry,omitempty"`
-	Expire   int      `json:"expire,omitempty"`
+	Retry  int `json:"retry,omitempty"`
+	Expire int `json:"expire,omitempty"`
+	// opsgenie: the account's region, "us" (default) or "eu".
+	Region   string   `json:"region,omitempty"`
 	Events   []string `json:"events"`
 	Projects []string `json:"projects,omitempty"` // empty = all
 }

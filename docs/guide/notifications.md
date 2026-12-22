@@ -2,8 +2,8 @@
 
 Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
 Slack, Discord, Microsoft Teams, Mattermost or Google Chat webhook, Telegram
-bot (`token` + `chat`), email over SMTP, ntfy, Gotify, Pushover, PagerDuty,
-or a generic webhook that receives the
+bot (`token` + `chat`), a Matrix room, email over SMTP, ntfy, Gotify,
+Pushover, PagerDuty, Opsgenie, or a generic webhook that receives the
 event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed` with [why it failed](/guide/concepts#why-a-deploy-failed), `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/databases#maintenance)), `db_refresh_failed` ([refresh from another database](/guide/databases#refresh-from-another-database)), `db_import_failed` ([imports](/guide/databases#importing-an-external-database)), `db_update_available` and `db_update_failed` ([minor version updates](/guide/databases#minor-version-updates)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `db_refreshed`, `db_imported`, `db_updated`, `deploy_succeeded`, `build_succeeded`,
@@ -44,6 +44,8 @@ sent once per channel (and is not retried after three failed attempts).
 | `gotify` | `url` (the server: https, or http on a private address), `token` (an application's) | priority from the event |
 | `pushover` | `token` (an application's API token), `user` (user or group key), optional `retry`, `expire` | priority from the event; emergency for critical alerts |
 | `pagerduty` | `token`: an Events API v2 integration key | alerts open and resolve incidents |
+| `matrix` | `url` (the homeserver: https, or http on a private address), `chat` (the room ID), `token` (a bot account's access token) | formatted message |
+| `opsgenie` | `token` (an API integration's key), `region` (`us`, the default, or `eu`) | alerts create and close Opsgenie alerts |
 | `webhook` | `url` | the event as JSON with a `text` |
 
 **Email** uses your SMTP server. `tls` is `starttls` (the default, port
@@ -109,6 +111,47 @@ again while the incident is open does not open another. Failure events
 resolve in PagerDuty. Successes, `update_available`, sleep and wake are
 sent as change events, which appear on the service without paging anyone.
 Send test opens an incident and resolves it right away.
+
+**Matrix** posts into a room through the homeserver's client-server API
+(`PUT /_matrix/client/v3/rooms/{room}/send/m.room.message/{txnId}` with the
+access token as a bearer token). Create a bot account, invite it to the
+room and join it, and take its access token (Element: Settings → Help &
+About → Access Token, or a `POST /_matrix/client/v3/login`). `chat` is the
+room's ID (`!…:example.org`, Element: room settings → Advanced), not an
+`#alias`. The homeserver must be https, or http on a private address, as
+for Gotify. Messages carry the text as `body` and an HTML
+`formatted_body` (the title in bold, the detail, then the event, project
+and time). Failures and firing alerts are `m.text`; successes, resolved
+alerts, sleep and wake are `m.notice`, which Matrix clients keep quiet by
+default. The transaction ID is derived from the event, so a retried
+delivery is posted once. Encrypted rooms are not supported: use a room
+without end-to-end encryption.
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/ops-matrix -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"matrix","url":"https://matrix.example.org","chat":"!QtykxKocfZaZOUrTwp:example.org","token":"syt_…"}'
+```
+
+**Opsgenie** sends to the Alert API with the key of an API integration
+(a team's Integrations → API; the key needs create and update access) in
+the account's `region` (`us`: api.opsgenie.com, `eu`: api.eu.opsgenie.com).
+Like PagerDuty, an alert creates an Opsgenie alert whose alias is the
+condition (`flotila:service_down:shop--production--web:web`), so the same
+alert firing again is deduplicated, and closes it when the condition
+clears. Priority: `node_down`, `service_down`, `check_down` and
+`db_failover` P1, failures P2, other alerts, `update_available` and
+`vulnerabilities_found` P3. Failure events create one alert each, which
+you close in Opsgenie. Successes, sleep, wake and Send test create a P5
+alert and close it at once, so they are recorded without staying open.
+The alert's entity is the app or database, its tags `flotila`, the event
+and `project:<name>`, its details the event, project, alert rule and an
+on-call acknowledge link. Neither Opsgenie nor PagerDuty channels can
+receive [digests](#digests).
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/ops-genie -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"opsgenie","token":"0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c","region":"eu"}'
+```
 
 ## Personal notifications
 
@@ -192,7 +235,7 @@ total as a line.
 
 Email channels get an HTML table with a plain-text part; chat channels
 (Slack, Discord, Telegram, Teams, ntfy, webhook) a short text, the webhook
-as an event `digest` with `text`. PagerDuty channels cannot take a digest.
+as an event `digest` with `text`. PagerDuty and Opsgenie channels cannot take a digest.
 A channel limited to projects must include this one.
 
 One replica sends the digests (a lease), each once per due time; one

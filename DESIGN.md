@@ -660,6 +660,18 @@ Pushover maps the severity to its priorities and gives firing critical
 alerts the emergency priority with a tag derived from the alert's
 condition key, so the alert's resolution cancels the repeats
 (`receipts/cancel_by_tag`) instead of leaving phones ringing until expire.
+Matrix uses the client-server API with a bot account's access token
+rather than an appservice or a Matrix SDK (one `PUT` per message); the
+transaction ID is a hash of the event, so `post`'s retries of the same
+event are deduplicated by the homeserver instead of posting twice, and
+info events go as `m.notice` so the default push rules keep them quiet.
+Encryption is out of scope (it would need the olm/megolm state an SDK
+keeps). Opsgenie mirrors PagerDuty: the alias is the alert's condition
+key (slashes turned into colons, since the close request names it in the
+path), so a resolution closes what the firing created; Opsgenie has no
+change events, so successes and tests create a P5 alert and close it at
+once. The region is a setting rather than a URL, so the API key is only
+ever sent to Opsgenie's own hosts.
 
 Personal notifications (`flotila/notify-prefs/<user>`,
 `server/notifyprefs.go`) ride on the same claim: the replica whose write

@@ -424,7 +424,7 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Digest: omitted keeps it, {} removes it; its channels must exist,
-	// take the project and not be PagerDuty.
+	// take the project and not be PagerDuty or Opsgenie.
 	{
 		var oldD *app.Digest
 		if old, err := s.store.GetProject(p.Name); err == nil {

@@ -31,13 +31,17 @@
     { value: 'googlechat', title: 'Google Chat', sub: 'Space webhook', swatch: '#00832d', short: 'G' },
     { value: 'gotify', title: 'Gotify', sub: 'Your push server', swatch: '#3b82c4', short: 'Go' },
     { value: 'pushover', title: 'Pushover', sub: 'Push to phones', swatch: '#249df1', short: 'P' },
+    { value: 'matrix', title: 'Matrix', sub: 'A room via a bot account', swatch: '#0dbd8b', short: '[m]' },
+    { value: 'opsgenie', title: 'Opsgenie', sub: 'Alerts that close themselves', swatch: '#2684ff', short: 'OG' },
     { value: 'webhook', title: 'Webhook', sub: 'JSON POST to any URL', swatch: '#475569', short: '{}' },
   ]
   const urlKinds = ['slack', 'discord', 'teams', 'mattermost', 'googlechat', 'webhook']
-  // Gotify may be plain http on a private address (as the server checks).
+  // Gotify and Matrix may be plain http on a private address (as the server checks).
   const privateHost = (h) => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|\[f[cd]|\[::1\])/i.test(h) || !h.includes('.') || /\.(localhost|local|lan|internal|home\.arpa|consul)(:\d+)?$/i.test(h)
   const gotifyURLok = (u) => { const m = /^(https?):\/\/([^\s/?#@]+)(\/[^\s?#]*)?$/.exec(u); return !!m && (m[1] === 'https' || privateHost(m[2])) }
   const poKeyRe = /^[A-Za-z0-9]{30}$/
+  const roomRe = /^![A-Za-z0-9._=~+/-]{1,200}(:[A-Za-z0-9.:[\]-]{1,200})?$/
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   const emailRe = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
@@ -65,6 +69,10 @@
     ...(ed.kind === 'ntfy' && !/^[A-Za-z0-9_-]{1,64}$/.test(ed.topic) ? { topic: 'Letters, digits, _ and -.' } : {}),
     ...(ed.kind === 'gotify' && !gotifyURLok(ed.url.trim()) ? { url: 'The server: https, or http on a private address.' } : {}),
     ...(ed.kind === 'gotify' && (ed.isNew || ed.token) && !/^[A-Za-z0-9._-]{8,128}$/.test(ed.token.trim()) ? { token: 'The token of a Gotify application.' } : {}),
+    ...(ed.kind === 'matrix' && !gotifyURLok(ed.url.trim()) ? { url: 'The homeserver: https, or http on a private address.' } : {}),
+    ...(ed.kind === 'matrix' && !roomRe.test(ed.chat.trim()) ? { chat: ed.chat.trim().startsWith('#') ? 'The room ID (starts with !), not its #alias.' : 'The room ID, e.g. !AbCdEf:example.org.' } : {}),
+    ...(ed.kind === 'matrix' && (ed.isNew || ed.token) && !/^[\x21-\x7e]{8,1000}$/.test(ed.token.trim()) ? { token: 'The access token of the bot account.' } : {}),
+    ...(ed.kind === 'opsgenie' && (ed.isNew || ed.token) && !uuidRe.test(ed.token.trim()) ? { token: 'The API key of an API integration (a UUID).' } : {}),
     ...(ed.kind === 'pushover' && (ed.isNew || ed.token) && !poKeyRe.test(ed.token.trim()) ? { token: 'The 30-character API token of an application.' } : {}),
     ...(ed.kind === 'pushover' && !poKeyRe.test(ed.user.trim()) ? { user: 'The 30-character user or group key.' } : {}),
     ...(ed.kind === 'pushover' && ed.retry && !(ed.retry >= 30 && ed.retry <= 10800) ? { retry: '30-10800 seconds.' } : {}),
@@ -80,13 +88,13 @@
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', projects: [], events: (data?.events ?? []).filter(isBad) }
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', region: 'us', projects: [], events: (data?.events ?? []).filter(isBad) }
     tried = false; open = true
   }
   function openEdit(c) {
-    ed = { isNew: false, name: c.name, kind: c.kind, url: ['ntfy', 'gotify'].includes(c.kind) ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
+    ed = { isNew: false, name: c.name, kind: c.kind, url: ['ntfy', 'gotify', 'matrix'].includes(c.kind) ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
       topic: c.topic ?? '', host: c.host ?? '', port: c.port ?? '', tls: c.tls ?? 'starttls', user: c.user ?? '', oldUser: c.user ?? '', password: '', from: c.from ?? '', to: [...(c.to ?? [])],
-      retry: c.retry ?? '', expire: c.expire ?? '', hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
+      retry: c.retry ?? '', expire: c.expire ?? '', region: c.region ?? 'us', hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
     tried = false; open = true
   }
   const toggle = (e) => (ed.events = ed.events.includes(e) ? ed.events.filter((x) => x !== e) : [...ed.events, e])
@@ -109,6 +117,10 @@
       body.user = ed.user.trim(); if (ed.token) body.token = ed.token.trim()
       if (ed.retry) body.retry = Number(ed.retry)
       if (ed.expire) body.expire = Number(ed.expire)
+    } else if (ed.kind === 'matrix') {
+      body.url = ed.url.trim(); body.chat = ed.chat.trim(); if (ed.token) body.token = ed.token.trim()
+    } else if (ed.kind === 'opsgenie') {
+      body.region = ed.region; if (ed.token) body.token = ed.token.trim()
     } else if (ed.kind === 'pagerduty') { if (ed.token) body.token = ed.token.trim() }
     else if (ed.url) body.url = ed.url.trim()
     try {
@@ -174,7 +186,7 @@
         <li class="card flex flex-col items-center gap-2 px-6 py-12 text-center">
           <span class="flex size-11 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="bell" class="size-5" /></span>
           <p class="text-[15px] font-medium">Nobody hears about failures yet</p>
-          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord, Teams, Mattermost, Google Chat or Telegram channel, email, ntfy, Gotify, Pushover, PagerDuty or a webhook, and failed deploys, builds and backups show up there.</p>
+          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord, Teams, Mattermost, Google Chat or Telegram channel, Matrix room, email, ntfy, Gotify, Pushover, PagerDuty, Opsgenie or a webhook, and failed deploys, builds and backups show up there.</p>
           <button type="button" class="btn-primary mt-2" onclick={openNew}><Icon name="plus" class="size-3.5" />Add channel</button>
         </li>
       {/each}
@@ -278,6 +290,31 @@
             </Field>
           </div>
           <p class="-mt-2 text-[12px] text-faint">Node, service and check down page with emergency priority, repeated until acknowledged in the app, and stop when the alert clears; failures are high, successes quiet.</p>
+        {:else if ed.kind === 'matrix'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Homeserver" id="ch-url" error={tried ? errs.url : ''} hint="https, or http on a private address.">
+              <input id="ch-url" class="input mono" bind:value={ed.url} placeholder="https://matrix.example.org" autocomplete="off" aria-invalid={tried && !!errs.url} />
+            </Field>
+            <Field label="Room ID" id="ch-chat" error={tried ? errs.chat : ''} hint="Room settings → Advanced. Not the #alias.">
+              <input id="ch-chat" class="input mono" bind:value={ed.chat} placeholder="!AbCdEfGh:example.org" autocomplete="off" aria-invalid={tried && !!errs.chat} />
+            </Field>
+          </div>
+          <Field label="Access token" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'Of a bot account that has joined the room. Write-only.' : 'Empty = keep the current one.'}>
+            <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? 'syt_…' : 'unchanged'} aria-invalid={tried && !!errs.token} />
+          </Field>
+          <p class="-mt-2 text-[12px] text-faint">Messages are formatted (the title in bold). Failures and firing alerts notify; successes and resolved alerts are quiet notices.</p>
+        {:else if ed.kind === 'opsgenie'}
+          <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
+            <Field label="API key" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'From a team\'s API integration. Write-only.' : 'Empty = keep the current one.'}>
+              <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' : 'unchanged'} aria-invalid={tried && !!errs.token} />
+            </Field>
+            <Field label="Region" id="ch-region" hint="Where the account lives.">
+              <select id="ch-region" class="input" bind:value={ed.region}>
+                <option value="us">US (api.opsgenie.com)</option><option value="eu">EU (api.eu.opsgenie.com)</option>
+              </select>
+            </Field>
+          </div>
+          <p class="-mt-2 text-[12px] text-faint">Alerts open an Opsgenie alert (P1 for node, service and check down, P3 for other alerts) and close it when they clear; failures open one each (P2); successes and Send test are recorded as P5 and closed at once.</p>
         {:else if ed.kind === 'pagerduty'}
           <Field label="Integration key" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'From a service\'s Events API v2 integration. Write-only.' : 'Empty = keep the current one.'}>
             <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? '32 characters' : 'unchanged'} aria-invalid={tried && !!errs.token} />

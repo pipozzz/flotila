@@ -19207,6 +19207,73 @@ envVarGroups:
 		}
 	})
 
+	run("matrix and opsgenie channels", func(t *testing.T) {
+		// Matrix puts an m.room.message with the access token; Opsgenie
+		// creates an alert and closes it (a test is info), with GenieKey
+		// auth on the region's host. Both against a local fake; secrets
+		// never come back, and Opsgenie is no digest channel.
+		root.t = t
+		var mu sync.Mutex
+		var got []string // method path?query auth body
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			got = append(got, r.Method+" "+r.URL.EscapedPath()+"?"+r.URL.RawQuery+" "+r.Header.Get("Authorization")+" "+string(b))
+			mu.Unlock()
+			w.WriteHeader(202)
+		}))
+		defer hook.Close()
+		old := opsgenieURLs
+		opsgenieURLs = map[string]string{"us": hook.URL + "/us", "eu": hook.URL + "/eu"}
+		defer func() { opsgenieURLs = old }()
+		received := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+		const key = "0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c"
+
+		root.must(422, "PUT", "/api/notifications/it-mx", map[string]any{"kind": "matrix", "url": "http://matrix.example.org", "chat": "!r:example.org", "token": "syt_mxsecret"})
+		root.must(422, "PUT", "/api/notifications/it-mx", map[string]any{"kind": "matrix", "url": hook.URL, "chat": "#ops:example.org", "token": "syt_mxsecret"})
+		root.must(422, "PUT", "/api/notifications/it-og", map[string]any{"kind": "opsgenie", "token": "nope"})
+		root.must(422, "PUT", "/api/notifications/it-og", map[string]any{"kind": "opsgenie", "token": key, "region": "asia"})
+
+		v := root.must(200, "PUT", "/api/notifications/it-mx", map[string]any{"kind": "matrix", "url": hook.URL + "/", "chat": "!room:example.org", "token": "syt_mxsecret"})
+		defer root.must(204, "DELETE", "/api/notifications/it-mx", nil)
+		if get(v, "url") != hook.URL || get(v, "chat") != "!room:example.org" || get(v, "has_token") != true || get(v, "token") != nil {
+			t.Fatalf("matrix channel: %v", v)
+		}
+		v = root.must(200, "PUT", "/api/notifications/it-og", map[string]any{"kind": "opsgenie", "token": key, "region": "eu"})
+		defer root.must(204, "DELETE", "/api/notifications/it-og", nil)
+		if get(v, "region") != "eu" || get(v, "has_token") != true || get(v, "token") != nil {
+			t.Fatalf("opsgenie channel: %v", v)
+		}
+		// Token and region kept when omitted.
+		root.must(200, "PUT", "/api/notifications/it-mx", map[string]any{"kind": "matrix", "chat": "!room:example.org"})
+		if v := root.must(200, "PUT", "/api/notifications/it-og", map[string]any{"kind": "opsgenie"}); get(v, "region") != "eu" {
+			t.Fatalf("opsgenie region not kept: %v", v)
+		}
+
+		root.must(200, "POST", "/api/notifications/it-mx/test", nil)
+		root.must(200, "POST", "/api/notifications/it-og/test", nil)
+		rs := received()
+		if len(rs) != 3 || !strings.HasPrefix(rs[0], "PUT /_matrix/client/v3/rooms/%21room:example.org/send/m.room.message/flotila-") ||
+			!strings.Contains(rs[0], " Bearer syt_mxsecret ") || !strings.Contains(rs[0], `"formatted_body":"\u003cstrong\u003e`) ||
+			!strings.HasPrefix(rs[1], "POST /eu/v2/alerts? GenieKey "+key+" ") || !strings.Contains(rs[1], `"priority":"P5"`) ||
+			!strings.HasPrefix(rs[2], "POST /eu/v2/alerts/flotila:test:") || !strings.Contains(rs[2], "/close?identifierType=alias GenieKey ") {
+			t.Fatalf("deliveries: %q", rs)
+		}
+		l := root.must(200, "GET", "/api/notifications", nil)
+		for _, c := range get(l, "channels").([]any) {
+			if b, _ := json.Marshal(c); strings.Contains(string(b), "mxsecret") || strings.Contains(string(b), key) {
+				t.Fatalf("secret in the list: %s", b)
+			}
+		}
+
+		const pr = "itmxog"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "digest": map[string]any{"frequency": "weekly", "channels": []string{"it-og"}}})
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "digest": map[string]any{"frequency": "weekly", "channels": []string{"it-mx"}}})
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "digest": map[string]any{}})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
