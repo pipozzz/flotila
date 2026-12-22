@@ -3276,6 +3276,33 @@ rather than a new read-only field: a viewer token gets the rest with a
 warning instead of an error, so one configuration plans for every role,
 and `credentials = false` keeps a password out of the state entirely.
 
+### Optimistic concurrency and idempotency keys
+- **ETag = hash of what is stored, not the modify index.** A background
+  loop that rewrites a record unchanged moves the variable's index but not
+  the ETag, so clients do not get 412s for writes that changed nothing. An
+  app's ETag covers its spec and the modify indexes of its env and service
+  env variables (they are written only on a change), never env values:
+  viewers see ETags and a hash of a short value could be brute-forced.
+- **Check, then check-and-set.** The If-Match check reads the record from
+  the leader and remembers the variable's modify index (`Expect` on the
+  record, never serialized); the store re-checks it before writing files
+  and env and writes the spec with `CheckedUpdate` on it, so two writers
+  with the same ETag cannot both win. Only the request's own first write is
+  checked (`Expect` is cleared after it). DELETE checks at the start
+  only (it removes, it does not overwrite). In-process calls (apply,
+  promote, bulk) never check: apply checks the plan's ETag (its ID plus
+  the ETags of the records it changes) as a whole instead, kept apart from
+  the plan ID so gitops' drift runs do not move with unrelated writes.
+- **Idempotency records are sealed.** The record's name hashes the
+  credential and the key, and the kept response is AES-GCM sealed with a
+  key derived from them; the Idempotency-Key is never stored, so the
+  record of a token's creation does not give the token away. A claim is a
+  CAS create of a pending record; a pending record older than 2 minutes
+  (a replica died mid-request) is reclaimed. 5xx, 409 and 429 answers are
+  not kept (a retry should run), nor responses over 256 KiB. Expired
+  records are purged hourly-ish by a loop under a lease; an expired one
+  is also simply replaced on its next use.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

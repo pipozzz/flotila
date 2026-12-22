@@ -20,10 +20,11 @@ type fakeAPI struct {
 	mu    sync.Mutex
 	calls []string
 	body  map[string]string
+	match map[string]string // If-Match per call
 }
 
 func newFakeAPI(t *testing.T, answers map[string]string) (*fakeAPI, *httptest.Server) {
-	f := &fakeAPI{body: map[string]string{}}
+	f := &fakeAPI{body: map[string]string{}, match: map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			w.WriteHeader(401)
@@ -35,6 +36,7 @@ func newFakeAPI(t *testing.T, answers map[string]string) (*fakeAPI, *httptest.Se
 		f.mu.Lock()
 		f.calls = append(f.calls, key)
 		f.body[key] = string(b)
+		f.match[key] = r.Header.Get("If-Match")
 		f.mu.Unlock()
 		a, ok := answers[key]
 		if !ok {
@@ -52,9 +54,13 @@ func newFakeAPI(t *testing.T, answers map[string]string) (*fakeAPI, *httptest.Se
 }
 
 func TestEnvSetUnset(t *testing.T) {
-	f, _ := newFakeAPI(t, map[string]string{"PATCH /api/apps/shop--prod--web": `{"app":"shop--prod--web","eval_id":"e1"}`})
+	f, _ := newFakeAPI(t, map[string]string{"PATCH /api/apps/shop--prod--web": `{"app":"shop--prod--web","eval_id":"e1"}`,
+		"GET /api/apps/shop--prod--web": `{"app":{},"etag":"\"e1\""}`})
 	if err := cmdEnv([]string{"set", "-a", "shop/prod/web", "A=1", "B=x=y"}); err != nil {
 		t.Fatal(err)
+	}
+	if f.match["PATCH /api/apps/shop--prod--web"] != `"e1"` {
+		t.Fatalf("If-Match %q", f.match["PATCH /api/apps/shop--prod--web"])
 	}
 	var got map[string]map[string]any
 	json.Unmarshal([]byte(f.body["PATCH /api/apps/shop--prod--web"]), &got)

@@ -1213,7 +1213,21 @@ func cmdEnv(args []string) error {
 		}
 	}
 	b, _ := json.Marshal(body)
-	out, _, err := c.do("PATCH", path, b)
+	// If-Match: the app as just read (412 when it changed in between;
+	// an env group has no ETag).
+	var hdr map[string]string
+	if !isGroup {
+		var cur struct {
+			ETag string `json:"etag"`
+		}
+		if err := c.getJSON(path, &cur); err != nil {
+			return err
+		}
+		if cur.ETag != "" {
+			hdr = map[string]string{"If-Match": cur.ETag}
+		}
+	}
+	out, _, err := c.doHeader("PATCH", path, b, hdr)
 	if err != nil {
 		return err
 	}

@@ -74,6 +74,11 @@ type change struct {
 	Approval string `json:"approval,omitempty"`
 	// Policy: what the change breaks (deny: apply fails there; warn).
 	Policy *app.Violations `json:"policy,omitempty"`
+	// ETag: the record's when planned (an update or delete of a project,
+	// database or app), part of the plan's ETag: a record changed since
+	// the plan (even in fields the file does not set) fails the apply's
+	// If-Match. Not part of the plan ID.
+	ETag string `json:"etag,omitempty"`
 
 	body  any           // what apply sends
 	group *app.EnvGroup // env_group: which one
@@ -85,6 +90,9 @@ type plan struct {
 	Changes []change `json:"changes"`
 	Notes   []string `json:"notes,omitempty"`
 	ID      string   `json:"plan_id"` // hash of the changes; apply can insist on it
+	// ETag: the plan ID and the ETags of the records it changes; apply
+	// with If-Match: <etag> answers 412 when any of them moved on.
+	ETag string `json:"etag"`
 }
 
 // readDoc accepts YAML or JSON.
@@ -912,6 +920,23 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		json.NewEncoder(h).Encode(c.body) // the plan ID covers the values too
 	}
 	pl.ID = hex.EncodeToString(h.Sum(nil))[:16]
+	// The plan's ETag: its ID and the versions of the records it changes
+	// (the ID alone stays the same while only fields the file does not
+	// set change, which gitops' drift reports rely on).
+	h = sha256.New()
+	h.Write([]byte(pl.ID))
+	for i := range pl.Changes {
+		c := &pl.Changes[i]
+		kind := map[string]string{"project": "project", "database": "db", "app": "app"}[c.Kind]
+		if kind == "" || c.Action == "create" {
+			continue
+		}
+		if v, err := s.recordVersion(kind, c.ID, store.Stale); err == nil {
+			c.ETag = v.ETag
+			h.Write([]byte(c.ID + "\x00" + v.ETag))
+		}
+	}
+	pl.ETag = `"` + hex.EncodeToString(h.Sum(nil))[:16] + `"`
 	return pl, nil
 }
 
@@ -1122,7 +1147,9 @@ func (s *Server) planProject(w http.ResponseWriter, r *http.Request) {
 
 // applyProject: POST /api/apply[?prune=true][&plan=<plan_id>]. With
 // plan, the changes must be exactly those of that plan (409 otherwise).
-// Stops at the first failing change.
+// With If-Match: the plan's etag, the records it changes must also be as
+// they were when planned (412 otherwise). Stops at the first failing
+// change.
 func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 	d, err := readDoc(r, w)
 	if err != nil {
@@ -1132,6 +1159,11 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 	pl, err := s.makePlan(r, d, r.URL.Query().Get("prune") == "true")
 	if err != nil {
 		httpErr(w, 422, err)
+		return
+	}
+	if h := r.Header.Get("If-Match"); h != "" && !etagMatches(h, pl.ETag) {
+		w.Header().Set("ETag", pl.ETag)
+		writeJSONCode(w, http.StatusPreconditionFailed, map[string]any{"error": "the state changed since the plan (a record it changes was changed meanwhile); plan again", "code": "etag_mismatch", "plan": pl})
 		return
 	}
 	if want := r.URL.Query().Get("plan"); want != "" && want != pl.ID {

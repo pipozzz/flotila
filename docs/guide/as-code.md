@@ -50,7 +50,11 @@ environments:
   Environments are only added, never deleted; preview environments are
   ignored.
 - Apply runs the plan it showed: if the state changed in between, it stops
-  (409) and asks to plan again. It goes through the normal API (validation,
+  (409) and asks to plan again. It also sends the plan's `etag` as
+  `If-Match`, so an app, database or project the plan changes that was
+  saved by somebody else since the plan (even in fields the file does not
+  set) stops it too (412); see
+  [optimistic concurrency](/reference/api#optimistic-concurrency-and-idempotency-keys). It goes through the normal API (validation,
   roles, audit log) and stops at the first failure. Project changes and
   deleting databases need the admin role.
 - `protected` lists the project's [protected environments](/guide/approvals)

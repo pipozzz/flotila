@@ -46,6 +46,9 @@ type App struct {
 	// DeployBy: the user whose request deploys this record (deploy
 	// history, personal notifications of one's own deploys).
 	DeployBy string `json:"-"`
+	// Expect: the modify index the app's record must still have when it
+	// is written (an If-Match write, store/etag.go); 0: no check.
+	Expect uint64 `json:"-"`
 	// EnvGroups are shared env groups of the project (EnvGroup) merged
 	// under Env, in order: a later group wins, the app's own Env wins over
 	// all. Values in either may reference other apps and databases of the

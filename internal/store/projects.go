@@ -39,8 +39,11 @@ func (s *Store) PutProject(p *app.Project) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = s.c.Variables().Create(&api.Variable{Path: projectPrefix + p.Name, Items: api.VariableItems{"project": string(b)}}, nil)
-	return err
+	if err := s.writeRecord(&api.Variable{Path: projectPrefix + p.Name, Items: api.VariableItems{"project": string(b)}}, p.Expect); err != nil {
+		return err
+	}
+	p.Expect = 0 // checked once
+	return nil
 }
 
 // DeleteProject removes a project record (its apps and databases must be gone).

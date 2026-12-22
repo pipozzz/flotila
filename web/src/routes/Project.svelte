@@ -3,6 +3,7 @@
   // tear down, compare and promote), protected environments, deploy freezes, PR preview environments, delete
   // the project.
   import { untrack } from 'svelte'
+  import ConflictDialog from '../components/ConflictDialog.svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
   import SecretStores from '../components/SecretStores.svelte'
   import LogDrains from '../components/LogDrains.svelte'
@@ -57,10 +58,33 @@
 
   // Full body for PUT: the server replaces the project.
   const body = (patch = {}) => ({ description: p.description ?? '', environments: [...p.environments], previews: p.previews ?? null, ...patch })
+  // If-Match: the project as this page shows it; a 412 (somebody saved it
+  // meanwhile) keeps the change aside and opens the conflict dialog.
+  let conflict = $state(false)
+  let conflictBusy = $state(false)
+  let pending = null
   async function put(patch, msg) {
-    await api.putProject(project, body(patch))
+    try { await api.putProject(project, body(patch), p.etag) } catch (e) {
+      if (!e.conflict) throw e
+      pending = { patch, msg }; conflict = true
+      throw new Error('Not saved yet: the project changed meanwhile')
+    }
     await refresh()
     if (msg) toast(msg)
+  }
+  async function conflictReload() {
+    conflictBusy = true
+    try { await refresh(); conflict = false; pending = null; toast('Reloaded: the page shows the current project') } finally { conflictBusy = false }
+  }
+  async function conflictSave() {
+    conflictBusy = true
+    try {
+      await refresh()
+      const { patch, msg } = pending
+      conflict = false
+      await put(patch, msg) // a new conflict opens the dialog again
+      pending = null
+    } catch (e) { if (!conflict) toast(e.message, 'bad') } finally { conflictBusy = false }
   }
 
   // ---- description ----
@@ -617,4 +641,5 @@
     <button type="button" class="btn-danger" onclick={doDelProject} disabled={delPBusy || delPTyped !== project}>{delPBusy ? 'Deleting…' : 'Delete project'}</button>
   {/snippet}
 </Modal>
+<ConflictDialog bind:open={conflict} kind="project" name={project} partial busy={conflictBusy} onreload={conflictReload} onoverwrite={conflictSave} />
 {/if}

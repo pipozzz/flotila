@@ -155,7 +155,13 @@ func cli(args []string) error {
 		}
 	}
 	q.Set("plan", pl.ID)
-	b, code, err := c.do("POST", "/api/apply?"+q.Encode(), doc)
+	// If-Match: the records the plan changes must still be as planned
+	// (also in fields the file does not set).
+	var hdr map[string]string
+	if pl.ETag != "" {
+		hdr = map[string]string{"If-Match": pl.ETag}
+	}
+	b, code, err := c.doHeader("POST", "/api/apply?"+q.Encode(), doc, hdr)
 	if err != nil && code != http.StatusUnprocessableEntity {
 		return err
 	}
@@ -353,6 +359,7 @@ func templatesSave(args []string) error {
 
 type cliPlan struct {
 	ID      string `json:"plan_id"`
+	ETag    string `json:"etag"`
 	Changes []struct {
 		Kind, ID, Action, Error, Approval string
 		Fields                            []string
@@ -584,9 +591,17 @@ func overrideFreeze(method, path string) string {
 }
 
 func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
+	return c.doHeader(method, path, body, nil)
+}
+
+// doHeader is do with extra request headers (If-Match).
+func (c *client) doHeader(method, path string, body []byte, hdr map[string]string) ([]byte, int, error) {
 	req, err := http.NewRequest(method, c.base+overrideFreeze(method, path), bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -598,6 +613,9 @@ func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return b, resp.StatusCode, fmt.Errorf("%s (HTTP 412; nothing was changed: run the command again)", apiError(b))
+	}
 	if resp.StatusCode == http.StatusLocked {
 		return b, resp.StatusCode, fmt.Errorf("%s (HTTP 423; an admin of the project overrides with FLOTILA_OVERRIDE_FREEZE=true)", apiError(b))
 	}

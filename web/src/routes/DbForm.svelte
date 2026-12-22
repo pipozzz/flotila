@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   // Create or edit a database. Engine and name are fixed after creation.
   import Icon from '../components/Icon.svelte'
+  import ConflictDialog from '../components/ConflictDialog.svelte'
   import Field from '../components/form/Field.svelte'
   import Stepper from '../components/form/Stepper.svelte'
   import Choice from '../components/form/Choice.svelte'
@@ -36,6 +37,10 @@
   let loadError = $state('')
   let saving = $state(false)
   let serverError = $state('')
+  // The database's ETag when the form was filled (If-Match on save; a 412
+  // opens the conflict dialog).
+  let etag = ''
+  let conflict = $state(false)
   let tried = $state(false)
 
   let name = $state('')
@@ -164,8 +169,10 @@
   $effect(() => { if (!editing) memory = defaults[kind].mem })
   $effect(() => { if (!editing) insights = kind !== 'mariadb' })
 
-  if (editing) {
-    api.db(id).then(({ db }) => {
+  function loadDB() {
+    loading = true; loadError = ''
+    api.db(id).then(({ db, etag: et }) => {
+      etag = et ?? ''
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       ext0 = ext = db.extensions?.[0] ?? ''
       pgExt = [...(db.pg_extensions ?? [])]; pgExt0 = [...pgExt]
@@ -188,6 +195,7 @@
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
   }
+  if (editing) loadDB()
 
   // Kinds with replicas, and the versions they need (as the API checks).
   const replicaKind = $derived(['postgres', 'mysql', 'mariadb'].includes(kind))
@@ -230,7 +238,7 @@
   const err = (k) => (tried ? errors[k] ?? '' : '')
 
   async function save(ev) {
-    ev.preventDefault()
+    ev?.preventDefault()
     tried = true; serverError = ''
     if (Object.keys(errors).length) return
     const b = { kind }
@@ -258,13 +266,26 @@
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
     try {
-      const res = await api.putDB(target, b)
+      const res = await api.putDB(target, b, editing ? etag || undefined : undefined)
+      conflict = false
       toast(editing ? 'Saved' : 'Creating database…')
       if (res?.warning) toast(res.warning, 'bad', 8000)
       for (const w of res?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.db(target))
-    } catch (e) { serverError = e.message } finally { saving = false }
+    } catch (e) {
+      if (e.conflict) { conflict = true; return }
+      conflict = false; serverError = e.message
+    } finally { saving = false }
+  }
+  // Overwrite: save again against the version stored now.
+  function overwrite() {
+    api.db(id).then((d) => { etag = d.etag ?? ''; save() }).catch((e) => { conflict = false; serverError = e.message })
+  }
+  function reload() {
+    conflict = false; tried = false; serverError = ''
+    loadDB()
+    toast(`Reloaded ${name}: the form shows the current version`)
   }
   const back = editing ? href.db(id) : href.env(where.project, where.environment)
 </script>
@@ -660,4 +681,5 @@
     <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : dbKind[kind]?.service ? 'Create service' : 'Create database'}</button>
   </div>
 </form>
+<ConflictDialog bind:open={conflict} kind="database" {name} busy={saving} onreload={reload} onoverwrite={overwrite} />
 {/if}

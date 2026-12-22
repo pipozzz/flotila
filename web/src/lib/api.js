@@ -39,15 +39,21 @@ export const setFreezeOverride = (on) => (overrideFreeze = on)
 export const freezeOverridden = () => overrideFreeze
 
 // text: body is a string sent as is (YAML), not JSON. blob: body is a
-// File or Blob sent as is (uploads).
-async function req(method, path, body, { raw = false, signal, text = false, blob = false } = {}) {
+// File or Blob sent as is (uploads). ifMatch: the record's ETag from its
+// GET; a 412 (somebody saved it meanwhile) throws with .conflict.
+async function req(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch } = {}) {
   if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
-    try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token }) }
-    catch (e) { if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body); throw e }
+    try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch }) }
+    catch (e) {
+      if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body)
+      if (e.status === 412) e.conflict = { etag: e.body?.etag ?? '' }
+      throw e
+    }
   }
   const headers = body !== undefined ? { 'Content-Type': blob ? (body.type || 'application/octet-stream') : text ? 'application/yaml' : 'application/json' } : {}
   if (token) headers.Authorization = `Bearer ${token}`
+  if (ifMatch) headers['If-Match'] = ifMatch
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text || blob ? body : JSON.stringify(body) })
   if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); onUnauthorized() }
   if (!r.ok) {
@@ -55,6 +61,7 @@ async function req(method, path, body, { raw = false, signal, text = false, blob
     try { data = await r.json(); msg = data.error ?? msg } catch {}
     if (r.status === 503 && /^read-only: /.test(msg)) throw readOnlyError(msg, +r.headers.get('Retry-After') || 30, data)
     if (r.status === 403 && data?.code === '2fa_required') onTwoFactor()
+    if (r.status === 412) throw Object.assign(new HttpError(412, msg, data), { conflict: { etag: data?.etag ?? r.headers.get('ETag') ?? '' } })
     throw new HttpError(r.status, msg, data)
   }
   if (raw) return r
@@ -110,6 +117,8 @@ export const api = {
   logout: () => { setToken(''); return req('POST', '/api/logout') },
 
   projects: () => req('GET', '/api/projects'),
+  // One project as in the list, with its "etag" (for putProject's ifMatch).
+  project: (name) => req('GET', `/api/projects/${enc(name)}`),
   apps: () => req('GET', '/api/apps'),
   // Global search (command palette): typed results the caller can see.
   search: (q, limit) => req('GET', `/api/search?q=${enc(q)}${limit ? `&limit=${limit}` : ''}`),
@@ -216,8 +225,10 @@ export const api = {
   approvalDiff: (id) => req('GET', `/api/approvals/${enc(id)}/diff`),
 
   // Create or update. A new ID is <project>--<environment>--<name>.
-  putApp: (id, body) => req('PUT', `/api/apps/${enc(id)}`, body),
-  putDB: (id, body) => req('PUT', `/api/dbs/${enc(id)}`, body),
+  // etag: the "etag" of the GET the form was filled from (If-Match);
+  // without it the save overwrites whatever is stored.
+  putApp: (id, body, etag) => req('PUT', `/api/apps/${enc(id)}`, body, { ifMatch: etag }),
+  putDB: (id, body, etag) => req('PUT', `/api/dbs/${enc(id)}`, body, { ifMatch: etag }),
   previewData: (id, kind = 'dbs') => req('GET', `/api/${kind}/${enc(id)}/preview-data`),
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
@@ -384,7 +395,7 @@ export const api = {
   deleteSilence: (id) => req('DELETE', `/api/alerts/silences/${enc(id)}`),
 
   // Projects (admin to change)
-  putProject: (name, body) => req('PUT', `/api/projects/${enc(name)}`, body),
+  putProject: (name, body, etag) => req('PUT', `/api/projects/${enc(name)}`, body, { ifMatch: etag }),
   // Image signature policy: what a deploy of an image would find.
   verifySignature: (name, image) => req('POST', `/api/projects/${enc(name)}/signatures/verify`, { image }),
   trustRoot: (refresh) => req('GET', `/api/signatures/trust-root${refresh ? '?refresh=true' : ''}`),

@@ -104,7 +104,11 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, map[string]any{"db": d, "summary": s.dbSummary(d), "linked_apps": linked, "peers": peers})
+	out := map[string]any{"db": d, "summary": s.dbSummary(d), "linked_apps": linked, "peers": peers}
+	if et := s.setETag(w, "db", d.ID, store.Stale); et != "" {
+		out["etag"] = et // for If-Match (etag.go)
+	}
+	writeJSON(w, out)
 }
 
 // dbCredentials is a separate call so the password is only fetched on demand.
@@ -211,6 +215,10 @@ func (s *Server) dbPortAddress(name, group, label string) string {
 }
 
 func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
+	expect, ok := s.ifMatch(w, r, "db", r.PathValue("name"))
+	if !ok {
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		httpErr(w, 400, err)
@@ -375,10 +383,14 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	d.Expect = expect
 	if err := s.store.PutDB(&d); err != nil {
-		httpErr(w, 500, err)
+		if !s.writeConflict(w, "db", d.ID, err) {
+			httpErr(w, 500, err)
+		}
 		return
 	}
+	s.setETag(w, "db", d.ID, nil)
 	warning, err := s.ensureDBVolumes(&d)
 	if err != nil {
 		httpErr(w, 502, fmt.Errorf("volume: %w", err))
@@ -626,6 +638,9 @@ func (s *Server) linkedApps(db string) ([]string, error) {
 // and moved to the trash (trash.go) unless ?purge=true.
 func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if _, ok := s.ifMatch(w, r, "db", name); !ok {
+		return
+	}
 	purge := r.URL.Query().Get("purge") == "true"
 	purgeData := r.URL.Query().Get("purge_data") == "true"
 	if code, err := s.checkPurge(r, name, purge); err != nil {

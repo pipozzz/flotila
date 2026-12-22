@@ -118,6 +118,10 @@ func (s *Store) PreviousSpec(id string) (*app.App, error) {
 // Nomad workload identity lets the app's own tasks read — and nobody else.
 func (s *Store) Put(a *app.App) error {
 	env := a.Env
+	// An If-Match write: nothing is written when the record moved on.
+	if err := s.expectIndex(appPrefix+a.ID, a.Expect); err != nil {
+		return err
+	}
 	// File contents first: putFiles fills a kept one and sets the hashes
 	// the record keeps.
 	if err := s.putFiles(a); err != nil {
@@ -159,12 +163,16 @@ func (s *Store) Put(a *app.App) error {
 		rand.Read(buf)
 		items["webhook_secret"] = hex.EncodeToString(buf)
 	}
-	if _, _, err := s.c.Variables().Create(&api.Variable{
+	if err := s.writeRecord(&api.Variable{
 		Path:  appPrefix + a.ID,
 		Items: items,
-	}, nil); err != nil {
+	}, a.Expect); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return err
+		}
 		return fmt.Errorf("write spec: %w", err)
 	}
+	a.Expect = 0 // checked once: later writes of this request are its own
 	oldSvc, err := s.putServiceEnv(a.ID, svcEnv)
 	if err != nil {
 		return fmt.Errorf("write service env: %w", err)

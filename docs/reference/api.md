@@ -4,7 +4,9 @@ Authentication and roles: [Users and sign-in](/guide/sign-in). Any route
 may answer `429` with `Retry-After` when a credential or address goes over
 the [rate limits](/guide/sign-in#rate-limits).
 A machine-readable [OpenAPI](#openapi) description of every route is at
-`GET /api/openapi.json`.
+`GET /api/openapi.json`. Apps, databases and projects carry an `ETag` for
+[optimistic concurrency](#optimistic-concurrency-and-idempotency-keys), and
+creating POSTs take an `Idempotency-Key`.
 
 ```
 POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
@@ -285,8 +287,11 @@ POST   /api/system/rerender      re-render every backup, drill and WAL job now: 
                                  this version renders otherwise (spec hash in meta flotila.spec);
                                  → the same view (409 while another replica runs it)
 GET    /api/projects             with environments and app/database counts; "branch_previews":
-                                 {"<env>":{"branch","repo","created"}} for branch previews
-PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
+                                 {"<env>":{"branch","repo","created"}} for branch previews;
+                                 "etag" per project (for If-Match)
+GET    /api/projects/{project}   one project as in the list, with its ETag header and "etag"
+PUT    /api/projects/{project}   If-Match: 412 when the project changed since its GET;
+                                 {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","databases","volumes","volume_gb","gpus"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after","data":[{"db",
@@ -428,7 +433,7 @@ POST   /api/projects/{project}/digest/send  send it now to the digest's channels
 GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CPU/memory
                                  against its usage over 7d or 14d, suggestions, the saving,
                                  the quota; see [Right-sizing](/guide/rightsizing)
-DELETE /api/projects/{project}   only when empty (admin)
+DELETE /api/projects/{project}   only when empty (admin); If-Match like PUT
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin);
                                  "ttl":"8h" (10m-30d) makes it ephemeral, removed when it runs out,
                                  "data":"previews" or [{"db","mode",…}] fills its databases like
@@ -521,9 +526,12 @@ GET    /api/search?q=&limit=     global search (viewer): projects, environments,
                                  matches project/environment/name; limit 1-50 (default 20), at
                                  most 8 per type; see [Search](/guide/ui#search-and-command-palette)
 GET    /api/apps/{id}            env values and backup source are never returned:
-                                 {"app","env_keys","service_env_keys":{"worker":["QUEUE"]}} (a
-                                 service's own env by key only, never in "app")
-PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" keep
+                                 {"app","env_keys","service_env_keys":{"worker":["QUEUE"]},"etag"}
+                                 (a service's own env by key only, never in "app"); ETag header
+PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":"etag_mismatch",
+                                 "etag"} when the app (spec, env or service env) changed since;
+                                 the answer carries the new ETag.
+                                 create/update + deploy; omitted "env"/"backup" keep
                                  their values (GET never returns them), {} / null clear.
                                  A service's own "env" likewise: a service sent without it
                                  keeps the stored service's of that name; see
@@ -637,8 +645,12 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  resolve); see [Env groups and references](/guide/env)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
+                                 + "etag" (the plan ID and the ETags of the records it changes;
+                                 each update/delete change carries its record's "etag")
                                  a change that breaks a policy carries "policy":{"deny","warn"}
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
+                                 If-Match: the plan's "etag" → 412 with the new plan when a record
+                                 it changes was changed since (also in fields the file does not set)
                                  a change in a protected environment gets "approval" (its ID)
                                  instead of "done"
 GET    /api/projects/{p}/gitops  the project's GitOps: {"config":{"repo","branch","path","github"|"git"|"url",
@@ -975,7 +987,7 @@ GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the o
                                  (to is older: the commits are undone),"commits" [{sha,message,
                                  author,time,url}],"total","url"}} through the repository's
                                  connection
-DELETE /api/apps/{id}           204; a git app that others follow (source.from_app) answers 200
+DELETE /api/apps/{id}           If-Match like PUT (412); 204; a git app that others follow (source.from_app) answers 200
                                  {"app","warnings":[...]}: its followers are detached (image apps
                                  that keep the image they run). In a project with trash_days the
                                  app is stopped and moved to the trash (header X-Flotila-Trash: the
@@ -1380,8 +1392,9 @@ DELETE /api/apps/{id}/images/{tag}  delete a build image now (admin): its manife
                                  while in use or when a kept tag shares it, 400 for other tags
                                  (the build cache)
 GET    /api/dbs
-GET    /api/dbs/{id}           spec, node with the data, linked apps
-PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
+GET    /api/dbs/{id}           spec, node with the data, linked apps, "etag" (and the ETag header)
+PUT    /api/dbs/{id}           If-Match: 412 when the database changed since its GET;
+                               {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
                                  backup: "keep_daily" (default 14), "keep_weekly", "keep_monthly",
                                  "copy":true (also into the second repository; 422 without one)
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
@@ -1465,7 +1478,7 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  update moves the members), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
-DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept); in a project with
+DELETE /api/dbs/{id}           If-Match like PUT (412); ?purge_data=true also deletes the volume (else kept); in a project with
                                  trash_days the database goes to the trash, ?purge=true skips it
                                  (see DELETE /api/apps/{id})
 GET    /api/dbs/{id}/status    allocation + health
@@ -2033,6 +2046,41 @@ PUT /api/apps/web
 {"image": "ghcr.io/acme/web:1.4.2", "port": 3000,
  "databases": [{"db": "maindb"}, {"db": "cache", "env": "REDIS_URL"}]}
 ```
+
+## Optimistic concurrency and idempotency keys
+
+**ETags.** `GET /api/apps/{id}`, `GET /api/dbs/{id}` and
+`GET /api/projects/{project}` (and each project of `GET /api/projects`)
+answer an `ETag` header and an `"etag"` field: a hash of the stored record
+(an app's spec and the versions of its env and service env, never values).
+Send it back as `If-Match` on `PUT`/`PATCH`/`DELETE` of the same record:
+when somebody changed the record in between, the answer is `412` with
+`{"error","code":"etag_mismatch","etag"}` (the current ETag, also in the
+`ETag` header) and nothing is changed. The check and the write are one
+check-and-set on the record's Nomad variable, so two writers with the same
+ETag cannot both succeed. `If-Match: *` only requires the record to exist.
+A successful write answers the new ETag. Requests without `If-Match`
+behave as before. `flotila env set|unset` and `flotila apply` send it.
+
+```sh
+etag=$(curl -sI -H "Authorization: Bearer $T" $F/api/apps/shop--production--web | grep -i ^etag | cut -d' ' -f2 | tr -d '\r')
+curl -X PATCH -H "Authorization: Bearer $T" -H "If-Match: $etag" \
+  -d '{"image":"acme/web:1.5"}' $F/api/apps/shop--production--web   # 412 if it changed meanwhile
+```
+
+**Idempotency keys.** The POSTs that start or create something take an
+`Idempotency-Key` header (1-255 printable ASCII characters, for example a
+UUID): `POST /api/apps/{id}/build`, `/api/apps/{id}/runs`,
+`/api/apps/{id}/backups`, `/api/apps/{id}/restore`, `/api/dbs/{id}/backups`,
+`/api/dbs/{id}/restore`, `/api/dbs/{id}/dumps`, `/api/import/compose|heroku|render`,
+`/api/me/tokens` and `/api/users/{name}/tokens`. The first response is kept
+for 24 hours per credential (API token, session, CI rule) and key; a retry
+with the same key and the same request (method, path, query and body) gets
+it again with `Idempotent-Replayed: true` instead of running twice. The
+same key with a different request answers `422`; while the first request is
+still running, `409` with `Retry-After`. Server errors (5xx), `409` and `429`
+are not kept, so a retry runs again. The kept response is sealed with a key
+derived from the Idempotency-Key, which is never stored.
 
 ## OpenAPI
 
