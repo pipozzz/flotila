@@ -1205,6 +1205,22 @@ data, so only the project's admins get them.
   asks the registry; the window starts an update once per tag (a failed
   tag waits for a newer one or a person), and the tag lister is a server
   field so tests never reach a real registry.
+- **Database health alerts** (`server/dbhealth.go`, `store/dbhealth.go`):
+  measured by their own loop under a lease, not inside the alert loop,
+  because the alert loop runs on every replica every 20 s and must stay
+  cheap and never block on exec; the loop writes the latest values into
+  `flotila/db-health/<db>` and the alert loop only reads them, the same
+  split as the transaction ID age. A minute per database bounds the exec
+  traffic (one exec per database, one more per replica). A postgres
+  replica's lag is zero when it applied all the WAL it received:
+  `now() - pg_last_xact_replay_timestamp()` alone grows on an idle
+  primary and would fire on a healthy replica. A replica that stopped
+  replicating is observed as over any threshold, since its lag is
+  unbounded; one whose exec failed is skipped (unknown is not lagging). The
+  longest transaction leaves out backups' dumps (a long transaction by
+  design) and maintenance statements, and its statement text stays out of
+  alert details (they go to chat channels); the database page shows it
+  only to deployers with the `db` scope, like the insights.
 - **Volume data in copies** (preview data mode `volumes`,
   `server/volumedata.go`): the record is queued before the copy is made,
   and putApp creates an app with a waiting record already held

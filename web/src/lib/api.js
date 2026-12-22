@@ -222,6 +222,7 @@ export const api = {
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
   dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),
+  dbHealth: (id) => req('GET', `/api/dbs/${enc(id)}/health`),
   // S3 storage browser (s3 services): buckets, one folder level of
   // objects, totals under a prefix, upload, delete (a key or a prefix).
   s3Buckets: (id) => req('GET', `/api/dbs/${enc(id)}/buckets`),

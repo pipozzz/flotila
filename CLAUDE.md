@@ -1083,6 +1083,18 @@ export, compose `stop_grace_period`/`stop_signal`, Render
 `maxShutdownDelaySeconds`, Terraform `services.shutdown`, UI service form
 "Graceful shutdown" + chip; `app/shutdown.go`, `render/shutdown.go`,
 docs/guide/concepts.md).
+database health alerts (a loop under a lease measures postgres, mysql and
+mariadb at most once a minute per database through exec: client
+connections against `max_connections`, the oldest open transaction or
+running statement (dumps and maintenance left out), each replica's lag via
+`dbMembers` (a postgres replica with nothing to replay is caught up);
+latest values in `flotila/db-health/<db>`, alerts `db_connections` (80%),
+`db_long_transaction` (1800 s, unit `s`), `db_replication_lag` (60 s, a
+replica not replicating is over any threshold); `GET /api/dbs/{id}/health`
+with the thresholds of the rules in force and the database's alerts, the
+statement only for deployers with the `db` scope; Health card on the
+database overview; `server/dbhealth.go`, `store/dbhealth.go`,
+`DbHealth.svelte`, docs/guide/notifications.md).
 
 What is planned next: the open GitHub issues.
 

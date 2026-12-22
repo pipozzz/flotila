@@ -1699,6 +1699,18 @@ GET    /api/dbs/{id}/members   a database with replicas: {"primary":<member>,"me
                                  running),primary (the one that should be),node,alloc,
                                  status,streaming (mysql, mariadb: replicating),lag_bytes
                                  (postgres),lag_seconds,error}]}
+GET    /api/dbs/{id}/health    postgres, mysql, mariadb: the health loop's latest
+                                 measurement {"db","kind","checked","measured" (missing:
+                                 not measured yet),"error" (the last try's),"connections",
+                                 "max_connections","longest" {"pid","user","database",
+                                 "state","seconds","query" (deployers with the db scope
+                                 only)} or missing,"replicas" [{"member","group",
+                                 "streaming","lag_seconds","lag_bytes","error"}],
+                                 "thresholds" {<kind>: {"rule","threshold","for_seconds"}}
+                                 (the lowest enabled rule in the database's scope),
+                                 "alerts" [{"kind","rule","state":"firing|pending",
+                                 "detail","since"}],"every_seconds"}; 422 for other kinds;
+                                 see [Database health](/guide/notifications#database-health)
 GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_stat_statements
                                  loaded),"data":{"slowest","frequent","heaviest" [{id,query,
                                  calls,mean_ms,total_ms,rows}],"tables" [{schema,name,

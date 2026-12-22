@@ -619,6 +619,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/upgrade", s.need(A, s.upgradeDB))
 	mux.HandleFunc("GET /api/dbs/{name}/upgrade", s.need(V, s.getDBUpgrade))
 	mux.HandleFunc("GET /api/dbs/{name}/members", s.need(V, s.getDBMembers))
+	mux.HandleFunc("GET /api/dbs/{name}/health", s.need(V, s.getDBHealth)) // connections, the longest transaction, replica lag; thresholds and alerts
 	mux.HandleFunc("GET /api/dbs/{name}/rotation", s.need(V, s.getRotation))
 	mux.HandleFunc("POST /api/dbs/{name}/rotate", s.need(D, s.rotateDBPassword))
 	mux.HandleFunc("GET /api/dbs/{name}/buckets", s.need(D, s.listBuckets))

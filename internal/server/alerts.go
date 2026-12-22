@@ -35,7 +35,7 @@ import (
 type alertKind struct {
 	Kind      string  `json:"kind"`
 	Title     string  `json:"title"`
-	Unit      string  `json:"unit,omitempty"` // threshold unit: count, percent, ms; "" = no threshold
+	Unit      string  `json:"unit,omitempty"` // threshold unit: count, percent, ms, s (seconds), ...; "" = no threshold
 	Threshold float64 `json:"default_threshold,omitempty"`
 	For       int     `json:"default_for_seconds"`
 	Scoped    bool    `json:"scoped"`  // apps and databases (project, environment, app)
@@ -60,6 +60,9 @@ var alertKinds = []alertKind{
 	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"quota_exceeded", "Quota exceeded", "percent", 100, 0, true, false, "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before."},
 	{"db_wraparound", "Transaction ID wraparound", "percent", 50, 0, true, false, "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down."},
+	{"db_connections", "Database connections", "percent", 80, 300, true, false, "Client connections of a postgres, mysql or mariadb database, of its max_connections, measured every minute; at 100% new connections are refused."},
+	{"db_long_transaction", "Long transaction", "s", 1800, 0, true, false, "Age of the oldest open transaction or running statement of a client in a postgres, mysql or mariadb database (backups' dumps left out), measured every minute; it holds locks and keeps old row versions from being cleaned up."},
+	{"db_replication_lag", "Replication lag", "s", 60, 120, true, false, "How far a replica of a postgres, mysql or mariadb database with replicas is behind its primary, measured every minute; a replica that stopped replicating is over any threshold."},
 	{"cron_missed", "Cron run missed", "", 0, 0, true, false, "A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run)."},
 	{"cron_slow", "Cron run slow", "", 0, 0, true, false, "The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
@@ -380,6 +383,16 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "db_wraparound/")
 	} else {
 		out = append(out, wraparoundObservations(recs, refs, now)...)
+	}
+
+	// Database connections, long transactions and replica lag (measured
+	// every minute by the health loop).
+	if recs, err := s.store.ListDBHealth(); err != nil {
+		for _, k := range dbHealthKinds {
+			unknown = append(unknown, k+"/")
+		}
+	} else {
+		out = append(out, dbHealthObservations(recs, refs, now)...)
 	}
 
 	// Memory, disk and the edge from the Prometheus of the autoscaler job.
