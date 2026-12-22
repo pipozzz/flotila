@@ -697,6 +697,9 @@ func (s *Server) stopDB(name string) (int, error) {
 	if err := s.store.DeleteMaint(name); err != nil {
 		slog.Warn("delete db: maintenance record", "db", name, "err", err)
 	}
+	if err := s.store.DeleteDBHealth(name); err != nil {
+		slog.Warn("delete db: health record", "db", name, "err", err)
+	}
 	s.dropRefresh(name)  // resumes the apps a running refresh paused
 	s.dropDBUpdate(name) // its minor update record (dbupdates.go)
 	s.removeTableRestore(name)

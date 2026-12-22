@@ -31,7 +31,7 @@
   })
 
   const kind = (k) => a?.kinds.find((x) => x.kind === k) ?? { kind: k, title: k }
-  const unitLabel = { percent: '%', ms: 'ms', count: '×', burn: '× budget', GB: 'GB' }
+  const unitLabel = { percent: '%', ms: 'ms', s: 's', count: '×', burn: '× budget', GB: 'GB' }
   const threshold = (r) => (r.metric ? `${r.metric.below ? '<' : '≥'} ${r.threshold}` : kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}${r.growth ? ' a day' : ''}` : '')
   const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
   const scope = (r) => [r.project, r.environment, r.app, r.log?.service ?? r.metric?.service].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
@@ -261,7 +261,7 @@
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           {#if edKind.unit}
-            <Field label="Threshold ({ed.kind === 'metric' ? 'the metric\'s unit' : ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : ed.kind === 'volume_high' && ed.growth ? 'GB a day' : edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
+            <Field label="Threshold ({ed.kind === 'metric' ? 'the metric\'s unit' : ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : ed.kind === 'volume_high' && ed.growth ? 'GB a day' : edKind.unit === 'count' ? 'crashes' : edKind.unit === 's' ? 'seconds' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
               <input id="r-th" class="input mono" type="number" min={ed.kind === 'metric' ? undefined : 0} step="any" bind:value={ed.threshold} aria-invalid={tried && !!errs.threshold} />
             </Field>
           {/if}

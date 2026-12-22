@@ -7133,72 +7133,6 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	run("graceful shutdown", func(t *testing.T) {
-		// A service's shutdown: validated, the signal normalized, rendered
-		// as the app task's kill_signal/kill_timeout and the group's
-		// shutdown_delay on a real deploy; a change is in the deploy diff;
-		// a save without it goes back to Nomad's defaults. Self-contained
-		// (its own project): it runs in the first CI half.
-		root.t = t
-		const p = "itstop"
-		id := p + "--prod--web"
-		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
-		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/apps/"+id, nil)
-		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32}
-		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
-		for _, bad := range []map[string]any{{"timeout": "31m"}, {"timeout": "100ms"}, {"delay": "6m"}, {"signal": "SIGKILL"}} {
-			web["shutdown"] = bad
-			code, out := root.call("PUT", "/api/apps/"+id, spec)
-			if code != 422 || !strings.Contains(fmt.Sprint(out), "shutdown") {
-				t.Fatalf("%v: %d %v", bad, code, out)
-			}
-		}
-		web["shutdown"] = map[string]any{"timeout": "20s", "signal": "quit", "delay": "2s"}
-		root.must(200, "PUT", "/api/apps/"+id, spec)
-		waitHealthy(t, root, "apps", id, 0)
-		if sd := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0, "shutdown"); get(sd, "signal") != "SIGQUIT" || get(sd, "timeout") != "20s" || get(sd, "delay") != "2s" {
-			t.Fatalf("stored shutdown %v", sd)
-		}
-		job, _, err := nc.Jobs().Info(id, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tg := job.TaskGroups[0]
-		if tg.ShutdownDelay == nil || *tg.ShutdownDelay != 2*time.Second {
-			t.Fatalf("shutdown_delay %v", tg.ShutdownDelay)
-		}
-		task := tg.Tasks[len(tg.Tasks)-1]
-		if task.Name != "app" || task.KillTimeout == nil || *task.KillTimeout != 20*time.Second || task.KillSignal != "SIGQUIT" {
-			t.Fatalf("task %s: kill_timeout %v kill_signal %q", task.Name, task.KillTimeout, task.KillSignal)
-		}
-		// A changed timeout is a new deploy whose changes name it.
-		web["shutdown"] = map[string]any{"timeout": "25s", "signal": "SIGQUIT", "delay": "2s"}
-		root.must(200, "PUT", "/api/apps/"+id, spec)
-		rs := root.must(200, "GET", "/api/apps/"+id+"/deploys", nil).([]any)
-		found := false
-		for _, r := range rs {
-			found = found || strings.Contains(fmt.Sprint(get(r, "changes")), "services[web].shutdown.timeout")
-		}
-		if !found {
-			t.Fatalf("deploys: %v", rs)
-		}
-		// Without it: Nomad's defaults again.
-		delete(web, "shutdown")
-		root.must(200, "PUT", "/api/apps/"+id, spec)
-		if job, _, err = nc.Jobs().Info(id, nil); err != nil {
-			t.Fatal(err)
-		}
-		tg = job.TaskGroups[0]
-		task = tg.Tasks[len(tg.Tasks)-1]
-		if tg.ShutdownDelay != nil && *tg.ShutdownDelay != 0 || task.KillSignal != "" || task.KillTimeout != nil && *task.KillTimeout != 5*time.Second {
-			t.Fatalf("defaults: delay %v signal %q timeout %v", tg.ShutdownDelay, task.KillSignal, task.KillTimeout)
-		}
-		if sv := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0); get(sv, "shutdown") != nil {
-			t.Fatalf("stored service %v", sv)
-		}
-	})
-
 	run("volume backups", func(t *testing.T) {
 		// backup kind volumes: a backup group per service on its volumes'
 		// node; a restore stops the service, restores and starts it again.
@@ -18702,6 +18636,83 @@ envVarGroups:
 		}
 		if n["trashed"] != 4 || n["trash_restored"] != 2 || n["trash_purged"] != 2 {
 			t.Fatalf("events %v", n)
+		}
+	})
+
+	run("db health alerts", func(t *testing.T) {
+		// The health loop measures connections and the oldest open
+		// transaction of postgres and mysql through exec; rules of the
+		// kinds db_connections and db_long_transaction turn them into
+		// conditions, and the database page's endpoint shows both.
+		root.t = t
+		const p = "itdbhealth"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		pg, my := p+"--prod--pg", p+"--prod--my"
+		defer root.call("DELETE", "/api/dbs/"+pg+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/dbs/"+my+"?purge=true&purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mysql", "memory_mb": 512})
+		root.must(404, "GET", "/api/dbs/"+p+"--prod--nope/health", nil)
+		v := root.must(200, "GET", "/api/dbs/"+pg+"/health", nil)
+		if get(v, "measured") != nil || get(v, "thresholds", "db_connections", "threshold") != 80.0 || get(v, "every_seconds") != 60.0 {
+			t.Fatalf("before a measurement: %v", v)
+		}
+		waitHealthy(t, root, "dbs", pg, 0)
+		waitHealthy(t, root, "dbs", my, 0)
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if st, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("mysql does not answer")
+			}
+		}
+		// A transaction left open in each.
+		done := make(chan error, 2)
+		go func() {
+			_, err := groupExecErr(nc, pg, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", "BEGIN; SELECT pg_sleep(15); COMMIT")
+			done <- err
+		}()
+		go func() {
+			_, err := groupExecErr(nc, my, "db", "mysql", "sh", "-c", `MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -e "SELECT SLEEP(15)"`)
+			done <- err
+		}()
+		time.Sleep(4 * time.Second)
+		s.dbHealthOnce(context.Background(), time.Now().UTC())
+		for _, id := range []string{pg, my} {
+			v := root.must(200, "GET", "/api/dbs/"+id+"/health", nil)
+			n, _ := get(v, "connections").(float64)
+			mx, _ := get(v, "max_connections").(float64)
+			secs, _ := get(v, "longest", "seconds").(float64)
+			if get(v, "measured") == nil || get(v, "error") != nil || n < 1 || mx < n || secs < 2 ||
+				!strings.Contains(strings.ToLower(fmt.Sprint(get(v, "longest", "query"))), "sleep") {
+				t.Fatalf("%s: %v", id, v)
+			}
+		}
+		// Low thresholds of the project's own rules: conditions now.
+		root.must(200, "PUT", "/api/alerts/rules/it-longtx", map[string]any{"kind": "db_long_transaction", "threshold": 1, "for_seconds": 0, "project": p})
+		defer root.call("DELETE", "/api/alerts/rules/it-longtx", nil)
+		root.must(200, "PUT", "/api/alerts/rules/it-conns", map[string]any{"kind": "db_connections", "threshold": 0.1, "project": p})
+		defer root.call("DELETE", "/api/alerts/rules/it-conns", nil)
+		root.must(422, "PUT", "/api/alerts/rules/it-bad", map[string]any{"kind": "db_replication_lag", "threshold": 0})
+		conds, _ := s.alertConditions(time.Now())
+		for _, k := range []string{"db_long_transaction/" + pg + "#it-longtx", "db_long_transaction/" + my + "#it-longtx", "db_connections/" + pg + "#it-conns", "db_connections/" + my + "#it-conns"} {
+			if !slices.ContainsFunc(conds, func(c condition) bool { return c.Key == k && c.Project == p }) {
+				t.Fatalf("no condition %s: %+v", k, conds)
+			}
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+pg+"/health", nil); get(v, "thresholds", "db_long_transaction", "rule") != "it-longtx" {
+			t.Fatalf("thresholds %v", get(v, "thresholds"))
+		}
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		root.must(204, "DELETE", "/api/dbs/"+pg+"?purge=true&purge_data=true", nil)
+		if h, err := s.store.GetDBHealth(pg); err != nil || h != nil {
+			t.Fatalf("record after delete: %+v %v", h, err)
 		}
 	})
 

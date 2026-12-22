@@ -867,6 +867,12 @@ The data is read with `psql` in the primary's task (the platform's
 superuser), so nothing extra listens or runs next to the database. Seeing
 the tab needs the deployer role in the project.
 
+Connections in use, the oldest open transaction and the replicas' lag are
+also measured every minute for alerts (`db_connections`,
+`db_long_transaction`, `db_replication_lag`) and shown in the **Health**
+card on the database's overview: see
+[Database health](/guide/notifications#database-health).
+
 ## Maintenance
 
 Below the query insights, a Postgres database's **Insights** tab shows

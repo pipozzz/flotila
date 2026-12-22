@@ -980,6 +980,39 @@ function dbMembers(id) {
   })) }
 }
 
+// GET /api/dbs/{id}/health: the latest measurement, thresholds, alerts.
+function mockDbHealth(id) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, `database ${id} not found`)
+  if (!['postgres', 'mysql', 'mariadb'].includes(d.kind)) fail(422, 'health measurements are for postgres, mysql and mariadb databases')
+  const ago = (s) => new Date(Date.now() - s * 1000).toISOString()
+  const thresholds = Object.fromEntries(['db_connections', 'db_long_transaction', 'db_replication_lag'].map((k) => {
+    const def = alertKinds.find((x) => x.kind === k)
+    return [k, { rule: k, threshold: def.default_threshold, for_seconds: def.default_for_seconds }]
+  }))
+  const base = { db: id, kind: d.kind, checked: ago(25), measured: ago(25), every_seconds: 60, thresholds, alerts: [], max_connections: d.kind === 'postgres' ? +(d.params?.max_connections ?? 100) : 151 }
+  const replicas = replicasOf(d) ? Array.from({ length: replicasOf(d) }, (_, i) => ({ member: i + 1, group: `db-${i + 1}`, streaming: true, lag_seconds: d.kind === 'postgres' ? 0.4 : 0, ...(d.kind === 'postgres' ? { lag_bytes: 0 } : {}) })) : undefined
+  switch (id) {
+    case 'shop--production--main': // busy: connections and an idle transaction over their thresholds
+      return { ...base, connections: 172, replicas,
+        longest: { pid: 48213, user: 'app', database: 'main', state: 'idle in transaction', seconds: 2840, query: "UPDATE orders SET status = 'shipped', shipped_at = now() WHERE id = $1" },
+        alerts: [
+          { kind: 'db_long_transaction', rule: 'db_long_transaction', state: 'firing', since: ago(1040), detail: 'the oldest open transaction (session 48213 of user app, idle in transaction) has run for 47 min (alert at 30 min); it holds locks and keeps old row versions from being cleaned up: cancel or terminate it under the database\'s Insights → Connections' },
+          { kind: 'db_connections', rule: 'db_connections', state: 'pending', since: ago(140) },
+        ] }
+    case 'blog--production--db': // a replica falling behind
+      return { ...base, connections: 23, replicas: [{ member: 1, group: 'db-1', streaming: true, lag_seconds: 95 }],
+        longest: { pid: 311, user: 'app', database: 'db', state: 'Query', seconds: 4, query: 'SELECT COUNT(*) FROM posts WHERE status = ?' },
+        alerts: [{ kind: 'db_replication_lag', rule: 'db_replication_lag', state: 'firing', since: ago(300), detail: 'replica db-1 is 95 s behind the primary (alert at 60 s); reads from blog--production--db--ro may be stale and a failover would lose the difference: see the database\'s Replicas card (resync it if it stopped)' }] }
+    case 'sites--staging--mysql': // not measured yet
+      return { db: id, kind: d.kind, checked: ago(10), error: 'the database is not running', every_seconds: 60, thresholds, alerts: [], connections: 0, max_connections: 0 }
+    case 'sites--production--forum': // the last try failed: the values are older
+      return { ...base, checked: ago(20), measured: ago(140), error: 'mariadb: exec: context deadline exceeded', connections: 41, longest: null }
+    default:
+      return { ...base, connections: 6 + (id.length % 9), replicas, longest: null }
+  }
+}
+
 function promoteDB(id, member) {
   const { primary, members } = dbMembers(id)
   if (member == null || member < 0 || member >= members.length) fail(422, `member ${member} does not exist (0-${members.length - 1})`)
@@ -2130,6 +2163,9 @@ const alertKinds = [
   { kind: 'quota_exceeded', title: 'Quota exceeded', unit: 'percent', default_threshold: 100, default_for_seconds: 0, scoped: true, metrics: false, help: "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before." },
   { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
   { kind: 'db_wraparound', title: 'Transaction ID wraparound', unit: 'percent', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down." },
+  { kind: 'db_connections', title: 'Database connections', unit: 'percent', default_threshold: 80, default_for_seconds: 300, scoped: true, metrics: false, help: 'Client connections of a postgres, mysql or mariadb database, of its max_connections, measured every minute; at 100% new connections are refused.' },
+  { kind: 'db_long_transaction', title: 'Long transaction', unit: 's', default_threshold: 1800, default_for_seconds: 0, scoped: true, metrics: false, help: "Age of the oldest open transaction or running statement of a client in a postgres, mysql or mariadb database (backups' dumps left out), measured every minute; it holds locks and keeps old row versions from being cleaned up." },
+  { kind: 'db_replication_lag', title: 'Replication lag', unit: 's', default_threshold: 60, default_for_seconds: 120, scoped: true, metrics: false, help: 'How far a replica of a postgres, mysql or mariadb database with replicas is behind its primary, measured every minute; a replica that stopped replicating is over any threshold.' },
   { kind: 'cron_missed', title: 'Cron run missed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run).' },
   { kind: 'cron_slow', title: 'Cron run slow', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it).' },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
@@ -4913,6 +4949,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { db: nid, upgrade: structuredClone(upgrade) }
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))

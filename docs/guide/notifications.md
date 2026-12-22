@@ -24,7 +24,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed`
 ([scheduled deploys](/guide/scheduled-deploys))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `cron_missed`, `cron_slow`, `log_match`, `metric`), and
+`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -228,6 +228,9 @@ alerts.
 | `volume_high` | size of an app's or database's volume, [measured every hour](/guide/volumes); a rule with `"growth": true` looks at what it grows by a day | 50 GB, at once |
 | `quota_exceeded` | how full a project's `volume_gb` [quota](/guide/concepts#volume-size) is, in percent of the volumes' measured sizes; at 100% new volumes are refused | 100%, at once |
 | `db_wraparound` | how far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31), [measured every 10 minutes](/guide/databases#maintenance); postgres stops accepting writes near 100% | 50%, at once |
+| `db_connections` | client connections of a postgres, mysql or mariadb database, in percent of its `max_connections`, [measured every minute](#database-health); at 100% new connections are refused | 80% for 5 minutes |
+| `db_long_transaction` | age of the oldest open transaction or running statement of a client in a postgres, mysql or mariadb database, in seconds ([database health](#database-health)) | 1800 s (30 minutes), at once |
+| `db_replication_lag` | how far a replica of a database with replicas ([postgres](/guide/databases#postgres-replicas), [mysql and mariadb](/guide/databases#mysql-and-mariadb-replicas)) is behind its primary, in seconds; a replica that stopped replicating counts as over any threshold ([database health](#database-health)) | 60 s for 2 minutes |
 | `cron_missed` | a [cron entry](/guide/cron#alerts) with a `grace` started no run within it after a scheduled time (suspended entries and paused apps are not judged) | at once |
 | `cron_slow` | the newest run of a [cron entry](/guide/cron#alerts) with a `max_duration` takes, or took, longer | at once |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
@@ -250,6 +253,44 @@ built-in rule's scope or turn it off when your own rule should replace it.
 curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"memory_high","threshold":75,"for_seconds":600,"project":"shop","channels":["shop-team"]}'
 ```
+
+### Database health
+
+Every postgres, mysql and mariadb database is measured once a minute, through
+the same exec into its servers that the [query insights](/guide/databases#query-insights)
+use (one control-plane replica at a time, under a lease):
+
+- **connections**: client connections against `max_connections` (postgres:
+  `pg_stat_activity`'s client backends; mysql and mariadb: `Threads_connected`),
+  for `db_connections`;
+- **the oldest transaction**: the client session with the oldest open
+  transaction, or running statement outside one, and its age (postgres:
+  `xact_start` in `pg_stat_activity`, so a session left *idle in transaction*
+  counts; mysql and mariadb: InnoDB transactions and the process list), for
+  `db_long_transaction`. Backups' dumps (one long transaction by design) and
+  VACUUM, ANALYZE and REINDEX are left out;
+- **replication lag** of each replica of a database with replicas, in
+  seconds (a postgres replica that applied all the WAL it received is
+  caught up, even when the primary has been idle for a while), for
+  `db_replication_lag`.
+
+The latest measurement is kept in `flotila/db-health/<db>`; a measurement
+older than 5 minutes is not alerted on. The database's page shows it in the
+**Health** card on its overview: the connections in use, the oldest
+transaction (its session, user and state; the statement for deployers), the
+replicas' lag, the threshold of the rule in force for each (the lowest of the
+enabled rules in the database's scope), and its firing and pending alerts.
+End a long transaction under the database's Insights → Connections.
+
+Rules work like those of the other alerts: a lower connection threshold for
+one project, say, or a longer transaction allowed in a reporting database:
+
+```sh
+curl -X PUT $FLOTILA/api/alerts/rules/reports-long-tx -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"db_long_transaction","threshold":7200,"project":"shop","environment":"production","app":"reports"}'
+```
+
+The measurement is also in the API: `GET /api/dbs/{id}/health`.
 
 ### Log rules
 
