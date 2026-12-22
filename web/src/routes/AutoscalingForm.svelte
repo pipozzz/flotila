@@ -1,11 +1,14 @@
 <script>
   // New or edited autoscaling group: the pool, how its servers are made
-  // (Hetzner Cloud), how many, and when to add or remove one.
+  // (Hetzner Cloud servers or DigitalOcean droplets, by the cloud account's
+  // provider), how many, and when to add or remove one.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import Stepper from '../components/form/Stepper.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import CloudAccountModal from '../components/CloudAccountModal.svelte'
+  import DigitalOceanServers from '../components/DigitalOceanServers.svelte'
+  import { providers } from '../lib/autoscaling.js'
   import { api } from '../lib/api.js'
   import { href, go } from '../lib/router.svelte.js'
   import { nameError } from '../lib/forms.js'
@@ -24,6 +27,13 @@
   let network = $state('')
   let firewalls = $state([])
   let sshKeys = $state([])
+  // DigitalOcean droplets.
+  let doRegion = $state('fra1')
+  let doSizes = $state([])
+  let doImage = $state('ubuntu-24-04-x64')
+  let doVpc = $state('')
+  let doTags = $state([])
+  let doSSH = $state([])
   let min = $state(1)
   let max = $state(3)
   let desired = $state(1)
@@ -56,24 +66,29 @@
     catch (e) { if (optsFor === c) optsError = e.message }
   }
   $effect(() => { if (cloud !== optsFor) loadOptions() })
+  const provider = $derived(clouds.find((c) => c.name === cloud)?.provider ?? 'hetzner')
+  const prov = $derived(providers[provider] ?? providers.hetzner)
+  // The options of the account's provider (Hetzner's have no provider field).
+  const hopts = $derived(opts && opts.provider !== 'digitalocean' ? opts : null)
+  const dopts = $derived(opts?.provider === 'digitalocean' ? opts : null)
 
-  const loc = $derived(opts?.locations.find((l) => l.name === location))
-  const typeOf = (n) => opts?.server_types.find((t) => t.name === n)
+  const loc = $derived(hopts?.locations.find((l) => l.name === location))
+  const typeOf = (n) => hopts?.server_types.find((t) => t.name === n)
   // Types sold in the location (and deprecated ones only if already chosen).
-  const typesHere = $derived((opts?.server_types ?? []).filter((t) => (t.monthly_prices?.[location] && !t.deprecated) || serverTypes.includes(t.name)))
+  const typesHere = $derived((hopts?.server_types ?? []).filter((t) => (t.monthly_prices?.[location] && !t.deprecated) || serverTypes.includes(t.name)))
   const archs = $derived([...new Set(serverTypes.map((n) => typeOf(n)?.architecture).filter(Boolean))])
-  const imagesOK = $derived((opts?.images ?? []).filter((i) => archs.every((a) => i.architectures.includes(a))))
+  const imagesOK = $derived((hopts?.images ?? []).filter((i) => archs.every((a) => i.architectures.includes(a))))
   const netOK = (n) => !loc || n.network_zones.includes(loc.network_zone)
   function toggleType(n) { serverTypes = serverTypes.includes(n) ? serverTypes.filter((x) => x !== n) : [...serverTypes, n] }
   function toggleIn(list, v) { return list.includes(v) ? list.filter((x) => x !== v) : [...list, v] }
   const eur = (v) => (v ? `€${v.toFixed(2)}` : '—')
   // A new location keeps only the types sold there, and a network there.
   $effect(() => {
-    if (!opts) return
+    if (!hopts) return
     const sold = serverTypes.filter((n) => typeOf(n)?.monthly_prices?.[location])
     if (sold.length !== serverTypes.length) serverTypes = sold
-    if (network && !opts.networks.some((n) => n.id === network && netOK(n))) network = ''
-    if (!network) { const n = opts.networks.filter(netOK); if (n.length === 1) network = n[0].id }
+    if (network && !hopts.networks.some((n) => n.id === network && netOK(n))) network = ''
+    if (!network) { const n = hopts.networks.filter(netOK); if (n.length === 1) network = n[0].id }
   })
 
   const ready = loadClouds().catch((e) => { loadError = e.message })
@@ -82,6 +97,10 @@
       name = g.name; enabled = g.enabled; pool = g.node_pool; cloud = g.cloud ?? ''
       serverTypes = g.hetzner?.server_types ?? []; location = g.hetzner?.location ?? ''; image = g.hetzner?.image ?? ''
       network = g.hetzner?.network ?? ''; firewalls = g.hetzner?.firewalls ?? []; sshKeys = g.hetzner?.ssh_keys ?? []
+      if (g.digitalocean) {
+        const d = g.digitalocean
+        doRegion = d.region ?? ''; doSizes = d.sizes ?? []; doImage = d.image ?? ''; doVpc = d.vpc ?? ''; doTags = d.tags ?? []; doSSH = d.ssh_keys ?? []
+      }
       min = g.min; max = g.max; desired = g.desired
       upCPU = g.scale_up_cpu; upMem = g.scale_up_memory; downCPU = g.scale_down_cpu; downMem = g.scale_down_memory
       cooldown = g.cooldown_seconds; drain = g.drain_deadline_seconds; extraArgs = g.bootstrap_args ?? ''
@@ -92,17 +111,28 @@
   $effect(() => { if (+max < +min) max = +min })
   $effect(() => { desired = Math.max(+min, Math.min(+desired, +max)) })
 
-  const errors = $derived({
-    ...(!editing && nameError(name, 'Name') ? { name: nameError(name, 'Name') } : {}),
-    ...(!cloud ? { cloud: 'Add the Hetzner Cloud account the servers are made in.' } : {}),
+  const hetznerErrors = $derived(provider !== 'hetzner' ? {} : {
     ...(!serverTypes.length ? { types: 'Pick at least one server type.' } : {}),
     ...(!/^[0-9]+$/.test(network) ? { network: 'Pick the private network the cluster is on.' } : {}),
     ...(!location.trim() ? { location: 'Pick a location.' } : {}),
-    ...(opts && !/^[0-9]+$/.test(image) && !imagesOK.some((i) => i.name === image) ? { image: 'Pick an image for these server types.' } : {}),
+    ...(hopts && !/^[0-9]+$/.test(image) && !imagesOK.some((i) => i.name === image) ? { image: 'Pick an image for these server types.' } : {}),
+  })
+  const doErrors = $derived(provider !== 'digitalocean' ? {} : {
+    ...(!doRegion ? { region: 'Pick a region.' } : {}),
+    ...(!doSizes.length ? { sizes: 'Pick at least one size.' } : doSizes.length > 5 ? { sizes: 'At most 5 sizes.' } : {}),
+    ...(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(doVpc) ? { vpc: 'Pick the VPC the cluster is on.' } : {}),
+    ...(dopts && !/^[0-9]+$/.test(doImage) && !dopts.images.some((i) => i.slug === doImage && (!i.regions.length || i.regions.includes(doRegion))) ? { image: `Pick an image offered in ${doRegion || 'the region'}.` } : {}),
+  })
+  const errors = $derived({
+    ...(!editing && nameError(name, 'Name') ? { name: nameError(name, 'Name') } : {}),
+    ...(!cloud ? { cloud: 'Add the cloud account the servers are made in.' } : {}),
+    ...hetznerErrors,
+    ...doErrors,
     ...(+downCPU >= +upCPU || +downMem >= +upMem ? { thresholds: 'Remove thresholds must be below the add thresholds.' } : {}),
   })
   let tried = $state(false)
   const err = (k) => (tried ? errors[k] ?? '' : '')
+  const doErr = (k) => (tried ? doErrors[k] ?? '' : '')
   let saving = $state(false)
   let serverError = $state('')
 
@@ -113,8 +143,11 @@
     saving = true; serverError = ''
     const body = {
       enabled, node_pool: pool, cloud,
-      hetzner: { server_types: $state.snapshot(serverTypes), location: location.trim(), image: image.trim(), network: network.trim(),
-        firewalls: $state.snapshot(firewalls), ssh_keys: $state.snapshot(sshKeys) },
+      ...(provider === 'digitalocean'
+        ? { digitalocean: { sizes: $state.snapshot(doSizes), region: doRegion, image: doImage.trim(), vpc: doVpc,
+            tags: $state.snapshot(doTags), ssh_keys: $state.snapshot(doSSH) } }
+        : { hetzner: { server_types: $state.snapshot(serverTypes), location: location.trim(), image: image.trim(), network: network.trim(),
+            firewalls: $state.snapshot(firewalls), ssh_keys: $state.snapshot(sshKeys) } }),
       min: +min, max: +max, desired: +desired,
       scale_up_cpu: +upCPU, scale_up_memory: +upMem, scale_down_cpu: +downCPU, scale_down_memory: +downMem,
       cooldown_seconds: +cooldown, drain_deadline_seconds: +drain, bootstrap_args: extraArgs.trim(),
@@ -173,35 +206,41 @@
       </section>
 
       <section class="card p-5 sm:p-6" aria-labelledby="h-servers">
-        <h2 id="h-servers" class="flex items-center gap-2.5 text-[16px] font-semibold"><span class="flex size-6 items-center justify-center rounded-full bg-accent/10 text-[12px] text-accent">2</span>Hetzner Cloud servers</h2>
+        <h2 id="h-servers" class="flex items-center gap-2.5 text-[16px] font-semibold"><span class="flex size-6 items-center justify-center rounded-full bg-accent/10 text-[12px] text-accent">2</span>{provider === 'digitalocean' ? 'DigitalOcean droplets' : 'Hetzner Cloud servers'}</h2>
         <div class="mt-5 grid gap-5 sm:grid-cols-2">
-          <Field label="Cloud account" id="g-cloud" error={err('cloud')} hint="A Hetzner Cloud project's API token, stored once.">
+          <Field label="Cloud account" id="g-cloud" error={err('cloud')} hint="A Hetzner Cloud project's or DigitalOcean team's API token, stored once.">
             <div class="flex gap-2">
               <select id="g-cloud" class="input min-w-0 flex-1" bind:value={cloud} aria-invalid={!!err('cloud')}>
                 {#if !clouds.length}<option value="">No accounts yet</option>{/if}
-                {#each clouds as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+                {#each clouds as c (c.name)}<option value={c.name}>{c.name} · {providers[c.provider]?.name ?? c.provider}</option>{/each}
               </select>
               <button type="button" class="btn-ghost shrink-0" onclick={() => (cloudOpen = true)}><Icon name="plus" class="size-3.5" />Add</button>
             </div>
           </Field>
-          <Field label="Location" id="g-loc" error={err('location')}>
-            <select id="g-loc" class="input" bind:value={location} disabled={!opts} aria-invalid={!!err('location')}>
-              {#if !opts}<option value={location}>{location || '…'}</option>{/if}
-              {#each opts?.locations ?? [] as l (l.name)}<option value={l.name}>{l.name} · {l.city}, {l.country}</option>{/each}
-            </select>
-          </Field>
+          {#if provider === 'hetzner'}
+            <Field label="Location" id="g-loc" error={err('location')}>
+              <select id="g-loc" class="input" bind:value={location} disabled={!hopts} aria-invalid={!!err('location')}>
+                {#if !hopts}<option value={location}>{location || '…'}</option>{/if}
+                {#each hopts?.locations ?? [] as l (l.name)}<option value={l.name}>{l.name} · {l.city}, {l.country}</option>{/each}
+              </select>
+            </Field>
+          {/if}
         </div>
 
         {#if cloud && !opts && !optsError}
           <div class="mt-5 h-48 animate-pulse rounded-xl bg-surface-2" aria-busy="true" aria-label="Loading the project's options"></div>
         {:else if optsError}
           <div role="alert" class="mt-5 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px] text-bad">
-            <Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span class="flex-1">Could not read the project: {optsError}</span>
+            <Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span class="flex-1">Could not read the {provider === 'digitalocean' ? 'team' : 'project'} from {prov.name}: {optsError}</span>
             <button type="button" class="btn-ghost h-7 px-2.5 text-[12px]" onclick={loadOptions}>Retry</button>
           </div>
         {/if}
 
-        {#if opts}
+        {#if dopts && provider === 'digitalocean'}
+          <DigitalOceanServers opts={dopts} err={doErr} bind:region={doRegion} bind:sizes={doSizes} bind:image={doImage} bind:vpc={doVpc} bind:tags={doTags} bind:sshKeys={doSSH} />
+        {/if}
+
+        {#if hopts && provider === 'hetzner'}
           <fieldset class="mt-6">
             <legend class="text-[13.5px] font-medium">Server types</legend>
             <p class="mt-0.5 text-[12.5px] text-muted">Tried in the order you pick them, when one is sold out. Prices per month in {location}.</p>
@@ -241,14 +280,14 @@
             </Field>
             <Field label="Private network" id="g-net" error={err('network')} hint="The network the cluster's private addresses are on; it needs a subnet in {loc?.network_zone ?? 'the location\'s zone'}.">
               <select id="g-net" class="input" bind:value={network} aria-invalid={!!err('network')}>
-                <option value="" disabled>{opts.networks.length ? 'Pick a network' : 'No networks in this project'}</option>
-                {#each opts.networks as n (n.id)}<option value={n.id} disabled={!netOK(n)}>{n.name} · {n.ip_range}{netOK(n) ? '' : ` (no subnet in ${loc?.network_zone})`}</option>{/each}
+                <option value="" disabled>{hopts.networks.length ? 'Pick a network' : 'No networks in this project'}</option>
+                {#each hopts.networks as n (n.id)}<option value={n.id} disabled={!netOK(n)}>{n.name} · {n.ip_range}{netOK(n) ? '' : ` (no subnet in ${loc?.network_zone})`}</option>{/each}
               </select>
             </Field>
           </div>
 
           <div class="mt-6 grid gap-5 sm:grid-cols-2">
-            {#each [['Firewalls', 'Hetzner firewalls to attach (the host firewall is on anyway).', opts.firewalls, 'id', firewalls, (v) => (firewalls = toggleIn(firewalls, v))], ['SSH keys', 'For logging in to debug; without one Hetzner mails a root password.', opts.ssh_keys, 'name', sshKeys, (v) => (sshKeys = toggleIn(sshKeys, v))]] as [label, hint, items, key, sel, flip] (label)}
+            {#each [['Firewalls', 'Hetzner firewalls to attach (the host firewall is on anyway).', hopts.firewalls, 'id', firewalls, (v) => (firewalls = toggleIn(firewalls, v))], ['SSH keys', 'For logging in to debug; without one Hetzner mails a root password.', hopts.ssh_keys, 'name', sshKeys, (v) => (sshKeys = toggleIn(sshKeys, v))]] as [label, hint, items, key, sel, flip] (label)}
               <fieldset>
                 <legend class="text-[13.5px] font-medium">{label} <span class="font-normal text-faint">optional</span></legend>
                 <p class="mt-0.5 text-[12.5px] text-muted">{hint}</p>
@@ -302,7 +341,12 @@
 
     <div class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/80 backdrop-blur-xl lg:left-[260px]">
       <div class="mx-auto flex max-w-4xl items-center gap-3 px-6 py-3">
-        <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} nodes · {serverTypes[0] ?? '?'}{typeOf(serverTypes[0])?.monthly_prices?.[location] ? ` (${eur(typeOf(serverTypes[0]).monthly_prices[location])}/month each)` : ''} in {location || '?'} · {enabled ? 'on' : 'off'}</p>
+        {#if provider === 'digitalocean'}
+          {@const first = dopts?.sizes.find((s) => s.slug === doSizes[0])}
+          <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} droplets · {doSizes[0] ?? '?'}{first?.price_monthly ? ` ($${first.price_monthly.toFixed(2)}/month each)` : ''} in {doRegion || '?'} · {enabled ? 'on' : 'off'}</p>
+        {:else}
+          <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} nodes · {serverTypes[0] ?? '?'}{typeOf(serverTypes[0])?.monthly_prices?.[location] ? ` (${eur(typeOf(serverTypes[0]).monthly_prices[location])}/month each)` : ''} in {location || '?'} · {enabled ? 'on' : 'off'}</p>
+        {/if}
         <a href={editing ? href.group(id) : href.groups()} class="btn-ghost ml-auto">Cancel</a>
         <button type="submit" class="btn-primary" disabled={saving}><Icon name="check" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : 'Create group'}</button>
       </div>

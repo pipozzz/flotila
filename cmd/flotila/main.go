@@ -33,6 +33,10 @@ func main() {
 	if v := os.Getenv("FLOTILA_HETZNER_ENDPOINT"); v != "" { // tests: a fake Hetzner API
 		autoscale.HetznerEndpoint = v
 	}
+	if v := os.Getenv("FLOTILA_TEST_DIGITALOCEAN_ENDPOINT"); v != "" { // tests only: a fake DigitalOcean API
+		slog.Warn("DigitalOcean API overridden for tests: cloud account tokens go to it", "endpoint", v)
+		autoscale.DigitalOceanEndpoint = v
+	}
 	if v := os.Getenv("FLOTILA_CLOUDFLARE_ENDPOINT"); v != "" { // tests: a fake Cloudflare API
 		edgedns.CloudflareEndpoint = v
 	}

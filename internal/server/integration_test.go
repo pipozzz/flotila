@@ -56,6 +56,7 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/autoscale"
+	"github.com/pipozzz/flotila/internal/autoscale/dotest"
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/ciauth/citest"
 	"github.com/pipozzz/flotila/internal/cosign"
@@ -20520,6 +20521,112 @@ envVarGroups:
 		if st := root.must(200, "GET", "/api/profiles/status", nil); get(st, "available") != true || get(st, "env") != false {
 			t.Fatalf("status with Pyroscope: %v", st)
 		}
+	})
+
+	run("autoscaling digitalocean", func(t *testing.T) {
+		root.t = t
+		fake := dotest.New()
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		old := autoscale.DigitalOceanEndpoint
+		autoscale.DigitalOceanEndpoint = srv.URL + "/v2"
+		defer func() { autoscale.DigitalOceanEndpoint = old }()
+
+		// A DigitalOcean account: the token is checked and never shown.
+		root.must(422, "PUT", "/api/clouds/itdo", map[string]any{"provider": "aws", "token": "tok"})
+		root.must(422, "PUT", "/api/clouds/itdo", map[string]any{"provider": "digitalocean", "token": "bad"})
+		root.must(422, "PUT", "/api/clouds/itdo", map[string]any{"provider": "digitalocean"})
+		root.must(422, "PUT", "/api/clouds/itdo", map[string]any{"provider": "digitalocean", "token": "dop v1"})
+		c := root.must(200, "PUT", "/api/clouds/itdo", map[string]any{"provider": "digitalocean", "token": "dop_v1_secret"})
+		if get(c, "token") != nil || get(c, "token_set") != true || get(c, "provider") != "digitalocean" {
+			t.Fatalf("cloud view %v", c)
+		}
+		defer root.call("DELETE", "/api/clouds/itdo", nil)
+		root.must(422, "PUT", "/api/clouds/itdo", map[string]any{"provider": "hetzner", "token": "x"})
+		if l := root.must(200, "GET", "/api/clouds", nil); strings.Contains(fmt.Sprint(l), "dop_v1_secret") {
+			t.Fatalf("token in the list: %v", l)
+		}
+		o := root.must(200, "GET", "/api/clouds/itdo/options", nil)
+		if get(o, "provider") != "digitalocean" || get(o, "vpcs", 0, "id") != dotest.VPCFra1 || get(o, "sizes", 1, "slug") != "s-2vcpu-4gb" ||
+			strings.Contains(fmt.Sprint(get(o, "tags")), "flotila") {
+			t.Fatalf("options %v", o)
+		}
+
+		do := map[string]any{"sizes": []string{"s-4vcpu-8gb"}, "region": "fra1", "vpc": dotest.VPCFra1, "tags": []string{"web-fw"}, "ssh_keys": []string{"101"}}
+		group := map[string]any{"enabled": true, "min": 2, "max": 3, "cloud": "itdo", "digitalocean": do}
+		// A Hetzner template in a DigitalOcean account; flotila's own tag;
+		// a size not offered in the region and a VPC of another region.
+		root.must(422, "PUT", "/api/autoscaling/itdo", map[string]any{"min": 1, "max": 2, "cloud": "itdo",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "1"}})
+		root.must(422, "PUT", "/api/autoscaling/itdo", map[string]any{"min": 1, "max": 2, "cloud": "itdo",
+			"digitalocean": map[string]any{"sizes": []string{"s-4vcpu-8gb"}, "region": "fra1", "vpc": dotest.VPCFra1, "tags": []string{"flotila-group:other"}}})
+		code, bad := root.call("PUT", "/api/autoscaling/itdo", map[string]any{"min": 1, "max": 2, "cloud": "itdo",
+			"digitalocean": map[string]any{"sizes": []string{"c-4"}, "region": "nyc3", "vpc": dotest.VPCFra1}})
+		if msg := fmt.Sprint(bad); code != 422 || !strings.Contains(msg, "c-4 is not offered in nyc3") || !strings.Contains(msg, "not in nyc3") {
+			t.Fatalf("checked against the team: %d %s", code, msg)
+		}
+		g := root.must(200, "PUT", "/api/autoscaling/itdo", group)
+		defer root.call("DELETE", "/api/autoscaling/itdo", nil)
+		if get(g, "digitalocean", "image") != "ubuntu-24-04-x64" || get(g, "hetzner", "server_types") != nil {
+			t.Fatalf("group view %v", g)
+		}
+		root.must(409, "DELETE", "/api/clouds/itdo", nil)
+
+		// Droplets that are not the group's are never deleted: one with
+		// only the group's tag, and one named in a removal by hand.
+		long := time.Now().Add(-time.Hour)
+		stale := fake.Add(dotest.Droplet{Name: "itdo-0a0a0a", Created: long, Tags: []string{autoscale.DOTag, autoscale.DOGroupTag("itdo")}})
+		foreign := fake.Add(dotest.Droplet{Name: "itdo-db", Created: long, Tags: []string{autoscale.DOGroupTag("itdo")}})
+		rec, _ := s.store.GetGroup("itdo")
+		rec.Removing = []store.Removal{{Name: "itdo-db", ServerID: strconv.FormatInt(foreign, 10), Since: long}}
+		if err := s.store.PutGroup(rec); err != nil {
+			t.Fatal(err)
+		}
+		g = root.must(200, "POST", "/api/autoscaling/itdo/check", nil)
+		if !slices.Equal(fake.Deleted, []int64{stale}) || !strings.Contains(fmt.Sprint(get(g, "events")), "not deleted") {
+			t.Fatalf("deleted %v (want only %d), events %v", fake.Deleted, stale, get(g, "events"))
+		}
+
+		// With join settings, a droplet with flotila's tags joins the pool.
+		if _, _, err := nc.Variables().Create(&api.Variable{Path: "flotila/cluster/join", Items: api.VariableItems{
+			"join_token": "99999999-1111-2222-3333-444444444444", "pin": "sha256//x", "script": "https://example.com/bootstrap.sh"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer nc.Variables().Delete("flotila/cluster/join", nil)
+		rec, _ = s.store.GetGroup("itdo")
+		rec.Events, rec.LastScale, rec.Removing = nil, time.Time{}, nil
+		if err := s.store.PutGroup(rec); err != nil {
+			t.Fatal(err)
+		}
+		g = root.must(200, "POST", "/api/autoscaling/itdo/check", nil)
+		var made *dotest.Droplet
+		for _, d := range fake.Droplets() {
+			if d.ID != foreign {
+				made = &d
+			}
+		}
+		if get(g, "events", 0, "type") != "scale_up" || made == nil || !strings.HasPrefix(made.Name, "itdo-") ||
+			!slices.Contains(made.Tags, autoscale.DOTag) || !slices.Contains(made.Tags, "flotila-group:itdo") || !slices.Contains(made.Tags, "web-fw") ||
+			made.VPC != dotest.VPCFra1 || made.Region.Slug != "fra1" {
+			t.Fatalf("scale up: %v %+v", get(g, "events"), made)
+		}
+		if !strings.Contains(made.UserData, "--join-token '99999999-1111-2222-3333-444444444444'") || !strings.Contains(made.UserData, "--intro-token 'ey") {
+			t.Fatalf("user data:\n%s", made.UserData)
+		}
+		// The join secrets are in the user data only, never in the group.
+		for _, path := range []string{"/api/autoscaling/itdo", "/api/autoscaling", "/api/events?limit=50"} {
+			if out := root.must(200, "GET", path, nil); strings.Contains(fmt.Sprint(out), "99999999-1111") || strings.Contains(fmt.Sprint(out), "dop_v1_secret") {
+				t.Fatalf("a secret in %s", path)
+			}
+		}
+		// Another provider while the group has droplets would orphan them.
+		root.must(409, "PUT", "/api/autoscaling/itdo", map[string]any{"min": 0, "max": 0, "cloud": "itdo",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "1"}})
+		group["min"], group["max"] = 0, 0
+		root.must(200, "PUT", "/api/autoscaling/itdo", group)
+		fake.Clear()
+		root.must(204, "DELETE", "/api/autoscaling/itdo", nil)
+		root.must(204, "DELETE", "/api/clouds/itdo", nil)
 	})
 
 	run("delete", func(t *testing.T) {

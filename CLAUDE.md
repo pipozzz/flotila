@@ -346,11 +346,16 @@ pool required or preferred, spread over nodes or a meta key; one pool =
 the job's own, a mix = `all` with `${node.pool}` constraints; volumes on
 the roomiest node of the pool; `app/placement.go`, `render/placement.go`,
 `server/placement.go`, docs/guide/placement.md);
-cluster autoscaling groups (Hetzner Cloud servers joining via bootstrap.sh,
-`internal/autoscale`, `server/autoscaling.go`) in cloud accounts (project
-tokens whose options the group form lists, `server/clouds.go`); tested
-with a fake Hetzner API (`internal/autoscale/hcloudtest`,
-`test/bootstrap/autoscale.sh`); app autoscaling (a service's
+cluster autoscaling groups (Hetzner Cloud servers or DigitalOcean droplets
+joining via bootstrap.sh, `internal/autoscale`, `server/autoscaling.go`) in
+cloud accounts (project/team tokens of provider `hetzner`/`digitalocean`
+whose options the group form lists, `server/clouds.go`; a group's
+`digitalocean` template: sizes, region, image, VPC, tags, SSH keys; droplets
+tagged `flotila-autoscaling` + `flotila-group:<group>` and named
+`<group>-…`, deleted only after a re-read shows both, `autoscale/digitalocean.go`,
+`DigitalOceanServers.svelte`); tested
+with fake APIs (`internal/autoscale/hcloudtest`, `internal/autoscale/dotest`,
+`test/bootstrap/autoscale.sh` for both); app autoscaling (a service's
 `autoscale`: Nomad Autoscaler + a small Prometheus in job
 `flotila-autoscaler`, CPU/memory/requests per second from the edge,
 `render/scaling.go`, `server/appscaling.go`; deploys keep its counts);

@@ -1872,6 +1872,24 @@ form lists the project's real options through it (and a changed group is
 checked against them) instead of asking for IDs from the Hetzner console. A server that has not joined in 20 minutes is deleted, so a broken
 image or script costs one server per attempt, not a pile of them.
 
+- DigitalOcean groups (`autoscale.DigitalOcean`, fake `autoscale/dotest`)
+  sit behind the same `cloud` interface as Hetzner, bound to the group's
+  template in `cloudFor`, so the loop and `Decide` do not know the
+  provider. A group's provider is which template it carries (`hetzner` or
+  `digitalocean`), checked against its account's provider rather than
+  stored twice. DigitalOcean has no label selector that fences deletes, and
+  one API token sees every droplet of the team, so a droplet counts as the
+  group's only with both `flotila-autoscaling` and `flotila-group:<group>`
+  and the `<group>-` name prefix, and `Delete` re-reads the droplet and
+  refuses otherwise (the ID in a removal record is not trusted on its own);
+  user tags may not start with `flotila`. The API base URL is a package
+  variable only tests and the bootstrap fake change
+  (`FLOTILA_TEST_DIGITALOCEAN_ENDPOINT`, logged as a warning), redirects
+  are not followed and pages are asked for by number, so the token never
+  goes anywhere but DigitalOcean. Errors of a failed create pass through
+  `redactSecrets` (user data, join token, introduction token) before they
+  reach the group's events.
+
 ### Cluster page
 `server/cluster.go`. Nodes, Raft servers (autopilot health, so the
 control plane's policy has `operator` read), drain, eligibility. Adding a

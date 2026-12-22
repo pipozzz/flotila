@@ -14,7 +14,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// Cloud account: the API token of a Hetzner Cloud project, which
+// Cloud account: the API token of a Hetzner Cloud project or a
+// DigitalOcean team, which
 // autoscaling groups name. flotila never returns the token.
 type cloudResource struct{ c *client }
 
@@ -34,12 +35,12 @@ func (r *cloudResource) Metadata(_ context.Context, req resource.MetadataRequest
 func (r *cloudResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "API token of a cloud project (Hetzner Cloud) that autoscaling groups make servers in.",
+		Description: "API token of a cloud project (Hetzner Cloud) or team (DigitalOcean) that autoscaling groups make servers in.",
 		Attributes: map[string]schema.Attribute{
 			"id":   schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name": schema.StringAttribute{Required: true, PlanModifiers: replace},
 			"provider_name": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("hetzner"),
-				PlanModifiers: replace, Description: "hetzner (the only one so far)."},
+				PlanModifiers: replace, Description: "hetzner or digitalocean."},
 			"token": schema.StringAttribute{Required: true, Sensitive: true,
 				Description: "API token (read & write). Checked with the provider; write-only: flotila never returns it."},
 		},

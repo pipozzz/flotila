@@ -944,11 +944,11 @@ GET    /status/{name}            the public page (no auth); /status/{name}/statu
                                  /_auth/callback?code= (own domain), /_auth/logout
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
-GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens
-GET/PUT/DELETE /api/clouds/{name}  PUT {"provider":"hetzner","token"}: token checked with Hetzner, write-only (empty keeps it); DELETE: 409 while a group uses it
-GET    /api/clouds/{name}/options  locations, server types (prices), images, networks, firewalls, SSH keys of the project
+GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project and DigitalOcean team tokens
+GET/PUT/DELETE /api/clouds/{name}  PUT {"provider":"hetzner"|"digitalocean","token"}: token checked with the provider, write-only (empty keeps it), provider fixed once made (omitted: kept); DELETE: 409 while a group uses it
+GET    /api/clouds/{name}/options  Hetzner: locations, server types (prices), images, networks, firewalls, SSH keys of the project; DigitalOcean ("provider":"digitalocean"): regions, sizes (prices, regions), images, VPCs, SSH keys, tags of the team
 GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluster autoscaling](/guide/autoscaling)
-GET/PUT/DELETE /api/autoscaling/{name}  PUT: checked against the cloud project when "cloud"/"hetzner" change (422); DELETE: 409 while it has servers
+GET/PUT/DELETE /api/autoscaling/{name}  PUT: "hetzner" or "digitalocean" {sizes, region, image, vpc, tags, ssh_keys} by the account's provider, checked against the project/team when "cloud" or the template change (422); another provider only without servers it made (409); DELETE: 409 while it has servers
 POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment
 GET    /api/dbs/{id}/deployment  the same for a database

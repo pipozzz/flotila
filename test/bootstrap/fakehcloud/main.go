@@ -1,6 +1,7 @@
-// fakehcloud is a tiny stand-in for the Hetzner Cloud API, for testing
-// cluster autoscaling with test/bootstrap: a "server" is a bs-style systemd
-// container on the flotila-bs network that runs its user data like
+// fakehcloud is a tiny stand-in for the Hetzner Cloud API (/v1) and the
+// DigitalOcean API (/v2, internal/autoscale/dotest), for testing cluster
+// autoscaling with test/bootstrap: a server or droplet is a bs-style
+// systemd container on the flotila-bs network that runs its user data like
 // cloud-init would. It needs the docker CLI and socket (see autoscale.sh).
 package main
 
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/autoscale/dotest"
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 )
 
@@ -42,28 +44,27 @@ func docker(args ...string) (string, error) {
 	return string(out), err
 }
 
-// boot starts the container and runs the user data in it.
-func boot(s *server, userData string) {
-	docker("rm", "-f", "-v", s.Name)
-	out, err := docker("run", "-d", "--privileged", "--cgroupns=host", "--name", s.Name, "--hostname", s.Name,
-		"--label", "flotila-bs=autoscaled", "--network", "flotila-bs", "--ip", s.ip,
+// boot starts the container and runs the user data in it; running is
+// called once the container is up.
+func boot(name, ip, userData string, running func()) {
+	docker("rm", "-f", "-v", name)
+	out, err := docker("run", "-d", "--privileged", "--cgroupns=host", "--name", name, "--hostname", name,
+		"--label", "flotila-bs=autoscaled", "--network", "flotila-bs", "--ip", ip,
 		"--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", "/var/lib/docker", "-v", "/var/lib/containerd",
 		"-v", repo+":/root/flotila:ro", "flotila-bs-node")
 	if err != nil {
-		log.Printf("%s: docker run: %v %s", s.Name, err, out)
+		log.Printf("%s: docker run: %v %s", name, err, out)
 		return
 	}
 	time.Sleep(3 * time.Second)
-	mu.Lock()
-	s.Status = "running"
-	mu.Unlock()
-	cmd := exec.Command("docker", "exec", "-i", s.Name, "sh", "-c", "cat >/root/user-data && sh /root/user-data >/var/log/user-data.log 2>&1")
+	running()
+	cmd := exec.Command("docker", "exec", "-i", name, "sh", "-c", "cat >/root/user-data && sh /root/user-data >/var/log/user-data.log 2>&1")
 	cmd.Stdin = strings.NewReader(userData)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		log.Printf("%s: user data failed: %v %s (docker exec %s cat /var/log/user-data.log)", s.Name, err, out, s.Name)
+		log.Printf("%s: user data failed: %v %s (docker exec %s cat /var/log/user-data.log)", name, err, out, name)
 		return
 	}
-	log.Printf("%s: user data done", s.Name)
+	log.Printf("%s: user data done", name)
 }
 
 func main() {
@@ -102,7 +103,7 @@ func main() {
 			nextID++
 			servers[s.ID] = s
 			log.Printf("create %s (%s) at %s", s.Name, b.ServerType, s.ip)
-			go boot(s, b.UserData)
+			go boot(s.Name, s.ip, b.UserData, func() { mu.Lock(); s.Status = "running"; mu.Unlock() })
 			json.NewEncoder(w).Encode(map[string]any{"server": s})
 		}
 	})
@@ -121,5 +122,17 @@ func main() {
 		w.WriteHeader(404)
 		fmt.Fprint(w, `{"error":{"code":"not_found","message":"server not found"}}`)
 	})
+	// DigitalOcean: the shared fake; droplets are containers at
+	// 10.88.0.150 and up (Hetzner's servers are at .101 and up).
+	do := dotest.New()
+	do.OnCreate = func(d dotest.Droplet) {
+		log.Printf("create droplet %s (%s) at 10.88.0.%d", d.Name, d.SizeSlug, 150+d.ID)
+		go boot(d.Name, fmt.Sprintf("10.88.0.%d", 150+d.ID), d.UserData, func() { do.SetStatus(d.ID, "active") })
+	}
+	do.OnDelete = func(d dotest.Droplet) {
+		log.Printf("delete droplet %s", d.Name)
+		docker("rm", "-f", "-v", d.Name)
+	}
+	http.Handle("/v2/", do)
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

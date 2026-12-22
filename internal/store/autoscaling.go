@@ -26,6 +26,9 @@ type ScalingGroup struct {
 	NodePool string             `json:"node_pool"`
 	Cloud    string             `json:"cloud"` // the CloudAccount its servers are made in
 	Hetzner  autoscale.Template `json:"hetzner"`
+	// DigitalOcean is set for a group in a DigitalOcean account (then
+	// Hetzner is empty).
+	DigitalOcean *autoscale.DOTemplate `json:"digitalocean,omitempty"`
 
 	Min     int `json:"min"`
 	Max     int `json:"max"`
@@ -49,6 +52,14 @@ type ScalingGroup struct {
 	Owner      string    `json:"owner,omitempty"`
 	LeaseUntil time.Time `json:"lease_until,omitzero"`
 	Index      uint64    `json:"-"`
+}
+
+// Provider is the cloud the group's servers are made in, by its template.
+func (g *ScalingGroup) Provider() string {
+	if g.DigitalOcean != nil {
+		return "digitalocean"
+	}
+	return "hetzner"
 }
 
 // GroupStatus is what the last check saw.

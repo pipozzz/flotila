@@ -3139,8 +3139,59 @@ const groups = [{
     { time: minsAgo(201), type: 'scale_down', message: 'draining workers-91bd07 (4 node(s), desired 3 (CPU 21%, memory 18%))' },
     { time: minsAgo(2900), type: 'config', message: 'enabled by peter: 3–6 nodes, desired 3' },
   ],
+}, {
+  name: 'batch', enabled: true, node_pool: 'batch', cloud: 'do-fra',
+  hetzner: { server_types: null, location: '', image: '', network: '' },
+  digitalocean: { sizes: ['c-4', 's-4vcpu-8gb'], region: 'fra1', image: 'ubuntu-24-04-x64', vpc: '5a4e1b2c-7d1f-4a3e-9c55-0e2a9f6b1c01', tags: ['nodes-fw'], ssh_keys: ['512189'] },
+  min: 0, max: 4, desired: 2, scale_up_cpu: 80, scale_up_memory: 75, scale_down_cpu: 25, scale_down_memory: 25,
+  cooldown_seconds: 300, drain_deadline_seconds: 600, last_scale: minsAgo(6),
+  status: { checked: minsAgo(0.2), ready: 1, joining: 1, cpu_percent: 86.2, memory_percent: 64.9, blocked_evals: 2,
+    decision: 'none: waiting for 1 node(s) to join',
+    nodes: [
+      { name: 'batch-7c41e0', node_id: 'c1', server_id: '412867301', server_type: 'c-4', status: 'ready', allocs: 11 },
+      { name: 'batch-d29b3f', server_id: '412871155', server_type: 's-4vcpu-8gb', status: 'joining', allocs: 0 },
+    ] },
+  events: [
+    { time: minsAgo(6), type: 'scale_up', message: 'server batch-d29b3f created (1 node(s), desired 2 (CPU 86%, memory 65%, 2 blocked))' },
+    { time: minsAgo(7), type: 'error', message: 'adding a node: c-4: digitalocean: Size c-4 is not available in this region. (422 unprocessable_entity)' },
+    { time: minsAgo(95), type: 'scale_up', message: 'server batch-7c41e0 created (0 node(s), desired 1 (CPU 0%, memory 0%, 3 blocked))' },
+    { time: minsAgo(1500), type: 'config', message: 'enabled by eva: 0–4 nodes, desired 0' },
+  ],
 }]
-const clouds = [{ name: 'production', provider: 'hetzner', token_set: true, created: minsAgo(4000), created_by: 'peter' }]
+const clouds = [
+  { name: 'do-fra', provider: 'digitalocean', token_set: true, created: minsAgo(1600), created_by: 'eva' },
+  { name: 'production', provider: 'hetzner', token_set: true, created: minsAgo(4000), created_by: 'peter' },
+]
+const doAll = ['ams3', 'fra1', 'lon1', 'nyc3']
+const doOptions = {
+  provider: 'digitalocean',
+  regions: [
+    { slug: 'ams3', name: 'Amsterdam 3', available: true },
+    { slug: 'fra1', name: 'Frankfurt 1', available: true },
+    { slug: 'lon1', name: 'London 1', available: true },
+    { slug: 'nyc3', name: 'New York 3', available: true },
+    { slug: 'sfo1', name: 'San Francisco 1', available: false },
+  ],
+  sizes: [
+    { slug: 's-1vcpu-1gb', description: 'Basic', vcpus: 1, memory: 1, disk: 25, price_monthly: 6, regions: doAll, available: true },
+    { slug: 's-2vcpu-4gb', description: 'Basic', vcpus: 2, memory: 4, disk: 80, price_monthly: 24, regions: doAll, available: true },
+    { slug: 's-4vcpu-8gb', description: 'Basic', vcpus: 4, memory: 8, disk: 160, price_monthly: 48, regions: doAll, available: true },
+    { slug: 'c-4', description: 'CPU-Optimized', vcpus: 4, memory: 8, disk: 50, price_monthly: 84, regions: ['ams3', 'fra1', 'nyc3'], available: true },
+    { slug: 'g-4vcpu-16gb', description: 'General Purpose', vcpus: 4, memory: 16, disk: 50, price_monthly: 126, regions: ['fra1', 'nyc3'], available: true },
+    { slug: 'so1_5-2vcpu-16gb', description: 'Storage-Optimized', vcpus: 2, memory: 16, disk: 450, price_monthly: 163, regions: ['nyc3'], available: true },
+  ],
+  images: [
+    { slug: 'debian-12-x64', name: '12 x64', distribution: 'Debian', regions: doAll },
+    { slug: 'ubuntu-22-04-x64', name: '22.04 (LTS) x64', distribution: 'Ubuntu', regions: doAll },
+    { slug: 'ubuntu-24-04-x64', name: '24.04 (LTS) x64', distribution: 'Ubuntu', regions: doAll },
+  ],
+  vpcs: [
+    { id: '5a4e1b2c-7d1f-4a3e-9c55-0e2a9f6b1c01', name: 'cluster-fra1', region: 'fra1', ip_range: '10.114.0.0/20' },
+    { id: '8f0c2d61-3b7a-4c9e-a1d4-6e5f7a8b9c02', name: 'default-ams3', region: 'ams3', ip_range: '10.110.0.0/20', default: true },
+  ],
+  ssh_keys: [{ id: '512189', name: 'ops', fingerprint: '3b:16:bf:e4:8b:00:8b:b8:59:8c:a9:d3:f0:19:45:fa' }, { id: '512190', name: 'eva', fingerprint: '9a:41:0c:2e:51:7d:aa:13:66:f0:0b:c4:28:93:de:71' }],
+  tags: ['monitoring', 'nodes-fw'],
+}
 const prices = (v, locs = ['fsn1', 'nbg1', 'hel1']) => Object.fromEntries(locs.map((l) => [l, v]))
 const cloudOptions = {
   locations: [
@@ -3172,15 +3223,19 @@ function cloudsMock(method, p, body) {
   const m = p.match(/^\/api\/clouds\/([^/]+)(\/options)?$/) ?? fail(404, 'not found')
   const name = decodeURIComponent(m[1])
   const i = clouds.findIndex((c) => c.name === name)
-  if (m[2]) return i < 0 ? fail(404, 'not found') : structuredClone(cloudOptions)
+  if (m[2]) return i < 0 ? fail(404, 'not found') : structuredClone(clouds[i].provider === 'digitalocean' ? doOptions : cloudOptions)
   if (method === 'GET') return structuredClone(clouds[i] ?? fail(404, 'not found'))
   if (method === 'DELETE') {
     if (groups.some((g) => g.cloud === name)) fail(409, `autoscaling group ${groups.find((g) => g.cloud === name).name} uses this account`)
     clouds.splice(i, 1); return null
   }
-  if (!body.token && i < 0) fail(422, 'token: a Hetzner Cloud API token (read & write)')
-  if (body.token === 'bad') fail(422, 'token: Hetzner Cloud did not accept it (unable to authenticate)')
-  const c = i >= 0 ? { ...clouds[i], updated: new Date().toISOString() } : { name, provider: 'hetzner', token_set: true, created: new Date().toISOString(), created_by: 'peter' }
+  const provider = body.provider || 'hetzner'
+  const pname = provider === 'digitalocean' ? 'DigitalOcean' : 'Hetzner Cloud'
+  if (!['hetzner', 'digitalocean'].includes(provider)) fail(422, 'provider: hetzner or digitalocean')
+  if (i >= 0 && clouds[i].provider !== provider) fail(422, 'provider: cannot change; make a new account')
+  if (!body.token && i < 0) fail(422, provider === 'digitalocean' ? 'token: a DigitalOcean personal access token (read & write, or the droplet, VPC, SSH key, tag, region, size and image scopes)' : 'token: a Hetzner Cloud API token (read & write)')
+  if (body.token === 'bad') fail(422, `token: ${pname} did not accept it (unable to authenticate)`)
+  const c = i >= 0 ? { ...clouds[i], updated: new Date().toISOString() } : { name, provider, token_set: true, created: new Date().toISOString(), created_by: 'peter' }
   if (i >= 0) clouds[i] = c; else clouds.push(c)
   return structuredClone(c)
 }
@@ -3199,7 +3254,15 @@ function groupsMock(method, p, body, url) {
   }
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `autoscaling group name "${name}": lowercase letters, digits and single dashes`)
   const old = groups[i]
-  if (!clouds.some((c) => c.name === body.cloud)) fail(422, `cloud: no cloud account "${body.cloud}" (add one first)`)
+  const acct = clouds.find((c) => c.name === body.cloud) ?? fail(422, `cloud: no cloud account "${body.cloud}" (add one first)`)
+  if (acct.provider !== (body.digitalocean ? 'digitalocean' : 'hetzner')) fail(422, `cloud: ${acct.name} is a ${acct.provider} account`)
+  if (body.digitalocean) {
+    const d = body.digitalocean
+    const v = doOptions.vpcs.find((x) => x.id === d.vpc)
+    if (v && v.region !== d.region) fail(422, `digitalocean.vpc: ${v.name} is in ${v.region}, not in ${d.region}`)
+    for (const t of d.tags ?? []) if (/^flotila/i.test(t)) fail(422, `digitalocean.tags: "${t}": tags starting with flotila are flotila's own`)
+    body = { ...body, hetzner: { server_types: null, location: '', image: '', network: '' }, digitalocean: { ...d, image: d.image || 'ubuntu-24-04-x64' } }
+  }
   const g = { ...body, name, desired: body.desired ?? old?.desired ?? body.min,
     status: old?.status ?? { ready: 0, joining: 0, cpu_percent: 0, memory_percent: 0, nodes: [], decision: '' },
     events: [{ time: new Date().toISOString(), type: 'config', message: `${body.enabled ? 'enabled' : 'disabled'} by peter: ${body.min}–${body.max} nodes, desired ${body.desired ?? body.min}` }, ...(old?.events ?? [])] }

@@ -59,15 +59,21 @@ func (s hcloudServer) server() Server {
 	return Server{ID: strconv.FormatInt(s.ID, 10), Name: s.Name, Status: s.Status, Type: s.ServerType.Name, Created: s.Created}
 }
 
-// APIError is an error answer of the Hetzner API.
+// APIError is an error answer of a cloud's API (Hetzner unless Provider
+// says otherwise).
 type APIError struct {
-	Status  int
-	Code    string
-	Message string
+	Provider string
+	Status   int
+	Code     string
+	Message  string
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("hetzner: %s (%d %s)", e.Message, e.Status, e.Code)
+	p := e.Provider
+	if p == "" {
+		p = "hetzner"
+	}
+	return fmt.Sprintf("%s: %s (%d %s)", p, e.Message, e.Status, e.Code)
 }
 
 func (h *Hetzner) do(ctx context.Context, method, path string, in, out any) error {
