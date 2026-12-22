@@ -1477,6 +1477,9 @@ docker build --build-arg VERSION=dev -t flotila:dev .
 - `test/bootstrap/up.sh`: bare systemd "VPS" containers on `10.88.0.0/24`
   that `deploy/bootstrap.sh` turns into a cluster (images from a local
   registry, no release needed). Use it after changing bootstrap.sh.
+  End to end without unit tests behind them: `single.sh` (one node) and
+  `fresh.sh` (three servers: registry, an uploaded build on every node,
+  backups, `--rotate-token`); `LOGS_MAX_DISK_MB=1000` on a small disk.
 - HA cluster for failure scenarios: `test/ha/up.sh` (Nomad API on host port
   24646, edge https on 28443/29443, `admin.localhost`, install token
   `hatoken`, ACL bootstrap token in `test/ha/.bootstrap.json`). To try a new
