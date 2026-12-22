@@ -36,6 +36,13 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
 
+## Results (2026-12-22, disaster recovery, `dr.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+| Scenario | Result |
+|---|---|
+| One node with an app (secret, basic auth, database link) and postgres, backups to a REST server; node destroyed; `--restore latest` + a second node | recovered in 314 s: the app, its secret and `DATABASE_URL`, the rows, basic auth at the edge (401/200), 2 nodes, registry, central logs and metrics running, backups after recovery |
+| Before the fixes | the build registry, central logs and metrics stayed `pending` forever: their replacements (sticky, migrating disk) waited for the purged node (`Node.GetNode` permission denied); bootstrap.sh now stops them and restarts the client once. Listing backups failed with "invalid character 's'": the host's disk over Nomad's 80% GC threshold removed the listing job's logs at once; clients now use 90% and the API names the cause |
+
 ## Results (2026-12-22, three servers, `fresh.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 
 | Scenario | Result |

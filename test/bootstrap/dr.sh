@@ -9,6 +9,8 @@ cd "$(dirname "$0")"
 NET=flotila-bs
 export RESTIC_REPOSITORY=rest:http://10.88.0.7:8000/flotila RESTIC_PASSWORD=drill-password
 NODES=${NODES:-2}
+# jq in a container when the host has none (the nodes come and go here).
+command -v jq >/dev/null || jq() { docker run --rm -i ghcr.io/jqlang/jq:1.7.1 "$@"; }
 
 docker network inspect $NET >/dev/null 2>&1 || docker network create --subnet 10.88.0.0/24 $NET >/dev/null
 docker rm -f flotila-bs-restic >/dev/null 2>&1 || true
@@ -73,6 +75,15 @@ check "app DATABASE_URL" "$(envof DATABASE_URL)" 1
 check "edge without password" "$(web)" 401
 check "edge with password" "$(web -u 'ops:correct horse')" 200
 check "nodes ready" "$(nomad node status -json | jq '[.[] | select(.Status == "ready")] | length')" "$NODES"
+# Platform components with a sticky disk come back too (their allocations
+# waited for the lost node before bootstrap.sh stopped them).
+running() { # job [namespace]
+  nomad job allocs -namespace "${2:-flotila-system}" -json "$1" | jq -e '[.[] | select(.ClientStatus == "running")] | length > 0'
+}
+for j in flotila-logs flotila-autoscaler; do
+  until_ok 300 "$j" running "$j" && check "$j running" yes yes || check "$j running" no yes
+done
+until_ok 300 "flotila-registry" running flotila-registry default && check "flotila-registry running" yes yes || check "flotila-registry running" no yes
 nomad job periodic force -namespace flotila-system flotila-snapshot >/dev/null
 three_snaps() { [ "$(restic_snaps | jq '[.[] | select(.tags | index("nomad-snapshot"))] | length')" -ge 2 ]; }
 until_ok 300 "new snapshot" three_snaps && check "backups after recovery" yes yes || check "backups after recovery" no yes

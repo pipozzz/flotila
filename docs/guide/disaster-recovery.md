@@ -47,7 +47,9 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
    After loading the snapshot, bootstrap.sh resets the Nomad ACL bootstrap
    (the snapshot brings the old cluster's tokens; the new management token
    is in `/etc/flotila/nomad-management.token`) and introduces this node's
-   client again. It drops the volumes of the old nodes and writes this
+   client again. It drops the volumes of the old nodes, lets go of the
+   platform components (build registry, central logs, metrics) that would
+   otherwise wait for their copies on the lost nodes, and writes this
    cluster's tokens over the restored ones. Apps start again with their env;
    databases wait for their data.
 

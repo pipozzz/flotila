@@ -1495,6 +1495,12 @@ client {
   network_interface = "$IFACE"
   # A service's shutdown timeout may be up to 30m (Nomad's default cap: 30s).
   max_kill_timeout = "30m"
+  # Nomad's default (80%) removes finished allocations, logs included, as
+  # soon as they end on a fuller disk: flotila reads one-shot jobs' output
+  # (backup lists, dumps, table lists) from those logs. The disk health
+  # check warns at 85%.
+  gc_disk_usage_threshold  = 90
+  gc_inode_usage_threshold = 90
 EOF
 	# shellcheck disable=SC2046
 	[ "$ROLE" = server ] || cat <<EOF
@@ -2072,6 +2078,26 @@ if [ -n "$O_RESTORE" ]; then
 		[ -z "$(old_volumes)" ]
 	}
 	wait_for 120 "" drop_old_volumes || warn "volumes of the old nodes are left: nomad volume delete -type host -force ID"
+	# The replacements of allocations with a sticky, migrating disk (the
+	# registry, central logs, metrics) wait forever for their predecessor on
+	# a purged node (Nomad's migrator is refused asking for that node). Stop
+	# them and restart the client so it lets go: their jobs place new ones.
+	sleep 15
+	stuck=0
+	for a in $(ncurl "/v1/allocations?namespace=*" -H "X-Nomad-Token: $NOMAD_TOKEN" |
+		jq -r --arg self "$self" '.[] | select(.NodeID == $self and .ClientStatus == "pending") | "\(.ID)/\(.Namespace)"'); do
+		info=$(ncurl "/v1/allocation/${a%/*}?namespace=${a#*/}" -H "X-Nomad-Token: $NOMAD_TOKEN") || continue
+		prev=$(printf '%s' "$info" | jq -r '.PreviousAllocation // empty')
+		[ -n "$prev" ] || continue
+		pnode=$(ncurl "/v1/allocation/$prev?namespace=${a#*/}" -H "X-Nomad-Token: $NOMAD_TOKEN" | jq -r '.NodeID // empty') || pnode=''
+		[ "$pnode" != "$self" ] || continue
+		ncurl "/v1/allocation/${a%/*}/stop?namespace=${a#*/}" -X POST -H "X-Nomad-Token: $NOMAD_TOKEN" >/dev/null && stuck=$((stuck + 1))
+	done
+	if [ "$stuck" -gt 0 ]; then
+		log "restarting the Nomad client for $stuck allocation(s) waiting on the lost nodes"
+		systemctl restart nomad
+		wait_for 120 "local client" self_ready || die "Nomad client not ready: journalctl -u nomad"
+	fi
 	restored=1
 fi
 
