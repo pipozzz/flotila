@@ -23,6 +23,8 @@ restored to any second of its retention: see
 [replicas](#postgres-replicas) on other nodes (also MySQL and MariaDB:
 [their replicas](#mysql-and-mariadb-replicas)). A major version change
 (`16` → `17`) needs a dump and restore; minor ones are a new image tag.
+Data from a database outside flotila comes in by URL: see
+[importing an external database](#importing-an-external-database).
 
 | `kind` | default `version` | image | link env |
 | --- | --- | --- | --- |
@@ -1574,6 +1576,73 @@ or `flotila db refresh shop/staging/main` ([CLI](/guide/cli#refreshing-a-databas
   20), and [notifications](/guide/notifications) get `db_refresh_failed`
   (by default) and `db_refreshed`. A run that is not done in 3 hours, or
   whose database is not healthy within 20 minutes, fails.
+
+## Importing an external database
+
+Moving to flotila from a managed database or another server: create the
+database here, then fill it from the old one by URL:
+
+```
+POST /api/dbs/shop--production--main/import          (202; the project's admins)
+{"url": "postgres://app:secret@old-db.example.com:5432/shop?sslmode=require"}
+GET  /api/dbs/shop--production--main/import
+{"running": null,
+ "runs": [{"id": "…", "source": "postgres://app:***@old-db.example.com:5432/shop?sslmode=require",
+           "by": "ann", "status": "succeeded", "backup": "flotila-backup-shop--production--main",
+           "tables": [{"name": "public.orders", "source": 18234, "target": 18234}, …],
+           "started": "…", "finished": "…"}, …]}
+DELETE /api/dbs/shop--production--main/import        (stop the running one)
+```
+
+(UI: the database's Backups tab, Import from an external database; CLI:
+`flotila db import` ([CLI](/guide/cli#importing-a-database)).)
+
+- **How**: a one-shot job in the database's own image dumps the source
+  with the kind's client tools and loads the dump the way a
+  restore loads a backup:
+
+  | kind | dump | load |
+  |---|---|---|
+  | postgres | `pg_dump -Fc --no-owner --no-acl` | `pg_restore --clean --if-exists` in one transaction |
+  | MySQL, MariaDB | `mysqldump`/`mariadb-dump --single-transaction`, `DEFINER`s removed | `mysql`/`mariadb` |
+  | MongoDB | `mongodump --db <database>` | `mongorestore --drop`, into this database's name |
+  | Redis, Valkey | `redis-cli --rdb` (every database); a source that refuses `SYNC` (managed services) gets its URL's database copied key by key with `DUMP`/`RESTORE` | replication from a throwaway server, as a restore |
+
+  The client tools are the database's version: `pg_dump` refuses a server
+  newer than itself, and a Redis snapshot or `DUMP` payload of a newer
+  server does not load into an older one.
+- **The URL**: `postgres://` (or `postgresql://`), `mysql://` (or
+  `mariadb://`), `mongodb://` (several hosts for a replica set) or
+  `mongodb+srv://`, `redis://`/`rediss://` (TLS; `?skip_verify=true` skips
+  the certificate check). A user and a database are required, except for
+  redis (database 0 by default). Only a few query parameters are taken:
+  postgres `sslmode`, `connect_timeout`, `target_session_attrs`,
+  `application_name`; MySQL/MariaDB `ssl-mode` (`DISABLED`, `PREFERRED`,
+  `REQUIRED`, `VERIFY_CA`, `VERIFY_IDENTITY`); MongoDB `authSource`,
+  `tls`, `replicaSet` and the like. Escape a password with `%` encoding,
+  or leave `@` and `/` in it as they are.
+- **The password stays secret**: the URL is taken apart in the control
+  plane and its password goes only into the import job's own variable
+  (`nomad/jobs/flotila-import-<id>`, removed when the import ends), never
+  onto a command line, into the run's record, a log line or an API answer.
+  The run keeps the URL with `***` for the password, and what the job
+  printed is shown with both passwords replaced.
+- **Before**: a database with a backup schedule is backed up first
+  (`skip_backup` leaves it out), so an import into a database with data
+  can be undone with a restore. The import waits for the database to be
+  healthy and for a restore in progress; it is refused while another
+  import, a restore or a [refresh](#refresh-from-another-database) runs.
+- **After**: SQL kinds count the rows of every table of the source right
+  after the dump and in the database after the load; `tables` lists both
+  and `mismatched` the tables that differ (the source changed during the
+  dump), which the run reports but does not fail on. Tables the database
+  had and the dump does not stay as they were. Each import is kept in
+  `flotila/db-imports/<id>` (the last 10), and
+  [notifications](/guide/notifications) get `db_import_failed` (by
+  default) and `db_imported`. The apps linked to the database keep
+  running: stop or [pause](/guide/pausing) them for a cut-over. An import
+  not done in 4 hours, or whose database is not healthy within 20
+  minutes, fails.
 
 ## Dumps
 

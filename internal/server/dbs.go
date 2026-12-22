@@ -681,7 +681,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 // stopDB takes what runs of a database off the cluster: its job, the
 // backup, WAL and drill jobs (with their copies of the password), and
 // the jobs and records of work in progress (a refresh, a rotation,
-// maintenance, a table restore, an upgrade, dumps). The record, the
+// maintenance, a table restore, an upgrade, an import, dumps). The record, the
 // password, the volumes, the backups and the links' users stay: both a
 // delete and a move to the trash start here.
 func (s *Server) stopDB(name string) (int, error) {
@@ -701,6 +701,7 @@ func (s *Server) stopDB(name string) (int, error) {
 		slog.Warn("delete db: health record", "db", name, "err", err)
 	}
 	s.dropRefresh(name)  // resumes the apps a running refresh paused
+	s.dropImport(name)   // an import's job, credentials and record (dbimport.go)
 	s.dropDBUpdate(name) // its minor update record (dbupdates.go)
 	s.removeTableRestore(name)
 	// A listing of the second repository leaves its job and keys behind.

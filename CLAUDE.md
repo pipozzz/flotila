@@ -1095,6 +1095,21 @@ with the thresholds of the rules in force and the database's alerts, the
 statement only for deployers with the `db` scope; Health card on the
 database overview; `server/dbhealth.go`, `store/dbhealth.go`,
 `DbHealth.svelte`, docs/guide/notifications.md).
+`store/trash.go`, `server/trash.go`, docs/guide/trash.md); imports of
+external databases (`POST /api/dbs/{id}/import` admin with a URL: postgres,
+mysql, mariadb, mongodb, redis, valkey; a per-kind allow list of query
+parameters, the password only in the job's variable
+`nomad/jobs/flotila-import-<db>` (removed at the end, output shown with
+passwords replaced only while it exists); a one-shot job in the database's
+image: `fetch` dumps (pg_dump, mysqldump/mariadb-dump without DEFINERs,
+mongodump, `redis-cli --rdb` or a DUMP/RESTORE key copy through Lua into a
+throwaway server) and `restore` loads with `restoreScript`; pre-import
+backup unless `skip_backup`, row counts per table on both sides for SQL
+kinds (`mismatched` reported); runs in `flotila/db-imports/<db>` (last 10)
+advanced by a loop under a lease, `DELETE` cancels, `db_imported`/
+`db_import_failed`; Backups tab card + Import dialog, `flotila db import
+[URL|-]`; `app/dbimport.go`, `render/dbimport.go`, `server/dbimport.go`,
+`store/dbimports.go`, `DbImport.svelte`, docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

@@ -18716,6 +18716,138 @@ envVarGroups:
 		}
 	})
 
+	run("db import", func(t *testing.T) {
+		// An import of an external database: another postgres reached by
+		// its URL (as an external one would be), the password only in the
+		// job's variable while it runs, row counts, the loaded data, the
+		// event; a wrong password fails without showing it.
+		root.t = t
+		const p = "itimport"
+		src, dst := p+"--prod--old", p+"--prod--new"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{src, dst} {
+			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		}
+		for _, id := range []string{src, dst} {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if st, _ := root.call("POST", "/api/dbs/"+src+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the source does not answer")
+			}
+		}
+		root.must(200, "POST", "/api/dbs/"+src+"/query", map[string]any{"write": true,
+			"sql": "CREATE TABLE items (id int PRIMARY KEY, name text); INSERT INTO items SELECT g, 'item ' || g FROM generate_series(1, 25) g; CREATE TABLE notes (body text); INSERT INTO notes VALUES ('a'), ('b')"})
+		creds := root.must(200, "GET", "/api/dbs/"+src+"/credentials", nil)
+		srcURL, pw := fmt.Sprint(get(creds, "url")), fmt.Sprint(get(creds, "password"))
+		if !strings.HasPrefix(srcURL, "postgres://") || pw == "" {
+			t.Fatalf("credentials: %v", creds)
+		}
+		// Bad URLs: refused, and the answer never quotes the password.
+		for _, u := range []string{"", "mysql://app:" + pw + "@h/db", srcURL + "?password=" + pw, strings.Replace(srcURL, "@", "@h;x", 1)} {
+			r := root.must(422, "POST", "/api/dbs/"+dst+"/import", map[string]any{"url": u})
+			if strings.Contains(fmt.Sprint(r), pw) {
+				t.Fatalf("%s: the password in %v", u, r)
+			}
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+dst+"/import", nil); get(v, "supported") != true || get(v, "running") != nil || fmt.Sprint(get(v, "runs")) != "[]" {
+			t.Fatalf("view: %v", v)
+		}
+		root.must(409, "DELETE", "/api/dbs/"+dst+"/import", nil)
+
+		started := time.Now().UTC().Add(-time.Second)
+		follow := func(u string) map[string]any {
+			t.Helper()
+			res := root.must(202, "POST", "/api/dbs/"+dst+"/import", map[string]any{"url": u})
+			id := fmt.Sprint(get(res, "running", "id"))
+			if src := fmt.Sprint(get(res, "running", "source")); !strings.Contains(src, ":***@") || strings.Contains(fmt.Sprint(res), pw) {
+				t.Fatalf("started: %v", res)
+			}
+			root.must(409, "POST", "/api/dbs/"+dst+"/import", map[string]any{"url": u})
+			// Only the job's variable holds the password.
+			if v, err := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.ImportJobID(dst))); err != nil || v["SRC_PASSWORD"] == "" || v["SRC_HOST"] == "" {
+				t.Fatalf("variable: %v %v", v, err)
+			}
+			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+				s.importOnce(time.Now().UTC())
+				st, view := root.call("GET", "/api/dbs/"+dst+"/import", nil)
+				if body, _ := json.Marshal(view); st != 200 || strings.Contains(string(body), pw) {
+					t.Fatalf("view %d (the password shown?): %s", st, body)
+				}
+				m, err := s.store.GetImports(dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if b, _ := json.Marshal(m); strings.Contains(string(b), pw) {
+					t.Fatalf("the password in the record: %s", b)
+				}
+				for _, r := range m.Runs {
+					if r.ID == id {
+						b, _ := json.Marshal(r)
+						var out map[string]any
+						json.Unmarshal(b, &out)
+						if v, _ := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.ImportJobID(dst))); v != nil {
+							t.Fatalf("the variable stays: %v", v)
+						}
+						return out
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("not finished: %+v", m.Running)
+				}
+			}
+		}
+		// The import job reaches the source at its credentials' address
+		// (127.0.0.1 on the dev agent): only with FLOTILA_IT_IFACE.
+		imported := 0
+		if os.Getenv("FLOTILA_IT_IFACE") != "" {
+			imported = 1
+			run := follow(srcURL)
+			if run["status"] != "succeeded" || run["mismatched"] != nil {
+				t.Fatalf("run: %v", run)
+			}
+			counts := map[string]string{}
+			for _, x := range run["tables"].([]any) {
+				counts[fmt.Sprint(get(x, "name"))] = fmt.Sprint(get(x, "source")) + "/" + fmt.Sprint(get(x, "target"))
+			}
+			if counts["public.items"] != "25/25" || counts["public.notes"] != "2/2" {
+				t.Fatalf("tables: %v", run["tables"])
+			}
+			if r := root.must(200, "POST", "/api/dbs/"+dst+"/query", map[string]any{"sql": "SELECT count(*), max(name) FROM items"}); get(r, "rows", 0, 0) != "25" || get(r, "rows", 0, 1) != "item 9" {
+				t.Fatalf("loaded: %v", r)
+			}
+		} else {
+			t.Log("a successful import not tested: set FLOTILA_IT_IFACE=docker0")
+		}
+		// A wrong password: the dump fails, the reason says so.
+		bad := strings.Replace(srcURL, ":"+pw+"@", ":itwrongpw4711@", 1)
+		run := follow(bad)
+		if run["status"] != "failed" || !strings.Contains(fmt.Sprint(run["reason"]), "dumping the source failed") || strings.Contains(fmt.Sprint(run), "itwrongpw4711") {
+			t.Fatalf("failed run: %v", run)
+		}
+		evs := s.importEvents(started, nil)
+		n := map[string]int{}
+		for _, e := range evs {
+			if e.Name == dst {
+				n[e.Event]++
+			}
+		}
+		if n["db_imported"] != imported || n["db_import_failed"] != 1 {
+			t.Fatalf("events: %+v", evs)
+		}
+		root.must(200, "GET", "/api/events?type=db_imported,db_import_failed&project="+p, nil)
+		// Deleting the database drops the record.
+		root.must(204, "DELETE", "/api/dbs/"+dst+"?purge_data=true", nil)
+		if m, err := s.store.GetImports(dst); err != nil || m.Index != 0 {
+			t.Fatalf("record left: %+v %v", m, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

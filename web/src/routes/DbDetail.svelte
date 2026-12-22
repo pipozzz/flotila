@@ -13,6 +13,7 @@
   import PointInTime from '../components/PointInTime.svelte'
   import RestoreDrills from '../components/RestoreDrills.svelte'
   import DbRefresh from '../components/DbRefresh.svelte'
+  import DbImport from '../components/DbImport.svelte'
   import Dumps from '../components/Dumps.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import DbUpgrade from '../components/DbUpgrade.svelte'
@@ -267,6 +268,9 @@
         {/if}
         <div class="mt-6"><RestoreDrills {id} hasBackup={!!detail.db.backup} /></div>
         <div class="mt-6"><DbRefresh {id} /></div>
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(detail.db.kind)}
+          <div class="mt-6"><DbImport {id} name={detail.db.name} kind={detail.db.kind} /></div>
+        {/if}
         {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey', 'libsql'].includes(detail.db.kind)}
           <div class="mt-6"><Dumps {id} hasBackup={!!detail.db.backup} /></div>
         {/if}

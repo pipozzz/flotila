@@ -322,6 +322,10 @@ export const api = {
   // Refresh from another database (refresh): setting, runs, start one now (admin).
   dbRefresh: (id) => req('GET', `/api/dbs/${enc(id)}/refresh`),
   runDbRefresh: (id) => req('POST', `/api/dbs/${enc(id)}/refresh`, {}),
+  // Imports from an external database by URL (admin): runs, start, cancel.
+  dbImport: (id) => req('GET', `/api/dbs/${enc(id)}/import`),
+  startDbImport: (id, url, skipBackup) => req('POST', `/api/dbs/${enc(id)}/import`, { url, skip_backup: !!skipBackup }),
+  cancelDbImport: (id) => req('DELETE', `/api/dbs/${enc(id)}/import`),
   // Minor version updates (updates): newest tag of the series (check: look
   // in the registry now), runs; start one now (deployer).
   dbUpdate: (id, check) => req('GET', `/api/dbs/${enc(id)}/update${check ? '?check=true' : ''}`),

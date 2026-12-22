@@ -40,6 +40,8 @@ without polling the whole API.
 | `db_rotated`, `db_rotation_failed` | a database's [password rotation](/guide/databases#password-rotation) finished or failed |
 | `db_refreshed` | a database was [refreshed](/guide/databases#refresh-from-another-database) from another one |
 | `db_refresh_failed` | a database's refresh from another one failed |
+| `db_imported` | a database was [imported](/guide/databases#importing-an-external-database) from an external one |
+| `db_import_failed` | a database's import from an external one failed or was cancelled |
 | `db_update_available` | a newer tag of a database's series was found ([minor version updates](/guide/databases#minor-version-updates)) |
 | `db_updated`, `db_update_failed` | a database's minor version update finished or failed |
 | `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/databases#maintenance) failed |

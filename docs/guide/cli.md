@@ -610,6 +610,22 @@ Starts a refresh of a database that has `refresh` set (the project's
 admins) and prints its stages until it succeeds or fails. See [Refresh
 from another database](/guide/databases#refresh-from-another-database).
 
+## Importing a database
+
+```sh
+flotila db import shop/staging/main postgres://u:pw@old.example.com/shop   # dump, load, follow it
+echo "$OLD_DB_URL" | flotila db import shop/staging/main -                 # the URL from stdin
+FLOTILA_IMPORT_URL=… flotila db import shop/staging/main -nowait           # or from the environment
+flotila db import shop/staging/main -status                                # the import in progress and the last ones
+flotila db import shop/staging/main -cancel                                # stop it
+```
+
+Fills a database from an external one (the project's admins) and prints
+its stages, then the row counts per table for SQL kinds. Pass the URL on
+stdin or in `FLOTILA_IMPORT_URL` to keep its password out of the shell's
+history. `-skip-backup` leaves out the backup taken first. See [Importing
+an external database](/guide/databases#importing-an-external-database).
+
 ## Temporary database credentials
 
 ```sh
