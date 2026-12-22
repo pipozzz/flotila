@@ -422,6 +422,23 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   one). DNS round robin, so clients retry another address and TTL bounds
   the failover time. Alternatives left to the user: keepalived VIP,
   floating IP, provider LB.
+- Managed DNS records of app domains (`server/manageddns.go`,
+  `edgedns.Reconcile`): per project opt-in, A records with the addresses
+  edge DNS has in DNS (not its names as CNAME targets: an apex cannot be a
+  CNAME and not every provider flattens), through edge DNS's credentials
+  (no second secret). Ownership is a list, not a guess: the record IDs and
+  addresses flotila created, kept in `flotila/dns-records/<project>`; the
+  providers' comments are only for humans. A name with any other A record
+  is never touched (conflict + alert), so flotila cannot hijack or delete
+  what someone else made, even on a name the project owns. Only names
+  proven by a TXT claim (grandfathered claims excluded, the project the
+  sole owner, no other project's app on it) are managed, so a project
+  cannot point a name it does not control. Records are deleted when a name
+  is unwanted on two passes in a row (a bad read never deletes); the trash
+  keeps them (restore must work, the names stay reserved), purge removes
+  them. Removals run before additions in a pass, so a name moving between
+  projects frees first. A provider's 429 pauses the whole loop with a
+  doubling backoff kept per replica.
 
 ### CrowdSec at the edge
 `server/crowdsec.go`, `internal/crowdsec` (LAPI client as the machine),

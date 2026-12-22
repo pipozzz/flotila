@@ -2591,6 +2591,7 @@ const alertKinds = [
   { kind: 'cron_missed', title: 'Cron run missed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run).' },
   { kind: 'cron_slow', title: 'Cron run slow', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it).' },
   { kind: 'backup_check_failed', title: 'Backup repository check failed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: false, metrics: false, help: 'The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds).' },
+  { kind: 'dns_record_failed', title: 'DNS record failed', unit: '', default_threshold: 0, default_for_seconds: 600, scoped: true, metrics: false, help: 'A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule\'s time (app is the domain\'s app; resolved when the name is in sync or no longer managed).' },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
@@ -4769,6 +4770,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     return structuredClone(domainSettings)
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/dns(\/sync)?$/))) return managedDNSMock(method, decodeURIComponent(m[1]), !!m[2], body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/domains(?:\/([^/]+)(\/verify)?)?$/))) {
     const pj = decodeURIComponent(m[1]), list = (domainClaims[pj] ??= [])
     const usedBy = (c) => apps.filter((a) => a.project === pj && a.domains.some((d) => c.status === 'verified' && (c.domain === d || (c.domain.startsWith('*.') && d.endsWith(c.domain.slice(1)))))).map((a) => a.id)
@@ -6680,6 +6682,74 @@ const domainClaims = {
     { domain: '*.shop.example.com', status: 'verified', token: 'a3f9c1d2e4b5', created: new Date(Date.now() - 30 * 86400e3).toISOString(), created_by: 'admin', verified: new Date(Date.now() - 30 * 86400e3).toISOString() },
     { domain: 'shop.example.org', status: 'pending', token: '5d1e8f0a7c2b4e6f9a3d1c8b0e7f2a4d', created: new Date(Date.now() - 3600e3).toISOString(), created_by: 'admin', tries: 0 },
   ],
+}
+
+// ---- managed DNS records of app domains ----
+const managedDNS = {
+  shop: { manage: true, updated: new Date(Date.now() - 6 * 86400e3).toISOString(), updated_by: 'admin', records: {
+    'pr-412.shop.example.com': { status: 'ok', zone: 'example.com', addresses: ['203.0.113.11', '203.0.113.12'], changed: new Date(Date.now() - 47 * 60e3).toISOString() },
+    'www.shop.example.com': { status: 'ok', zone: 'example.com', addresses: ['203.0.113.11', '203.0.113.12'], changed: new Date(Date.now() - 6 * 86400e3).toISOString() },
+    'api.shop.example.com': { status: 'conflict', zone: 'example.com', addresses: [], foreign: ['198.51.100.20'],
+      error: 'api.shop.example.com already has A records flotila did not create (198.51.100.20): flotila does not touch them; remove them at the DNS provider to let flotila manage the name' },
+    'staging.shop.example.com': { status: 'error', zone: 'example.com', addresses: [], error: 'add 203.0.113.12: Cloudflare: DNS Edit permission missing for zone example.com (403)' },
+    'api.staging.shop.example.com': { status: 'pending', addresses: [] },
+    'old.shop.example.com': { status: 'removing', zone: 'example.com', addresses: ['203.0.113.11'], apps: ['shop--production--legacy'] },
+  } },
+}
+function managedDNSMock(method, pj, sync, body) {
+  if (!projects.some((x) => x.name === pj)) fail(404, `project ${pj} not found`)
+  const st = (managedDNS[pj] ??= { manage: false, records: {} })
+  const targets = edgeDNS?.enabled ? edgeDNS.status.nodes.filter((n) => n.in_dns).map((n) => n.public_ip).sort() : []
+  const unavailable = !edgeDNS ? 'edge DNS is not set up (Edge page → Edge DNS): its provider and credentials manage the records' : !edgeDNS.enabled ? 'edge DNS is turned off (Edge page → Edge DNS)' : ''
+  if (method === 'PUT') {
+    if (body.manage && unavailable) fail(422, 'manage: ' + unavailable)
+    if (st.manage !== !!body.manage) Object.assign(st, { updated: new Date().toISOString(), updated_by: me.name })
+    st.manage = !!body.manage
+    for (const r of Object.values(st.records)) if (!st.manage && r.addresses.length) r.status = 'removing'
+  }
+  const now = new Date().toISOString()
+  if (sync) {
+    if (unavailable) fail(502, unavailable)
+    for (const [name, r] of Object.entries(st.records)) {
+      if (r.status === 'removing') { delete st.records[name]; continue }
+      if (r.status === 'pending') Object.assign(r, { status: 'ok', zone: 'example.com', addresses: targets, changed: now })
+      r.checked = now
+    }
+    st.checked = now
+  }
+  const reasonText = {
+    not_verified: 'not proven by this project: add the domain (or a *. wildcard above it) on the Domains card and verify its TXT record',
+    grandfathered: 'its claim was in use before verification was turned on, never proven with a TXT record: remove the claim and add it again to prove it',
+  }
+  const names = new Map()
+  for (const a of apps.filter((x) => x.project === pj)) {
+    for (const d of a.domains) {
+      const n = names.get(d) ?? { name: d, apps: [] }
+      n.apps.push(a.id)
+      names.set(d, n)
+    }
+  }
+  const claims = domainClaims[pj] ?? []
+  const out = []
+  for (const n of names.values()) {
+    const proven = claims.some((c) => c.status === 'verified' && !c.grandfathered && (c.domain === n.name || (c.domain.startsWith('*.') && n.name.endsWith(c.domain.slice(1)))))
+    const grand = claims.some((c) => c.status === 'verified' && c.grandfathered && c.domain === n.name)
+    const r = st.records[n.name]
+    const reason = proven ? '' : grand ? 'grandfathered' : 'not_verified'
+    const v = { name: n.name, apps: n.apps, managed: !reason && st.manage, addresses: [], checked: st.manage ? (r?.checked ?? new Date(Date.now() - 40e3).toISOString()) : undefined }
+    if (reason) Object.assign(v, { status: 'unmanaged', reason, message: reasonText[reason], checked: undefined })
+    else if (!st.manage) Object.assign(v, { status: r?.status === 'removing' ? 'removing' : 'off' })
+    else Object.assign(v, { status: r?.status ?? 'pending', message: r?.error, zone: r?.zone, foreign: r?.foreign, changed: r?.changed })
+    if (r) v.addresses = [...r.addresses]
+    out.push(v)
+  }
+  for (const [name, r] of Object.entries(st.records)) {
+    if (!names.has(name)) out.push({ name, apps: r.apps ?? [], managed: false, status: 'removing', zone: r.zone, addresses: [...r.addresses], checked: r.checked })
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name))
+  return { manage: st.manage, updated: st.updated, updated_by: st.updated_by, available: !unavailable, unavailable: unavailable || undefined,
+    provider: edgeDNS?.provider, provider_name: { cloudflare: 'Cloudflare', route53: 'AWS Route 53', hetzner: 'Hetzner DNS', digitalocean: 'DigitalOcean' }[edgeDNS?.provider],
+    targets, checked: st.manage ? (st.checked ?? new Date(Date.now() - 40e3).toISOString()) : undefined, names: out }
 }
 
 const ciTrust = {

@@ -49,12 +49,13 @@ type Server struct {
 	dbTags          func(ctx context.Context, image string) ([]string, error)
 	dbUpdateSameTag bool
 
-	upgradeMu sync.Mutex  // one upgrade step at a time per replica
-	latest    latestCache // newest Nomad, Consul and flotila releases
-	key       []byte      // session signing key, cached
-	logins    limiter
-	rates     rateLimiter // API rate limits (ratelimits.go)
-	sessCache sessionCache
+	upgradeMu  sync.Mutex  // one upgrade step at a time per replica
+	latest     latestCache // newest Nomad, Consul and flotila releases
+	key        []byte      // session signing key, cached
+	logins     limiter
+	rates      rateLimiter // API rate limits (ratelimits.go)
+	dnsBackoff dnsBackoff  // managed DNS after a provider's 429 (manageddns.go)
+	sessCache  sessionCache
 
 	uptimeState
 	secretsState
@@ -155,6 +156,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{project}/domains", s.need(A, s.addDomainClaim))
 	mux.HandleFunc("POST /api/projects/{project}/domains/{domain}/verify", s.need(A, s.verifyDomainClaim))
 	mux.HandleFunc("DELETE /api/projects/{project}/domains/{domain}", s.need(A, s.deleteDomainClaim))
+	// Managed DNS records of the project's app domains (manageddns.go).
+	mux.HandleFunc("GET /api/projects/{project}/dns", s.need(V, s.getManagedDNS))
+	mux.HandleFunc("PUT /api/projects/{project}/dns", s.need(A, s.putManagedDNS))
+	mux.HandleFunc("POST /api/projects/{project}/dns/sync", s.need(A, s.syncManagedDNS))
 	mux.HandleFunc("GET /api/domain-settings", s.need(V, s.getDomainSettings))
 	mux.HandleFunc("PUT /api/domain-settings", s.need(A, s.putDomainSettings))
 	mux.HandleFunc("GET /api/pricing", s.need(V, s.getPricing))

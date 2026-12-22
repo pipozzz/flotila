@@ -1373,6 +1373,19 @@ POST   /api/projects/{p}/domains  {"domain"} (example.com or *.example.com) → 
 POST   /api/projects/{p}/domains/{domain}/verify  looks up the TXT record → the claim, verified
                                  or with "error" saying what was found
 DELETE /api/projects/{p}/domains/{domain}  409 while verification is on and an app needs it
+GET    /api/projects/{p}/dns     managed DNS records of the project's app domains: {"manage",
+                                 "updated","updated_by","available","unavailable" (why edge DNS
+                                 cannot manage them),"provider","provider_name","targets":[edge
+                                 addresses],"checked","error","names":[{name,apps,managed,
+                                 status:ok|pending|waiting|conflict|no_zone|error|removing|off|
+                                 unmanaged,reason (unmanaged: not_verified|grandfathered|shared|
+                                 wildcard|edge_name|invalid|limit),message,zone,addresses (the
+                                 records flotila created),foreign,checked,changed,next}]}; see
+                                 [Managed DNS records](/guide/domains#managed-dns-records)
+PUT    /api/projects/{p}/dns     {"manage": bool} (admin of the project); 422 without edge DNS;
+                                 off: the loop deletes the records flotila created
+POST   /api/projects/{p}/dns/sync  reconcile the project's names now (admin of the project;
+                                 409 while another replica syncs) → the same as GET
 GET    /api/alerts               {"kinds":[{kind,title,unit,default_threshold,
                                  default_for_seconds,scoped,metrics,help}],"rules":[…,
                                  "builtin","modified"],"firing":[{key,rule,kind,name,

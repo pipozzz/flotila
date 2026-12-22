@@ -54,17 +54,28 @@ var Providers = map[string]string{
 type Credentials struct {
 	KeyID string
 	Token string
+	// Note is the comment new records get where the provider keeps one
+	// (Cloudflare, Hetzner; Route 53: the change's comment); "": Comment.
+	Note string
+}
+
+// note is the comment of new records.
+func note(n string) string {
+	if n == "" {
+		return Comment
+	}
+	return n
 }
 
 // New is the client of a provider (a key of Providers).
 func New(provider string, c Credentials) (Provider, error) {
 	switch provider {
 	case "cloudflare":
-		return &Cloudflare{Token: c.Token}, nil
+		return &Cloudflare{Token: c.Token, Note: c.Note}, nil
 	case "route53":
-		return &Route53{AccessKey: c.KeyID, SecretKey: c.Token}, nil
+		return &Route53{AccessKey: c.KeyID, SecretKey: c.Token, Note: c.Note}, nil
 	case "hetzner":
-		return &Hetzner{Token: c.Token}, nil
+		return &Hetzner{Token: c.Token, Note: c.Note}, nil
 	case "digitalocean":
 		return &DigitalOcean{Token: c.Token}, nil
 	}
@@ -84,6 +95,13 @@ func (e *APIError) Error() string { return fmt.Sprintf("%s: %s (%d)", e.Provider
 func Unauthorized(err error) bool {
 	var ae *APIError
 	return errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403)
+}
+
+// RateLimited reports whether err means the provider limits the requests
+// (429): the caller should back off.
+func RateLimited(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Status == 429
 }
 
 // NoZoneError: the credentials see no zone for a name.

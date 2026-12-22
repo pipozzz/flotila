@@ -28,6 +28,7 @@ const route53NS = "https://route53.amazonaws.com/doc/2013-04-01/"
 type Route53 struct {
 	AccessKey string
 	SecretKey string
+	Note      string // the comment of changes ("": Comment)
 	HTTP      *http.Client
 }
 
@@ -154,7 +155,7 @@ type r53Change struct {
 }
 
 func (c *Route53) change(ctx context.Context, z Zone, action string, s r53Set) error {
-	body := r53Change{NS: route53NS, Comment: Comment}
+	body := r53Change{NS: route53NS, Comment: note(c.Note)}
 	body.Changes = append(body.Changes, struct {
 		Action string `xml:"Action"`
 		Set    r53Set `xml:"ResourceRecordSet"`

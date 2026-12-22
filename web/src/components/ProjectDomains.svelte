@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Copy from './Copy.svelte'
+  import ManagedDNS from './ManagedDNS.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
@@ -121,4 +122,5 @@
   {#if on && data?.unverified_in_use?.length}
     <p class="mt-3 text-[12.5px] text-muted"><Icon name="alert" class="mr-1 inline size-3.5 text-warn" />In use without a claim (kept, but cannot be added to other apps): {#each data.unverified_in_use as d, i (d)}{i ? ', ' : ''}<span class="mono">{d}</span>{/each}</p>
   {/if}
+  <ManagedDNS {project} />
 </section>

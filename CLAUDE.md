@@ -1280,7 +1280,21 @@ project's `idle_days` (default 14, 0: no events/digest); a loop under a
 lease hourly per project keeps idle apps in `flotila/idle-apps/<project>`,
 `app_idle` once per window, digest section; Idle apps card on the project
 page with one-click Pause, Terraform `idle_days`; `app/idle.go`,
-`server/idle.go`, `store/idle.go`, `IdleApps.svelte`, docs/guide/costs.md).
+`server/idle.go`, `store/idle.go`, `IdleApps.svelte`, docs/guide/costs.md);
+managed DNS records of app domains (a project's opt-in `PUT
+/api/projects/{p}/dns {manage}` (admin): A records of its apps' domains and
+`redirect_from` at the addresses edge DNS has in DNS, through edge DNS's
+provider and credentials; only names the project proved by TXT (sole owner,
+not grandfathered, no other project's app, no wildcard/edge name, 100 max);
+only records flotila created, listed in `flotila/dns-records/<project>` and
+commented, a name with another A record left alone (`conflict`); a loop
+under a lease every minute, rechecks every 15 min, per-name backoff, a 429
+pauses the loop; deleted when unwanted on two passes (domain removed, app
+purged, claim gone, opt-in off), kept while the app is in the trash;
+`dns_record_failed` alert, `dns_records_changed` events, `.../dns/sync`;
+DNS records section of the Domains card; `edgedns/managed.go`,
+`server/manageddns.go`, `store/manageddns.go`, `ManagedDNS.svelte`,
+docs/guide/domains.md).
 
 What is planned next: the open GitHub issues.
 

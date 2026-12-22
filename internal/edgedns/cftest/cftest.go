@@ -66,6 +66,20 @@ func (s *Server) zoneOf(name string) string {
 	return s.zones[best]
 }
 
+// Comments lists the comments of name's A records, sorted.
+func (s *Server) Comments(name string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, r := range s.recs {
+		if r.Type == "A" && r.Name == name {
+			out = append(out, r.Comment)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // A lists the addresses of name's A records, sorted.
 func (s *Server) A(name string) []string {
 	s.mu.Lock()

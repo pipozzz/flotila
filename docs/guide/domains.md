@@ -83,3 +83,61 @@ again (409).
 A claim that an app's domains depend on cannot be removed (409 lists the
 apps): remove the domains from those apps first. Deleting a project removes
 its claims.
+
+## Managed DNS records
+
+With [edge DNS](/guide/edge#edge-dns) set up, flotila can also create the
+DNS records of a project's app domains: turn on **DNS records** on the
+project's Domains card (an admin of the project; API:
+`PUT /api/projects/{project}/dns {"manage": true}`). flotila then keeps an A
+record for each domain and `redirect_from` name of the project's apps,
+pointing at the same healthy edge nodes as the edge DNS names, through edge
+DNS's provider (Cloudflare, Route 53, Hetzner or DigitalOcean) and its
+credentials. Nothing else is stored: no second token.
+
+A name is managed only when all of these hold; otherwise the card shows it
+as skipped with the reason:
+
+- this project proved it with a TXT record: a verified claim of the project
+  covers it, no other project's claim covers it more specifically, and the
+  claim was not grandfathered (a grandfathered claim was never proven:
+  remove it and add it again). This holds whether or not verification is
+  required in the cluster;
+- no app of another project serves it;
+- it is not a wildcard (`*.example.com`) and not one of edge DNS's own
+  names;
+- it lies in a zone the edge DNS credentials can see (status **No zone**
+  otherwise);
+- the project manages at most 100 names.
+
+flotila only changes records it created itself. Each record it makes is
+listed in `flotila/dns-records/<project>` (and carries the comment
+`managed by flotila (app domain)` where the provider keeps comments). A name
+that already has an A record flotila did not create is left alone: its
+status is **Conflict**, with the addresses found, and the
+`dns_record_failed` alert fires after 10 minutes. Delete the other record at
+the provider (or remove the domain from the app) to resolve it. A CNAME on
+the name makes the provider refuse the A record (status **Failed**).
+
+When the edge nodes change, the records follow within a minute or two. Each
+name is also looked at again every 15 minutes, so a record deleted by hand
+comes back. Failures back off per name (1 minute doubling up to 30), and a
+`429` from the provider pauses the whole loop the same way. **Sync now**
+reconciles the project's names at once.
+
+Records are deleted when a name is no longer wanted:
+
+- the domain is removed from the app, or the app is purged (deleted without
+  the trash, purged from the trash, or expired there);
+- the project's claim is removed, or another project's claim takes the name;
+- the setting is turned off (the confirmation lists the names).
+
+A name must be unwanted on two passes in a row before its records go, so
+one bad read never deletes anything. An app **in the trash keeps its
+records**: its domains stay reserved while it is there, and restoring it
+must bring the site back without waiting for DNS. If edge DNS is turned off
+or removed, the records stay as they are until it works again; if it moves
+to another provider, the records at the old one are left there (flotila has
+no credentials for it any more) and the names start over at the new one.
+
+Changes are recorded in the event log as `dns_records_changed`.
