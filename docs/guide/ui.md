@@ -38,7 +38,7 @@ then the pages grouped by what you do there:
 | Deliver | Rollouts, Watches, Approvals, Templates |
 | Observe | Logs, Traces, Uptime, Events |
 | Respond | Incidents, On-call, Security, Access |
-| Admin (admins only) | Users, Notifications, Cluster, Edge, Components, Autoscaling, System |
+| Admin (admins only) | Setup (until it is finished), Users, Notifications, Cluster, Edge, Components, Autoscaling, System |
 
 Every section header is a button that collapses it (Enter or Space with the
 keyboard); which ones are collapsed is remembered in the browser, and the
@@ -58,6 +58,28 @@ every page, marked "not set up yet", and the sidebar's footnote says how
 many are left out. Approvals and Access also show up while something waits
 there. What your role may open is unchanged: the Admin section is for
 admins only.
+
+## First run and the empty Overview
+
+While nobody has an account, the sign-in page opens on the install token;
+signing in with it leads to the **Setup** page: your admin account (with
+an authenticator app or a passkey), the backup repository, a notification
+channel, the build registry and the first project, each with **Skip for
+now**. Steps are done when the cluster has the thing, wherever it was set
+up. Until every step is done or skipped, admins see a **Setup checklist**
+on the Overview (with the [health checks](/guide/cluster#health-checks)
+that fail or warn) and **Setup** in the sidebar with its progress; **Hide**
+on the checklist ends both (the page stays in the command palette). See
+[First-run setup](/guide/getting-started#first-run-setup).
+
+With no project yet, the Overview shows three ways to start instead of
+empty counters: **New project**, **From a template** and **Install the
+CLI** (the install command to copy, and `flotila login` with this
+address). People without the admin role are told to ask an admin for a
+project.
+
+The demo (`?mock&fresh`) walks through all of it: any token of 8 or more
+characters is the install token, and the steps follow what you set up.
 
 ## Concurrent edits
 

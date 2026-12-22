@@ -20,7 +20,7 @@ API.
 |---|---|---|
 | [1. Before you start](#_1-before-you-start) | a server, a domain, a repository | 3 min |
 | [2. Bootstrap the server](#_2-bootstrap-the-server) | Docker, Nomad, Consul and flotila in one command | 5 min |
-| [3. Sign in](#_3-sign-in-and-make-yourself-an-admin) | your own admin account instead of the install token | 1 min |
+| [3. Sign in](#_3-sign-in-and-make-yourself-an-admin) | your own admin account instead of the install token, the setup checklist | 2 min |
 | [4a. Deploy from the UI](#_4a-deploy-from-the-ui) or [4b. from the CLI](#_4b-deploy-from-the-command-line) | a project, a database, an app | 5 min |
 | [5. Push a change](#_5-push-a-change) | a new build and a rolling deploy | 2 min |
 
@@ -175,7 +175,7 @@ flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
   Open      https://admin.example.com
             (the certificate comes from Let's Encrypt within a minute of DNS pointing here)
   Sign in   with the install token: sudo cat /etc/flotila/flotila-token
-            then add your user under Users (and turn on two-factor sign-in)
+            the Setup page then creates your admin account (with two-factor sign-in)
   CLI       flotila login https://admin.example.com
 
 Health (flotila doctor):
@@ -222,21 +222,44 @@ changes what differs.
 Open `https://admin.example.com`. The first request can take a few seconds
 while the edge gets its certificate.
 
-1. The sign-in page asks for an **API token**. Paste the install token
-   (`sudo cat /etc/flotila/flotila-token` on the server) and sign in. You
-   land on **Overview**, which is empty, with a **New project** button.
-2. The install token is the cluster's master key: use it once, then keep
-   it in a safe place. Open **Users** → **Add the first user**: a username,
-   role **admin** and a password. **Add user**.
-3. Sign out and sign in again with the username and password (**or with a
-   password** on the sign-in page). Now everything you do is recorded
-   under your name in the audit log.
+1. While nobody has an account, the sign-in page opens on the **install
+   token** ("No users yet"). Paste it (`sudo cat /etc/flotila/flotila-token`
+   on the server) and **Sign in and set up**. You land on the **Setup**
+   page.
+2. **Admin account**: a username and a password (at least 10 characters).
+   **Create the admin account and sign in** creates it and signs you in
+   with it: the install token is dropped from the browser, and everything
+   you do is recorded under your name in the audit log. Keep the install
+   token in a safe place: it is the cluster's master key.
+3. Still in that step, add a second factor: an authenticator app (scan the
+   QR code, keep the recovery codes) or a passkey. An admin account
+   without one is the most common way a platform gets taken over.
 
-::: tip Turn on two-factor sign-in now
-**Account** → two-factor sign-in (an authenticator app) or a passkey. An
-admin account without it is the most common way a platform gets taken
-over. See [Users and sign-in](/guide/sign-in).
-:::
+Once your admin account works, consider limiting the install token to
+emergencies (**Users** → **Hardening** → *Break-glass only*): see
+[Hardening](/guide/hardening#the-root-token).
+
+### First-run setup
+
+The Setup page (Admin → **Setup** in the sidebar, or search for it with
+⌘K) lists five steps; each one can be done now, done later elsewhere, or
+skipped with **Skip for now** (and **Undo skip**):
+
+| Step | Done when | Here or elsewhere |
+|---|---|---|
+| Admin account | an admin account exists | Users |
+| Backup repository | the primary repository is set | System, `bootstrap.sh --backup-repo` |
+| Notification channel | a channel exists (Slack, Discord, Teams, Mattermost, Google Chat or a webhook here; every kind on Notifications) | Notifications |
+| Build registry | builds have a registry to push to (bootstrap.sh installs one unless `--no-registry`) | Components |
+| First project | a project exists | Overview → New project |
+
+Whether a step is done is read from the cluster each time, so work done
+on another page, with the CLI or by another admin counts. Until every
+step is done or skipped, the **Overview** shows a **Setup checklist** next
+to what the [health checks](/guide/cluster#health-checks) find; **Hide**
+takes it away for good (the Setup page stays in search). An empty
+Overview offers a new project, a template and the CLI instead of empty
+counters.
 
 Now choose your path: [the UI](#_4a-deploy-from-the-ui) or
 [the command line](#_4b-deploy-from-the-command-line).

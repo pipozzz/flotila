@@ -28,6 +28,7 @@
 //   #/components             flotila's own jobs: state, remove (admin)
 //   #/edge                   edge nodes, certificates, routes, settings (admin)
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
+//   #/setup                  first-run setup: admin, backups, notifications, registry, project (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
 //   #/templates              app templates (admins manage custom ones)
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
@@ -56,6 +57,7 @@ function parse(h) {
     case 'import': return { name: 'importCompose', project: parts[1], env: parts[2], from: new URLSearchParams(qs).get('from') ?? 'compose' }
     case 'templates': return { name: 'templates' }
     case 'system': return { name: 'system' }
+    case 'setup': return { name: 'setup', step: parts[1] }
     case 'cluster': return { name: 'cluster' }
     case 'edge': return { name: 'edge' }
     case 'components': return { name: 'components' }
@@ -105,6 +107,7 @@ export const href = {
   importCompose: (p, e, from) => `#/import${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}${from && from !== 'compose' ? `?from=${from}` : ''}`,
   templates: () => '#/templates',
   system: () => '#/system',
+  setup: (step) => '#/setup' + (step ? '/' + encodeURIComponent(step) : ''),
   cluster: () => '#/cluster',
   edge: () => '#/edge',
   components: () => '#/components',

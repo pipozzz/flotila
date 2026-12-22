@@ -131,6 +131,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/ci-token", s.open(s.ciToken))
 	mux.HandleFunc("POST /api/login/passkey/options", s.open(s.passkeyLoginOptions))
 	mux.HandleFunc("POST /api/login/passkey", s.open(s.passkeyLogin))
+	mux.HandleFunc("GET /api/login/hint", s.open(s.loginHint))             // {"no_users"}: the login screen opens on the install token
+	mux.HandleFunc("GET /api/setup", s.need(A, s.getSetup))                // first-run setup steps: done, skipped or todo
+	mux.HandleFunc("PATCH /api/setup", s.need(A, s.patchSetup))            // skip a step (or take it back), dismiss the checklist
+	mux.HandleFunc("POST /api/setup/admin", s.need(A, s.createSetupAdmin)) // the first admin account (never replaces one)
 	mux.HandleFunc("GET /api/system", s.need(V, s.system))
 	mux.HandleFunc("GET /api/openapi.json", s.need(V, s.getOpenAPI)) // this description (routes, roles, scopes, schemas)
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))

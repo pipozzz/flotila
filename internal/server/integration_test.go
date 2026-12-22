@@ -21716,6 +21716,71 @@ envVarGroups:
 		}
 	})
 
+	run("first-run setup", func(t *testing.T) {
+		// The login hint answers one boolean without sign-in; the setup
+		// steps are worked out from the cluster; skips and the dismissal
+		// are kept check-and-set in flotila/setup; the first admin is
+		// created only under a free name and signs in with its password.
+		root.t = t
+		old, _ := s.store.GetVar("default", "flotila/setup")
+		defer s.store.PutVar("default", "flotila/setup", old)
+		s.store.PutVar("default", "flotila/setup", nil)
+		hint := anon.must(200, "GET", "/api/login/hint", nil).(map[string]any)
+		if _, ok := hint["no_users"].(bool); !ok || len(hint) != 1 {
+			t.Fatalf("hint: %v", hint)
+		}
+		v := root.must(200, "GET", "/api/setup", nil)
+		steps, _ := get(v, "steps").([]any)
+		if len(steps) != 5 || get(v, "total") != float64(5) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
+			t.Fatalf("setup: %v", v)
+		}
+		state := func(v any, id string) any {
+			for _, st := range get(v, "steps").([]any) {
+				if get(st, "id") == id {
+					return get(st, "state")
+				}
+			}
+			return nil
+		}
+		root.must(200, "PUT", "/api/projects/itsetup", map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/itsetup", nil)
+		if st := state(root.must(200, "GET", "/api/setup", nil), "project"); st != "done" {
+			t.Fatalf("project step with a project: %v", st)
+		}
+		v = root.must(200, "PATCH", "/api/setup", map[string]any{"steps": map[string]any{"notifications": "skipped"}, "dismissed": true})
+		if st := state(v, "notifications"); st != "skipped" && st != "done" || get(v, "dismissed", "by") != "root" {
+			t.Fatalf("skip + dismiss: %v", v)
+		}
+		v = root.must(200, "PATCH", "/api/setup", map[string]any{"steps": map[string]any{"notifications": "todo"}, "dismissed": false})
+		if st := state(v, "notifications"); st == "skipped" || get(v, "dismissed") != nil {
+			t.Fatalf("undone: %v", v)
+		}
+		root.must(422, "PATCH", "/api/setup", map[string]any{"steps": map[string]any{"edge": "skipped"}})
+
+		pw := "it-setup-password-1"
+		root.must(201, "POST", "/api/setup/admin", map[string]any{"username": "itsetupadm", "password": pw})
+		defer root.call("DELETE", "/api/users/itsetupadm", nil)
+		root.must(409, "POST", "/api/setup/admin", map[string]any{"username": "itsetupadm", "password": "another-password-2"})
+		root.must(422, "POST", "/api/setup/admin", map[string]any{"username": "root", "password": pw})
+		if get(anon.must(200, "GET", "/api/login/hint", nil), "no_users") != false {
+			t.Fatal("hint with an account")
+		}
+		adm := sessionClient(t, root.base)
+		if me := adm.must(200, "POST", "/api/login", map[string]any{"username": "itsetupadm", "password": pw}); get(me, "role") != "admin" {
+			t.Fatalf("login: %v", me)
+		}
+		if st := state(adm.must(200, "GET", "/api/setup", nil), "admin"); st != "done" {
+			t.Fatalf("admin step: %v", st)
+		}
+		root.must(200, "PUT", "/api/users/itsetupdep", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itsetupdep", nil)
+		tok := root.must(200, "POST", "/api/users/itsetupdep/tokens", map[string]any{"name": "ci"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "GET", "/api/setup", nil)
+		dep.must(403, "PATCH", "/api/setup", map[string]any{"dismissed": true})
+		dep.must(403, "POST", "/api/setup/admin", map[string]any{"username": "itsetupx", "password": pw})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -71,11 +71,15 @@ async function req(method, path, body, { raw = false, signal, text = false, blob
     }
   }
   const headers = body !== undefined ? { 'Content-Type': blob ? (body.type || 'application/octet-stream') : text ? 'application/yaml' : 'application/json' } : {}
+  const sent = token
   if (token) headers.Authorization = `Bearer ${token}`
   if (token && breakGlass) headers['X-Flotila-Break-Glass'] = breakGlass
   if (ifMatch) headers['If-Match'] = ifMatch
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text || blob ? body : JSON.stringify(body) })
-  if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); setBreakGlass(''); onUnauthorized() }
+  // A 401 for a token this tab has since dropped (the first-run setup
+  // swaps the install token for the new admin's session; a poll still in
+  // flight with the token can meet break-glass mode) signs nobody out.
+  if (r.status === 401 && !path.startsWith('/api/login') && (!sent || sent === token)) { setToken(''); setBreakGlass(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
@@ -136,6 +140,14 @@ export const api = {
     setToken(t); setBreakGlass(reason)
     try { return await req('GET', '/api/me') } catch (e) { setToken(''); setBreakGlass(''); throw e }
   },
+  // No sign-in: {no_users} (only the install token signs in yet).
+  loginHint: () => req('GET', '/api/login/hint'),
+  // First-run setup (admin): {steps:[{id,title,state,detail,skipped}], done, total, complete, dismissed, no_users}.
+  setup: () => req('GET', '/api/setup'),
+  // changes: {steps: {<id>: 'skipped'|'todo'}} and/or {dismissed: bool}.
+  patchSetup: (changes) => req('PATCH', '/api/setup', changes),
+  // The first admin account (409 when the name is taken).
+  setupAdmin: (username, password) => req('POST', '/api/setup/admin', { username, password }),
   logout: () => { setToken(''); setBreakGlass(''); return req('POST', '/api/logout') },
 
   projects: () => req('GET', '/api/projects'),

@@ -22,6 +22,7 @@
   import ImportCompose from './routes/ImportCompose.svelte'
   import Templates from './routes/Templates.svelte'
   import System from './routes/System.svelte'
+  import Setup from './routes/Setup.svelte'
   import Watches from './routes/Watches.svelte'
   import Uptime from './routes/Uptime.svelte'
   import Oncall from './routes/Oncall.svelte'
@@ -53,6 +54,7 @@
   import { api, isMock } from './lib/api.js'
   import { session, fleet, can, checkSession, startPolling, stopPolling } from './lib/data.svelte.js'
   import { sys, loadSystem } from './lib/system.svelte.js'
+  import { loadSetup } from './lib/setup.svelte.js'
   import { route, href } from './lib/router.svelte.js'
   import { appHealth, dbHealth } from './lib/format.js'
   import { applyTheme } from './lib/theme.svelte.js'
@@ -121,7 +123,7 @@
     untrack(() => { if (id && collapsed.includes(id)) { collapsed = collapsed.filter((x) => x !== id); saveCollapsed(collapsed) } })
   })
   // Pages left out because their part is not set up (in the palette).
-  const hidden = $derived(navSections.flatMap((sec) => sec.items.filter((it) => allowed(sec, it) && !setUp(it) && !it.match(cur))))
+  const hidden = $derived(navSections.flatMap((sec) => sec.items.filter((it) => allowed(sec, it) && !it.quiet && !setUp(it) && !it.match(cur))))
   const hiddenCount = $derived(hidden.length)
   const hiddenTitles = $derived(hidden.map((it) => it.title).join(', '))
   // What is set up changes rarely: read again on navigation, at most once a minute.
@@ -131,7 +133,7 @@
   $effect(() => {
     route.current
     const who = session.me?.name
-    if (who && !blocked && (who !== sysFor || Date.now() - sysAt > 60000)) { sysFor = who; sysAt = Date.now(); loadSystem() }
+    if (who && !blocked && (who !== sysFor || Date.now() - sysAt > 60000)) { sysFor = who; sysAt = Date.now(); loadSystem(); if (can.admin()) loadSetup() }
   })
 </script>
 
@@ -228,7 +230,7 @@
                   <a href={it.to()} aria-current={here ? 'page' : undefined}
                     class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {here ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
                     <Icon name={it.icon} /> <span class="flex-1 truncate">{it.title}</span>
-                    {#if !setUp(it)}<span class="text-[11px] text-faint" title="Not set up yet: shown while open, otherwise in search (⌘K)">not set up</span>{/if}
+                    {#if !setUp(it) && !it.quiet}<span class="text-[11px] text-faint" title="Not set up yet: shown while open, otherwise in search (⌘K)">not set up</span>{/if}
                     {#if b}<span class="rounded-full px-1.5 text-[11px] font-semibold {b.tone === 'ok' ? 'bg-ok/15 text-ok' : 'bg-info/15 text-info'}" title={b.title}>{b.n}</span>{/if}
                   </a>
                 </li>
@@ -301,7 +303,7 @@
           </p>
         </div>
       {/if}
-      {#if can.admin() && sys.info?.backup_repository === false && !noBackupsHidden && cur.name !== 'system'}
+      {#if can.admin() && sys.info?.backup_repository === false && !noBackupsHidden && cur.name !== 'system' && cur.name !== 'setup'}
         <div role="alert" class="border-b border-bad/30 bg-bad/10 px-4 py-2 text-[13px] sm:px-6 lg:px-10">
           <p class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-2">
             <span class="text-bad"><Icon name="alert" class="size-4" /></span>
@@ -388,6 +390,8 @@
           {#key cur.id ?? 'new'}<WatchForm id={cur.id} />{/key}
         {:else if cur.name === 'system' && can.admin()}
           <System />
+        {:else if cur.name === 'setup' && can.admin()}
+          <Setup step={cur.step} />
         {:else if cur.name === 'templates'}
           <Templates />
         {:else if cur.name === 'tplDeploy'}

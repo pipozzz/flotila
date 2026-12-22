@@ -13,6 +13,9 @@
   import { loadSystem } from '../lib/system.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
+  // embedded: inside another page's step (Setup): no heading, no top margin.
+  // onchange: after a save, test or removal.
+  let { embedded = false, onchange } = $props()
   let c = $state(null)
   let loadError = $state('')
   const load = () => api.backupRepository().then((v) => { c = v; loadError = '' }).catch((e) => (loadError = e.message))
@@ -64,7 +67,7 @@
       toast('Backup repository saved · testing it')
       for (const w of warnings ?? []) toast(w, 'bad', 8000)
       if (password) { newPassword = password; stored = false; pwOpen = true }
-      loadSystem()
+      loadSystem(); onchange?.()
     } catch (e) { saveError = e.message } finally { saving = false }
   }
   let testing = $state(false)
@@ -74,17 +77,17 @@
   }
   let rmOpen = $state(false)
   async function remove() {
-    try { c = await api.putBackupRepository({ repository: '' }); rmOpen = false; toast('Backup repository removed'); loadSystem() } catch (e) { toast(e.message, 'bad') }
+    try { c = await api.putBackupRepository({ repository: '' }); rmOpen = false; toast('Backup repository removed'); loadSystem(); onchange?.() } catch (e) { toast(e.message, 'bad') }
   }
   const t = $derived(c?.test)
   const noRepo = $derived(t?.status === 'failed' && /test again with init/.test(t.error ?? ''))
 </script>
 
-<section class="mt-10" aria-labelledby="h-brepo" id="backup-repository">
+<section class={embedded ? '' : 'mt-10'} aria-labelledby={embedded ? undefined : 'h-brepo'} aria-label={embedded ? 'Backup repository' : undefined} id="backup-repository">
   <div class="flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h2 id="h-brepo" class="text-[18px] font-semibold tracking-tight">Backup repository</h2>
-      <p class="mt-1 max-w-2xl text-[13px] text-muted">The encrypted restic repository every database and volume backup goes to, and the hourly snapshots of flotila's own state. S3-compatible storage (AWS, Backblaze B2, Cloudflare R2, MinIO) or a restic REST server.</p>
+      {#if !embedded}<h2 id="h-brepo" class="text-[18px] font-semibold tracking-tight">Backup repository</h2>{/if}
+      <p class="{embedded ? '' : 'mt-1'} max-w-2xl text-[13px] text-muted">The encrypted restic repository every database and volume backup goes to, and the hourly snapshots of flotila's own state. S3-compatible storage (AWS, Backblaze B2, Cloudflare R2, MinIO) or a restic REST server.</p>
     </div>
     <button type="button" class="btn-ghost border border-line" onclick={edit} disabled={!c}><Icon name={c?.configured ? 'settings' : 'plus'} class="size-3.5" />{c?.configured ? 'Change' : 'Set up'}</button>
   </div>

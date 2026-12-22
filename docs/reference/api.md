@@ -31,6 +31,24 @@ POST   /api/login/passkey        {"state","id","client_data_json","authenticator
                                  "signature","user_handle"} → session cookie; the state from
                                  the options or from the "passkey" a password sign-in with 2FA
                                  returns next to totp_required
+GET    /api/login/hint           no sign-in: {"no_users":true|false}, whether nobody has an
+                                 account yet (the login screen then opens on the install
+                                 token); nothing else, false when it cannot be read
+GET    /api/setup                first-run setup (admin): {"steps":[{"id" (admin, backups,
+                                 notifications, registry, project),"title","state" (done: the
+                                 cluster has it; skipped; todo),"detail","skipped":{"at","by"}}],
+                                 "done" (done or skipped),"total","complete","dismissed":{"at",
+                                 "by"},"no_users"}; done is read from the cluster every time,
+                                 see [First-run setup](/guide/getting-started#first-run-setup)
+PATCH  /api/setup                {"steps":{"<id>":"skipped"|"todo"},"dismissed":bool} (admin):
+                                 skip a step or take the skip back, hide or show the
+                                 Overview's checklist; written check-and-set in flotila/setup
+                                 → the GET view; 422 unknown steps or states
+POST   /api/setup/admin          {"username","password"} (admin, usually the install token):
+                                 a new admin account → 201 {"name","role"}; 409 when the name
+                                 is taken (an existing account is never changed here), 422
+                                 invalid or reserved name (root, dev), password under 10 or
+                                 over 256 characters; 403 for an admin limited to projects
 POST   /api/logout               ends the session (its record too)
 GET    /api/me                   name, role (account-wide), projects (visible; none = all),
                                  project_roles (the role per project where it differs), teams,

@@ -3,6 +3,8 @@
   import Health from '../components/Health.svelte'
   import NewProject from '../components/NewProject.svelte'
   import SLOList from '../components/SLOList.svelte'
+  import SetupChecklist from '../components/SetupChecklist.svelte'
+  import Copy from '../components/Copy.svelte'
   import { fleet, session, can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, healthTone, dbKind } from '../lib/format.js'
@@ -27,7 +29,46 @@
     return { apps, dbs, hs }
   }
   const tone = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-info', muted: 'bg-line-strong' }
+  // Nothing here yet: a guide instead of 0/0 cards.
+  const empty = $derived(fleet.projects.length === 0)
+  const cli = 'curl -fsSL https://flotila.dev/cli.sh | sh'
 </script>
+
+{#if empty}
+<div class="animate-rise">
+  <p class="text-[13px] text-muted">{greet}, {session.me.name}</p>
+  <h1 class="mt-1 text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]" style="text-wrap:balance">Welcome aboard. Nothing runs here yet.</h1>
+  <p class="mt-2 max-w-2xl text-[14px] text-muted">{can.admin() ? 'Start with a project: it holds environments such as production and staging, and the apps and databases in them.' : 'No project is shared with you yet. Ask an admin to create one or to give you access; meanwhile, set up the command line.'}</p>
+</div>
+
+{#if can.admin()}<SetupChecklist />{/if}
+
+<section aria-label="Get started" class="mt-7 grid gap-4 md:grid-cols-3">
+  <article class="card animate-rise flex flex-col p-5" style="animation-delay:60ms">
+    <span class="flex size-10 items-center justify-center rounded-xl bg-accent/15 text-accent"><Icon name="grid" class="size-5" /></span>
+    <h2 class="mt-3 text-[15px] font-semibold">New project</h2>
+    <p class="mt-1 flex-1 text-[13px] text-muted">A name and its environments. Then add an app from an image or a git repository, and a database.</p>
+    <div class="mt-4">
+      {#if can.admin()}<NewProject />{:else}<span class="text-[12.5px] text-faint">Projects are created by admins.</span>{/if}
+    </div>
+  </article>
+  <article class="card animate-rise flex flex-col p-5" style="animation-delay:110ms">
+    <span class="flex size-10 items-center justify-center rounded-xl bg-info/15 text-info"><Icon name="template" class="size-5" /></span>
+    <h2 class="mt-3 text-[15px] font-semibold">From a template</h2>
+    <p class="mt-1 flex-1 text-[13px] text-muted">Ghost, WordPress, n8n, Plausible, Umami, Grafana and more, with their database, in one step.</p>
+    <div class="mt-4"><a href={href.templates()} class="btn-outline h-8 text-[12.5px]"><Icon name="template" class="size-3.5" />Browse templates</a></div>
+  </article>
+  <article class="card animate-rise flex flex-col p-5" style="animation-delay:160ms">
+    <span class="flex size-10 items-center justify-center rounded-xl bg-surface-3 text-ink"><Icon name="terminal" class="size-5" /></span>
+    <h2 class="mt-3 text-[15px] font-semibold">Install the CLI</h2>
+    <p class="mt-1 flex-1 text-[13px] text-muted">Deploy, follow logs and open a shell from your laptop or CI. Then <code class="mono text-[12px]">flotila login {location.origin}</code>.</p>
+    <div class="mt-4 flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-1.5">
+      <code class="mono min-w-0 flex-1 truncate text-[12px]" title={cli}>{cli}</code>
+      <Copy text={cli} label="Copy the install command" />
+    </div>
+  </article>
+</section>
+{:else}
 
 <div class="animate-rise">
   <p class="text-[13px] text-muted">{greet}, {session.me.name}</p>
@@ -35,6 +76,8 @@
     {#if bad === 0}The whole fleet is healthy.{:else}{bad} {bad === 1 ? 'thing needs' : 'things need'} your attention.{/if}
   </h1>
 </div>
+
+{#if can.admin()}<SetupChecklist />{/if}
 
 <div class="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
   {#each [
@@ -129,3 +172,4 @@
     <SLOList />
   </section>
 </div>
+{/if}

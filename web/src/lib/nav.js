@@ -7,6 +7,7 @@ import { href } from './router.svelte.js'
 import { sys } from './system.svelte.js'
 import { approvals } from './approvals.svelte.js'
 import { session, can } from './data.svelte.js'
+import { setup, setupOpen } from './setup.svelte.js'
 
 // it: id, title (sidebar), find (palette title), icon, to(), match(route),
 // feature (a key of features), admin, badge() → { n, title, tone }.
@@ -32,6 +33,8 @@ export const navSections = [
       badge: () => session.me?.elevations?.length ? { n: session.me.elevations.length, title: 'elevated access in force', tone: 'ok' } : null },
   ] },
   { id: 'admin', title: 'Admin', admin: true, items: [
+    { id: 'setup', title: 'Setup', find: 'Setup: first-run checklist', icon: 'rocket', quiet: true, shown: () => setupOpen(), to: () => href.setup(), match: (c) => c.name === 'setup',
+      badge: () => setupOpen() ? { n: `${setup.status.done}/${setup.status.total}`, title: 'setup steps done or skipped', tone: 'info' } : null },
     { id: 'users', title: 'Users', find: 'Users and teams', icon: 'users', to: () => href.users(), match: (c) => c.name === 'users' },
     { id: 'notifications', title: 'Notifications', icon: 'send', to: () => href.notifications(), match: (c) => c.name === 'notifications' },
     { id: 'cluster', title: 'Cluster', find: 'Cluster: nodes and servers', icon: 'server', to: () => href.cluster(), match: (c) => c.name === 'cluster' },
@@ -48,7 +51,10 @@ export const allowed = (sec, it) => !(sec.admin || it.admin) || can.admin()
 
 // setUp: the page's feature is set up (or nothing says it is not). Pages
 // with something waiting (an approval, an elevation) count as set up.
+// shown(): a page only in the sidebar while it has something to do (Setup);
+// quiet ones are left out of the "more pages" count.
 export function setUp(it) {
+  if (it.shown) return it.shown()
   if (!it.feature) return true
   if (sys.info?.features?.[it.feature] !== false) return true
   return !!it.badge?.()

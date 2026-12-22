@@ -4,6 +4,7 @@
   import { api, isMock } from '../lib/api.js'
   import { tick } from 'svelte'
   import { session } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
   import { getPasskey, passkeysSupported, cancelled } from '../lib/webauthn.js'
 
   let mode = $state('password')
@@ -35,6 +36,14 @@
     history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '') + location.hash)
   }
   api.sso().then((p) => (providers = p ?? [])).catch(() => {})
+  // Nobody has an account yet (a fresh install): open on the install
+  // token, and go on to the Setup page once signed in.
+  let firstRun = $state(false)
+  api.loginHint().then(async (h) => {
+    if (!h?.no_users) return
+    firstRun = true; mode = 'token'; error = ''
+    await tick(); tokenEl?.focus()
+  }).catch(() => {})
 
   async function submit(e) {
     e.preventDefault()
@@ -48,6 +57,7 @@
     busy = true; error = ''
     try {
       session.me = mode === 'token' ? await api.tokenLogin(token.trim(), needReason ? reason.trim() : '') : await api.login(username, password, needCode ? code.trim() : undefined)
+      if (firstRun && mode === 'token' && session.me?.role === 'admin') location.hash = href.setup()
     } catch (err) {
       if (mode === 'token' && err.status === 401 && err.body?.code === 'break_glass_required') {
         if (needReason) error = err.message
@@ -133,8 +143,8 @@
   <div class="flex items-center justify-center p-6">
     <form onsubmit={submit} class="animate-rise w-full max-w-sm">
       <div class="mb-8 flex items-center gap-3 lg:hidden"><Logo class="size-9" /><span class="text-lg font-semibold">flotila</span></div>
-      <h1 class="text-2xl font-semibold tracking-tight">{needCode ? 'Two-factor code' : 'Sign in'}</h1>
-      <p class="mt-1.5 text-muted">{mode === 'token' ? 'With an API token or the install token.' : needCode ? `Enter the code from your authenticator app for ${username}.` : 'Welcome back aboard.'}</p>
+      <h1 class="text-2xl font-semibold tracking-tight">{needCode ? 'Two-factor code' : firstRun && mode === 'token' ? 'Welcome aboard' : 'Sign in'}</h1>
+      <p class="mt-1.5 text-muted">{firstRun && mode === 'token' ? 'No users yet. Sign in with the install token to set up flotila and create your admin account.' : mode === 'token' ? 'With an API token or the install token.' : needCode ? `Enter the code from your authenticator app for ${username}.` : 'Welcome back aboard.'}</p>
 
       {#if providers.length && mode === 'password' && !needCode}
         <div class="mt-8 grid gap-2">
@@ -154,9 +164,13 @@
 
       {#if mode === 'token'}
         <div class="mt-8">
-          <label for="t" class="mb-1.5 block text-[13px] font-medium">API token</label>
-          <input id="t" bind:this={tokenEl} class="input mono" type="password" bind:value={token} autocomplete="off" spellcheck="false" placeholder="flt_… or FLOTILA_TOKEN" required />
-          <p class="mt-1.5 text-[12.5px] text-faint">Kept for this browser tab only. On a fresh install, sign in with <code>FLOTILA_TOKEN</code> and add users.</p>
+          <label for="t" class="mb-1.5 block text-[13px] font-medium">{firstRun ? 'Install token' : 'API token'}</label>
+          <input id="t" bind:this={tokenEl} class="input mono" type="password" bind:value={token} autocomplete="off" spellcheck="false" placeholder={firstRun ? 'FLOTILA_TOKEN' : 'flt_… or FLOTILA_TOKEN'} required />
+          {#if firstRun}
+            <p class="mt-1.5 text-[12.5px] text-faint">The installer printed it; on the server: <code class="whitespace-nowrap">sudo cat /etc/flotila/flotila-token</code>. Kept for this browser tab only.</p>
+          {:else}
+            <p class="mt-1.5 text-[12.5px] text-faint">Kept for this browser tab only. On a fresh install, sign in with <code>FLOTILA_TOKEN</code> and add users.</p>
+          {/if}
           {#if needReason}
             <div class="mt-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2.5">
               <label for="bg" class="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium"><Icon name="alert" class="size-3.5 text-warn" />Break-glass reason</label>
@@ -188,7 +202,7 @@
         <p role="alert" class="mt-4 flex items-center gap-2 rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px] text-bad"><Icon name="alert" />{error}</p>
       {/if}
       <button class="btn-primary mt-6 h-10 w-full text-[14px]" disabled={busy}>
-        {busy ? 'Signing in…' : needCode ? 'Verify' : 'Sign in'}
+        {busy ? 'Signing in…' : needCode ? 'Verify' : firstRun && mode === 'token' ? 'Sign in and set up' : 'Sign in'}
       </button>
       {#if needCode && pk2fa && canPasskey}
         <button type="button" onclick={() => passkey(pk2fa)} disabled={busy} class="btn-ghost mt-3 h-10 w-full justify-center border border-line text-[14px]"><Icon name="fingerprint" class="size-4" />Use a passkey instead</button>
