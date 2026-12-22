@@ -148,13 +148,19 @@ func inWindow(l store.Layer, lt time.Time) bool {
 // onCallAt is who is on call at t and why ("override", "layer N"); ""
 // when nobody is.
 func onCallAt(sc *store.Schedule, t time.Time) (string, string) {
+	return onCallIn(sc, scheduleLoc(sc), t)
+}
+
+// onCallIn is onCallAt with the schedule's location loaded (shifts asks
+// minute by minute).
+func onCallIn(sc *store.Schedule, loc *time.Location, t time.Time) (string, string) {
 	for i := len(sc.Overrides) - 1; i >= 0; i-- {
 		o := sc.Overrides[i]
 		if !t.Before(o.From) && t.Before(o.Until) {
 			return o.User, "override"
 		}
 	}
-	lt := t.In(scheduleLoc(sc))
+	lt := t.In(loc)
 	for i := len(sc.Layers) - 1; i >= 0; i-- {
 		l := sc.Layers[i]
 		if t.Before(l.Start) || len(l.Users) == 0 || !inWindow(l, lt) {
@@ -182,9 +188,10 @@ type shift struct {
 // shifts lists who is on call from from to to, to the minute.
 func shifts(sc *store.Schedule, from, to time.Time) []shift {
 	out := []shift{}
+	loc := scheduleLoc(sc)
 	t := from.Truncate(time.Minute)
 	for ; t.Before(to); t = t.Add(time.Minute) {
-		u, src := onCallAt(sc, t)
+		u, src := onCallIn(sc, loc, t)
 		if n := len(out); n > 0 && out[n-1].User == u && out[n-1].Source == src {
 			out[n-1].End = t.Add(time.Minute)
 			continue

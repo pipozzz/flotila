@@ -2440,6 +2440,103 @@ done`
 		}
 	})
 
+	run("on-call calendar", func(t *testing.T) {
+		// A schedule's shifts as iCalendar for viewers, and a user's own
+		// feed at a secret URL: shown once, rotated, gone when removed or
+		// the user is disabled.
+		root.t = t
+		const pw = "it-password-123"
+		for _, u := range []string{"itcala", "itcalb"} {
+			root.must(200, "PUT", "/api/users/"+u, map[string]any{"role": "deployer", "password": pw, "projects": []string{proj}})
+			defer root.call("DELETE", "/api/users/"+u, nil)
+		}
+		sched := proj + "--itcal"
+		start := time.Now().UTC().Add(-time.Hour).Truncate(time.Minute)
+		root.must(200, "PUT", "/api/oncall/schedules/"+sched, map[string]any{"layers": []any{
+			map[string]any{"name": "weekly", "users": []string{"itcala", "itcalb"}, "start": start, "rotation_days": 7}}})
+		defer root.call("DELETE", "/api/oncall/schedules/"+sched, nil)
+		fetch := func(url, token string) (int, string, http.Header) {
+			req, _ := http.NewRequest("GET", url, nil)
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b), res.Header
+		}
+		code, cal, h := fetch(root.base+"/api/oncall/schedules/"+sched+"/calendar.ics", itToken)
+		if code != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/calendar") || !strings.HasPrefix(cal, "BEGIN:VCALENDAR\r\n") ||
+			!strings.Contains(cal, "SUMMARY:On call: itcala\r\n") || !strings.Contains(cal, "SUMMARY:On call: itcalb\r\n") ||
+			!strings.Contains(cal, "DTSTART:"+start.Format("20060102T150405Z")+"\r\n") || !strings.HasSuffix(cal, "END:VCALENDAR\r\n") {
+			t.Fatalf("schedule calendar: %d %s\n%s", code, h, cal)
+		}
+		if code, _, _ := fetch(root.base+"/api/oncall/schedules/"+sched+"/calendar.ics", ""); code != 401 {
+			t.Fatalf("calendar without sign-in: %d", code)
+		}
+		root.must(404, "GET", "/api/oncall/schedules/"+proj+"--nope/calendar.ics", nil)
+		root.must(422, "POST", "/api/me/oncall/calendar", nil) // the install token has no account
+
+		ana := sessionClient(t, root.base)
+		ana.must(200, "POST", "/api/login", map[string]any{"username": "itcala", "password": pw})
+		if f := ana.must(200, "GET", "/api/me/oncall/calendar", nil); get(f, "enabled") != false {
+			t.Fatalf("feed before: %v", f)
+		}
+		made := ana.must(200, "POST", "/api/me/oncall/calendar", nil)
+		url, _ := get(made, "url").(string)
+		if !strings.Contains(url, "/oncall/ical/fcal_") || !strings.HasSuffix(url, ".ics") {
+			t.Fatalf("feed: %v", made)
+		}
+		if strings.HasPrefix(url, "/") {
+			url = root.base + url
+		}
+		if f := ana.must(200, "GET", "/api/me/oncall/calendar", nil); get(f, "enabled") != true || get(f, "url") != nil || get(f, "created") == nil {
+			t.Fatalf("feed after: %v", f)
+		}
+		code, cal, _ = fetch(url, "")
+		if code != 200 || !strings.Contains(cal, "SUMMARY:On call: "+proj+"/itcal\r\n") || !strings.Contains(cal, "X-WR-CALNAME:On call: itcala") || strings.Count(cal, "BEGIN:VEVENT") < 6 {
+			t.Fatalf("feed: %d\n%s", code, cal)
+		}
+		// Only her shifts: in 98 days with weekly turns of two, about half.
+		if n := strings.Count(cal, "BEGIN:VEVENT"); n > 8 {
+			t.Fatalf("%d events, expected only itcala's", n)
+		}
+		rotated := ana.must(200, "POST", "/api/me/oncall/calendar", nil)
+		if get(rotated, "url") == get(made, "url") {
+			t.Fatal("rotation kept the URL")
+		}
+		if code, _, _ := fetch(url, ""); code != 404 {
+			t.Fatalf("the old URL after rotation: %d", code)
+		}
+		url, _ = get(rotated, "url").(string)
+		if strings.HasPrefix(url, "/") {
+			url = root.base + url
+		}
+		if code, _, _ := fetch(url, ""); code != 200 {
+			t.Fatalf("the new URL: %d", code)
+		}
+		if code, _, _ := fetch(root.base+"/oncall/ical/fcal_"+strings.Repeat("0", 40)+".ics", ""); code != 404 {
+			t.Fatalf("unknown token: %d", code)
+		}
+		root.must(200, "PUT", "/api/users/itcala", map[string]any{"role": "deployer", "projects": []string{proj}, "disabled": true})
+		if code, _, _ := fetch(url, ""); code != 404 {
+			t.Fatalf("a disabled user's feed: %d", code)
+		}
+		root.must(200, "PUT", "/api/users/itcala", map[string]any{"role": "deployer", "projects": []string{proj}, "disabled": false})
+		if code, _, _ := fetch(url, ""); code != 200 {
+			t.Fatalf("enabled again: %d", code)
+		}
+		ana = sessionClient(t, root.base)
+		ana.must(200, "POST", "/api/login", map[string]any{"username": "itcala", "password": pw})
+		ana.must(204, "DELETE", "/api/me/oncall/calendar", nil)
+		if code, _, _ := fetch(url, ""); code != 404 {
+			t.Fatalf("a removed feed: %d", code)
+		}
+	})
+
 	run("uptime checks and status pages", func(t *testing.T) {
 		root.t = t
 		up := true

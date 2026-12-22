@@ -655,6 +655,13 @@ export const api = {
   putSchedule: (id, body) => req('PUT', `/api/oncall/schedules/${enc(id)}`, body),
   deleteSchedule: (id) => req('DELETE', `/api/oncall/schedules/${enc(id)}`),
   putOverrides: (id, overrides) => req('PUT', `/api/oncall/schedules/${enc(id)}/overrides`, { overrides }),
+  // The schedule's shifts (past week, next 90 days) as an .ics file,
+  // fetched into a blob so a bearer token or the mock works too.
+  downloadScheduleCalendar: async (id) => {
+    const href = URL.createObjectURL(await (await req('GET', `/api/oncall/schedules/${enc(id)}/calendar.ics`, undefined, { raw: true })).blob())
+    Object.assign(document.createElement('a'), { href, download: `oncall-${id}.ics` }).click()
+    setTimeout(() => URL.revokeObjectURL(href), 30000)
+  },
   oncallPolicies: () => req('GET', '/api/oncall/policies'),
   putPolicy: (id, body) => req('PUT', `/api/oncall/policies/${enc(id)}`, body),
   deletePolicy: (id) => req('DELETE', `/api/oncall/policies/${enc(id)}`),
@@ -688,6 +695,11 @@ export const api = {
   myContacts: () => req('GET', '/api/me/contacts'),
   putMyContacts: (list) => req('PUT', '/api/me/contacts', list),
   testMyContacts: () => req('POST', '/api/me/contacts/test'),
+  // The caller's on-call calendar feed: {enabled, created}; POST makes
+  // (or replaces) it → {url} shown once; DELETE turns it off.
+  myCalendarFeed: () => req('GET', '/api/me/oncall/calendar'),
+  createMyCalendarFeed: () => req('POST', '/api/me/oncall/calendar'),
+  deleteMyCalendarFeed: () => req('DELETE', '/api/me/oncall/calendar'),
   // Personal notifications (own only): {subscriptions: [{project ('*' = all),
   // events, only_mine, via: ['email' | 'contacts' | 'contact-<n>']}],
   // quiet: {from, to, time_zone}}; the GET adds events, contacts (kinds), email.

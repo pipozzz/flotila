@@ -915,6 +915,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteNotifyPrefs(name); err != nil {
 		slog.Warn("users: notification preferences not removed", "user", name, "err", err)
 	}
+	if _, err := s.store.DeleteCalendarFeedsOf(name); err != nil {
+		slog.Warn("users: on-call calendar feed not removed", "user", name, "err", err)
+	}
 	if err := s.store.DeleteLogSearches(store.LogSearchPath("", name)); err != nil {
 		slog.Warn("users: saved log searches not removed", "user", name, "err", err)
 	}

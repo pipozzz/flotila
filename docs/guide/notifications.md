@@ -361,6 +361,37 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-down -H "Authorization: Bearer $TOKEN
   -d '{"kind":"service_down","project":"shop","escalation":"shop--urgent"}'
 ```
 
+#### Calendar export
+
+Shifts can go into a calendar app, so people see when they are on call
+next to their other plans. Both calendars are iCalendar files (`.ics`)
+from the past week to 90 days ahead, with layers and overrides resolved
+the same way pages are: one event per shift, marked as free time.
+
+- **A schedule's calendar**: **Calendar (.ics)** on the schedule in the
+  On-call page downloads every shift of the schedule with who is on call.
+  It needs a sign-in (any viewer of the project), so it is a file to
+  import, not a feed to subscribe to:
+  `GET /api/oncall/schedules/{id}/calendar.ics`.
+- **Your own feed**: **On-call calendar** on the Account page makes a
+  secret URL with *your* shifts across every schedule of the projects you
+  see. Calendar apps (Google Calendar "From URL", Apple Calendar
+  "Subscribe", Outlook "Subscribe from web") read it without signing in
+  and refresh it on their own (the feed asks for hourly). The URL is shown
+  once; flotila keeps only its hash. **New URL** replaces it (the old one
+  stops working at once) and **Remove** turns the feed off. A deleted or
+  disabled account's feed stops answering, and projects the user loses
+  access to drop out of it.
+
+The feed's link starts with flotila's public address (as acknowledge
+links do), so set **Public URL** when flotila sits behind a proxy.
+
+```sh
+curl -o primary.ics $FLOTILA/api/oncall/schedules/shop--primary/calendar.ics -H "Authorization: Bearer $TOKEN"
+curl -X POST $FLOTILA/api/me/oncall/calendar -H "Authorization: Bearer $TOKEN"
+# {"enabled":true,"created":"…","url":"https://flotila.example.com/oncall/ical/fcal_….ics"}
+```
+
 #### Inbound alerts
 
 Teams that already run Prometheus' Alertmanager or Grafana alerting can

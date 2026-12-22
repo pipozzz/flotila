@@ -1294,6 +1294,10 @@ PUT    /api/oncall/schedules/{project}--{name}   {"time_zone","layers":[{name,us
                                  [{user,from,until}]} (the project's admin)
 PUT    /api/oncall/schedules/{id}/overrides   {"overrides":[…]} replaces them (deployer)
 DELETE /api/oncall/schedules/{id}   (admin) 409 while a policy pages it
+GET    /api/oncall/schedules/{id}/calendar.ics   the schedule's shifts as iCalendar
+                                 (text/calendar): one VEVENT per shift with somebody on call,
+                                 from the past 7 days to 90 days ahead (whole UTC days),
+                                 layers and overrides resolved (viewer)
 GET    /api/oncall/policies    policies with the "rules" and inbound "endpoints" that use them
 PUT    /api/oncall/policies/{project}--{name}   {"levels":[{"delay_minutes","targets":[{"type":
                                  "schedule|user|channel","name"}]}],"repeat":0-5} (admin)
@@ -1352,6 +1356,16 @@ PUT    /api/me/contacts        [{kind: email|slack|discord|teams|telegram|ntfy|w
                                  sends)}], at most 5; an omitted url/token keeps the stored one
 POST   /api/me/contacts/test   a test page to them → {"errors"}
 GET|PUT /api/users/{name}/contacts   the same for a user (admin)
+GET    /api/me/oncall/calendar   the caller's on-call calendar feed: {"enabled","created"}
+                                 (the URL is shown only when made; 422 for the install token)
+POST   /api/me/oncall/calendar   makes the feed URL, replacing (rotating) an earlier one →
+                                 {"enabled","created","url"} (shown once)
+DELETE /api/me/oncall/calendar   removes it: the URL stops working
+GET    /oncall/ical/{token}.ics   public (the token is the secret): the user's own shifts
+                                 across the schedules of the projects they see now, as
+                                 iCalendar for calendar apps; 404 for an unknown, rotated
+                                 or removed token and a deleted or disabled user. See
+                                 [Calendar export](/guide/notifications#calendar-export)
 GET    /api/me/notifications   the caller's own personal notifications (a user account; 422
                                  for the install token): {"subscriptions":[{"project" (* = all),
                                  "events","only_mine","via"}],"quiet":{"from","to","time_zone"},
