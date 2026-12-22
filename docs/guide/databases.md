@@ -435,6 +435,8 @@ curl -X PUT https://admin.example.com/api/backups/repository -H "Authorization: 
   A generated one is in the response **once**: store it outside the
   cluster, no backup can be restored without it.
 - `access_key_id`, `secret_access_key`, `region`: the S3 credentials.
+  `access_key_id` and `region` are set as sent (omitted: removed, and
+  without an access key the secret key goes too).
 - The password and the secret key are **write-only**: `GET
   /api/backups/repository` says only whether they are set, and a PUT that
   omits them keeps them. A password in a REST URL is shown as `***` (and

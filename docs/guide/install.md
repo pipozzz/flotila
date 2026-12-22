@@ -197,8 +197,10 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   cluster**, a restore needs it. Without a repository bootstrap.sh ends with
   a boxed **NO BACKUPS** warning; set one later on the **System** page
   ([The backup repository](/guide/databases#the-backup-repository)). A
-  repository set or changed there wins on later runs of bootstrap.sh, which
-  then only installs the snapshot job. To rebuild a lost cluster from the
+  repository set or changed there wins on later runs of bootstrap.sh without
+  backup flags, which then only installs the snapshot job; a run with
+  `--backup-repo` of the same address keeps the cluster's password (and S3
+  settings not given), so a key rotated in flotila stays valid. To rebuild a lost cluster from the
   backups, see [Disaster recovery](/guide/disaster-recovery).
 - `--acme-staging` uses Let's Encrypt's staging CA (tests, no rate limits;
   browsers do not trust it); `--acme-production` switches back.

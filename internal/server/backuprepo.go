@@ -87,8 +87,10 @@ type backupRepoReq struct {
 }
 
 var (
-	repoUserinfo    = regexp.MustCompile(`^([a-z0-9]+:[a-z]+://[^/@:]*):[^/@]*@`)
-	repoURLPassword = regexp.MustCompile(`^[a-z0-9]+:[a-z]+://[^/@:]*:([^/@]*)@`)
+	// The password runs to the last @ before the path (as net/url reads
+	// it), so one with an @ in it is masked whole.
+	repoUserinfo    = regexp.MustCompile(`(?i)^([a-z0-9]+:[a-z]+://[^/@:]*):[^/]*@`)
+	repoURLPassword = regexp.MustCompile(`(?i)^[a-z0-9]+:[a-z]+://[^/@:]*:([^/]*)@`)
 	accessKeyRe     = regexp.MustCompile(`^[A-Za-z0-9+/=._-]{1,256}$`)
 	regionRe        = regexp.MustCompile(`^[a-z0-9-]{0,64}$`)
 )
@@ -114,8 +116,11 @@ func validRepo(repo string) error {
 	if !ok {
 		rest, ok = strings.CutPrefix(repo, "rest:")
 	}
-	if !ok || len(rest) < 3 || strings.Contains(repo, "***") {
+	if !ok || len(rest) < 3 {
 		return errors.New(want)
+	}
+	if strings.Contains(repo, "***") {
+		return errors.New("repository: the address has the masked password (***) in it: enter the password itself when the address changes")
 	}
 	return nil
 }
@@ -343,6 +348,8 @@ func (s *Server) putBackupRepo(w http.ResponseWriter, r *http.Request) {
 			if err := s.startRepoTest(req.Init, by); err != nil {
 				warnings = append(warnings, "the test did not start: "+err.Error())
 			}
+		} else if changed {
+			_ = s.store.PutRepoTest(nil) // a test of the old settings says nothing about these
 		}
 	}
 	if err := s.syncRepoCheck(render.RepoPrimary); err != nil { // the loop tries again
@@ -422,8 +429,15 @@ func (s *Server) repoTestNow() *store.RepoTest {
 	default:
 		return t
 	}
-	if err := s.store.PutRepoTest(t); err != nil {
+	// Only over the same test: a newer one started meanwhile (by another
+	// replica or request) is not overwritten with this one's outcome.
+	cur, written, err := s.store.FinishRepoTest(t)
+	if err != nil {
 		slog.Warn("backup repository: record the test", "err", err)
+		return t
+	}
+	if !written {
+		return cur
 	}
 	return t
 }

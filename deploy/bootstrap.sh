@@ -1833,7 +1833,7 @@ if [ -n "$O_RESTORE" ]; then
 		log "fetching the latest snapshot from $RESTIC_REPOSITORY"
 		snap=$ETC/restore.snap
 		docker pull -q restic/restic:0.17.3 >/dev/null || die "could not pull restic/restic:0.17.3"
-		(umask 077; docker run --rm --network host -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+		(umask 077; docker run --rm --network host -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
 			restic/restic:0.17.3 dump --host flotila --tag nomad-snapshot latest /alloc/data/nomad.snap >"$snap") ||
 			die "could not fetch the snapshot"
 	fi
@@ -1889,11 +1889,27 @@ fi
 #      are, the snapshot job installed (a rotated password stays valid);
 #   3. backup.env from an earlier run (a cluster without them yet).
 # With --backup-repo and no password one is generated: a new repository.
-mask_repo() { printf '%s' "$1" | sed 's#\(://[^/@:]*\):[^/@]*@#\1:***@#'; }
+mask_repo() { printf '%s' "$1" | sed 's#\(://[^/@:]*\):[^/]*@#\1:***@#'; }
 cluster_repo=$(nomad var get -namespace flotila-system -item RESTIC_REPOSITORY nomad/jobs 2>/dev/null || true)
 SNAPSHOTS=''
 generated=''
 if [ -n "$BACKUP_GIVEN" ] && [ -n "${RESTIC_REPOSITORY:-}" ]; then
+	# The same address as the cluster's: its password stays (a re-run with
+	# the first run's flags must not generate a new one, and a key rotated
+	# in the UI must not be undone); S3 settings not given are kept.
+	if [ -n "$cluster_repo" ] && [ "$cluster_repo" = "$RESTIC_REPOSITORY" ]; then
+		cluster_pw=$(nomad var get -namespace flotila-system -item RESTIC_PASSWORD nomad/jobs 2>/dev/null || true)
+		if [ -n "$cluster_pw" ]; then
+			[ -z "${RESTIC_PASSWORD:-}" ] || [ "$RESTIC_PASSWORD" = "$cluster_pw" ] ||
+				warn "the given backup password differs from the one flotila uses for $(mask_repo "$RESTIC_REPOSITORY") (rotated on the Components page?): keeping flotila's"
+			RESTIC_PASSWORD=$cluster_pw
+		fi
+		for k in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION; do
+			eval "v=\${$k:-}"
+			# shellcheck disable=SC2154
+			[ -n "$v" ] || eval "$k=\$(nomad var get -namespace flotila-system -item $k nomad/jobs 2>/dev/null || true)"
+		done
+	fi
 	if [ -z "${RESTIC_PASSWORD:-}" ] && [ -n "$O_BREPO" ]; then
 		RESTIC_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 		generated=1
@@ -2016,7 +2032,7 @@ if [ "$channels" = 0 ]; then
 	echo "  - Alerts: a notification channel (Notifications page: email, Slack, ...), or nobody hears of a failure"
 fi
 [ -n "$todo" ] || echo "  nothing: backups, builds and alerts are configured"
-[ -z "$backups" ] || echo "  (backups: $(printf '%s' "$backups" | sed 's#://[^/@]*@#://***@#'))"
+[ -z "$backups" ] || echo "  (backups: $(printf '%s' "$backups" | sed 's#://[^/]*@#://***@#'))"
 [ -z "$generated" ] || echo "  A new backup repository password was generated: copy $ETC/backup.env off this cluster (a restore needs it)."
 if [ -n "${restored:-}" ]; then
 	echo

@@ -2,8 +2,11 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/hashicorp/nomad/api"
 )
 
 // The primary backup repository's settings live where the jobs read them
@@ -43,4 +46,34 @@ func (s *Store) PutRepoTest(t *RepoTest) error {
 	}
 	b, _ := json.Marshal(t)
 	return s.PutVar("default", repoTestPath, map[string]string{"test": string(b)})
+}
+
+// FinishRepoTest records the outcome of test t check-and-set, only while
+// the stored test is still t (same Req) and running. Not written: the
+// stored test (nil: none) is returned.
+func (s *Store) FinishRepoTest(t *RepoTest) (cur *RepoTest, written bool, err error) {
+	for range 5 {
+		v, _, err := s.c.Variables().Peek(repoTestPath, &api.QueryOptions{Namespace: "default"})
+		if err != nil {
+			return nil, false, err
+		}
+		if v == nil || v.Items["test"] == "" {
+			return nil, false, nil // removed meanwhile (the repository was removed)
+		}
+		var stored RepoTest
+		if err := json.Unmarshal([]byte(v.Items["test"]), &stored); err != nil {
+			return nil, false, fmt.Errorf("decode the repository test: %w", err)
+		}
+		if stored.Req != t.Req || stored.Status != "running" {
+			return &stored, false, nil
+		}
+		b, _ := json.Marshal(t)
+		v.Items = api.VariableItems{"test": string(b)}
+		if _, _, err = s.c.Variables().CheckedUpdate(v, &api.WriteOptions{Namespace: "default"}); err == nil {
+			return t, true, nil
+		} else if !errors.As(err, new(api.ErrCASConflict)) {
+			return nil, false, err
+		}
+	}
+	return nil, false, errors.New("the repository test kept changing")
 }

@@ -16,6 +16,8 @@ func TestRedactRepo(t *testing.T) {
 		"rest:https://backup.example.com/flotila":             "rest:https://backup.example.com/flotila",
 		"s3:https://s3.example.com/bucket/flotila":            "s3:https://s3.example.com/bucket/flotila",
 		"rest:http://u:p@10.0.0.5:8000/":                      "rest:http://u:***@10.0.0.5:8000/",
+		"rest:https://u:p@ss@host/r":                          "rest:https://u:***@host/r",
+		"rest:HTTPS://u:secret@host/r":                        "rest:HTTPS://u:***@host/r",
 		"":                                                    "",
 	} {
 		if got := redactRepo(in); got != want {

@@ -2168,7 +2168,8 @@ GET    /api/backups/repository  the primary backup repository (admin): {"configu
 PUT    /api/backups/repository  {"repository","password" or "generate_password":true,
                                  "access_key_id","secret_access_key","region","init","test"}
                                  (admin): repository s3:… or rest:…; omitted (or empty)
-                                 secrets keep the stored ones; the masked address from GET
+                                 secrets keep the stored ones (access_key_id and region are set
+                                 as sent); the masked address from GET
                                  keeps the stored one; then a test runs (unless "test":false;
                                  "init": create a repository when none is there) → the GET
                                  view plus "password" (a generated one, only here) and
