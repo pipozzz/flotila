@@ -1359,7 +1359,19 @@ when events left the log unsent (`lost`); dials refuse loopback/link-local;
 lag and errors on the Events page; `GET /api/audit-stream`, `PUT/DELETE
 /api/audit-stream/sinks/{name}`, `.../test`; `server/auditstream.go`,
 `server/auditsinks.go`, `store/auditstream.go`, `AuditStreams.svelte`,
-docs/guide/events.md).
+docs/guide/events.md); single-node bootstrap (a fresh first node without a
+private address, or `--single-node`: Nomad, Consul and task ports on the
+dummy interface `flotila0` `10.250.0.1/32` from the oneshot
+`flotila-net.service`, `SINGLE` in node.env, no join command or autoscaling
+join settings until a re-run with `--private-ip`; a preflight on fresh nodes
+before Docker/Nomad/Consul: memory/CPU/disk against the jobs' resources +
+the client's `reserved`, ports 80/443, DNS of `--domain` (warns), outbound
+HTTPS, clock, `--preflight` alone, `--skip-preflight`; Nomad client
+`reserved { cpu, memory }` sized once from the host; `CENTRAL_LOGS`/
+`APP_AUTOSCALING`/`LOGS_MAX_DISK_MB` kept in node.env; a summary with URL,
+sign-in, the health checks via `GET /api/health/checks` and what is still
+to set up (backups, registry, alert channels); `deploy/bootstrap.sh`,
+`test/bootstrap/single.sh`, docs/guide/install.md).
 
 What is planned next: the open GitHub issues.
 

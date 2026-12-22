@@ -1,8 +1,114 @@
 # Install
 
-A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
-RAM or more) with a private address (private network, WireGuard or
-Tailscale). First node:
+## One server
+
+The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04 server
+(amd64 or arm64, a KVM VPS is fine) with a public IPv4 address and nothing
+else. Point a DNS name at it (an `A` record, e.g. `admin.example.com` →
+the server's address), then:
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh \
+  | sudo sh -s -- --domain admin.example.com --email ops@example.com
+```
+
+That is all. When the server has no private address, bootstrap.sh runs it
+as a single node: Nomad, Consul and the apps' ports live on a dummy
+interface (`flotila0`, `10.250.0.1`) that only the server itself reaches,
+so nothing new faces the internet besides the edge's 80 and 443
+(`--single-node` asks for this mode explicitly). At the end it prints a
+short summary:
+
+```
+flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
+
+  Open      https://admin.example.com
+  Sign in   with the install token: sudo cat /etc/flotila/flotila-token
+            then add your user under Users (and turn on two-factor sign-in)
+  CLI       flotila login https://admin.example.com
+
+Health (flotila doctor):
+  WARN  Raft quorum: 1 server(s): losing one stops all changes (expected with one server)
+  WARN  Edge nodes: one edge node: it is a single point of failure for every domain (expected with one server)
+  14 ok, 2 warning(s), 0 failure(s); ...
+
+Still to set up:
+  - Backups (flotila's state and databases): run this again with a restic repository, ...
+  - Git builds: a build registry (Components page -> Build registry)
+  - Alerts: a notification channel (Notifications page: email, Slack, ...), ...
+```
+
+The health lines are the [platform health checks](/guide/cluster) (`flotila
+doctor`). Backups: run the same command again with the repository in the
+environment (see [backups](#security-and-details) below); it keeps every
+other setting.
+
+### What it needs
+
+| | First (or only) node | Further nodes |
+|---|---|---|
+| Memory | **4 GB** (2 GB only with `CENTRAL_LOGS=false APP_AUTOSCALING=false`) | 1 GB |
+| Disk | **20 GB** (40 GB leaves room for images and databases) | 10 GB |
+| CPU | 2 cores | 1 core |
+| Network | public IPv4, ports 80 and 443 free, outbound HTTPS | a private network to the servers |
+
+Where the numbers come from: the Nomad client keeps part of the host for
+the OS, Docker, Nomad and Consul (`reserved` in `/etc/nomad.d/nomad.hcl`:
+640 MB + 1/32 of the memory on a server, 384 MB + 1/32 on a client; CPU
+500/250 MHz), and the platform jobs reserve, on the first node: the control
+plane 2 × 128 MB, the edge 288 MB, the autoscaler with its Prometheus
+448 MB, central logs 512 MB + the collector 128 MB on every node, and with
+backups the hourly snapshot 768 MB while it runs. That is 1.6 GB (2.4 GB
+with backups) before any app; on a 4 GB server about 1.4 GB stays for apps
+and databases. Disk: the logs store keeps 8.5 GB (`LOGS_MAX_DISK_MB`,
+default 8000, + 500) and the metrics history 1.5 GB, plus about 3 GB of
+packages and images.
+
+Smaller servers: `CENTRAL_LOGS=false` and `APP_AUTOSCALING=false` leave
+out the logs store and the autoscaler (1 GB less memory; no log search,
+metrics history or app autoscaling until you install them on the
+Components page), `LOGS_MAX_DISK_MB=2000` shrinks the logs store. Pass them
+in the environment; they are kept for later runs:
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo env CENTRAL_LOGS=false \
+  APP_AUTOSCALING=false sh -s -- --domain admin.example.com --email ops@example.com
+```
+
+### Preflight
+
+On a fresh server bootstrap.sh checks, before it installs Docker, Nomad or
+Consul, and stops with the fix when a check fails:
+
+- memory and disk against what the platform jobs reserve (above);
+- CPU speed (unknown: pass `--cpu-total-compute`);
+- ports 80 and 443 free on an edge node (another web server: stop it, or
+  `--no-edge`);
+- outbound HTTPS to what it downloads from (Docker's and HashiCorp's apt
+  repositories, GitHub, ghcr.io, Docker Hub);
+- the clock (more than 2 minutes off fails: TLS would; not synchronized by
+  NTP warns).
+
+`--domain` not resolving to this server only warns (behind a CDN, a load
+balancer or NAT it rightly points elsewhere); the certificate is issued as
+soon as it does. `--preflight` runs the checks alone and exits (it installs
+nothing but `curl`/`jq` when missing); `--skip-preflight` turns failures
+into warnings.
+
+### Growing past one server
+
+A single node cannot take more nodes: they could not reach Nomad on its
+dummy address. Give the server a private network first (the provider's
+private network, or WireGuard), run bootstrap.sh again with
+`--private-ip <its address there>` (Nomad and Consul move to it), then `--join-command` prints the command
+for the next node as below. Until then, cluster autoscaling and the Cluster
+page's join command are not available.
+
+## A cluster
+
+A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, sizes
+[above](#what-it-needs)) with a private address (private network, WireGuard
+or Tailscale). First node:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \
@@ -32,8 +138,11 @@ from [cluster autoscaling](/guide/autoscaling). Re-running is
 safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 (root only).
 
+### Security and details
+
 - Nomad and Consul listen on the private address only (Consul's HTTP API on
-  loopback); without one the script stops (`--private-ip`, `--allow-public`).
+  loopback); without one the first node becomes a [single node](#one-server),
+  a joining node stops (`--private-ip`, `--allow-public`).
   Task ports are published on the private interface, so only the edge's 80
   and 443 face the internet. Point the domains at the edge nodes, or let
   [edge DNS](/guide/edge#edge-dns) keep a name pointing at the healthy ones.
@@ -127,6 +236,11 @@ bootstrap.sh sets these; on your own cluster add them to every client:
 ```hcl
 client {
   meta { flotila_edge = "true" }   # only on edge nodes (Caddy on 80/443)
+  # room for the OS, Docker, Nomad and Consul (bootstrap.sh: see What it needs)
+  reserved {
+    cpu    = 500
+    memory = 768
+  }
 }
 plugin "docker" {
   config {

@@ -1919,6 +1919,38 @@ compiling Caddy with its plugins is the slow part of a release and it
 rarely changes); tested in systemd
 containers (`test/bootstrap`).
 
+- **One server with only a public address: a dummy interface, not
+  `--allow-public`.** Most first installs are one cheap VPS. Binding Nomad and
+  Consul to the public address would put their APIs one firewall rule away
+  from the internet; a dummy interface (`flotila0`, `10.250.0.1/32`, a
+  systemd oneshot before Docker/Consul/Nomad) gives them an address no other
+  machine routes to, so the cluster code (advertise addresses, task ports,
+  Consul catalog, firewall by interface) is the same as on a private network
+  and the firewall stays closed. Chosen automatically only on a fresh first
+  node without a private address; a joining node without one still stops.
+  The price: such a node cannot take more nodes (no join command, no
+  autoscaling join settings) until it gets a private network and moves to it
+  with `--private-ip` (`test/bootstrap/single.sh` walks through it).
+- **Preflight before anything is installed, sized from the job files.** The
+  memory/CPU/disk numbers are the `resources`/`ephemeral_disk` blocks of
+  `deploy/jobs` summed per what this run installs (logs, autoscaler, backups,
+  tracing), plus the Nomad client's `reserved` block. Failing late (a logs
+  store that never places on a 2 GB VPS) is worse than failing first with the
+  fix. Hard failures are what breaks the install (memory, disk, ports 80/443,
+  outbound HTTPS, a clock minutes off); DNS of `--domain` only warns because
+  a CDN or NAT legitimately points it elsewhere. `--skip-preflight` exists for
+  the cases the numbers do not know.
+- **`reserved` is computed once and kept in node.env.** CPU MHz read from
+  cpufreq or `/proc/cpuinfo` moves with frequency scaling; recomputing on each
+  run would rewrite nomad.hcl and restart Nomad on a no-op re-run.
+  `CENTRAL_LOGS`/`APP_AUTOSCALING`/`LOGS_MAX_DISK_MB` are kept the same way, so
+  a later run (or an upgrade by the node agent) does not install what a small
+  server was set up without.
+- **The summary reads flotila's own health checks** (`GET /api/health/checks`
+  with the install token, the same as `flotila doctor`) instead of a second set
+  of checks in shell; the CLI is not on the server. On a single node the Raft
+  and edge single-point-of-failure warnings are labelled as expected.
+
 ### Cluster autoscaling
 An autoscaling group is a Nomad node pool kept between min and max nodes
 with Hetzner Cloud servers (`internal/autoscale`: the decision as a pure

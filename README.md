@@ -32,9 +32,14 @@ Lightweight and HA by design:
 
 ## Install
 
-A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
-RAM or more) with a private address (private network, WireGuard or
-Tailscale). First node:
+A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 4 GB
+RAM and 20 GB disk or more). One server with only a public IPv4 is enough:
+without a private address it runs as a single node (Nomad and Consul on a
+dummy interface only the server reaches). For a cluster, give the servers a
+private network (or WireGuard, Tailscale). A preflight checks memory, disk,
+ports, DNS, outbound access and the clock before anything is installed, and
+the run ends with a summary: URL, how to sign in, what is still to set up.
+First node:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \
