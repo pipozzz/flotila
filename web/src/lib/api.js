@@ -292,6 +292,9 @@ export const api = {
   // Restore drills (backup.drill): recorded runs, start one now.
   drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
   runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),
+  // Refresh from another database (refresh): setting, runs, start one now (admin).
+  dbRefresh: (id) => req('GET', `/api/dbs/${enc(id)}/refresh`),
+  runDbRefresh: (id) => req('POST', `/api/dbs/${enc(id)}/refresh`, {}),
   // Dumps: a logical dump of the live database or a backup, downloaded
   // through a short-lived link (url without signing in).
   dumps: (id) => req('GET', `/api/dbs/${enc(id)}/dumps`),

@@ -55,6 +55,13 @@ type dbMaintenanceModel struct {
 	Schedule types.String `tfsdk:"schedule"`
 }
 
+type dbRefreshModel struct {
+	From     types.String `tfsdk:"from"`
+	Schedule types.String `tfsdk:"schedule"`
+	Mask     types.Bool   `tfsdk:"mask"`
+	StopApps types.Bool   `tfsdk:"stop_apps"`
+}
+
 type dbPoolerModel struct {
 	Mode       types.String `tfsdk:"mode"`
 	PoolSize   types.Int64  `tfsdk:"pool_size"`
@@ -82,6 +89,7 @@ type databaseModel struct {
 	Redis          *dbRedisModel       `tfsdk:"redis"`
 	Profile        *dbProfileModel     `tfsdk:"profile"`
 	Maintenance    *dbMaintenanceModel `tfsdk:"maintenance"`
+	Refresh        *dbRefreshModel     `tfsdk:"refresh"`
 	Params         types.Map           `tfsdk:"params"`
 	PurgeOnDestroy types.Bool          `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool          `tfsdk:"wait_for_healthy"`
@@ -134,6 +142,12 @@ type apiDB struct {
 	Maintenance *struct {
 		Schedule string `json:"schedule"`
 	} `json:"maintenance,omitempty"`
+	Refresh *struct {
+		From     string `json:"from"`
+		Schedule string `json:"schedule,omitempty"`
+		Mask     bool   `json:"mask,omitempty"`
+		StopApps bool   `json:"stop_apps,omitempty"`
+	} `json:"refresh,omitempty"`
 	Params map[string]string `json:"params,omitempty"`
 }
 
@@ -232,6 +246,18 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"schedule": schema.StringAttribute{Required: true,
 				Description: "A cron expression in UTC, at most once an hour (\"0 3 * * 0\": Sundays at 03:00)."},
 		}}
+	attrs["refresh"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Refresh this database from another database of the project (staging from production): the control plane restores the source's latest backup into it on the schedule or on demand (POST /api/dbs/{id}/refresh), recorded in GET /api/dbs/{id}/refresh; db_refresh_failed is notified. Refused for a database in a protected environment; setting or changing it needs the project's admin.",
+		Attributes: map[string]schema.Attribute{
+			"from": schema.StringAttribute{Required: true,
+				Description: "The source database's ID (<project>--<environment>--<name>): same project and kind, with a backup schedule."},
+			"schedule": schema.StringAttribute{Optional: true,
+				Description: "A cron expression in UTC, at most once an hour (\"0 4 * * *\"). Unset: only on demand."},
+			"mask": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Run the source's masking rules on the copy after the restore (postgres, mysql, mariadb; the source needs rules)."},
+			"stop_apps": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Pause the apps linked to this database while the refresh runs and resume them after it."},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -312,6 +338,10 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if mt := m.Maintenance; mt != nil {
 		b["maintenance"] = map[string]any{"schedule": mt.Schedule.ValueString()}
+	}
+	if rf := m.Refresh; rf != nil {
+		b["refresh"] = map[string]any{"from": rf.From.ValueString(), "schedule": rf.Schedule.ValueString(),
+			"mask": rf.Mask.ValueBool(), "stop_apps": rf.StopApps.ValueBool()}
 	}
 	if p := m.Pooler; p != nil {
 		pl := map[string]any{}
@@ -423,6 +453,13 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	m.Maintenance = nil
 	if mt := d.Maintenance; mt != nil {
 		m.Maintenance = &dbMaintenanceModel{Schedule: types.StringValue(mt.Schedule)}
+	}
+	m.Refresh = nil
+	if rf := d.Refresh; rf != nil {
+		m.Refresh = &dbRefreshModel{From: types.StringValue(rf.From), Schedule: types.StringNull(), Mask: types.BoolValue(rf.Mask), StopApps: types.BoolValue(rf.StopApps)}
+		if rf.Schedule != "" {
+			m.Refresh.Schedule = types.StringValue(rf.Schedule)
+		}
 	}
 	m.Rotate = nil
 	if ro := d.Rotate; ro != nil {

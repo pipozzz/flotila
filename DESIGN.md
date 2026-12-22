@@ -1108,6 +1108,22 @@ data, so only the project's admins get them.
   leaving a copy that looks done. Masking runs after the restore rather
   than in the dump stream: the restore path stays the one backups use,
   at the cost of a window in which the copy holds real rows.
+- **Database refresh** (`Database.Refresh`, `server/dbrefresh.go`): set
+  on the target, not the source, because the target is the one whose data
+  is replaced and whose environment decides whether that is allowed. It
+  reuses the restore job and the masking SQL, but keeps its own record
+  (`flotila/db-refresh/<db>`, a run with a lease plus history) instead of
+  the preview-data record: that one describes a copy's single fill and is
+  dropped with the copy, while a refresh repeats on a schedule into a
+  long-lived database. The schedule is a cron in UTC, started with a
+  check-and-set on `LastScheduled` like maintenance (a new schedule never
+  catches up the past). `stop_apps` uses the app pause, recorded as
+  `refresh:<db>`, and resumes only apps still paused by it, so a pause
+  someone made meanwhile survives. Setting or changing it needs the
+  project's admin (a deployer could otherwise pull production data into
+  an environment they control), and protected environments are refused
+  both on save and at the start of each run, since protecting an
+  environment later does not touch its databases' settings.
 - **Volume data in copies** (preview data mode `volumes`,
   `server/volumedata.go`): the record is queued before the copy is made,
   and putApp creates an app with a waiting record already held

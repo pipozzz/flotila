@@ -1336,7 +1336,16 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  database once),
                                  "maintenance":{"schedule":"0 3 * * 0"} (postgres: a
                                  VACUUM (ANALYZE) of the whole database on this cron
-                                 schedule in UTC, at most once an hour), see
+                                 schedule in UTC, at most once an hour),
+                                 "refresh":{"from":"<db id>","schedule":"0 4 * * *","mask":true,
+                                 "stop_apps":true} (any kind with backups: restore the
+                                 source's latest backup into this database on the cron
+                                 schedule in UTC, at most once an hour, or only on demand;
+                                 the source is of the same project and kind, with a backup
+                                 schedule; mask runs the source's masking rules; stop_apps
+                                 pauses the linked apps meanwhile; 403 when a non-admin of
+                                 the project sets or changes it, 422 in a protected
+                                 environment), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -1487,6 +1496,16 @@ GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that
                                  "finished"}]}, the last 20, newest first
 POST   /api/dbs/{id}/drills    start a restore drill now (deployer; 422 without
                                  backup.drill)
+GET    /api/dbs/{id}/refresh   refresh from another database: {"refresh" (the setting or
+                                 null),"next","protected","running","runs":[{"id","source",
+                                 "by" (a user or "schedule"),"mask","stop_apps","paused" (the
+                                 apps it paused),"status":"waiting|restoring|masking|
+                                 succeeded|failed","reason","snapshot","snapshot_time",
+                                 "restore_id","masked","started","finished","seconds"}]}, the
+                                 last 20, newest first
+POST   /api/dbs/{id}/refresh   start a refresh now (admin) → 202 {"db","running"}; 422
+                                 without refresh or in a protected environment, 409 while
+                                 one runs
 GET    /api/dbs/{id}/dumps     dumps (deployer): {"dumps":[{"id","source":"live|latest|<snapshot>",
                                  "status":"running|ready|failed|expired","masked","error",
                                  "file","size","by","created","ready","expires"}] (the last

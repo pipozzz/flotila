@@ -36,6 +36,8 @@ without polling the whole API.
 | `file_copy` | files were copied to or from an instance ([`flotila cp`](/guide/cli#copying-files)): who, which app or database, the direction, path and bytes in `detail` (never the content), `recording` when recorded |
 | `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/databases#automatic-failover) |
 | `db_rotated`, `db_rotation_failed` | a database's [password rotation](/guide/databases#password-rotation) finished or failed |
+| `db_refreshed` | a database was [refreshed](/guide/databases#refresh-from-another-database) from another one |
+| `db_refresh_failed` | a database's refresh from another one failed |
 | `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/databases#maintenance) failed |
 | `db_upgrade`, `db_upgrade_failed` | a [major version upgrade](/guide/databases#major-version-upgrades) started, was copied and checked, or failed |
 | `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |

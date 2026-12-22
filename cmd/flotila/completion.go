@@ -85,6 +85,7 @@ var completions = map[string]*compSpec{
 		"unpin":   {flags: "note= copy", args: []string{"db"}},
 		"users":   {flags: "role=readonly|readwrite|owner schema= rotate-with-db json", args: []string{"list|create|rotate|delete", "db"}},
 		"restore": {flags: "table= list original replace from= copy nowait", args: []string{"db"}},
+		"refresh": {flags: "status nowait", args: []string{"db"}},
 	}},
 	"init":    {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
 	"gitops":  {flags: "apply runs=", args: []string{"project", "sync"}},

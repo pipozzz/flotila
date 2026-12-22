@@ -199,6 +199,10 @@ const devUsage = `
                                                next to them, or -original names
                                                (-replace: their rows, backed up
                                                first); -list prints the tables
+  flotila db refresh DB [-status] [-nowait]
+                                               restore the refresh source's latest
+                                               backup into DB now (admins) and follow
+                                               it; -status: the setting and last runs
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
@@ -1930,11 +1934,14 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "restore" {
 		return cmdDBRestore(args[1:])
 	}
+	if len(args) > 0 && args[0] == "refresh" {
+		return cmdDBRefresh(args[1:])
+	}
 	if len(args) > 0 && (args[0] == "backup" || args[0] == "pin" || args[0] == "unpin") {
 		return cmdDBBackup(args[0], args[1:])
 	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], or refresh DB [-status] [-nowait]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }

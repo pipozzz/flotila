@@ -342,6 +342,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if code, err := s.checkRefresh(r, &d, oldDB); err != nil {
+		httpErr(w, code, err)
+		return
+	}
 	if oldDB != nil && oldDB.HA() && !d.HA() {
 		if apps, err := s.linksTo(d.ID, func(l app.DBLink) bool { return l.Replica }); err != nil {
 			httpErr(w, 500, err)
@@ -640,7 +644,8 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteNote(name); err != nil {
 		slog.Warn("delete db: note", "db", name, "err", err)
 	}
-	s.removePins(name) // pinned backups' notes (backuppins.go)
+	s.dropRefresh(name) // resumes the apps a running refresh paused
+	s.removePins(name)  // pinned backups' notes (backuppins.go)
 	s.removeTableRestore(name)
 	// A listing of the second repository leaves its job and keys behind.
 	s.purgeJob(render.CopySnapshotsJobID(name), sysW)

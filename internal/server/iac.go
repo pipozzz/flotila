@@ -361,6 +361,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Maintenance != nil {
 		c["maintenance"] = d.Maintenance
 	}
+	if d.Refresh != nil {
+		c["refresh"] = d.Refresh
+	}
 	if len(d.Params) > 0 {
 		c["params"] = d.Params
 	}

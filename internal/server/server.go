@@ -583,6 +583,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB)) // SQL console; writes: admin
 	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
+	mux.HandleFunc("GET /api/dbs/{name}/refresh", s.need(V, s.getRefresh))
+	mux.HandleFunc("POST /api/dbs/{name}/refresh", s.need(A, s.postRefresh)) // restore the refresh source's latest backup now
 	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))
 	mux.HandleFunc("GET /api/dbs/{name}/pitr", s.need(D, s.getPITR))
 	mux.HandleFunc("POST /api/dbs/{name}/pitr", s.need(A, s.createPITR))
