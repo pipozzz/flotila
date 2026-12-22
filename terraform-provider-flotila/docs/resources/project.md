@@ -62,8 +62,8 @@ resource "flotila_project" "shop" {
 - `budget` (Attributes) Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--budget))
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
-- `pipeline` (Attributes) The release pipeline: an app's image moves from each stage to the next once its deploy there stayed healthy for the stage's soak time and the conditions hold, promoted as pipeline:<project> (protected environments ask for an approval, freezes wait). Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--pipeline))
 - `log_exclusions` (Attributes List) Log exclusion filters (up to 20): lines of the project's apps the log collector drops, or samples, before central logs and log drains. A rule matches a line when all of its fields do. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--log_exclusions))
+- `pipeline` (Attributes) The release pipeline: an app's image moves from each stage to the next once its deploy there stayed healthy for the stage's soak time and the conditions hold, promoted as pipeline:<project> (protected environments ask for an approval, freezes wait). Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--pipeline))
 - `policies` (Attributes List) Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--policies))
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
@@ -116,6 +116,21 @@ Optional:
 - `until` (String) End of a one-off window (RFC 3339).
 
 
+<a id="nestedatt--log_exclusions"></a>
+### Nested Schema for `log_exclusions`
+
+Optional:
+
+- `app` (String) Only this app (empty: any).
+- `contains` (String) Text the line has (case-sensitive); this or regex.
+- `environment` (String) Only this environment (empty: any).
+- `note` (String) Why the rule is there.
+- `regex` (String) A regular expression (RE2) searched in the line; this or contains.
+- `sample` (Number) Keep one in this many matching lines (2-100000) instead of dropping them all.
+- `service` (String) Only this service (empty: any).
+- `stream` (String) stdout or stderr (empty: both).
+
+
 <a id="nestedatt--pipeline"></a>
 ### Nested Schema for `pipeline`
 
@@ -141,19 +156,6 @@ Optional:
 - `max_burn_rate` (Number) Hold while an SLO objective of the app burns its error budget faster than this (1h burn rate); 0: not checked.
 - `soak` (String) How long the deploy here stays healthy before the next stage gets its image: 1m to 30d ("2h", "1d"). Every stage but the last.
 
-<a id="nestedatt--log_exclusions"></a>
-### Nested Schema for `log_exclusions`
-
-Optional:
-
-- `app` (String) Only this app (empty: any).
-- `contains` (String) Text the line has (case-sensitive); this or regex.
-- `environment` (String) Only this environment (empty: any).
-- `note` (String) Why the rule is there.
-- `regex` (String) A regular expression (RE2) searched in the line; this or contains.
-- `sample` (Number) Keep one in this many matching lines (2-100000) instead of dropping them all.
-- `service` (String) Only this service (empty: any).
-- `stream` (String) stdout or stderr (empty: both).
 
 
 <a id="nestedatt--policies"></a>
