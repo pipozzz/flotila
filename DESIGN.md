@@ -1144,7 +1144,33 @@ data, so only the project's admins get them.
   registry credentials (pulls), and writes REGISTRY_AUTH into each build
   task's own variable `nomad/jobs/flotila-build-<app>/build/build` (the
   control plane cannot write the namespace-wide `nomad/jobs`). Builds push
-  to `FLOTILA_REGISTRY` when set, else to the managed domain.
+  to `FLOTILA_REGISTRY` when set, else to the managed address or domain.
+- Registry out of the box (bootstrap.sh): on the first node's private
+  address, port 5000, **plain HTTP**, with every node's Docker listing it in
+  `insecure-registries`. The alternatives were TLS from the edge (needs a
+  public DNS name and sends pulls out and back through the edge) and TLS
+  with a cluster CA (the CA in every node's `certs.d`, BuildKit's config,
+  Trivy and the control plane's registry client: four trust stores to keep
+  in step, and a certificate to renew). The private network is already
+  what Nomad, Consul and every task port trust; the host firewall keeps
+  port 5000 off the public interface (DOCKER-USER), and on one server the
+  address is the dummy `10.250.0.1` nothing outside reaches. What plain
+  HTTP gives away (logins and image bytes readable on the private wire) is
+  bounded by two logins: `flotila` pushes and deletes (builds, retention,
+  signatures), `flotila-pull` only reads and is the one nodes and app tasks
+  get (pull credentials are in a task's environment, so the old single
+  login let any app overwrite any image). zot's `accessControl` gives the
+  push user every action and everyone else (authenticated) `read`. Never a
+  public address: `managedRegistry()` drops an address outside RFC 1918 /
+  100.64/10, bootstrap.sh skips it with `--allow-public`. install.sh only
+  writes the address (`flotila/registry/managed`, `install: true`); the
+  control plane's `ManagedRegistry` loop generates the logins in Go
+  (bcrypt) and registers the job through the Components install path, then
+  clears `install`, so a removal on the Components page sticks and a
+  re-run of bootstrap.sh does not undo it. The job runs on the node with
+  the address (constraint on `attr.unique.network.ip-address`, a static
+  port): the address is in every built image's name, so it cannot float.
+  Joining nodes get it from the join bundle (item `registry`).
 
 ### Backups
 - **Cluster**: periodic job `flotila-snapshot` takes `nomad operator snapshot save`

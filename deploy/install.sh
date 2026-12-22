@@ -2,7 +2,11 @@
 # One-time platform install. Run with a Nomad management token in NOMAD_TOKEN.
 # Required env: FLOTILA_IMAGE, FLOTILA_TOKEN
 # DNS-01 / wildcards: nomad var put nomad/jobs/flotila-edge ... (see jobs/edge.nomad.hcl)
-# Optional: FLOTILA_DOMAIN (admin UI host), FLOTILA_REGISTRY (git builds),
+# Optional: FLOTILA_DOMAIN (admin UI host), FLOTILA_REGISTRY (git builds: your own registry),
+#           REGISTRY_ADDRESS (IP:PORT, a private address of a node: flotila
+#           installs its build registry there once it runs; bootstrap.sh sets
+#           the first node's, port 5000; Docker on every node must list it in
+#           insecure-registries),
 #           EDGE_IMAGE (default: ghcr.io/pipozzz/flotila-caddy:<caddy/VERSION>,
 #           the published build of deploy/caddy),
 #           EDGE_STORAGE (override cert storage; default: local Consul agent),
@@ -70,6 +74,24 @@ if [ $# -gt 0 ] || [ -n "$drop" ]; then
     printf '%s' "$cur" | nomad var put -force -in json - "$@" >/dev/null
   elif [ $# -gt 0 ]; then
     nomad var put nomad/jobs/flotila-edge "$@" >/dev/null
+  fi
+fi
+
+# The build registry: flotila generates its logins and installs the job
+# (jobs/registry.nomad.hcl) once it runs. A record that exists keeps its
+# logins; a moved address is installed again.
+if [ -n "${REGISTRY_ADDRESS:-}" ] && [ -z "${FLOTILA_REGISTRY:-}" ]; then
+  if cur=$(nomad var get -out json flotila/registry/managed 2>/dev/null); then
+    rec=$(printf '%s' "$cur" | jq -r '.Items.registry')
+    have=$(printf '%s' "$rec" | jq -r '.address // empty')
+    if [ -n "$have" ] && [ "$have" != "$REGISTRY_ADDRESS" ]; then
+      # The logins through stdin, not in the arguments (ps).
+      printf '%s' "$rec" | jq -c --arg a "$REGISTRY_ADDRESS" '.address = $a | .install = true' |
+        jq -R '{Path: "flotila/registry/managed", Items: {registry: .}}' |
+        nomad var put -force -in json - >/dev/null
+    fi
+  else
+    nomad var put flotila/registry/managed registry="{\"address\":\"$REGISTRY_ADDRESS\",\"install\":true}" >/dev/null
   fi
 fi
 

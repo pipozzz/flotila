@@ -13,6 +13,19 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- The managed build registry gets a second, read-only login (`flotila-pull`)
+  that nodes and apps pull with; the push login stays with builds and the
+  control plane. Update the registry on the Components page so zot applies
+  the read-only policy.
+
+### Added
+
+- bootstrap.sh installs the build registry on the first node's private
+  address, so git builds work on a fresh cluster (`--no-registry` leaves it
+  out); the app form explains when builds are off (#510).
+
 ## [0.23.0] - 2026-12-22
 
 ### Breaking / action needed

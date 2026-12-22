@@ -24,8 +24,8 @@ import (
 
 func (s *Server) registryClient() *registry.Client {
 	c := &registry.Client{Auth: s.registryAuth}
-	if s.build.Insecure && s.build.Registry != "" {
-		host, _, _ := strings.Cut(s.build.Registry, "/")
+	if o := s.buildOpts(); o.Insecure && o.Registry != "" {
+		host, _, _ := strings.Cut(o.Registry, "/")
 		c.Insecure = []string{host}
 	}
 	return c

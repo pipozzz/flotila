@@ -114,7 +114,7 @@ func TestFeatureFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := s.featureFacts()
-	if !f.Logs || f.Traces || f.Autoscaling || f.Unknown || f.Protected["shop"] || f.Access["shop"] {
+	if !f.Logs || f.Traces || f.Autoscaling || f.Builds || f.Unknown || f.Protected["shop"] || f.Access["shop"] {
 		t.Fatalf("fresh: %+v", f)
 	}
 	// Cached: a second read asks Nomad nothing.
@@ -131,16 +131,20 @@ func TestFeatureFacts(t *testing.T) {
 	if err := s.store.PutCloud(&store.CloudAccount{Name: "hetzner", Provider: "hetzner", Token: "secret"}); err != nil {
 		t.Fatal(err)
 	}
+	// install.sh asked for the build registry on a private address.
+	if _, _, err := nc.Variables().Create(&api.Variable{Path: managedRegistryPath, Items: api.VariableItems{"registry": `{"address":"10.250.0.1:5000","install":true}`}}, nil); err != nil {
+		t.Fatal(err)
+	}
 	s.feats.at = time.Time{}
 	f = s.featureFacts()
-	if !f.Autoscaling || !f.Protected["shop"] || !f.Access["shop"] {
+	if !f.Autoscaling || !f.Builds || !f.Protected["shop"] || !f.Access["shop"] {
 		t.Fatalf("set up: %+v", f)
 	}
 	// Nomad not answering: everything counts as set up (pages shown).
 	down.Store(true)
 	s.feats.at = time.Time{}
 	f = s.featureFacts()
-	if !f.Logs || !f.Traces || !f.Autoscaling || !f.Unknown {
+	if !f.Logs || !f.Traces || !f.Autoscaling || !f.Builds || !f.Unknown {
 		t.Fatalf("down: %+v", f)
 	}
 	// FLOTILA_TRACES set: tracing counts as running without the service.
@@ -160,7 +164,7 @@ func TestSystemFeaturesJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"features":{"logs":true,"traces":false,"autoscaling":false,"approvals":false,"access":false}`) {
+	if !strings.Contains(string(b), `"features":{"logs":true,"traces":false,"autoscaling":false,"approvals":false,"access":false,"builds":false}`) {
 		t.Errorf("json: %s", b)
 	}
 }

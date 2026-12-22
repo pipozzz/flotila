@@ -13,25 +13,68 @@ when set.
 ## The build registry
 
 flotila runs [zot](https://zotregistry.dev) as the component
-`flotila-registry` (one instance) and manages it from
-**Components → Build registry → Storage and login**:
+`flotila-registry` (one instance). [bootstrap.sh](/guide/install) installs
+it on the first node, so `git push` builds work on a fresh cluster:
+
+- It listens on the first node's **private address, port 5000** (one
+  server: the dummy `10.250.0.1:5000`), plain HTTP inside the cluster's
+  private network. Builds push there and every node's Docker pulls from
+  there; it needs no DNS record and nothing faces the internet. The host
+  firewall admits only the private network and the node's own containers,
+  as for every task port.
+- Docker on each node lists that address in `insecure-registries`
+  (`/etc/docker/daemon.json`, reloaded without stopping containers); nodes
+  that join get the address with the join bundle (`--registry-address` sets
+  it by hand, e.g. on nodes joined before this release).
+- Images are kept on that node's disk; move them to an S3 bucket below to
+  survive the node's loss.
+- `--no-registry` leaves it out (no git builds until you install it on the
+  Components page); `--registry` on a later run installs it again. It is
+  never put on a public address: with `--allow-public` set it up with a
+  domain instead.
+
+install.sh asks for it (`REGISTRY_ADDRESS` writes the address to
+`flotila/registry/managed`); the control plane then generates the logins
+and installs the job once, so a removal on the Components page sticks.
+When the address changes (a single node moved to a private network with
+`--private-ip`), the job is installed again there; apps built before still
+name the old address, so build them again.
+
+Without bootstrap.sh, or to reach the registry from outside the cluster
+too, set it up on **Components → Build registry → Storage and login**:
 
 1. Pick a **domain** for it (`registry.example.com`) and point it at the
    edge like an app's domain; the edge serves it with TLS, nodes pull over
-   HTTPS.
+   HTTPS. With a private address the domain is optional and builds keep
+   pushing to the address.
 2. Pick where images are kept: an **S3 bucket** (Cloudflare R2, AWS S3,
    Backblaze B2, MinIO: endpoint, bucket, region, access and secret key;
    **Test bucket** writes and deletes one object) or the **node's disk**
    (the allocation's sticky disk: one node, a trial).
-3. **Install** the component (the form takes the domain from the settings).
+3. **Install** the component (the form takes the domain and the address
+   from the settings).
 
-Saving generates a login (`flotila` and a random password) once and writes
-it, as a bcrypt htpasswd line, with the storage settings into the
-registry's variable `nomad/jobs/flotila-registry`; zot restarts when they
-change. The same login is added to [Registries](/guide/registries), so
-nodes, image watches and scans pull with it, and each build gets it in its
-task's own variable (`nomad/jobs/flotila-build-<app>/build/build`) to push.
-The keys are write-only: the API answers only whether they are set.
+Two logins are generated once, each a random password, and written as
+bcrypt htpasswd lines with the storage settings into the registry's
+variable `nomad/jobs/flotila-registry` (zot restarts when they change):
+
+- `flotila` pushes, overwrites and deletes. Each build gets it in its
+  task's own variable (`nomad/jobs/flotila-build-<app>/build/build`), and
+  the control plane uses it for [image retention](#build-images) and
+  [signatures](/guide/signatures).
+- `flotila-pull` only reads. It is the registry's entry in
+  [Registries](/guide/registries), so nodes, image watches and scans pull
+  with it; like every pull credential it is copied into the tasks of apps
+  built here. An app that leaks it can read the cluster's build images, not
+  change them.
+
+Without either login zot answers 401. The passwords never leave the API
+(`GET /api/registry` answers the user names, the address and whether keys
+are set).
+
+When builds have nowhere to push, saving a git app answers 422 `builds are
+off: no build registry …` and the app form says so with a link to the
+Components page.
 
 Which images stay is decided by flotila ([Build images](#build-images)):
 zot keeps every tag, drops untagged manifests (an overwritten build cache)

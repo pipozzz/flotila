@@ -171,10 +171,12 @@ GET    /api/components/{key}/install  the job file's variables (defaults, curren
                                  release's images) and "updates" [{variable,from,to}]
 POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, changes, failed placements
 PUT    /api/components/{key}     {"variables"}: install, change or update from the embedded job file
-GET    /api/registry             the managed build registry (zot): domain, login user, S3 endpoint,
-                                 region, bucket, whether keys are set, where builds push (admin)
+GET    /api/registry             the managed build registry (zot): domain, private "address" (set by
+                                 bootstrap.sh/install.sh), push login user, S3 endpoint, region,
+                                 bucket, whether keys are set, where builds push (admin)
 PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:
-                                 storage and domain; generates the login once (keys write-only)
+                                 storage and domain (optional with an address); generates the push
+                                 and read-only pull logins once (keys and passwords write-only)
 POST   /api/registry/test        same body → write and delete a test object in the bucket
 GET    /api/registry/retention   build image retention: keep_images (0 = default_keep_images, 20),
                                  off, registry, last_run {last, apps, deleted, freed, total_deleted,
@@ -297,10 +299,11 @@ GET    /api/system               build version, data schema (known/stored), read
                                  migration history, backups (admin), "memory_oversubscription"
                                  (Nomad honours memory_max_mb; absent: unknown),
                                  "backup_repository" (the primary backup repository is set), "features":
-                                 {"logs","traces","autoscaling","approvals","access"}: which
-                                 optional parts are set up (central logs / tracing running; a
-                                 cloud account or autoscaling group, admins only; a protected
-                                 environment / an access policy in a project the caller sees;
+                                 {"logs","traces","autoscaling","approvals","access","builds"}:
+                                 which optional parts are set up (central logs / tracing running;
+                                 a cloud account or autoscaling group, admins only; a protected
+                                 environment / an access policy in a project the caller sees; a
+                                 build registry to push to;
                                  true when it cannot be read; cached 15 s); the UI hides the
                                  pages of the others from its sidebar
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)

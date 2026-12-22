@@ -81,7 +81,7 @@ func main() {
 		HostNetwork: os.Getenv("FLOTILA_BUILD_HOST_NETWORK") == "true",
 	}
 	if build.Registry == "" {
-		slog.Warn("FLOTILA_REGISTRY not set: git builds disabled")
+		slog.Info("FLOTILA_REGISTRY not set: git builds use the managed registry when it is set up")
 	}
 	srv := server.New(nc, token, build)
 	// The bearer token of GET /metrics; empty: one generated and stored.
@@ -155,6 +155,7 @@ func main() {
 	go srv.MetricsToken(ctx, 10*time.Minute)
 	go srv.Rerender(ctx, 5*time.Minute)
 	go srv.BackupRepos(ctx, 15*time.Second)
+	go srv.ManagedRegistry(ctx, 15*time.Second)
 	go srv.IdempotencyKeys(ctx, 10*time.Minute)
 	go func() {
 		<-ctx.Done()

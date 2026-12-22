@@ -8298,8 +8298,13 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if again, _ := s.store.GetVar("default", registryVarPath); again["HTPASSWD"] != items["HTPASSWD"] {
 			t.Fatal("htpasswd changed")
 		}
-		if g, err := s.store.GetRegistry(domain); err != nil || g.Username != "flotila" || g.Password != m.Password {
+		// Nodes and apps pull with the read-only login; the control plane
+		// pushes and deletes with the other.
+		if g, err := s.store.GetRegistry(domain); err != nil || g.Username != "flotila-pull" || g.Password != m.PullPassword || m.PullPassword == "" {
 			t.Fatalf("registry credentials: %v %v", g, err)
+		}
+		if u, p := s.registryAuth(domain); u != "flotila" || p != m.Password {
+			t.Fatalf("control plane login: %s", u)
 		}
 		// Without FLOTILA_REGISTRY builds push to the managed registry with
 		// the login in the build task's own variable.
@@ -8374,6 +8379,26 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		if c := status("flotila", "wrong"); c != 401 {
 			t.Fatalf("wrong password: %d", c)
+		}
+		// The pull login reads but cannot push.
+		if c := status("flotila-pull", m.PullPassword); c != 200 {
+			t.Fatalf("pull login: %d", c)
+		}
+		upload := func(user, pass string) int {
+			req, _ := http.NewRequest("POST", addr+"/v2/itreg/blobs/uploads/", nil)
+			req.SetBasicAuth(user, pass)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		if c := upload("flotila-pull", m.PullPassword); c != 403 {
+			t.Fatalf("pull login pushes: %d", c)
+		}
+		if c := upload("flotila", m.Password); c != 202 {
+			t.Fatalf("push login: %d", c)
 		}
 		root.must(204, "DELETE", "/api/components/registry", nil)
 	})
@@ -21492,7 +21517,7 @@ envVarGroups:
 		s.feats.mu.Unlock()
 		f := get(root.must(200, "GET", "/api/system", nil), "features")
 		fm, ok := f.(map[string]any)
-		if !ok || len(fm) != 5 {
+		if !ok || len(fm) != 6 {
 			t.Fatalf("features: %v", f)
 		}
 		if logs := get(root.must(200, "GET", "/api/logs/status", nil), "available"); fm["logs"] != logs {
@@ -21505,6 +21530,92 @@ envVarGroups:
 		s.feats.mu.Unlock()
 		if v := get(root.must(200, "GET", "/api/system", nil), "features", "approvals"); v != true {
 			t.Fatalf("approvals with a protected environment: %v (before: %v)", v, had)
+		}
+	})
+
+	run("registry private address", func(t *testing.T) {
+		// What install.sh asks for: a private address. Without a registry
+		// git apps are refused with the fix; with the address flotila makes
+		// both logins and installs zot on that node's static port, no edge
+		// route, once. The address is not this node's: the job is
+		// registered, not run (the managed registry step runs zot).
+		root.t = t
+		const addr = "10.250.0.1:15000"
+		regW := &api.WriteOptions{Namespace: "default"}
+		defer s.purgeJob("flotila-registry", regW)
+		defer nc.Variables().Delete("flotila/components/registry", nil)
+		defer nc.Variables().Delete(managedRegistryPath, nil)
+		defer nc.Variables().Delete(registryVarPath, nil)
+		defer s.store.DeleteRegistry(addr)
+		envBuild := s.build
+		s.build = render.BuildOpts{}
+		defer func() { s.build = envBuild }()
+		features := func() map[string]any {
+			s.feats.mu.Lock()
+			s.feats.at = time.Time{}
+			s.feats.mu.Unlock()
+			return get(root.must(200, "GET", "/api/system", nil), "features").(map[string]any)
+		}
+		root.must(200, "PUT", "/api/projects/itpreg", map[string]any{"environments": []string{"prod"}})
+		defer root.must(204, "DELETE", "/api/projects/itpreg", nil)
+		gitApp := map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web"}, "services": []any{map[string]any{"name": "web", "port": 3000}}}
+		if out := root.must(422, "PUT", "/api/apps/itpreg--prod--web", gitApp); !strings.Contains(fmt.Sprint(get(out, "error")), "Components page") {
+			t.Fatalf("no registry: %v", out)
+		}
+		if f := features(); f["builds"] != false {
+			t.Fatalf("builds without a registry: %v", f)
+		}
+
+		if _, _, err := nc.Variables().Create(&api.Variable{Path: managedRegistryPath, Items: api.VariableItems{"registry": `{"address":"` + addr + `","install":true}`}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		s.managedRegistryOnce()
+		m, err := s.managedRegistry()
+		if err != nil || m.Install || m.Password == "" || m.PullPassword == "" {
+			t.Fatalf("setup: %+v %v", m, err)
+		}
+		job, _, err := nc.Jobs().Info("flotila-registry", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg := job.TaskGroups[0]
+		if n := tg.Networks; len(n) != 1 || len(n[0].ReservedPorts) != 1 || n[0].ReservedPorts[0].Value != 15000 || len(n[0].DynamicPorts) != 0 {
+			t.Fatalf("ports: %+v", n)
+		}
+		if c := tg.Constraints; len(c) != 1 || c[0].LTarget != "${attr.unique.network.ip-address}" || c[0].RTarget != "10.250.0.1" {
+			t.Fatalf("constraint: %+v", c)
+		}
+		if tags := tg.Services[0].Tags; !slices.Equal(tags, []string{"flotila"}) {
+			t.Fatalf("edge route without a domain: %v", tags)
+		}
+		if g, err := s.store.GetRegistry(addr); err != nil || g.Username != "flotila-pull" {
+			t.Fatalf("pull credentials: %+v %v", g, err)
+		}
+		v := root.must(200, "GET", "/api/registry", nil)
+		if get(v, "address") != addr || get(v, "active") != addr || get(v, "domain") != "" {
+			t.Fatalf("settings: %v", v)
+		}
+		if b, _ := json.Marshal(v); strings.Contains(string(b), m.Password) || strings.Contains(string(b), m.PullPassword) {
+			t.Fatal("a password in GET /api/registry")
+		}
+		f := root.must(200, "GET", "/api/components/registry/install", nil)
+		if vars := fmt.Sprint(get(f, "variables")); !strings.Contains(vars, "value:"+addr) {
+			t.Fatalf("form: %v", vars)
+		}
+		if f := features(); f["builds"] != true {
+			t.Fatalf("builds with the registry: %v", f)
+		}
+		// Builds push to the address over plain HTTP with the push login.
+		o := s.buildOpts()
+		if o.Registry != addr || !o.Insecure {
+			t.Fatalf("build opts: %+v", o)
+		}
+		// Storage settings save without a domain while there is an address.
+		root.must(200, "PUT", "/api/registry", map[string]any{"domain": ""})
+		// Install happens once: a removal on the Components page sticks.
+		s.managedRegistryOnce()
+		if again, _, err := nc.Jobs().Info("flotila-registry", nil); err != nil || *again.Version != *job.Version {
+			t.Fatalf("installed again: %v", err)
 		}
 	})
 

@@ -47,12 +47,13 @@ Still to set up:
 |                          !!  NO BACKUPS  !!                          |
 |  ...                                                                 |
 +----------------------------------------------------------------------+
-  - Git builds: a build registry (Components page -> Build registry)
   - Alerts: a notification channel (Notifications page: email, Slack, ...), ...
 ```
 
 The health lines are the [platform health checks](/guide/cluster) (`flotila
-doctor`). Backups: set the repository on the **System** page, or run the
+doctor`). Git builds work right away: the [build
+registry](/guide/builds#the-build-registry) is installed on the server's
+private address (`--no-registry` leaves it out). Backups: set the repository on the **System** page, or run the
 same command again with `--backup-repo …` (see
 [backups](#security-and-details) below); it keeps every other setting.
 
@@ -70,12 +71,13 @@ the OS, Docker, Nomad and Consul (`reserved` in `/etc/nomad.d/nomad.hcl`:
 640 MB + 1/32 of the memory on a server, 384 MB + 1/32 on a client; CPU
 500/250 MHz), and the platform jobs reserve, on the first node: the control
 plane 2 × 128 MB, the edge 288 MB, the autoscaler with its Prometheus
-448 MB, central logs 512 MB + the collector 128 MB on every node, and with
-backups the hourly snapshot 768 MB while it runs. That is 1.6 GB (2.4 GB
-with backups) before any app; on a 4 GB server about 1.4 GB stays for apps
-and databases. Disk: the logs store keeps 8.5 GB (`LOGS_MAX_DISK_MB`,
-default 8000, + 500) and the metrics history 1.5 GB, plus about 3 GB of
-packages and images. Nodes installed by an older bootstrap.sh keep no
+448 MB, central logs 512 MB + the collector 128 MB on every node, the
+build registry 384 MB, and with backups the hourly snapshot 768 MB while
+it runs. That is 2 GB (2.8 GB with backups) before any app; on a 4 GB
+server about 1 GB stays for apps and databases. Disk: the logs store keeps
+8.5 GB (`LOGS_MAX_DISK_MB`, default 8000, + 500), the metrics history
+1.5 GB and the build registry's images 2 GB (more as apps are built; or an
+S3 bucket), plus about 3 GB of packages and images. Nodes installed by an older bootstrap.sh keep no
 `reserved` block (an upgrade does not shrink what they can place); to add
 one, set `RESERVED_CPU` and `RESERVED_MEM` in `/etc/flotila/node.env` and
 run bootstrap.sh again.
@@ -83,7 +85,9 @@ run bootstrap.sh again.
 Smaller servers: `CENTRAL_LOGS=false` and `APP_AUTOSCALING=false` leave
 out the logs store and the autoscaler (1 GB less memory; no log search,
 metrics history or app autoscaling until you install them on the
-Components page), `LOGS_MAX_DISK_MB=2000` shrinks the logs store. Pass them
+Components page), `LOGS_MAX_DISK_MB=2000` shrinks the logs store, and the
+flag `--no-registry` leaves out the build registry (384 MB; images from
+other registries only). Pass them
 in the environment; they are kept for later runs:
 
 ```sh
@@ -117,7 +121,8 @@ into warnings.
 A single node cannot take more nodes: they could not reach Nomad on its
 dummy address. Give the server a private network first (the provider's
 private network, or WireGuard), run bootstrap.sh again with
-`--private-ip <its address there>` (Nomad and Consul move to it), then `--join-command` prints the command
+`--private-ip <its address there>` (Nomad and Consul move to it; so does
+the build registry, so build git apps again), then `--join-command` prints the command
 for the next node as below. Until then, cluster autoscaling and the Cluster
 page's join command are not available.
 
@@ -148,7 +153,7 @@ Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
 every node is an edge unless `--no-edge`. A new join command:
 `... | sudo sh -s -- --join-command` on the first node. Other flags:
 `--version`, `--private-ip`, `--cpu-total-compute`, `--acme-staging`,
-`--no-firewall`; `--help`. A client for another Nomad node pool needs a
+`--no-firewall`, `--no-registry`, `--registry-address`; `--help`. A client for another Nomad node pool needs a
 join command made for it (introduction tokens are bound to a pool):
 `--join-command --node-pool batch` prints one with `--client --node-pool batch`. New nodes can also come
 from [cluster autoscaling](/guide/autoscaling). Re-running is
@@ -182,6 +187,15 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   (`--allow-public`) pass the cluster's networks with `--trusted CIDR,...`.
   `--no-firewall` removes it. IPv4 only. Containers cannot reach the cloud
   metadata service (`169.254.169.254`).
+- The [build registry](/guide/builds#the-build-registry) listens on the
+  first node's private address, port 5000, in plain HTTP: the network is
+  the cluster's own and the firewall keeps the port off the public
+  interface. It wants a login for every request: builds push with one,
+  nodes and apps pull with a read-only one. Every node's Docker lists the
+  address in `insecure-registries` of `/etc/docker/daemon.json` (the join
+  bundle carries it). Anyone on the private network who has a login can
+  read or push, so keep that network to the cluster's machines (or use
+  WireGuard). A public `--private-ip` gets no registry.
 - Nomad and Consul versions are pinned in bootstrap.sh and the packages are
   held: upgrade deliberately, one server at a time.
 - Backups: give the first node a restic repository, at another provider
@@ -231,9 +245,8 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 
 ## Your first app
 
-The [tutorial](/guide/getting-started) does this step by step (the build
-registry, a database, the UI and the CLI). In short: turn on the build
-registry (**Components** → **Build registry**), install the CLI
+The [tutorial](/guide/getting-started) does this step by step (a
+database, the UI and the CLI). In short: install the CLI
 (`curl -fsSL https://flotila.dev/cli.sh | sh`), sign it in
 (`flotila login https://admin.example.com`) and run `flotila init` in the
 app's directory:
@@ -296,7 +309,11 @@ telemetry {
 }
 ```
 
-Builds need a registry: `FLOTILA_REGISTRY` (and
+Builds need a registry: `REGISTRY_ADDRESS=<private IP of a node>:5000`
+makes install.sh ask flotila for its own (the job runs on that node; list
+the address in every node's Docker `insecure-registries`, as bootstrap.sh
+does), or `FLOTILA_REGISTRY` names yours (and
 `FLOTILA_REGISTRY_INSECURE=true` for a plain-HTTP registry on a private
-network); `deploy/install.sh` passes both on. If that registry needs a login
+network); `deploy/install.sh` passes both on. Without either, set one up on
+the Components page. If that registry needs a login
 to pull, add it under [Private registries](/guide/registries).

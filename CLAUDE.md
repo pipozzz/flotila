@@ -505,7 +505,7 @@ version, nodes, what needs them, remove, install and settings from the
 embedded `deploy/jobs` files with a plan preview; `server/components.go`,
 `server/components_install.go`, `deploy/embed.go`; updates when this
 release's file runs other images, `server/components_update.go`; the build registry is
-zot, its domain, S3/R2 storage and generated login set there,
+zot, its domain, S3/R2 storage and generated logins set there,
 `server/registry_managed.go`, `internal/s3check`); image scanning (Trivy batch jobs in flotila-system
 over the apps' images, results per image, `vulnerabilities_found` event,
 deploy policy `block_severity`; SBOMs from the same run (packages per image,
@@ -1397,7 +1397,23 @@ banner, inline form warnings; bootstrap.sh `--backup-repo`,
 `--backup-region`, cluster settings win over `backup.env` on re-runs
 (install.sh `SNAPSHOTS=1`), boxed NO BACKUPS; `server/backuprepo.go`,
 `store/backuprepo.go`, `render/repocheck.go`, `BackupRepository.svelte`,
-docs/guide/databases.md#the-backup-repository).
+docs/guide/databases.md#the-backup-repository); the build registry out
+of the box (bootstrap.sh: zot on the first node's private address
+`<ip>:5000` in plain HTTP, `--no-registry`/`--registry`,
+`--registry-address`, Docker `insecure-registries` in
+`/etc/docker/daemon.json` reloaded by SIGHUP, the address in the join
+bundles (`registry`), 384 MB in the preflight; install.sh
+`REGISTRY_ADDRESS` writes `flotila/registry/managed` `{address, install}`,
+the `ManagedRegistry` loop under a lease generates the push login
+`flotila` and the read-only `flotila-pull` (the registry credentials apps
+pull with; `registryAuth` gives the control plane the push one) and
+registers the job once via `installComponent`; job vars `address` (static
+port, node constraint), optional `domain`, `disk_mb`; zot `accessControl`
+push user all, others read; public addresses refused
+(`validPrivateAddr`); `buildOpts` Insecure for the address;
+`/api/system` `features.builds`, the app form's alert linking to
+Components, `errNoRegistry`; `server/registry_managed.go`,
+`deploy/jobs/registry.nomad.hcl`, docs/guide/builds.md#the-build-registry).
 
 What is planned next: the open GitHub issues.
 

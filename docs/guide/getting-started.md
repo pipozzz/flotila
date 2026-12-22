@@ -21,9 +21,8 @@ API.
 | [1. Before you start](#_1-before-you-start) | a server, a domain, a repository | 3 min |
 | [2. Bootstrap the server](#_2-bootstrap-the-server) | Docker, Nomad, Consul and flotila in one command | 5 min |
 | [3. Sign in](#_3-sign-in-and-make-yourself-an-admin) | your own admin account instead of the install token | 1 min |
-| [4. Turn on the build registry](#_4-turn-on-the-build-registry) | where git builds push their images | 1 min |
-| [5a. Deploy from the UI](#_5a-deploy-from-the-ui) or [5b. from the CLI](#_5b-deploy-from-the-command-line) | a project, a database, an app | 5 min |
-| [6. Push a change](#_6-push-a-change) | a new build and a rolling deploy | 2 min |
+| [4a. Deploy from the UI](#_4a-deploy-from-the-ui) or [4b. from the CLI](#_4b-deploy-from-the-command-line) | a project, a database, an app | 5 min |
+| [5. Push a change](#_5-push-a-change) | a new build and a rolling deploy | 2 min |
 
 ## 1. Before you start
 
@@ -41,16 +40,16 @@ or VPS provider works.
 firewall in front of the server, allow them there (and SSH); flotila
 configures the host's own firewall itself.
 
-**Three DNS names** pointing at the server's public address (A records):
+**Two DNS names** pointing at the server's public address (A records):
 
 | Name | For |
 |---|---|
 | `admin.example.com` | flotila's UI and API |
-| `registry.example.com` | the build registry, where builds push their images |
 | `hello.example.com` | the app |
 
-A single wildcard record (`*.example.com`) covers all three and every app
-you add later. Create the records first: the edge asks Let's Encrypt for
+A single wildcard record (`*.example.com`) covers both and every app you
+add later. The build registry, where builds push their images, needs no
+name: it stays on the server's private address. Create the records first: the edge asks Let's Encrypt for
 certificates as soon as it starts, and Let's Encrypt checks DNS.
 
 **An S3 bucket for backups** (recommended). Database backups and the hourly
@@ -145,15 +144,16 @@ and makes the server an edge node. It talks as it goes:
 ==> single node: Nomad and Consul on 10.250.0.1 (flotila0, reachable from this host only), public address 203.0.113.10
 ==> preflight: checking this server before installing
   ok    network: no private address, single node (Nomad and Consul on 10.250.0.1, a dummy interface)
-  ok    memory: 7940 MB (4652 MB for apps and databases; Nomad, Consul and Docker 888 MB, platform jobs 2400 MB)
+  ok    memory: 7940 MB (4268 MB for apps and databases; Nomad, Consul and Docker 888 MB, platform jobs 2784 MB)
   ok    CPU: 9600 MHz (7250 MHz for apps)
-  ok    disk: 38211 MB free (25139 MB for apps and databases)
+  ok    disk: 38211 MB free (23139 MB for apps and databases)
   ok    ports 80 and 443 are free
   ok    DNS: admin.example.com -> 203.0.113.10
   ok    outbound HTTPS: download.docker.com apt.releases.hashicorp.com github.com ghcr.io registry-1.docker.io
   ok    clock: synchronized (0 s off)
 ==> installing Docker
 ==> installing Nomad and Consul
+==> Docker pulls build images from 10.250.0.1:5000 (private network, plain HTTP)
 ==> downloading flotila v0.24.0
 ==> creating the cluster CAs and agent certificates (10 years)
 ==> firewall: open tcp 22 80 443 10000:10999; cluster from flotila0
@@ -162,6 +162,7 @@ and makes the server an edge node. It talks as it goes:
 ==> bootstrapping Nomad ACL
 ==> installing flotila (ghcr.io/pipozzz/flotila:0.24.0)
 ==> waiting for flotila (pulls images)
+==> waiting for the build registry (10.250.0.1:5000)
 ```
 
 The last step waits while the images download, typically a minute or two.
@@ -183,7 +184,6 @@ Health (flotila doctor):
   14 ok, 2 warning(s), 0 failure(s); some settle in a few minutes (certificates, metrics): flotila doctor, or the Health card on the Cluster page
 
 Still to set up:
-  - Git builds: a build registry (Components page -> Build registry)
   - Alerts: a notification channel (Notifications page: email, Slack, ...), or nobody hears of a failure
   (backups: to s3:https://<s3 endpoint>/<bucket>/flotila (Raft snapshots hourly))
   A new backup repository password was generated: copy /etc/flotila/backup.env off this cluster (a restore needs it).
@@ -198,7 +198,10 @@ with --private-ip <its address there>, then --join-command.
 
 The two warnings are what one server means: no spare for Nomad's Raft and
 for the edge (see [Make it production-ready](#make-it-production-ready)).
-The build registry is [step 4](#_4-turn-on-the-build-registry).
+Git builds need nothing more: the build registry runs on the server's
+private address (`10.250.0.1:5000`), where builds push and Docker pulls
+(more: [The build registry](/guide/builds#the-build-registry);
+`--no-registry` would have left it out).
 
 ::: warning Copy backup.env now
 With a generated password, `/etc/flotila/backup.env` holds the only copy
@@ -235,27 +238,10 @@ admin account without it is the most common way a platform gets taken
 over. See [Users and sign-in](/guide/sign-in).
 :::
 
-## 4. Turn on the build registry
+Now choose your path: [the UI](#_4a-deploy-from-the-ui) or
+[the command line](#_4b-deploy-from-the-command-line).
 
-Git builds push their images to a registry that flotila runs for you
-([zot](https://zotregistry.dev)), but it is not installed until you choose
-where it keeps images.
-
-1. Open **Components**. The **Build registry** card says *Not installed*.
-2. Click **Storage and login**. Enter the domain `registry.example.com`.
-   Under *Images are kept* choose **On the registry's node** for this
-   tutorial (an S3 bucket is the better choice for production: images
-   survive the node). **Save**: flotila generates a login for it.
-3. Click **Install** on the card, then **Install** in the dialog
-   (**Preview changes** first shows what Nomad will run).
-
-Within a minute (the image is pulled first) the card turns **Healthy**. Builds now have somewhere
-to go. (More: [The build registry](/guide/builds#the-build-registry).)
-
-Now choose your path: [the UI](#_5a-deploy-from-the-ui) or
-[the command line](#_5b-deploy-from-the-command-line).
-
-## 5a. Deploy from the UI
+## 4a. Deploy from the UI
 
 ### A project
 
@@ -324,9 +310,9 @@ If a deploy fails, the app's page says why in one line above the tabs
 the last log lines. See [Troubleshooting](#troubleshooting) below.
 :::
 
-Continue with [6. Push a change](#_6-push-a-change).
+Continue with [5. Push a change](#_5-push-a-change).
 
-## 5b. Deploy from the command line
+## 4b. Deploy from the command line
 
 ### Install the CLI
 
@@ -404,8 +390,8 @@ hello/production/web  awaiting build  0/2               hello.example.com
 A minute or two later the build has finished and the app runs:
 
 ```
-APP                   STATE    INSTANCES  IMAGE                                                               DOMAINS
-hello/production/web  running  2/2        registry.example.com/hello--production--web:20261222-101500-a1b2c3  hello.example.com
+APP                   STATE    INSTANCES  IMAGE                                                          DOMAINS
+hello/production/web  running  2/2        10.250.0.1:5000/hello--production--web:20261222-101500-a1b2c3  hello.example.com
 ```
 
 ```sh
@@ -427,7 +413,7 @@ flotila db query hello/production/db "select now()"
 
 And `flotila open hello/production/web` opens the app's page in the UI.
 
-## 6. Push a change
+## 5. Push a change
 
 Every app built from git has a webhook: a push to its branch builds that
 commit and deploys it.
@@ -547,9 +533,13 @@ certificate is issued as soon as the record points at the server.
 - Once you can sign in, the **Edge** page lists every domain's
   certificate and the errors Caddy reported for it.
 
-### Saving the app: "builds disabled: no build registry"
+### Saving the app: "builds are off: no build registry"
 
-The build registry is not installed yet: [step 4](#_4-turn-on-the-build-registry).
+The cluster has no build registry: bootstrap.sh ran with `--no-registry`,
+on a public `--private-ip`, or by an older release. Install it on the
+**Components** page (**Build registry** → **Storage and login**, then
+**Install**), or run the bootstrap command again with `--registry`. The app
+form says the same above the repository fields.
 
 ### The build does not start, or the deploy says "No room"
 

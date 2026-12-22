@@ -18,7 +18,7 @@ the archive from the [releases](https://github.com/pipozzz/flotila/releases)
 yourself (`flotila_<version>_<os>_<arch>.tar.gz`, checksums in
 `SHA256SUMS`), or `go install github.com/pipozzz/flotila/cmd/flotila@latest`.
 A step-by-step first deploy with the CLI is in the
-[tutorial](/guide/getting-started#_5b-deploy-from-the-command-line).
+[tutorial](/guide/getting-started#_4b-deploy-from-the-command-line).
 
 ## Sign in
 

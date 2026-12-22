@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 )
@@ -66,4 +67,12 @@ func (s *Store) ListRegistries() ([]*Registry, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
 	return out, nil
+}
+
+const registrySetupLease = "flotila/registry/setup-lease"
+
+// TakeRegistrySetupLease: one replica at a time sets up the managed build
+// registry (logins, install).
+func (s *Store) TakeRegistrySetupLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease(registrySetupLease, owner, now, until)
 }

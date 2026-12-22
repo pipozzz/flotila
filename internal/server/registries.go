@@ -202,7 +202,12 @@ func (s *Server) syncPullAuth(a, old *app.App) error {
 }
 
 // registryAuth gives the registry client the stored credentials of a host.
+// The managed registry's push login comes first: the stored credentials
+// of its host are the read-only pull login.
 func (s *Server) registryAuth(host string) (string, string) {
+	if u, p, ok := s.registryPushAuth(host); ok {
+		return u, p
+	}
 	g, err := s.store.GetRegistry(host)
 	if err != nil {
 		return "", ""

@@ -3495,7 +3495,7 @@ const freshMock = typeof location !== 'undefined' && new URLSearchParams(locatio
 const sysState = {
   version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   backup_repository: !noBackupsDemo,
-  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access'].map((k) => [k, !freshMock])),
+  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
@@ -6795,7 +6795,7 @@ function compView(d) {
 }
 const compVars = {
   edge: [{ name: 'caddy_image', type: 'string', default: 'ghcr.io/pipozzz/flotila-caddy:2.11-3' }, { name: 'http_port', type: 'number', default: '80' }, { name: 'https_port', type: 'number', default: '443' }],
-  registry: [{ name: 'domain', type: 'string', default: '', required: true, description: 'Domain the edge serves the registry on (TLS); builds push and nodes pull there.' }, { name: 'image', type: 'string', default: 'ghcr.io/project-zot/zot:v2.1.24' }],
+  registry: [{ name: 'domain', type: 'string', default: '', description: 'Domain the edge serves the registry on (TLS); empty: not through the edge.' }, { name: 'address', type: 'string', default: '', description: "Private IP:port of a node: the registry runs there and builds push to it over plain HTTP (bootstrap.sh sets the first node's)." }, { name: 'disk_mb', type: 'number', default: '2000', description: "Disk reserved for the images on the node without S3 storage (MB; Nomad's accounting, not a limit: retention keeps it in check)." }, { name: 'image', type: 'string', default: 'ghcr.io/project-zot/zot:v2.1.24' }],
   logs: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-logs:v1.55.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '8000', description: 'Oldest days are dropped beyond this much disk.' }],
   'log-collector': [{ name: 'image', type: 'string', default: 'timberio/vector:0.63.0-alpine' }],
   traces: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-traces:v0.13.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '4000', description: 'Oldest days are dropped beyond this much disk.' }],
@@ -6804,12 +6804,14 @@ const compVars = {
   autoscaler: [{ name: 'autoscaler_image', type: 'string', default: 'hashicorp/nomad-autoscaler:0.6.0' }, { name: 'retention', type: 'string', default: '15d' }, { name: 'retention_size', type: 'string', default: '1GB' }, { name: 'prometheus_image', type: 'string', default: 'prom/prometheus:v3.16.0' }],
   snapshots: [{ name: 'schedule', type: 'string', default: '15 * * * *' }],
 }
-const compValues = { registry: { domain: 'registry.example.com' } }
-const regMock = { domain: 'registry.example.com', username: 'flotila', endpoint: 'https://0123abcd.r2.cloudflarestorage.com', region: 'auto', bucket: 'flotila-images', access_key_set: true, secret_key_set: true }
+const compValues = { registry: freshMock ? {} : { address: '10.0.0.11:5000' } }
+// As bootstrap.sh sets it up: the first node's private address (?fresh: none).
+const regMock = freshMock ? { domain: '', username: '', endpoint: '', region: '', bucket: '', access_key_set: false, secret_key_set: false }
+  : { domain: '', address: '10.0.0.11:5000', username: 'flotila', endpoint: 'https://0123abcd.r2.cloudflarestorage.com', region: 'auto', bucket: 'flotila-images', access_key_set: true, secret_key_set: true }
 export function registryMock(method, p, body) {
-  const view = () => ({ ...regMock, active: regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')) })
+  const view = () => ({ ...regMock, active: regMock.address || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')) })
   if (method === 'GET') return view()
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(body.domain ?? '')) fail(422, 'domain: a host name such as registry.example.com')
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(body.domain ?? '') && (body.domain || !regMock.address)) fail(422, 'domain: a host name such as registry.example.com')
   if (body.bucket && !(body.access_key || regMock.access_key_set) ) fail(422, 'access_key and secret_key: required with a bucket')
   if (body.endpoint && !body.endpoint.startsWith('https://')) fail(422, 'endpoint: an https:// URL, e.g. https://<account>.r2.cloudflarestorage.com')
   if (p.endsWith('/test')) {
@@ -6819,6 +6821,7 @@ export function registryMock(method, p, body) {
   }
   Object.assign(regMock, { domain: body.domain, endpoint: body.endpoint ?? '', region: body.region ?? '', bucket: body.bucket ?? '',
     access_key_set: body.bucket ? regMock.access_key_set || !!body.access_key : false, secret_key_set: body.bucket ? regMock.secret_key_set || !!body.secret_key : false })
+  if (!regMock.username) regMock.username = 'flotila'
   compValues.registry = { ...compValues.registry, domain: body.domain }
   return view()
 }
