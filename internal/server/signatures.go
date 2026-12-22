@@ -176,7 +176,7 @@ func (s *Server) prepareBuild(ctx context.Context, a *app.App, image string) err
 	if err != nil {
 		return err
 	}
-	lic, err := s.checkLicenses(ps, &cand, a)
+	lic, _, err := s.checkLicenses(ps, &cand, a)
 	if err != nil {
 		return err
 	}

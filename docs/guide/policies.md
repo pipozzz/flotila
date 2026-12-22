@@ -80,7 +80,10 @@ policies:
 
 - Identifiers are SPDX ones (`MIT`, `Apache-2.0`, `GPL-2.0+`,
   `LicenseRef-acme`): letters, digits, dots and dashes with an optional
-  `+`, at most 100 per list, compared without regard to case.
+  `+`, at most 100 per list, compared without regard to case. Spellings
+  SPDX defines as the same license match each other: `GPL-2.0+` is
+  `GPL-2.0-or-later`, and the deprecated bare GNU identifiers (`GPL-3.0`,
+  `LGPL-2.1`, `AGPL-3.0`) are the `-only` ones.
 - `unknown` stands for a package without license data, or whose license
   text is not an SPDX expression (`BSD 3-Clause`). Put it in `deny`, or
   leave it out of an `allow` list, to refuse such packages.
@@ -104,8 +107,9 @@ scanning off) has no package list. By default (`missing: warn`) the
 deploy goes through with a warning, so a scan that has not run never
 holds a deploy; the image is scanned right after and shows up in the
 violations if it breaks the rules. `missing: deny` refuses image apps
-until the image has an SBOM (ask for a scan on the app's Security tab
-first). Images flotila builds are deployed before any scan can see them,
+until the image has an SBOM: with image scanning on, the refused image is
+queued for a scan (Security page) and the same deploy goes through once
+it has been scanned. Images flotila builds are deployed before any scan can see them,
 so for them `missing: deny` only warns; the scan after the deploy lists
 them if they break the rules. Only the app's own image is scanned:
 sidecar images are not checked.

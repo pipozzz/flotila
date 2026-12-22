@@ -6,6 +6,14 @@ export const spdxRe = /^[A-Za-z0-9][A-Za-z0-9.-]{0,79}\+?$/
 const ops = new Set(['AND', 'OR', 'WITH'])
 export const validLicenseID = (id) => spdxRe.test(id) && !ops.has(id.toUpperCase())
 
+// canonID: the spellings SPDX defines as the same license (like
+// canonLicenseID): case, "X+" = "X-or-later", bare GNU ids = "-only".
+export function canonID(id) {
+  const l = id.toLowerCase()
+  if (l.endsWith('+')) return `${l.slice(0, -1)}-or-later`
+  return /^(a|l)?gpl-[0-9]\.[0-9]$|^gfdl-1\.[0-9]$/.test(l) ? `${l}-only` : l
+}
+
 // How a package's verdict looks: an icon and a word, never colour alone.
 export const statusLook = {
   denied: { icon: 'x', word: 'Denied', cls: 'text-bad' },
@@ -22,16 +30,16 @@ export function licenseErrors(ids) {
   if (bad.length) return `Not SPDX identifiers: ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? '…' : ''}`
   if (ids.length > 100) return 'At most 100 identifiers.'
   const seen = new Set()
-  for (const x of ids) { if (seen.has(x.toLowerCase())) return `${x} twice.`; seen.add(x.toLowerCase()) }
+  for (const x of ids) { if (seen.has(canonID(x))) return `${x} twice.`; seen.add(canonID(x)) }
   return ''
 }
 
 // allows: does a license rule ({allow, deny}) pass a package's licenses?
 export function allows(rule, licenses) {
   const ok = (id) => {
-    const l = id.toLowerCase()
-    if ((rule.deny ?? []).some((d) => d.toLowerCase() === l)) return false
-    return !rule.allow?.length || rule.allow.some((a) => a.toLowerCase() === l)
+    const l = canonID(id)
+    if ((rule.deny ?? []).some((d) => canonID(d) === l)) return false
+    return !rule.allow?.length || rule.allow.some((a) => canonID(a) === l)
   }
   if (!licenses?.length) return ok('unknown')
   return licenses.every((expr) => {

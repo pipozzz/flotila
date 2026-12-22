@@ -347,7 +347,10 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   secret rotation; what breaks it now is listed instead. An image without
   an SBOM warns by default (`missing: warn`): scans run after the deploy,
   so denying would hold every new tag; `missing: deny` exists for image
-  apps, but builds only warn, as a build deploys before any scan sees it.
+  apps (the refused image is queued for a scan, which also scans images
+  no app runs yet when asked for), but builds only warn, as a build
+  deploys before any scan sees it. Identifiers match by SPDX's
+  equivalences (case, `X+` = `X-or-later`, bare GNU ids = `-only`).
   Package licenses are parsed as SPDX expressions with a small parser
   (OR: any alternative, AND: every part, WITH counts as the license); a
   text that is not one counts as `unknown`, so it can be denied rather

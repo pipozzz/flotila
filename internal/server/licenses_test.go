@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/csv"
+	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,5 +134,26 @@ func TestCSVCells(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("%d: %q, want %q", i, got[i], want[i])
 		}
+	}
+}
+
+// TestPickDue: images no app runs (queued by a refused deploy) come after
+// the apps' never-scanned images, so refused deploys cannot starve them,
+// but before rescans; the batch is capped.
+func TestPickDue(t *testing.T) {
+	now := time.Now()
+	inUse := map[string][]*app.App{"a:1": {{}}, "b:1": {{}}, "c:1": {{}}}
+	have := map[string]*store.ScanResult{"c:1": {Image: "c:1", Scanned: now.Add(-48 * time.Hour)}}
+	got := pickDue([]string{"x:1", "b:1", "x:1"}, inUse, have, 24*time.Hour, now)
+	if want := []string{"b:1", "a:1", "x:1", "c:1"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	var many []string
+	for i := range 30 {
+		many = append(many, fmt.Sprintf("u:%d", i))
+	}
+	got = pickDue(many, inUse, have, 24*time.Hour, now)
+	if len(got) != scanBatch || got[0] != "a:1" || got[1] != "b:1" {
+		t.Fatalf("batch %v", got)
 	}
 }

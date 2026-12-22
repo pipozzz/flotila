@@ -75,17 +75,17 @@ func (lp *LicensePolicy) Validate(pre string) error {
 				errs = append(errs, fmt.Errorf("%s%s: %q is not an SPDX identifier (letters, digits, dots, dashes, an optional +; or unknown)", pre, field, clip(id, 90)))
 				continue
 			}
-			if seen[strings.ToLower(id)] {
+			if seen[canonLicenseID(id)] {
 				errs = append(errs, fmt.Errorf("%s%s: %s twice", pre, field, id))
 			}
-			seen[strings.ToLower(id)] = true
+			seen[canonLicenseID(id)] = true
 		}
 	}
 	check("allow", lp.Allow)
 	check("deny", lp.Deny)
 	for _, a := range lp.Allow {
 		for _, d := range lp.Deny {
-			if strings.EqualFold(a, d) {
+			if canonLicenseID(a) == canonLicenseID(d) {
 				errs = append(errs, fmt.Errorf("%s%s is both allowed and denied", pre, a))
 			}
 		}
@@ -116,11 +116,31 @@ func (lp *LicensePolicy) MissingMode() string {
 	return lp.Missing
 }
 
-// allowsID: one identifier against the lists (case-insensitive, as SPDX
-// matches them).
+// gnuBareRe: the deprecated GNU identifiers without -only/-or-later
+// ("GPL-2.0"), which SPDX defines as the -only ones.
+var gnuBareRe = regexp.MustCompile(`^(a|l)?gpl-[0-9]\.[0-9]$|^gfdl-1\.[0-9]$`)
+
+// canonLicenseID folds the spellings SPDX defines as the same license:
+// case, "X+" = "X-or-later" and the deprecated bare GNU identifiers =
+// "-only" ("GPL-2.0" = "GPL-2.0-only", "GPL-2.0+" = "GPL-2.0-or-later"),
+// so a rule written one way catches packages labelled the other.
+func canonLicenseID(id string) string {
+	l := strings.ToLower(id)
+	if base, ok := strings.CutSuffix(l, "+"); ok {
+		return base + "-or-later"
+	}
+	if gnuBareRe.MatchString(l) {
+		return l + "-only"
+	}
+	return l
+}
+
+// allowsID: one identifier against the lists (canonLicenseID: without
+// regard to case, as SPDX matches them, and with "+" as -or-later).
 func (lp *LicensePolicy) allowsID(id string) bool {
+	c := canonLicenseID(id)
 	for _, d := range lp.Deny {
-		if strings.EqualFold(d, id) {
+		if canonLicenseID(d) == c {
 			return false
 		}
 	}
@@ -128,7 +148,7 @@ func (lp *LicensePolicy) allowsID(id string) bool {
 		return true
 	}
 	for _, a := range lp.Allow {
-		if strings.EqualFold(a, id) {
+		if canonLicenseID(a) == c {
 			return true
 		}
 	}

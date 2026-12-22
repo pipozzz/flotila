@@ -81,6 +81,17 @@ func TestLicenseAllows(t *testing.T) {
 		{denyUnknown, nil, false},
 		{denyUnknown, []string{"MIT"}, true},
 		{denyUnknown, []string{"BSD 3-Clause"}, false},
+		// SPDX spellings of the same license: "+" is -or-later, the bare
+		// GNU identifiers are -only.
+		{deny, []string{"GPL-3.0"}, false},
+		{deny, []string{"gpl-3.0"}, false},
+		{deny, []string{"GPL-3.0+"}, true}, // or later: not -only
+		{&LicensePolicy{Deny: []string{"GPL-2.0-or-later"}}, []string{"GPL-2.0+"}, false},
+		{&LicensePolicy{Deny: []string{"GPL-2.0+"}}, []string{"GPL-2.0-or-later"}, false},
+		{&LicensePolicy{Deny: []string{"LGPL-2.1"}}, []string{"LGPL-2.1-only"}, false},
+		{&LicensePolicy{Allow: []string{"GPL-2.0-only"}}, []string{"GPL-2.0"}, true},
+		{&LicensePolicy{Allow: []string{"GPL-2.0-only"}}, []string{"GPL-2.0+"}, false},
+		{&LicensePolicy{Deny: []string{"GPL-2.0"}}, []string{"GPL-2.0-with-classpath"}, true},
 	} {
 		if got := c.lp.Allows(c.lics); got != c.want {
 			t.Errorf("%+v %q: %v, want %v", *c.lp, c.lics, got, c.want)
@@ -111,6 +122,8 @@ func TestLicensePolicyValidate(t *testing.T) {
 		"is not an SPDX":      {Allow: []string{"OR"}},
 		"twice":               {Deny: []string{"MIT", "mit"}},
 		"allowed and denied":  {Allow: []string{"MIT"}, Deny: []string{"MIT"}},
+		"GPL-2.0+ is both":    {Allow: []string{"GPL-2.0+"}, Deny: []string{"GPL-2.0-or-later"}},
+		"GPL-3.0-only twice":  {Deny: []string{"GPL-3.0", "GPL-3.0-only"}},
 		"at most 100":         {Deny: many},
 		"not an SPDX ident":   {Deny: []string{""}},
 		"is not an SPDX id":   {Deny: []string{strings.Repeat("a", 90)}},
@@ -131,4 +144,18 @@ func TestLicensePolicyValidate(t *testing.T) {
 	if err := p.Validate(nil); err == nil || !strings.Contains(err.Error(), "policy lic: licenses: set allow or deny") {
 		t.Error(err)
 	}
+}
+
+// FuzzParseLicense: no input panics or nests deeper than the limit.
+func FuzzParseLicense(f *testing.F) {
+	for _, s := range []string{"MIT", "(A AND B) OR C WITH D", "((((", "A+ OR (B)", strings.Repeat("(", 300)} {
+		f.Add(s)
+	}
+	lp := &LicensePolicy{Allow: []string{"MIT"}, Deny: []string{"GPL-2.0+"}}
+	f.Fuzz(func(t *testing.T, s string) {
+		if e, err := ParseLicense(s); err == nil && len(e.IDs()) == 0 {
+			t.Errorf("%q: no identifiers", s)
+		}
+		lp.Allows([]string{s})
+	})
 }

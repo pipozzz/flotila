@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -102,7 +103,7 @@ func licenseViolations(ps []app.Policy, env, image string, built bool, sb *store
 				if built {
 					add(fmt.Sprintf("image %s has no SBOM yet: its licenses are checked after its first scan", image), false)
 				} else {
-					add(fmt.Sprintf("image %s has no SBOM yet: the license policy needs one; scan it first (image scanning, Security)", image), true)
+					add(fmt.Sprintf("image %s has no SBOM yet: the license policy needs one; with image scanning on it is queued for a scan, deploy it again once scanned", image), true)
 				}
 			default:
 				add(fmt.Sprintf("image %s has no SBOM yet: its licenses are not checked until it is scanned", image), false)
@@ -133,16 +134,29 @@ func licenseViolations(ps []app.Policy, env, image string, built bool, sb *store
 }
 
 // checkLicenses: a's image against the license rules, when it is new to
-// the app (old: the stored record, nil for a new app).
-func (s *Server) checkLicenses(ps []app.Policy, a, old *app.App) (app.Violations, error) {
+// the app (old: the stored record, nil for a new app). noSBOM: the rules
+// apply and the image has no SBOM yet.
+func (s *Server) checkLicenses(ps []app.Policy, a, old *app.App) (v app.Violations, noSBOM bool, err error) {
 	if a.Image == "" || (old != nil && old.Image == a.Image) || len(licensePolicies(ps, a.Environment)) == 0 {
-		return app.Violations{}, nil
+		return app.Violations{}, false, nil
 	}
 	sb, err := s.newSBOMCache().get(a.Image)
 	if err != nil {
-		return app.Violations{}, err
+		return app.Violations{}, false, err
 	}
-	return licenseViolations(ps, a.Environment, a.Image, a.Source != nil, sb), nil
+	return licenseViolations(ps, a.Environment, a.Image, a.Source != nil, sb), sb == nil, nil
+}
+
+// queueLicenseScan: an image refused for want of an SBOM (missing: deny)
+// is queued for a scan, so it can be deployed once scanned (the scan loop
+// scans only what apps run, or what is asked for).
+func (s *Server) queueLicenseScan(image string) {
+	if set, err := s.store.ScanSettings(); err != nil || !set.Enabled {
+		return
+	}
+	if err := s.queueScan(image, true); err != nil {
+		slog.Warn("license policy: queue a scan", "image", image, "err", err)
+	}
 }
 
 // planAppViolations: what a plan shows for an app change, license rules
@@ -150,7 +164,7 @@ func (s *Server) checkLicenses(ps []app.Policy, a, old *app.App) (app.Violations
 // apply checks again).
 func (s *Server) planAppViolations(ps []app.Policy, want, cur *app.App) app.Violations {
 	v := appViolations(ps, want)
-	if lic, err := s.checkLicenses(ps, want, cur); err == nil {
+	if lic, _, err := s.checkLicenses(ps, want, cur); err == nil {
 		v.Deny, v.Warn = append(v.Deny, lic.Deny...), append(v.Warn, lic.Warn...)
 	}
 	return v

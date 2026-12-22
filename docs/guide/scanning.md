@@ -70,6 +70,8 @@ curl -H "Authorization: Bearer $TOKEN" -o web.cdx.json \
 
 An SBOM exists once the image has been scanned, so image scanning must be
 on.
+To deploy only images signed by a key you trust, see
+[Image signatures](/guide/signatures).
 
 ## Licenses
 
@@ -82,8 +84,6 @@ them as CSV (`GET /api/apps/{id}/licenses?format=csv`). Cells that a
 spreadsheet would read as a formula (starting with `=`, `+`, `-` or `@`)
 get a leading `'`, as package names and licenses come from whoever built
 the image.
-To deploy only images signed by a key you trust, see
-[Image signatures](/guide/signatures).
 
 ## Notifications
 

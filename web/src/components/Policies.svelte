@@ -10,7 +10,7 @@
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { splitLicenses, licenseErrors } from '../lib/licenses.js'
+  import { splitLicenses, licenseErrors, canonID } from '../lib/licenses.js'
 
   let { list = [], envs = null, project = '', save, title = 'Policies', intro = '' } = $props() // save(policies, message)
 
@@ -40,7 +40,7 @@
     const la = splitLicenses(f.lic_allow), ld = splitLicenses(f.lic_deny)
     if (licenseErrors(la)) e.lic_allow = licenseErrors(la)
     if (licenseErrors(ld)) e.lic_deny = licenseErrors(ld)
-    const both = la.find((x) => ld.some((y) => y.toLowerCase() === x.toLowerCase()))
+    const both = la.find((x) => ld.some((y) => canonID(y) === canonID(x)))
     if (both && !e.lic_deny) e.lic_deny = `${both} is also allowed.`
     const lic = la.length || ld.length || f.lic_missing === 'deny'
     const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic

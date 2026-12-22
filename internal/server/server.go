@@ -1067,13 +1067,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viol := appViolations(ps, &a)
-	lic, err := s.checkLicenses(ps, &a, old)
+	lic, noSBOM, err := s.checkLicenses(ps, &a, old)
 	if err != nil {
 		httpErr(w, 502, err)
 		return
 	}
 	viol.Deny, viol.Warn = append(viol.Deny, lic.Deny...), append(viol.Warn, lic.Warn...)
 	if err := viol.Error(); err != nil {
+		if noSBOM && len(lic.Deny) > 0 {
+			s.queueLicenseScan(a.Image)
+		}
 		httpErr(w, 422, err)
 		return
 	}

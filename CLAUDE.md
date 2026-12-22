@@ -1300,7 +1300,9 @@ identifiers (strict charset, `unknown` for packages without one or with a
 non-SPDX text), package licenses parsed as SPDX expressions (OR any, AND
 all, WITH = the license); checked against the image's SBOM only when the
 image is new to the app (putApp, prepareBuild, plan); no SBOM: `missing`
-warn (default)/deny/allow, builds only warn; violations in
+warn (default)/deny/allow (a refused image queued for a scan,
+`queueScan`), builds only warn; `+` = -or-later, bare GNU ids = -only
+(`canonLicenseID`); violations in
 policies/violations, `GET /api/apps/{id}/licenses` (+ `?format=csv` with
 formula-like cells quoted), `GET /api/scans/licenses` filtered by
 `identity.sees`; Licenses table on the Security page, Licenses card on
