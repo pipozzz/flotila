@@ -33,6 +33,12 @@
 # counters (events sent, errors, dropped) and errors from Vector's own log
 # go to the store as stream drain-metrics / drain-errors of this job, where
 # the control plane reads a drain's status.
+#
+# Log exclusions: the same item holds the projects' exclusion filters, a
+# chain of filter/sample transforms from "shape" to "logs_kept", which the
+# store and every drain read (a pass-through "logs_kept" while the variable
+# is empty). Each rule's dropped-line counter goes to the store as stream
+# exclude-metrics.
 
 variable "image" {
   type    = string
@@ -65,7 +71,7 @@ job "flotila-log-collector" {
         destination = "local/drains.json"
         change_mode = "restart"
         data        = <<-EOT
-        {{- $d := "{}" }}{{ if nomadVarExists "nomad/jobs/flotila-log-collector" }}{{ with nomadVar "nomad/jobs/flotila-log-collector" }}{{ range .Tuples }}{{ if eq .K "drains" }}{{ $d = .V }}{{ end }}{{ end }}{{ end }}{{ end }}{{ $d }}
+        {{- $d := `{"transforms": {"logs_kept": {"type": "filter", "inputs": ["shape"], "condition": "true"}}}` }}{{ if nomadVarExists "nomad/jobs/flotila-log-collector" }}{{ with nomadVar "nomad/jobs/flotila-log-collector" }}{{ range .Tuples }}{{ if eq .K "drains" }}{{ $d = .V }}{{ end }}{{ end }}{{ end }}{{ end }}{{ $d }}
         EOT
       }
 
@@ -97,7 +103,11 @@ job "flotila-log-collector" {
             source: |
               node = get_env_var("NODE_NAME") ?? ""
               base = {"namespace": "flotila-system", "job": "flotila-log-collector", "node": node, "timestamp": now()}
-              if exists(.counter) {
+              if exists(.counter) && starts_with(string(.tags.component_id) ?? "", "exclude__") {
+                if .tags.component_kind != "transform" || .name != "component_discarded_events_total" { abort }
+                v = .counter.value
+                . = merge(base, {"stream": "exclude-metrics", "rule": .tags.component_id, "value": v, "message": "dropped " + (to_string(v) ?? "")})
+              } else if exists(.counter) {
                 id = string(.tags.component_id) ?? ""
                 if !starts_with(id, "drain__") || .tags.component_kind != "sink" { abort }
                 if !includes(["component_sent_events_total", "component_errors_total", "component_discarded_events_total"], .name) { abort }
@@ -169,7 +179,7 @@ job "flotila-log-collector" {
         sinks:
           store:
             type: http
-            inputs: [shape, drain_status]
+            inputs: [logs_kept, drain_status]
         {{- $addr := "127.0.0.1:1" }}{{ range $i, $s := nomadService "flotila-logs" }}{{ if eq $i 0 }}{{ $addr = printf "%s:%d" .Address .Port }}{{ end }}{{ end }}
             uri: "http://{{ $addr }}/insert/jsonline?_stream_fields=namespace,job,group,task&_msg_field=message&_time_field=timestamp"
             encoding: {codec: json}

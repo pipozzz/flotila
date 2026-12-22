@@ -3405,6 +3405,50 @@ const logDrains = [
   { project: 'shop', name: 'datadog', kind: 'datadog', site: 'datadoghq.eu', has_token: true, has_password: false, min_level: 'warn', apps: ['web'],
     status: { sent: 112, errors: 4, dropped: 0, nodes: 3, last_seen: new Date(Date.now() - 20000).toISOString(), last_error: 'HTTP error. 403 Forbidden', last_error_at: new Date(Date.now() - 600000).toISOString() } },
 ]
+// Log exclusion filters per project, with what the collectors dropped in the last hour.
+const exclId = (r) => [...JSON.stringify([r.environment, r.app, r.service, r.stream, r.contains, r.regex, r.sample])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(10, '0').slice(-10)
+const logExclusions = {
+  shop: [
+    { app: 'web', contains: 'GET /healthz', note: 'Load balancer health checks',
+      status: { dropped: 14388, nodes: 3, last_seen: new Date(Date.now() - 25000).toISOString() } },
+    { environment: 'production', app: 'api', stream: 'stdout', regex: '(?i)^\\S+ level=debug ', sample: 100, note: 'Keep 1% of debug lines',
+      status: { dropped: 52771, nodes: 3, last_seen: new Date(Date.now() - 25000).toISOString() } },
+    { environment: 'staging', regex: 'kube-probe/1\\.\\d+' },
+  ],
+}
+for (const l of Object.values(logExclusions)) for (const r of l) r.id = exclId(r)
+const logSample = [
+  ['production', 'web', 'web', 'stdout', '10.0.1.4 - - "GET /healthz HTTP/1.1" 200 2 "-" "ELB-HealthChecker/2.0"'],
+  ['production', 'web', 'web', 'stdout', '10.0.1.9 - - "GET /cart HTTP/1.1" 200 5123 "https://shop.example.com/" "Mozilla/5.0"'],
+  ['production', 'api', 'api', 'stdout', 'ts=2026-12-22T09:14:03Z level=debug msg="cache hit" key=product:812'],
+  ['production', 'api', 'api', 'stdout', 'ts=2026-12-22T09:14:03Z level=info msg="order placed" id=50211'],
+  ['production', 'worker', 'worker', 'stderr', 'WARN retrying job 8812 (attempt 2)'],
+  ['staging', 'web', 'web', 'stdout', '10.0.2.3 - - "GET /healthz HTTP/1.1" 200 2 "-" "kube-probe/1.31"'],
+]
+function logExclusionsMock(method, project, preview, body) {
+  const list = (logExclusions[project] ??= [])
+  const check = (r) => {
+    if (!r.contains === !r.regex) fail(422, 'logs.exclude: contains or regex: what the lines to drop have')
+    if (r.regex) { try { new RegExp(r.regex.replace(/^\(\?i\)/, '')) } catch { fail(422, `regex: error parsing regexp: ${r.regex}`) } }
+    if (r.regex && /(^|[^\\])\{(?!\d)/.test(r.regex)) fail(422, 'regex: a literal { must be escaped as \\{')
+    if (r.sample === 1 || r.sample < 0 || r.sample > 100000) fail(422, 'sample: keep one in 2-100000 matching lines (0: drop them all)')
+  }
+  if (preview) {
+    check(body)
+    const re = body.regex ? new RegExp(body.regex.replace(/^\(\?i\)/, ''), body.regex.startsWith('(?i)') ? 'i' : '') : null
+    const scoped = logSample.filter(([e, a, s, st]) => (!body.environment || body.environment === e) && (!body.app || body.app === a) && (!body.service || body.service === s) && (!body.stream || body.stream === st))
+    const hits = scoped.filter((l) => (re ? re.test(l[4]) : l[4].includes(body.contains)))
+    const k = scoped.length ? Math.round(1000 / logSample.length) : 0
+    return { id: exclId(body), checked: scoped.length * k, matched: hits.length * k, examples: hits.map((l) => l[4]).slice(0, 5) }
+  }
+  if (method === 'PUT') {
+    if ((body.exclude ?? []).length > 20) fail(422, 'logs.exclude: at most 20 rules')
+    const next = (body.exclude ?? []).map((r) => { check(r); const old = list.find((x) => x.id === exclId(r)); return { ...structuredClone(r), id: exclId(r), ...(old?.status ? { status: old.status } : {}) } })
+    logExclusions[project] = next
+    return { collector: 'ok', max: 20, exclude: next.map(({ status, ...r }) => r) }
+  }
+  return { collector: 'ok', max: 20, exclude: structuredClone(list) }
+}
 const envGroups = [
   { project: 'shop', name: 'mail', description: 'Outgoing mail (Postmark)', env: { SMTP_HOST: 'smtp.postmarkapp.com', SMTP_USER: 'x', SMTP_PASSWORD: 'x' } },
   { project: 'shop', environment: 'staging', name: 'mail', description: 'Mail catcher', env: { SMTP_HOST: 'mailpit' } },
@@ -3828,6 +3872,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/seal')) return sealMock(method, p, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/gitops(\/sync)?$/))) return gitopsMock(decodeURIComponent(m[1]), method, m[2] ?? '', url.searchParams, body)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/log-exclusions(\/preview)?$/))) return logExclusionsMock(method, decodeURIComponent(m[1]), !!m[2], body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/log-drains(?:\/([^/]+))?(\/test)?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])
     if (!name) return { collector: 'ok', drains: structuredClone(logDrains.filter((d) => d.project === project)) }

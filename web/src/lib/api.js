@@ -473,6 +473,9 @@ export const api = {
   putLogDrain: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/log-drains/${enc(name)}`, body),
   deleteLogDrain: (project, name) => req('DELETE', `/api/projects/${enc(project)}/log-drains/${enc(name)}`),
   testLogDrain: (project, name) => req('POST', `/api/projects/${enc(project)}/log-drains/${enc(name)}/test`),
+  logExclusions: (project) => req('GET', `/api/projects/${enc(project)}/log-exclusions`),
+  putLogExclusions: (project, exclude) => req('PUT', `/api/projects/${enc(project)}/log-exclusions`, { exclude }),
+  previewLogExclusion: (project, rule) => req('POST', `/api/projects/${enc(project)}/log-exclusions/preview`, rule),
   // opts: { ttl: '8h' (removed when it runs out), data: 'previews' or a list like previews.data }
   copyEnv: (project, name, from, opts = {}) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from, ...opts }),
   // ttl: expire this long from now; '' keeps the environment for good.

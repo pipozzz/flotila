@@ -24,16 +24,27 @@ const LogDrainsItem = "drains"
 // the central store or the other drains. Values are taken as they are
 // (Vector 0.63 does not interpolate environment variables in them; the
 // integration test sends a token with a $).
+//
+// This is the config of a collector from before log exclusions (its
+// job file has no LogKept): drains read the shaped lines directly.
 func LogDrains(drains []*app.LogDrain) string {
+	return logCollector(drains, nil, false)
+}
+
+func logCollector(drains []*app.LogDrain, projects []*app.Project, kept bool) string {
 	transforms := map[string]any{}
 	sinks := map[string]any{}
+	input := "shape"
+	if kept {
+		input = logExclusions(transforms, projects)
+	}
 	for _, d := range drains {
 		if d.Disabled {
 			continue
 		}
 		id := d.ID()
 		transforms[id+"__in"] = map[string]any{
-			"type": "remap", "inputs": []string{"shape"}, "drop_on_abort": true,
+			"type": "remap", "inputs": []string{input}, "drop_on_abort": true,
 			"source": drainFilter(d) + drainShape(d),
 		}
 		sinks[id] = drainSink(d, []string{id + "__in"})

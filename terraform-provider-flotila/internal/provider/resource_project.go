@@ -205,6 +205,27 @@ type apiPipeline struct {
 	Apps   []string `json:"apps,omitempty"`
 	Paused bool     `json:"paused,omitempty"`
 }
+type logExclusionModel struct {
+	Environment types.String `tfsdk:"environment"`
+	App         types.String `tfsdk:"app"`
+	Service     types.String `tfsdk:"service"`
+	Stream      types.String `tfsdk:"stream"`
+	Contains    types.String `tfsdk:"contains"`
+	Regex       types.String `tfsdk:"regex"`
+	Sample      types.Int64  `tfsdk:"sample"`
+	Note        types.String `tfsdk:"note"`
+}
+
+type apiLogExclusion struct {
+	Environment string `json:"environment,omitempty"`
+	App         string `json:"app,omitempty"`
+	Service     string `json:"service,omitempty"`
+	Stream      string `json:"stream,omitempty"`
+	Contains    string `json:"contains,omitempty"`
+	Regex       string `json:"regex,omitempty"`
+	Sample      int64  `json:"sample,omitempty"`
+	Note        string `json:"note,omitempty"`
+}
 
 type terminalModel struct {
 	RequireRecording types.Bool `tfsdk:"require_recording"`
@@ -230,22 +251,23 @@ type apiSignatures struct {
 }
 
 type projectModel struct {
-	ID           types.String     `tfsdk:"id"`
-	Name         types.String     `tfsdk:"name"`
-	Description  types.String     `tfsdk:"description"`
-	Environments types.List       `tfsdk:"environments"`
-	Previews     *previewsModel   `tfsdk:"previews"`
-	Protected    []protectedModel `tfsdk:"protected"`
-	Freezes      []freezeModel    `tfsdk:"freezes"`
-	Signatures   *signaturesModel `tfsdk:"signatures"`
-	Policies     []policyModel    `tfsdk:"policies"`
-	Access       *accessModel     `tfsdk:"access"`
-	Budget       *budgetModel     `tfsdk:"budget"`
-	Terminal     *terminalModel   `tfsdk:"terminal"`
-	Quota        *quotaModel      `tfsdk:"quota"`
-	Secrets      *secretsModel    `tfsdk:"secrets"`
-	TrashDays    types.Int64      `tfsdk:"trash_days"`
-	Pipeline     *pipelineModel   `tfsdk:"pipeline"`
+	ID            types.String        `tfsdk:"id"`
+	Name          types.String        `tfsdk:"name"`
+	Description   types.String        `tfsdk:"description"`
+	Environments  types.List          `tfsdk:"environments"`
+	Previews      *previewsModel      `tfsdk:"previews"`
+	Protected     []protectedModel    `tfsdk:"protected"`
+	Freezes       []freezeModel       `tfsdk:"freezes"`
+	Signatures    *signaturesModel    `tfsdk:"signatures"`
+	Policies      []policyModel       `tfsdk:"policies"`
+	Access        *accessModel        `tfsdk:"access"`
+	Budget        *budgetModel        `tfsdk:"budget"`
+	Terminal      *terminalModel      `tfsdk:"terminal"`
+	Quota         *quotaModel         `tfsdk:"quota"`
+	Secrets       *secretsModel       `tfsdk:"secrets"`
+	TrashDays     types.Int64         `tfsdk:"trash_days"`
+	Pipeline      *pipelineModel      `tfsdk:"pipeline"`
+	LogExclusions []logExclusionModel `tfsdk:"log_exclusions"`
 }
 
 type apiProject struct {
@@ -281,6 +303,9 @@ type apiProject struct {
 	} `json:"secrets,omitempty"`
 	TrashDays *int64       `json:"trash_days,omitempty"`
 	Pipeline  *apiPipeline `json:"pipeline,omitempty"`
+	Logs      *struct {
+		Exclude []apiLogExclusion `json:"exclude,omitempty"`
+	} `json:"logs,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -413,6 +438,18 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max_age_days": schema.Int64Attribute{Required: true, Description: "Days a secret may go unchanged (1-3650)."},
 					"patterns":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Globs of env key names (* and ?, case ignored); default [\"*_KEY\", \"*_SECRET\", \"*_TOKEN\", \"*PASSWORD*\"]."},
 				}},
+			"log_exclusions": schema.ListNestedAttribute{Optional: true,
+				Description: "Log exclusion filters (up to 20): lines of the project's apps the log collector drops, or samples, before central logs and log drains. A rule matches a line when all of its fields do. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"environment": schema.StringAttribute{Optional: true, Description: "Only this environment (empty: any)."},
+					"app":         schema.StringAttribute{Optional: true, Description: "Only this app (empty: any)."},
+					"service":     schema.StringAttribute{Optional: true, Description: "Only this service (empty: any)."},
+					"stream":      schema.StringAttribute{Optional: true, Description: "stdout or stderr (empty: both)."},
+					"contains":    schema.StringAttribute{Optional: true, Description: "Text the line has (case-sensitive); this or regex."},
+					"regex":       schema.StringAttribute{Optional: true, Description: "A regular expression (RE2) searched in the line; this or contains."},
+					"sample":      schema.Int64Attribute{Optional: true, Description: "Keep one in this many matching lines (2-100000) instead of dropping them all."},
+					"note":        schema.StringAttribute{Optional: true, Description: "Why the rule is there."},
+				}}},
 			"terminal": schema.SingleNestedAttribute{Optional: true,
 				Description: "Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project.",
 				Attributes: map[string]schema.Attribute{
@@ -569,6 +606,18 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			pb["apps"] = apps
 		}
 		b["pipeline"] = pb
+	}
+	if m.LogExclusions != nil {
+		ex := []apiLogExclusion{}
+		for _, e := range m.LogExclusions {
+			ex = append(ex, apiLogExclusion{Environment: e.Environment.ValueString(), App: e.App.ValueString(), Service: e.Service.ValueString(),
+				Stream: e.Stream.ValueString(), Contains: e.Contains.ValueString(), Regex: e.Regex.ValueString(), Sample: e.Sample.ValueInt64(), Note: e.Note.ValueString()})
+		}
+		if len(ex) == 0 {
+			b["logs"] = map[string]any{} // removes them
+		} else {
+			b["logs"] = map[string]any{"exclude": ex}
+		}
 	}
 	if tm := m.Terminal; tm != nil {
 		if tm.RequireRecording.ValueBool() {
@@ -750,6 +799,24 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			days = *p.TrashDays
 		}
 		m.TrashDays = types.Int64Value(days)
+	}
+	if m.LogExclusions != nil { // only when managed here
+		ex := []logExclusionModel{}
+		var rules []apiLogExclusion
+		if p.Logs != nil {
+			rules = p.Logs.Exclude
+		}
+		for i, e := range rules {
+			prior := logExclusionModel{Environment: types.StringNull(), App: types.StringNull(), Service: types.StringNull(), Stream: types.StringNull(),
+				Contains: types.StringNull(), Regex: types.StringNull(), Sample: types.Int64Null(), Note: types.StringNull()}
+			if i < len(m.LogExclusions) {
+				prior = m.LogExclusions[i]
+			}
+			ex = append(ex, logExclusionModel{Environment: optString(e.Environment, prior.Environment), App: optString(e.App, prior.App),
+				Service: optString(e.Service, prior.Service), Stream: optString(e.Stream, prior.Stream), Contains: optString(e.Contains, prior.Contains),
+				Regex: optString(e.Regex, prior.Regex), Sample: optInt(e.Sample, prior.Sample), Note: optString(e.Note, prior.Note)})
+		}
+		m.LogExclusions = ex
 	}
 	if m.Terminal != nil { // only when managed here
 		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}

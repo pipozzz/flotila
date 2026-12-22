@@ -243,6 +243,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}/log-drains/{drain}", s.need(A, s.putLogDrain))
 	mux.HandleFunc("DELETE /api/projects/{project}/log-drains/{drain}", s.need(A, s.deleteLogDrain))
 	mux.HandleFunc("POST /api/projects/{project}/log-drains/{drain}/test", s.need(D, s.testLogDrain))
+	mux.HandleFunc("GET /api/projects/{project}/log-exclusions", s.need(V, s.listLogExclusions))            // a project's log exclusion filters with their dropped-line counters
+	mux.HandleFunc("PUT /api/projects/{project}/log-exclusions", s.need(A, s.putLogExclusions))             // replace the project's log exclusion filters
+	mux.HandleFunc("POST /api/projects/{project}/log-exclusions/preview", s.need(V, s.previewLogExclusion)) // try one rule on the newest lines of its scope
 	mux.HandleFunc("DELETE /api/projects/{project}/environments/{env}", s.need(A, s.deleteEnvironment))
 	mux.HandleFunc("PATCH /api/projects/{project}/environments/{env}", s.need(A, s.patchEnvironment))
 	mux.HandleFunc("GET /api/projects/{project}/env-schedules", s.need(V, s.listEnvSchedules))

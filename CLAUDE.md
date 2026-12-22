@@ -1225,6 +1225,19 @@ step safe to repeat; ACL lines for `nomad/jobs` write and the two job
 prefixes; Backup repositories card on the Components page;
 `store/backuprepos.go`, `render/repocheck.go`, `server/backuprepos.go`,
 `BackupRepos.svelte`, docs/guide/databases.md).
+`MarkersToggle.svelte`, docs/guide/ui.md); log exclusion filters (a
+project's `logs.exclude`: up to 20 rules of environment/app/service/stream
++ `contains` or an RE2 `regex` (Rust-regex differences refused,
+`app.ValidLogRegex`, written as a VRL `r'…'` literal with `'` as `\x27`)
++ `sample` keep 1 in N; a `filter`/`sample` transform per rule
+`exclude__<project>__<id>` chained from `shape` to `logs_kept`, which the
+store and the drains read, rendered with the drains into the collector's
+variable only when its job file reads `logs_kept`; counters from the
+transforms' discarded events as stream `exclude-metrics`; `GET/PUT
+/api/projects/{p}/log-exclusions`, `POST .../preview` on the newest lines;
+Exclusion filters card on the Logs page, export/apply, Terraform
+`log_exclusions`; `app/logexclude.go`, `render/logexclude.go`,
+`server/logexclusions.go`, `LogExclusions.svelte`, docs/guide/logs.md).
 
 What is planned next: the open GitHub issues.
 
