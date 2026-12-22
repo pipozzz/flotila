@@ -22,8 +22,10 @@ type Status struct {
 	Repo, SHA, State, Context, Description, TargetURL string
 }
 
-// Comment is a recorded merge/pull request comment.
+// Comment is a recorded merge/pull request comment (ID from 1; edits
+// replace Body).
 type Comment struct {
+	ID     int64
 	Repo   string
 	Number int
 	Body   string
@@ -134,6 +136,22 @@ func (s *Server) PutFile(full, ref, path, content string) {
 		sha = h
 	}
 	s.files[full+"@"+sha+":"+path] = content
+}
+
+// Branch adds a branch of a repository added with Repo starting at the
+// head of from (its files too) and returns that commit.
+func (s *Server) Branch(full, name, from string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sha := s.heads[full][from]
+	s.heads[full][name] = sha
+	s.repos[full] = append(s.repos[full], name)
+	for k, v := range s.files {
+		if p, ok := strings.CutPrefix(k, full+"@"+from+":"); ok {
+			s.files[full+"@"+name+":"+p] = v
+		}
+	}
+	return sha
 }
 
 // resolve turns a branch or a known SHA into a commit of the history.
@@ -287,12 +305,21 @@ func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
 		json.NewDecoder(r.Body).Decode(&b)
 		s.Statuses = append(s.Statuses, Status{full, strings.TrimPrefix(sub, "statuses/"), b["state"], b["name"], b["description"], b["target_url"]})
 		reply(w, map[string]any{"id": len(s.Statuses)})
+	case strings.HasPrefix(sub, "merge_requests/") && strings.HasSuffix(sub, "/notes") && r.Method == "GET":
+		var n int
+		fmt.Sscanf(sub, "merge_requests/%d/notes", &n)
+		s.listComments(w, r, full, n)
+	case strings.HasPrefix(sub, "merge_requests/") && strings.Contains(sub, "/notes/") && r.Method == "PUT":
+		var n int
+		var id int64
+		fmt.Sscanf(sub, "merge_requests/%d/notes/%d", &n, &id)
+		s.editComment(w, r, full, id)
 	case strings.HasPrefix(sub, "merge_requests/") && strings.HasSuffix(sub, "/notes") && r.Method == "POST":
 		var n int
 		fmt.Sscanf(sub, "merge_requests/%d/notes", &n)
 		var b map[string]string
 		json.NewDecoder(r.Body).Decode(&b)
-		s.Comments = append(s.Comments, Comment{full, n, b["body"]})
+		s.Comments = append(s.Comments, Comment{ID: int64(len(s.Comments) + 1), Repo: full, Number: n, Body: b["body"]})
 		reply(w, map[string]any{"id": len(s.Comments)})
 	case sub == "hooks" && r.Method == "GET":
 		out := []map[string]string{}
@@ -386,12 +413,20 @@ func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
 		json.NewDecoder(r.Body).Decode(&b)
 		s.Statuses = append(s.Statuses, Status{full, strings.TrimPrefix(sub, "statuses/"), b["state"], b["context"], b["description"], b["target_url"]})
 		reply(w, map[string]any{"id": len(s.Statuses)})
+	case strings.HasPrefix(sub, "issues/comments/") && r.Method == "PATCH":
+		var id int64
+		fmt.Sscanf(sub, "issues/comments/%d", &id)
+		s.editComment(w, r, full, id)
+	case strings.HasPrefix(sub, "issues/") && strings.HasSuffix(sub, "/comments") && r.Method == "GET":
+		var n int
+		fmt.Sscanf(sub, "issues/%d/comments", &n)
+		s.listComments(w, r, full, n)
 	case strings.HasPrefix(sub, "issues/") && strings.HasSuffix(sub, "/comments") && r.Method == "POST":
 		var n int
 		fmt.Sscanf(sub, "issues/%d/comments", &n)
 		var b map[string]string
 		json.NewDecoder(r.Body).Decode(&b)
-		s.Comments = append(s.Comments, Comment{full, n, b["body"]})
+		s.Comments = append(s.Comments, Comment{ID: int64(len(s.Comments) + 1), Repo: full, Number: n, Body: b["body"]})
 		reply(w, map[string]any{"id": len(s.Comments)})
 	case sub == "hooks" && r.Method == "GET":
 		out := []map[string]any{}
@@ -416,6 +451,32 @@ func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
 	default:
 		fail(w, 404, "not found")
 	}
+}
+
+// listComments answers a request's comments, oldest first (one page).
+func (s *Server) listComments(w http.ResponseWriter, r *http.Request, full string, n int) {
+	out := []map[string]any{}
+	if p := r.URL.Query().Get("page"); p == "" || p == "1" {
+		for _, c := range s.Comments {
+			if c.Repo == full && c.Number == n {
+				out = append(out, map[string]any{"id": c.ID, "body": c.Body})
+			}
+		}
+	}
+	reply(w, out)
+}
+
+func (s *Server) editComment(w http.ResponseWriter, r *http.Request, full string, id int64) {
+	var b map[string]string
+	json.NewDecoder(r.Body).Decode(&b)
+	for i := range s.Comments {
+		if s.Comments[i].ID == id && s.Comments[i].Repo == full {
+			s.Comments[i].Body = b["body"]
+			reply(w, map[string]any{"id": id})
+			return
+		}
+	}
+	fail(w, 404, "404 Not Found")
 }
 
 func reply(w http.ResponseWriter, v any) {

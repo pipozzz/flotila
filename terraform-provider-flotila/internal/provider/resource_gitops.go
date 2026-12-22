@@ -18,35 +18,37 @@ type gitopsResource struct{ c *client }
 func newGitOpsResource() resource.Resource { return &gitopsResource{} }
 
 type gitopsModel struct {
-	ID       types.String `tfsdk:"id"`
-	Project  types.String `tfsdk:"project"`
-	Repo     types.String `tfsdk:"repo"`
-	Branch   types.String `tfsdk:"branch"`
-	Path     types.String `tfsdk:"path"`
-	GitHub   types.String `tfsdk:"github"`
-	Git      types.String `tfsdk:"git"`
-	URL      types.String `tfsdk:"url"`
-	Mode     types.String `tfsdk:"mode"`
-	Role     types.String `tfsdk:"role"`
-	SelfHeal types.Bool   `tfsdk:"self_heal"`
-	Prune    types.Bool   `tfsdk:"prune"`
-	Interval types.String `tfsdk:"interval"`
-	Paused   types.Bool   `tfsdk:"paused"`
+	ID         types.String `tfsdk:"id"`
+	Project    types.String `tfsdk:"project"`
+	Repo       types.String `tfsdk:"repo"`
+	Branch     types.String `tfsdk:"branch"`
+	Path       types.String `tfsdk:"path"`
+	GitHub     types.String `tfsdk:"github"`
+	Git        types.String `tfsdk:"git"`
+	URL        types.String `tfsdk:"url"`
+	Mode       types.String `tfsdk:"mode"`
+	Role       types.String `tfsdk:"role"`
+	SelfHeal   types.Bool   `tfsdk:"self_heal"`
+	Prune      types.Bool   `tfsdk:"prune"`
+	Interval   types.String `tfsdk:"interval"`
+	Paused     types.Bool   `tfsdk:"paused"`
+	PRComments types.Bool   `tfsdk:"pr_comments"`
 }
 
 type apiGitOpsConfig struct {
-	Repo     string `json:"repo,omitempty"`
-	Branch   string `json:"branch,omitempty"`
-	Path     string `json:"path,omitempty"`
-	GitHub   string `json:"github,omitempty"`
-	Git      string `json:"git,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-	Role     string `json:"role,omitempty"`
-	SelfHeal bool   `json:"self_heal,omitempty"`
-	Prune    bool   `json:"prune,omitempty"`
-	Interval string `json:"interval,omitempty"`
-	Paused   bool   `json:"paused,omitempty"`
+	Repo       string `json:"repo,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	Path       string `json:"path,omitempty"`
+	GitHub     string `json:"github,omitempty"`
+	Git        string `json:"git,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Role       string `json:"role,omitempty"`
+	SelfHeal   bool   `json:"self_heal,omitempty"`
+	Prune      bool   `json:"prune,omitempty"`
+	Interval   string `json:"interval,omitempty"`
+	Paused     bool   `json:"paused,omitempty"`
+	PRComments *bool  `json:"pr_comments,omitempty"`
 }
 
 type apiGitOps struct {
@@ -80,6 +82,8 @@ func (r *gitopsResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"prune":    schema.BoolAttribute{Optional: true, Computed: true, Description: "Delete what the file does not name, in the environments it names."},
 			"interval": computed("Check interval besides pushes, 1m-24h (default 5m)."),
 			"paused":   schema.BoolAttribute{Optional: true, Computed: true, Description: "Stop checking."},
+			"pr_comments": schema.BoolAttribute{Optional: true, Computed: true,
+				Description: "Pull/merge requests that change the file get its plan as a comment (updated on each push) and the commit status flotila/plan/<project>. Default true for a repository; not with url."},
 		},
 	}
 }
@@ -97,12 +101,17 @@ func (r *gitopsResource) fill(g *apiGitOps, m *gitopsModel) {
 	m.Branch, m.Path = types.StringValue(c.Branch), types.StringValue(c.Path)
 	m.Mode, m.Role, m.Interval = types.StringValue(c.Mode), types.StringValue(c.Role), types.StringValue(c.Interval)
 	m.SelfHeal, m.Prune, m.Paused = types.BoolValue(c.SelfHeal), types.BoolValue(c.Prune), types.BoolValue(c.Paused)
+	m.PRComments = types.BoolValue(c.URL == "" && (c.PRComments == nil || *c.PRComments))
 }
 
 func (r *gitopsResource) write(ctx context.Context, m *gitopsModel) error {
 	body := apiGitOpsConfig{Repo: m.Repo.ValueString(), Branch: m.Branch.ValueString(), Path: m.Path.ValueString(), GitHub: m.GitHub.ValueString(),
 		Git: m.Git.ValueString(), URL: m.URL.ValueString(), Mode: m.Mode.ValueString(), Role: m.Role.ValueString(), Interval: m.Interval.ValueString(),
 		SelfHeal: m.SelfHeal.ValueBool(), Prune: m.Prune.ValueBool(), Paused: m.Paused.ValueBool()}
+	if !m.PRComments.IsNull() && !m.PRComments.IsUnknown() {
+		v := m.PRComments.ValueBool()
+		body.PRComments = &v
+	}
 	var g apiGitOps
 	if err := r.c.do(ctx, "PUT", gitopsPath(m.Project.ValueString()), body, &g); err != nil {
 		return err

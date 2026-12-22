@@ -1,8 +1,9 @@
 <script>
   // GitOps: the project follows a flotila.yaml kept in git (a GitHub App
   // or GitLab/Gitea connection's repository, or a plain URL). Status,
-  // the commit read last, what differs (drift) and recent runs; Sync now
-  // for deployers, the config for admins.
+  // the commit read last, what differs (drift), recent runs and the
+  // plans of open pull requests that change the file; Sync now for
+  // deployers, the config for admins.
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -37,6 +38,24 @@
   const source = (c) => c.url ? c.url : `${c.repo.replace(/^https:\/\//, '')} · ${c.branch} · ${c.path}`
   const commitURL = (c, sha) => c.github && c.repo ? `${c.repo}/commit/${sha}` : c.git && c.repo ? `${c.repo}/-/commit/${sha}` : ''
   const changes = $derived((g?.plan?.changes ?? []))
+  const exact = (t) => new Date(t).toLocaleString()
+  // Pull/merge request plans: result word, icon and tone.
+  const prResult = {
+    changes: { text: 'Changes', icon: 'list', tone: 'text-info' },
+    no_changes: { text: 'No changes', icon: 'check', tone: 'text-ok' },
+    failed: { text: 'Plan failed', icon: 'x', tone: 'text-bad' },
+    unchanged: { text: 'File not changed', icon: 'check', tone: 'text-muted' },
+  }
+  const prSummary = (p) => {
+    if (p.result === 'failed') return p.error
+    if (p.result !== 'changes') return ''
+    const parts = [`${p.changes} ${p.changes === 1 ? 'change' : 'changes'}`]
+    if (p.approvals) parts.push(`${p.approvals} ${p.approvals === 1 ? 'waits' : 'wait'} for approval`)
+    if (p.denied) parts.push(`${p.denied} denied by policy`)
+    if (p.warnings) parts.push(`${p.warnings} policy ${p.warnings === 1 ? 'warning' : 'warnings'}`)
+    return parts.join(' · ')
+  }
+  const plansPRs = (c) => !c.url && c.pr_comments !== false
 
   let syncing = $state(false)
   async function sync(apply = false) {
@@ -71,6 +90,7 @@
       kind: c?.github ? 'github' : c?.git ? 'git' : c?.url ? 'url' : 'github',
       github: c?.github ?? '', git: c?.git ?? '', repo: c?.repo ?? '', branch: c?.branch ?? 'main', path: c?.path ?? 'flotila.yaml', url: c?.url ?? '',
       mode: c?.mode ?? 'plan', role: c?.role ?? 'deployer', self_heal: !!c?.self_heal, prune: !!c?.prune, interval: c?.interval ?? '5m', paused: !!c?.paused,
+      pr_comments: c?.pr_comments !== false,
     }
     tried = false; open = true
     loadConns().then(() => {
@@ -101,7 +121,7 @@
     saving = true
     const body = { mode: ed.mode, role: ed.role, self_heal: ed.mode === 'apply' && ed.self_heal, prune: ed.prune, interval: ed.interval, paused: ed.paused }
     if (ed.kind === 'url') body.url = ed.url.trim()
-    else Object.assign(body, { repo: ed.repo.trim(), branch: ed.branch.trim(), path: ed.path.trim(), [ed.kind]: ed[ed.kind] })
+    else Object.assign(body, { repo: ed.repo.trim(), branch: ed.branch.trim(), path: ed.path.trim(), [ed.kind]: ed[ed.kind], pr_comments: ed.pr_comments })
     try {
       g = await api.putGitops(project, body)
       toast(ed.paused ? 'Saved; checks are paused' : 'Saved; the first check runs within a minute')
@@ -148,7 +168,7 @@
       <span class="text-muted">Source</span>
       <span class="mono min-w-0 truncate" title={source(c)}>{source(c)}</span>
       <span class="text-muted">Mode</span>
-      <span>{c.mode === 'apply' ? 'Apply each new version' : 'Plan only (report drift)'} · as {c.role}{c.self_heal ? ' · self-heal' : ''}{c.prune ? ' · prune' : ''} · every {c.interval}{c.url ? '' : ' and on push'}</span>
+      <span>{c.mode === 'apply' ? 'Apply each new version' : 'Plan only (report drift)'} · as {c.role}{c.self_heal ? ' · self-heal' : ''}{c.prune ? ' · prune' : ''} · every {c.interval}{c.url ? '' : ' and on push'}{plansPRs(c) ? ' · plans pull requests' : ''}</span>
     </div>
     {#if g.error}<p role="alert" class="mx-5 mb-3 rounded-lg bg-bad/10 px-3 py-2 text-[12.5px] text-bad">{g.error}</p>{/if}
     {#if changes.length && g.status !== 'synced'}
@@ -168,6 +188,29 @@
           {/each}
         </ul>
         {#each g.plan?.notes ?? [] as n}<p class="mt-1 text-[12px] text-faint">{n}</p>{/each}
+      </div>
+    {/if}
+    {#if plansPRs(c)}
+      <div class="border-t border-line px-5 py-3">
+        <h3 class="text-[13px] font-semibold">Pull requests</h3>
+        {#if g.pull_requests?.length}
+          <ul class="mt-2 space-y-1.5 text-[12.5px]">
+            {#each g.pull_requests as p (p.number)}
+              {@const r = prResult[p.result] ?? { text: p.result, icon: 'list', tone: '' }}
+              <li class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                {#if p.url}<a class="mono font-medium underline" href={p.url} target="_blank" rel="noopener">#{p.number}</a>{:else}<span class="mono font-medium">#{p.number}</span>{/if}
+                {#if p.branch}<span class="mono max-w-40 truncate text-faint" title={p.branch}>{p.branch}</span>{/if}
+                <span class="mono text-faint">{short(p.commit)}</span>
+                <span class="inline-flex items-center gap-1 font-medium {r.tone}"><Icon name={r.icon} class="size-3.5" />{r.text}</span>
+                {#if prSummary(p)}<span class="min-w-0 max-w-full truncate {p.result === 'failed' ? 'text-bad' : 'text-muted'}" title={prSummary(p)}>{prSummary(p)}</span>{/if}
+                <span class="ml-auto text-faint" title={exact(p.time)}>{ago(p.time)}</span>
+                {#if p.report}<span class="flex w-full items-start gap-1 text-warn"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span class="min-w-0 truncate" title={p.report}>Not reported to the request: {p.report}</span></span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="mt-1 text-[12.5px] text-muted">Pull requests to <span class="mono">{c.branch}</span> that change <span class="mono">{c.path}</span> get the plan as a comment, updated on every push, and a commit status <span class="mono">flotila/plan/{project}</span>. None is open now.</p>
+        {/if}
       </div>
     {/if}
     {#if g.runs.length}
@@ -230,6 +273,9 @@
       <div class="space-y-3">
         {#if ed.mode === 'apply'}
           <label class="flex items-start gap-3"><Toggle bind:checked={ed.self_heal} id="go-heal" label="Self-heal" /><span class="text-[13px]"><span class="font-medium">Self-heal</span><span class="block text-muted">Also apply the file when the project drifted from it without a new version (a change made in the UI is undone).</span></span></label>
+        {/if}
+        {#if ed.kind !== 'url'}
+          <label class="flex items-start gap-3"><Toggle bind:checked={ed.pr_comments} id="go-prs" label="Plan pull requests" /><span class="text-[13px]"><span class="font-medium">Plan pull requests</span><span class="block text-muted">Pull requests to the branch that change the file get its plan as a comment and a commit status. Requests from forks are skipped.</span></span></label>
         {/if}
         <label class="flex items-start gap-3"><Toggle bind:checked={ed.prune} id="go-prune" label="Prune" /><span class="text-[13px]"><span class="font-medium">Prune</span><span class="block text-muted">Delete apps, databases and env groups the file does not name, in the environments it names.</span></span></label>
         <label class="flex items-start gap-3"><Toggle bind:checked={ed.paused} id="go-paused" label="Paused" /><span class="text-[13px]"><span class="font-medium">Paused</span><span class="block text-muted">Stop checking for now.</span></span></label>

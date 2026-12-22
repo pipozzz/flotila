@@ -1760,6 +1760,20 @@ so the control plane needs no git binary.
   a version (`sealed:v1:`) so a later construction can coexist. `POST
   /api/seal` seals on the server for the UI, since browsers have no
   XSalsa20; the value crosses TLS to the one party that can open it anyway.
+- Pull request plans (`server/gitopsprs.go`) run the same read-only
+  `makePlan` on the request's file and keep no comment IDs: the comment
+  is found again by a hidden marker per project, so one comment per
+  request survives restarts and replicas, and a human can delete it to get
+  a fresh one. The record keeps only the open requests that were planned
+  (dropped on close), which is also how a request that stops changing the
+  file gets one last update without listing comments on every unrelated
+  request. "Changes the file" comes from the host's changed files
+  (merge-base diff), not the file's content against the branch, so a
+  request is not blamed for edits merged after it branched. The status
+  context is `flotila/plan/<project>` because two projects may follow
+  files in one repository. Forks are skipped: the plan names the
+  project's apps and settings and would be posted where the fork's author
+  reads it.
 
 ### docker-compose import
 `internal/compose` converts a compose file into a `flotila.yaml`, never into

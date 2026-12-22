@@ -42,8 +42,9 @@ type DeploymentStatus struct {
 	State, EnvironmentURL, LogURL, Description string
 }
 
-// Comment is a recorded issue comment.
+// Comment is a recorded issue comment (ID from 1; edits replace Body).
 type Comment struct {
+	ID     int64
 	Repo   string
 	Number int
 	Body   string
@@ -98,6 +99,8 @@ func New() *Server {
 	m.HandleFunc("GET /repos/{o}/{r}/contents/{path...}", s.tok(s.contents))
 	m.HandleFunc("POST /repos/{o}/{r}/statuses/{sha}", s.tok(s.status))
 	m.HandleFunc("POST /repos/{o}/{r}/issues/{n}/comments", s.tok(s.comment))
+	m.HandleFunc("GET /repos/{o}/{r}/issues/{n}/comments", s.tok(s.listComments))
+	m.HandleFunc("PATCH /repos/{o}/{r}/issues/comments/{id}", s.tok(s.editComment))
 	m.HandleFunc("POST /repos/{o}/{r}/deployments", s.tok(s.deployment))
 	m.HandleFunc("POST /repos/{o}/{r}/deployments/{id}/statuses", s.tok(s.deploymentStatus))
 	s.mux = m
@@ -179,6 +182,22 @@ func (s *Server) PutFile(fullName, branch, path, content string) string {
 	s.commits[fullName][branch] = sha
 	s.files[fullName+"@"+branch+":"+path] = content
 	s.files[fullName+"@"+sha+":"+path] = content
+	return sha
+}
+
+// Branch adds a branch of a repository added with Repo starting at the
+// head of from (its files too) and returns that commit.
+func (s *Server) Branch(fullName, name, from string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sha := s.commits[fullName][from]
+	s.commits[fullName][name] = sha
+	s.branches[fullName] = append(s.branches[fullName], name)
+	for k, v := range s.files {
+		if p, ok := strings.CutPrefix(k, fullName+"@"+from+":"); ok {
+			s.files[fullName+"@"+name+":"+p] = v
+		}
+	}
 	return sha
 }
 
@@ -475,8 +494,37 @@ func (s *Server) comment(w http.ResponseWriter, r *http.Request, t token) {
 	var b struct{ Body string }
 	json.NewDecoder(r.Body).Decode(&b)
 	n, _ := strconv.Atoi(r.PathValue("n"))
-	s.Comments = append(s.Comments, Comment{Repo: r.PathValue("o") + "/" + r.PathValue("r"), Number: n, Body: b.Body})
-	reply(w, 201, map[string]string{})
+	id := int64(len(s.Comments) + 1)
+	s.Comments = append(s.Comments, Comment{ID: id, Repo: r.PathValue("o") + "/" + r.PathValue("r"), Number: n, Body: b.Body})
+	reply(w, 201, map[string]any{"id": id})
+}
+
+// listComments answers a pull request's comments, oldest first (one page).
+func (s *Server) listComments(w http.ResponseWriter, r *http.Request, t token) {
+	n, _ := strconv.Atoi(r.PathValue("n"))
+	out := []map[string]any{}
+	if p := r.URL.Query().Get("page"); p == "" || p == "1" {
+		for _, c := range s.Comments {
+			if c.Repo == r.PathValue("o")+"/"+r.PathValue("r") && c.Number == n {
+				out = append(out, map[string]any{"id": c.ID, "body": c.Body})
+			}
+		}
+	}
+	reply(w, 200, out)
+}
+
+func (s *Server) editComment(w http.ResponseWriter, r *http.Request, t token) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var b struct{ Body string }
+	json.NewDecoder(r.Body).Decode(&b)
+	for i := range s.Comments {
+		if s.Comments[i].ID == id && s.Comments[i].Repo == r.PathValue("o")+"/"+r.PathValue("r") {
+			s.Comments[i].Body = b.Body
+			reply(w, 200, map[string]any{"id": id})
+			return
+		}
+	}
+	fail(w, 404, "Not Found")
 }
 
 func (s *Server) deployment(w http.ResponseWriter, r *http.Request, t token) {

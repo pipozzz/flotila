@@ -455,6 +455,60 @@ func (f *Forge) Comment(ctx context.Context, full string, number int, body strin
 	return f.call(ctx, "POST", fmt.Sprintf("%s/issues/%d/comments", f.repoPath(full), number), map[string]string{"body": body}, nil)
 }
 
+// Note is a comment of a merge request (GitLab) or pull request (Gitea).
+type Note struct {
+	ID   int64  `json:"id"`
+	Body string `json:"body"`
+}
+
+// Comments lists a merge/pull request's comments, oldest first (at most
+// the first 1000).
+func (f *Forge) Comments(ctx context.Context, full string, number int) ([]Note, error) {
+	var out []Note
+	for page := 1; page <= 10; page++ {
+		var ns []Note
+		p := fmt.Sprintf("%s/issues/%d/comments?limit=100&page=%d", f.repoPath(full), number, page)
+		if f.Kind == GitLab {
+			p = fmt.Sprintf("%s/merge_requests/%d/notes?sort=asc&order_by=created_at&per_page=100&page=%d", f.repoPath(full), number, page)
+		}
+		if err := f.call(ctx, "GET", p, nil, &ns); err != nil {
+			return nil, err
+		}
+		out = append(out, ns...)
+		if len(ns) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// EditComment replaces a merge/pull request comment's body.
+func (f *Forge) EditComment(ctx context.Context, full string, number int, id int64, body string) error {
+	if f.Kind == GitLab {
+		return f.call(ctx, "PUT", fmt.Sprintf("%s/merge_requests/%d/notes/%d", f.repoPath(full), number, id), map[string]string{"body": body}, nil)
+	}
+	return f.call(ctx, "PATCH", fmt.Sprintf("%s/issues/comments/%d", f.repoPath(full), id), map[string]string{"body": body}, nil)
+}
+
+// UpsertComment keeps one comment per merge/pull request: the first
+// comment that contains marker gets body (which should contain marker
+// too); without one, body is added as a new comment.
+func (f *Forge) UpsertComment(ctx context.Context, full string, number int, marker, body string) error {
+	ns, err := f.Comments(ctx, full, number)
+	if err != nil {
+		return err
+	}
+	for _, n := range ns {
+		if strings.Contains(n.Body, marker) {
+			if n.Body == body {
+				return nil
+			}
+			return f.EditComment(ctx, full, number, n.ID, body)
+		}
+	}
+	return f.Comment(ctx, full, number, body)
+}
+
 // EnsureHook adds a webhook for pushes and merge/pull requests to the
 // repository unless one with this URL exists. secret is the GitLab token
 // or the Gitea HMAC secret.

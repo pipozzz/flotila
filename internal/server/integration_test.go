@@ -19889,6 +19889,145 @@ envVarGroups:
 		}
 	})
 
+	run("gitops pr comments", func(t *testing.T) {
+		// A merge request that changes the followed file gets one plan
+		// comment (updated on each push) and a commit status.
+		root.t = t
+		fake := forgetest.New("gitlab", "glpat-prc", "ann")
+		fake.Repo("acme/infra", "main")
+		fs := httptest.NewTLSServer(fake)
+		defer fs.Close()
+		oldClient := gitforge.Client
+		gitforge.Client = fs.Client()
+		defer func() { gitforge.Client = oldClient }()
+		const p = "itprc"
+		root.call("DELETE", "/api/projects/"+p, nil)
+		root.call("DELETE", "/api/git/connections/prc", nil)
+		root.must(200, "PUT", "/api/git/connections/prc", map[string]any{"kind": "gitlab", "url": fs.URL, "token": "glpat-prc"})
+		defer root.call("DELETE", "/api/git/connections/prc", nil)
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging", "prod"},
+			"protected": []any{map[string]any{"environment": "prod"}}, "trash_days": 0})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		yml := func(v string) string {
+			return "project: " + p + "\nenvironments:\n  staging:\n    env_groups:\n      cfg: {env: {V: \"" + v + "\"}}\n  prod:\n    env_groups:\n      cfg: {env: {V: \"" + v + "\"}}\n"
+		}
+		fake.PutFile("acme/infra", "main", "flotila.yaml", yml("1"))
+		root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"repo": fs.URL + "/acme/infra", "git": "prc", "paused": true})
+		if g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil); len(get(g, "pull_requests").([]any)) != 0 {
+			t.Fatalf("no requests yet: %v", g)
+		}
+		gc, _ := s.store.GetGitConn("prc")
+		proj := map[string]any{"path_with_namespace": "acme/infra"}
+		mr := func(iid int, action, branch, sha string) {
+			b, _ := json.Marshal(map[string]any{"project": proj, "object_attributes": map[string]any{"iid": iid, "action": action, "source_branch": branch,
+				"target_branch": "main", "source_project_id": 9, "target_project_id": 9, "last_commit": map[string]any{"id": sha}}})
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/git/prc", bytes.NewReader(b))
+			req.Header.Set("X-Gitlab-Event", "Merge Request Hook")
+			req.Header.Set("X-Gitlab-Token", gc.WebhookSecret)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				t.Fatalf("merge request hook: %d", resp.StatusCode)
+			}
+		}
+		// waitPR polls until request iid was planned at sha.
+		waitPR := func(iid int, sha string) any {
+			for range 100 {
+				g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil)
+				for _, x := range get(g, "pull_requests").([]any) {
+					if get(x, "number") == float64(iid) && get(x, "commit") == sha {
+						return x
+					}
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			t.Fatalf("request %d at %s was not planned", iid, sha)
+			return nil
+		}
+		marker := "<!-- flotila:gitops-plan:" + p + " -->"
+		comments := func(iid int) []forgetest.Comment {
+			_, cs, _ := fake.Snapshot()
+			var out []forgetest.Comment
+			for _, c := range cs {
+				if c.Number == iid {
+					out = append(out, c)
+				}
+			}
+			return out
+		}
+		lastStatus := func(sha string) forgetest.Status {
+			sts, _, _ := fake.Snapshot()
+			var out forgetest.Status
+			for _, st := range sts {
+				if st.SHA == sha && st.Context == "flotila/plan/"+p {
+					out = st
+				}
+			}
+			return out
+		}
+
+		// A request that does not touch the file: nothing. Paused gitops
+		// do not plan requests either; resumed, they do.
+		fake.Branch("acme/infra", "docs", "main")
+		docs := fake.CommitFiles("acme/infra", "docs", "Docs", "README.md")
+		fake.Branch("acme/infra", "fix", "main")
+		one := fake.CommitFiles("acme/infra", "fix", "Raise V", "flotila.yaml")
+		fake.PutFile("acme/infra", "fix", "flotila.yaml", yml("2"))
+		mr(5, "open", "fix", one)
+		root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"repo": fs.URL + "/acme/infra", "git": "prc"})
+		mr(6, "open", "docs", docs)
+		mr(5, "update", "fix", one)
+		pr := waitPR(5, one)
+		if get(pr, "result") != "changes" || get(pr, "changes") != float64(2) || get(pr, "approvals") != float64(1) || !strings.HasSuffix(fmt.Sprint(get(pr, "url")), "/acme/infra/-/merge_requests/5") {
+			t.Fatalf("planned request: %v", pr)
+		}
+		cs := comments(5)
+		if len(cs) != 1 || !strings.HasPrefix(cs[0].Body, marker) || !strings.Contains(cs[0].Body, "**2 changes** (1 waits for approval)") ||
+			!strings.Contains(cs[0].Body, "waits for 1 approval (prod is protected)") || !strings.Contains(cs[0].Body, "plan mode") {
+			t.Fatalf("comments: %+v", cs)
+		}
+		if st := lastStatus(one); st.State != "success" || st.Description != "2 changes, 1 waits for approval" {
+			t.Fatalf("status: %+v", st)
+		}
+		// The next push: the same comment, updated (a broken file fails).
+		two := fake.CommitFiles("acme/infra", "fix", "Break it", "flotila.yaml")
+		fake.PutFile("acme/infra", "fix", "flotila.yaml", "project: [")
+		mr(5, "update", "fix", two)
+		if pr = waitPR(5, two); get(pr, "result") != "failed" || get(pr, "error") == nil {
+			t.Fatalf("broken file: %v", pr)
+		}
+		if cs = comments(5); len(cs) != 1 || !strings.Contains(cs[0].Body, "**The plan failed**") || !strings.Contains(cs[0].Body, shortSHA(two)) {
+			t.Fatalf("updated comment: %+v", cs)
+		}
+		if st := lastStatus(two); st.State != "failed" {
+			t.Fatalf("failed status: %+v", st)
+		}
+		if cs := comments(6); len(cs) != 0 {
+			t.Fatalf("a request that does not change the file got %+v", cs)
+		}
+		// Merged: forgotten.
+		mr(5, "merge", "fix", two)
+		for i := 0; ; i++ {
+			g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil)
+			if len(get(g, "pull_requests").([]any)) == 0 {
+				break
+			}
+			if i == 100 {
+				t.Fatalf("merged request kept: %v", g)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		// Off: no comments.
+		root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"repo": fs.URL + "/acme/infra", "git": "prc", "pr_comments": false})
+		root.must(422, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": "https://example.com/f.yaml", "pr_comments": true})
+		if g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil); get(g, "config", "pr_comments") != false {
+			t.Fatalf("pr_comments: %v", g)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

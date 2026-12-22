@@ -41,6 +41,7 @@ resource "flotila_gitops" "shop" {
 - `mode` (String) plan (default: report drift) or apply (apply each new version of the file).
 - `path` (String) The file in the repository (default flotila.yaml).
 - `paused` (Boolean) Stop checking.
+- `pr_comments` (Boolean) Pull/merge requests that change the file get its plan as a comment (updated on each push) and the commit status flotila/plan/<project>. Default true for a repository; not with url.
 - `prune` (Boolean) Delete what the file does not name, in the environments it names.
 - `repo` (String) The repository's https URL (with github or git).
 - `role` (String) deployer (default: protected environments wait for approvals) or admin.
