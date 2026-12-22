@@ -26,8 +26,13 @@ import (
 var proxyPorts = map[string]int{
 	"postgres": 5432, "mysql": 3306, "mariadb": 3306, "mongodb": 27017, "redis": 6379, "valkey": 6379,
 	"clickhouse": 8123, "libsql": 8080, "meilisearch": 7700, "nats": 4222, "s3": 3900,
-	"rabbitmq": 5672, "qdrant": 6333,
+	"rabbitmq": 5672, "qdrant": 6333, "redpanda": 9092,
 }
+
+// redpandaLocal is the local port a redpanda tunnel must listen on: the
+// broker's proxy listener advertises 127.0.0.1:9092, and Kafka clients
+// connect to what the broker advertises.
+const redpandaLocal = 9092
 
 // cmdProxy: flotila proxy TARGET [-p port] … opens a local port that
 // tunnels to a database or an app's service through the control plane.
@@ -77,11 +82,17 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 	def := 8080
 	var db struct {
 		Kind string `json:"kind"`
+		DB   struct {
+			Kind string `json:"kind"`
+		} `json:"db"`
 	}
 	body, code, dbErr := c.do("GET", "/api/dbs/"+url.PathEscape(id), nil)
 	if dbErr == nil && len(parts) != 4 {
 		if err := json.Unmarshal(body, &db); err != nil {
 			return err
+		}
+		if db.DB.Kind != "" { // GET /api/dbs/{id} nests the record under "db"
+			db.Kind = db.DB.Kind
 		}
 		if *pool {
 			q.Set("pool", "true")
@@ -120,7 +131,14 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 	if !chosen {
 		*port = def
 	}
+	kafka := db.Kind == "redpanda" && !*pool && !*mgmt && !*grpc
+	if kafka && *port != redpandaLocal {
+		return fmt.Errorf("redpanda: the local port must be %d (the broker advertises 127.0.0.1:%d to clients of the proxy)", redpandaLocal, redpandaLocal)
+	}
 	ln, err := net.Listen("tcp", net.JoinHostPort(*bind, strconv.Itoa(*port)))
+	if err != nil && kafka {
+		return fmt.Errorf("redpanda: local port %d is busy (%w); the broker advertises 127.0.0.1:%d, so the tunnel needs that port", redpandaLocal, err, redpandaLocal)
+	}
 	if err != nil && !chosen {
 		// The usual port is taken (a local database?): any free one.
 		ln, err = net.Listen("tcp", net.JoinHostPort(*bind, "0"))
@@ -139,6 +157,9 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 	fmt.Fprintf(os.Stderr, "Forwarding %s → %s (Ctrl-C to stop)\n", ln.Addr(), what)
 	if db.Kind != "" {
 		fmt.Fprintf(os.Stderr, "Credentials: the database page, or GET /api/dbs/%s/credentials; connect to %s.\n", id, ln.Addr())
+	}
+	if kafka {
+		fmt.Fprintf(os.Stderr, "Kafka clients: bootstrap 127.0.0.1:%d with SASL %s (user app).\n", redpandaLocal, "SCRAM-SHA-256")
 	}
 
 	if ready != nil {

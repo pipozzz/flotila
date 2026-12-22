@@ -33,7 +33,7 @@ var ProxyIdle = 30 * time.Minute
 // proxyTarget resolves the instance a tunnel goes to: a database's primary
 // (?member=N for another member, ?pool=true for its connection pooler,
 // ?management=true for RabbitMQ's management API and UI, ?grpc=true for
-// Qdrant's gRPC API) or
+// Qdrant's gRPC API; a redpanda broker: its proxy listener) or
 // an app's service (?service=, default the first with a port).
 func (s *Server) proxyTarget(w http.ResponseWriter, r *http.Request) (job, group, label string, ok bool) {
 	name := r.PathValue("name")
@@ -72,6 +72,12 @@ func (s *Server) proxyTarget(w http.ResponseWriter, r *http.Request) (job, group
 				return "", "", "", false
 			}
 			label = "grpc"
+		}
+		if d.Kind == "redpanda" && label == "db" {
+			// The listener that advertises 127.0.0.1:9092, the tunnel's
+			// local end: Kafka clients connect to the address the broker
+			// advertises, not the one they bootstrapped from.
+			label = "proxy"
 		}
 		return name, group, label, true
 	}

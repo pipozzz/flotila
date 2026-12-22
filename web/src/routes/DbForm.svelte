@@ -25,10 +25,10 @@
   const editing = !!id
   // Mirrors app.Kinds (internal/app/db.go).
   const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 }, valkey: { version: '9.2-alpine', mem: 256 },
-    clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 }, qdrant: { version: 'v1.21.0', mem: 1024 } }
+    clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 }, qdrant: { version: 'v1.21.0', mem: 1024 }, redpanda: { version: 'v26.2.8', mem: 1024 } }
   const subs = { redis: 'Cache and queues', valkey: 'Cache and queues (Redis fork)', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
-    s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)', rabbitmq: 'Message broker (AMQP)', qdrant: 'Vector database' }
-  const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.', rabbitmq: 'Also the vhost name.', qdrant: 'Names the service.' }
+    s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)', rabbitmq: 'Message broker (AMQP)', qdrant: 'Vector database', redpanda: 'Event streaming (Kafka API)' }
+  const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.', rabbitmq: 'Also the vhost name.', qdrant: 'Names the service.', redpanda: 'Names the service.' }
   // Mirrors app.ReservedDBNames: the server's own databases (ClickHouse turns dashes into underscores).
   const reserved = { postgres: ['postgres', 'template0', 'template1'], mysql: ['mysql', 'sys'], mariadb: ['mysql', 'sys'], mongodb: ['admin', 'config', 'local'], clickhouse: ['system', 'information-schema'] }
   const noBackup = $derived(!!dbKind[kind]?.noBackup)
@@ -227,6 +227,7 @@
     if (kind === 'mongodb' && slowms.trim() && !(/^[0-9]+$/.test(slowms.trim()) && +slowms >= 1 && +slowms <= 60000)) e.slowms = 'Milliseconds, 1 to 60000.'
     if (kind === 'postgres' && maintOn && !maintSchedule.trim()) e.maint = 'Enter a schedule.'
     else if (kind === 'postgres' && maintOn && maintSchedule.trim().split(/\s+/).length !== 5) e.maint = 'Five fields: minute hour day month weekday.'
+    if (kind === 'redpanda' && +memory < 512) e.memory = 'Redpanda needs at least 512 MB.'
     if (refreshOn && !noBackup && !refreshFrom) e.refresh = 'Choose the source database.'
     else if (refreshOn && !noBackup && refreshSchedule.trim() && refreshSchedule.trim().split(/\s+/).length !== 5) e.refreshSchedule = 'Five fields: minute hour day month weekday.'
     if (!updOff && updMinor === 'apply' && updCron.trim().split(/\s+/).length !== 5) e.updCron = 'Five fields: minute hour day month weekday.'
@@ -326,7 +327,7 @@
       <Field label="Version (image tag)" id="d-ver" optional error={err('version')} hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
-      <Field label="Memory" id="d-mem"><Stepper id="d-mem" bind:value={memory} min={64} max={65536} step={128} suffix="MB" /></Field>
+      <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
       <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool: it cannot change.' : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
         <div class="flex gap-2">
           <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>

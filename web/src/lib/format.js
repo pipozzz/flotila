@@ -56,6 +56,7 @@ export const dbKind = {
   nats: { env: 'NATS_URL', label: 'NATS', short: 'Na', color: '#2a8fbd', service: true, noBackup: 'Streams and messages are not backed up.' },
   rabbitmq: { env: 'RABBITMQ_URL', label: 'RabbitMQ', short: 'Rb', color: '#ff6600', service: true, backupNote: 'The definitions of the service\'s vhost (queues, exchanges, bindings, policies) from the management API; messages are not backed up. A restore imports them: what was declared since stays.' },
   qdrant: { env: 'QDRANT_URL', label: 'Qdrant', short: 'Qd', color: '#dc244c', service: true, backupNote: 'A snapshot of each collection (points, vectors, payload indexes) and the aliases, taken through Qdrant\'s API. A restore uploads each snapshot: the collection is created or its data replaced; collections that are not in the backup stay.' },
+  redpanda: { env: 'KAFKA_BROKERS', label: 'Redpanda', short: 'Rp', color: '#e2401b', service: true, noBackup: 'Topics and messages are not backed up.' },
 }
 
 // redisLike: the kinds that speak the Redis protocol and share its UI
@@ -77,6 +78,8 @@ export const credFields = [
   { key: 'master_key', label: 'Master key', secret: true },
   { key: 'api_key', label: 'API key', secret: true },
   { key: 'grpc_url', label: 'gRPC URL' },
+  { key: 'brokers', label: 'Brokers' },
+  { key: 'sasl_mechanism', label: 'SASL mechanism' },
   { key: 'secret_access_key', label: 'Secret key', secret: true },
 ]
 
@@ -121,6 +124,12 @@ export function linkCompanions(kind, env) {
   if (kind === 's3') {
     const p = env.replace(/(_ENDPOINT_URL|_ENDPOINT|_URL)$/, '')
     return ['_ACCESS_KEY_ID', '_SECRET_ACCESS_KEY', '_BUCKET', '_REGION'].map((x) => p + x)
+  }
+  if (kind === 'rabbitmq') return [env.replace(/_URL$/, '') + '_MANAGEMENT_URL']
+  if (kind === 'qdrant') return [env.replace(/_URL$/, '') + '_API_KEY']
+  if (kind === 'redpanda') {
+    const p = env.replace(/(_BOOTSTRAP_SERVERS|_BROKERS|_URL)$/, '')
+    return ['_USERNAME', '_PASSWORD', '_SASL_MECHANISM'].map((x) => p + x)
   }
   return []
 }

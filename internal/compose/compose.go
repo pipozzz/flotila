@@ -4,7 +4,7 @@
 //
 //   - postgres/postgis, mysql/mariadb, mongo, redis/valkey and clickhouse
 //     services become databases, and minio/garage, meilisearch, nats,
-//     rabbitmq and qdrant services become flotila's services of those kinds; env values of the apps that point at them (URLs, host,
+//     rabbitmq, qdrant and redpanda services become flotila's services of those kinds; env values of the apps that point at them (URLs, host,
 //     host:port, the user/password/database the database service set)
 //     become database links, so no credentials are copied.
 //   - Every other service becomes an app; services with the same image and
@@ -378,6 +378,8 @@ func dbKind(repo string) (dbInfo, bool) {
 		return dbInfo{"rabbitmq", repo == "rabbitmq", ""}, true
 	case "qdrant":
 		return dbInfo{"qdrant", repo == "qdrant/qdrant", ""}, true
+	case "redpanda":
+		return dbInfo{"redpanda", repo == "redpandadata/redpanda", ""}, true
 	case "garage":
 		return dbInfo{"s3", repo == "dxflrs/garage", ""}, true
 	case "minio":
@@ -442,6 +444,15 @@ func (d *dbSvc) creds() map[string][]string {
 		return map[string][]string{"user": get("RABBITMQ_DEFAULT_USER"), "password": get("RABBITMQ_DEFAULT_PASS"), "database": get("RABBITMQ_DEFAULT_VHOST")}
 	case "qdrant":
 		return map[string][]string{"password": get("QDRANT__SERVICE__API_KEY")}
+	case "redpanda":
+		// RP_BOOTSTRAP_USER is user:password[:mechanism].
+		user, rest, _ := strings.Cut(e["RP_BOOTSTRAP_USER"], ":")
+		pw, _, _ := strings.Cut(rest, ":")
+		out := map[string][]string{}
+		if user != "" && pw != "" {
+			out["user"], out["password"] = []string{user}, []string{pw}
+		}
+		return out
 	case "s3":
 		return map[string][]string{"user": get("MINIO_ROOT_USER", "MINIO_ACCESS_KEY"), "password": get("MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY")}
 	}
@@ -457,6 +468,7 @@ var kindWords = map[string][]string{
 	"nats":        {"NATS"},
 	"rabbitmq":    {"RABBIT", "AMQP"},
 	"qdrant":      {"QDRANT", "VECTOR"},
+	"redpanda":    {"KAFKA", "REDPANDA", "SASL", "BROKER"},
 }
 
 func kindish(key, kind string) bool {
@@ -573,6 +585,8 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 				how = "queues start empty; export the definitions from the old management UI and import them in the new one"
 			case "qdrant":
 				how = "snapshot each collection in the old one and upload it to the new one (POST /collections/<name>/snapshots/upload)"
+			case "redpanda":
+				how = "topics start empty; mirror them over (e.g. MirrorMaker 2 or Redpanda Connect) if their messages are still needed"
 			case "clickhouse":
 				how = "export the tables (SELECT … FORMAT Native) and insert them into the new database"
 			}
@@ -634,6 +648,7 @@ var knownDBEnv = map[string]bool{
 	"CLICKHOUSE_USER": true, "CLICKHOUSE_PASSWORD": true, "CLICKHOUSE_DB": true, "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": true,
 	"MEILI_MASTER_KEY": true, "MEILI_ENV": true, "MEILI_NO_ANALYTICS": true,
 	"MINIO_ROOT_USER": true, "MINIO_ROOT_PASSWORD": true, "MINIO_ACCESS_KEY": true, "MINIO_SECRET_KEY": true,
+	"RP_BOOTSTRAP_USER": true,
 }
 
 // command reads compose's command: a list, or a string split like a shell
@@ -1250,6 +1265,19 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 				delete(a.env, k)
 				break
 			}
+			if d.kind == "redpanda" && kafkaBroker(v, dn) {
+				// Kafka clients take host:port where others take a URL:
+				// the link's own variable.
+				l := link(d)
+				if l.Env == "" {
+					l.Env = k
+				} else {
+					extra = append(extra, app.DBLink{DB: d.name, Env: k})
+				}
+				hasURL[d.name] = true
+				delete(a.env, k)
+				break
+			}
 			part, _ := partHint(k, dn)
 			if v == dn && part == "host" {
 				setPart(d, "host", k)
@@ -1432,6 +1460,17 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 	a.links = append(a.links, extra...)
 }
 
+// kafkaBroker: v is the broker dn as host:port (any of its listeners'
+// ports: compose files often use an internal one such as 29092).
+func kafkaBroker(v, dn string) bool {
+	port, ok := strings.CutPrefix(v, dn+":")
+	if !ok {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n > 0 && n < 65536
+}
+
 // hostportKeys are env variables of well-known images that take host:port.
 var hostportKeys = map[string]bool{"WORDPRESS_DB_HOST": true}
 
@@ -1446,6 +1485,10 @@ func urlRe(h string) *regexp.Regexp {
 func (c *conv) checkURL(svc, key, v string, d *dbSvc) {
 	scheme, rest, _ := strings.Cut(v, "://")
 	want := app.Kinds[d.kind].Scheme
+	if d.kind == "redpanda" {
+		c.warn(svc, "%s: flotila sets the brokers as host:port without a scheme (%s:// dropped), with SASL/SCRAM credentials next to it", key, scheme)
+		return
+	}
 	if scheme != want && !(d.kind == "postgres" && scheme == "postgresql") {
 		c.warn(svc, "%s: flotila links %s as %s://…, the compose value used %s://", key, d.name, want, scheme)
 	}

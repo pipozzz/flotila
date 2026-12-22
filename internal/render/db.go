@@ -91,6 +91,11 @@ func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
 		rabbitManagement(tg, task, d.ID)
 	case "qdrant":
 		qdrantGRPC(tg, task, d.ID)
+	case "redpanda":
+		// The proxy listener: published for the control plane's tunnel
+		// (flotila proxy), not registered in Consul.
+		tg.Networks[0].DynamicPorts = append(tg.Networks[0].DynamicPorts, api.Port{Label: "proxy", To: app.RedpandaProxyPort})
+		task.SetConfig("ports", []string{"db", "proxy"})
 	}
 	task.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(k.DataDir)}}
 	tg.Tasks = []*api.Task{task}
@@ -170,6 +175,9 @@ func dbTask(d *app.Database, varID string) *api.Task {
 		// The API key guards REST and gRPC; /healthz and /readyz stay open.
 		task.Env = map[string]string{"QDRANT__TELEMETRY_DISABLED": "true"}
 		env = "QDRANT__SERVICE__API_KEY"
+	case "redpanda":
+		redpandaTask(task, d, varID)
+		return task
 	case "s3":
 		// Garage reads /etc/garage.toml; its secrets make it a secret file.
 		task.SetConfig("volumes", []string{"secrets/garage.toml:/etc/garage.toml"})
@@ -518,6 +526,9 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 	case "rabbitmq":
 		// The vhost is the service's name (a path segment, escaped).
 		url = fmt.Sprintf(`printf "amqp://%s:%%s@%%s:%%d/%s" %s .Address .Port`, app.DBUser, strings.ReplaceAll(neturl.PathEscape(dbName), "%", "%%"), pw)
+	case "redpanda":
+		// Kafka clients take host:port; the credentials go next to it.
+		url = `printf "%s:%d" .Address .Port`
 	case "libsql", "meilisearch", "s3", "qdrant":
 		// The URL carries no secret; it goes next to it (Companions).
 		url = `printf "http://%s:%d" .Address .Port`
@@ -536,6 +547,8 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 		"password": pw,
 		"database": fmt.Sprintf("%q", dbName),
 		"region":   fmt.Sprintf("%q", app.S3Region),
+		// mechanism: redpanda's SASL mechanism.
+		"mechanism": fmt.Sprintf("%q", app.RedpandaMechanism),
 	}
 	return url, parts
 }
@@ -567,7 +580,7 @@ func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", c[0], parts[c[1]])
 		}
 		for _, part := range slices.Sorted(maps.Keys(l.EnvParts)) {
-			if expr, ok := parts[part]; ok && part != "region" {
+			if expr, ok := parts[part]; ok && part != "region" && part != "mechanism" {
 				fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.EnvParts[part], expr)
 			}
 		}

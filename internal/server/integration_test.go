@@ -21096,6 +21096,91 @@ envVarGroups:
 		}
 	})
 
+	run("redpanda", func(t *testing.T) {
+		// A Redpanda service: validation and a plan with a linked app
+		// always (no image pull); the broker itself only with
+		// FLOTILA_IT_REDPANDA set (its image is large for CI's budget):
+		// SASL enforced on Kafka and the Admin API, insights with a topic
+		// and a consumer group, the link's env in an app.
+		root.t = t
+		const p = "itredpanda"
+		id := p + "--prod--events"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		if out := root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redpanda", "memory_mb": 256}); !strings.Contains(fmt.Sprint(out), "at least 512") {
+			t.Fatalf("small memory: %v", out)
+		}
+		if out := root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redpanda", "backup": map[string]any{"schedule": "0 3 * * *"}}); !strings.Contains(fmt.Sprint(out), "not available for redpanda") {
+			t.Fatalf("backup: %v", out)
+		}
+		root.must(404, "GET", "/api/dbs/"+id, nil)
+		pl := root.must(200, "POST", "/api/plan", map[string]any{"project": p, "environments": map[string]any{"prod": map[string]any{
+			"databases": map[string]any{"events": map[string]any{"kind": "redpanda"}},
+			"apps": map[string]any{"orders": map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": "events"}},
+				"services": []any{map[string]any{"name": "worker", "command": []string{"sleep", "3600"}}}}},
+		}}})
+		got := map[string]string{}
+		for _, c := range get(pl, "changes").([]any) {
+			if e := get(c, "error"); e != nil {
+				t.Fatalf("plan change %v", c)
+			}
+			got[fmt.Sprint(get(c, "kind"), " ", get(c, "id"))] = fmt.Sprint(get(c, "action"))
+		}
+		if got["database "+id] != "create" || got["app "+p+"--prod--orders"] != "create" {
+			t.Fatalf("plan %v", got)
+		}
+		if os.Getenv("FLOTILA_IT_REDPANDA") == "" {
+			t.Log("skipped running the broker (set FLOTILA_IT_REDPANDA=1): SASL, insights, the link's env")
+			return
+		}
+
+		defer func() {
+			for i := 0; i < 10; i++ {
+				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+					break
+				}
+				time.Sleep(time.Second)
+			}
+		}()
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redpanda", "memory_mb": 1024})
+		waitHealthy(t, root, "dbs", id, 0)
+		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		if get(cr, "user") != "app" || get(cr, "sasl_mechanism") != "SCRAM-SHA-256" || get(cr, "brokers") != get(cr, "address") || fmt.Sprint(get(cr, "password")) == "" {
+			t.Fatalf("credentials %v", cr)
+		}
+		// rpk in the task: with the credentials (from the task's env) a
+		// topic and a consumer group; without them refused.
+		auth := `RPK_PASS="${RP_BOOTSTRAP_USER#*:}"; export RPK_USER=app RPK_PASS RPK_SASL_MECHANISM=SCRAM-SHA-256 RPK_BROKERS=127.0.0.1:9094 RPK_ADMIN_HOSTS=127.0.0.1:9644; `
+		groupExec(t, nc, id, "db", "redpanda", "sh", "-c", auth+`rpk topic create orders -p 2 && echo hello | rpk topic produce orders && rpk topic consume orders -n 1 -g billing >/dev/null`)
+		if out, err := groupExecErr(nc, id, "db", "redpanda", "rpk", "topic", "list", "-X", "brokers=127.0.0.1:9094"); err == nil {
+			t.Fatalf("anonymous Kafka client listed topics: %s", out)
+		}
+		// The Admin API: loopback only, and with a password.
+		if out, _ := groupExecErr(nc, id, "db", "redpanda", "sh", "-c", `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9644/v1/brokers`); out != "401" && out != "403" {
+			t.Fatalf("Admin API without credentials: %q", out)
+		}
+		v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		if get(v, "kind") != "redpanda" || get(v, "data", "topics", 0, "name") != "orders" || get(v, "data", "topics", 0, "partitions") != 2.0 ||
+			get(v, "data", "topics", 0, "messages") != 1.0 || get(v, "data", "groups", 0, "name") != "billing" {
+			t.Fatalf("insights %v", v)
+		}
+		root.must(422, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+
+		// The link: brokers at the address Consul publishes, the
+		// credentials next to it.
+		oid := p + "--prod--orders"
+		root.must(200, "PUT", "/api/apps/"+oid, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": id}},
+			"services": []any{map[string]any{"name": "worker", "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		defer root.call("DELETE", "/api/apps/"+oid, nil)
+		env := groupExec(t, nc, oid, "worker", app.MainTask, "env")
+		for _, want := range []string{"KAFKA_BROKERS=" + fmt.Sprint(get(cr, "address")), "KAFKA_USERNAME=app", "KAFKA_SASL_MECHANISM=SCRAM-SHA-256", "KAFKA_PASSWORD=" + fmt.Sprint(get(cr, "password"))} {
+			if !strings.Contains(env, want) {
+				t.Fatalf("app env lacks %s", strings.SplitN(want, "=", 2)[0])
+			}
+		}
+		root.must(204, "DELETE", "/api/apps/"+oid, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

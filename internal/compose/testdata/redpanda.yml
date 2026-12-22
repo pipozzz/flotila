@@ -1,0 +1,22 @@
+services:
+  api:
+    image: ghcr.io/acme/orders:1.0
+    environment:
+      KAFKA_BROKERS: redpanda:29092
+      KAFKA_USERNAME: superuser
+      KAFKA_PASSWORD: secretpassword
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.2.8
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:29092,external://0.0.0.0:19092
+      - --mode dev-container
+    environment:
+      RP_BOOTSTRAP_USER: "superuser:secretpassword"
+    ports:
+      - 19092:19092
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+volumes:
+  redpanda-data:
