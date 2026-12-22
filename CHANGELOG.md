@@ -13,6 +13,21 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-22
+
+Fixes found by running the single-node install end to end.
+
+### Fixes
+
+- bootstrap.sh: writing the build registry into Docker's
+  `insecure-registries` and reloading Docker dropped Docker's built-in
+  loopback entry (127.0.0.0/8); images from a registry on 127.0.0.1 then
+  failed to pull until Docker restarted. The list now carries 127.0.0.0/8.
+- Health checks: a fresh cluster no longer warns about restore drills
+  (no databases yet) or platform jobs not re-rendered (none exist yet).
+- `test/bootstrap/single.sh` passes `LOGS_MAX_DISK_MB` through and checks
+  the summary's NO BACKUPS box.
+
 ## [0.24.0] - 2026-12-22
 
 Production readiness: a one-command install on one server, backups and a
@@ -574,7 +589,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/pipozzz/flotila/releases/tag/v0.24.1
 [0.24.0]: https://github.com/pipozzz/flotila/releases/tag/v0.24.0
 [0.23.0]: https://github.com/pipozzz/flotila/releases/tag/v0.23.0
 [0.22.0]: https://github.com/pipozzz/flotila/releases/tag/v0.22.0

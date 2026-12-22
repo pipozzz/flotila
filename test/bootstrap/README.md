@@ -34,6 +34,17 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
 
+## Results (2026-12-22, single node, `single.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+| Scenario | Result |
+|---|---|
+| `--preflight` alone; busy port 80; logs store larger than the disk | exit 0 with single-node detected and DNS only warned, nothing installed; port 80 fails naming `socat`; disk fails with the `LOGS_MAX_DISK_MB` fix |
+| Install with only a public address | 101 s; single-node mode, flotila0 10.250.0.1/32, client `reserved`; summary with URL, sign-in, health (Raft and edge "expected with one server"), the NO BACKUPS box and alerts to set up |
+| Before the fix (v0.24.0) | 1014 s and flotila unhealthy: writing `insecure-registries` and `systemctl reload docker` dropped Docker's built-in 127.0.0.0/8, so images from a loopback registry failed to pull until Docker restarted; bootstrap.sh now lists 127.0.0.0/8 itself |
+| Listeners, edge | only 80/443 beyond loopback and 10.250.0.1; edge https `/healthz` 200 |
+| Re-run, `--join-command`, restart of the server | re-run without restarts; join command refused naming `--private-ip`; flotila0 and flotila back after the restart |
+| `--private-ip` on a new private network | mode `multi`, Nomad server on the private address, flotila healthy, join command printed |
+
 ## Results (2026-12-10, Debian 12, Nomad 2.1.1, Consul 2.1.1)
 
 | Scenario | Result |
