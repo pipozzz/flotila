@@ -35,7 +35,7 @@ func TestManagedDNSPlan(t *testing.T) {
 		},
 	}
 	others := map[string]bool{"taken.example.org": true}
-	plan := managedDNSPlan("shop", apps, others, claims, []string{"edge.example.com"})
+	plan := managedDNSPlan("shop", apps, others, claims, []string{"edge.example.com"}, nil)
 	want := map[string]string{
 		"shop.example.com":   "",
 		"www.example.com":    "",
@@ -64,7 +64,7 @@ func TestManagedDNSPlan(t *testing.T) {
 		t.Fatalf("apps: %v", plan["shop.example.com"].Apps)
 	}
 	// Another project never gets this project's names.
-	if p := managedDNSPlan("rival", apps, nil, claims, nil); p["shop.example.com"].Reason != "not_verified" || p["api.example.com"].Reason != "" {
+	if p := managedDNSPlan("rival", apps, nil, claims, nil, nil); p["shop.example.com"].Reason != "not_verified" || p["api.example.com"].Reason != "" {
 		t.Fatalf("rival: %+v %+v", p["shop.example.com"], p["api.example.com"])
 	}
 	// The limit.
@@ -72,15 +72,22 @@ func TestManagedDNSPlan(t *testing.T) {
 	for i := range dnsMaxNames + 3 {
 		many = append(many, string(rune('a'+i/26))+string(rune('a'+i%26))+".example.com")
 	}
-	p := managedDNSPlan("shop", []*app.App{web("shop--prod--web", many...)}, nil, claims, nil)
+	p := managedDNSPlan("shop", []*app.App{web("shop--prod--web", many...)}, nil, claims, nil, nil)
 	n := 0
 	for _, w := range p {
 		if w.Reason == "limit" {
 			n++
 		}
 	}
-	if n != 3 {
+	if n != 3 || p[many[len(many)-1]].Reason != "limit" {
 		t.Fatalf("over the limit: %d", n)
+	}
+	// Names with records keep their place: the last name has records, a
+	// new name sorting before it must not push it out.
+	have := map[string]bool{many[len(many)-1]: true}
+	p = managedDNSPlan("shop", []*app.App{web("shop--prod--web", many...)}, nil, claims, nil, have)
+	if p[many[len(many)-1]].Reason != "" || p[many[len(many)-4]].Reason != "limit" {
+		t.Fatalf("kept name: %+v %+v", p[many[len(many)-1]], p[many[len(many)-4]])
 	}
 }
 
@@ -134,5 +141,31 @@ func TestDNSBackoff(t *testing.T) {
 	b.ok()
 	if u := b.hit(now); u.Sub(now) != time.Minute {
 		t.Fatal("reset")
+	}
+}
+
+// Another project's app on a name must not make this project delete the
+// records it made (held as they are, a conflict); an unwanted name goes
+// only on the second pass.
+func TestManagedDNSRemovalsHoldShared(t *testing.T) {
+	now := time.Now()
+	owned := []edgedns.Record{{ID: "r1", Name: "shop.example.com", Content: "203.0.113.1"}}
+	st := &store.ManagedDNS{Project: "shop", Manage: true, Records: map[string]*store.ManagedRecord{
+		"shop.example.com": {Name: "shop.example.com", Provider: "cloudflare", Status: dnsOK, Owned: slices.Clone(owned)},
+		"gone.example.com": {Name: "gone.example.com", Provider: "cloudflare", Status: dnsOK, Owned: slices.Clone(owned)},
+	}}
+	plan := map[string]*dnsWant{"shop.example.com": {Name: "shop.example.com", Apps: []string{"shop--prod--web"}, Reason: "shared"}}
+	// No provider: any call would panic.
+	r := &dnsRun{provider: "cloudflare", in: &dnsInputs{}, now: now, budget: dnsPassBudget}
+	for pass := range 3 {
+		out := r.removals(st, plan)
+		rec := out["shop.example.com"]
+		if rec == nil || rec.Status != dnsConflict || !rec.Unwanted.IsZero() || len(rec.Owned) != 1 {
+			t.Fatalf("pass %d: shared %+v", pass, rec)
+		}
+		if g := out["gone.example.com"]; g == nil || g.Status != dnsRemoving || g.Unwanted.IsZero() {
+			t.Fatalf("pass %d: unwanted %+v", pass, g)
+		}
+		st.Records = out
 	}
 }

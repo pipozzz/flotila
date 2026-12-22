@@ -123,8 +123,10 @@ type dnsWant struct {
 
 // managedDNSPlan decides which names of project's apps (live and in the
 // trash) are managed. others are the names apps of other projects serve,
-// edgeNames edge DNS's own names.
-func managedDNSPlan(project string, apps []*app.App, others map[string]bool, claims map[string][]app.DomainClaim, edgeNames []string) map[string]*dnsWant {
+// edgeNames edge DNS's own names, have the names that already have records
+// (they keep their place under the limit: a new name must not push one
+// out and get its records deleted).
+func managedDNSPlan(project string, apps []*app.App, others map[string]bool, claims map[string][]app.DomainClaim, edgeNames []string, have map[string]bool) map[string]*dnsWant {
 	proven := map[string][]app.DomainClaim{}
 	for p, cs := range claims {
 		proven[p] = slices.DeleteFunc(slices.Clone(cs), func(c app.DomainClaim) bool { return c.Grandfathered })
@@ -162,7 +164,15 @@ func managedDNSPlan(project string, apps []*app.App, others map[string]bool, cla
 			managed = append(managed, d)
 		}
 	}
-	slices.Sort(managed)
+	slices.SortFunc(managed, func(a, b string) int {
+		if have[a] != have[b] {
+			if have[a] {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
 	for _, d := range managed[min(len(managed), dnsMaxNames):] {
 		out[d].Reason = "limit"
 	}
@@ -198,13 +208,16 @@ type dnsInputs struct {
 	names    map[string]map[string]bool // project -> names its live or trashed apps serve
 	claims   map[string][]app.DomainClaim
 	projects map[string]bool
+	// unsure: projects with a trashed app that could not be read (its
+	// names unknown): nothing of theirs is deleted.
+	unsure map[string]bool
 }
 
 // readDNSInputs reads the edge, the apps (live and in the trash), the
 // claims and the projects. Any error stops the pass: a partial read must
 // not make names look unwanted.
 func (s *Server) readDNSInputs(now time.Time, states []*store.ManagedDNS) (*dnsInputs, error) {
-	in := &dnsInputs{apps: map[string][]*app.App{}, names: map[string]map[string]bool{}, projects: map[string]bool{}}
+	in := &dnsInputs{apps: map[string][]*app.App{}, names: map[string]map[string]bool{}, projects: map[string]bool{}, unsure: map[string]bool{}}
 	d, err := s.store.GetEdgeDNS()
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
@@ -259,6 +272,9 @@ func (s *Server) readDNSInputs(now time.Time, states []*store.ManagedDNS) (*dnsI
 			}
 			if a, err := e.App(); err == nil {
 				add(a)
+			} else {
+				in.unsure[st.Project] = true
+				slog.Warn("managed dns: a trashed app cannot be read; the project's records are not deleted", "project", st.Project, "err", err)
 			}
 		}
 	}
@@ -286,7 +302,13 @@ func (in *dnsInputs) plan(st *store.ManagedDNS) map[string]*dnsWant {
 	if in.edge != nil {
 		edgeNames = in.edge.Names
 	}
-	return managedDNSPlan(st.Project, in.apps[st.Project], others, in.claims, edgeNames)
+	have := map[string]bool{}
+	for n, rec := range st.Records {
+		if len(rec.Owned) > 0 {
+			have[n] = true
+		}
+	}
+	return managedDNSPlan(st.Project, in.apps[st.Project], others, in.claims, edgeNames, have)
 }
 
 // ManagedDNS runs on every replica; the lease lets one at a time work.
@@ -307,6 +329,11 @@ func (s *Server) managedDNSOnce(ctx context.Context) {
 	if s.writable() != nil {
 		return
 	}
+	// The lease is per replica: a sync running here holds it too.
+	if !s.dnsPassMu.TryLock() {
+		return
+	}
+	defer s.dnsPassMu.Unlock()
 	now := time.Now().UTC()
 	if ok, err := s.store.TakeManagedDNSLease(replicaID, now, now.Add(managedDNSLease)); err != nil || !ok {
 		return
@@ -456,6 +483,15 @@ func (r *dnsRun) removals(st *store.ManagedDNS, plan map[string]*dnsWant) map[st
 		if w := plan[name]; w != nil && w.Reason == "edge_name" {
 			continue // edge DNS keeps it now: forgotten, not deleted
 		}
+		if w := plan[name]; w != nil && w.Reason == "shared" && len(rec.Owned) > 0 {
+			// Another project's app took the name too (possible where
+			// verification is not required): that must not delete this
+			// project's records. Held as they are, changed by nobody.
+			rec.Apps, rec.Unwanted = w.Apps, time.Time{}
+			rec.Status, rec.Error, rec.Failures = dnsConflict, "an app of another project serves this name too: flotila keeps the records it made as they are and changes nothing until only this project's apps serve it", 0
+			out[name] = rec
+			continue
+		}
 		if r.provider != "" && !r.sameProvider(rec) {
 			continue // flotila's records are at another provider
 		}
@@ -463,6 +499,9 @@ func (r *dnsRun) removals(st *store.ManagedDNS, plan map[string]*dnsWant) map[st
 			continue // nothing of flotila's there
 		}
 		out[name] = rec
+		if r.in.unsure[st.Project] {
+			continue // a trashed app's names are unknown: it may still want the name
+		}
 		if rec.Unwanted.IsZero() {
 			rec.Unwanted, rec.Status, rec.Error = r.now, dnsRemoving, ""
 			continue
@@ -648,7 +687,10 @@ func (s *Server) managedDNSView(project string) (*managedDNSView, error) {
 			n.Status, n.Managed, n.Message = rec.Status, true, rec.Error
 		}
 		if rec != nil {
-			if len(rec.Owned) > 0 && (rec.Status == dnsRemoving || !st.Manage || w.Reason != "") {
+			switch {
+			case len(rec.Owned) > 0 && w.Reason == "shared" && st.Manage:
+				n.Status, n.Message = rec.Status, rec.Error // held (removals)
+			case len(rec.Owned) > 0 && (rec.Status == dnsRemoving || !st.Manage || w.Reason != ""):
 				n.Status, n.Message = dnsRemoving, rec.Error
 			}
 			n.Zone, n.Foreign, n.Checked, n.Changed, n.Next = rec.Zone, rec.Foreign, rec.Checked, rec.Changed, rec.Next
@@ -749,6 +791,14 @@ func (s *Server) syncManagedDNS(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 503, err)
 		return
 	}
+	// The lease is per replica (the loop here takes it again while it
+	// runs): the mutex keeps a sync from running beside this replica's
+	// pass, which would write the records' state over each other.
+	if !s.dnsPassMu.TryLock() {
+		httpErr(w, 409, errors.New("a sync is running; try again in a moment"))
+		return
+	}
+	defer s.dnsPassMu.Unlock()
 	now := time.Now().UTC()
 	ok, err := s.store.TakeManagedDNSLease(replicaID, now, now.Add(managedDNSLease))
 	if err != nil {

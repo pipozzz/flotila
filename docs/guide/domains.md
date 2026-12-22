@@ -103,12 +103,16 @@ as skipped with the reason:
   claim was not grandfathered (a grandfathered claim was never proven:
   remove it and add it again). This holds whether or not verification is
   required in the cluster;
-- no app of another project serves it;
+- no app of another project serves it (where verification is not
+  required, another project may add the same domain: the records flotila
+  already made for the name are then held as they are, status **Conflict**,
+  never deleted or changed until only this project's apps serve it);
 - it is not a wildcard (`*.example.com`) and not one of edge DNS's own
   names;
 - it lies in a zone the edge DNS credentials can see (status **No zone**
   otherwise);
-- the project manages at most 100 names.
+- the project manages at most 100 names (names that already have records
+  keep their place; a new name over the limit is skipped).
 
 flotila only changes records it created itself. Each record it makes is
 listed in `flotila/dns-records/<project>` (and carries the comment
@@ -116,8 +120,10 @@ listed in `flotila/dns-records/<project>` (and carries the comment
 that already has an A record flotila did not create is left alone: its
 status is **Conflict**, with the addresses found, and the
 `dns_record_failed` alert fires after 10 minutes. Delete the other record at
-the provider (or remove the domain from the app) to resolve it. A CNAME on
-the name makes the provider refuse the A record (status **Failed**).
+the provider (or remove the domain from the app) to resolve it. On Route 53
+an alias A record or one with a routing policy (weighted, latency, ...)
+counts as such a record. A CNAME on the name makes the provider refuse the
+A record (status **Failed**).
 
 When the edge nodes change, the records follow within a minute or two. Each
 name is also looked at again every 15 minutes, so a record deleted by hand

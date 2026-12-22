@@ -55,6 +55,7 @@ type Server struct {
 	logins     limiter
 	rates      rateLimiter // API rate limits (ratelimits.go)
 	dnsBackoff dnsBackoff  // managed DNS after a provider's 429 (manageddns.go)
+	dnsPassMu  sync.Mutex  // one managed DNS pass at a time per replica (the lease is per replica)
 	sessCache  sessionCache
 
 	uptimeState
