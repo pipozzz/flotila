@@ -1,9 +1,9 @@
 module github.com/pipozzz/flotila
 
-go 1.27.3
+go 1.27.5
 
 require (
-	github.com/beevik/etree v1.7.0
+	github.com/beevik/etree v1.7.1
 	github.com/gorilla/websocket v1.5.3
 	github.com/hashicorp/cronexpr v1.1.3
 	github.com/hashicorp/nomad/api v0.0.0-20261203142733-d7d6b9c28442
