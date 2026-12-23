@@ -257,6 +257,9 @@ down what an attacker can do with it:
 [Hardening](/guide/hardening) goes deeper: the root token, the admin
 allowlist without locking yourself out, and what travels in plain text
 on the cluster's private network.
+The [security model](/reference/security-model) says who is trusted with
+what, what an attacker can do from each position, and the known limits,
+with its own [hardening checklist](/reference/security-model#hardening-checklist).
 
 ## Monitoring flotila itself
 

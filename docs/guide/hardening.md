@@ -3,6 +3,7 @@
 What to change before a cluster runs production: the root token, who can
 reach the admin UI, and what the private network has to be trusted with.
 Every setting here has a way back that does not need the UI.
+The [security model](/reference/security-model) says what these protect against.
 
 ## Checklist
 
