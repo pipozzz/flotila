@@ -13,6 +13,65 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-23
+
+Isolation between projects: each project gets its own build registry
+logins, node pools can be reserved per project, containers of one project
+can be kept off another project's ports, and the control plane no longer
+reaches the Nomad management token. Short-lived join tokens for new nodes,
+and the last pages and cards with proper loading, error and empty states.
+
+### Breaking / action needed
+
+- Re-run `bootstrap.sh` on the first node, then on the others. It moves
+  the Raft snapshot job to the new namespace `flotila-ops` (removing the
+  old one and its token in `flotila-system`), replaces the join signing
+  key with an ECDSA P-256 key (join tokens are now ES256: Nomad's JWT auth
+  method refuses Ed25519 keys), and installs node agent version 2, which
+  network isolation needs on every node. Until then the Components page
+  marks the snapshot job degraded and Add node warns that its token never
+  expires.
+- The app backup kind `volume` (a host path) is now set or changed only by
+  a global admin, and the path must be clean.
+- The managed build registry: the control plane re-registers an older
+  registry job once and moves apps' pull credentials to per-project logins
+  without a redeploy; builds use the new logins from their next start.
+- Built with Go 1.27.5.
+
+### Security
+
+- Build registry logins per project (#583): a push login for the project's
+  builds and a read-only pull login for its apps, limited by zot's access
+  control to `<project>--**`; rotation by a project admin; Build registry
+  logins card on the project page.
+- Node pool policies (#571): a guardrail policy's `node_pools` with
+  `{project}` reserves pools per project; global policies get a
+  `projects` field.
+- Join tokens for new nodes (#572): `POST /api/cluster/join` and
+  `bootstrap.sh --join-command` sign a 24-hour JWT for each command,
+  exchanged through the Nomad auth method `flotila-join`, instead of a
+  token that never expires.
+- The Nomad management token out of the control plane's reach (#578): the
+  snapshot job uses its workload identity with a snapshot-only policy in
+  `flotila-ops`, where the control plane only lists and reads jobs; a
+  render test refuses privileged settings and host mounts in every job
+  flotila renders.
+- Network isolation between projects (#579), opt-in: iptables rules in
+  Docker's `DOCKER-USER` chain, applied by the node agent from a document
+  the control plane computes from Nomad's allocations; modes off, audit
+  (counts what would be dropped) and enforce; a dry-run report of cut
+  links and unknown jobs, trusted jobs, per-node state on the Cluster page.
+  See [Network isolation](https://flotila.dev/guide/network-isolation).
+
+### Fixed
+
+- Loading, error and empty states on about 50 more cards, dialogs, forms
+  and detail pages (#580). Contacts, the on-call calendar feed and the
+  session and two-factor policies no longer offer a save over empty data
+  after a failed load.
+- Dependency updates for reported vulnerabilities (Go 1.27.5, etree, the
+  Terraform provider's x/net, grpc, x/text).
+
 ## [0.27.0] - 2026-12-23
 
 A security pass: authentication, exec and the SQL console, and outbound
@@ -707,7 +766,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/pipozzz/flotila/releases/tag/v0.28.0
 [0.27.0]: https://github.com/pipozzz/flotila/releases/tag/v0.27.0
 [0.26.0]: https://github.com/pipozzz/flotila/releases/tag/v0.26.0
 [0.25.0]: https://github.com/pipozzz/flotila/releases/tag/v0.25.0
