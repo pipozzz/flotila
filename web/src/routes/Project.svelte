@@ -227,13 +227,17 @@
   const noBackup = ['meilisearch', 'nats', 'redpanda']
   const pvDbs = $derived(fleet.dbs.filter((d) => d.project === project && d.environment === pvFrom))
   const pvApps = $derived(fleet.apps.filter((a) => a.project === project && a.environment === pvFrom).map((a) => a.name))
-  const pvRow = (name) => (pvData[name] ??= { mode: 'empty', max_age: '', app: '', command: '' })
+  // Rows are added by an effect, not while rendering (Svelte refuses state
+  // changes in the template); the template reads a default until then.
+  const pvRow = (name) => pvData[name] ?? { mode: 'empty', max_age: '', app: '', command: '' }
+  $effect.pre(() => { const list = pvDbs, rows = pvData; untrack(() => { for (const d of list) if (!(d.name in rows)) rows[d.name] = { mode: 'empty', max_age: '', app: '', command: '' } }) })
   // Volumes: apps of the source environment with volume backups start
   // from their latest backup (services can be skipped).
   let pvVol = $state({}) // app name → { on, max_age, skip: [service] }
   let pvSizes = $state({}) // app name → { service: bytes } (loaded on demand)
   const pvVolApps = $derived(fleet.apps.filter((a) => a.project === project && a.environment === pvFrom && a.volume_backups))
-  const pvVolRow = (name) => (pvVol[name] ??= { on: false, max_age: '', skip: [] })
+  const pvVolRow = (name) => pvVol[name] ?? { on: false, max_age: '', skip: [] }
+  $effect.pre(() => { const list = pvVolApps, rows = pvVol; untrack(() => { for (const a of list) if (!(a.name in rows)) rows[a.name] = { on: false, max_age: '', skip: [] } }) })
   async function loadSizes(a) {
     try {
       const snaps = await api.backups('apps', a.id)

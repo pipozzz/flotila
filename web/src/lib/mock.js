@@ -5677,7 +5677,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return warnings.length ? { app: id, warnings } : null
   }
   if (p === '/api/search') return mockSearch(url.searchParams.get('q') ?? '', +(url.searchParams.get('limit') || 20))
-  if (p === '/api/apps') return structuredClone(apps)
+  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), ...(links[a.id]?.length ? { databases: links[a.id].map(([db, env]) => ({ db, env })) } : {}) }))
   if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
@@ -7606,3 +7606,72 @@ if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approval
 // Nobody has an account: the login opens on the install token and the
 // Setup page walks through the first run.
 if (freshMock) me.name = 'root'
+
+// ---- ?mock&large: a big fleet (#550) ----
+// 30 projects, ~300 apps, 100 databases and 10k events, generated from a
+// fixed seed so every load is the same; for measuring the UI with many
+// objects (test/ui/perf.mjs). Plain ?mock stays the small demo.
+const largeMock = typeof location !== 'undefined' && new URLSearchParams(location.search).has('large') && !freshMock
+if (largeMock) {
+  let seed = 550
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+  const pick = (xs) => xs[Math.floor(rnd() * xs.length)]
+  const words = ['atlas', 'beacon', 'cedar', 'delta', 'ember', 'fjord', 'granite', 'harbor', 'iris', 'juniper', 'kestrel', 'lumen', 'meadow', 'nova', 'orbit', 'pine', 'quartz', 'river', 'summit', 'tundra', 'umber', 'vale', 'willow', 'xenon', 'yarrow', 'zephyr']
+  const appNames = ['web', 'api', 'worker', 'admin', 'cron', 'gateway', 'auth', 'billing', 'search', 'mailer', 'reports', 'images']
+  const kinds = [['postgres', '17'], ['postgres', '16'], ['mysql', '8.4'], ['redis', '8'], ['valkey', '9.2-alpine'], ['mariadb', '11.4'], ['mongodb', '8.2']]
+  const statuses = ['running', 'running', 'running', 'running', 'running', 'running', 'running', 'running', 'pending', 'dead']
+  const envSets = [['production'], ['production', 'staging'], ['production', 'staging', 'dev']]
+  let nApps = apps.length, nDbs = dbs.length
+  const extra = []
+  for (let i = 0; extra.length < 25; i++) {
+    const name = `${words[i % words.length]}${i >= words.length ? '-' + Math.floor(i / words.length) : ''}`
+    if (projects.some((p) => p.name === name)) continue
+    extra.push({ name, description: `${name[0].toUpperCase()}${name.slice(1)} services`, environments: [...envSets[i % envSets.length]] })
+  }
+  projects.push(...extra)
+  // Apps and databases spread over the new projects' environments, about
+  // 300 and 100 in all.
+  const slots = extra.flatMap((p) => p.environments.map((e) => [p, e]))
+  // The first project's production holds 60 of them (one big environment).
+  for (let k = 0; nApps < 300; k++) {
+    const big = k < 60, j = big ? k : k - 60
+    const [p, e] = big ? slots[0] : slots[j % slots.length]
+    const name = big ? `${appNames[k % appNames.length]}-${Math.floor(k / appNames.length) + 1}`
+      : appNames[Math.floor(j / slots.length) % appNames.length] + (j >= slots.length * appNames.length ? `-${Math.floor(j / (slots.length * appNames.length))}` : '')
+    const id = `${p.name}--${e}--${name}`
+    const st = pick(statuses), web = !/worker|cron|mailer|reports/.test(name)
+    const count = e === 'production' ? 1 + Math.floor(rnd() * 3) : 1
+    const running = st === 'running' ? (rnd() < 0.05 ? count - 1 : count) : 0
+    apps.push({ id, name, project: p.name, environment: e, image: `ghcr.io/acme/${p.name}-${name}:${1 + Math.floor(rnd() * 3)}.${Math.floor(rnd() * 20)}.${Math.floor(rnd() * 10)}`,
+      domains: web ? [`${name}.${e === 'production' ? '' : e + '.'}${p.name}.example.com`] : [], status: st,
+      services: [svc(name, web ? 8080 : 0, count, running)], labels: { team: pick(['core', 'growth', 'platform', 'data']) } })
+    nApps++
+  }
+  for (let k = 0; nDbs < 100; k++) {
+    const [p, e] = slots[(k * 7) % slots.length]
+    const [kind, version] = kinds[k % kinds.length]
+    const name = `${kind === 'redis' || kind === 'valkey' ? 'cache' : 'db'}${k >= slots.length ? k : ''}`
+    const id = `${p.name}--${e}--${name}`
+    if (dbs.some((d) => d.id === id)) continue
+    dbs.push({ id, name, kind, version, status: rnd() < 0.95 ? 'running' : 'pending', running: 1, node: `node-${1 + (k % 3)}`, backup: e === 'production', project: p.name, environment: e })
+    nDbs++
+  }
+  for (const a of apps) {
+    if (links[a.id]) continue
+    const ds = dbs.filter((d) => d.project === a.project && d.environment === a.environment)
+    if (ds.length) links[a.id] = ds.slice(0, 2).map((d) => [d.id, /redis|valkey/.test(d.kind) ? 'REDIS_URL' : 'DATABASE_URL'])
+  }
+  // 10k events over the last 30 days, merged with the demo's own.
+  const types = ['deploy_succeeded', 'build_succeeded', 'audit', 'audit', 'audit', 'deploy_failed', 'crash_loop', 'backup_succeeded', 'update_available']
+  const users = ['peter', 'eva', 'marek', 'jana']
+  const gen = []
+  for (let i = 0; gen.length + evLog.length < 10000; i++) {
+    const a = pick(apps), type = pick(types)
+    const e = { time: new Date(Date.now() - Math.floor(rnd() * 30 * 1440) * 6e4 - 3 * 1440 * 6e4).toISOString(), type, project: a.project, name: a.id }
+    if (type === 'audit') Object.assign(e, { user: pick(users), method: pick(['PATCH', 'PUT', 'POST']), path: `/api/apps/${a.id}`, status: 200, detail: 'via session' })
+    else e.detail = type === 'deploy_failed' ? 'Failed due to unhealthy allocations' : type === 'crash_loop' ? `${a.name} restarted 4 times in 10 min` : `${a.name}: ${type.replace('_', ' ')}`
+    gen.push(e)
+  }
+  const all = [...gen, ...evLog.map(({ seq, ...e }) => e)].sort((a, b) => a.time.localeCompare(b.time))
+  evLog.splice(0, evLog.length, ...all.map((e, i) => ({ seq: 4200 + i + 1, ...e })))
+}

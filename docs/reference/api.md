@@ -648,7 +648,9 @@ POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope l
 `{id}` below is `<project>--<environment>--<name>` (older apps: their name).
 
 ```
-GET    /api/apps
+GET    /api/apps                 every app the caller sees with status, running/desired counts per
+                                 service and "databases":[{"db","env"}] (its links); one pass: specs
+                                 a few at a time, one job list
 GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
                                  domains (their app), databases, status pages, uptime checks,
                                  users and teams (admins only), by name, and the text of app and
@@ -1625,7 +1627,8 @@ GET    /api/apps/{id}/images   build images in the build registry: registry, rep
 DELETE /api/apps/{id}/images/{tag}  delete a build image now (admin): its manifest by digest; 409
                                  while in use or when a kept tag shares it, 400 for other tags
                                  (the build cache)
-GET    /api/dbs
+GET    /api/dbs                every database the caller sees with status, running servers and the
+                               node of its data; one pass (one job, volume and node list)
 GET    /api/dbs/{id}           spec, node with the data, linked apps, "etag" (and the ETag header)
 PUT    /api/dbs/{id}           If-Match: 412 when the database changed since its GET;
                                {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}

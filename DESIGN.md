@@ -582,6 +582,24 @@ Volumes: dynamic host volumes `<id>.<volume>-data` (`web`) or
 service's volumes are all created on the node of its first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
+Lists answer in one pass (#550). The UI polls `GET /api/apps`, `/api/dbs`
+and `/api/projects` every 10 s per tab, so their cost grows with the fleet
+and the number of open browsers. They read each record once (specs only,
+`store.GetSpecs`/`GetDBs`, eight reads in flight: Nomad Variables have no
+bulk read), take statuses and running counts from one job list (the stubs
+carry the job summary), the databases' nodes from one host volume and one
+node list, and read a job only for apps with autoscaled services (the live
+count is in the job, not the stub). When the job list fails they fall back
+to reading each job, so an answer never loses its statuses. The project
+list counts every project from one pass instead of reading the whole fleet
+once per project (with 30 projects and 400 records: about 30,000 variable
+reads per poll before, 460 after). The app list carries each app's links
+(`databases: [{db, env}]`) so the environment map draws its wires without a
+request per app. The UI side: `inEnv` indexes the fleet by environment once
+per refresh, long tables show 50 rows with "Show more" and filter after a
+150 ms pause (`lib/lists.svelte.js`); `?mock&large` and `test/ui/perf.mjs`
+measure it.
+
 ### Registry credentials
 Pull credentials are stored per registry host (`flotila/registries/<host>`,
 dots and colons mapped to `_` and `~`). Docker's driver takes them only from

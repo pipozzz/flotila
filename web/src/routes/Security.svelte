@@ -5,6 +5,8 @@
   import Field from '../components/form/Field.svelte'
   import TerminalSessions from '../components/TerminalSessions.svelte'
   import LicenseOverview from '../components/LicenseOverview.svelte'
+  import MoreRows from '../components/MoreRows.svelte'
+  import { debounced, paged } from '../lib/lists.svelte.js'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -43,9 +45,13 @@
 
   let filter = $state('')
   let only = $state('')
+  // The filter applies after a pause in typing; a page of rows at a time.
+  const typed = debounced(() => filter.trim().toLowerCase())
+  const page = paged()
+  $effect(() => { typed.current; only; page.reset() })
   const rank = (s) => (s.worst ? severities.indexOf(s.worst) : s.scanned ? 5 : 6)
   const shown = $derived((scans ?? [])
-    .filter((s) => (!filter || [s.app, s.image].some((x) => x.toLowerCase().includes(filter.toLowerCase()))) &&
+    .filter((s) => (!typed.current || [s.app, s.image].some((x) => x.toLowerCase().includes(typed.current))) &&
       (!only || (only === 'vulnerable' ? s.worst === 'CRITICAL' || s.worst === 'HIGH' : only === 'unscanned' ? !s.scanned : !!s.error)))
     .toSorted((a, b) => rank(a) - rank(b) || (b.counts?.[a.worst] ?? 0) - (a.counts?.[a.worst] ?? 0) || a.app.localeCompare(b.app)))
   const totals = $derived(severities.map((s) => [s, (scans ?? []).filter((x) => x.worst === s).length]))
@@ -102,7 +108,7 @@
             <tr><th class="px-5 py-2 font-medium">App</th><th class="px-3 py-2 font-medium">Image</th>{#each severities as s (s)}<th class="px-2 py-2 text-right font-medium">{sevLabel(s)}</th>{/each}<th class="px-3 py-2 text-right font-medium">Scanned</th></tr>
           </thead>
           <tbody class="divide-y divide-line">
-            {#each shown as s (s.app)}
+            {#each shown.slice(0, page.limit) as s (s.app)}
               <tr>
                 <td class="px-5 py-2.5"><a class="mono text-[12.5px] hover:text-accent" href={href.app(s.app, 'security')}>{short(s.app)}</a><span class="ml-1 text-[11.5px] text-faint">{s.project}</span></td>
                 <td class="mono max-w-72 truncate px-3 py-2.5 text-[12px] text-muted" title={s.image}>{s.image}</td>
@@ -120,6 +126,7 @@
           </tbody>
         </table>
       </div>
+      <MoreRows shown={Math.min(page.limit, shown.length)} total={shown.length} what="apps" onmore={page.more} onall={() => page.all(shown.length)} />
     </section>
     <LicenseOverview />
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-pf">

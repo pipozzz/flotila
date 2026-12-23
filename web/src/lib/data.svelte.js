@@ -61,3 +61,25 @@ export const can = {
     Object.values(session.me?.project_roles ?? {}).some((r) => r === 'deployer' || r === 'admin'),
   admin: (target) => roleIn(target) === 'admin',
 }
+
+// inEnv: the apps and databases of one environment, from an index built
+// once per fleet refresh (#550): pages that show many environments would
+// otherwise filter the whole fleet for each one.
+let envIndex = { apps: null, dbs: null, map: new Map() }
+const noneInEnv = Object.freeze({ apps: [], dbs: [] })
+export function inEnv(project, env) {
+  const apps = fleet.apps, dbs = fleet.dbs
+  if (envIndex.apps !== apps || envIndex.dbs !== dbs) {
+    const map = new Map()
+    const at = (p, e) => {
+      const k = `${p}\u0000${e}`
+      let v = map.get(k)
+      if (!v) map.set(k, (v = { apps: [], dbs: [] }))
+      return v
+    }
+    for (const a of apps) at(a.project, a.environment).apps.push(a)
+    for (const d of dbs) at(d.project, d.environment).dbs.push(d)
+    envIndex = { apps, dbs, map }
+  }
+  return envIndex.map.get(`${project}\u0000${env}`) ?? noneInEnv
+}

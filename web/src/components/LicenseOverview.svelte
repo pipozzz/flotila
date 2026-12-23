@@ -3,6 +3,8 @@
   // scans keep) and what the license rules of the policies say, with a CSV
   // of each app's packages.
   import Icon from './Icon.svelte'
+  import MoreRows from './MoreRows.svelte'
+  import { debounced, paged } from '../lib/lists.svelte.js'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -28,12 +30,16 @@
     : !r.sbom ? { k: 'nosbom', icon: 'clock', word: 'No SBOM yet', cls: 'text-faint', rank: 3 }
     : r.policies.length ? { k: 'ok', icon: 'check', word: 'Passes', cls: 'text-ok', rank: 2 }
     : { k: 'none', icon: 'shield', word: 'No rules', cls: 'text-faint', rank: 4 }
-  const shown = $derived((rows ?? [])
-    .map((r) => ({ ...r, v: verdict(r) }))
+  // The filter applies after a pause in typing; a page of rows at a time.
+  const typed = debounced(() => filter.trim().toLowerCase())
+  const page = paged()
+  $effect(() => { typed.current; only; page.reset() })
+  const withVerdict = $derived((rows ?? []).map((r) => ({ ...r, v: verdict(r) })))
+  const shown = $derived(withVerdict
     .filter((r) => (!only || (only === 'breaking' ? r.v.rank < 2 : r.v.k === only)) &&
-      (!filter || [r.app, r.image, ...r.licenses.map((l) => l.license)].some((x) => x.toLowerCase().includes(filter.toLowerCase()))))
+      (!typed.current || [r.app, r.image, ...r.licenses.map((l) => l.license)].some((x) => x.toLowerCase().includes(typed.current))))
     .toSorted((a, b) => a.v.rank - b.v.rank || a.app.localeCompare(b.app)))
-  const breaking = $derived((rows ?? []).filter((r) => verdict(r).rank < 2).length)
+  const breaking = $derived(withVerdict.filter((r) => r.v.rank < 2).length)
   const short = (id) => id?.split('--').slice(1).join('/') || id
 </script>
 
@@ -58,7 +64,7 @@
           <tr><th class="px-5 py-2 font-medium">App</th><th class="px-3 py-2 font-medium">Most common licenses</th><th class="px-3 py-2 text-right font-medium">Unknown</th><th class="px-3 py-2 font-medium">Verdict</th><th class="px-3 py-2"><span class="sr-only">CSV</span></th></tr>
         </thead>
         <tbody class="divide-y divide-line">
-          {#each shown as r (r.app)}
+          {#each shown.slice(0, page.limit) as r (r.app)}
             <tr class="align-top">
               <td class="px-5 py-2.5">
                 <a class="mono text-[12.5px] hover:text-accent" href={href.app(r.app, 'security')}>{short(r.app)}</a><span class="ml-1 text-[11.5px] text-faint">{r.project}</span>
@@ -83,5 +89,6 @@
         </tbody>
       </table>
     </div>
+    <MoreRows shown={Math.min(page.limit, shown.length)} total={shown.length} what="apps" onmore={page.more} onall={() => page.all(shown.length)} />
   {/if}
 </section>
