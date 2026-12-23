@@ -2,7 +2,7 @@ package server
 
 // Join credentials for new client nodes. bootstrap.sh (v0.28.0 and newer)
 // on the first node sets up a Nomad JWT auth method "flotila-join" that
-// trusts an ed25519 key kept in flotila/cluster/join; its binding rule gives
+// trusts an ECDSA P-256 key kept in flotila/cluster/join; its binding rule gives
 // a login the policy flotila-join-client (read the client join bundle only)
 // for at most 10 minutes. flotila signs a JWT per new autoscaled server
 // (valid as long as its introduction token) and per join command (24 h), so
@@ -11,8 +11,10 @@ package server
 // long-lived token, used until bootstrap.sh runs again there and revokes it.
 
 import (
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -46,7 +48,8 @@ func joinCredential(js store.JoinSettings, sub string, ttl time.Duration, now ti
 	return jwt, exp, nil
 }
 
-// signJoinJWT signs a compact EdDSA JWT with the PEM key.
+// signJoinJWT signs a compact ES256 JWT with the PEM key. (Nomad 2.1's JWT
+// auth method reads only RSA and ECDSA public keys, not Ed25519.)
 func signJoinJWT(keyPEM, sub string, now, exp time.Time) (string, error) {
 	key, err := parseJoinKey(keyPEM)
 	if err != nil {
@@ -55,16 +58,24 @@ func signJoinJWT(keyPEM, sub string, now, exp time.Time) (string, error) {
 	jti := make([]byte, 16)
 	rand.Read(jti)
 	enc := base64.RawURLEncoding
-	hdr, _ := json.Marshal(map[string]string{"alg": "EdDSA", "typ": "JWT"})
+	hdr, _ := json.Marshal(map[string]string{"alg": "ES256", "typ": "JWT"})
 	claims, _ := json.Marshal(map[string]any{
 		"iss": joinIssuer, "aud": joinAudience, "sub": sub, "jti": hex.EncodeToString(jti),
 		"iat": now.Unix(), "nbf": now.Add(-time.Minute).Unix(), "exp": exp.Unix(),
 	})
 	in := enc.EncodeToString(hdr) + "." + enc.EncodeToString(claims)
-	return in + "." + enc.EncodeToString(ed25519.Sign(key, []byte(in))), nil
+	h := sha256.Sum256([]byte(in))
+	r, sv, err := ecdsa.Sign(rand.Reader, key, h[:])
+	if err != nil {
+		return "", err
+	}
+	sig := make([]byte, 64) // JWS: r and s, 32 bytes each
+	r.FillBytes(sig[:32])
+	sv.FillBytes(sig[32:])
+	return in + "." + enc.EncodeToString(sig), nil
 }
 
-func parseJoinKey(keyPEM string) (ed25519.PrivateKey, error) {
+func parseJoinKey(keyPEM string) (*ecdsa.PrivateKey, error) {
 	b, _ := pem.Decode([]byte(keyPEM))
 	if b == nil {
 		return nil, errors.New("join key (flotila/cluster/join jwt_key): not PEM; run bootstrap.sh again on the first node")
@@ -73,9 +84,9 @@ func parseJoinKey(keyPEM string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, errors.New("join key (flotila/cluster/join jwt_key): not a PKCS #8 key; run bootstrap.sh again on the first node")
 	}
-	ed, ok := k.(ed25519.PrivateKey)
-	if !ok {
-		return nil, errors.New("join key (flotila/cluster/join jwt_key): not an ed25519 key; run bootstrap.sh again on the first node")
+	ec, ok := k.(*ecdsa.PrivateKey)
+	if !ok || ec.Curve != elliptic.P256() {
+		return nil, errors.New("join key (flotila/cluster/join jwt_key): not an ECDSA P-256 key; run bootstrap.sh again on the first node")
 	}
-	return ed, nil
+	return ec, nil
 }

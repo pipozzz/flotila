@@ -618,7 +618,7 @@ put_client_bundle() {
 }
 
 # What flotila's cluster autoscaling and Add node need to join a client: the
-# pin, the script ref, and (#572) an ed25519 key flotila signs short-lived join
+# pin, the script ref, and (#572) an ECDSA P-256 key flotila signs short-lived join
 # JWTs with. The Nomad JWT auth method flotila-join trusts its public half; its
 # binding rule gives a login the policy flotila-join-client (read the client
 # bundle) for at most 10 minutes. The key is kept across re-runs. The
@@ -654,13 +654,14 @@ autoscale_join() {
 	fi
 	# --- join JWT (#572) ---
 	key=$(printf '%s' "$cur" | jq -r '.Items.jwt_key // empty')
-	if [ -z "$key" ] || ! printf '%s\n' "$key" | openssl pkey -noout >/dev/null 2>&1; then
-		key=$(openssl genpkey -algorithm ed25519) || die "could not create the join key"
+	# P-256: Nomad's JWT auth method reads RSA and ECDSA keys only.
+	if [ -z "$key" ] || ! printf '%s\n' "$key" | openssl pkey -noout -text 2>/dev/null | grep -q prime256v1; then
+		key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256) || die "could not create the join key"
 	fi
 	pub=$(printf '%s\n' "$key" | openssl pkey -pubout) || die "could not read the join key"
 	m=$(jq -n --arg pub "$pub" '{Name: "flotila-join", Type: "JWT", TokenLocality: "local",
 		MaxTokenTTL: "10m", TokenNameFormat: "flotila-join-${value.node}",
-		Config: {JWTValidationPubKeys: [$pub], SigningAlgs: ["EdDSA"],
+		Config: {JWTValidationPubKeys: [$pub], SigningAlgs: ["ES256"],
 			BoundIssuer: ["flotila"], BoundAudiences: ["flotila-join"], ClaimMappings: {sub: "node"}}}')
 	if ncurl /v1/acl/auth-method/flotila-join -H "X-Nomad-Token: $NOMAD_TOKEN" >/dev/null; then
 		printf '%s' "$m" | ncurl /v1/acl/auth-method/flotila-join -X POST -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null

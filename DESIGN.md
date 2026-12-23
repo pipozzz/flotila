@@ -2112,7 +2112,7 @@ name). A new server's user data runs `bootstrap.sh --join --client
 makes for that node name (so its policy has `node` write), both valid only
 as long as the server may take to join. The control plane cannot create
 ACL tokens (that needs a management token), so bootstrap.sh on the first
-node sets up a Nomad JWT auth method `flotila-join` trusting an ed25519 key
+node sets up a Nomad JWT auth method `flotila-join` trusting an ECDSA P-256 key (Nomad reads no Ed25519 keys)
 it keeps with the pin and script URL in `flotila/cluster/join`; flotila
 signs JWTs with it on the stdlib (`server/jointoken.go`) and the new node
 logs one in as a 10-minute token with the policy `flotila-join-client`

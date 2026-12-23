@@ -177,7 +177,7 @@ until its servers are removed, then delete it.
 - Nothing long-lived goes into user data. A new server gets two
   credentials, both made for it alone and valid for 30 minutes (as long as
   it may take to join, plus 10 minutes):
-  - a **join token**: a JWT flotila signs with the ed25519 key in
+  - a **join token**: a JWT flotila signs (ES256) with the ECDSA P-256 key in
     `flotila/cluster/join` (subject: the server's name). bootstrap.sh logs
     it in through the Nomad JWT auth method `flotila-join` and gets a
     Nomad token that lives at most 10 minutes and can read only the client
