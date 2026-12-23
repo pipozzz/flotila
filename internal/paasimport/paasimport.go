@@ -32,7 +32,7 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/compose"
-	"sigs.k8s.io/yaml"
+	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
 // Options of a conversion. Repo and Branch name the repository when the
@@ -54,7 +54,7 @@ func YAML(f *app.ProjectFile, from string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := yaml.JSONToYAML(js)
+	out, err := yamlx.FromJSON(js)
 	if err != nil {
 		return nil, err
 	}

@@ -4413,6 +4413,21 @@ save or deploy.
   a change of every link, because migrations and tools need sessions.
 - **Without replicas**: losing the node with the volume means the database
   is down until the node returns or you restore.
+- **flotila.yaml is written by `yamlx.FromJSON`**, not by a JSON to YAML
+  conversion through a YAML 1.1 library: that one refused a DEL in a
+  string (an import failed with "control characters are not allowed") and
+  folded a NEL into a space. `FromJSON` builds yaml.v3 nodes itself, so
+  numbers keep their text, YAML 1.1 booleans (`on`, `y`) and `<<` are
+  quoted, and a multi-line string becomes a literal block only when the
+  block reads back as the same string (yaml.v3 loses a leading line
+  break). The importers, export and saved templates all write through it;
+  its fuzz target checks that every string survives the round trip.
+- **Parsers are fuzzed** (Go's native fuzzing, `func FuzzX` next to the
+  code): each target caps its input (64 KiB) and checks invariants beyond
+  "no panic" where they are cheap (round trips, safe tar names, a limited
+  user's log filter keeping to their projects). The seeds run as unit
+  tests in CI; fuzzing itself is run by hand (CONTRIBUTING.md), and a
+  crasher becomes a seed in `testdata/fuzz/FuzzX/`.
 
 ## Milestones
 - **v0 (MVP)**: apps from image, domains + auto TLS, env, HA edge, cluster

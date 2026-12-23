@@ -103,7 +103,7 @@ internal/render       App/Database -> Nomad job specs (service, db, backup, buil
 internal/server       HTTP API, auth, background loops, migrations, embedded UI (ui/)
 internal/templates    one-click templates (builtin/*.yaml) + Expand
 internal/registry     registry tag listing + "newest tag" policies (image watches)
-internal/yamlx        YAML 1.2 -> JSON (so env keys like Y/no stay strings)
+internal/yamlx        YAML 1.2 -> JSON (so env keys like Y/no stay strings), JSON -> YAML
 web/                  Svelte 5 + Vite + Tailwind 4 UI; builds to internal/server/ui/dist
 docs/                 documentation site (VitePress, GitHub Pages via pages.yml)
 terraform-provider-flotila/  separate Go module (terraform-plugin-framework)
@@ -1500,6 +1500,13 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   UI build, integration test (Nomad/Consul from releases.hashicorp.com,
   checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`. Keep it
   green. `release.yml` publishes images and binaries on `v*` tags.
+- Fuzz targets (`func FuzzX` in `*_test.go` next to the parsers: yamlx,
+  dotenv, compose, tarsafe, paasimport, app (SPDX, cron, log regex), seal,
+  cosign, sigstore, server (templates, escapers, log filter, tar upload,
+  Markdown)): seeds run in `go test ./...`; explore one at a time with
+  `go test -run='^$' -fuzz='^FuzzX$' -fuzztime=60s ./internal/pkg`, then
+  `go clean -fuzzcache`; a crasher found goes into `testdata/fuzz/FuzzX/`
+  with the fix (CONTRIBUTING.md).
 - `test/bootstrap/up.sh`: bare systemd "VPS" containers on `10.88.0.0/24`
   that `deploy/bootstrap.sh` turns into a cluster (images from a local
   registry, no release needed). Use it after changing bootstrap.sh.
@@ -1534,7 +1541,7 @@ docker build --build-arg VERSION=dev -t flotila:dev .
 - **Rollout success = the deployment of exactly the job version the change
   produced**: Nomad's auto-revert creates a newer version that can succeed.
 - **YAML is parsed as 1.2** (`internal/yamlx`), never via sigs.k8s.io/yaml
-  for input.
+  for input; YAML is written by `yamlx.FromJSON` (every string reads back).
 - **Env names**: `^[A-Za-z_][A-Za-z0-9_]{0,63}$` (lowercase allowed: Ghost).
 - **Edge image version**: any change under `deploy/caddy/` needs a new
   `deploy/caddy/VERSION` (CI fails otherwise); `edge.yml` publishes it on

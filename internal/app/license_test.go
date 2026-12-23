@@ -145,17 +145,3 @@ func TestLicensePolicyValidate(t *testing.T) {
 		t.Error(err)
 	}
 }
-
-// FuzzParseLicense: no input panics or nests deeper than the limit.
-func FuzzParseLicense(f *testing.F) {
-	for _, s := range []string{"MIT", "(A AND B) OR C WITH D", "((((", "A+ OR (B)", strings.Repeat("(", 300)} {
-		f.Add(s)
-	}
-	lp := &LicensePolicy{Allow: []string{"MIT"}, Deny: []string{"GPL-2.0+"}}
-	f.Fuzz(func(t *testing.T, s string) {
-		if e, err := ParseLicense(s); err == nil && len(e.IDs()) == 0 {
-			t.Errorf("%q: no identifiers", s)
-		}
-		lp.Allows([]string{s})
-	})
-}

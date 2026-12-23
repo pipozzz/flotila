@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
-	"sigs.k8s.io/yaml"
+	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
 // How an env key of the app becomes part of a template (FromApp).
@@ -402,7 +402,7 @@ func templateYAML(t *Template) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		y, err := yaml.JSONToYAML(js)
+		y, err := yamlx.FromJSON(js)
 		if err != nil {
 			return nil, err
 		}
