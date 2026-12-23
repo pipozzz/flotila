@@ -6,6 +6,7 @@
 # - bs5 is shut down, then removed
 #   test/bootstrap/cluster.sh
 set -euo pipefail
+command -v jq >/dev/null || jq() { docker run --rm -i ghcr.io/jqlang/jq:1.7.1 "$@"; }
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
 REG=127.0.0.1:5000/pipozzz TAG=0.0.0-test
@@ -43,7 +44,7 @@ sleep 3
 start=$(date +%s)
 docker exec bs5 sh -c "${cmd/sudo sh/sh} --src /root/flotila --image $REG/flotila:$TAG --cpu-total-compute 4000" >/dev/null
 echo "    bootstrap.sh on bs5: $(($(date +%s) - start)) s"
-wait_for 120 "bs5 ready" bash -c "$(declare -f api cluster); cluster | jq -e '.nodes[] | select(.name == \"bs5\" and .status == \"ready\")'"
+wait_for 120 "bs5 ready" bash -c "$(declare -f api cluster jq); cluster | jq -e '.nodes[] | select(.name == \"bs5\" and .status == \"ready\")'"
 bs5=$(node_id bs5)
 
 echo "==> pause bs1-3, deploy an app: it lands on bs5"
@@ -52,19 +53,19 @@ OK=404 api DELETE /api/apps/clt--production--who >/dev/null || true
 api PUT /api/projects/clt '{"environments":["production"]}' >/dev/null
 api PUT /api/apps/clt--production--who '{"image":"traefik/whoami:v1.10","services":[{"name":"web","port":80,"count":1,"domains":["who.bs.localhost"]}]}' >/dev/null
 on_node() { nomad_on job allocs -json clt--production--who | jq -r '[.[] | select(.ClientStatus == "running")] | map(.NodeName) | join(",")'; }
-wait_for 180 "running on bs5" bash -c "$(declare -f nomad_on on_node); [ \"\$(on_node)\" = bs5 ]"
+wait_for 180 "running on bs5" bash -c "$(declare -f nomad_on on_node jq); [ \"\$(on_node)\" = bs5 ]"
 for n in bs1 bs2 bs3; do api DELETE "/api/cluster/nodes/$(node_id $n)/drain" >/dev/null; done
 
 echo "==> drain bs5: the app moves"
 api POST "/api/cluster/nodes/$bs5/drain" '{"deadline_seconds":300}' | jq -c .
-wait_for 180 "running elsewhere" bash -c "$(declare -f nomad_on on_node); x=\$(on_node); [ -n \"\$x\" ] && [ \"\$x\" != bs5 ]"
+wait_for 180 "running elsewhere" bash -c "$(declare -f nomad_on on_node jq); x=\$(on_node); [ -n \"\$x\" ] && [ \"\$x\" != bs5 ]"
 echo "    now on $(on_node)"
 cluster | jq -c '.nodes[] | select(.name == "bs5") | {name, status, eligible, drain, allocs}'
 OK=409 api DELETE "/api/cluster/nodes/$bs5" | jq -c .
 
 echo "==> stop bs5, remove it once it is down"
 docker stop bs5 >/dev/null
-wait_for 180 "bs5 down" bash -c "$(declare -f api cluster); cluster | jq -e '.nodes[] | select(.name == \"bs5\" and .status == \"down\")'"
+wait_for 180 "bs5 down" bash -c "$(declare -f api cluster jq); cluster | jq -e '.nodes[] | select(.name == \"bs5\" and .status == \"down\")'"
 api DELETE "/api/cluster/nodes/$bs5"
 cluster | jq -e '(.nodes | length) == 3 and all(.nodes[]; .name != "bs5")' >/dev/null && echo "    removed: $(cluster | jq -c '[.nodes[].name]')"
 
