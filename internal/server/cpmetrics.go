@@ -163,6 +163,7 @@ var cpLoops = map[string]*cpLoop{
 	"rerender":             {prefixes: []string{"rerender"}, lease: "rerender"},
 	"backup-repos":         {prefixes: []string{"backup repositories"}, lease: "backup-repos"},
 	"node-maintenance":     {prefixes: []string{"node maintenance"}},
+	"network-isolation":    {prefixes: []string{"network isolation"}, lease: "cluster/netiso"},
 	"scheduled-deploys":    {prefixes: []string{"scheduled deploy"}, lease: "scheduled-deploys"},
 	"cron-runs":            {prefixes: []string{"cron runs"}, lease: "cron-record"},
 	"autoscale-queues":     {prefixes: []string{"autoscale queues"}, lease: "autoscale-queues"},

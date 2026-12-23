@@ -3948,6 +3948,95 @@ and `credentials = false` keeps a password out of the state entirely.
   **Hide**: platform health findings are shown next to it but do not keep
   it open, since a real cluster always has some warning.
 
+### Network isolation between projects
+
+Opt-in (`flotila/network-isolation`, mode `off`/`audit`/`enforce`,
+default off): a container of one project cannot open a connection to a
+task port of another project. `internal/netiso` computes the rules,
+`server/netiso.go` publishes them, the node agent (`flotila-agent`,
+bootstrap.sh) applies them with iptables.
+
+- **Why iptables on the nodes, not Consul Connect or Docker networks.**
+  Every app task is a Docker container on the default bridge with dynamic
+  host ports on the node's private address, and links reach databases at
+  their Consul address (node address + dynamic port). Connect would put
+  an Envoy sidecar into every group, change every address the links and
+  the edge use and need mTLS everywhere: a different platform, not an
+  option. A Docker network per project works on one node only (no
+  overlay without Swarm). Filtering in Docker's `DOCKER-USER` chain needs
+  nothing in the jobs, works with dynamic ports and any number of nodes,
+  and the agent already runs as root on every node.
+- **Classified by container, enforced where the packet starts.** Across
+  nodes the receiver sees only the sender node's address (Docker
+  masquerades container traffic), so it cannot tell two projects on that
+  node apart. So the check runs on the sending node, where the source is
+  still the container's own bridge address: the hook is `DOCKER-USER -i
+  docker0|br-+|nomad -j FLOTILA-ISO` (traffic that starts in a local
+  container). `FLOTILA-ISO` sends a packet to a project's chain when its
+  destination is a protected endpoint: a local container of that project
+  (after Docker's DNAT, all its ports, also container to container on the
+  bridge) or `<node address>:<dynamic port>` of one of its allocations on
+  any node. The project's chain returns for the project's own containers
+  and drops (audit: counts and returns) the rest. Platform containers
+  return at the top. Traffic arriving from another node (`-i eth0`) is not
+  checked again: its node already did. Host-network tasks (the edge, the
+  log and trace collectors) and host processes (Consul checks) never pass
+  `FORWARD`, so they are not affected; the edge and the control plane are
+  platform anyway.
+- **Groups**: `p:<project>` for jobs with `flotila.project` meta (apps,
+  databases, cron, release, runs) and `flotila-build-<app>` (a build runs
+  the project's Dockerfile, so it is the project's, not the platform's);
+  `legacy` for apps and databases from before projects; `platform` for
+  `flotila-system` and `flotila`/`flotila-*` jobs of `default` plus the
+  admin's `trusted_jobs` (`namespace/job`, `*` suffix); everything else
+  (other namespaces, hand-made containers) is unknown: allowed to reach
+  platform ports and the outside, never a project's ports. Environments of
+  one project stay connected (previews, copies, old cross-environment
+  links); old cross-project links are the one legitimate flow it breaks,
+  and the report lists them first.
+- **The control plane computes, the agent only substitutes.** The rules
+  are Go (tested), one document for the whole cluster in
+  `flotila/cluster/netiso/rules` (gzip + base64, written only when its
+  hash changes, a loop every 5 s under a lease). Placeholders `@{group}`
+  stand for "each local container of the group"; the agent classifies its
+  containers by Docker's labels (`com.hashicorp.nomad.alloc_id`, and
+  `namespace`/`job_name` from the client's `extra_labels`) against the
+  document's `alloc`/`job` tables, with the same fallbacks as the control
+  plane for jobs the document does not know yet (a new app's
+  `<project>--` prefix, `flotila-system`), expands the lines and loads
+  them with one `iptables-restore --noflush` (atomic). It refuses a
+  document with any line outside a fixed grammar (the same regexp in Go
+  and in the script, checked by a test), so the variable cannot become a
+  way to run arbitrary iptables as root.
+- **Timing.** The agent re-reads the document with a blocking query (it
+  reacts at once) and lists Docker's containers every 2 s. A brand-new
+  container is unknown for up to that long: its first SYNs toward its own
+  project's ports on other nodes are dropped and TCP resends them, so a
+  connect is slower, not refused. A brand-new allocation's ports are
+  open to everyone until the next document (5 s + the agent): new
+  endpoints fail open, so links are never cut by a race.
+- **Off is clean, a reboot is repaired.** Mode off writes a document
+  saying so and every agent removes its hooks and chains. Rules live in
+  the kernel only; after a reboot or a Docker restart the agent sees its
+  hook missing and loads them again (until then: open). Nothing touches
+  `INPUT` (Nomad, Consul, SSH, the edge's ports) or the host firewall's
+  chains; only connections a container starts are filtered, and
+  established ones are never cut (restart an app to drop old
+  connections).
+- **Audit first.** `audit` loads the same rules with `RETURN` instead of
+  `DROP`, and the agents report the packets that hit each project's last
+  rule: the report shows what enforce would block, per project, before
+  anything breaks. `GET /api/cluster/network-isolation` also computes the
+  dry-run from the catalog without any agent: groups, endpoints, nodes,
+  cross-project links, unknown jobs with running allocations, nodes
+  without an agent.
+- **Limits**, stated in the docs: nodes without the agent (clusters
+  without TLS) do not enforce, and traffic from them is not checked by the
+  receivers; containers outside Docker's bridges (Nomad `bridge` mode,
+  host network) are not classified; IPv4 only; a container escape on a
+  shared node defeats any network rule, so full isolation is this plus
+  node pools per project reserved by a `node_pools` policy.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

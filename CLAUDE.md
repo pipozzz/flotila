@@ -1499,7 +1499,25 @@ flip; shared `flotila` (control plane) and `flotila-pull` (scans) everywhere;
 `project_users` on `GET /api/registry`; Build registry logins card on the
 project page, Project logins line on Components; `server/registry_projects.go`,
 `store/registryprojects.go`, `ProjectRegistry.svelte`,
-docs/guide/builds.md#logins-per-project).
+docs/guide/builds.md#logins-per-project); network isolation between
+projects (opt-in `flotila/network-isolation` mode off/audit/enforce +
+`trusted_jobs`; `internal/netiso` classifies jobs into `p:<project>`/
+`legacy`/`platform` (flotila-system, `flotila`/`flotila-*`; builds are the
+project's) and writes one gzip+base64 document of `job`/`alloc`/`chain`/
+`rule` lines with `@{group}` placeholders to `flotila/cluster/netiso/rules`
+(a loop every 5 s under a lease, written on a hash change); the node agent
+(bootstrap.sh, `AGENT_VERSION=2`) checks every line against
+`NETISO_RULE_RE` (= `netiso.RuleRe`, `deploy/netiso_test.go`), classifies
+its containers by Docker labels, loads `FLOTILA-ISO` chains hooked into
+`DOCKER-USER -i docker0|br-+|nomad` with one `iptables-restore --noflush`,
+re-reads with a blocking query, lists containers every 2 s, reports in
+`flotila/cluster/netiso/nodes/<node>` (audit counters per chain); checked
+where the connection starts (cross-node sources are masqueraded); `GET/PUT
+/api/cluster/network-isolation` (admin) with the dry run per project
+(endpoints, nodes, cross-project links, unknown jobs, nodes not enforcing),
+`network_isolation_changed`; Network isolation card on the Cluster page;
+`server/netiso.go`, `store/netiso.go`, `NetworkIsolation.svelte`,
+docs/guide/network-isolation.md).
 
 What is planned next: the open GitHub issues.
 

@@ -291,6 +291,17 @@ POST   /api/cluster/upgrade      {"kind":"hashicorp","nomad":"2.1.2","consul":"2
                                  the node agents → 202 (admin); see [Cluster](/guide/cluster#upgrades)
 POST   /api/cluster/upgrade/cancel   stop after the node being upgraded (admin)
 POST   /api/cluster/upgrade/resume   retry the node that failed and go on (admin)
+GET    /api/cluster/network-isolation   mode (off, audit, enforce), trusted_jobs, rules (the
+                                 published document: mode, hash, generated, endpoints, groups,
+                                 size, error), projects (the dry run from the catalog whatever
+                                 the mode: allocations, endpoints, nodes, blocked packets the
+                                 agents counted, cross_links that would be cut), unknown_jobs,
+                                 nodes (agent, state, in_sync, containers, unknown, blocked by
+                                 project, problem), warnings (admin); see
+                                 [Network isolation](/guide/network-isolation)
+PUT    /api/cluster/network-isolation   {"mode":"audit","trusted_jobs":["monitoring/prom*"]}: an
+                                 omitted field stays; network_isolation_changed event;
+                                 answers like GET (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
                                  using them (deployer); see [GitHub](/guide/github)
 POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the

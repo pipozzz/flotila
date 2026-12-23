@@ -136,6 +136,7 @@ func main() {
 	go srv.Ephemeral(ctx, 30*time.Second)
 	go srv.Trash(ctx, time.Minute)
 	go srv.NodeMaintenance(ctx, 30*time.Second)
+	go srv.NetworkIsolation(ctx, 5*time.Second)
 	go srv.ScheduledDeploys(ctx, 30*time.Second)
 	go srv.CronRunsRecord(ctx, 30*time.Second)
 	go srv.AutoscaleQueues(ctx, 20*time.Second)

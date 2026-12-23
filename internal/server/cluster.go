@@ -309,6 +309,7 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.ForgetNode(n.ID)
+	s.store.ForgetNetisoNode(n.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

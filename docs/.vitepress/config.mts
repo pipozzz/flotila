@@ -133,6 +133,7 @@ export default defineConfig({
           { text: 'Image signatures', link: '/guide/signatures' },
           { text: 'Terminal recording', link: '/guide/terminal-recording' },
           { text: 'Hardening', link: '/guide/hardening' },
+          { text: 'Network isolation', link: '/guide/network-isolation' },
         ],
       },
       {
