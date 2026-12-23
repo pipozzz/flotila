@@ -526,12 +526,18 @@ AGENT_POLICY='namespace "default" {
     path "flotila/cluster/agents/*" {
       capabilities = ["read", "write"]
     }
+    path "flotila/cluster/netiso/rules" {
+      capabilities = ["read"]
+    }
+    path "flotila/cluster/netiso/nodes/*" {
+      capabilities = ["read", "write"]
+    }
   }
 }'
 agent_token_ensure() { # needs NOMAD_TOKEN (management); sets AGENT_TOKEN
 	f=$(mktemp)
 	printf '%s\n' "$AGENT_POLICY" >"$f"
-	nomad acl policy apply -description "flotila node agents: upgrade operations" flotila-agent "$f" >/dev/null
+	nomad acl policy apply -description "flotila node agents: upgrade operations, network isolation" flotila-agent "$f" >/dev/null
 	rm -f "$f"
 	AGENT_TOKEN=$(cat "$ETC/nomad-agent.token" 2>/dev/null || true)
 	if [ -z "$AGENT_TOKEN" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $AGENT_TOKEN" >/dev/null; then
@@ -1798,14 +1804,15 @@ install_agent() {
 # flotila node agent, installed by bootstrap.sh (systemd: flotila-agent).
 # Carries out what flotila asks in the Nomad variable
 # flotila/cluster/ops/<node id>, once per operation, and reports in
-# flotila/cluster/agents/<node id>. Only two operations exist:
+# flotila/cluster/agents/<node id>. It also applies the network isolation
+# rules of flotila/cluster/netiso/rules (below). Only two operations exist:
 #   hashicorp  install these Nomad/Consul package versions, restart them
 #   flotila    run bootstrap.sh of a flotila release (--version on the
 #              first node), from the release on GitHub
 # Versions must be x.y.z. FLOTILA_AGENT_SCRIPT/FLOTILA_AGENT_ARGS in
 # /etc/flotila/agent.env override the script and add options (tests).
 set -u
-AGENT_VERSION=1
+AGENT_VERSION=2
 # shellcheck disable=SC1091
 . /etc/flotila/agent.env
 LIB=/var/lib/flotila-agent
@@ -1817,6 +1824,12 @@ api() { # PATH [curl args]: the local Nomad API with the agents' token
 	shift
 	[ -z "${NOMAD_CACERT:-}" ] || set -- --cacert "$NOMAD_CACERT" "$@"
 	curl -sf --max-time 30 -H "X-Nomad-Token: $(cat /etc/flotila/nomad-agent.token)" "$@" "$NOMAD_ADDR$p"
+}
+apiraw() { # PATH [curl args]: the same, any status; prints the status code
+	p=$1
+	shift
+	[ -z "${NOMAD_CACERT:-}" ] || set -- --cacert "$NOMAD_CACERT" "$@"
+	curl -s --max-time 45 -w '%{http_code}' -H "X-Nomad-Token: $(cat /etc/flotila/nomad-agent.token)" "$@" "$NOMAD_ADDR$p"
 }
 pkgver() { dpkg-query -W -f '${Version}' "$1" 2>/dev/null | sed 's/-[0-9]*$//'; }
 semver() { printf '%s' "$1" | grep -Eq '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'; }
@@ -1913,6 +1926,188 @@ op_flotila() {
 	REEXEC=1 # bootstrap.sh may have installed a new agent
 }
 
+# --- network isolation between projects (flotila/cluster/netiso) ---
+# flotila computes one document for the cluster (internal/netiso); the
+# agent classifies its own containers, expands the document's @{group}
+# placeholders to their bridge addresses and loads the rules with one
+# iptables-restore. Only lines in this grammar are applied (the same
+# expressions as internal/netiso: a test keeps them equal).
+NETISO_RULE_RE='^-A FLOTILA-ISO(-[0-9A-F]{8})? (-m conntrack --ctstate RELATED,ESTABLISHED |-s @\{[a-z0-9:-]+\} |-d @\{[a-z0-9:-]+\} |-d [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/32 -p (tcp|udp) -m (tcp|udp) --dport [0-9]{1,5} )?-j (RETURN|DROP|FLOTILA-ISO-[0-9A-F]{8})$'
+NETISO_GROUP_RE='(platform|legacy|p:[a-z][a-z0-9-]{0,62})'
+NETISO_LINE_RE='^(flotila-netiso 1|mode (audit|enforce)|project [a-z][a-z0-9]*(-[a-z0-9]+)*|job [A-Za-z0-9_.~:-]{1,128}/[A-Za-z0-9_.~:@-]{1,256} GROUP|alloc [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} GROUP|chain FLOTILA-ISO-[0-9A-F]{8} GROUP)$'
+NI_INDEX=0 NI_MODE=off NI_HASH='' NI_KEY='' NI_IDS='' NI_REPORTED=0 NI_STATE=''
+
+# netiso_valid DOC: every line in the grammar
+netiso_valid() {
+	[ "$(head -n 1 "$1")" = 'flotila-netiso 1' ] || return 1
+	! grep -Evx -e "$(printf '%s' "$NETISO_LINE_RE" | sed "s/GROUP/$NETISO_GROUP_RE/g")" -e "^rule ${NETISO_RULE_RE#^}" "$1" | grep -q .
+}
+
+# netiso_render DOC CONTAINERS STATS: the iptables-restore input. A
+# container line is "alloc id|namespace|job name|addresses"; STATS gets
+# "containers N unknown M".
+netiso_render() {
+	awk -v stats="$3" '
+	NR == FNR {
+		if ($1 == "project") proj[$2] = 1
+		else if ($1 == "job") job[$2] = $3
+		else if ($1 == "alloc") alloc[$2] = $3
+		else if ($1 == "chain") ch[++nch] = $2
+		else if ($1 == "rule") rl[++nr] = substr($0, 6)
+		next
+	}
+	{
+		split($0, f, "|")
+		a = f[1]; ns = f[2]; j = f[3]; ips = f[4]
+		if (ips !~ /[0-9]/) next
+		sub(/\/.*/, "", j)
+		nc++
+		g = ""
+		i = index(j, "--")
+		if (a in alloc) g = alloc[a]
+		else if ((ns "/" j) in job) g = job[ns "/" j]
+		else if (ns == "flotila-system" && j != "" && j !~ /^flotila-build-/) g = "platform"
+		else if (ns == "default" && i > 1 && (substr(j, 1, i - 1) in proj)) g = "p:" substr(j, 1, i - 1)
+		else if (ns == "default" && (j == "flotila" || j ~ /^flotila-/)) g = "platform"
+		if (g == "") { unk++; next }
+		m = split(ips, ip, " ")
+		for (k = 1; k <= m; k++) if (ip[k] ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) mem[g] = mem[g] " " ip[k]
+	}
+	END {
+		print "*filter"
+		print ":FLOTILA-ISO - [0:0]"
+		for (i = 1; i <= nch; i++) print ":" ch[i] " - [0:0]"
+		for (i = 1; i <= nr; i++) {
+			r = rl[i]
+			p = index(r, "@{")
+			if (!p) { print r; continue }
+			rest = substr(r, p + 2)
+			q = index(rest, "}")
+			m = split(mem[substr(rest, 1, q - 1)], ip, " ")
+			for (k = 1; k <= m; k++) print substr(r, 1, p - 1) ip[k] "/32" substr(rest, q + 1)
+		}
+		print "COMMIT"
+		printf "containers %d unknown %d\n", nc, unk > stats
+	}' "$1" "$2"
+}
+
+ipt() { iptables -w "$@"; }
+netiso_chains() { iptables -w -S 2>/dev/null | sed -n 's/^-N \(FLOTILA-ISO-[0-9A-F]*\)$/\1/p'; }
+netiso_hooked() {
+	for i in docker0 br-+ nomad; do ipt -C DOCKER-USER -i "$i" -j FLOTILA-ISO 2>/dev/null || return 1; done
+}
+# netiso_blocked: packets that reached each project chain's last rule:
+# the totals kept over re-applies plus the live counters ("chain n").
+netiso_blocked() {
+	{
+		cat "$LIB/netiso.blocked" 2>/dev/null
+		for c in $(netiso_chains); do
+			printf '%s ' "$c"
+			iptables -w -L "$c" -n -v -x 2>/dev/null | awk 'NR > 2 { p = $1 } END { print p + 0 }'
+		done
+	} | awk '{ s[$1] += $2 } END { for (c in s) if (s[c] > 0) print c, s[c] }' | sort
+}
+netiso_off() {
+	for i in docker0 br-+ nomad; do
+		while ipt -C DOCKER-USER -i "$i" -j FLOTILA-ISO 2>/dev/null; do ipt -D DOCKER-USER -i "$i" -j FLOTILA-ISO; done
+	done
+	cs="$(netiso_chains) $(iptables -w -S FLOTILA-ISO >/dev/null 2>&1 && echo FLOTILA-ISO)"
+	for c in $cs; do ipt -F "$c"; done
+	for c in $cs; do ipt -X "$c"; done
+	rm -f "$LIB/netiso.blocked"
+}
+# netiso_apply DOC: load the rules for this node's containers
+netiso_apply() {
+	command -v docker >/dev/null || { NI_ERR='docker not found'; return 1; }
+	ipt -C FORWARD -j DOCKER-USER 2>/dev/null || { NI_ERR="FORWARD does not jump to DOCKER-USER (Docker's nftables firewall backend is not supported)"; return 1; }
+	netiso_blocked >"$LIB/netiso.blocked.new" && mv "$LIB/netiso.blocked.new" "$LIB/netiso.blocked"
+	netiso_render "$1" "$LIB/netiso.ctr" "$LIB/netiso.stats" >"$LIB/netiso.rules" || { NI_ERR='the rules could not be rendered'; return 1; }
+	if ! out=$(iptables-restore -w --noflush <"$LIB/netiso.rules" 2>&1); then
+		NI_ERR="iptables-restore: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"
+		return 1
+	fi
+	for i in docker0 br-+ nomad; do
+		ipt -C DOCKER-USER -i "$i" -j FLOTILA-ISO 2>/dev/null || ipt -I DOCKER-USER 1 -i "$i" -j FLOTILA-ISO
+	done
+	for c in $(netiso_chains); do
+		grep -qx ":$c - \[0:0\]" "$LIB/netiso.rules" || { ipt -F "$c"; ipt -X "$c"; }
+	done
+	NI_ERR=''
+}
+# netiso_report STATE: flotila/cluster/netiso/nodes/<node id>
+netiso_report() {
+	NI_STATE=$1 NI_REPORTED=$(date +%s)
+	read -r _ nc _ nu 2>/dev/null <"$LIB/netiso.stats" || { nc=0 nu=0; }
+	[ "$1" != off ] || { nc=0 nu=0; }
+	jq -n --arg state "$1" --arg mode "$NI_MODE" --arg hash "$NI_HASH" --arg error "${NI_ERR:-}" \
+		--arg containers "$nc" --arg unknown "$nu" --arg blocked "$(netiso_blocked | tr '\n' ',' | sed 's/,$//')" \
+		--arg agent "$AGENT_VERSION" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' |
+		api "/v1/var/flotila/cluster/netiso/nodes/$ID" -X PUT --data-binary @- >/dev/null || true
+}
+# netiso_step: wait for the document (a blocking query: at most 2 s while
+# isolation is on), then bring the rules in line with it and the
+# containers running here.
+netiso_step() {
+	w=30
+	[ "$NI_MODE" = off ] || w=2
+	code=$(apiraw "/v1/var/flotila/cluster/netiso/rules?index=$NI_INDEX&wait=${w}s" -o "$LIB/netiso.var" -D "$LIB/netiso.hdr") || code=000
+	idx=$(tr -d '\r' <"$LIB/netiso.hdr" 2>/dev/null | awk 'tolower($1) == "x-nomad-index:" { print $2 }')
+	case $code in
+	200)
+		[ -z "$idx" ] || NI_INDEX=$idx
+		m=$(jq -r '.Items.mode // "off"' "$LIB/netiso.var")
+		if [ "$m" = off ]; then
+			NI_MODE=off
+		elif h=$(jq -r '.Items.hash // empty' "$LIB/netiso.var") && [ "$h" != "$NI_HASH" ]; then
+			if jq -r '.Items.rules // empty' "$LIB/netiso.var" | base64 -d 2>/dev/null | gzip -dc >"$LIB/netiso.doc.new" 2>/dev/null &&
+				netiso_valid "$LIB/netiso.doc.new"; then
+				mv "$LIB/netiso.doc.new" "$LIB/netiso.doc"
+				NI_HASH=$h NI_MODE=$m
+			else
+				NI_ERR='the rules document is not valid: kept the rules applied before'
+				[ "$NI_STATE" = error ] || netiso_report error
+				return
+			fi
+		fi
+		;;
+	404) NI_MODE=off ;;
+	*) # Nomad unreachable, or an ACL policy from before isolation (403)
+		sleep 10
+		return
+		;;
+	esac
+	if [ "$NI_MODE" = off ]; then
+		if [ "$NI_STATE" != off ] || iptables -w -S FLOTILA-ISO >/dev/null 2>&1; then
+			netiso_off
+			NI_HASH='' NI_KEY='' NI_ERR=''
+			netiso_report off
+		fi
+		[ "$code" = 200 ] || sleep 15
+		return
+	fi
+	ids=$(docker ps -q --no-trunc 2>/dev/null | sort | tr '\n' ' ')
+	if [ "$ids" != "$NI_IDS" ] || [ ! -f "$LIB/netiso.ctr" ]; then
+		# shellcheck disable=SC2086
+		[ -z "$ids" ] || docker inspect -f '{{index .Config.Labels "com.hashicorp.nomad.alloc_id"}}|{{index .Config.Labels "com.hashicorp.nomad.namespace"}}|{{index .Config.Labels "com.hashicorp.nomad.job_name"}}|{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' $ids >"$LIB/netiso.ctr.new" 2>/dev/null || :
+		[ -n "$ids" ] || : >"$LIB/netiso.ctr.new"
+		mv "$LIB/netiso.ctr.new" "$LIB/netiso.ctr"
+		NI_IDS=$ids
+	fi
+	key="$NI_HASH $(cksum <"$LIB/netiso.ctr")"
+	if [ "$key" != "$NI_KEY" ] || ! netiso_hooked; then
+		if netiso_apply "$LIB/netiso.doc"; then
+			NI_KEY=$key
+			netiso_report applied
+		else
+			NI_KEY=''
+			netiso_report error
+			sleep 5
+		fi
+	elif [ $(($(date +%s) - NI_REPORTED)) -ge 120 ]; then
+		netiso_report applied # the counters
+	fi
+}
+
 ID=''
 until ID=$(cat "$NOMAD_DATA/client/client-id" 2>/dev/null) && [ -n "$ID" ]; do sleep 5; done
 if [ -f "$LIB/state" ]; then
@@ -1921,10 +2116,12 @@ if [ -f "$LIB/state" ]; then
 else
 	report idle '' || true
 fi
+LAST_OPS=0
 while :; do
 	# shellcheck disable=SC1091
 	. /etc/flotila/agent.env # bootstrap.sh may have changed it
-	if DOC=$(api "/v1/var/flotila/cluster/ops/$ID" 2>/dev/null); then
+	now=$(date +%s)
+	if [ $((now - LAST_OPS)) -ge 15 ] && LAST_OPS=$now && DOC=$(api "/v1/var/flotila/cluster/ops/$ID" 2>/dev/null); then
 		id=$(field id)
 		if [ -n "$id" ] && [ "$id" != "$(cat "$LIB/last" 2>/dev/null)" ]; then
 			# Once per operation, even if the agent stops halfway: flotila
@@ -1939,7 +2136,8 @@ while :; do
 		fi
 	fi
 	[ -z "$REEXEC" ] || exec /usr/local/sbin/flotila-agent
-	sleep 15
+	netiso_step
+	[ "$(date +%s)" -gt "$now" ] || sleep 1 # never a busy loop
 done
 AGENT
 	changed=''
@@ -1959,8 +2157,8 @@ AGENT
 	tmp=$(mktemp)
 	cat >"$tmp" <<'UNIT'
 [Unit]
-Description=flotila node agent (upgrades)
-After=network-online.target nomad.service
+Description=flotila node agent (upgrades, network isolation)
+After=network-online.target nomad.service docker.service
 
 [Service]
 ExecStart=/usr/local/sbin/flotila-agent

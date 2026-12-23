@@ -262,6 +262,12 @@ run a new join command (from **Add node**, or `--join-command` for
 servers) on each other node again. Running it on a node that already
 joined only updates that node.
 
+## Network isolation
+
+The **Network isolation** card turns on firewall rules between projects
+(off, audit, enforce), with a dry run per project and the state of each
+node's agent. See [Network isolation](/guide/network-isolation).
+
 ## Remove a node
 
 Drain the node, shut the machine down, and once it shows as down,

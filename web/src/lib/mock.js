@@ -4154,6 +4154,48 @@ const cluster = {
 }
 // Node meta: the agents' configuration (static) and what was set through
 // the node meta API (dynamic; null hides a configuration key), like Nomad.
+// Network isolation (Cluster page): audit with one old cross-project link,
+// a job of another namespace and a node without the agent.
+const netiso = {
+  mode: freshMock ? 'off' : 'audit', trusted_jobs: freshMock ? [] : ['monitoring/prometheus'],
+  changed_by: freshMock ? undefined : 'peter', changed_at: freshMock ? undefined : ago(3 * 86400),
+  generated: ago(40),
+}
+function netisoView() {
+  const on = netiso.mode !== 'off'
+  const projects = freshMock ? [] : [
+    { project: 'shop', allocations: 9, endpoints: 11, nodes: ['fsn1-1', 'fsn1-2', 'fsn1-3'], blocked: on ? 42 : 0, cross_links: [] },
+    { project: 'blog', allocations: 3, endpoints: 3, nodes: ['fsn1-2'], blocked: 0, cross_links: ['legacy/production/importer -> shop--production--db'] },
+    { project: 'data', allocations: 4, endpoints: 6, nodes: ['fsn1-3', 'workers-a3f9c1'], blocked: on ? 3 : 0, cross_links: [] },
+    { project: '', allocations: 1, endpoints: 1, nodes: ['fsn1-1'], blocked: 0, cross_links: [] },
+  ]
+  const unknown = freshMock || netiso.trusted_jobs.includes('ops/backup-agent') ? [] : ['ops/backup-agent']
+  const nodes = cluster.nodes.map((n, i) => {
+    const agent = n.agent && n.status === 'ready' && n.name !== 'gpu-l4-1' ? '2' : n.agent ? '1' : ''
+    const v = { id: n.id, name: n.name, address: n.address, status: n.status, agent, state: '', in_sync: false, containers: 0, unknown: 0, blocked: {} }
+    if (agent === '2') {
+      Object.assign(v, { state: on ? 'applied' : 'off', mode: on ? netiso.mode : undefined, in_sync: true, containers: on ? 4 + i * 3 : 0, unknown: on && i === 0 ? 1 : 0, time: ago(20 + i * 7) })
+      if (on && i === 0) v.blocked = { shop: 30 }
+      if (on && i === 2) v.blocked = { shop: 12, data: 3 }
+    }
+    if (n.status === 'ready') {
+      if (!agent) v.problem = 'no node agent (bootstrap.sh installs it on clusters with TLS)'
+      else if (agent === '1') v.problem = 'the node agent is too old: run bootstrap.sh of this release on the node (an upgrade does)'
+    }
+    return v
+  })
+  const warnings = []
+  const cross = projects.reduce((k, p) => k + p.cross_links.length, 0)
+  if (cross) warnings.push(`${cross} link(s) from apps of one project to a database of another would be cut (listed per project): move the database or the app`)
+  if (unknown.length) warnings.push(`${unknown.length} job(s) outside flotila's projects would lose access to the projects' ports: add the ones that need it to trusted jobs`)
+  const missing = nodes.filter((n) => n.problem).length
+  if (on && missing) warnings.push(`${missing} ready node(s) do not apply the rules (see Nodes): traffic their containers start is not checked`)
+  return structuredClone({
+    mode: netiso.mode, trusted_jobs: netiso.trusted_jobs, changed_by: netiso.changed_by, changed_at: netiso.changed_at,
+    rules: on ? { mode: netiso.mode, hash: '3f9c1e0a7b2d4c55', generated: netiso.generated, endpoints: 21, groups: 4, size: 2412 } : freshMock ? null : { mode: 'off', generated: netiso.generated, endpoints: 0, groups: 0, size: 0 },
+    projects, unknown_jobs: unknown, nodes, warnings,
+  })
+}
 const nodeMetaSrc = {
   'node-1': { static: { flotila_edge: 'true', flotila_public_ip: '203.0.113.11', zone: 'fsn1-dc14', 'connect.log_level': 'info' }, dynamic: { rack: 'r12' } },
   'node-2': { static: { flotila_edge: 'true', flotila_public_ip: '203.0.113.12', zone: 'fsn1-dc14', 'connect.log_level': 'info' }, dynamic: { zone: 'fsn1-dc15' } },
@@ -4654,6 +4696,17 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       steps: live.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).map((n) => ({ node_id: n.id, name: n.name, server: n.server, first: n.agent?.mode === 'init',
         state: at(n) ? 'skipped' : 'pending', message: at(n) ? 'already at these versions' : '' })) }
     return upgrade
+  }
+  if (p === '/api/cluster/network-isolation') {
+    if (method === 'PUT') {
+      if (body.mode !== undefined && !['off', 'audit', 'enforce'].includes(body.mode)) fail(422, 'mode: "off", "audit" or "enforce"')
+      const bad = (body.trusted_jobs ?? []).find((j) => !/^[A-Za-z0-9_.-]{1,64}\/[A-Za-z0-9_.@-]{1,128}\*?$/.test(j.trim()))
+      if (bad) fail(422, `trusted_jobs: "${bad}" is not namespace/job (letters, digits, . _ - @, a * at the end for a prefix)`)
+      if (body.mode !== undefined) netiso.mode = body.mode
+      if (body.trusted_jobs) netiso.trusted_jobs = [...new Set(body.trusted_jobs.map((j) => j.trim()).filter(Boolean))].sort()
+      netiso.changed_by = 'admin'; netiso.changed_at = new Date().toISOString(); netiso.generated = new Date().toISOString()
+    }
+    return netisoView()
   }
   if (p === '/api/cluster/upgrade/cancel') { if (upgrade?.state !== 'running') fail(409, 'no upgrade is running'); upgrade.cancel = true; return upgrade }
   if (p === '/api/cluster/upgrade/resume') { upgrade.state = 'running'; upgrade.steps.forEach((x) => { if (x.state === 'failed') x.state = 'pending' }); return upgrade }
@@ -6605,6 +6658,7 @@ const evLog = (() => {
     add(b + 120, { type: 'backup_failed', project: 'shop', name: 'shop--production--orders', detail: 'the scheduled backup did not finish; see job flotila-backup-shop--production--orders/periodic-1765' })
     audit(b + 60, 'peter', 'LOGIN', '/api/login', 200, '', '', 'password sign-in')
   }
+  add(3 * 1440, { type: 'network_isolation_changed', user: 'peter', name: 'network-isolation', detail: 'network isolation: mode audit, trusted jobs monitoring/prometheus' })
   add(2 * 1440 + 30, { type: 'hardening_changed', user: 'peter', name: 'hardening', detail: 'root token break_glass, admin allowlist 203.0.113.0/24' })
   add(1440 + 15, { type: 'root_token_used', user: 'root', name: 'root', detail: 'the root token was used from 198.51.100.23 (GET /api/me): SSO provider down, ticket OPS-4711' })
   audit(1440 + 12, 'root', 'PUT', '/api/sso/providers/okta', 200, '', '', 'via root; break glass: SSO provider down, ticket OPS-4711')

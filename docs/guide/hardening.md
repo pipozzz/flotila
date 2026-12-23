@@ -24,6 +24,9 @@ The [security model](/reference/security-model) says what these protect against.
    provider.
 7. Allow [outbound requests](#outbound-requests) to private networks only
    for the kinds that need them (uptime checks of internal services).
+8. Turn on [network isolation](/guide/network-isolation) between projects
+   (audit first, then enforce), and give projects that must not share a
+   kernel their own [node pools](/guide/placement).
 
 ## The root token
 

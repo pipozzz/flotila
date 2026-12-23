@@ -60,7 +60,8 @@ object of another project answers 404, and links and clone sources are
 checked the same way.
 
 That is separation **in the API**. At runtime, projects share a lot (see
-[Known limits](#known-limits)).
+[Known limits](#known-limits)); [network isolation](/guide/network-isolation)
+separates their ports, and node pools their kernels.
 
 ### The control plane
 
@@ -333,9 +334,15 @@ We state these so you can plan around them. Some are planned work in the
   [node pools](/guide/placement). Pools isolate projects only with a
   [`node_pools` policy](/guide/policies#node-pools): without one any
   deployer may place an app in any pool.
-- **A flat network.** Containers reach every task port on the private
-  network. flotila has no network policy or service mesh between apps or
-  projects.
+- **A flat network, unless isolated.** By default containers reach every
+  task port on the private network. With
+  [network isolation](/guide/network-isolation) on (enforce), a
+  container reaches a project's ports only if it belongs to that project,
+  the platform or a trusted job; the check runs on the node where a
+  connection starts, so nodes without the node agent do not enforce.
+  There is no service mesh: traffic between allowed parties is still
+  plain TCP, and isolation is a network rule, not a sandbox (a container
+  escape on a shared node gets past it; use node pools for that).
 - **The root token** is all-powerful by design, so that you can always get
   back in. Keep it [break-glass only](/guide/hardening#break-glass-only)
   and [rotate it](/guide/hardening#rotating-it) after use.
@@ -378,8 +385,9 @@ The steps in order, each with its guide:
    [expiring](/guide/sign-in#token-expiry),
    [IP-limited](/guide/sign-in#token-ip-allowlists) tokens or
    [keyless CI deploys](/guide/ci), never the root token.
-7. Put projects that must not share a kernel on their own
-   [node pools](/guide/placement), reserved by a global
+7. Turn on [network isolation](/guide/network-isolation) between projects
+   (audit, then enforce), and put projects that must not share a kernel
+   on their own [node pools](/guide/placement), reserved by a global
    [`node_pools` policy](/guide/policies#node-pools).
 8. Turn on [terminal recording](/guide/terminal-recording) requirements for
    production projects.

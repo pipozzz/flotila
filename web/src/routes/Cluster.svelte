@@ -16,6 +16,7 @@
   import ControlPlane from '../components/ControlPlane.svelte'
   import NodeMaintenance from '../components/NodeMaintenance.svelte'
   import NodeMeta from '../components/NodeMeta.svelte'
+  import NetworkIsolation from '../components/NetworkIsolation.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -270,6 +271,8 @@
     </section>
 
     <ClusterUpgrades {nodes} onchange={load} />
+
+    <NetworkIsolation />
   {/if}
 </div>
 

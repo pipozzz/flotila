@@ -68,6 +68,7 @@ import (
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/netguard"
+	"github.com/pipozzz/flotila/internal/netiso"
 	"github.com/pipozzz/flotila/internal/registry"
 	"github.com/pipozzz/flotila/internal/registry/regtest"
 	"github.com/pipozzz/flotila/internal/render"
@@ -22135,6 +22136,74 @@ envVarGroups:
 			t.Fatal("logins of a deleted project kept")
 		}
 		root.must(204, "DELETE", "/api/components/registry", nil)
+	})
+
+	run("network isolation", func(t *testing.T) {
+		// The dry run and the published document from the real catalog.
+		// Applying the rules needs the node agent as root (bootstrap.sh):
+		// that part is tested on test/bootstrap, not here.
+		root.t = t
+		const p = "itiso"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		defer root.call("PUT", "/api/cluster/network-isolation", map[string]any{"mode": "off", "trusted_jobs": []string{}})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10",
+			"services": []any{map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 64}}})
+		waitHealthy(t, root, "apps", id, 0)
+
+		v := root.must(200, "GET", "/api/cluster/network-isolation", nil)
+		if get(v, "mode") != "off" {
+			t.Fatalf("mode: %v", get(v, "mode"))
+		}
+		var mine map[string]any
+		for _, pr := range get(v, "projects").([]any) {
+			if get(pr, "project") == p {
+				mine = pr.(map[string]any)
+			}
+		}
+		if mine == nil || get(mine, "allocations").(float64) < 1 || get(mine, "endpoints").(float64) < 1 || len(get(mine, "nodes").([]any)) != 1 {
+			t.Fatalf("dry run without %s: %v", p, v)
+		}
+		root.must(422, "PUT", "/api/cluster/network-isolation", map[string]any{"mode": "on"})
+		root.must(422, "PUT", "/api/cluster/network-isolation", map[string]any{"trusted_jobs": []string{id}})
+		v = root.must(200, "PUT", "/api/cluster/network-isolation", map[string]any{"mode": "audit", "trusted_jobs": []string{"monitoring/prom*"}})
+		if get(v, "mode") != "audit" || fmt.Sprint(get(v, "trusted_jobs")) != "[monitoring/prom*]" {
+			t.Fatalf("put: %v", v)
+		}
+		// The document: the project's chain and its app's port.
+		s.netisoOnce(context.Background(), time.Now().UTC())
+		r, err := s.store.GetNetisoRules()
+		if err != nil || r == nil || r.Mode != "audit" {
+			t.Fatalf("rules: %+v %v", r, err)
+		}
+		text, err := netiso.Unpack(r.Rules)
+		if err != nil || netiso.Validate(text) != nil {
+			t.Fatalf("document: %v", err)
+		}
+		if !strings.Contains(text, "job default/"+id+" p:"+p+"\n") || !strings.Contains(text, "-j "+netiso.Chain("p:"+p)+"\n") {
+			t.Fatalf("document:\n%s", text)
+		}
+		// Off: the agents are told.
+		root.must(200, "PUT", "/api/cluster/network-isolation", map[string]any{"mode": "off"})
+		s.netisoOnce(context.Background(), time.Now().UTC())
+		if r, _ := s.store.GetNetisoRules(); r == nil || r.Mode != "off" || r.Rules != "" {
+			t.Fatalf("off: %+v", r)
+		}
+		for i := 0; ; i++ {
+			s.flushEvents()
+			if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=network_isolation_changed", nil)), "network isolation: mode off") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no network_isolation_changed event")
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		if os.Getenv("FLOTILA_IT_IFACE") == "" {
+			t.Log("blocking itself (an app of one project cannot reach another's database) needs the node agent: test/bootstrap")
+		}
 	})
 
 	run("delete", func(t *testing.T) {
