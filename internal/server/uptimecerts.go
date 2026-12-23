@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -91,7 +92,8 @@ func (e *certError) Error() string { return e.msg }
 func checkClient(c *store.Check, roots *x509.CertPool, seen **store.CertInfo) *http.Client {
 	var host string
 	t := &http.Transport{
-		Proxy:             http.ProxyFromEnvironment,
+		// Private networks only when an admin allows "checks" (outbound.go).
+		DialContext:       optIn(outChecks).Dialer(10 * time.Second),
 		DisableKeepAlives: true,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true,
 			VerifyConnection: func(cs tls.ConnectionState) error {
@@ -105,7 +107,7 @@ func checkClient(c *store.Check, roots *x509.CertPool, seen **store.CertInfo) *h
 				}
 				return nil
 			}}}
-	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	return &http.Client{CheckRedirect: netguard.CheckRedirect, Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		host = r.URL.Hostname() // an IP address has no SNI: ServerName is empty
 		return t.RoundTrip(r)
 	})}

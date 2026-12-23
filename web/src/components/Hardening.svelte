@@ -2,7 +2,9 @@
   // Hardening (admin): the root token's mode (full or break-glass only)
   // and who may reach the admin UI at flotila's domain (everyone, a list
   // of addresses, or private networks). A list that leaves out the
-  // caller's own address asks before saving (409 admin_lockout).
+  // caller's own address asks before saving (409 admin_lockout). Which
+  // kinds of outbound requests may reach private networks (the rest
+  // never: loopback, cloud metadata and the cluster's ports stay refused).
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import Icon from './Icon.svelte'
@@ -16,12 +18,23 @@
   let saving = $state(false)
   let lockout = $state('') // the 409's message, asking to confirm
   let lockoutOpen = $state(false)
+  let outbound = $state([]) // kinds allowed on private networks
+
+  // What each opt-in kind is, for the checkboxes.
+  const outboundInfo = {
+    webhooks: ["Project webhooks", "Outgoing webhooks and status page subscribers' webhooks (set by project admins and deployers)."],
+    checks: ['Uptime checks', 'HTTP, TCP and DNS checks the control plane runs, e.g. of internal services (set by deployers).'],
+    contacts: ['Users\' contact methods', 'Webhook, Slack, ntfy… URLs users give for on-call pages and personal notifications.'],
+    gitops: ['GitOps URLs', 'flotila.yaml files a project follows at a URL (set by project admins).'],
+    log_drains: ['Log drains', 'Loki, HTTP and syslog drains (set by project admins).'],
+  }
 
   function show(v) {
     view = v
     rootMode = v.root_token
     access = !v.admin_allow.length ? 'all' : v.admin_allow[0] === 'private' ? 'private' : 'list'
     list = access === 'list' ? v.admin_allow.join('\n') : ''
+    outbound = [...(v.outbound_private ?? [])]
   }
   api.hardening().then(show).catch((e) => { error = e.message })
 
@@ -33,7 +46,9 @@
     : entries.find((e) => !cidrRe.test(e)) ? `“${entries.find((e) => !cidrRe.test(e))}” is not an address or CIDR range.`
     : '')
   const allow = $derived(access === 'all' ? [] : access === 'private' ? ['private'] : entries)
-  const changed = $derived(view && (rootMode !== view.root_token || JSON.stringify(allow) !== JSON.stringify(view.admin_allow)))
+  const outboundSorted = $derived([...outbound].sort())
+  const outboundChanged = $derived(view && JSON.stringify(outboundSorted) !== JSON.stringify([...(view.outbound_private ?? [])].sort()))
+  const changed = $derived(view && (rootMode !== view.root_token || JSON.stringify(allow) !== JSON.stringify(view.admin_allow) || outboundChanged))
   const noAdmin = $derived(view && view.admins === 0)
 
   async function put(confirm = false) {
@@ -42,6 +57,7 @@
       const body = { confirm }
       if (rootMode !== view.root_token) body.root_token = rootMode
       if (JSON.stringify(allow) !== JSON.stringify(view.admin_allow)) body.admin_allow = allow
+      if (outboundChanged) body.outbound_private = outboundSorted
       show(await api.putHardening(body))
       lockoutOpen = false
       toast('Hardening saved')
@@ -119,6 +135,21 @@
           <p class="mt-2 flex items-start gap-1.5 text-[12.5px] text-warn"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />The running edge job predates this setting and does not enforce it: update the edge (Components page, or run bootstrap.sh again).</p>
         {/if}
       </fieldset>
+
+      {#if view.outbound_classes}
+        <fieldset>
+          <legend class="text-[13.5px] font-medium">Outbound requests to private networks</legend>
+          <p class="mt-1 text-[12.5px] text-faint">flotila never connects to loopback, link-local or cloud metadata addresses or to Nomad's and Consul's ports for addresses users give. Notification channels, SSO, Git connections, registries, secret stores and audit sinks may reach private networks; these may only when allowed here. <a class="text-accent hover:underline" href="https://flotila.dev/guide/hardening#outbound-requests" target="_blank" rel="noreferrer">Outbound requests</a></p>
+          <div class="mt-2 grid gap-2.5">
+            {#each view.outbound_classes as kind (kind)}
+              <label class="flex items-start gap-2.5 text-[13px]">
+                <input type="checkbox" class="mt-0.5 size-4" value={kind} bind:group={outbound} />
+                <span>{outboundInfo[kind]?.[0] ?? kind}<span class="block text-[12px] text-faint">{outboundInfo[kind]?.[1] ?? ''}</span></span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
 
       <div class="flex flex-wrap items-center gap-3">
         <button class="btn-primary h-9" disabled={saving || !changed || !!listErr}>{saving ? 'Saving…' : 'Save'}</button>

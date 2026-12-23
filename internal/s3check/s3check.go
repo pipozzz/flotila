@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/sigv4"
 )
 
@@ -33,7 +34,7 @@ func Check(ctx context.Context, c Config, prefix string, hc *http.Client) error 
 		return fmt.Errorf("bucket, access key and secret key are required")
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 20 * time.Second}
+		hc = netguard.Private.Client(20 * time.Second)
 	}
 	key := strings.TrimPrefix(prefix+".flotila-check", "/")
 	body := []byte("flotila storage check " + time.Now().UTC().Format(time.RFC3339))

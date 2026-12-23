@@ -8,15 +8,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -100,7 +103,21 @@ func (e event) builtinText() string {
 	return s
 }
 
-var notifyHTTP = &http.Client{Timeout: 10 * time.Second}
+// notifyHTTP sends to notification channels (admins set them up, private
+// networks allowed: self-hosted Gotify, Matrix, ntfy, Mattermost);
+// contactHTTP to users' own contact methods (private networks only when
+// an admin allows "contacts"; outbound.go).
+var (
+	notifyHTTP  = netguard.Private.Client(10 * time.Second)
+	contactHTTP = optIn(outContacts).Client(10 * time.Second)
+)
+
+func notifyClient(c *store.Channel) *http.Client {
+	if c.Contact {
+		return contactHTTP
+	}
+	return notifyHTTP
+}
 
 // deliver sends one event to one channel.
 func deliver(c *store.Channel, e event) error {
@@ -146,7 +163,7 @@ func deliver(c *store.Channel, e event) error {
 		target, payload = pagerDutyEvent(c, e, "")
 		if e.Event == "test" {
 			// A test opens an incident: close it again right away.
-			if err := post(target, payload, hdr); err != nil {
+			if err := post(c, target, payload, hdr); err != nil {
 				return err
 			}
 			target, payload = pagerDutyEvent(c, e, "resolve")
@@ -158,17 +175,17 @@ func deliver(c *store.Channel, e event) error {
 			Text string `json:"text"`
 		}{e, e.text()}
 	}
-	return post(target, payload, hdr)
+	return post(c, target, payload, hdr)
 }
 
 // post sends JSON, retrying server errors and rate limits.
-func post(target string, payload any, hdr http.Header) error {
-	return sendJSON("POST", target, payload, hdr)
+func post(c *store.Channel, target string, payload any, hdr http.Header) error {
+	return sendJSON(c, "POST", target, payload, hdr)
 }
 
 // sendJSON sends JSON with the method (Matrix sends with PUT), retrying
 // server errors and rate limits.
-func sendJSON(method, target string, payload any, hdr http.Header) error {
+func sendJSON(c *store.Channel, method, target string, payload any, hdr http.Header) error {
 	body, _ := json.Marshal(payload)
 	hdr.Set("Content-Type", "application/json")
 	var err error
@@ -182,11 +199,14 @@ func sendJSON(method, target string, payload any, hdr http.Header) error {
 		}
 		req.Header = hdr.Clone()
 		var resp *http.Response
-		if resp, err = notifyHTTP.Do(req); err != nil {
+		if resp, err = notifyClient(c).Do(req); err != nil {
 			// The URL carries the secret: never put it in an error or the log.
 			var ue *url.Error
 			if errors.As(err, &ue) {
 				err = ue.Err
+			}
+			if netguard.Refused(err) {
+				break // the address stays refused
 			}
 			continue
 		}
@@ -656,6 +676,10 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty, mattermost, googlechat, gotify, pushover, matrix, opsgenie"))
 		return
 	}
+	if err := checkChannelTarget(&c); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := checkTemplates(&c); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -692,4 +716,21 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"status": "sent"})
+}
+
+// checkChannelTarget refuses a channel's URL or SMTP server that names a
+// loopback, link-local or metadata address or a cluster port (connections
+// are checked again when made: netguard.Private).
+func checkChannelTarget(c *store.Channel) error {
+	if c.URL != "" {
+		if err := netguard.Private.CheckURL(c.URL); err != nil {
+			return fmt.Errorf("url: %w", err)
+		}
+	}
+	if c.Host != "" {
+		if err := checkHostPort(netguard.Private, net.JoinHostPort(c.Host, strconv.Itoa(c.Port))); err != nil {
+			return fmt.Errorf("host: %w", err)
+		}
+	}
+	return nil
 }

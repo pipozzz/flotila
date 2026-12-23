@@ -404,6 +404,9 @@ func validWebhookURL(raw string) error {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return errors.New("url: an http(s) URL")
 	}
+	if err := optIn(outWebhooks).CheckURL(raw); err != nil {
+		return fmt.Errorf("url: %w", err)
+	}
 	return nil
 }
 
@@ -550,12 +553,14 @@ func webhookBackoff(n int) time.Duration {
 	return steps[min(max(n, 1), len(steps))-1]
 }
 
-var webhookHTTP = &http.Client{
-	Timeout: webhookTimeout,
-	// A redirect is an answer, not a place to send the event to.
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true},
-}
+// webhookHTTP sends a project's webhooks and status page subscribers'
+// webhooks: private networks only when an admin allows "webhooks"
+// (outbound.go). A redirect is an answer, not a place to send the event to.
+var webhookHTTP = func() *http.Client {
+	c := optIn(outWebhooks).NoRedirects(webhookTimeout)
+	c.Transport.(*http.Transport).DisableKeepAlives = true
+	return c
+}()
 
 // signWebhook is the X-Flotila-Signature value: t=<unix time>,v1=<hex
 // HMAC-SHA256 of "<t>.<body>" with the webhook's secret>.

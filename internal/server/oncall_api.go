@@ -481,6 +481,10 @@ func (s *Server) putContacts(w http.ResponseWriter, r *http.Request) {
 				httpErr(w, 422, fmt.Errorf("%s: url: an http(s) URL", at))
 				return
 			}
+			if err := optIn(outContacts).CheckURL(c.URL); err != nil {
+				httpErr(w, 422, fmt.Errorf("%s: url: %w", at, err))
+				return
+			}
 			if c.Kind == "ntfy" && c.Topic == "" {
 				httpErr(w, 422, fmt.Errorf("%s: ntfy needs a topic", at))
 				return

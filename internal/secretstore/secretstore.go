@@ -18,10 +18,11 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/netguard"
 )
 
 // Client is the HTTP client sessions use (tests swap it).
-var Client = &http.Client{Timeout: 20 * time.Second}
+var Client = netguard.Private.Client(20 * time.Second)
 
 // ErrNotFound is a missing path or key.
 var ErrNotFound = errors.New("not found")

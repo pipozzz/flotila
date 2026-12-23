@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Manifests and blobs (OCI distribution API), for image signatures: the
@@ -47,7 +46,7 @@ func (c *Client) session(image string) *session {
 	r := Parse(image)
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 60 * time.Second}
+		hc = defaultHTTP
 	}
 	scheme := "https"
 	if h, _, _ := strings.Cut(r.Host, ":"); h == "localhost" || h == "127.0.0.1" || slices.Contains(c.Insecure, r.Host) {

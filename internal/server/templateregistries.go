@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/templates"
 )
@@ -26,7 +27,8 @@ const (
 )
 
 // templateHTTP fetches registries (a variable for tests).
-var templateHTTP = &http.Client{Timeout: 20 * time.Second}
+// Registries are an admin's: private networks allowed (netguard).
+var templateHTTP = netguard.Private.Client(20 * time.Second)
 
 var registryRefreshMu sync.Mutex // one refresh at a time on this replica
 

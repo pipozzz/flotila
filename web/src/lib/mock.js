@@ -3775,6 +3775,7 @@ const hardening = {
   root_token: 'full', admin_allow: ['203.0.113.0/24'], admin_domain: 'admin.example.com', edge_enforces: true,
   your_address: '198.51.100.23', dev: false,
   open_paths: ['/hooks/*', '/ping/*', '/badge/*', '/status/*', '/oncall/ical/*', '/ack/*', '/api/scim/*', '/healthz'],
+  outbound_private: ['checks'], outbound_classes: ['webhooks', 'checks', 'contacts', 'gitops', 'log_drains'],
 }
 const hardeningView = () => {
   const admins = users.filter((u) => u.role === 'admin' && !u.disabled).length
@@ -4953,8 +4954,13 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
         const inside = !allow.length || allow.some((v) => v === `${me}/32` || (v.endsWith('/24') && me.startsWith(v.split('.').slice(0, 3).join('.') + '.')))
         if (!b.confirm && !inside) fail(409, `admin_allow leaves out your own address (${me}): you would lose the admin UI from here; add it, or send confirm to save anyway (the way back: bootstrap.sh --admin-allow off on the first node)`, { code: 'admin_lockout' })
       }
+      if (b.outbound_private !== undefined) {
+        const bad = b.outbound_private.find((k) => !hardening.outbound_classes.includes(k))
+        if (bad) fail(422, `outbound_private: "${bad}" is not one of ${hardening.outbound_classes.join(', ')}`)
+      }
       if (b.root_token !== undefined) hardening.root_token = b.root_token
       if (allow) hardening.admin_allow = allow
+      if (b.outbound_private !== undefined) hardening.outbound_private = [...new Set(b.outbound_private)].sort()
     }
     return hardeningView()
   }

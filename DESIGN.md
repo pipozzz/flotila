@@ -314,6 +314,34 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   at connect time (after DNS) because sinks point at internal networks
   where a private-address ban would make them useless.
 
+- **Outbound requests to addresses users give** go through one guard,
+  `internal/netguard`, instead of a check per feature. The address is
+  checked where the connection is made: the guard resolves the name
+  itself, checks every address, dials the checked one, and the
+  `net.Dialer`'s `Control` checks the socket address again. A check of the
+  URL when it is saved is only for a quick 422: names resolve differently
+  later (DNS rebinding) and each redirect hop dials anew, so both are
+  caught at connect time. Loopback, link-local, cloud metadata and
+  Nomad's/Consul's ports are refused for every caller; private networks
+  split the callers by who sets the address: an admin's integrations
+  (channels, sinks, SSO, Git, registries, backup storage) and a project's
+  secret stores live on the private network by design and may reach it,
+  while what deployers, users or a project's admin point anywhere
+  (webhooks, checks, contacts, GitOps URLs, log drains) needs a cluster
+  admin's opt-in per kind in `flotila/outbound-policy`, read at each
+  connection (cached 30 s, unread = refused). A guarded client ignores
+  `HTTP(S)_PROXY`: through a proxy the guard would only see the proxy.
+  Internal addresses flotila takes from Nomad and Consul (VictoriaLogs,
+  Prometheus, allocations) are not user input and stay unguarded; what a
+  job does on a node (edge probes, database imports, log drains through
+  the collector) is checked when saved only. Tests reach their fakes on
+  127.0.0.1 through `AllowLoopbackForTests`, set from `_test.go` files,
+  so a production binary cannot turn it on. Upgrades must not break what
+  worked: migration 3 fills the policy record once (only while it is
+  missing) with the kinds whose stored targets already name a private
+  address or a name resolving to one, and writes it even with none, so a
+  fresh cluster ends with nothing allowed and a rerun changes nothing.
+
 - **Components** are a fixed list in the control plane (job ID, namespace,
   what needs it), not discovered from job meta: the page must also show
   what is missing, and older installs did not tag their jobs. Health

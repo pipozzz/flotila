@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -47,7 +48,9 @@ var (
 	githubAPI      = "https://api.github.com"
 )
 
-var ssoHTTP = &http.Client{Timeout: 15 * time.Second}
+// ssoHTTP: discovery, tokens, user info and SAML metadata of an admin's
+// providers (private networks allowed, never loopback or metadata).
+var ssoHTTP = netguard.Private.Client(15 * time.Second)
 
 var ssoNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
 

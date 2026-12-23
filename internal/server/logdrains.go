@@ -192,6 +192,10 @@ func (s *Server) putLogDrain(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := checkDrainTarget(&d); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.store.PutLogDrain(&d); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -409,7 +413,8 @@ func (s *Server) testLogDrain(w http.ResponseWriter, r *http.Request) {
 }
 
 // drainHTTP is the client of test sends (tests swap it).
-var drainHTTP = &http.Client{Timeout: 20 * time.Second}
+// Private networks only when an admin allows "log_drains" (outbound.go).
+var drainHTTP = optIn(outLogDrains).Client(20 * time.Second)
 
 func sendDrainTest(ctx context.Context, d *app.LogDrain, line map[string]any, now time.Time) error {
 	post := func(u string, body []byte, ctype string, hdr map[string]string) error {
@@ -470,14 +475,20 @@ func sendDrainTest(ctx context.Context, d *app.LogDrain, line map[string]any, no
 			return err
 		}
 		msg := fmt.Sprintf("<134>1 %s control-plane %s--test--flotila-test - - - %s\n", now.Format("2006-01-02T15:04:05.000000Z"), d.Project, line["message"])
-		dl := net.Dialer{Timeout: 10 * time.Second}
+		dial := optIn(outLogDrains).Dialer(10 * time.Second)
 		var c net.Conn
 		switch mode {
 		case "tls":
 			host, _, _ := net.SplitHostPort(addr)
-			c, err = (&tls.Dialer{NetDialer: &dl, Config: &tls.Config{ServerName: host}}).DialContext(ctx, "tcp", addr)
+			if c, err = dial(ctx, "tcp", addr); err == nil {
+				tc := tls.Client(c, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+				if err = tc.HandshakeContext(ctx); err != nil {
+					c.Close()
+				}
+				c = tc
+			}
 		default:
-			c, err = dl.DialContext(ctx, mode, addr)
+			c, err = dial(ctx, mode, addr)
 		}
 		if err != nil {
 			return err
@@ -491,4 +502,27 @@ func sendDrainTest(ctx context.Context, d *app.LogDrain, line map[string]any, no
 		return err
 	}
 	return fmt.Errorf("kind %q", d.Kind)
+}
+
+// checkDrainTarget refuses a drain's URL or syslog address that names an
+// address the log drains' outbound policy refuses (loopback, link-local,
+// metadata, the cluster's ports; private networks unless an admin allows
+// "log_drains"). The collector on the nodes sends the logs: this check at
+// save time is the only one for names (test sends are checked again).
+func checkDrainTarget(d *app.LogDrain) error {
+	p := optIn(outLogDrains)
+	if d.Kind == app.DrainSyslog {
+		if _, addr, err := d.SyslogAddr(); err == nil {
+			if err := checkHostPort(p, addr); err != nil {
+				return fmt.Errorf("url: %w", err)
+			}
+		}
+		return nil
+	}
+	if d.URL != "" {
+		if err := p.CheckURL(d.URL); err != nil {
+			return fmt.Errorf("url: %w", err)
+		}
+	}
+	return nil
 }

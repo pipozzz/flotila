@@ -31,6 +31,7 @@ type migration struct {
 var migrations = []migration{
 	{1, "register projects of apps and databases from before projects", (*Server).migrateProjects},
 	{2, "store app and database specs in their current form", (*Server).migrateSpecs},
+	{3, "allow private networks for outbound kinds that already had private targets", (*Server).migrateOutbound},
 }
 
 // SchemaVersion is the data version this build reads and writes.

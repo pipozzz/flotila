@@ -289,6 +289,7 @@ func (s *Server) contactChannel(user string, i int, c store.Contact) (*store.Cha
 		*ch = *via
 		ch.Name, ch.To = fmt.Sprintf("%s-contact-%d", user, i+1), c.To
 	}
+	ch.Contact = true
 	return ch, nil
 }
 

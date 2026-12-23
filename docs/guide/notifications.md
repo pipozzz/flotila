@@ -530,7 +530,10 @@ keeps going until someone takes it. Three pieces, per project, on the
 - **Contact methods**: each user sets how to reach them on their
   **Account** page (Slack, Discord or Teams webhook, Telegram, ntfy,
   webhook, or an email address sent through an email channel's SMTP
-  server), and can send a test. Admins can set them for others.
+  server), and can send a test. Admins can set them for others. A URL on
+  a private network needs an admin to allow `contacts` under
+  [outbound requests](/guide/hardening#outbound-requests); channels set
+  up by admins may reach private networks.
 
 An alert rule gets a policy under **Escalation**. When it fires, an
 **incident** opens and the first level is paged; the message has an

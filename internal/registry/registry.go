@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/netguard"
 )
 
 // Ref is an image reference split up.
@@ -58,6 +60,11 @@ type Client struct {
 	Auth func(host string) (username, password string)
 }
 
+// defaultHTTP reaches registries on private networks (the build
+// registry), never loopback, link-local, metadata or the cluster's ports
+// (netguard): image references come from users.
+var defaultHTTP = netguard.Private.Client(60 * time.Second)
+
 var linkRe = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
 
 // Tags returns every tag of the image's repository.
@@ -65,7 +72,7 @@ func (c *Client) Tags(ctx context.Context, image string) ([]string, error) {
 	r := Parse(image)
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = defaultHTTP
 	}
 	scheme := "https"
 	// Like Docker: registries on the loopback interface speak plain HTTP.

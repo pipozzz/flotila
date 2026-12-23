@@ -127,8 +127,7 @@ func lookupDNS(ctx context.Context, resolver, record, name string) ([]string, er
 	r := net.DefaultResolver
 	if resolver != "" {
 		r = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, network, resolver)
+			return optIn(outChecks).DialContext(ctx, network, resolver)
 		}}
 	}
 	var out []string

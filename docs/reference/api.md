@@ -104,10 +104,14 @@ PUT    /api/rate-limits          {"read","write","exec","auth": 0 | 10-100000 | 
                                  left out or null = the default. Over a limit: 429 + Retry-After
 GET    /api/hardening            {"root_token":"full"|"break_glass","root_token_restricted",
                                  "admins","admin_allow":[CIDR…]|["private"],"admin_domain",
-                                 "edge_enforces","your_address","dev","open_paths"} (admin); see
-                                 [Hardening](/guide/hardening)
-PUT    /api/hardening            {"root_token","admin_allow","confirm"} (admin; a field left out
-                                 stays): break_glass needs an enabled admin user (422); the
+                                 "edge_enforces","your_address","dev","open_paths",
+                                 "outbound_private":[kind…],"outbound_classes":[kind…]} (admin);
+                                 see [Hardening](/guide/hardening)
+PUT    /api/hardening            {"root_token","admin_allow","outbound_private","confirm"} (admin;
+                                 outbound_private: kinds of outbound requests allowed to reach
+                                 private networks, of webhooks, checks, contacts, gitops,
+                                 log_drains ([outbound requests](/guide/hardening#outbound-requests));
+                                 a field left out stays): break_glass needs an enabled admin user (422); the
                                  root token then needs X-Flotila-Break-Glass: <reason> (3-200
                                  characters; websockets: subprotocol breakglass.<base64url>),
                                  else 401 {"code":"break_glass_required"}; uses are

@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/netguard"
 )
 
 // Well-known issuers.
@@ -100,7 +102,9 @@ func (v *Verifier) client() *http.Client {
 	if v.HTTP != nil {
 		return v.HTTP
 	}
-	return &http.Client{Timeout: 10 * time.Second}
+	// Issuers are a project admin's (a self-hosted GitLab may be on the
+	// private network); never loopback, metadata or the cluster's ports.
+	return netguard.Private.Client(10 * time.Second)
 }
 
 // Verify checks a token's signature against the issuer's keys and its

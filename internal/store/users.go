@@ -320,6 +320,9 @@ type Channel struct {
 	// Templates: message templates (text/template) by event kind or
 	// "default" (server/notifytemplates.go).
 	Templates map[string]string `json:"templates,omitempty"`
+	// Contact: a user's own contact method made into a channel (never
+	// stored): sent under the "contacts" outbound policy.
+	Contact bool `json:"-"`
 }
 
 func (s *Store) GetChannel(name string) (*Channel, error) {

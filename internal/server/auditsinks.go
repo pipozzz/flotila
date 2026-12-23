@@ -17,9 +17,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/s3client"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -211,31 +211,11 @@ func checkAuditSink(k *store.AuditSink, sec *store.AuditSinkSecrets) error {
 	return nil
 }
 
-// metadataAddrs are cloud metadata services outside link-local: AWS over
-// IPv6, Alibaba Cloud, Azure's wire server.
-var metadataAddrs = []netip.Addr{netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("168.63.129.16")}
-
-// auditDialGuard refuses connections to loopback, link-local (cloud
-// metadata), metadataAddrs, multicast and unspecified addresses, also when a name
-// resolves to one. Tests turn it off to reach their local fakes.
-var auditDialGuard = true
-
-func auditDialer() *net.Dialer {
-	return &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		if !auditDialGuard {
-			return nil
-		}
-		ap, err := netip.ParseAddrPort(address)
-		if err != nil {
-			return fmt.Errorf("refused address %s", address)
-		}
-		if a := ap.Addr().Unmap(); a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
-			a.IsMulticast() || a.IsUnspecified() || a.IsInterfaceLocalMulticast() || slices.Contains(metadataAddrs, a) {
-			return fmt.Errorf("refused address %s (loopback, link-local or multicast)", a)
-		}
-		return nil
-	}}
-}
+// auditDialer refuses loopback, link-local (cloud metadata), the other
+// metadata addresses, multicast, unspecified and the cluster's ports, also
+// when a name resolves to one (netguard: sinks are an admin's, private
+// networks allowed).
+func auditDialer() *net.Dialer { return netguard.Private.NetDialer(10 * time.Second) }
 
 // auditHTTPClient: no redirects (an answer, not a place to send events
 // to), no keep-alives, the dial guard.
@@ -243,7 +223,7 @@ func auditHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:       auditSendTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{DialContext: auditDialer().DialContext, DisableKeepAlives: true,
+		Transport: &http.Transport{DialContext: netguard.Private.Dialer(10 * time.Second), DisableKeepAlives: true,
 			TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: auditSendTimeout,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}},
 	}

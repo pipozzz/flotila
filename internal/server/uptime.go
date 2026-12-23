@@ -218,6 +218,9 @@ func validCheck(c *store.Check) error {
 	if len(c.Target) > 500 {
 		return errors.New("target: at most 500 characters")
 	}
+	if err := checkTargetAllowed(c); err != nil {
+		return err
+	}
 	if c.Interval < checkIntervalMin || c.Interval > checkIntervalMax {
 		return fmt.Errorf("interval_seconds: %d to %d", checkIntervalMin, checkIntervalMax)
 	}
@@ -422,7 +425,7 @@ func runCheck(ctx context.Context, c *store.Check, roots *x509.CertPool) (store.
 		return res, cert
 	}
 	if c.Type == "tcp" {
-		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", c.Target)
+		conn, err := optIn(outChecks).DialContext(ctx, "tcp", c.Target)
 		if err != nil {
 			return fail(err)
 		}
@@ -669,4 +672,36 @@ func (s *Server) checkObservations() ([]observation, error) {
 			}})
 	}
 	return out, nil
+}
+
+// checkTargetAllowed refuses a target (or a step's URL, a DNS resolver)
+// that names an address the checks' outbound policy refuses: loopback,
+// link-local, metadata, the cluster's ports, and private networks unless
+// an admin allows "checks" (outbound.go). Names are checked again when
+// the control plane connects; edge probes (curl on the edge nodes) only
+// get this check.
+func checkTargetAllowed(c *store.Check) error {
+	p := optIn(outChecks)
+	switch c.Type {
+	case "http":
+		if err := p.CheckURL(c.Target); err != nil {
+			return fmt.Errorf("target: %w", err)
+		}
+	case "tcp":
+		if err := checkHostPort(p, c.Target); err != nil {
+			return fmt.Errorf("target: %w", err)
+		}
+	case "http-steps":
+		for i, st := range c.Steps {
+			if err := p.CheckURL(stepVarRe.ReplaceAllString(st.URL, "x")); err != nil {
+				return fmt.Errorf("steps[%d].url: %w", i, err)
+			}
+		}
+	}
+	if c.DNS != nil && c.DNS.Resolver != "" {
+		if err := checkHostPort(p, c.DNS.Resolver); err != nil {
+			return fmt.Errorf("dns.resolver: %w", err)
+		}
+	}
+	return nil
 }
