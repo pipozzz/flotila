@@ -291,6 +291,93 @@ Consul certificate storage and DNS providers) changes rarely and has its own
 version in `deploy/caddy/VERSION`; `edge.yml` publishes a new one when it
 changes, so releases do not rebuild Caddy.
 
+## Verify the release
+
+Every release is signed with [cosign](https://docs.sigstore.dev/) keyless
+signatures: no key of ours to trust, but the identity of the GitHub
+Actions run that built it (`release.yml` of `pipozzz/flotila` for that
+tag), recorded in the public Rekor log. What a release has:
+
+- the image `ghcr.io/pipozzz/flotila:<version>`: a signature, plus
+  BuildKit's SBOM and provenance attestations;
+- the release files (CLI tarballs, `bootstrap.sh`, the source tarball
+  `flotila_<version>_source.tar.gz`, two SPDX SBOMs: `_image.spdx.json`
+  of the image and `_binaries.spdx.json` of the CLI binaries), all listed
+  in `SHA256SUMS`;
+- a Sigstore bundle `<file>.sigstore.json` for `SHA256SUMS` and each
+  tarball.
+
+The edge image `ghcr.io/pipozzz/flotila-caddy:<deploy/caddy/VERSION>` is
+built and signed by `edge.yml` on `main`. Releases and edge versions from
+before signing have no signatures.
+
+With cosign v3 (`VERSION` below is the release, e.g. `0.28.0`):
+
+```sh
+VERSION=0.28.0
+ISSUER=https://token.actions.githubusercontent.com
+RELEASE="^https://github\.com/pipozzz/flotila/\.github/workflows/release\.yml@refs/tags/v${VERSION//./\\.}\$"
+
+# The control plane's image
+cosign verify --certificate-identity-regexp "$RELEASE" \
+  --certificate-oidc-issuer "$ISSUER" ghcr.io/pipozzz/flotila:$VERSION
+
+# The edge image (its version is deploy/caddy/VERSION of the release)
+cosign verify --certificate-oidc-issuer "$ISSUER" \
+  --certificate-identity-regexp '^https://github\.com/pipozzz/flotila/\.github/workflows/edge\.yml@refs/heads/main$' \
+  ghcr.io/pipozzz/flotila-caddy:$(curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/v$VERSION/deploy/caddy/VERSION)
+
+# The release files: SHA256SUMS' signature, then the files against it
+base=https://github.com/pipozzz/flotila/releases/download/v$VERSION
+curl -fsSLO "$base/SHA256SUMS" -O "$base/SHA256SUMS.sigstore.json" \
+  -O "$base/flotila_${VERSION}_linux_amd64.tar.gz"
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp "$RELEASE" --certificate-oidc-issuer "$ISSUER" SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+`cosign verify` prints the signature's claims (the commit, the workflow
+run) on success and exits non-zero otherwise. A tarball can also be checked
+alone with its own bundle: `cosign verify-blob --bundle
+flotila_<version>_linux_amd64.tar.gz.sigstore.json …` with the same
+identity. The `RELEASE` line is bash (`${VERSION//./\\.}` escapes the
+dots); in another shell write the version with `\.` by hand.
+
+The image's SBOM and provenance are in the registry next to it:
+
+```sh
+docker buildx imagetools inspect ghcr.io/pipozzz/flotila:$VERSION --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/pipozzz/flotila:$VERSION --format '{{ json .Provenance }}'
+```
+
+### In the installers
+
+The scripts check signatures themselves with `--verify` when
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+v3 is on the host's `PATH`, and fail closed: nothing is installed when a
+signature is missing or does not verify (or cosign is not there).
+
+```sh
+# The CLI: SHA256SUMS' signature, then the binary's checksum against it
+curl -fsSL https://flotila.dev/cli.sh | sh -s -- --verify
+
+# A cluster: the source tarball (job files, install.sh) and both images
+curl -fsSL https://flotila.dev/bootstrap.sh \
+  | sudo sh -s -- --domain admin.example.com --email ops@example.com --verify
+```
+
+`bootstrap.sh --verify` (first node) downloads the release's source
+tarball from the release instead of GitHub's generated archive, checks
+`SHA256SUMS`' signature and the tarball's checksum, then verifies the
+flotila image (`release.yml` for exactly that tag) and the edge image
+(`edge.yml` on `main`) before anything is installed. It is kept in
+`/etc/flotila/node.env`, so later runs and upgrades from the UI (which run
+bootstrap.sh through the node agent) verify too; `--no-verify` turns it
+off. It refuses `--image`, `--edge-image` and `--src`, which are not the
+release's. Nomad then pulls the images by tag: the check is of what the
+tags point at when bootstrap.sh runs. `cli.sh` takes `FLOTILA_VERIFY=1`
+as well as `--verify`.
+
 ## Nomad client settings
 
 bootstrap.sh sets these; on your own cluster add them to every client:

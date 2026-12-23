@@ -7,12 +7,25 @@
 # FLOTILA_VERSION=v0.23.0   a release instead of the latest one
 # FLOTILA_BIN_DIR=DIR       where to put it (default /usr/local/bin; sudo is
 #                           used when the directory is not writable)
+# --verify (sh -s -- --verify) or FLOTILA_VERIFY=1: also check SHA256SUMS'
+#                           signature with cosign (v3, on the PATH): made by
+#                           this repository's release workflow for this tag.
+#                           Nothing is installed when it does not verify.
 set -eu
 
 REPO=pipozzz/flotila
 DIR=${FLOTILA_BIN_DIR:-/usr/local/bin}
 
 die() { echo "flotila cli: $*" >&2; exit 1; }
+
+verify=${FLOTILA_VERIFY:-}
+for a in "$@"; do
+	case $a in
+	--verify) verify=1 ;;
+	*) die "unknown option: $a (--verify)" ;;
+	esac
+done
+case $verify in '' | 0 | false) verify='' ;; *) verify=1 ;; esac
 
 case $(uname -s) in
 Linux) os=linux ;;
@@ -26,6 +39,8 @@ aarch64 | arm64) arch=arm64 ;;
 esac
 command -v curl >/dev/null || die "curl is needed"
 command -v tar >/dev/null || die "tar is needed"
+[ -z "$verify" ] || command -v cosign >/dev/null ||
+	die "--verify needs cosign (https://docs.sigstore.dev/cosign/system_config/installation/)"
 
 v=${FLOTILA_VERSION:-}
 if [ -z "$v" ]; then
@@ -45,6 +60,18 @@ trap 'rm -rf "$tmp"' EXIT
 echo "Downloading flotila $v ($os/$arch)"
 curl -fsSL -o "$tmp/$file" "$url/$file" || die "cannot download $url/$file"
 curl -fsSL -o "$tmp/SHA256SUMS" "$url/SHA256SUMS" || die "cannot download $url/SHA256SUMS"
+if [ -n "$verify" ]; then
+	curl -fsSL -o "$tmp/SHA256SUMS.sigstore.json" "$url/SHA256SUMS.sigstore.json" ||
+		die "$v has no signature (SHA256SUMS.sigstore.json): releases before signing cannot be verified"
+	# This repository's release workflow, run for exactly this tag.
+	id="^https://github\\.com/$(printf '%s' "$REPO" | sed 's/[.]/\\./g')/\\.github/workflows/release\\.yml@refs/tags/$(printf '%s' "$v" | sed 's/[.]/\\./g')\$"
+	cosign verify-blob --bundle "$tmp/SHA256SUMS.sigstore.json" \
+		--certificate-identity-regexp "$id" \
+		--certificate-oidc-issuer https://token.actions.githubusercontent.com \
+		"$tmp/SHA256SUMS" >/dev/null 2>"$tmp/cosign.log" ||
+		die "the signature of SHA256SUMS does not verify: $(tail -n 3 "$tmp/cosign.log")"
+	echo "Verified the signature of SHA256SUMS ($REPO release workflow, $v)"
+fi
 want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || die "$file is not listed in SHA256SUMS"
 if command -v sha256sum >/dev/null; then

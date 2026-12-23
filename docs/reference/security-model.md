@@ -84,6 +84,19 @@ event breaks it. Someone who can write Nomad Variables could rebuild the
 whole chain, so [stream the log](/guide/events#audit-log-streaming)
 outside the cluster.
 
+### What you install
+
+flotila's own code reaches a cluster as the release's images and files.
+Releases are signed with cosign keyless signatures of the GitHub Actions
+run that built them (the image, `SHA256SUMS` and the tarballs; the edge
+image by `edge.yml` on `main`) and carry SPDX SBOMs, with BuildKit's SBOM
+and provenance attestations on the images. `bootstrap.sh --verify` and
+`cli.sh --verify` check them before installing; see
+[Verify the release](/guide/install#verify-the-release). CI runs
+`govulncheck` (vulnerabilities reachable from flotila's code) and
+`npm audit` on every change. Without `--verify` the scripts trust GitHub
+and GHCR over HTTPS (and `SHA256SUMS` for the CLI).
+
 ## Trust boundaries
 
 ```
@@ -334,6 +347,8 @@ The steps in order, each with its guide:
     out of the cluster.
 11. Use [guardrail policies](/guide/policies) and
     [image signatures](/guide/signatures) to control what may run.
+12. Install and upgrade with `--verify`
+    ([Verify the release](/guide/install#verify-the-release)).
 
 [Hardening](/guide/hardening) and
 [Running in production](/guide/production#pre-launch-checklist) explain

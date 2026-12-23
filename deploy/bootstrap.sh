@@ -48,6 +48,13 @@ First node (Nomad + Consul server, flotila, edge):
   --acme-staging         Let's Encrypt staging CA (tests: no rate limits,
                          untrusted certificates); --acme-production undoes it
   --version VER          flotila release (image tag), default: latest release
+  --verify               check the release's signatures with cosign (v3, on
+                         the PATH) before installing it: SHA256SUMS and the
+                         source tarball (job files, install.sh) of the
+                         release workflow for that tag, the flotila image of
+                         the same, the edge image of edge.yml on main; stops
+                         when one does not verify. Kept for later runs
+                         (upgrades too); --no-verify turns it off
   --no-registry          leave out the build registry (git builds); default:
                          installed on this node's private address, port 5000
                          (--registry turns it back on; an installed one stays
@@ -151,7 +158,7 @@ value() {
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
-O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW=''
+O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW='' O_VERIFY=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 while [ $# -gt 0 ]; do
 	a=$1
@@ -189,6 +196,8 @@ while [ $# -gt 0 ]; do
 	--single-node) O_SINGLE=1 ;;
 	--registry) O_REG=true ;;
 	--no-registry) O_REG=false ;;
+	--verify) O_VERIFY=true ;;
+	--no-verify) O_VERIFY=false ;;
 	--registry-address) value O_REG_ADDR "$a" "$@"; shift ;;
 	--preflight) PREFLIGHT_ONLY=1 ;;
 	--skip-preflight) O_SKIP_PRE=1 ;;
@@ -286,7 +295,7 @@ check --backup-region "$O_BREGION" '[a-z0-9-]{1,64}'
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
 TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP=''
-SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK='' P_REGISTRY='' REGISTRY_ADDR=''
+SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK='' P_REGISTRY='' REGISTRY_ADDR='' P_VERIFY=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -297,6 +306,7 @@ fi
 [ -z "$E_AUTOSCALING" ] || P_AUTOSCALING=$E_AUTOSCALING
 [ -z "$E_LOGS_DISK" ] || P_LOGS_DISK=$E_LOGS_DISK
 [ -z "$O_REG" ] || P_REGISTRY=$O_REG
+[ -z "$O_VERIFY" ] || P_VERIFY=$O_VERIFY
 # What Docker trusts now (a moved address replaces it).
 OLD_REGISTRY_ADDR=$REGISTRY_ADDR
 
@@ -305,7 +315,7 @@ save_state() {
 	mkdir -p "$ETC"
 	{
 		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP \
-			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK P_REGISTRY REGISTRY_ADDR; do
+			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK P_REGISTRY REGISTRY_ADDR P_VERIFY; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -1104,6 +1114,53 @@ done
 systemctl enable -q --now docker
 
 # --- release ------------------------------------------------------------------
+# --verify: what a release installs, checked with cosign against the keyless
+# signatures its GitHub workflows made (docs: Install, Verify the release).
+OIDC_ISSUER=https://token.actions.githubusercontent.com
+# re_quote TEXT: TEXT as an extended regexp matching only itself (dots; the
+# versions and repository names checked above have no other specials).
+re_quote() { printf '%s' "$1" | sed 's/[.]/\\./g'; }
+# workflow_identity FILE REF: the certificate identity of a run of
+# .github/workflows/FILE of this repository for exactly REF.
+workflow_identity() {
+	printf '^https://github\\.com/%s/\\.github/workflows/%s@%s$' "$(re_quote "$REPO")" "$(re_quote "$1")" "$(re_quote "$2")"
+}
+# verify_image REF FILE GITREF: REF's signature from that workflow run.
+verify_image() {
+	cosign verify --certificate-identity-regexp "$(workflow_identity "$2" "$3")" \
+		--certificate-oidc-issuer "$OIDC_ISSUER" "$1" >/dev/null 2>/tmp/flotila-cosign.$$ ||
+		die "--verify: $1 has no valid signature of $2 ($3): $(tail -n 3 /tmp/flotila-cosign.$$)"
+	rm -f /tmp/flotila-cosign.$$
+}
+# fetch_verified_source DIR: the release's source tarball into DIR, after
+# SHA256SUMS' signature and the tarball's checksum.
+fetch_verified_source() {
+	vs_d=$(mktemp -d)
+	vs_u="https://github.com/$REPO/releases/download/v$VERSION"
+	vs_f="flotila_${VERSION}_source.tar.gz"
+	for vs_x in SHA256SUMS SHA256SUMS.sigstore.json "$vs_f"; do
+		curl -fsSL "$vs_u/$vs_x" -o "$vs_d/$vs_x" || {
+			rm -rf "$vs_d"
+			die "--verify: cannot download $vs_x of v$VERSION (releases from before signing have none: pick a newer --version or drop --verify)"
+		}
+	done
+	if ! cosign verify-blob --bundle "$vs_d/SHA256SUMS.sigstore.json" \
+		--certificate-identity-regexp "$(workflow_identity release.yml "refs/tags/v$VERSION")" \
+		--certificate-oidc-issuer "$OIDC_ISSUER" "$vs_d/SHA256SUMS" >/dev/null 2>"$vs_d/cosign.log"; then
+		vs_e=$(tail -n 3 "$vs_d/cosign.log")
+		rm -rf "$vs_d"
+		die "--verify: the signature of v$VERSION's SHA256SUMS does not verify: $vs_e"
+	fi
+	vs_want=$(awk -v f="$vs_f" '$2 == f || $2 == "*" f { print $1 }' "$vs_d/SHA256SUMS")
+	vs_got=$(sha256sum "$vs_d/$vs_f" | awk '{ print $1 }')
+	if [ -z "$vs_want" ] || [ "$vs_want" != "$vs_got" ]; then
+		rm -rf "$vs_d"
+		die "--verify: $vs_f does not match the signed SHA256SUMS"
+	fi
+	tar xzf "$vs_d/$vs_f" -C "$1" --strip-components=1 || { rm -rf "$vs_d"; die "cannot unpack $vs_f"; }
+	rm -rf "$vs_d"
+	log "verified v$VERSION's SHA256SUMS signature and source tarball"
+}
 # First node: which flotila (images, job files) this cluster runs. Resolved
 # before the agents are configured: older releases cannot run every feature.
 if [ "$MODE" = init ]; then
@@ -1122,13 +1179,27 @@ if [ "$MODE" = init ]; then
 	fi
 	[ -n "$VERSION" ] || VERSION=custom
 	[ -n "$IMAGE" ] || IMAGE=ghcr.io/$REPO:$VERSION
+	# --verify: the release's own files, downloaded and checked on every run
+	# (what an earlier run left in /opt/flotila was not necessarily checked).
+	if [ "$P_VERIFY" = true ]; then
+		command -v cosign >/dev/null ||
+			die "--verify needs cosign v3 on this host (https://docs.sigstore.dev/cosign/system_config/installation/); or --no-verify"
+		[ "$VERSION" != custom ] || die "--verify checks a release: pass --version"
+		[ -z "$SRC" ] || [ "$SRC" = "/opt/flotila/v$VERSION" ] ||
+			die "--verify checks the release's files, not --src $SRC (--version VER goes back to the release's)"
+		[ "$IMAGE" = "ghcr.io/$REPO:$VERSION" ] ||
+			die "--verify checks the release's images, not --image $IMAGE (--version VER goes back to the release's)"
+		SRC=''
+	fi
 	if [ -z "$SRC" ]; then
 		SRC=/opt/flotila/v$VERSION
-		if [ ! -f "$SRC/deploy/install.sh" ]; then
+		if [ ! -f "$SRC/deploy/install.sh" ] || [ "$P_VERIFY" = true ]; then
 			log "downloading flotila v$VERSION"
 			rm -rf "$SRC.tmp"
 			mkdir -p "$SRC.tmp"
-			if ! curl -fsSL "https://github.com/$REPO/archive/refs/tags/v$VERSION.tar.gz" -o "$SRC.tgz" ||
+			if [ "$P_VERIFY" = true ]; then
+				fetch_verified_source "$SRC.tmp"
+			elif ! curl -fsSL "https://github.com/$REPO/archive/refs/tags/v$VERSION.tar.gz" -o "$SRC.tgz" ||
 				! tar xzf "$SRC.tgz" -C "$SRC.tmp" --strip-components=1; then
 				rm -rf "$SRC.tmp" "$SRC.tgz"
 				die "cannot download v$VERSION of $REPO"
@@ -1147,6 +1218,14 @@ if [ "$MODE" = init ]; then
 		else
 			EDGE_IMAGE=ghcr.io/$REPO-caddy:$VERSION
 		fi
+	fi
+	if [ "$P_VERIFY" = true ]; then
+		case $EDGE_IMAGE in "ghcr.io/$REPO-caddy:"*) ;; *)
+			die "--verify checks the release's images, not --edge-image $EDGE_IMAGE (--version VER goes back to the release's)" ;;
+		esac
+		verify_image "$IMAGE" release.yml "refs/tags/v$VERSION"
+		verify_image "$EDGE_IMAGE" edge.yml refs/heads/main
+		log "verified the signatures of $IMAGE and $EDGE_IMAGE"
 	fi
 	# Consul ACLs need a release whose jobs carry consul blocks and whose
 	# install.sh hands the edge its token (v0.2.0); with TLS, backups need

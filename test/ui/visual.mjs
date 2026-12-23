@@ -22,8 +22,8 @@
 //
 // Baselines depend on the browser's text rendering: make them with the
 // same Chrome the checks run with. The reference is the chromedp/
-// headless-shell image (see test/ui/first-run.mjs for the wrapper that runs
-// it as CHROME). Node 22+, no npm packages.
+// headless-shell image, run as CHROME=test/ui/chrome-docker.sh (CI does,
+// for information: .github/workflows/ci.yml). Node 22+, no npm packages.
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'

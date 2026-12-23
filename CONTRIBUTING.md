@@ -17,6 +17,38 @@ go test ./...                             # unit tests (also runs the fuzz seeds
 test/integration/run.sh                   # API end to end on a dev Nomad + Consul
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and push to `main`:
+
+| Job | What it checks |
+| --- | --- |
+| go vet + unit tests | gofmt, `go vet` (also with `-tags integration`), `go test -race`, the Terraform provider's build, generated docs and release config |
+| UI build | `npm ci && npm run build` in `web/`; its output is the `ui-dist` artifact the UI jobs use |
+| UI first run + accessibility | `test/ui/first-run.mjs` and `test/ui/a11y.mjs` on the demo in headless Chrome (`test/ui/chrome-docker.sh`), about 4 minutes; a failure fails the change |
+| UI visual comparison (informational) | `test/ui/visual.mjs` against the baselines; a difference is a warning and the `ui-visual-report` artifact, not a failure |
+| dependency vulnerabilities | `govulncheck` of both Go modules (fails on vulnerabilities reachable from our code) and `npm audit --omit=dev --audit-level=high` in `web/` and `docs/` |
+| edge image | a change under `deploy/caddy/` comes with a new `deploy/caddy/VERSION` and builds |
+| docs build | the VitePress site; dead links fail |
+| integration (four parts) | `test/integration/run.sh` on Nomad + Consul from releases.hashicorp.com |
+| docker image | the control plane's image builds |
+| shellcheck | `deploy/*.sh`, `internal/render/*.sh`, `docs/public/cli.sh`, `test/ui/*.sh` |
+
+The same locally:
+
+```sh
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+(cd web && npm audit --omit=dev --audit-level=high)
+CHROME=test/ui/chrome-docker.sh node test/ui/a11y.mjs    # or a local Chrome
+```
+
+govulncheck checks the standard library of the Go version CI installs (the
+`go` line of `go.mod`): after a Go security release, raise that line.
+Dependabot (`.github/dependabot.yml`) proposes Go, npm, GitHub Actions and
+Docker updates weekly, minor and patch versions grouped. Releases
+(`release.yml`) sign the images and files with cosign keyless and attach
+SBOMs: [Verify the release](https://flotila.dev/guide/install#verify-the-release).
+
 ## Fuzzing
 
 The parsers of untrusted input have Go fuzz targets (`func FuzzX(f

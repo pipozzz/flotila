@@ -22,6 +22,15 @@ the known limits are in the
 listed there as a known limit is not a vulnerability by itself; a way
 around a boundary it describes is.
 
+## Signed releases
+
+Release images and files are signed with cosign keyless signatures (GitHub
+Actions OIDC, logged in Rekor) and ship SPDX SBOMs; `bootstrap.sh --verify`
+and `cli.sh --verify` check them. The exact `cosign verify` commands are in
+[Verify the release](https://flotila.dev/guide/install#verify-the-release).
+CI checks dependencies with `govulncheck` and `npm audit`; Dependabot
+proposes updates weekly.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue, pull request or discussion for a

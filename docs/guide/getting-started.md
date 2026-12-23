@@ -355,7 +355,9 @@ checks it against the release's `SHA256SUMS` and puts it in
 `/usr/local/bin` (with sudo when needed; `FLOTILA_BIN_DIR=~/.local/bin`
 picks another directory, `FLOTILA_VERSION=v0.23.0` another release). Or
 download it from the [releases](https://github.com/pipozzz/flotila/releases)
-yourself.
+yourself. With [cosign](https://docs.sigstore.dev/) installed, `sh -s --
+--verify` also checks the release's signature
+([Verify the release](/guide/install#verify-the-release)).
 
 ### Sign in
 

@@ -49,9 +49,9 @@
 // page's name), match a substring of the reported element; every entry
 // needs a reason, and entries that match nothing are reported as stale.
 //
-// Node 22+, no npm packages. CHROME overrides the browser binary (see
-// test/ui/first-run.mjs for a wrapper that runs the chromedp/headless-shell
-// image).
+// Node 22+, no npm packages. CHROME overrides the browser binary
+// (test/ui/chrome-docker.sh runs the pinned chromedp/headless-shell image,
+// as CI does).
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

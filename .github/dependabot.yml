@@ -1,0 +1,37 @@
+# Weekly dependency updates, minor and patch versions grouped into one pull
+# request per ecosystem and directory; major versions come one by one.
+# A deploy/caddy update also needs a new deploy/caddy/VERSION (CI says so).
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/terraform-provider-flotila"]
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directories: ["/web", "/docs"]
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: ["/", "/deploy/caddy"]
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]

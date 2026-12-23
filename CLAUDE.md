@@ -1497,9 +1497,20 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   run.sh's 28-minute go test timeout. Without `FLOTILA_IT_PART` every step
   runs (about 50 minutes).
 - CI (`.github/workflows/ci.yml`): gofmt, vet, unit tests, provider build,
-  UI build, integration test (Nomad/Consul from releases.hashicorp.com,
-  checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`. Keep it
-  green. `release.yml` publishes images and binaries on `v*` tags.
+  UI build, UI first run + accessibility in headless Chrome
+  (`test/ui/chrome-docker.sh`, the pinned chromedp/headless-shell image;
+  `visual.mjs` informational, its report an artifact), govulncheck of both
+  modules (reachable only; it checks the stdlib of go.mod's `go` line, so a
+  Go security release means raising it) and `npm audit --omit=dev
+  --audit-level=high` (web, docs), integration test (Nomad/Consul from releases.hashicorp.com,
+  checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`,
+  `docs/public/cli.sh`, `test/ui/*.sh`. Keep it green. `release.yml`
+  publishes images and binaries on `v*` tags, signed with cosign keyless
+  (`id-token: write` only on the signing jobs) with SBOMs attached;
+  `edge.yml` signs the edge image; `bootstrap.sh`/`cli.sh --verify` check
+  them (docs/guide/install.md#verify-the-release). Actions in release
+  workflows and new ones are pinned by commit SHA (tag in a comment);
+  Dependabot: `.github/dependabot.yml`.
 - Fuzz targets (`func FuzzX` in `*_test.go` next to the parsers: yamlx,
   dotenv, compose, tarsafe, paasimport, app (SPDX, cron, log regex), seal,
   cosign, sigstore, server (templates, escapers, log filter, tar upload,
