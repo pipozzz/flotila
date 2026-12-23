@@ -1463,7 +1463,16 @@ s3check), opt-in classes `webhooks`/`checks`/`contacts`/`gitops`/
 `strictNet(t)`, `SetLookupForTests` for rebinding; migration 3
 `migrateOutbound` allows on upgrade the kinds that had private targets,
 record written once even empty; `server/outbound.go`,
-Hardening card, docs/guide/hardening.md#outbound-requests).
+Hardening card, docs/guide/hardening.md#outbound-requests); node pool
+policy (a guardrail policy's `node_pools`: pool names or globs, `{project}`
+for the project's name, checked for every service's pool (no placement =
+`default`, `prefer` = the pool and `default`), the one-off jobs' pool
+`App.BatchPool` and a database's pool; global policies only may name
+`projects` (`!name` excludes), `app.ForProject` filters and expands them,
+each policy checked on its own so a project's cannot widen the global
+ones; putApp/putDB, plan, violations, export, policy form's pool chips,
+Terraform `policies.node_pools`; `app/policy.go`, `app/placement.go`,
+`server/policies.go`, docs/guide/policies.md#node-pools).
 
 What is planned next: the open GitHub issues.
 

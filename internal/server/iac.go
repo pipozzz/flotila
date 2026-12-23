@@ -714,7 +714,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	if err != nil {
 		return nil, err
 	}
-	policies = append(policies, want.Policies...)
+	policies = app.ForProject(policies, d.Project, want.Policies)
 	violations := func(v app.Violations) *app.Violations {
 		if v.Empty() {
 			return nil

@@ -44,6 +44,15 @@ pool, and its cron jobs, release command and one-off runs go there too.
 Any other mix runs in Nomad's `all` pool with a constraint per service,
 and a service without a placement stays in `default`.
 
+## Who may use a pool
+
+Any deployer may name any pool, unless a [policy](/guide/policies#node-pools)
+lists the pools a project may use (`node_pools`). Saving refuses a service
+or database outside them; for one-off jobs the pool is the one all the
+app's services require, else `default`. To give projects nodes of their
+own, put a global policy like `node_pools: [default, "{project}"]` in
+place and name each project's pool after it.
+
 ## Databases
 
 A database's `placement` (`pool` and `prefer`; no spread, replicas each

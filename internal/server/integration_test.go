@@ -21879,6 +21879,68 @@ envVarGroups:
 		root.must(422, "PUT", hooks+"loop", map[string]any{"url": "http://localhost:9/"})
 	})
 
+	run("node pool policy", func(t *testing.T) {
+		// A global node_pools policy for one project: its own pool and the
+		// default one; a project's own policy narrows it, never widens it.
+		root.t = t
+		const p = "itpool"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		old := root.must(200, "GET", "/api/policies", nil)
+		defer root.call("PUT", "/api/policies", map[string]any{"policies": get(old, "policies")})
+		root.must(422, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "pools", "node_pools": []string{"a/b"}}}})
+		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{map[string]any{"name": "x", "projects": []string{p}, "node_pools": []string{"default"}}}})
+		root.must(200, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "pools", "projects": []string{p}, "node_pools": []string{"default", "{project}"}}}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{map[string]any{"name": "wide", "node_pools": []string{"*"}}}})
+
+		id, other := p+"--prod--web", p+"--prod--gpu"
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+other+"?purge=true", nil)
+		svc := func(pl map[string]any) map[string]any {
+			sv := map[string]any{"name": "web", "port": 80, "count": 0, "cpu": 50, "memory_mb": 64}
+			if pl != nil {
+				sv["placement"] = pl
+			}
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{sv}}
+		}
+		code, out := root.call("PUT", "/api/apps/"+other, svc(map[string]any{"pool": "gpu"}))
+		if code != 422 || !strings.Contains(fmt.Sprint(out), "pools: service web: runs in node pool gpu") {
+			t.Fatalf("another pool: %d %v", code, out)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, svc(nil))                                       // default
+		root.must(200, "PUT", "/api/apps/"+id, svc(map[string]any{"pool": p, "prefer": true})) // its own, falling back to default
+		code, out = root.call("PUT", "/api/dbs/"+p+"--prod--main", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu"}})
+		if code != 422 || !strings.Contains(fmt.Sprint(out), "pools: runs in node pool gpu") {
+			t.Fatalf("db in another pool: %d %v", code, out)
+		}
+
+		// Narrowed by the project to its own pool (warn): the fallback
+		// to default shows up in the violations.
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{map[string]any{"name": "own", "mode": "warn", "node_pools": []string{"{project}"}}}})
+		v := root.must(200, "GET", "/api/projects/"+p+"/policies/violations", nil)
+		if f := get(v, "findings").([]any); len(f) != 1 || get(f[0], "id") != id || !strings.Contains(fmt.Sprint(get(f[0], "warn")), "own: service web: runs in node pool default") {
+			t.Fatalf("violations: %v", v)
+		}
+
+		// Export keeps the rule; plan shows what a change would break.
+		doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil)
+		if !strings.Contains(fmt.Sprint(get(doc, "policies")), "node_pools:[{project}]") {
+			t.Fatalf("export: %v", get(doc, "policies"))
+		}
+		pl := root.must(200, "POST", "/api/plan", map[string]any{"project": p, "environments": map[string]any{
+			"prod": map[string]any{"apps": map[string]any{"web": svc(map[string]any{"pool": "gpu"})}},
+		}})
+		var found bool
+		for _, c := range get(pl, "changes").([]any) {
+			if get(c, "id") == id && strings.Contains(fmt.Sprint(get(c, "policy", "deny")), "runs in node pool gpu") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("plan without the pool finding: %v", pl)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

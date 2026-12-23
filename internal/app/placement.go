@@ -123,3 +123,30 @@ func (p *Placement) String() string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// pools are the node pools a placement may run its instances in: the
+// default pool without one, the pool when required, the pool and the
+// default one (its fallback) when preferred.
+func (p *Placement) pools() []string {
+	switch {
+	case p == nil || p.Pool == "" || p.Pool == DefaultPool:
+		return []string{DefaultPool}
+	case p.Prefer:
+		return []string{p.Pool, DefaultPool}
+	}
+	return []string{p.Pool}
+}
+
+// BatchPool is the pool an app's cron jobs, release command and one-off
+// runs run in (render.batchPool): the pool all its services require,
+// else the default pool.
+func (a *App) BatchPool() string {
+	ps := make([]*Placement, len(a.Services))
+	for i := range a.Services {
+		ps[i] = a.Services[i].Placement
+	}
+	if pool, perGroup := JobPool(ps); pool != "" && !perGroup {
+		return pool
+	}
+	return DefaultPool
+}

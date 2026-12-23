@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +17,9 @@ type Policy struct {
 	Name string `json:"name"`
 	// Environments it applies to; empty: all.
 	Environments []string `json:"environments,omitempty"`
+	// Projects it applies to, global policies only; empty: all. An entry
+	// "!name" leaves that project out.
+	Projects []string `json:"projects,omitempty"`
 	// Mode: deny (default) or warn.
 	Mode string `json:"mode,omitempty"`
 
@@ -46,6 +50,12 @@ type Policy struct {
 	// images, from the image scans' SBOMs (license.go). Checked when an
 	// image is new to the app (server/licenses.go), not on every save.
 	Licenses *LicensePolicy `json:"licenses,omitempty"`
+	// NodePools: the node pools an app's services, one-off jobs and a
+	// database may run in (names or globs with * and ?,
+	// "{project}" for the project's name). "default" is Nomad's default
+	// pool, where everything without a placement runs: list it to allow
+	// that.
+	NodePools []string `json:"node_pools,omitempty"`
 }
 
 const (
@@ -58,6 +68,68 @@ var policyNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 // Warns: the policy only warns.
 func (p *Policy) Warns() bool { return p.Mode == PolicyWarn }
 
+// projectPlaceholder in a node pool pattern stands for the project's name.
+const projectPlaceholder = "{project}"
+
+var poolPatternRe = regexp.MustCompile(`^[a-zA-Z0-9_*?-]*$`)
+
+// validPoolPattern: a pool name or glob (* and ?), optionally with
+// {project}; nothing path.Match could fail on.
+func validPoolPattern(s string) bool {
+	return s != "" && len(s) <= 128 && poolPatternRe.MatchString(strings.ReplaceAll(s, projectPlaceholder, ""))
+}
+
+// allowsPool: pool matches one of the policy's node pool patterns
+// ("{project}" already replaced, ForProject).
+func (p *Policy) allowsPool(pool string) bool {
+	for _, n := range p.NodePools {
+		if ok, _ := path.Match(n, pool); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// CoversProject: a global policy's projects include project.
+func (p *Policy) CoversProject(project string) bool {
+	in, incl := false, false
+	for _, e := range p.Projects {
+		if name, ok := strings.CutPrefix(e, "!"); ok {
+			if name == project {
+				return false
+			}
+			continue
+		}
+		incl = true
+		in = in || e == project
+	}
+	return in || !incl
+}
+
+// ForProject are the policies a project's saves are checked against: the
+// global ones that cover it, then its own, with "{project}" in node pool
+// patterns replaced by its name. Each one is checked on its own, so a
+// project's policy only narrows what the global ones allow.
+func ForProject(global []Policy, project string, own []Policy) []Policy {
+	var out []Policy
+	for _, ps := range [][]Policy{global, own} {
+		for _, p := range ps {
+			if !p.CoversProject(project) {
+				continue
+			}
+			if len(p.NodePools) > 0 {
+				np := make([]string, len(p.NodePools))
+				for i, n := range p.NodePools {
+					np[i] = strings.ReplaceAll(n, projectPlaceholder, project)
+				}
+				p.NodePools = np
+			}
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // AppliesTo: the policy covers environment env.
 func (p *Policy) AppliesTo(env string) bool {
 	return len(p.Environments) == 0 || slices.Contains(p.Environments, env)
@@ -65,7 +137,9 @@ func (p *Policy) AppliesTo(env string) bool {
 
 // Validate checks a policy; envs are the project's environments (nil for
 // the global list: any environment name).
-func (p *Policy) Validate(envs []string) error {
+func (p *Policy) Validate(envs []string) error { return p.validate(envs, false) }
+
+func (p *Policy) validate(envs []string, global bool) error {
 	var errs []error
 	pre := "policy " + p.Name + ": "
 	if !policyNameRe.MatchString(p.Name) {
@@ -79,6 +153,25 @@ func (p *Policy) Validate(envs []string) error {
 			errs = append(errs, fmt.Errorf(pre+"no environment %q", e))
 		} else if err := ValidSegment("environment", e); err != nil {
 			errs = append(errs, errors.New(pre+err.Error()))
+		}
+	}
+	if len(p.Projects) > 0 && !global {
+		errs = append(errs, errors.New(pre+"projects: only in global policies (a project's own cover that project)"))
+	}
+	if len(p.Projects) > 100 {
+		errs = append(errs, errors.New(pre+"projects: at most 100"))
+	}
+	for _, e := range p.Projects {
+		if err := ValidSegment("project", strings.TrimPrefix(e, "!")); err != nil {
+			errs = append(errs, errors.New(pre+"projects: "+err.Error()))
+		}
+	}
+	if len(p.NodePools) > 100 {
+		errs = append(errs, errors.New(pre+"node_pools: at most 100"))
+	}
+	for _, n := range p.NodePools {
+		if !validPoolPattern(n) {
+			errs = append(errs, fmt.Errorf(pre+"node_pools %q: a pool name or glob of letters, digits, -, _, * and ?, or {project}", n))
 		}
 	}
 	for _, r := range p.Registries {
@@ -97,17 +190,23 @@ func (p *Policy) Validate(envs []string) error {
 			errs = append(errs, err)
 		}
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)
 }
 
-// ValidatePolicies checks a list: each policy, and names once.
-func ValidatePolicies(ps []Policy, envs []string) error {
+// ValidatePolicies checks a project's list: each policy, and names once.
+func ValidatePolicies(ps []Policy, envs []string) error { return validatePolicies(ps, envs, false) }
+
+// ValidateGlobalPolicies checks the global list, where a policy may name
+// the projects it covers.
+func ValidateGlobalPolicies(ps []Policy) error { return validatePolicies(ps, nil, true) }
+
+func validatePolicies(ps []Policy, envs []string, global bool) error {
 	var errs []error
 	for i := range ps {
-		if err := ps[i].Validate(envs); err != nil {
+		if err := ps[i].validate(envs, global); err != nil {
 			errs = append(errs, err)
 		}
 		for _, o := range ps[:i] {
@@ -135,7 +234,7 @@ func imageTag(image string) (tag string, digest bool) {
 // CheckApp lists what in a breaks the policy (a is checked as deployed:
 // with defaults).
 func (p *Policy) CheckApp(a *App) []string {
-	var out []string
+	var out, svPools []string
 	if a.Source == nil && a.Image != "" {
 		out = append(out, p.checkImage("", a.Image)...)
 	}
@@ -168,6 +267,20 @@ func (p *Policy) CheckApp(a *App) []string {
 		if p.Backups && len(sv.Volumes) > 0 && a.Backup == nil {
 			out = append(out, pre+"has volumes: set a backup schedule")
 		}
+		if len(p.NodePools) > 0 {
+			for _, pool := range sv.Placement.pools() {
+				svPools = append(svPools, pool)
+				if !p.allowsPool(pool) {
+					out = append(out, fmt.Sprintf(pre+"runs in node pool %s, allowed: %s", pool, strings.Join(p.NodePools, ", ")))
+				}
+			}
+		}
+	}
+	if len(p.NodePools) > 0 && len(a.Services) > 0 {
+		// Reported once: a pool a service runs in is named above.
+		if pool := a.BatchPool(); !slices.Contains(svPools, pool) && !p.allowsPool(pool) {
+			out = append(out, fmt.Sprintf("cron jobs, release command and one-off runs run in node pool %s (they follow the services only when all require the same pool), allowed: %s", pool, strings.Join(p.NodePools, ", ")))
+		}
 	}
 	return out
 }
@@ -199,6 +312,13 @@ func (p *Policy) CheckDB(d *Database) []string {
 	}
 	if p.Backups && d.Backup == nil && !Kinds[d.Kind].NoBackup {
 		out = append(out, "set a backup schedule")
+	}
+	if len(p.NodePools) > 0 {
+		for _, pool := range d.Placement.pools() {
+			if !p.allowsPool(pool) {
+				out = append(out, fmt.Sprintf("runs in node pool %s, allowed: %s", pool, strings.Join(p.NodePools, ", ")))
+			}
+		}
 	}
 	return out
 }

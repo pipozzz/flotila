@@ -407,6 +407,16 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   text that is not one counts as `unknown`, so it can be denied rather
   than silently pass. The CSV export quotes formula-like cells, as the
   package data comes from whoever built the image.
+- **Node pool policy** (`node_pools` in `app/policy.go`): a guardrail
+  rule rather than an ACL on pools, so it gets environments, deny/warn,
+  plan and the violations list for free. A policy is checked on its own,
+  so a project's policy (its admins') only narrows the global ones; the
+  global list scopes a policy by `projects` (`!name` excludes) and
+  `{project}` in a pattern, so one global policy reserves a pool per
+  project without listing every project. `default` is a pool like any
+  other (no placement = `default`, `prefer` = the pool and `default`) and
+  the app's one-off jobs count with the pool `render.batchPool` gives
+  them (`App.BatchPool`), since they run there.
 - **The Edge page** reads no Consul: the control plane's ACL is Nomad
   only, and giving it Consul KV access (where the certificates and their
   private keys live) for a status page is the wrong trade. Routes come

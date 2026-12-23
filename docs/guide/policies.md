@@ -21,6 +21,7 @@ There are two lists:
 |---|---|
 | `name` | lowercase letters, digits and dashes; shown in every message |
 | `environments` | the environments it covers; empty: all of them |
+| `projects` | global policies only: the projects it covers, `!name` to leave one out; empty: all of them |
 | `mode` | `deny` (default): a save that breaks it is refused with 422; `warn`: the save goes through and the response lists `warnings` |
 | `registries` | an app's image starts with one of these prefixes (`ghcr.io/acme/`); images flotila builds from git are not checked |
 | `no_latest` | an image names a tag other than `latest` (or a digest) |
@@ -31,6 +32,7 @@ There are two lists:
 | `max_memory_max_mb` | what an app service's instance may use: its [`memory_max_mb`](/guide/concepts#memory-above-the-reservation), or `memory_mb` without one (`max_memory_mb` caps the reservation alone) |
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
 | `licenses` | `allow` and/or `deny` lists of SPDX license identifiers for the packages in an app's image, from its [SBOM](/guide/scanning#licenses); see [Licenses](#licenses) |
+| `node_pools` | the [node pools](/guide/placement) the project's services, one-off jobs and databases may run in: names or globs (`*`, `?`), `{project}` for the project's name; see [Node pools](#node-pools) |
 
 A policy needs at least one rule. Apps and databases are checked as they
 would be deployed, with defaults filled in (a service without `memory_mb`
@@ -52,6 +54,49 @@ policies:
     mode: warn
     max_memory_mb: 2048
 ```
+
+## Node pools
+
+Node pools are how projects get nodes of their own
+([placement](/guide/placement)). Without a policy any deployer may name
+any pool in a service's `placement`, so a pool keeps projects apart only
+by convention. A `node_pools` rule lists the pools a project may use:
+
+```yaml
+# global policies (System page, PUT /api/policies)
+policies:
+  - name: own-pools
+    projects: ["!ml"]            # every project but ml
+    node_pools: [default, "{project}"]
+  - name: ml-pools
+    projects: [ml]
+    node_pools: [default, "gpu-*"]
+```
+
+With these, project `shop` runs in `default` and in a pool named `shop`,
+and no other project can place anything in `shop`'s pool; `ml` gets the
+`gpu-…` pools.
+
+- **What is checked**: every service's pool, a database's pool, and the
+  pool of the app's cron jobs, release command and one-off runs (the pool
+  all its services require, else `default`).
+- **`default`** is Nomad's pool of nodes that name none: everything
+  without a `placement` runs there. It is a pool like the others: leave it
+  out of the list to make every service and database name an allowed pool.
+- **`prefer`** falls back to `default` when the pool is full, so a
+  preferred pool needs both the pool and `default` allowed.
+- **Globs** match the whole name: `team-*`, `gpu-?`. `{project}` is
+  replaced with the project's name before matching, so one global policy
+  gives each project its own pool.
+- **The global list is the one that isolates.** A project's own policy is
+  set by the project's admins and can only narrow what the global ones
+  allow: every policy is checked on its own, so `node_pools: ["*"]` in a
+  project lifts nothing. Policies only cover a project's saves; a global
+  admin decides which pools exist and what runs in them, and platform
+  jobs (builds, backups, scans) run where flotila places them.
+- **[Autoscaling groups](/guide/autoscaling)** serve a pool for whoever
+  may use it: to reserve an autoscaled pool for one project, name it in
+  that project's allowed pools only.
 
 ## Licenses
 
@@ -142,7 +187,8 @@ approved and replayed.
 ## Who changes them
 
 Global policies need a global admin; a project's policies need an admin
-of the project, so a deployer cannot lift the rule that limits them.
+of the project, so a deployer cannot lift the rule that limits them. Only
+a global policy may name `projects`: a project's own cover that project.
 Leaving `policies` out of a project PUT (or of `flotila.yaml`) keeps
 them; an empty list removes them. Removing an environment from the
 project removes it from the policies' lists (a policy left with none of
