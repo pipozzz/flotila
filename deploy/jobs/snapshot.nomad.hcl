@@ -57,8 +57,9 @@ job "flotila-snapshot" {
       config {
         image      = "hashicorp/nomad:2.1" # the CLI of the version bootstrap.sh installs
         entrypoint = ["/bin/sh", "-c"]
-        # The workload identity's token, or the stored one (Nomad < 2.0).
-        args = ["NOMAD_TOKEN=\"$${SNAPSHOT_TOKEN:-$(cat /secrets/nomad_token)}\" nomad operator snapshot save /alloc/data/nomad.snap"]
+        # The stored token (Nomad < 2.0), else the workload identity's. No
+        # "${" here: Nomad interpolates the task config again at start.
+        args = ["t=$SNAPSHOT_TOKEN; [ -n \"$t\" ] || t=$(cat /secrets/nomad_token); NOMAD_TOKEN=$t nomad operator snapshot save /alloc/data/nomad.snap"]
       }
       env {
         NOMAD_ADDR = var.nomad_addr
