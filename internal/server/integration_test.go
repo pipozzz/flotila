@@ -67,6 +67,7 @@ import (
 	"github.com/pipozzz/flotila/internal/gitforge/forgetest"
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/registry"
 	"github.com/pipozzz/flotila/internal/registry/regtest"
 	"github.com/pipozzz/flotila/internal/render"
@@ -21273,8 +21274,6 @@ envVarGroups:
 		// headers, a failure with backoff, delivery of the chained events,
 		// audit_stream_failed after three failures, the test send, removal.
 		root.t = t
-		auditDialGuard = false // the receiver is on 127.0.0.1
-		defer func() { auditDialGuard = true }()
 		var mu sync.Mutex
 		var bodies [][]byte
 		var hdrs []http.Header
@@ -21843,6 +21842,41 @@ envVarGroups:
 				t.Fatalf("project counts %v, %d apps in staging", get(p, "apps"), staging)
 			}
 		}
+	})
+
+	run("outbound requests", func(t *testing.T) {
+		// The outbound guard: metadata and private literals refused when
+		// saved, the admin's opt-in for checks, loopback refused once the
+		// tests' hook is off (netguard_hook_test.go).
+		root.t = t
+		const p = "itout"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("PUT", "/api/hardening", map[string]any{"outbound_private": []string{}})
+		h := root.must(200, "GET", "/api/hardening", nil)
+		if fmt.Sprint(get(h, "outbound_private")) != "[]" || !strings.Contains(fmt.Sprint(get(h, "outbound_classes")), "checks") {
+			t.Fatalf("hardening: %v", h)
+		}
+		root.must(422, "PUT", "/api/hardening", map[string]any{"outbound_private": []string{"nope"}})
+		hooks := "/api/projects/" + p + "/webhooks/"
+		root.must(422, "PUT", hooks+"meta", map[string]any{"url": "http://169.254.169.254/latest/meta-data/"})
+		root.must(422, "PUT", hooks+"priv", map[string]any{"url": "http://10.0.0.5/hook"})
+		chk := "/api/checks/" + p + "--internal"
+		root.must(422, "PUT", chk, map[string]any{"target": "http://10.0.0.5/health", "paused": true})
+		root.must(422, "PUT", chk, map[string]any{"type": "tcp", "target": "169.254.169.254:80", "paused": true})
+		h = root.must(200, "PUT", "/api/hardening", map[string]any{"outbound_private": []string{"checks"}})
+		if fmt.Sprint(get(h, "outbound_private")) != "[checks]" {
+			t.Fatalf("opt-in: %v", h)
+		}
+		root.must(200, "PUT", chk, map[string]any{"target": "http://10.0.0.5/health", "paused": true})
+		defer root.call("DELETE", chk, nil)
+		root.must(422, "PUT", chk, map[string]any{"type": "tcp", "target": "10.0.0.5:4646", "paused": true}) // Nomad's port
+		root.must(422, "PUT", hooks+"priv", map[string]any{"url": "http://10.0.0.5/hook"})                   // webhooks not allowed
+		// Loopback without the tests' hook: refused when saved and when run.
+		prev := netguard.AllowLoopbackForTests(false)
+		defer netguard.AllowLoopbackForTests(prev)
+		root.must(422, "PUT", "/api/checks/"+p+"--loop", map[string]any{"target": "http://127.0.0.1:9/", "paused": true})
+		root.must(422, "PUT", hooks+"loop", map[string]any{"url": "http://localhost:9/"})
 	})
 
 	run("delete", func(t *testing.T) {

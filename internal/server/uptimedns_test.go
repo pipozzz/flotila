@@ -92,7 +92,7 @@ func TestRunDNS(t *testing.T) {
 		}
 		return []string{"10.0.0.1"}, nil
 	}
-	c := &store.Check{Type: "dns", Target: "app.example.com", DNS: &store.DNSCheck{Resolver: "10.0.0.53", Values: []string{"10.0.0.1"}}}
+	c := &store.Check{Type: "dns", Target: "app.example.com", DNS: &store.DNSCheck{Resolver: "192.0.2.53", Values: []string{"10.0.0.1"}}}
 	if err := validCheck(c); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRunDNS(t *testing.T) {
 	if res := probe(context.Background(), c); res.OK || !strings.Contains(res.Error, "no such host") {
 		t.Fatalf("lookup error: %+v", res)
 	}
-	if asked[0] != "10.0.0.53:53 A app.example.com" {
+	if asked[0] != "192.0.2.53:53 A app.example.com" {
 		t.Fatalf("asked %v", asked)
 	}
 	// The edge never gets it.

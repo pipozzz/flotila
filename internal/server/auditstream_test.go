@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -74,9 +75,11 @@ func newTestPKI(t *testing.T) testPKI {
 		clientPEM: string(cc), clientKey: string(ck), pool: pool}
 }
 
+// noDialGuard lets loopback through again (the receivers listen on
+// 127.0.0.1) after a test's strictNet.
 func noDialGuard(t *testing.T) {
-	auditDialGuard = false
-	t.Cleanup(func() { auditDialGuard = true })
+	prev := netguard.AllowLoopbackForTests(true)
+	t.Cleanup(func() { netguard.AllowLoopbackForTests(prev) })
 }
 
 func TestCheckAuditSink(t *testing.T) {
@@ -226,6 +229,7 @@ func TestAuditHeadersFollowURL(t *testing.T) {
 // The dial guard checks the address dialled (after DNS), metadata
 // services outside link-local too.
 func TestAuditDialGuard(t *testing.T) {
+	strictNet(t)
 	ctl := auditDialer().Control
 	for _, a := range []string{"127.0.0.1:443", "[::1]:443", "169.254.169.254:80", "[fd00:ec2::254]:80", "100.100.100.200:80",
 		"168.63.129.16:80", "0.0.0.0:80", "[::ffff:127.0.0.1]:80", "224.0.0.1:514"} {
@@ -499,6 +503,7 @@ func TestSendAuditHTTP(t *testing.T) {
 	evs := chained(3)
 
 	// The dial guard refuses loopback addresses.
+	strictNet(t)
 	if err := sendAudit(context.Background(), k, sec, evs); err == nil || !strings.Contains(err.Error(), "refused") || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("loopback: %v", err)
 	}

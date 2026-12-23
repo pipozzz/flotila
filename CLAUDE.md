@@ -1447,7 +1447,21 @@ fleets (#550: `GET /api/apps|dbs|projects` in one pass: specs via
 from `allContents` once; the app list's `databases` links feed the
 environment map; UI `inEnv` index, `lib/lists.svelte.js` (50-row pages,
 debounced filters), `MoreRows.svelte`; `?mock&large` and
-`test/ui/perf.mjs`; docs/guide/ui.md#large-fleets).
+`test/ui/perf.mjs`; docs/guide/ui.md#large-fleets); outbound request
+guard against SSRF (`internal/netguard`: a policy's dialer resolves, checks
+and dials the checked address, `Control` re-checks; loopback, link-local,
+cloud metadata, multicast and Nomad/Consul ports (+ `NOMAD_ADDR`/
+`CONSUL_HTTP_ADDR`) always refused, private ranges by policy; clients cap
+redirects at 5, no https→http, no env proxy; `ReadAll` size limit;
+`netguard.Private` for admins' integrations and secret stores (channels,
+SMTP, audit sinks, templates, SSO, CI issuers, git forges, registries,
+s3check), opt-in classes `webhooks`/`checks`/`contacts`/`gitops`/
+`log_drains` set by admins in hardening's `outbound_private`
+(`flotila/outbound-policy`, cached 30 s), save-time 422s via `CheckURL`/
+`checkHostPort` (also edge probes, drains, database imports); tests:
+`AllowLoopbackForTests` in `netguard_hook_test.go` per package,
+`strictNet(t)`, `SetLookupForTests` for rebinding; `server/outbound.go`,
+Hardening card, docs/guide/hardening.md#outbound-requests).
 
 What is planned next: the open GitHub issues.
 

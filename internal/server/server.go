@@ -102,7 +102,9 @@ type Server struct {
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
 	st := store.New(c)
 	st.OnLease(cp.noteLease)
-	return &Server{nomad: c, store: st, token: token, build: build}
+	s := &Server{nomad: c, store: st, token: token, build: build}
+	s.initOutbound()
+	return s
 }
 
 // Bootstrap ensures the system namespace exists. Creating it needs a

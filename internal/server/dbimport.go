@@ -19,13 +19,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -102,6 +105,18 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpErr(w, 422, err)
 		return
+	}
+	// The import job runs on a node: a literal loopback, link-local or
+	// metadata address or a cluster port is refused here (names resolve
+	// there; netguard, docs/guide/hardening.md#outbound-requests).
+	for _, h := range strings.Split(src.Hosts, ",") {
+		if !strings.Contains(strings.TrimPrefix(h, "["), ":") || strings.HasSuffix(h, "]") {
+			h = net.JoinHostPort(strings.Trim(h, "[]"), strconv.Itoa(src.Port))
+		}
+		if err := checkHostPort(netguard.Private, h); err != nil {
+			httpErr(w, 422, fmt.Errorf("url: %w", err))
+			return
+		}
 	}
 	if d.Restoring() || d.Upgrading() {
 		httpErr(w, 409, errors.New("the database is still being filled; wait for it"))

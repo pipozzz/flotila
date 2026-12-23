@@ -45,6 +45,10 @@ it on the **Components** page.
 | `syslog` | `tcp://host:port`, `udp://host:port` or `tls://host:port` | none | RFC 5424, facility local0, severity from the level, app name = job ID, proc ID = service; one line each, newline-framed over TCP |
 | `http` | the endpoint | none, user + password (basic) or a bearer token | NDJSON batches: one JSON object a line with `timestamp`, `message`, `level`, `project`, `environment`, `app`, `group`, `task`, `alloc`, `node`, `stream`, `trace_id` |
 
+A destination on a private network needs an admin to allow `log_drains`
+under [outbound requests](/guide/hardening#outbound-requests); loopback and
+cloud metadata addresses are refused when the drain is saved.
+
 `min_level`: `info` drops debug lines, `warn` keeps warnings and errors,
 `error` only errors; empty sends everything (lines without a recognized
 level count as info).

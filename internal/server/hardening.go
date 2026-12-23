@@ -280,6 +280,10 @@ type hardeningView struct {
 	Dev          bool   `json:"dev"`
 	// OpenPaths: what stays reachable from anywhere under the allowlist.
 	OpenPaths []string `json:"open_paths"`
+	// OutboundPrivate: the kinds of outbound requests allowed to reach
+	// private networks (outbound.go); OutboundClasses: every such kind.
+	OutboundPrivate []string `json:"outbound_private"`
+	OutboundClasses []string `json:"outbound_classes"`
 }
 
 func (s *Server) hardeningState(r *http.Request) (hardeningView, error) {
@@ -291,8 +295,13 @@ func (s *Server) hardeningState(r *http.Request) (hardeningView, error) {
 	if err != nil {
 		return hardeningView{}, err
 	}
+	outPriv, err := s.readOutbound()
+	if err != nil {
+		return hardeningView{}, err
+	}
 	v := hardeningView{RootToken: mode, RootTokenRestricted: mode == rootBreakGlass && admins > 0, Admins: admins,
-		AdminAllow: adminAllowView(item), Dev: s.dev, OpenPaths: adminOpenPaths}
+		AdminAllow: adminAllowView(item), Dev: s.dev, OpenPaths: adminOpenPaths,
+		OutboundPrivate: outPriv, OutboundClasses: outboundClasses}
 	if a := s.requestAddr(r); a.IsValid() {
 		v.YourAddress = a.String()
 	}
@@ -337,12 +346,15 @@ func (s *Server) getHardening(w http.ResponseWriter, r *http.Request) {
 type hardeningPut struct {
 	RootToken  *string   `json:"root_token"`
 	AdminAllow *[]string `json:"admin_allow"`
+	// OutboundPrivate: the outbound request kinds that may reach private
+	// networks (outboundClasses).
+	OutboundPrivate *[]string `json:"outbound_private"`
 	// Confirm: save an allowlist that leaves out the caller's address.
 	Confirm bool `json:"confirm"`
 }
 
-// PUT /api/hardening {"root_token","admin_allow","confirm"} (admin; an
-// omitted field stays as it is)
+// PUT /api/hardening {"root_token","admin_allow","outbound_private","confirm"}
+// (admin; an omitted field stays as it is)
 func (s *Server) putHardening(w http.ResponseWriter, r *http.Request) {
 	var b hardeningPut
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&b); err != nil {
@@ -363,6 +375,14 @@ func (s *Server) putHardening(w http.ResponseWriter, r *http.Request) {
 	if b.AdminAllow != nil {
 		var err error
 		if list, item, err = normalizeAdminAllow(*b.AdminAllow); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
+	var outPriv []string
+	if b.OutboundPrivate != nil {
+		var err error
+		if outPriv, err = normalizeOutbound(*b.OutboundPrivate); err != nil {
 			httpErr(w, 422, err)
 			return
 		}
@@ -405,6 +425,13 @@ func (s *Server) putHardening(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notes = append(notes, "admin allowlist "+cmp.Or(item, "off"))
+	}
+	if b.OutboundPrivate != nil {
+		if err := s.putOutbound(outPriv); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+		notes = append(notes, "private networks for outbound "+cmp.Or(strings.Join(outPriv, " "), "none"))
 	}
 	if len(notes) > 0 {
 		note := strings.Join(notes, ", ")

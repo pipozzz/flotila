@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
@@ -25,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -229,11 +231,11 @@ func pushoverMessage(c *store.Channel, e event) map[string]any {
 // cancels the retries of the emergency message it sent when it fired.
 func sendPushover(c *store.Channel, e event) error {
 	if e.Resolved && pushoverEmergency(e) {
-		if err := post(pushoverURL+"/1/receipts/cancel_by_tag/"+pushoverTag(e)+".json", map[string]string{"token": c.Token}, http.Header{}); err != nil {
+		if err := post(c, pushoverURL+"/1/receipts/cancel_by_tag/"+pushoverTag(e)+".json", map[string]string{"token": c.Token}, http.Header{}); err != nil {
 			slog.Info("notify: pushover emergency not cancelled", "channel", c.Name, "err", err)
 		}
 	}
-	return post(pushoverURL+"/1/messages.json", pushoverMessage(c, e), http.Header{})
+	return post(c, pushoverURL+"/1/messages.json", pushoverMessage(c, e), http.Header{})
 }
 
 // matrixMessage is an m.room.message: plain text in body, the title in
@@ -271,7 +273,7 @@ func matrixTxnID(e event) string {
 // (PUT /_matrix/client/v3/rooms/{room}/send/m.room.message/{txnId}).
 func sendMatrix(c *store.Channel, e event) error {
 	target := c.URL + "/_matrix/client/v3/rooms/" + url.PathEscape(c.Chat) + "/send/m.room.message/" + matrixTxnID(e)
-	return sendJSON("PUT", target, matrixMessage(e), http.Header{"Authorization": {"Bearer " + c.Token}})
+	return sendJSON(c, "PUT", target, matrixMessage(e), http.Header{"Authorization": {"Bearer " + c.Token}})
 }
 
 // opsgenieAlias is the alert's alias: one per alert condition (so the
@@ -326,13 +328,13 @@ func sendOpsgenie(c *store.Channel, e event) error {
 	}
 	hdr := http.Header{"Authorization": {"GenieKey " + c.Token}}
 	closeAlert := func() error {
-		return post(base+"/v2/alerts/"+url.PathEscape(opsgenieAlias(e))+"/close?identifierType=alias",
+		return post(c, base+"/v2/alerts/"+url.PathEscape(opsgenieAlias(e))+"/close?identifierType=alias",
 			map[string]string{"source": "flotila", "note": truncRunes(e.title(), 25000)}, hdr)
 	}
 	if e.Resolved {
 		return closeAlert()
 	}
-	if err := post(base+"/v2/alerts", opsgenieAlert(e), hdr); err != nil {
+	if err := post(c, base+"/v2/alerts", opsgenieAlert(e), hdr); err != nil {
 		return err
 	}
 	if e.severity() == 1 {
@@ -381,16 +383,23 @@ func sendMailBytes(c *store.Channel, msg []byte) error {
 // 4xx replies) rather than being permanent (5xx: auth, recipients).
 func sendMailOnce(c *store.Channel, msg []byte) (temp bool, err error) {
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
-	d := &net.Dialer{Timeout: 10 * time.Second}
+	// The SMTP server is an admin's channel: private networks allowed,
+	// never loopback, metadata or the cluster's ports (netguard).
+	dial := netguard.Private.Dialer(10 * time.Second)
 	cfg := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
-	var conn net.Conn
-	if c.TLS == "tls" {
-		conn, err = tls.DialWithDialer(d, "tcp", addr, cfg)
-	} else {
-		conn, err = d.Dial("tcp", addr)
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
-		return true, err
+		return !netguard.Refused(err), err
+	}
+	if c.TLS == "tls" {
+		tc := tls.Client(conn, cfg)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return true, err
+		}
+		conn = tc
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))

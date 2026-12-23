@@ -166,6 +166,10 @@ curl -X PUT $FLOTILA/api/projects/shop/webhooks/ci -H "Authorization: Bearer $TO
   -d '{"url":"https://ci.example.com/hooks/flotila","events":["deploy_succeeded","deploy_failed"]}'
 ```
 
+A URL on a private network (`10.0.0.0/8` and friends) needs an admin to
+allow `webhooks` under [outbound requests](/guide/hardening#outbound-requests);
+loopback and cloud metadata addresses are always refused.
+
 The answer to the create (and to `rotate_secret`) is the only time the
 secret is shown. A new webhook starts with the events from then on.
 Deleting a project deletes its webhooks.

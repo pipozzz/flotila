@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/netguard"
 )
 
 // Kinds of forges.
@@ -41,7 +43,7 @@ type Forge struct {
 
 // Client is the HTTP client new forges use (tests swap it for one that
 // trusts their TLS fakes).
-var Client = &http.Client{Timeout: 20 * time.Second}
+var Client = netguard.Private.Client(20 * time.Second)
 
 // New returns a forge client; url is the instance's web address.
 func New(kind, base, token string) *Forge {
@@ -91,7 +93,7 @@ func (f *Forge) call(ctx context.Context, method, path string, in, out any) erro
 	}
 	c := f.HTTP
 	if c == nil {
-		c = http.DefaultClient
+		c = Client
 	}
 	resp, err := c.Do(req)
 	if err != nil {

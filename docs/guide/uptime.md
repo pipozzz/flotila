@@ -76,7 +76,11 @@ the result (also when paused).
 The checks run from inside the cluster, so they see what a visitor from
 the internet would see only for public URLs going through the edge. A
 check of an internal address (a database port, a service on a private
-network) works as well, but does not prove the edge or DNS work.
+network) needs an admin to allow `checks` under
+[outbound requests](/guide/hardening#outbound-requests) first (until then
+it is refused, 422 when saved); it does not prove the edge or DNS work.
+Loopback, link-local and cloud metadata addresses and Nomad's and
+Consul's ports are always refused.
 
 ## Check types
 

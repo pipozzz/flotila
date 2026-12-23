@@ -24,6 +24,9 @@ curl -X PUT $FLOTILA_URL/api/projects/shop/gitops -H "Authorization: Bearer $TOK
 | A repository of a [GitLab or Gitea connection](/guide/gitlab) | `git`, `repo`, `branch`, `path` | flotila adds the repository's webhook when you save |
 | Any URL | `url` (http or https) | none: read every `interval` |
 
+A `url` on a private network needs an admin to allow `gitops` under
+[outbound requests](/guide/hardening#outbound-requests).
+
 `branch` defaults to `main` and `path` to `flotila.yaml`. Besides pushes,
 the file is read every `interval` (default `5m`, from `1m` to `24h`). One
 control-plane replica at a time checks a project.

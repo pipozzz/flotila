@@ -90,7 +90,8 @@ func cliEscapes(raw []byte) ([]byte, error) {
 var errGitOpsBusy = errors.New("a sync of this project is in progress; try again in a minute")
 
 // gitopsHTTP reads url sources.
-var gitopsHTTP = &http.Client{Timeout: 20 * time.Second}
+// (private networks only when an admin allows "gitops"; outbound.go).
+var gitopsHTTP = optIn(outGitOps).Client(20 * time.Second)
 
 // GitOps checks the projects that follow a file in git.
 func (s *Server) GitOps(ctx context.Context, every time.Duration) {
@@ -461,6 +462,12 @@ func (s *Server) putGitOps(w http.ResponseWriter, r *http.Request) {
 	if err := cfg.Validate(); err != nil {
 		httpErr(w, 422, err)
 		return
+	}
+	if cfg.URL != "" {
+		if err := optIn(outGitOps).CheckURL(cfg.URL); err != nil {
+			httpErr(w, 422, fmt.Errorf("url: %w", err))
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()

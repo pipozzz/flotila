@@ -135,6 +135,10 @@ func (s *Server) addStatusSubscriber(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("webhook: an http(s) URL"))
 			return
 		}
+		if err := optIn(outWebhooks).CheckURL(b.Webhook); err != nil {
+			httpErr(w, 422, fmt.Errorf("webhook: %w", err))
+			return
+		}
 		sub := &store.StatusSubscriber{ID: randomHexID(), Kind: "webhook", URL: u.String(), Secret: randomHex(24), Confirmed: true, Created: now, By: who(r).Name}
 		if err := s.saveSubscriber(p, sub); err != nil {
 			httpErr(w, 422, err)

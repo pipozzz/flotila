@@ -22,6 +22,8 @@ The [security model](/reference/security-model) says what these protect against.
 6. Run the cluster on a [private network you trust](#what-travels-in-plain-text),
    and keep a [backup repository](/guide/disaster-recovery) at another
    provider.
+7. Allow [outbound requests](#outbound-requests) to private networks only
+   for the kinds that need them (uptime checks of internal services).
 
 ## The root token
 
@@ -201,6 +203,63 @@ control plane directly, past the admin allowlist. Mitigate it:
   network.
 - **Keep the Consul API on loopback**: do not change `client_addr`;
   anything that can reach it on a node can read the catalog.
+
+## Outbound requests
+
+flotila's control plane connects to addresses that users give: webhooks,
+notification channels, uptime checks, Git servers, registries, secret
+stores, SSO providers and more. So that none of them can be used to reach
+what only the cluster should (server-side request forgery), every such
+connection goes through one guard. It checks the address the connection is
+actually made to, after the name is resolved, so a name that points
+somewhere harmless when it is saved and at an internal address later (DNS
+rebinding) is refused at connect time, and each redirect is checked the
+same way (at most 5, never from https back to http).
+
+**Always refused**, for every feature:
+
+- loopback (`127.0.0.0/8`, `::1`, `localhost`), unspecified and multicast
+  addresses;
+- link-local addresses (`169.254.0.0/16`, `fe80::/10`), which include the
+  cloud metadata service `169.254.169.254`, and the metadata addresses
+  outside it (`fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`);
+- Nomad's and Consul's ports (4646-4648, 8300-8302, 8500-8503, 8600) on
+  private addresses, and the control plane's own `NOMAD_ADDR` /
+  `CONSUL_HTTP_ADDR` when they are addresses.
+
+**Private networks** (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+`100.64.0.0/10`, `fc00::/7`) depend on who sets the address:
+
+| Allowed | Feature |
+| --- | --- |
+| always | notification channels (incl. SMTP, Gotify, Matrix, ntfy), audit log sinks, template registries, SSO providers and SAML metadata, CI trust issuers, GitLab/Gitea connections, image registries (the build registry is private), backup and registry storage, a project's secret stores (Vault, 1Password Connect, Infisical usually run on the private network) |
+| only when allowed below | `webhooks`: a project's outgoing webhooks and status page subscribers' webhooks · `checks`: uptime checks (http, http-steps, tcp, the resolver of dns checks) · `contacts`: users' own contact methods · `gitops`: GitOps url sources · `log_drains`: log drains |
+
+An admin allows a kind under **Users → Hardening → Outbound requests to
+private networks**, or through the API:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $TOKEN" https://admin.example.com/api/hardening \
+  -d '{"outbound_private": ["checks"]}'
+```
+
+Saving a URL that names a refused address answers 422 at once; a name
+that resolves to one fails when flotila connects (the check result, the
+webhook delivery or the notification error says `refused address …`).
+
+What the guard does not cover:
+
+- requests flotila sends with **fixed hosts** (Hetzner, DigitalOcean,
+  Cloudflare, Route 53, GitHub, Slack-style services, Sigstore) and to
+  **internal addresses it reads from Nomad and Consul** (central logs,
+  metrics, allocations for deploy verification and insights);
+- what runs **on the nodes** instead of the control plane: uptime checks
+  from `edge` locations (curl on the edge nodes), log drains (sent by the
+  log collector) and database imports (a job). Their addresses are checked
+  when saved, so an IP literal is refused, but a name resolved on the node
+  is not;
+- `HTTP_PROXY`/`HTTPS_PROXY` are not used for guarded requests (a proxy
+  would hide the address); give the control plane direct outbound access.
 
 ## Also worth doing
 
