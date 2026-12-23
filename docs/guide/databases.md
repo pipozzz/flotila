@@ -124,6 +124,43 @@ environment and the app is redeployed with it:
 | `pooled` | through the [connection pooler](/guide/database-replicas#connection-pooler) |
 | `role` | a [user of the app's own](/guide/database-users#users-per-app): `owner`, `readwrite` or `readonly` |
 
+### Create and link in one go
+
+The UI links a database from either side, without leaving the form:
+
+- **App form → Databases → New database**: pick the engine (postgres by
+  default), optionally a version, the database's name and the variable.
+  On save the database is created first (with daily backups), then the
+  app is saved with the link, like `flotila init` does it. If the
+  database cannot be created, the app is not saved and the form says why.
+  A database that was created stays when the app's save then fails: the
+  form shows it as an ordinary link, so saving again does not create it
+  twice.
+- **Database form → Link to apps**: tick apps of the environment; each
+  one gets the link once the database's record exists (it need not run
+  yet).
+- **Database page → Linked apps → Link an app**: the same picker for a
+  database that exists (deployers).
+
+The variable is the kind's default (`DATABASE_URL`, `REDIS_URL`, …); when
+the app already uses it for another database, the database's name goes in
+front of it (`CACHE_REDIS_URL`). There is no route of its own for this:
+the UI reads each app (`GET /api/apps/{id}`) and sends one `PATCH
+/api/apps/{id}` with its `databases` list plus the new link and the
+app's ETag as `If-Match`, so roles, approvals in protected environments,
+freezes, policies and the audit log apply per app as for any other change.
+A script does the same:
+
+```sh
+etag=$(curl -s -H "Authorization: Bearer $T" "$F/api/apps/shop--production--web" | jq -r .etag)
+curl -X PATCH -H "Authorization: Bearer $T" -H "If-Match: $etag" \
+  "$F/api/apps/shop--production--web" \
+  -d '{"databases":[{"db":"shop--production--main"},{"db":"shop--production--cache"}]}'
+```
+
+`databases` in a PATCH replaces the whole list, so send the links the app
+has too.
+
 Databases are private to the cluster: the edge does not route them. To
 reach one from your machine, use `flotila proxy` or
 [`flotila db connect`](/guide/database-users#temporary-credentials) (see

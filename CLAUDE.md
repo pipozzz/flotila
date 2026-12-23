@@ -1523,7 +1523,14 @@ env, safety, previews, cost, notify, integrations, danger; a rail, a select
 on narrow screens, the bare address opens General, every card in exactly one
 section of `web/src/lib/projectSettings.js`, which also gives the command
 palette an item per section and card; `routes/Project.svelte`,
-docs/guide/ui.md#project-settings).
+docs/guide/ui.md#project-settings); creating and linking databases from
+either side (#603, UI only: AppForm's "New database" creates it with
+`PUT /api/dbs/{id}` before the app's PUT and turns it into an ordinary
+link, a failure keeps the app unsaved; DbForm's "Link to apps" and the
+database page's "Link an app" dialog read each app and send one `PATCH`
+of its whole `databases` list with If-Match, variable by kind or
+`<NAME>_<default>` when taken; `web/src/lib/dblinks.js`,
+`LinkApps.svelte`, docs/guide/databases.md#create-and-link-in-one-go).
 
 What is planned next: the open GitHub issues.
 

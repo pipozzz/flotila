@@ -672,7 +672,7 @@ export const api = {
   refreshTemplateRegistry: (n) => req('POST', `/api/template-registries/${enc(n)}/refresh`),
 
   // Partial update: {"services":{"web":{"count":3}}} merges per service.
-  patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),
+  patchApp: (id, body, etag) => req('PATCH', `/api/apps/${enc(id)}`, body, { ifMatch: etag }),
   // Env history: versions with key names (never values); restore = PATCH env_restore.
   envHistory: (id) => req('GET', `/api/apps/${enc(id)}/env/history`),
   // Notes of an app or a database (kind 'apps' | 'dbs'): Markdown, previous versions kept.

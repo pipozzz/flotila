@@ -1170,6 +1170,9 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
                                  {"env_restore":N}: the env of history version N (not with "env")
+                                 {"databases":[…]} replaces the whole list of links: the UI's
+                                 "Link to apps"/"Link an app" read the app, append the link and
+                                 send it with If-Match (one PATCH per app, guide/databases)
                                  {"env_import":{"dotenv":"A=1\n…","remove_missing":false}}: set what a
                                  .env file says, one env change (not with "env"); 422 with its errors
                                  by line; remove_missing also removes the keys it lacks;

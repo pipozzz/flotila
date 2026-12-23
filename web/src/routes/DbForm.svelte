@@ -10,6 +10,8 @@
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import DbParamsEditor from '../components/DbParamsEditor.svelte'
+  import LinkApps from '../components/LinkApps.svelte'
+  import { linkToApps, linkSummary, validEnv } from '../lib/dblinks.js'
   import FormGroup from '../components/form/FormGroup.svelte'
   import SettingSearch from '../components/form/SettingSearch.svelte'
   import { api } from '../lib/api.js'
@@ -17,7 +19,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { sys } from '../lib/system.svelte.js'
-  import { dbKind, splitId, redisLike } from '../lib/format.js'
+  import { dbKind, dbDefaults, splitId, redisLike } from '../lib/format.js'
   import { nameError, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
@@ -28,9 +30,7 @@
     where: idProp ? splitId(idProp) : { project: newProject, environment: newEnv },
   }))
   const editing = !!id
-  // Mirrors app.Kinds (internal/app/db.go).
-  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 }, valkey: { version: '9.2-alpine', mem: 256 },
-    clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 }, qdrant: { version: 'v1.21.0', mem: 1024 }, redpanda: { version: 'v26.2.8', mem: 1024 } }
+  const defaults = dbDefaults
   const subs = { redis: 'Cache and queues', valkey: 'Cache and queues (Redis fork)', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
     s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)', rabbitmq: 'Message broker (AMQP)', qdrant: 'Vector database', redpanda: 'Event streaming (Kafka API)' }
   const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.', rabbitmq: 'Also the vhost name.', qdrant: 'Names the service.', redpanda: 'Names the service.' }
@@ -41,6 +41,7 @@
   let loading = $state(editing)
   let loadError = $state(null)
   let saving = $state(false)
+  let linking = $state(false)
   let serverError = $state('')
   // The database's ETag when the form was filled (If-Match on save; a 412
   // opens the conflict dialog).
@@ -50,6 +51,9 @@
 
   let name = $state('')
   let kind = $state('postgres')
+  // Apps to link the new database to (#603): {[appId]: {on, env}}.
+  let linkPicks = $state({})
+  const linkChosen = $derived(Object.entries(linkPicks).filter(([, p]) => p.on))
   let version = $state('')
   let memory = $state(512)
   let cpu = $state(0)
@@ -239,6 +243,7 @@
     if (!updOff && updMinor === 'apply' && updCron.trim().split(/\s+/).length !== 5) e.updCron = 'Five fields: minute hour day month weekday.'
     if (!updOff && updMinor === 'apply' && !/^(?=.)([0-9]+h)?([0-9]+m)?$/.test(updDuration.trim())) e.updDuration = 'A duration from 15m to 24h, e.g. 2h or 90m.'
     if (paramKinds.includes(kind) && params.some((p) => !p.name && String(p.value).trim())) e.params = 'Choose a parameter for each value, or remove the row.'
+    if (!editing && linkChosen.some(([, p]) => !validEnv(p.env.trim()))) e.links = 'A variable name for each app to link.'
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
   })
@@ -280,15 +285,27 @@
     try {
       const res = await api.putDB(target, b, editing ? etag || undefined : undefined)
       conflict = false
-      toast(editing ? 'Saved' : 'Creating database…')
+      toast(editing ? 'Saved' : res?.approval ? 'Waiting for approval: the database is created once it is approved' : 'Creating database…')
       if (res?.warning) toast(res.warning, 'bad', 8000)
       for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
+      // The record exists now (it need not run yet): link the chosen apps,
+      // one PATCH each through the normal gated route.
+      if (!editing && linkChosen.length) {
+        if (res?.approval) toast('The apps were not linked: link them from the database page once it is approved', 'bad', 8000)
+        else {
+          linking = true
+          const out = await linkToApps({ id: target, name, kind }, linkChosen.map(([app, p]) => ({ app, env: p.env.trim() })))
+          const ok = linkSummary(out)
+          if (ok) toast(ok)
+          for (const r of out.filter((x) => x.status === 'failed')) toast(`Could not link ${r.app.split('--').pop()}: ${r.error}`, 'bad', 10000)
+        }
+      }
       await refresh()
       go(href.db(target))
     } catch (e) {
       if (e.conflict) { conflict = true; return }
       conflict = false; serverError = e.message
-    } finally { saving = false }
+    } finally { saving = false; linking = false }
   }
   // Overwrite: save again against the version stored now.
   function overwrite() {
@@ -405,6 +422,15 @@
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
     </div>
   </section>
+
+  {#if !editing}
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-links">
+    <h2 id="h-links" class="text-[16px] font-semibold">Link to apps <span class="text-[12.5px] font-normal text-faint">optional</span></h2>
+    <p class="mt-1 text-[13px] text-muted">Apps of {where.project} / {where.environment} that get this {dbKind[kind]?.service ? 'service' : 'database'} once it is created. You can link more later from its page.</p>
+    <div class="mt-4"><LinkApps db={{ name, kind, project: where.project, environment: where.environment }} bind:picks={linkPicks} idp="dl" /></div>
+    {#if err('links')}<p class="mt-2 text-[12px] text-bad" role="alert">{err('links')}</p>{/if}
+  </section>
+  {/if}
 
   {#if noBackup}
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">
@@ -797,7 +823,7 @@
 
   <div class="mt-6 flex items-center justify-end gap-2">
     <a href={back} class="btn-ghost">Cancel</a>
-    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : dbKind[kind]?.service ? 'Create service' : 'Create database'}</button>
+    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{linking ? 'Linking apps…' : saving ? 'Saving…' : editing ? 'Save' : dbKind[kind]?.service ? 'Create service' : 'Create database'}</button>
   </div>
 </form>
 <ConflictDialog bind:open={conflict} kind="database" {name} busy={saving} onreload={reload} onoverwrite={overwrite} />
