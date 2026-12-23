@@ -510,7 +510,8 @@ Edit → a service → **Access**.
   72 characters) is stored only as a bcrypt hash: `GET` returns
   `password_hash`, never the password. Sending a user back with its
   `password_hash`, or without a password, keeps it; the same password again
-  (Terraform) keeps the same hash, so the job does not change.
+  (Terraform, `flotila.yaml`, a template's param) keeps the same hash, so
+  the job does not change and a plan shows no change.
 
 All three need a domain, and apply to every domain of the service. The rules
 travel with the service's Consul registration (meta and tags), so they keep
