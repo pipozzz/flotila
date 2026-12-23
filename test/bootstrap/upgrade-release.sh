@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 NET=flotila-bs
-FROM=${FROM:-0.23.0} VIA=${VIA:-0.24.1}
+FROM=${FROM:-0.26.0} VIA=${VIA:-0.27.0}
 REG=127.0.0.1:5000/pipozzz TAG=0.0.0-test
 export RESTIC_REPOSITORY=rest:http://10.88.0.7:8000/upgrade RESTIC_PASSWORD=upgrade-password
 command -v jq >/dev/null || jq() { docker run --rm -i ghcr.io/jqlang/jq:1.7.1 "$@"; }
@@ -57,7 +57,12 @@ until_ok 600 "web healthy" healthy
 nomad job periodic force -namespace flotila-system flotila-backup-up--prod--main >/dev/null
 backed() { [ "$(snaps up--prod--main)" -ge 1 ]; }
 until_ok 300 "first backup" backed && check "backup before" yes yes || check "backup before" no yes
-allocs_before=$(nomad job allocs -json up--prod--web | jq -r '[.[] | select(.ClientStatus == "running") | .ID] | sort | join(",")')
+# Two running allocations before recording them: the status can count an
+# instance healthy a moment before Nomad lists its allocation as running.
+running_allocs() { nomad job allocs -json up--prod--web | jq -r '[.[] | select(.ClientStatus == "running") | .ID] | sort | join(",")'; }
+two_running() { [ "$(running_allocs | tr ',' '\n' | grep -c .)" -eq 2 ]; }
+until_ok 300 "two running web allocations" two_running
+allocs_before=$(running_allocs)
 
 # The probe: the app through bs1's edge every 0.5 s, one status per line.
 docker exec -d bs1 sh -c 'while :; do curl -sk -m 2 -o /dev/null -w "%{http_code}\n" --resolve web.bs.localhost:443:127.0.0.1 https://web.bs.localhost/ >>/root/probe.log; sleep 0.5; done'
@@ -88,7 +93,7 @@ after() { # label version
   echo "  requests not 200 during this upgrade: $(($(failed_probes) - probes_before)) (0.5 s apart)"
   check "$1: read-only" "$(api GET /api/system | jq -r '.read_only // false')" false
   until_ok 300 "web healthy" healthy && check "$1: web healthy" yes yes || check "$1: web healthy" no yes
-  check "$1: same web allocations" "$(nomad job allocs -json up--prod--web | jq -r '[.[] | select(.ClientStatus == "running") | .ID] | sort | join(",")')" "$allocs_before"
+  check "$1: same web allocations" "$(running_allocs)" "$allocs_before"
   check "$1: orders" "$(psql 'select item from orders' | tr -d '\r')" boat
   # The backup job may just have been re-registered for the new version.
   want=$2
