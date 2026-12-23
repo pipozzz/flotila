@@ -15,6 +15,8 @@ test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against 
 test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/netiso.sh             # after up.sh (NODES=3): network isolation off/audit/enforce between two projects
+test/bootstrap/security.sh           # after up.sh (NODES=1 is enough): outbound guard, capped tokens,
+                                     # SQL console client commands, cp uploads, terminal recording
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
 test/bootstrap/upgrade-release.sh    # alone: two servers on release FROM (0.26.0), upgraded to VIA (0.27.0),
                                      # then to the checkout, while a probe requests an app through the edge
@@ -38,6 +40,23 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
 - Nomad CLI on a node: `docker exec -it bs1 bash -l` (sets `NOMAD_ADDR`
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
+
+## Results (2026-12-23, security checks of v0.27, `security.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+One node (`NODES=1 LOGS_MAX_DISK_MB=1000 up.sh`), central logs on; 107 checks ok on a fresh cluster with the fix below. Targets: a busybox httpd in bs1's Docker on the host network, reached on bs1's private address, on loopback and on 203.0.113.10 (a public-looking address on bs1's loopback that redirects with 302).
+
+| Scenario | Result |
+|---|---|
+| Outbound guard, default | a project webhook, an http and a tcp uptime check and a log drain at 10.88.0.11 refused with 422 "a private network; an admin can allow it…"; a check of 203.0.113.10 redirecting to 10.88.0.11 saved, its run down with the same reason |
+| `outbound_private` webhooks, checks, log_drains | all four saved; the webhook's test delivery answered 200, both checks up, the drain's test send ok, the redirect followed (up) |
+| Still refused with them allowed | 127.0.0.1, 169.254.169.254, Nomad 4646/4647 and Consul 8500/8300/8301 (webhook, http and tcp check, http and syslog drain): 422; redirects from 203.0.113.10 to loopback, the metadata address and Nomad's port: down, each with its reason |
+| Redirect from a public address | covered without the internet by the address on bs1's loopback; DNS rebinding (a name that changes) not covered here (netguard's unit tests) |
+| Tokens | a deployer-capped token and a project-limited token get 403 creating a token (also a viewer one); a token made by a 1 h token without an expiry gets the parent's expiry (also through `/api/users/{self}/tokens`), a 30-day one 422 |
+| SQL console | postgres: `\! id`, `\d`, `\c`, `\copy`, `\o`, `\i`, with leading spaces or a newline: 422; `SELECT 1; \! id` sent to the server, not run; mariadb: `system id`, `SYSTEM id;`, `pager cat`, `tee /tmp/x`, `\!`, `\P`, `\T`, a second line `system id`/`pager cat`: 422; `SELECT 1; system id` not run; SELECTs answer |
+| cp | upload of a plain file 200; tars with `../x`, `a/../../x`, `/tmp/abs-escape`, a symlink to `/etc` (absolute and `../../etc`) with a file under it, a hard link to `../../etc/passwd`: 422, nothing written outside the target; GET download and `flotila cp` both ways work |
+| Terminal recording | `terminal.require_recording` with central logs: `flotila exec` runs, "this session is recorded", a `terminal_session` event; `flotila-logs` stopped: exec 412 at once; started again |
+| Found and fixed | log drains answered 500 "saved, but the collector's config: 403 (Permission denied)", and a database dump 403: the control plane's ACL policy (`deploy/acl/flotila-cp.hcl`) had no `flotila-system` paths for the log collector's variable nor for dump, import, upgrade and pin jobs (the integration test runs without ACLs). Added; `TestControlPlanePolicyVariablePaths` checks each variable the control plane writes against the policy |
+| Notes | the first mariadb `SELECT 1` right after the database started once answered 200 without rows (not reproduced in 20 later tries; the script waits for the row) |
 
 ## Results (2026-12-23, network isolation, `netiso.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 
