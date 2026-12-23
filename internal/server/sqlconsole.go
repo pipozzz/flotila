@@ -82,6 +82,10 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("sql: a statement of at most %d KiB", consoleQueryMax>>10))
 		return
 	}
+	if err := consoleClientCommand(d.Kind, req.SQL); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if req.Write && !who(r).roleIn(d.Project).Allows(auth.Admin) {
 		httpErr(w, 403, errors.New("writes from the console need the project's admin"))
 		return
@@ -129,6 +133,46 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 	}
 	res.MS, res.Write = time.Since(start).Milliseconds(), req.Write
 	writeJSON(w, res)
+}
+
+// consoleClientCommand refuses what the command-line clients would run
+// themselves instead of sending it to the server: psql takes a -c text
+// that starts with a backslash as one of its meta-commands (\! runs a
+// shell command in the database's container); the mysql and mariadb
+// clients run their own commands (\! and system, pager, tee) from -e
+// text. The console runs mysql with --binary-mode, which turns those off
+// in batch mode; this check refuses them up front as well, for both
+// modes: a shell in the database is the terminal's, for its admins and
+// with its recording.
+func consoleClientCommand(kind, sql string) error {
+	switch kind {
+	case "postgres":
+		if strings.HasPrefix(strings.TrimSpace(sql), `\`) {
+			return errors.New(`sql: psql meta-commands (\d, \! and the like) are not run by the console; write the query in SQL (the Schema tab lists tables)`)
+		}
+	case "mysql", "mariadb":
+		for i := 0; i < len(sql)-1; i++ {
+			if sql[i] != '\\' {
+				continue
+			}
+			switch sql[i+1] {
+			case '!', 'P', 'T':
+				return fmt.Errorf(`sql: the client command \%c is not run by the console`, sql[i+1])
+			}
+			i++ // an escaped character, \\ included
+		}
+		for _, line := range strings.Split(sql, "\n") {
+			f := strings.Fields(strings.TrimRight(strings.TrimSpace(line), ";"))
+			if len(f) == 0 {
+				continue
+			}
+			switch w := strings.ToLower(strings.TrimRight(f[0], ";")); w {
+			case "system", "pager", "tee":
+				return fmt.Errorf("sql: the client command %s is not run by the console", w)
+			}
+		}
+	}
+	return nil
 }
 
 // queryError is the database refusing the statement (its message).
@@ -270,7 +314,7 @@ func (s *Server) queryMySQL(ctx context.Context, d *app.Database, al *api.Alloca
 	if err != nil {
 		return nil, err
 	}
-	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", req.SQL}
+	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--binary-mode", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", req.SQL}
 	out, cut, err := s.consoleExec(ctx, al, d.Kind, cmd)
 	if err != nil {
 		return nil, err

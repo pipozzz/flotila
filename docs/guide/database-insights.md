@@ -244,7 +244,15 @@ Queries are **read-only** by default, and not by guessing from the text:
 
 An admin of the project can tick **Allow writes**: the query then runs
 as the database's superuser (Redis: any command). Every query, read or
-write, is in the audit log with its text. The tab needs the deployer
+write, is in the audit log with its text.
+
+The console sends SQL to the server only: the clients' own commands are
+refused in both modes (422), so it never opens a shell in the database's
+container (that is the [terminal](/guide/terminal-recording)'s, for the
+project's admins and recorded where required). Postgres: a statement
+that starts with a backslash (`\d`, `\!`); MySQL and MariaDB: `\!`,
+`\P`, `\T` and lines starting with `system`, `pager` or `tee` (the
+client also runs with `--binary-mode`, which turns its commands off). The tab needs the deployer
 role in the project.
 
 ```sh

@@ -328,17 +328,37 @@ func (c *client) cpDownload(ctx context.Context, r cpRemote, local string, max i
 // extractTar writes the entries of the stream named top or top/... into
 // root (top itself becomes root). Nothing outside root is written:
 // absolute names, "..", names through a symlink of the archive and
-// entries not under top are refused.
+// entries not under top are refused, and everything below root is
+// written through an os.Root, which refuses to follow any symlink out of
+// it (one of the archive's under another spelling on a case-insensitive
+// file system, or one that was there before).
 func extractTar(r io.Reader, top, root string) (int64, int, error) {
 	tr := tar.NewReader(r)
 	var g tarsafe.Guard
 	var n int64
 	files := 0
 	type dirTime struct {
-		path string
-		t    time.Time
+		rel string // "." is root itself
+		t   time.Time
 	}
 	var dirs []dirTime
+	var dir *os.Root // root, opened when the first entry below it comes
+	defer func() {
+		if dir != nil {
+			dir.Close()
+		}
+	}()
+	openDir := func() error {
+		if dir != nil {
+			return nil
+		}
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return err
+		}
+		d, err := os.OpenRoot(root)
+		dir = d
+		return err
+	}
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -358,21 +378,71 @@ func extractTar(r io.Reader, top, root string) (int64, int, error) {
 		if !ok {
 			return n, files, fmt.Errorf("entry %q is not under %s", h.Name, top)
 		}
-		dst := filepath.Join(root, filepath.FromSlash(rel))
 		mode := os.FileMode(h.Mode) & 0o777
+		if rel == "." {
+			// top itself: root, the path the user named.
+			switch h.Typeflag {
+			case tar.TypeDir:
+				if err := os.MkdirAll(root, 0o755); err != nil {
+					return n, files, err
+				}
+				os.Chmod(root, mode|0o700) // keep it writable for what follows
+				dirs = append(dirs, dirTime{".", h.ModTime})
+			case tar.TypeReg:
+				if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+					return n, files, err
+				}
+				removeLink(root)
+				f, err := os.OpenFile(root, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+				if err != nil {
+					return n, files, err
+				}
+				w, err := io.Copy(f, tr)
+				n += w
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
+				if err != nil {
+					return n, files, err
+				}
+				os.Chmod(root, mode)
+				os.Chtimes(root, h.ModTime, h.ModTime)
+			case tar.TypeSymlink:
+				if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+					return n, files, err
+				}
+				os.Remove(root)
+				if err := os.Symlink(link, root); err != nil {
+					return n, files, err
+				}
+			case tar.TypeLink:
+				return n, files, fmt.Errorf("entry %q: a hard link as the copied path itself", h.Name)
+			default:
+				fmt.Fprintf(os.Stderr, "skipped %s: not a file, directory or link\n", h.Name)
+				continue
+			}
+			files++
+			continue
+		}
+		if err := openDir(); err != nil {
+			return n, files, err
+		}
+		dst := filepath.FromSlash(rel)
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(dst, 0o755); err != nil {
+			if err := dir.MkdirAll(dst, 0o755); err != nil {
 				return n, files, err
 			}
-			os.Chmod(dst, mode|0o700) // keep it writable for what follows
+			dir.Chmod(dst, mode|0o700) // keep it writable for what follows
 			dirs = append(dirs, dirTime{dst, h.ModTime})
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			if err := dir.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return n, files, err
 			}
-			removeLink(dst)
-			f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+			if fi, err := dir.Lstat(dst); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+				dir.Remove(dst) // write a file, not through a link
+			}
+			f, err := dir.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 			if err != nil {
 				return n, files, err
 			}
@@ -384,23 +454,23 @@ func extractTar(r io.Reader, top, root string) (int64, int, error) {
 			if err != nil {
 				return n, files, err
 			}
-			os.Chmod(dst, mode)
-			os.Chtimes(dst, h.ModTime, h.ModTime)
+			dir.Chmod(dst, mode)
+			dir.Chtimes(dst, h.ModTime, h.ModTime)
 		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			if err := dir.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return n, files, err
 			}
-			os.Remove(dst)
-			if err := os.Symlink(link, dst); err != nil {
+			dir.Remove(dst)
+			if err := dir.Symlink(link, dst); err != nil {
 				return n, files, err
 			}
 		case tar.TypeLink:
 			lrel, ok := underTop(link, top)
-			if !ok {
+			if !ok || lrel == "." {
 				return n, files, fmt.Errorf("entry %q: a hard link to %s outside %s", h.Name, link, top)
 			}
-			os.Remove(dst)
-			if err := os.Link(filepath.Join(root, filepath.FromSlash(lrel)), dst); err != nil {
+			dir.Remove(dst)
+			if err := dir.Link(filepath.FromSlash(lrel), dst); err != nil {
 				return n, files, err
 			}
 		default:
@@ -410,7 +480,11 @@ func extractTar(r io.Reader, top, root string) (int64, int, error) {
 		files++
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
-		os.Chtimes(dirs[i].path, dirs[i].t, dirs[i].t)
+		if dirs[i].rel == "." {
+			os.Chtimes(root, dirs[i].t, dirs[i].t)
+		} else if dir != nil {
+			dir.Chtimes(dirs[i].rel, dirs[i].t, dirs[i].t)
+		}
 	}
 	return n, files, nil
 }

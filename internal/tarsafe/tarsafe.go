@@ -28,21 +28,24 @@ func Name(n string) (string, bool) {
 }
 
 // Guard remembers the archive's symlinks: an entry at or under one could
-// be written anywhere the link points.
-type Guard struct{ links map[string]bool }
+// be written anywhere the link points. Names are compared without case:
+// on a case-insensitive file system (macOS, where the CLI extracts what a
+// container sends) "A" and "a/x" are the same directory.
+type Guard struct{ links map[string]string } // folded name -> name
 
 // Symlink notes a symlink entry (a cleaned name).
 func (g *Guard) Symlink(name string) {
 	if g.links == nil {
-		g.links = map[string]bool{}
+		g.links = map[string]string{}
 	}
-	g.links[name] = true
+	g.links[strings.ToLower(name)] = name
 }
 
 // Under is the symlink that name is at or under ("" when none).
 func (g *Guard) Under(name string) string {
-	for l := range g.links {
-		if name == l || strings.HasPrefix(name, l+"/") || l == "." {
+	name = strings.ToLower(name)
+	for f, l := range g.links {
+		if name == f || strings.HasPrefix(name, f+"/") || f == "." {
 			return l
 		}
 	}

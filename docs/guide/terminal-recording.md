@@ -61,7 +61,9 @@ project's PUT:
 ```
 
 With it, a terminal or a file copy is refused (412) while the central logs are not
-running, and a session ends when writing its recording fails. In the UI
+running, and a session ends when writing its recording fails. A project
+whose settings cannot be read at that moment (Nomad unavailable) counts
+as one that requires recording. In the UI
 a refused terminal shows as a lost connection; `flotila exec` prints the
 reason.
 

@@ -143,7 +143,7 @@ func (s *Server) explainMySQL(ctx context.Context, d *app.Database, al *api.Allo
 	if req.Explain == "analyze" {
 		sql = "START TRANSACTION; ANALYZE FORMAT=JSON " + stmt + "; ROLLBACK"
 	}
-	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--raw", "--skip-column-names",
+	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--binary-mode", "--raw", "--skip-column-names",
 		"--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", sql}
 	out, _, err := s.consoleExec(ctx, al, d.Kind, cmd)
 	return out, err

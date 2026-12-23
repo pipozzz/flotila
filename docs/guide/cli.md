@@ -174,8 +174,10 @@ default any running one). The path is absolute.
   Files belong to the user the container runs as.
 - Directories, file modes, modification times and symlinks are kept.
   Nothing from the container is written outside the local destination:
-  absolute names, `..` and entries through a symlink of the archive are
-  refused (the same rules apply on the server to what you upload).
+  absolute names, `..` and entries through a symlink of the archive
+  (compared without case, as on macOS) are refused (the same rules apply
+  on the server to what you upload), and nothing is written through a
+  symlink that leads out of the destination, one already there included.
 - `-max` (default `1G`) stops a copy that gets larger; `-q` hides the
   progress line on stderr; `-task NAME` copies in a
   [sidecar](/guide/sidecars) of the service instead of the app's task.
