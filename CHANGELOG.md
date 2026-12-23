@@ -13,16 +13,33 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
-- First run: after the admin account, Setup's main step is **Deploy your first app** (a template or an image, into a new project, with an address under the apps domain, which can be set in place); backups, notifications, the build registry and the apps domain follow as "Make it production-ready", also the Overview checklist's title once the app runs. The app form (and Setup's registry step) installs a missing build registry in place, with progress. `GET /api/setup` has the step `first_app` (done when an app exists) instead of `project` and a `group` per step; PATCH still accepts `project` (#605).
-- Project settings are split into sections (General & environments, Domains & certificates, Env & secrets, Deploy safety, Previews, Cost & usage, Notifications & reports, Integrations, Danger zone), each at its own address `#/p/<project>/settings/<section>`, with a rail on wide screens and a select on narrow ones; the old address opens General, the command palette finds each section and card by name, and links into settings land on the right card (#601).
-- Command palette: actions for the page you are on (an app's rollback, restart, redeploy, pause/resume, scale, env variable, URLs and tabs; a database's connection command, SQL console and backups; new apps and databases in an environment), `.` for those alone, jump keys `g o`/`g p`/`g l`/`g e`/`g s` and a `?` list of shortcuts (#604).
-- App page: the Overview starts with a summary (domains, instances per
-  service, the last deploy, linked databases, env keys) and the services;
-  performance, SLOs, history, custom metrics and right-sizing moved to a
-  new **Metrics** tab (`#/apps/<id>/metrics`, `flotila open -metrics`)
-  (#600).
+## [0.30.0] - 2026-12-23
+
+Intuitive, simple, powerful: a new cluster goes from the admin account to
+a running app with an address in a few minutes, apps get a name under the
+cluster's apps domain without DNS work, databases are created and linked
+from the app form, and the app, environment and project pages are
+shorter, with one primary action per header, a context-aware command
+palette and keyboard shortcuts. The CLI signs in through the browser and
+remembers a directory's app.
+
+### Breaking / action needed
+
+- Setup and the Overview checklist changed: after the admin account the
+  main step is **Deploy your first app**; backups, notifications, the build
+  registry and a new **Apps domain** step follow as "Make it
+  production-ready"; skip the apps domain step if you do not want one.
+  `GET /api/setup` reports `first_app` instead of `project` (PATCH still
+  takes `project`).
+- Optional: set an apps domain (Edge page, or re-run `bootstrap.sh` with
+  `--apps-domain apps.example.com`) and create the DNS record
+  `*.apps.example.com` pointing at the edge.
+- Bookmarks of project settings still work (they open General); cards now
+  live in sections at `#/p/<project>/settings/<section>`.
+
 ### Added
 
+- First run: after the admin account, Setup's main step is **Deploy your first app** (a template or an image, into a new project, with an address under the apps domain, which can be set in place); backups, notifications, the build registry and the apps domain follow as "Make it production-ready", also the Overview checklist's title once the app runs. The app form (and Setup's registry step) installs a missing build registry in place, with progress. `GET /api/setup` has the step `first_app` (done when an app exists) instead of `project` and a `group` per step; PATCH still accepts `project` (#605).
 - Apps domain (#602): set a cluster-wide domain such as
   `apps.example.com` (Edge page, Setup, `bootstrap.sh --apps-domain`,
   `PUT /api/cluster/apps-domain`) and create one DNS record
@@ -34,11 +51,12 @@ the full text with links to the docs.
   (card, Setup, health check `apps_domain`) says whether the wildcard
   reaches the edge; edge DNS can keep the record. The Setup checklist
   has a sixth step, Apps domain (skip it if you do not want one).
-- CLI: `flotila link` remembers a directory's app in `.flotila/link`, so
-  commands need no `-a` (else the single app of `flotila.yaml`); `flotila
-  login` signs in through the browser: approve the code it shows and it gets
-  its own API token `cli@<host>` (`-token` still pastes one) (#607).
 - Create and link databases without leaving the page: "New database" in the app form (created on save before the app), "Link to apps" in the database form and "Link an app" on the database page (#603).
+- App page: the Overview starts with a summary (domains, instances per
+  service, the last deploy, linked databases, env keys) and the services;
+  performance, SLOs, history, custom metrics and right-sizing moved to a
+  new **Metrics** tab (`#/apps/<id>/metrics`, `flotila open -metrics`)
+  (#600).
 - UI: change one env variable on the app's Settings tab (add, replace or
   remove, also per service) as one PATCH and one deploy; each Settings
   card's **Edit** opens the form at that section. The app, environment and
@@ -46,6 +64,12 @@ the full text with links to the docs.
   up now) and move the rest into a keyboard-accessible **⋯** menu. An
   empty environment offers App, Template and Database with a small
   **Import…** menu (#606).
+- Command palette: actions for the page you are on (an app's rollback, restart, redeploy, pause/resume, scale, env variable, URLs and tabs; a database's connection command, SQL console and backups; new apps and databases in an environment), `.` for those alone, jump keys `g o`/`g p`/`g l`/`g e`/`g s` and a `?` list of shortcuts (#604).
+- Project settings are split into sections (General & environments, Domains & certificates, Env & secrets, Deploy safety, Previews, Cost & usage, Notifications & reports, Integrations, Danger zone), each at its own address `#/p/<project>/settings/<section>`, with a rail on wide screens and a select on narrow ones; the old address opens General, the command palette finds each section and card by name, and links into settings land on the right card (#601).
+- CLI: `flotila link` remembers a directory's app in `.flotila/link`, so
+  commands need no `-a` (else the single app of `flotila.yaml`); `flotila
+  login` signs in through the browser: approve the code it shows and it gets
+  its own API token `cli@<host>` (`-token` still pastes one) (#607).
 - UI polish (#608): on a fresh cluster the sidebar leaves out Rollouts, Watches, Incidents and On-call until there is something in them (`GET /api/system` `features` gains `rollouts`, `watches`, `oncall`, `incidents`; the pages stay in the command palette); the release line no longer runs into the last sidebar item; freeze, approval and canary banners on the app page are one line each and expand on click (and "12:00 AM (holidays)" gets its space, as does text after a condition elsewhere in the UI, such as "acknowledged by"); the template's "After the deploy" card fills in the form's values as you type instead of showing `${domain}`; Nomad words in buttons and empty states (allocations, jobs) become plain ones with the Nomad term in a tooltip.
 
 ## [0.29.0] - 2026-12-23
