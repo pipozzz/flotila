@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-23
+
+A fix release from a live check of v0.27's security changes on a real
+cluster: the outbound guard, capped tokens, the SQL console, file copy and
+terminal recording all behave as documented (`test/bootstrap/security.sh`),
+and the check found missing ACL paths for several features.
+
 ### Breaking / action needed
 
 - Re-run `bootstrap.sh` (or `install.sh`) on the first node: it applies
@@ -780,7 +787,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/pipozzz/flotila/releases/tag/v0.29.0
 [0.28.0]: https://github.com/pipozzz/flotila/releases/tag/v0.28.0
 [0.27.0]: https://github.com/pipozzz/flotila/releases/tag/v0.27.0
 [0.26.0]: https://github.com/pipozzz/flotila/releases/tag/v0.26.0
