@@ -31,6 +31,16 @@ namespace "flotila-system" {
     path "nomad/jobs/flotila-drill-*"   { capabilities = ["read", "write", "list", "destroy"] }
     # image scans: registry credentials for one scan job (server/scans.go)
     path "nomad/jobs/flotila-scan-*"    { capabilities = ["read", "write", "list", "destroy"] }
+    # one-off database jobs: dumps, imports of external databases, major
+    # version upgrades and pinning backups (server/dumps.go, dbimport.go,
+    # dbupgrade.go, backuppins.go)
+    path "nomad/jobs/flotila-dump-*"    { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/flotila-import-*"  { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/flotila-upgrade-*" { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/flotila-pin-*"     { capabilities = ["read", "write", "list", "destroy"] }
+    # log drains and exclusion filters: the collector's config
+    # (server/logdrains.go, logexclusions.go)
+    path "nomad/jobs/flotila-log-collector" { capabilities = ["read", "write", "list", "destroy"] }
     # CrowdSec's Local API and agents (server/crowdsec.go)
     path "nomad/jobs/flotila-crowdsec*" { capabilities = ["read", "write", "list", "destroy"] }
     # the scrape token of /metrics for the autoscaler's Prometheus

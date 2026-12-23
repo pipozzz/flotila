@@ -13,6 +13,20 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- Re-run `bootstrap.sh` (or `install.sh`) on the first node: it applies
+  the control plane's ACL policy with the paths below.
+
+### Fixed
+
+- On clusters with Nomad ACLs (every `bootstrap.sh` cluster), log drains
+  and log exclusion filters failed to save, and database dumps, imports of
+  external databases, major version upgrades and pinned backups failed to
+  start, with "403 (Permission denied)": the control plane's policy lacked
+  their variables in `flotila-system`. A unit test now checks every
+  variable the control plane writes against the policy (#582).
+
 ## [0.28.0] - 2026-12-23
 
 Isolation between projects: each project gets its own build registry
