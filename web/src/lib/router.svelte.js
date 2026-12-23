@@ -11,7 +11,7 @@
 //   #/notifications          channels (admin)
 //   #/logs[?project=…&…]     central logs: search and live tail
 //   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
-//   #/p/<project>/settings   project settings (admin)
+//   #/p/<project>/settings[/<section>[/<card>]]  project settings (admin): sections of lib/projectSettings.js, General without one
 //   #/dashboards/<project>[/<id>]  project dashboards (viewers read, deployers edit)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
@@ -41,7 +41,7 @@ function parse(h) {
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
       if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
       if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
-      if (parts[2] === 'settings') return { name: 'project', project: parts[1] }
+      if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '' }
       return { name: 'env', project: parts[1], env: parts[2] }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1] } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
@@ -130,7 +130,7 @@ export const href = {
   newWatch: () => '#/watches/new',
   editWatch: (n) => `#/watches/${encodeURIComponent(n)}/edit`,
   fromTemplate: (p, e, t) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/template${t ? '/' + encodeURIComponent(t) : ''}`,
-  project: (p) => `#/p/${encodeURIComponent(p)}/settings`,
+  project: (p, section, card) => `#/p/${encodeURIComponent(p)}/settings${section ? '/' + encodeURIComponent(section) + (card ? '/' + encodeURIComponent(card) : '') : ''}`,
   dashboards: (p, id) => `#/dashboards/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
   db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }

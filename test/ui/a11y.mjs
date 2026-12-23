@@ -341,6 +341,7 @@ const fixed = [
   { name: 'overview', route: '#/' },
   { name: 'account', route: '#/account' },
   { name: 'project-settings', route: '#/p/shop/settings' },
+  ...['domains', 'env', 'safety', 'previews', 'cost', 'notify', 'integrations', 'danger'].map((x) => ({ name: `project-settings-${x}`, route: `#/p/shop/settings/${x}` })),
   { name: 'app', route: `#/apps/${app}`, tabs: true },
   { name: 'app-form', route: `#/apps/${app}/edit` },
   { name: 'app-new', route: '#/p/shop/production/new' },

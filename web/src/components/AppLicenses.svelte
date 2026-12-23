@@ -39,7 +39,7 @@
       <p class="text-[12.5px] text-muted">
         {#if v?.sbom}{v.packages} packages{#if v.unknown} · {v.unknown} without a license{/if} · scanned <span title={new Date(v.scanned).toLocaleString()}>{ago(v.scanned)}</span>{/if}
         {#if v}
-          {#if v.policies.length} · checked against {#each v.policies as p, i (p)}{i ? ', ' : ''}<span class="mono">{p}</span>{/each}{:else}{v.sbom ? ' · ' : ''}No policy has license rules here{#if project}: add them in the <a class="text-accent hover:underline" href={href.project(project)}>project's policies</a>{/if}.{/if}
+          {#if v.policies.length} · checked against {#each v.policies as p, i (p)}{i ? ', ' : ''}<span class="mono">{p}</span>{/each}{:else}{v.sbom ? ' · ' : ''}No policy has license rules here{#if project}: add them in the <a class="text-accent hover:underline" href={href.project(project, 'safety', 'policies')}>project's policies</a>{/if}.{/if}
         {/if}
       </p>
     </div>

@@ -75,7 +75,7 @@
     : c.kind === 'notes' && fleet.apps.some((a) => a.id === c.id) ? href.app(c.id)
     : c.kind === 'notes' && fleet.dbs.some((d) => d.id === c.id) ? href.db(c.id)
     : c.kind === 'project' && fleet.projects.some((p) => p.name === c.id) ? href.project(c.id)
-    : c.kind === 'env_group' && fleet.projects.some((p) => p.name === c.id.split('/')[0]) ? href.project(c.id.split('/')[0])
+    : c.kind === 'env_group' && fleet.projects.some((p) => p.name === c.id.split('/')[0]) ? href.project(c.id.split('/')[0], 'env', 'env-groups')
     : c.kind === 'dashboard' && plan?.project && c.action !== 'delete' ? href.dashboards(plan.project, c.id) : ''
   // env groups are project/name (every environment) or project/environment/name.
   const shortId = (c) => c.kind === 'project' || c.kind === 'dashboard' ? c.id

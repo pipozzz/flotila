@@ -13,6 +13,8 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+- Project settings are split into sections (General & environments, Domains & certificates, Env & secrets, Deploy safety, Previews, Cost & usage, Notifications & reports, Integrations, Danger zone), each at its own address `#/p/<project>/settings/<section>`, with a rail on wide screens and a select on narrow ones; the old address opens General, the command palette finds each section and card by name, and links into settings land on the right card (#601).
+
 ## [0.29.0] - 2026-12-23
 
 A fix release from a live check of v0.27's security changes on a real

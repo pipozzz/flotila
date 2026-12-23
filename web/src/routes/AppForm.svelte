@@ -2219,7 +2219,7 @@
         {#if groupsAvail.length || envGroups.length}
           <div class="mt-4">
             <p class="text-[13px] font-medium">Env groups</p>
-            <p class="mt-0.5 text-[12.5px] text-muted">Shared variables of the project (<a class="text-accent hover:underline" href={href.project(where.project)}>project settings</a>). The app's own variables win; of two groups, the later one.</p>
+            <p class="mt-0.5 text-[12.5px] text-muted">Shared variables of the project (<a class="text-accent hover:underline" href={href.project(where.project, 'env', 'env-groups')}>project settings</a>). The app's own variables win; of two groups, the later one.</p>
             <div class="mt-2 flex flex-wrap gap-1.5">
               {#each [...new Set([...envGroups, ...groupsAvail])] as g (g)}
                 {@const n = envGroups.indexOf(g)}
