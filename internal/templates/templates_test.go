@@ -2,10 +2,12 @@ package templates
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
 func TestBuiltin(t *testing.T) {
@@ -246,5 +248,51 @@ func TestMoreTemplates(t *testing.T) {
 	d.Defaults()
 	if !strings.HasPrefix(d.Image(), "pgvector/pgvector:pg") {
 		t.Fatalf("immich database image %s", d.Image())
+	}
+}
+
+// TestHelloMatchesExample: the demo template deploys what
+// examples/hello/flotila.yaml describes (apart from the template's label
+// and the ref param), so the gallery and the docs tour show the same app.
+func TestHelloMatchesExample(t *testing.T) {
+	var tp *Template
+	for _, b := range Builtin() {
+		if b.Name == "hello" {
+			tp = b
+		}
+	}
+	if tp == nil {
+		t.Fatal("no built-in hello template")
+	}
+	dbs, apps, _, err := tp.Expand("hello", map[string]string{"domain": "hello.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../examples/hello/flotila.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := yamlx.ToJSON([]byte(strings.ReplaceAll(string(raw), "${HELLO_DOMAIN}", "hello.example.com")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Environments map[string]struct {
+			Databases map[string]any `json:"databases"`
+			Apps      map[string]any `json:"apps"`
+		} `json:"environments"`
+	}
+	if err := json.Unmarshal(js, &file); err != nil {
+		t.Fatal(err)
+	}
+	prod := file.Environments["production"]
+	tmplApp := apps["hello"]
+	delete(tmplApp, "labels")
+	canon := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	if got, want := canon(tmplApp), canon(prod.Apps["hello"]); got != want {
+		t.Errorf("template app:\n%s\nflotila.yaml:\n%s", got, want)
+	}
+	if got, want := canon(dbs), canon(prod.Databases); got != want {
+		t.Errorf("template databases:\n%s\nflotila.yaml:\n%s", got, want)
 	}
 }

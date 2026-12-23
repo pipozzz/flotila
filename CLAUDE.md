@@ -110,6 +110,7 @@ internal/templates    one-click templates (builtin/*.yaml) + Expand
 internal/registry     registry tag listing + "newest tag" policies (image watches)
 internal/yamlx        YAML 1.2 -> JSON (so env keys like Y/no stay strings), JSON -> YAML
 web/                  Svelte 5 + Vite + Tailwind 4 UI; builds to internal/server/ui/dist
+examples/hello        the demo app (own Go module: go test there; template `hello`)
 docs/                 documentation site (VitePress, GitHub Pages via pages.yml)
 terraform-provider-flotila/  separate Go module (terraform-plugin-framework)
 deploy/               install.sh, bootstrap.sh (whole cluster over SSH), jobs/, acl/, caddy/
@@ -1609,7 +1610,14 @@ form and the registry step: `PUT /api/registry` with
 `registry.<apps domain>` by default, `PUT /api/components/registry`, waits
 for health ok; the Overview checklist reads "Make it production-ready"
 after the first app; `server/setup.go`, `Setup.svelte`,
-`SetupChecklist.svelte`, docs/guide/getting-started.md#first-run-setup).
+`SetupChecklist.svelte`, docs/guide/getting-started.md#first-run-setup);
+the demo app (`examples/hello`, its own Go module with only pgx:
+web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
+that passes the trace on, Prometheus text and OTLP/HTTP JSON written by
+hand, chaos buttons as a Redis key with a TTL; the built-in template
+`hello` builds it from this repository and must match
+`examples/hello/flotila.yaml` (`TestHelloMatchesExample`); *Try the demo
+app* on the empty Overview and in Setup; docs/guide/tour.md).
 
 What is planned next: the open GitHub issues.
 

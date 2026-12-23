@@ -6,6 +6,7 @@
 From one server to a highly available cluster on HashiCorp Nomad.<br>
 <a href="https://flotila.dev/"><b>Documentation</b></a> ·
 <a href="https://flotila.dev/guide/getting-started">Tutorial</a> ·
+<a href="https://flotila.dev/guide/tour">15-minute tour</a> ·
 <a href="https://flotila.dev/guide/production">Production guide</a> ·
 <a href="https://github.com/pipozzz/flotila/releases">Releases</a></p>
 
@@ -60,7 +61,7 @@ when flotila itself is down**.
   Connect, GitHub, SAML) with SCIM, passkeys and 2FA, an audit log.
 - **As code**: `flotila.yaml` export/plan/apply, GitOps, a Terraform
   provider, a CLI, keyless deploys from CI, imports from docker-compose,
-  Heroku and Render, 23 one-click templates.
+  Heroku and Render, 23 one-click templates and a demo app.
 
 The full tour: [flotila.dev](https://flotila.dev/).
 
@@ -96,6 +97,9 @@ Next:
 
 - [Tutorial](https://flotila.dev/guide/getting-started): from a bare
   server to an HTTPS app built from git with Postgres, in about 15 minutes.
+- [A 15-minute tour](https://flotila.dev/guide/tour): deploy the demo app
+  ([`examples/hello`](examples/hello)) and try a canary, a rollback,
+  traces, autoscaling on a queue, alerts and an SLO.
 - [Production guide](https://flotila.dev/guide/production): what to set
   up before real traffic.
 - [Install](https://flotila.dev/guide/install): backups at bootstrap

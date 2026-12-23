@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hello from flotila · {{.Info.Version}}</title>
+<style>
+  :root { --accent: {{css .Info.Color}}; color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: Canvas; color: CanvasText; }
+  header { background: var(--accent); color: #fff; padding: 28px 0 22px; }
+  header .wrap { padding: 0 24px; }
+  header .wrap { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: end; justify-content: space-between; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.01em; }
+  h1 small { font-weight: 500; opacity: .85; font-size: 16px; margin-left: 6px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; }
+  .facts div { display: flex; flex-direction: column; }
+  .facts dt { opacity: .8; } .facts dd { margin: 0; font: 600 14px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  main { padding: 20px 24px 40px; display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  section { border: 1px solid color-mix(in srgb, CanvasText 14%, transparent); border-radius: 10px; padding: 16px 18px; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size: 15px; margin: 0 0 4px; }
+  p.hint { margin: 0 0 12px; font-size: 13px; opacity: .75; }
+  #strip { display: flex; gap: 3px; height: 26px; align-items: stretch; margin-bottom: 8px; }
+  #strip span { flex: 0 0 14px; border-radius: 3px; }
+  #strip span.err { background: repeating-linear-gradient(45deg, #b42318 0 3px, transparent 3px 6px); outline: 1px solid #b42318; }
+  #split { font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  #split i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+  input, textarea, button { font: inherit; border-radius: 7px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); padding: 7px 10px; background: Canvas; color: CanvasText; }
+  textarea { flex: 1 1 100%; min-height: 64px; resize: vertical; }
+  input[name=name] { flex: 1 1 160px; }
+  button { cursor: pointer; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+  button.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ul.msgs { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+  ul.msgs li { border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; }
+  .meta { font-size: 12px; opacity: .7; }
+  .reply { font-size: 13px; margin-top: 2px; }
+  .reply.waiting { opacity: .7; font-style: italic; }
+  .big { font: 700 32px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .notice { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, #b54708 14%, Canvas); font-size: 14px; }
+  .chaos-on { color: #b42318; font-weight: 600; }
+  a { color: inherit; }
+  footer { text-align: center; font-size: 13px; opacity: .7; padding: 0 24px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>hello from flotila <small>version <span id="ver">{{.Info.Version}}</span></small></h1>
+    <dl class="facts">
+      <div><dt>Instance</dt><dd id="inst">{{.Info.Instance}}</dd></div>
+      {{with .Info.Node}}<div><dt>Node</dt><dd>{{.}}</dd></div>{{end}}
+      {{with .Info.Build}}<div><dt>Build</dt><dd>{{.}}</dd></div>{{end}}
+      <div><dt>Up</dt><dd>{{.Info.Uptime}}</dd></div>
+    </dl>
+  </div>
+</header>
+<main class="wrap">
+  {{if or .NoDB .NoRedis}}<div class="notice" style="grid-column:1/-1">
+    {{if .NoDB}}No postgres database is linked (DATABASE_URL), so the guestbook is off. {{end}}
+    {{if .NoRedis}}No redis database is linked (REDIS_URL), so messages are not queued for the worker. {{end}}
+    Link them on the app's page in flotila.
+  </div>{{end}}
+
+  <section class="wide" aria-labelledby="live-h">
+    <h2 id="live-h">Who answers</h2>
+    <p class="hint">The page asks <code>/api/info</code> every second; each box is one answer in the colour of the version that gave it. Start a canary or a blue-green deploy and watch the colours mix.</p>
+    <div id="strip" role="img" aria-label="The last answers, coloured by version"></div>
+    <div id="split" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="gb-h">
+    <h2 id="gb-h">Guestbook</h2>
+    <p class="hint">Saved in Postgres; the worker picks each one up from the Redis queue and answers it.</p>
+    {{if not .NoDB}}
+    <form method="post" action="/messages">
+      <input name="name" placeholder="Your name" maxlength="40" aria-label="Your name">
+      <textarea name="body" placeholder="Say hello" maxlength="280" required aria-label="Message"></textarea>
+      <button class="primary" type="submit">Sign the guestbook</button>
+    </form>
+    {{end}}
+    {{with .DBError}}<p class="notice">The database answered: {{.}}</p>{{end}}
+    <ul class="msgs" id="msgs">
+      {{range .Messages}}<li>
+        <div><strong>{{.Name}}</strong>: {{.Body}}</div>
+        <div class="meta">#{{.ID}} · {{ago .CreatedAt}} ago · written by {{.Instance}} (version {{.Version}})</div>
+        {{if .Reply}}<div class="reply">↳ {{.Reply}}</div>{{else}}<div class="reply waiting">↳ waiting in the queue…</div>{{end}}
+      </li>{{end}}
+    </ul>
+    {{if .Total}}<p class="meta">{{.Total}} messages in all.</p>{{end}}
+  </section>
+
+  <section aria-labelledby="q-h">
+    <h2 id="q-h">Queue and worker</h2>
+    <p class="hint">Fill the queue and watch flotila add worker instances (autoscaling on the queue's length), then remove them when it is empty.</p>
+    <div class="row"><span class="big" id="queue">{{if ge .Info.Queue 0}}{{.Info.Queue}}{{else}}–{{end}}</span><span>jobs waiting</span></div>
+    <form method="post" action="/api/flood" class="row" style="margin-top:12px">
+      <input type="hidden" name="n" value="500">
+      <button type="submit" {{if .NoRedis}}disabled{{end}}>Queue 500 jobs</button>
+      {{with .Flooded}}<span class="meta">Queued {{.}} jobs.</span>{{end}}
+    </form>
+
+    <h2 style="margin-top:22px">Break it on purpose</h2>
+    <p class="hint">For a few minutes every instance answers slowly or fails half its requests: alerts fire, the SLO's error budget burns, a canary is aborted.</p>
+    <p id="chaos" class="{{if ne .Info.Chaos "off"}}chaos-on{{end}}">{{if eq .Info.Chaos "off"}}Everything is normal.{{else}}Chaos: {{.Info.Chaos}} for {{.Info.ChaosFor}} more.{{end}}</p>
+    <div class="row">
+      <form method="post" action="/chaos"><input type="hidden" name="mode" value="slow"><input type="hidden" name="minutes" value="5"><button>Slow down (5 min)</button></form>
+      <form method="post" action="/chaos"><input type="hidden" name="mode" value="errors"><input type="hidden" name="minutes" value="5"><button>Fail half (5 min)</button></form>
+      <form method="post" action="/chaos"><input type="hidden" name="mode" value="off"><button>Back to normal</button></form>
+    </div>
+  </section>
+</main>
+<footer>
+  This is <a href="https://github.com/pipozzz/flotila/tree/main/examples/hello">flotila's demo app</a>.
+  Take <a href="https://flotila.dev/guide/tour">the 15-minute tour</a> to see what to try.
+</footer>
+<script>
+(() => {
+  const strip = document.getElementById('strip'), split = document.getElementById('split');
+  const seen = [];
+  const render = () => {
+    strip.replaceChildren(...seen.map(a => {
+      const s = document.createElement('span');
+      if (a.err) { s.className = 'err'; s.title = a.err; } else { s.style.background = a.color; s.title = a.instance + ' · version ' + a.version; }
+      return s;
+    }));
+    const n = {}; seen.forEach(a => { const k = a.err ? 'errors' : a.version; n[k] = n[k] || { c: 0, color: a.color }; n[k].c++; });
+    split.replaceChildren(...Object.entries(n).map(([k, v]) => {
+      const d = document.createElement('span'), i = document.createElement('i');
+      if (k === 'errors') i.style.background = '#b42318'; else i.style.background = v.color;
+      d.append(i, (k === 'errors' ? 'errors' : 'version ' + k) + ': ' + Math.round(100 * v.c / seen.length) + '%');
+      return d;
+    }));
+  };
+  const max = () => Math.max(10, Math.floor(strip.clientWidth / 17));
+  const tick = async () => {
+    let a;
+    try {
+      const r = await fetch('/api/info', { cache: 'no-store' });
+      a = r.ok ? await r.json() : { err: r.status + ' ' + r.statusText };
+    } catch (e) { a = { err: 'no answer' }; }
+    seen.push(a); while (seen.length > max()) seen.shift();
+    render();
+    if (!a.err) {
+      if (a.queue >= 0) document.getElementById('queue').textContent = a.queue;
+      const c = document.getElementById('chaos');
+      c.textContent = a.chaos === 'off' ? 'Everything is normal.' : 'Chaos: ' + a.chaos + ' for ' + a.chaos_for + ' more.';
+      c.className = a.chaos === 'off' ? '' : 'chaos-on';
+    }
+  };
+  const refreshMessages = async () => {
+    const list = document.getElementById('msgs');
+    if (!list || document.hidden) return;
+    try {
+      const r = await fetch('/api/messages', { cache: 'no-store' });
+      if (!r.ok) return;
+      const { messages } = await r.json();
+      list.replaceChildren(...(messages || []).slice(0, 15).map(m => {
+        const li = document.createElement('li'), top = document.createElement('div'), b = document.createElement('strong');
+        b.textContent = m.name; top.append(b, ': ' + m.body);
+        const meta = document.createElement('div'); meta.className = 'meta';
+        meta.textContent = '#' + m.id + ' · written by ' + m.instance + ' (version ' + m.version + ')';
+        const rep = document.createElement('div');
+        rep.className = m.reply ? 'reply' : 'reply waiting';
+        rep.textContent = '↳ ' + (m.reply || 'waiting in the queue…');
+        li.append(top, meta, rep); return li;
+      }));
+    } catch (e) {}
+  };
+  setInterval(() => { if (!document.hidden) tick(); }, 1000);
+  setInterval(refreshMessages, 3000);
+  tick();
+})();
+</script>
+</body>
+</html>

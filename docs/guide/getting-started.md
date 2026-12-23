@@ -653,6 +653,8 @@ command from [step 2](#_2-bootstrap-the-server) again with
 
 ## What next
 
+- [A 15-minute tour](/guide/tour): deploy flotila's demo app and watch a
+  canary, a rollback, traces, autoscaling, alerts and an SLO at work.
 - [Projects, environments, services](/guide/concepts): the model behind
   everything above, workers and cron jobs, volumes and quotas.
 - [Databases](/guide/databases): replicas, point-in-time recovery, query

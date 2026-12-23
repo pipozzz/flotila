@@ -187,7 +187,7 @@
         toast(`Project ${pr.name} created`)
         ;[p, e] = [pr.name, pr.envs[0]]
       }
-      go(kind === 'template' ? href.fromTemplate(p, e) : href.newApp(p, e))
+      go(kind === 'demo' ? href.fromTemplate(p, e, 'hello') : kind === 'template' ? href.fromTemplate(p, e) : href.newApp(p, e))
     } catch (x) { toast(x.message, 'bad') } finally { prBusy = '' }
   }
 
@@ -386,6 +386,7 @@
                     <div class="flex flex-wrap gap-2">
                       <button type="button" class="btn-primary h-9" disabled={!!prBusy} onclick={() => startApp('template')}><Icon name="template" class="size-3.5" />{prBusy === 'template' ? 'Creating…' : 'Pick a template'}</button>
                       <button type="button" class="btn-outline h-9" disabled={!!prBusy} onclick={() => startApp('image')}><Icon name="box" class="size-3.5" />{prBusy === 'image' ? 'Creating…' : 'Deploy an image'}</button>
+                      <button type="button" class="btn-ghost h-9" disabled={!!prBusy} onclick={() => startApp('demo')} title="flotila's demo app, built from git: a guestbook with Postgres, a Redis queue and a worker"><Icon name="rocket" class="size-3.5" />{prBusy === 'demo' ? 'Creating…' : 'Try the demo app'}</button>
                     </div>
                   </div>
                   <p class="mt-3 text-[12.5px] text-faint">From a git repository instead: the build registry (below) builds it on every push. From your laptop: <code class="mono">flotila init</code> with the command line.</p>
