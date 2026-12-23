@@ -42,6 +42,9 @@
   import S3Browser from '../components/S3Browser.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import DbHealth from '../components/DbHealth.svelte'
+  import Modal from '../components/Modal.svelte'
+  import LinkApps from '../components/LinkApps.svelte'
+  import { linkToApps, linkSummary, validEnv } from '../lib/dblinks.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { credFields, dbHealth, dbKind, splitId, redisLike } from '../lib/format.js'
@@ -89,6 +92,27 @@
       // The button that asked is gone: keep keyboard focus in the card.
       queueMicrotask(() => revealBtn?.focus())
     } catch (e) { toast(e.message, 'bad') }
+  }
+  // "Link an app" (#603): the same picker as the database form; one PATCH
+  // per chosen app, each result listed in the dialog.
+  let linkOpen = $state(false)
+  let linkPicks = $state({})
+  let linkBusy = $state(false)
+  let linkResults = $state([])
+  const linkChosen = $derived(Object.entries(linkPicks).filter(([, p]) => p.on))
+  const linkBad = $derived(linkChosen.some(([, p]) => !validEnv(p.env.trim())))
+  function openLink() { linkPicks = {}; linkResults = []; linkOpen = true }
+  async function linkApps() {
+    linkBusy = true
+    try {
+      const d = detail.db
+      linkResults = await linkToApps({ id, name: d.name, kind: d.kind }, linkChosen.map(([app, p]) => ({ app, env: p.env.trim() })))
+      const ok = linkSummary(linkResults)
+      if (ok) toast(ok)
+      if (!linkResults.some((r) => r.status === 'failed')) linkOpen = false
+      else linkPicks = Object.fromEntries(Object.entries(linkPicks).map(([a, p]) => [a, { ...p, on: linkResults.some((r) => r.app === a && r.status === 'failed') }]))
+      load(); refresh()
+    } finally { linkBusy = false }
   }
   const mask = (s) => (reveal ? s : s.replace(/:([^:@/]+)@/, ':••••••••@'))
 
@@ -380,7 +404,10 @@
           <PasswordRotation {id} kind={detail.db.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
         {/if}
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
-          <h2 id="h-la" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Linked apps</h2>
+          <div class="flex items-center justify-between gap-3 border-b border-line px-5 py-2.5">
+            <h2 id="h-la" class="text-[14px] font-semibold">Linked apps</h2>
+            {#if can.deploy(id) && detail}<button type="button" class="btn-outline h-8 px-3 text-[12.5px]" onclick={openLink}><Icon name="plus" class="size-3.5" />Link an app</button>{/if}
+          </div>
           <ul class="divide-y divide-line">
             {#each detail?.linked_apps ?? [] as a}
               {@const s = fleet.apps.find((x) => x.id === a)}
@@ -416,4 +443,19 @@
       </div>
     {/if}
   </div>
+{/if}
+
+{#if detail}
+  <Modal bind:open={linkOpen} wide title="Link {detail.db.name} to apps">
+    <LinkApps db={{ name: detail.db.name, kind: detail.db.kind, project: ids.project, environment: ids.environment }} linked={detail.linked_apps ?? []} bind:picks={linkPicks} />
+    {#if linkResults.some((r) => r.status === 'failed')}
+      <ul class="mt-3 space-y-1 rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[12.5px] text-bad" role="alert">
+        {#each linkResults.filter((r) => r.status === 'failed') as r (r.app)}<li><b>{splitId(r.app).name}:</b> {r.error}</li>{/each}
+      </ul>
+    {/if}
+    {#snippet footer()}
+      <button type="button" class="btn-ghost" onclick={() => (linkOpen = false)}>Cancel</button>
+      <button type="button" class="btn-primary h-9 px-4" disabled={linkBusy || !linkChosen.length || linkBad} onclick={linkApps}>{linkBusy ? 'Linking…' : linkChosen.length > 1 ? `Link ${linkChosen.length} apps` : 'Link'}</button>
+    {/snippet}
+  </Modal>
 {/if}

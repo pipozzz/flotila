@@ -1571,7 +1571,14 @@ policy caps it) and scopes: an API token `cli@<host>` sealed with
 `internal/seal` to the CLI's key, `cli_login` event + audit; `POST
 /api/cli-auth/poll` {code, secret} hands it out once (CAS delete),
 `-no-browser`; `cmd/flotila/link.go`, `store/cliauth.go`,
-`server/cliauth.go`, `CliAuth.svelte`, docs/guide/cli.md).
+`server/cliauth.go`, `CliAuth.svelte`, docs/guide/cli.md); creating and linking databases from
+either side (#603, UI only: AppForm's "New database" creates it with
+`PUT /api/dbs/{id}` before the app's PUT and turns it into an ordinary
+link, a failure keeps the app unsaved; DbForm's "Link to apps" and the
+database page's "Link an app" dialog read each app and send one `PATCH`
+of its whole `databases` list with If-Match, variable by kind or
+`<NAME>_<default>` when taken; `web/src/lib/dblinks.js`,
+`LinkApps.svelte`, docs/guide/databases.md#create-and-link-in-one-go).
 
 What is planned next: the open GitHub issues.
 
