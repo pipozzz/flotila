@@ -1,4 +1,6 @@
 <script>
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import { untrack, tick } from 'svelte'
   // Create or edit a database. Engine and name are fixed after creation.
   import Icon from '../components/Icon.svelte'
@@ -37,7 +39,7 @@
   const noBackup = $derived(!!dbKind[kind]?.noBackup)
 
   let loading = $state(editing)
-  let loadError = $state('')
+  let loadError = $state(null)
   let saving = $state(false)
   let serverError = $state('')
   // The database's ETag when the form was filled (If-Match on save; a 412
@@ -173,7 +175,7 @@
   $effect(() => { if (!editing) insights = kind !== 'mariadb' })
 
   function loadDB() {
-    loading = true; loadError = ''
+    loading = true; loadError = null
     api.db(id).then(({ db, etag: et }) => {
       etag = et ?? ''
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
@@ -197,7 +199,7 @@
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       dbOpen = Object.fromEntries(Object.keys(dbOpen).map((g) => [g, dbSet(g).length > 0]))
       loading = false
-    }).catch((e) => { loadError = e.message; loading = false })
+    }).catch((e) => { loadError = e; loading = false })
   }
   if (editing) loadDB()
 
@@ -361,9 +363,9 @@
 </script>
 
 {#if loadError}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{loadError}</div>
+  <ErrorState error={loadError} retry={loadDB} what="the database" />
 {:else if loading}
-  <div class="h-64 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+  <Skeleton rows={4} h="h-14" />
 {:else}
 <form onsubmit={save} novalidate class="mx-auto max-w-3xl">
   <div class="animate-rise">

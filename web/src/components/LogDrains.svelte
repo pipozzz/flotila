@@ -4,6 +4,7 @@
   // Datadog, Better Stack, a syslog server or an HTTP endpoint. Tokens
   // and passwords are write-only. Status: what the collectors reported
   // in the last 15 minutes.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -149,7 +150,11 @@
         </div>
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{data === null ? 'Loading…' : 'No log drains. Logs stay in central logs.'}</li>
+      {#if data === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No log drains. Logs stay in central logs.</li>
+      {/if}
     {/each}
   </ul>
 </section>

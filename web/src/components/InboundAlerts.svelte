@@ -3,6 +3,8 @@
   // Grafana or any JSON sender posts alerts. A firing alert opens an
   // incident that pages the endpoint's policy; resolved resolves it. The
   // URL is shown once; the list shows the last payloads as received.
+  import Skeleton from './Skeleton.svelte'
+  import EmptyState from './EmptyState.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -84,9 +86,11 @@
   </div>
   {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-2" />{/if}
   {#if !list}
-    {#if !error}<div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>{/if}
+    {#if !error}<Skeleton rows={1} h="h-12" class="mt-3" />{/if}
   {:else if !list.length}
-    <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No endpoints yet. An endpoint takes alerts from Alertmanager, Grafana or any JSON sender: a firing alert opens an incident that pages a policy, resolved resolves it.</p>
+    <EmptyState icon="send" title="No inbound alert endpoints yet" text="An endpoint takes alerts from Alertmanager, Grafana or any JSON sender: a firing alert opens an incident that pages a policy, resolved resolves it." doc="https://flotila.dev/guide/notifications#inbound-alerts" class="mt-3">
+      {#snippet action()}{#if adminProjects.length}<button type="button" class="btn-primary" onclick={() => openForm(null)}><Icon name="plus" class="size-3.5" />New endpoint</button>{/if}{/snippet}
+    </EmptyState>
   {:else}
     <ul class="card mt-3 divide-y divide-line">
       {#each list as e (e.id)}

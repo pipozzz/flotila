@@ -3,6 +3,7 @@
   // flotila keeps the A records of the apps' domains pointing at the edge
   // nodes, through edge DNS's provider. Only names this project proved with
   // a TXT record, and only records flotila created itself.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
@@ -74,7 +75,7 @@
   {#if error}
     <ErrorState error={error} retry={() => load()} compact class="mt-3" />
   {:else if !data}
-    <p class="mt-3 text-[13px] text-muted">Loading…</p>
+    <Skeleton kind="lines" rows={2} class="mt-3" />
   {:else}
     {#if !data.available}
       <p class="mt-3 flex items-start gap-1.5 text-[12.5px] text-muted"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0 text-warn" /><span>{data.unavailable}{#if data.manage}: records stay as they are until it works again{/if}. <a class="text-accent hover:underline" href="#/edge">Edge page</a></span></p>

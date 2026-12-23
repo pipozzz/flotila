@@ -3,6 +3,8 @@
   // user's for an admin (/api/users/<name>/sessions). Revoke one, or all.
   // When each ends follows the cluster's session policy (idle timeout,
   // lifetime).
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
@@ -13,7 +15,8 @@
   let list = $state(null)
   let busy = $state(false)
   let policy = $state(null)
-  async function load() { try { list = await api.sessions(base) } catch (e) { toast(e.message, 'bad') } }
+  let error = $state(null)
+  async function load() { try { list = await api.sessions(base); error = null } catch (e) { error = e } }
   load()
   api.sessionPolicy().then((p) => { policy = p }).catch(() => {})
   const policyText = $derived(!policy || (!policy.idle_minutes && !policy.max_hours) ? '' : [
@@ -58,8 +61,9 @@
 
 <div>
   {#if policyText}<p class="mb-2 text-[12px] text-faint">The cluster's session policy ends a session {policyText}.</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the sessions" compact class="mb-2" />{/if}
   {#if list === null}
-    <p class="text-[13px] text-faint">Loading…</p>
+    {#if !error}<Skeleton kind="lines" rows={2} label="Loading sessions" />{/if}
   {:else if !list.length}
     <p class="text-[13px] text-faint">No signed-in browsers.</p>
   {:else}

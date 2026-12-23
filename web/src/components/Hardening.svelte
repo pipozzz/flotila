@@ -5,13 +5,15 @@
   // caller's own address asks before saving (409 admin_lockout). Which
   // kinds of outbound requests may reach private networks (the rest
   // never: loopback, cloud metadata and the cluster's ports stay refused).
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
 
   let view = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let rootMode = $state('full')
   let access = $state('all') // all | list | private
   let list = $state('')
@@ -36,7 +38,8 @@
     list = access === 'list' ? v.admin_allow.join('\n') : ''
     outbound = [...(v.outbound_private ?? [])]
   }
-  api.hardening().then(show).catch((e) => { error = e.message })
+  const load = () => api.hardening().then((v) => { show(v); error = null }).catch((e) => { error = e })
+  load()
 
   const entries = $derived(list.split(/[\s,]+/).filter(Boolean))
   const cidrRe = /^([0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(\/[0-9]{1,3})?$/
@@ -76,8 +79,8 @@
 <section class="mt-10" aria-labelledby="h-hardening">
   <h2 id="h-hardening" class="text-[18px] font-semibold tracking-tight">Hardening</h2>
   <p class="mt-1 text-[13px] text-muted">Limit the root token (<code>FLOTILA_TOKEN</code>) to emergencies and keep the admin UI off the open internet. <a class="text-accent hover:underline" href="https://flotila.dev/guide/hardening" target="_blank" rel="noreferrer">Production checklist</a></p>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
-  {#if !view && !error}<p class="mt-3 text-[13px] text-faint">Loading…</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the hardening settings" compact={!!view} class="mt-4" />{/if}
+  {#if !view && !error}<Skeleton rows={3} h="h-14" class="mt-4" />{/if}
   {#if view}
     {#if view.dev}
       <p class="mt-3 flex items-center gap-2 rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px] text-bad"><Icon name="alert" class="size-4" />Development mode (<code>FLOTILA_DEV=true</code>): without a root token and users anyone is an admin. Never run it like this in production.</p>

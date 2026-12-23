@@ -3,6 +3,7 @@
   // the cluster's public key, so the file can live in git; only the
   // control plane opens it on plan/apply/GitOps. Shows the current key
   // (and older ones kept for opening); global admins rotate and delete.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -79,7 +80,7 @@
   </div>
   {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if k === null && !loadError}
-    <p class="px-5 py-4 text-[13px] text-faint" aria-busy="true">Loading…</p>
+    <Skeleton kind="lines" rows={2} class="px-5 py-4" />
   {:else if k}
     <div class="grid gap-x-6 gap-y-3 px-5 py-4 text-[13px] sm:grid-cols-[auto_1fr]">
       <span class="text-muted">Cluster key</span>

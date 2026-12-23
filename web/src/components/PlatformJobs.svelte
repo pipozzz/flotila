@@ -3,6 +3,8 @@
   // flotila renders from database and app records, re-registered once per
   // control-plane version when this release renders them otherwise. The
   // last run and Re-render now.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
@@ -10,9 +12,11 @@
 
   let st = $state(null)
   let error = $state('')
+  let loadError = $state(null)
   let busy = $state(false)
   let showAll = $state(false)
-  $effect(() => { api.rerender().then((r) => (st = r)).catch((e) => (error = e.message)) })
+  const load = () => api.rerender().then((r) => { st = r; loadError = null }).catch((e) => (loadError = e))
+  $effect(() => { load() })
 
   async function run() {
     busy = true; error = ''
@@ -40,9 +44,10 @@
     </div>
     <button type="button" class="btn-outline h-8 shrink-0 px-2.5 text-[12.5px]" disabled={!st || busy} onclick={run}><Icon name="rotate" class="size-3.5" />{busy ? 'Re-rendering…' : 'Re-render now'}</button>
   </div>
+  {#if loadError}<ErrorState error={loadError} retry={load} what="the platform jobs" compact class="mt-3" />{/if}
   {#if error}<p role="alert" class="mt-3 text-[12.5px] text-bad">{error}</p>{/if}
-  {#if !st && !error}
-    <div class="mt-3 h-10 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+  {#if !st}
+    {#if !loadError}<Skeleton kind="lines" rows={2} class="mt-3" />{/if}
   {:else if r}
     {#if !r.last}
       <p class="mt-3 text-[12.5px] text-faint">Not run yet: the control plane does it within minutes of starting version <span class="mono">{st.version}</span>.</p>

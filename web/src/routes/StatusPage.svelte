@@ -1,5 +1,8 @@
 <script>
   // A status page: its settings (title, domain, components) and incidents.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -19,7 +22,7 @@
   let { name } = $props()
   let page = $state(null)
   let checks = $state([])
-  let error = $state('')
+  let error = $state(null)
   let f = $state(null) // settings being edited
   async function load() {
     try {
@@ -29,8 +32,8 @@
       if (can.deploy(p.project)) api.statusSubscribers(name).then((x) => (subs = x)).catch(() => {})
       loadFeedToken(p)
       f ??= settingsOf(p)
-      error = ''
-    } catch (e) { error = e.message }
+      error = null
+    } catch (e) { error = e }
   }
   load()
   const settingsOf = (p) => ({ title: p.title, description: p.description ?? '', domain: p.domain ?? '', components: p.components.map((c) => ({ ...c })),
@@ -200,10 +203,13 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.uptime()} class="hover:text-ink">Uptime</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">{page?.title ?? name}</span>
   </nav>
-  {#if error && !page}
-    <p role="alert" class="mt-6 text-[13px] text-bad">{error}</p>
+  {#if error && page}<ErrorState error={error} retry={load} what="the status page" compact class="mt-4" />{/if}
+  {#if error?.status === 404 && !page}
+    <EmptyState icon="search" title="No status page {name}" text="It may have been deleted or renamed, or you cannot see it." class="mt-6">{#snippet action()}<a class="btn-outline" href={href.uptime()}>Uptime</a>{/snippet}</EmptyState>
+  {:else if error && !page}
+    <ErrorState {error} retry={load} what="the status page" class="mt-6" />
   {:else if !page || !f}
-    <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-end gap-3">
       <div class="min-w-0 flex-1">

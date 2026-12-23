@@ -1,5 +1,6 @@
 <script>
   // Image watches: newer tags for labelled apps, reported or rolled out.
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
@@ -39,12 +40,10 @@
   {#if list === null}
     {#if error}<ErrorState {error} retry={load} what="the watches" class="mt-6" />{:else}<Skeleton rows={2} class="mt-6" />{/if}
   {:else if !list.length}
-    <div class="card mt-6 flex flex-col items-center px-6 py-14 text-center">
-      <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="eye" class="size-5" /></span>
-      <h2 class="mt-4 text-[16px] font-semibold">No watches yet</h2>
-      <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: every 6 hours, look for a newer minor Ghost release for apps labelled <code class="mono">template=ghost</code> and roll it out, a canary first.</p>
-      {#if can.deployAny()}<a class="btn-primary mt-5" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}
-    </div>
+    <EmptyState icon="eye" title="No watches yet" doc="https://flotila.dev/guide/rollouts#image-watches" class="mt-6">
+      <p class="mt-1 max-w-md text-[13px] text-muted">A watch looks for new image tags and tells you or rolls them out. For example: every 6 hours, look for a newer minor Ghost release for apps labelled <code class="mono">template=ghost</code> and roll it out, a canary first.</p>
+      {#snippet action()}{#if can.deployAny()}<a class="btn-primary" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}{/snippet}
+    </EmptyState>
   {:else}
     <ul class="card mt-6 divide-y divide-line overflow-hidden">
       {#each list as w (w.name)}

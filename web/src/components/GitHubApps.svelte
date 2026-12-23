@@ -3,6 +3,7 @@
   // manifest, the user installs it on accounts, and app forms then list its
   // repositories and branches. Pushes build, pull requests get previews,
   // builds show as commit statuses.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -86,7 +87,11 @@
         </div>
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{gs === null ? 'Loading…' : 'Not connected. Git apps can still build from any https URL with a token and a webhook.'}</li>
+      {#if gs === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">Not connected. Git apps can still build from any https URL with a token and a webhook.</li>
+      {/if}
     {/each}
   </ul>
 </section>

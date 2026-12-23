@@ -3,18 +3,24 @@
   // rows of a name from the kind's allow list (GET /api/db-params/{kind})
   // and a value, checked by the API by type. Changing one restarts the
   // database.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
 
   let { kind, rows = $bindable([]), changed = false, editing = false } = $props()
   let defs = $state(null)
   let managed = $state([])
-  let loadError = $state('')
+  let loadError = $state(null)
 
-  $effect(() => {
+  const load = () => {
     const k = kind
+    return api.dbParamDefs(k).then((r) => { if (k === kind) { defs = r.params; managed = r.managed; loadError = null } }).catch((e) => (loadError = e))
+  }
+  $effect(() => {
+    kind
     defs = null
-    api.dbParamDefs(k).then((r) => { if (k === kind) { defs = r.params; managed = r.managed } }).catch((e) => (loadError = e.message))
+    load()
   })
   const defOf = (n) => defs?.find((d) => d.name === n)
   const fmt = (x) => (Math.abs(x) >= 1e12 ? x.toExponential(0) : String(x))
@@ -40,7 +46,7 @@
   <p class="text-[14px] font-medium">Configuration parameters</p>
   <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Engine settings from an allow list, set on the server's command line; the database page shows the values it runs with.{#if managed.length}{' '}flotila sets {managed.slice(0, 3).map((m) => m.name).join(', ')} and a few others itself.{/if}{#if editing && changed} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
   {#if loadError}
-    <p class="mt-3 text-[12.5px] text-bad">{loadError}</p>
+    <ErrorState error={loadError} retry={load} what="the parameters" compact class="mt-3" />
   {:else if defs}
     {#if rows.length}
       <ul class="mt-4 space-y-3">
@@ -69,6 +75,6 @@
     {/if}
     <button type="button" id="d-params-add" class="btn-outline mt-3" onclick={add} disabled={rows.length >= defs.length}><Icon name="plus" class="size-3.5" />Add parameter</button>
   {:else}
-    <div class="mt-4 h-10 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+    <Skeleton kind="lines" rows={2} class="mt-4" />
   {/if}
 </div>

@@ -3,6 +3,7 @@
   // access token. App forms list its repositories and branches; saving an
   // app adds the repository's webhook; pushes build, merge/pull requests
   // get previews, builds show as commit statuses.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -115,7 +116,11 @@
         </div>
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{cs === null ? 'Loading…' : 'No GitLab or Gitea connections.'}</li>
+      {#if cs === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No GitLab or Gitea connections.</li>
+      {/if}
     {/each}
   </ul>
 </section>

@@ -3,6 +3,8 @@
   // busiest instance used over 7 or 14 days (the metrics history), with a
   // suggestion and Apply (a PATCH of the service, deployed like any
   // change). For one app (id) or a whole project (project).
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -15,10 +17,10 @@
   const appName = (a) => a.split('--').slice(1).join('/') || a
   let range = $state('7d')
   let r = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let all = $state(false)
   const load = () => (project ? api.projectRightsizing(project, range) : api.appRightsizing(id, range))
-    .then((x) => { r = x; error = '' }).catch((e) => { error = e.message; r = null })
+    .then((x) => { r = x; error = null }).catch((e) => { error = e; r = null })
   $effect(() => { id; project; range; load() })
 
   const rows = $derived((r?.services ?? []).filter((s) => all || !project || s.verdict === 'under' || s.verdict === 'over'))
@@ -64,10 +66,12 @@
       {/each}
     </div>
   </div>
-  {#if error}
-    <p role="alert" class="mt-3 text-[13px] {error.includes('metrics history') ? 'text-muted' : 'text-bad'}">{error}</p>
+  {#if error?.message?.includes('metrics history')}
+    <p class="mt-3 text-[13px] text-muted">{error.message}</p>
+  {:else if error}
+    <ErrorState {error} retry={load} what="the sizing suggestions" compact class="mt-3" />
   {:else if r === null}
-    <div class="mt-4 h-16 animate-pulse rounded-lg bg-surface-2"></div>
+    <Skeleton kind="lines" rows={3} class="mt-4" />
   {:else}
     {#if r.savings.cpu || r.savings.memory_mb}
       <p class="mt-4 text-[13px]">Applying every suggestion: <strong class="tabular-nums">{signed(r.savings.cpu, false)}</strong> CPU and <strong class="tabular-nums">{signed(r.savings.memory_mb, true)}</strong> memory reserved{#if r.quota} (against the project quota){/if}.</p>

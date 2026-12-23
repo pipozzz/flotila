@@ -2,6 +2,8 @@
   // The edge's page for hosts without an app (admin): HTML the edge answers
   // with (404) on plain HTTP and on wildcard sites. Pages of one service
   // (maintenance, 502/503/504) are set in the app form instead.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -9,8 +11,9 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let page = $state(undefined) // undefined: loading
-  let loadError = $state('')
-  api.edgePages().then((p) => (page = p.unknown_app ?? '')).catch((e) => (loadError = e.message))
+  let loadError = $state(null)
+  const load = () => api.edgePages().then((p) => { page = p.unknown_app ?? ''; loadError = null }).catch((e) => (loadError = e))
+  load()
 
   let open = $state(false)
   let draft = $state('')
@@ -49,7 +52,8 @@
       <button type="button" class="btn-ghost border border-line" onclick={edit}><Icon name="settings" class="size-3.5" />Edit</button>
     {/if}
   </div>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={load} what="the unknown app page" compact class="mt-4" />
+  {:else if page === undefined}<Skeleton rows={1} h="h-6" class="mt-4" />{/if}
   {#if page !== undefined}
     <div class="card mt-4 px-5 py-4 text-[13px]">
       {#if page}

@@ -1,6 +1,8 @@
 <script>
   // The cluster's session policy (admin): an idle timeout and an absolute
   // lifetime for browser sessions. API tokens are not affected.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
 
@@ -8,10 +10,11 @@
   let idle = $state('')
   let maxH = $state('')
   let saving = $state(false)
-  let error = $state('')
+  let error = $state(null)
 
   function show(p) { saved = p; idle = p.idle_minutes ? String(p.idle_minutes) : ''; maxH = p.max_hours ? String(p.max_hours) : '' }
-  api.sessionPolicy().then(show).catch((e) => { error = e.message })
+  const load = () => api.sessionPolicy().then((p) => { show(p); error = null }).catch((e) => { error = e })
+  load()
 
   const idleErr = $derived(idle !== '' && !(/^\d+$/.test(idle) && +idle >= 15 && +idle <= 720) ? '15-720 minutes, or empty for none.' : '')
   const maxErr = $derived(maxH !== '' && !(/^\d+$/.test(maxH) && +maxH >= 1 && +maxH <= 12) ? '1-12 hours, or empty for the default 12.' : '')
@@ -32,7 +35,9 @@
 <section class="mt-10" aria-labelledby="h-session-policy">
   <h2 id="h-session-policy" class="text-[18px] font-semibold tracking-tight">Session policy</h2>
   <p class="mt-1 text-[13px] text-muted">How long browser sessions last. API tokens are not sessions: use their expiry and allowed addresses.</p>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the session policy" compact class="mt-4" />
+  {:else if !saved}<Skeleton rows={1} h="h-16" class="mt-4" />
+  {:else}
   <form class="card mt-4 grid gap-4 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start" onsubmit={save} novalidate>
     <div>
       <label class="block text-[13px] font-medium" for="sp-idle">Idle timeout</label>
@@ -54,5 +59,6 @@
       <button class="btn-primary h-9" disabled={saving || !changed || !!idleErr || !!maxErr}>{saving ? 'Saving…' : 'Save'}</button>
     </div>
   </form>
+  {/if}
   <p class="mt-2 text-[12px] text-faint">Sessions past it get signed out on their next request, on every replica within 30 seconds.</p>
 </section>

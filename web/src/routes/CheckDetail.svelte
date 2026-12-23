@@ -1,5 +1,8 @@
 <script>
   // One uptime check: state, uptime over time, response times, recent runs.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import TimeChart from '../components/TimeChart.svelte'
@@ -15,10 +18,10 @@
 
   let { id } = $props()
   let c = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let busy = $state('')
   async function load() {
-    try { c = await api.check(id); error = '' } catch (e) { error = e.message }
+    try { c = await api.check(id); error = null } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -92,10 +95,13 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.uptime()} class="hover:text-ink">Uptime</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">{c?.name ?? id}</span>
   </nav>
-  {#if error && !c}
-    <p role="alert" class="mt-6 text-[13px] text-bad">{error}</p>
+  {#if error && c}<ErrorState error={error} retry={load} what="the check" compact class="mt-4" />{/if}
+  {#if error?.status === 404 && !c}
+    <EmptyState icon="search" title="No check {id}" text="It may have been deleted or renamed, or you cannot see it." class="mt-6">{#snippet action()}<a class="btn-outline" href={href.uptime()}>Uptime</a>{/snippet}</EmptyState>
+  {:else if error && !c}
+    <ErrorState {error} retry={load} what="the check" class="mt-6" />
   {:else if !c}
-    <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
       <div class="min-w-0 flex-1">

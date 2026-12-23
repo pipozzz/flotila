@@ -1,6 +1,7 @@
 <script>
   // Registry credentials (admin): pull credentials per registry host, used
   // by every app whose image is on that host and by image watches.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -75,7 +76,11 @@
         </div>
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{regs === null ? 'Loading…' : 'No registries. Apps pull public images anonymously.'}</li>
+      {#if regs === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No registries. Apps pull public images anonymously.</li>
+      {/if}
     {/each}
   </ul>
 </section>

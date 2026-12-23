@@ -2,16 +2,18 @@
   // Sign-in history of an account: the own (base /api/me/signins) or a
   // user's for an admin (/api/users/<name>/signins). Successful and failed
   // attempts of the last 90 days, newest first; new devices marked.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
-  import { toast } from '../lib/toast.svelte.js'
 
   let { base = '/api/me/signins' } = $props()
 
   let list = $state(null)
   let all = $state(false)
-  async function load() { try { list = await api.signIns(base) } catch (e) { toast(e.message, 'bad') } }
+  let error = $state(null)
+  async function load() { try { list = await api.signIns(base); error = null } catch (e) { error = e } }
   load()
 
   const method = (m = '') => m === 'password+passkey' ? 'password + passkey' : m === 'password+totp' ? 'password + code' : m.startsWith('sso:') ? `single sign-on (${m.slice(4)})` : m
@@ -20,8 +22,9 @@
 </script>
 
 <div>
+  {#if error}<ErrorState {error} retry={load} what="the sign-ins" compact class="mb-2" />{/if}
   {#if list === null}
-    <p class="text-[13px] text-faint">Loading…</p>
+    {#if !error}<Skeleton kind="lines" rows={3} label="Loading sign-ins" />{/if}
   {:else if !list.length}
     <p class="text-[13px] text-faint">No sign-ins in the last 90 days.</p>
   {:else}

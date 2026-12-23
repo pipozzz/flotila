@@ -2,6 +2,8 @@
   // API rate limits (admin): requests a minute per class, a token bucket
   // per credential (and per address for routes without sign-in), counted
   // per replica. Empty = the default, 0 = no limit.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { ago } from '../lib/format.js'
@@ -16,13 +18,14 @@
   let view = $state(null)
   let form = $state({ read: '', write: '', exec: '', auth: '' })
   let saving = $state(false)
-  let error = $state('')
+  let error = $state(null)
 
   function show(v) {
     view = v
     for (const c of classes) form[c.key] = v.custom.includes(c.key) ? String(v.limits[c.key]) : ''
   }
-  api.rateLimits().then(show).catch((e) => { error = e.message })
+  const load = () => api.rateLimits().then((v) => { show(v); error = null }).catch((e) => { error = e })
+  load()
 
   const errs = $derived(Object.fromEntries(classes.map((c) => {
     const v = form[c.key]
@@ -47,7 +50,8 @@
 <section class="mt-10" aria-labelledby="h-rate-limits">
   <h2 id="h-rate-limits" class="text-[18px] font-semibold tracking-tight">Rate limits</h2>
   <p class="mt-1 text-[13px] text-muted">Requests a minute per session, API token, CI rule or deploy hook; routes without sign-in count per client address. The root token and flotila's own calls are never limited. Each replica counts on its own.</p>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the rate limits" compact class="mt-4" />
+  {:else if !view}<Skeleton rows={1} h="h-20" class="mt-4" />{/if}
   {#if view}
     <form class="card mt-4 px-5 py-4" onsubmit={save} novalidate>
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

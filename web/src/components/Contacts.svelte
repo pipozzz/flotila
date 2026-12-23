@@ -2,6 +2,8 @@
   // The caller's on-call contact methods (GET/PUT /api/me/contacts): how
   // escalation policies reach them. Stored URLs and tokens are not shown;
   // left empty they are kept.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import { api } from '../lib/api.js'
@@ -10,11 +12,13 @@
 
   const kinds = [['email', 'Email'], ['slack', 'Slack'], ['discord', 'Discord'], ['teams', 'Microsoft Teams'], ['telegram', 'Telegram'], ['ntfy', 'ntfy'], ['webhook', 'Webhook']]
   let list = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let saving = $state(false)
   let testing = $state(false)
   const toForm = (c) => ({ kind: c.kind, to: c.to?.[0] ?? '', via: c.via ?? '', chat: c.chat ?? '', topic: c.topic ?? '', url: c.kind === 'ntfy' ? (c.url ?? '') : '', token: '', url_set: !!c.url_set })
-  api.myContacts().then((cs) => (list = cs.map(toForm))).catch((e) => { error = e.message; list = [] })
+  // A failed load leaves list null: saving an empty list would remove them.
+  const load = () => api.myContacts().then((cs) => { list = cs.map(toForm); error = null }).catch((e) => { error = e })
+  load()
 
   function body() {
     return list.map((c) => {
@@ -43,7 +47,8 @@
 <form class="card mt-6 p-6" onsubmit={save} novalidate aria-labelledby="h-contacts">
   <h2 id="h-contacts" class="text-[15px] font-semibold">On-call contact methods</h2>
   <p class="mt-1 text-[13px] text-muted">Where <a class="text-accent hover:underline" href={href.oncall()}>escalation policies</a> page you when you are on call. Up to 5; each one gets every page.</p>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="your contact methods" compact class="mt-3" />
+  {:else if !list}<Skeleton kind="lines" rows={2} class="mt-4" />{/if}
   {#if list}
     <div class="mt-4 grid gap-3">
       {#each list as c, i (i)}

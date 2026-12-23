@@ -2,6 +2,8 @@
   // Project settings: the weekly or daily digest (deploys, alerts, uptime,
   // SLOs, cost, what expires) sent to notification channels; a preview
   // and Send now.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import TagInput from './form/TagInput.svelte'
@@ -46,10 +48,10 @@
 
   let prevOpen = $state(false)
   let prev = $state(null)
-  let prevErr = $state('')
+  let prevErr = $state(null)
   async function preview() {
-    prevOpen = true; prev = null; prevErr = ''
-    try { prev = await api.projectDigest(p.name, freq === 'daily' ? 'day' : 'week') } catch (x) { prevErr = x.message }
+    prevOpen = true; prev = null; prevErr = null
+    try { prev = await api.projectDigest(p.name, freq === 'daily' ? 'day' : 'week') } catch (x) { prevErr = x }
   }
   let sending = $state(false)
   async function sendNow() {
@@ -110,8 +112,8 @@
 </form>
 
 <Modal bind:open={prevOpen} xl title={prev?.title ?? 'Digest preview'}>
-  {#if prevErr}<p role="alert" class="text-bad">{prevErr}</p>
-  {:else if !prev}<div class="h-40 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+  {#if prevErr}<ErrorState error={prevErr} retry={preview} what="the preview" compact />
+  {:else if !prev}<Skeleton rows={1} h="h-40" kind="cards" cols="" />
   {:else}
     <iframe title="Email preview" sandbox="" srcdoc={prev.html} class="h-[420px] w-full rounded-lg border border-line bg-white"></iframe>
     <details class="mt-3"><summary class="cursor-pointer text-[12.5px]">Chat text</summary><pre class="mono mt-2 whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-[12px] text-ink">{prev.text}</pre></details>

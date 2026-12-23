@@ -4,6 +4,7 @@
   // central logs and log drains. Each rule shows the lines it dropped in
   // the last hour; admins of the project add, edit, try and remove rules
   // (the whole list is saved at once).
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -125,7 +126,7 @@
     </p>
   {/if}
   {#if data === null && !loadError}
-    <p class="border-t border-line px-4 py-3 text-[12.5px] text-faint">Loading…</p>
+    <Skeleton kind="lines" rows={2} class="border-t border-line px-4 py-3" />
   {:else if rules.length}
     <ul class="divide-y divide-line border-t border-line">
       {#each rules as r, i (r.id)}

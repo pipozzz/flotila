@@ -293,16 +293,10 @@
     {#if listErr}<ErrorState error={listErr} retry={loadList} what="the dashboards" class="mt-6" />
     {:else}<Skeleton kind="cards" rows={4} h="h-48" cols="md:grid-cols-2" label="Loading dashboards" class="mt-6" />{/if}
   {:else if !list.length && !id}
-    <div class="card mt-6 flex flex-col items-center gap-3 px-6 py-12 text-center">
-      <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="chart" class="size-6" /></span>
-      <h2 class="text-[16px] font-semibold">No dashboards yet</h2>
-      <p class="max-w-md text-[13.5px] text-muted">A dashboard puts the charts, uptime checks, SLOs, log counts and live usage of {project} on one page, with one time range for all.</p>
-      {#if editor}
-        <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />New dashboard</button>
-      {:else}
-        <p class="text-[12.5px] text-faint">Ask a deployer of {project} to create one.</p>
-      {/if}
-    </div>
+    <EmptyState icon="chart" title="No dashboards yet" text="A dashboard puts the charts, uptime checks, SLOs, log counts and live usage of {project} on one page, with one time range for all." doc="https://flotila.dev/guide/ui#dashboards" class="mt-6">
+      {#if !editor}<p class="mt-2 text-[12.5px] text-faint">Ask a deployer of {project} to create one.</p>{/if}
+      {#snippet action()}{#if editor}<button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />New dashboard</button>{/if}{/snippet}
+    </EmptyState>
   {:else if dashErr && typeof dashErr !== 'string'}
     <ErrorState error={dashErr} retry={() => loadDash(id)} what="the dashboard" class="mt-6" />
   {:else if dashErr}

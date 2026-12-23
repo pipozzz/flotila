@@ -2,6 +2,7 @@
   // Template registries: external sources of templates (a GitHub
   // repository or a URL serving index.json). Everyone sees them; admins
   // add, edit, refresh and remove. onchange reloads the gallery.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -116,7 +117,11 @@
         {/if}
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{regs === null ? (loadError ? 'Not loaded.' : 'Loading…') : 'No registries: only built-in and custom templates.'}</li>
+      {#if regs === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No registries: only built-in and custom templates.</li>
+      {/if}
     {/each}
   </ul>
 </section>

@@ -2,6 +2,8 @@
   // The cluster's two-factor policy (admin): require a second factor
   // (authenticator app or passkey) of every user or of roles, with a grace
   // period; who is out of policy. API tokens are not affected.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
 
@@ -13,7 +15,7 @@
   let grace = $state('')
   let exemptSso = $state(false)
   let saving = $state(false)
-  let error = $state('')
+  let error = $state(null)
 
   const scopes = [
     { value: 'all', label: 'Everyone' },
@@ -26,7 +28,8 @@
   function show(p) {
     saved = p; enabled = p.enabled; scope = scopeOf(p.roles); grace = p.grace_days ? String(p.grace_days) : ''; exemptSso = p.exempt_sso
   }
-  api.twoFactorPolicy().then(show).catch((e) => { error = e.message })
+  const load = () => api.twoFactorPolicy().then((p) => { show(p); error = null }).catch((e) => { error = e })
+  load()
 
   const graceErr = $derived(grace !== '' && !(/^\d+$/.test(grace) && +grace <= 90) ? '0-90 days.' : '')
   const body = $derived({ enabled, roles: rolesOf(scope), grace_days: grace === '' ? 0 : +grace, exempt_sso: exemptSso })
@@ -49,7 +52,9 @@
 <section class="mt-10" aria-labelledby="h-2fa-policy">
   <h2 id="h-2fa-policy" class="text-[18px] font-semibold tracking-tight">Two-factor policy</h2>
   <p class="mt-1 text-[13px] text-muted">Require an authenticator app or a passkey. After the grace period, a user without one can only set it up. API tokens are not affected.</p>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the two-factor policy" compact class="mt-4" />
+  {:else if !saved}<Skeleton rows={1} h="h-10" class="mt-4" />
+  {:else}
   <form class="card mt-4 grid gap-4 px-5 py-4" onsubmit={save} novalidate>
     <label class="flex items-center gap-2.5 text-[13.5px] font-medium">
       <input type="checkbox" class="size-4" bind:checked={enabled} /> Require two-factor sign-in
@@ -82,6 +87,7 @@
       <button class="btn-primary h-9" disabled={saving || !changed || !!graceErr}>{saving ? 'Saving…' : 'Save'}</button>
     </div>
   </form>
+  {/if}
 
   {#if saved?.enabled}
     <h3 class="mt-6 text-[14px] font-medium">Out of policy</h3>

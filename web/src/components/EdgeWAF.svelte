@@ -3,6 +3,7 @@
   // Rule Set matched on services with a waf, read from the end of every
   // edge node's log. A service's mode, paranoia and excluded rules are in
   // its app form.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
@@ -100,6 +101,6 @@
       </ul>
     </div>
   {:else if !error}
-    <p class="mt-3 text-[13px] text-muted">Loading…</p>
+    <Skeleton kind="lines" rows={3} class="mt-3" />
   {/if}
 </section>

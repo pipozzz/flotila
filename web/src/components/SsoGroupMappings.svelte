@@ -2,6 +2,8 @@
   // An SSO provider's group mappings ([{group, team, project, role}]) and a
   // preview: the groups a user sent at their last sign-in through the
   // provider, which mappings match and what they give.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
@@ -39,14 +41,12 @@
 
   // Preview of a user's last sign-in.
   let people = $state(null)
-  let peopleErr = $state('')
+  let peopleErr = $state(null)
   let who = $state('')
-  $effect(() => {
-    if (!provider) return
-    api.ssoProviderGroups(provider)
-      .then((ps) => { people = ps; if (!who && ps.length) who = ps[0].user })
-      .catch((e) => { people = []; peopleErr = e.message })
-  })
+  const loadPeople = () => api.ssoProviderGroups(provider)
+    .then((ps) => { people = ps; peopleErr = null; if (!who && ps.length) who = ps[0].user })
+    .catch((e) => { peopleErr = e })
+  $effect(() => { if (provider) loadPeople() })
   const person = $derived(people?.find((p) => p.user === who))
   const preview = $derived.by(() => {
     if (!person) return null
@@ -108,10 +108,10 @@
           {#if person?.at}<span class="text-faint" title={new Date(person.at).toLocaleString()}>last sign-in {since(person.at)}</span>{/if}
         {/if}
       </div>
-      {#if people === null}
-        <p class="mt-1.5 text-faint">Loading…</p>
-      {:else if peopleErr}
-        <p class="mt-1.5 text-bad">{peopleErr}</p>
+      {#if peopleErr}
+        <ErrorState error={peopleErr} retry={loadPeople} what="the last sign-ins" compact class="mt-1.5" />
+      {:else if people === null}
+        <Skeleton kind="lines" rows={2} class="mt-1.5" />
       {:else if !people.length}
         <p class="mt-1.5 text-faint">Nobody has signed in through this provider yet. Their {groupWord}s show here after their first sign-in.</p>
       {:else if person}

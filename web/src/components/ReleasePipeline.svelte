@@ -6,6 +6,7 @@
   // The promotion is a normal change as pipeline:<project>, so protected
   // environments ask for an approval and freezes make it wait. Admins
   // edit, pause and remove it; everyone sees where each app stands.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
@@ -185,7 +186,7 @@
   {#if error}
     <ErrorState error={error} retry={() => load()} compact class="mt-4" />
   {:else if !loaded}
-    <p class="mt-4 text-[13px] text-muted">Loading…</p>
+    <Skeleton kind="lines" rows={3} class="mt-4" />
   {:else if !pl && !open}
     <div class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line px-4 py-3">
       <p class="min-w-0 flex-1 text-[13px] text-muted">No pipeline: images move between environments only when someone promotes them. Set one up to promote from staging to production after a soak time.</p>

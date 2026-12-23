@@ -4,6 +4,8 @@
   // folder, uploads into it, downloads and deletes (an object or a whole
   // folder). Everything goes through the control plane with the
   // service's own key; writes are in the audit log.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -15,7 +17,8 @@
   let bucket = $state('')
   let prefix = $state('')
   let list = $state(null) // { prefixes, objects, next_token }
-  let error = $state('')
+  let error = $state(null)
+  let retryFn = null
   let usage = $state(null)
   let busy = $state(false)
   let uploading = $state('')
@@ -28,15 +31,15 @@
       const r = await api.s3Buckets(id)
       buckets = r.buckets ?? []
       bucket = r.default && buckets.some((b) => b.name === r.default) ? r.default : (buckets[0]?.name ?? r.default)
-    } catch (e) { error = e.message }
+    } catch (e) { error = e; retryFn = loadBuckets }
   }
   async function load(more = false) {
     if (!bucket) return
     try {
       const r = await api.s3Objects(id, bucket, prefix, more ? list?.next_token : '')
       list = more ? { ...r, prefixes: [...list.prefixes, ...r.prefixes], objects: [...list.objects, ...r.objects] } : r
-      error = ''
-    } catch (e) { error = e.message; list = null }
+      error = null
+    } catch (e) { error = e; list = null; retryFn = () => load(more) }
   }
   $effect(() => { loadBuckets() })
   $effect(() => {
@@ -112,9 +115,9 @@
     </div>
   </div>
   {#if error}
-    <div role="alert" class="px-5 py-4 text-[13px] text-bad">{error}</div>
+    <ErrorState {error} retry={() => retryFn?.()} what="the bucket" compact class="m-3" />
   {:else if !list}
-    <div class="m-5 h-24 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+    <Skeleton kind="lines" rows={4} class="m-5" />
   {:else if !list.prefixes.length && !list.objects.length}
     <p class="px-5 py-4 text-[13px] text-muted">{prefix ? 'This folder is empty.' : 'The bucket is empty. Upload files here, or let an app write them with its S3 keys.'}</p>
   {:else}

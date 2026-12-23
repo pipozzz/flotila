@@ -1,6 +1,7 @@
 <script>
   // Own passkeys: add (the browser's passkey prompt), rename, remove. They
   // sign in without a password, and stand in for the 2FA code after one.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -9,7 +10,8 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let list = $state(null)
-  async function load() { try { list = await api.passkeys() } catch (e) { toast(e.message, 'bad') } }
+  let loadError = $state(null)
+  async function load() { try { list = await api.passkeys(); loadError = null } catch (e) { loadError = e } }
   load()
   const supported = passkeysSupported()
 
@@ -74,6 +76,7 @@
     </div>
     <button type="button" class="btn-primary" onclick={openAdd} disabled={!supported || list === null}><Icon name="plus" class="size-3.5" />Add passkey</button>
   </div>
+  {#if loadError}<ErrorState error={loadError} retry={load} what="your passkeys" compact class="mt-3" />{/if}
   {#if !supported}
     <p class="mt-3 text-[12.5px] text-faint">This browser does not support passkeys.</p>
   {/if}

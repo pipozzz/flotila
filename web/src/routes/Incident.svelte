@@ -3,6 +3,9 @@
   // updates, acknowledgement, resolution, notes), a note box for
   // deployers, and its postmortem: read by everyone in the project,
   // written by its admins, published to a status page of the project.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -17,14 +20,14 @@
   let { id } = $props()
   let inc = $state(null)
   let pm = $state(undefined) // undefined: loading; null: none yet
-  let error = $state('')
+  let error = $state(null)
   let busy = $state(false)
 
   async function load() {
     try {
       inc = await api.oncallIncident(id)
-      error = ''
-    } catch (e) { error = e.message }
+      error = null
+    } catch (e) { error = e }
   }
   async function loadPM() {
     try { pm = await api.postmortem(id) } catch (e) { pm = e.status === 404 ? null : pm ?? null }
@@ -127,10 +130,13 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <a href={href.incidents()} class="hover:text-ink">Incidents</a><Icon name="chevron" class="size-3 text-faint" /><span class="mono text-ink">{id.replace('--', '/')}</span>
   </nav>
-  {#if error && !inc}
-    <p role="alert" class="mt-6 text-[13px] text-bad">{error}</p>
+  {#if error && inc}<ErrorState error={error} retry={load} what="the incident" compact class="mt-4" />{/if}
+  {#if error?.status === 404 && !inc}
+    <EmptyState icon="search" title="No incident {id.replace('--', '/')}" text="It may have been deleted or renamed, or you cannot see it." class="mt-6">{#snippet action()}<a class="btn-outline" href={href.incidents()}>Incidents</a>{/snippet}</EmptyState>
+  {:else if error && !inc}
+    <ErrorState {error} retry={load} what="the incident" class="mt-6" />
   {:else if !inc}
-    <div class="mt-6 h-32 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
       <div class="min-w-0 flex-1">

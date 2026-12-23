@@ -1,6 +1,9 @@
 <script>
   // One autoscaling group: the pool's nodes (which ones it made), reserved
   // CPU and memory against its thresholds, what it decided and did.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import { api } from '../lib/api.js'
@@ -13,12 +16,13 @@
 
   let g = $state(null)
   let error = $state('')
+  let loadError = $state(null)
   let dry = $state(null)
   let busy = $state('') // 'check' | 'dry' | 'delete' | 'toggle'
   let delOpen = $state(false)
 
   async function load() {
-    try { g = await api.group(name); error = '' } catch (e) { error = e.status === 404 ? `There is no autoscaling group ${name}.` : e.message }
+    try { g = await api.group(name); loadError = null } catch (e) { loadError = e }
   }
   load()
   $effect(() => {
@@ -57,10 +61,13 @@
     <a href={href.groups()} class="hover:text-ink">Autoscaling</a><Icon name="chevron" class="size-3 text-faint" /><span aria-current="page" class="text-ink">{name}</span>
   </nav>
 
-  {#if error && !g}
-    <p role="alert" class="mt-6 text-bad">{error}</p>
+  {#if loadError && g}<ErrorState error={loadError} retry={load} what="the autoscaling group" compact class="mt-4" />{/if}
+  {#if loadError?.status === 404 && !g}
+    <EmptyState icon="search" title="No autoscaling group {name}" text="It may have been deleted or renamed, or you cannot see it." class="mt-6">{#snippet action()}<a class="btn-outline" href={href.groups()}>Autoscaling</a>{/snippet}</EmptyState>
+  {:else if loadError && !g}
+    <ErrorState error={loadError} retry={load} what="the autoscaling group" class="mt-6" />
   {:else if !g}
-    <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
       <div class="min-w-0 flex-1">

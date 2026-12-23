@@ -1,6 +1,7 @@
 <script>
   // Cluster autoscaling groups: node pools whose node count flotila keeps
   // between min and max with Hetzner Cloud servers or DigitalOcean droplets.
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
@@ -53,12 +54,10 @@
   {#if list === null}
     {#if error}<ErrorState {error} retry={load} what="the autoscaling groups" class="mt-6" />{:else}<Skeleton rows={2} class="mt-6" />{/if}
   {:else if !list.length}
-    <div class="card mt-6 flex flex-col items-center px-6 py-14 text-center">
-      <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="layers" class="size-5" /></span>
-      <h2 class="mt-4 text-[16px] font-semibold">No autoscaling groups yet</h2>
-      <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: keep the <code class="mono">default</code> pool between 3 and 6 nodes, adding a <code class="mono">cpx32</code> in Nuremberg when reserved CPU passes 80%.</p>
-      <a class="btn-primary mt-5" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>
-    </div>
+    <EmptyState icon="layers" title="No autoscaling groups yet" doc="https://flotila.dev/guide/autoscaling" class="mt-6">
+      <p class="mt-1 max-w-md text-[13px] text-muted">For example: keep the <code class="mono">default</code> pool between 3 and 6 nodes, adding a <code class="mono">cpx32</code> in Nuremberg when reserved CPU passes 80%.</p>
+      {#snippet action()}<a class="btn-primary" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>{/snippet}
+    </EmptyState>
   {:else}
     <ul class="card mt-6 divide-y divide-line overflow-hidden">
       {#each list as g (g.name)}
@@ -104,7 +103,9 @@
     {#if clouds === null}
       {#if !error}<Skeleton rows={1} h="h-8" class="mt-4" />{/if}
     {:else if !clouds.length}
-      <p class="card mt-4 px-5 py-4 text-[13.5px] text-muted">No cloud accounts yet. A group needs one: add the API token of the Hetzner Cloud project or DigitalOcean team your cluster runs in.</p>
+      <EmptyState icon="key" title="No cloud accounts yet" text="A group needs one: add the API token of the Hetzner Cloud project or DigitalOcean team your cluster runs in." doc="https://flotila.dev/guide/autoscaling#cloud-accounts" class="mt-4">
+        {#snippet action()}<button type="button" class="btn-primary" onclick={() => { cloudAccount = null; cloudProvider = 'hetzner'; cloudOpen = true }}><Icon name="plus" class="size-3.5" />Add account</button>{/snippet}
+      </EmptyState>
     {:else}
       <ul class="card mt-4 divide-y divide-line">
         {#each clouds as c (c.name)}

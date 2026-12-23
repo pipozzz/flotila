@@ -1,5 +1,8 @@
 <script>
   // One rollout: batches and targets, live while running; pause, resume, abort.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
@@ -13,12 +16,12 @@
   let { id: idProp } = $props()
   const id = untrack(() => idProp)
   let r = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let busy = $state('')
   let abortOpen = $state(false)
 
   async function load() {
-    try { r = await api.rollout(id); error = '' } catch (e) { error = e.message }
+    try { r = await api.rollout(id); error = null } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -50,10 +53,13 @@
     <span class="mono text-ink">{id}</span>
   </nav>
 
-  {#if error && !r}
-    <div role="alert" class="card mt-6 border-bad/40 p-4 text-bad">{error}</div>
+  {#if error && r}<ErrorState error={error} retry={load} what="the rollout" compact class="mt-4" />{/if}
+  {#if error?.status === 404 && !r}
+    <EmptyState icon="search" title="No rollout {id}" text="It may have been deleted or renamed, or you cannot see it." class="mt-6">{#snippet action()}<a class="btn-outline" href={href.rollouts()}>Rollouts</a>{/snippet}</EmptyState>
+  {:else if error && !r}
+    <ErrorState {error} retry={load} what="the rollout" class="mt-6" />
   {:else if !r}
-    <div class="mt-6 space-y-4" aria-busy="true"><div class="h-8 w-72 animate-pulse rounded-lg bg-surface-2"></div><div class="h-64 animate-pulse rounded-xl bg-surface-2"></div></div>
+    <Skeleton rows={4} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-4">
       <div class="min-w-0 flex-1">

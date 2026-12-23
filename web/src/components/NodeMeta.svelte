@@ -4,6 +4,8 @@
   // services over a meta key (placement.spread). Keys flotila_* (edge, edge
   // DNS) and connect.* (Nomad) are reserved: a change needs a confirmation.
   // edit(node) opens the dialog from the node table.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -18,7 +20,7 @@
   let open = $state(false)
   let node = $state(null)
   let view = $state(null)
-  let loadError = $state('')
+  let loadError = $state(null)
   // rows: { key, value, orig (the current value; null: new or a removed
   // configuration key), entry, remove, restore (set a removed one again) }
   let rows = $state([])
@@ -36,11 +38,14 @@
   export async function edit(n) {
     node = n
     view = null
-    loadError = saveError = addError = ''
+    loadError = null; saveError = addError = ''
     add = { key: '', value: '' }
     confirmed = false
     open = true
-    try { fill(await api.nodeMeta(n.id)) } catch (e) { loadError = e.message }
+    await load()
+  }
+  async function load() {
+    try { fill(await api.nodeMeta(node.id)); loadError = null } catch (e) { loadError = e }
   }
 
   // The change the rows describe.
@@ -93,9 +98,9 @@
   {#snippet children()}
     <p class="text-[13px]">Labels on the node, such as <code class="mono">zone=a</code>. Services spread over a key with <span class="text-ink">Placement → Spread instances</span>, and job constraints read it as <code class="mono">{'${meta.KEY}'}</code>.</p>
     {#if loadError}
-      <p role="alert" class="mt-4 text-[13px] text-bad">{loadError}</p>
+      <ErrorState error={loadError} retry={load} what="the node's meta" compact class="mt-4" />
     {:else if !view}
-      <div class="mt-4 space-y-2" aria-busy="true">{#each [1, 2, 3] as i (i)}<div class="h-9 animate-pulse rounded-lg bg-surface-2"></div>{/each}</div>
+      <Skeleton kind="lines" rows={3} class="mt-4" />
     {:else}
       {#if !rows.length}
         <p class="mt-4 rounded-lg border border-dashed border-line px-4 py-3 text-[13px]">No meta on this node yet. Add a key below, for example <code class="mono">zone</code> with the machine's data center.</p>

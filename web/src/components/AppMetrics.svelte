@@ -4,6 +4,7 @@
   // builder (metric, function, window, service, labels, by) with a
   // preview, and the scrape targets' state. Queries are built by the
   // server with the app's label: the UI never sends PromQL.
+  import ErrorState from './ErrorState.svelte'
   import TimeChart from './TimeChart.svelte'
   import Field from './form/Field.svelte'
   import Icon from './Icon.svelte'
@@ -34,7 +35,7 @@
   let range = $state('1h')
   let data = $state(null) // saved charts with data
   let names = $state(null) // { names, targets, services }
-  let error = $state('')
+  let error = $state(null)
   let missing = $state(false)
   let ed = $state(null) // the chart being built
   let labels = $state([]) // labels of ed.metric: [{name, values}]
@@ -43,7 +44,7 @@
   let busy = $state(false)
 
   async function load() {
-    try { data = await api.appMetricCharts(id, range); error = ''; missing = false } catch (e) { error = e.message; missing = e.status === 503 }
+    try { data = await api.appMetricCharts(id, range); error = null; missing = false } catch (e) { error = e; missing = e.status === 503 }
   }
   async function loadNames() {
     try { names = await api.appMetricNames(id) } catch { /* the charts say why */ }
@@ -166,7 +167,8 @@
     No service exposes metrics. Turn on <span class="font-medium text-ink">Prometheus metrics</span> for a service in its settings (the <span class="mono">metrics</span> field), and its series show up here.
   </div>
 {:else if error && !data}
-  <div class="card px-4 py-8 text-center text-[13px] text-faint">{error}{#if missing}<div><MissingComponent what="the autoscaler and metrics" /></div>{/if}</div>
+  {#if missing}<div class="card px-4 py-8 text-center text-[13px] text-faint">{error.message}<div><MissingComponent what="the autoscaler and metrics" /></div></div>
+  {:else}<ErrorState {error} retry={load} what="the custom metrics" />{/if}
 {:else}
   {#if names?.targets?.some((x) => !x.up)}
     <p class="mb-3 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[12.5px]" role="status">

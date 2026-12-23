@@ -3,6 +3,8 @@
   // external hosts in columns (callers left of what they call), and the
   // edges between them: routes, database links, env references and, with
   // tracing, the calls the apps' spans show.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -11,12 +13,12 @@
   let env = $state('')
   let range = $state('1h')
   let m = $state(null)
-  let error = $state('')
+  let error = $state(null)
   $effect(() => { if (!env && environments.length) env = environments.includes('production') ? 'production' : environments[0] })
+  const load = () => api.serviceMap(project, env, range).then((x) => { m = x; error = null }).catch((x) => (error = x))
   $effect(() => {
-    const p = project, e = env, r = range
-    if (!e) return
-    api.serviceMap(p, e, r).then((x) => { m = x; error = '' }).catch((x) => (error = x.message))
+    project; range
+    if (env) load()
   })
 
   const W = 176, H = 58, GX = 96, GY = 22
@@ -91,7 +93,7 @@
       </select>
     {/if}
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the service map" compact class="mt-3" />{/if}
   {#if m && layout}
     {#if !m.nodes.length}
       <p class="mt-4 rounded-lg border border-dashed border-line px-4 py-3 text-[13px] text-muted">Nothing in {env} yet.</p>
@@ -142,6 +144,6 @@
       {/if}
     {/if}
   {:else if !error}
-    <div class="mt-4 h-40 animate-pulse rounded-lg bg-surface-2"></div>
+    <Skeleton rows={1} h="h-40" kind="cards" cols="" class="mt-4" />
   {/if}
 </section>
