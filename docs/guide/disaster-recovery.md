@@ -1,8 +1,9 @@
 # Disaster recovery
 
 All of flotila's state lives in Nomad, and Nomad's state is in the hourly
-snapshot (`flotila-snapshot`, see [Install](/guide/install) for turning
-backups on). With that snapshot and the database backups, a cluster that is
+snapshot (the job `flotila-snapshot` in the namespace `flotila-ops`, see
+[Install](/guide/install) for turning backups on; [below](#the-snapshot-job)
+for how it reaches Nomad). With that snapshot and the database backups, a cluster that is
 gone (every server lost, a deleted cloud project) can be rebuilt on new
 machines.
 
@@ -81,6 +82,40 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
 5. **Tokens**: flotila users and API tokens work as before. The old
    cluster's Nomad ACL tokens are valid again (they are in the snapshot):
    revoke any that may have leaked with the old machines.
+
+## The snapshot job
+
+`bootstrap.sh` (through `install.sh`) runs `flotila-snapshot` in its own
+namespace, `flotila-ops`. The control plane may read jobs there, so the
+Components page shows its schedule and last run, but it cannot register,
+change, remove or exec into them, nor read their variables.
+
+The job's task `save` saves the snapshot with its own workload identity,
+bound to the ACL policy `flotila-snapshot` (`deploy/acl/flotila-snapshot.hcl`):
+the operator capability `snapshot-save`, nothing else. Its task `restic`
+uploads it, with the policy `flotila-snapshot-repo`: a read of the backup
+repository's settings in `flotila-system`. No Nomad management token is
+stored in the cluster for it. Nomad before 2.0 saves snapshots only with a
+management token: there `install.sh` keeps one in the job's variable in
+`flotila-ops`, out of the control plane's reach, until Nomad is upgraded.
+
+Releases before 0.28 ran the job in `flotila-system` with a management
+token in `nomad/jobs/flotila-snapshot` there. Running `bootstrap.sh` (or
+`install.sh`) of this release again moves it: the job is installed in
+`flotila-ops`, the old job and the token variable are removed. Until then
+the Components page shows the job as degraded with what to do. To check
+by hand on the first node:
+
+```sh
+export NOMAD_TOKEN=$(sudo cat /etc/flotila/nomad-management.token)
+nomad job status -namespace flotila-ops flotila-snapshot
+nomad job periodic force -namespace flotila-ops flotila-snapshot   # a snapshot now
+nomad var get -namespace flotila-system nomad/jobs/flotila-snapshot   # gone after the move
+```
+
+The snapshots themselves hold Nomad's whole state, including its ACL
+tokens: keep the backup repository's password as safe as the management
+token.
 
 ## Practice it
 

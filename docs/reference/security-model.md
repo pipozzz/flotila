@@ -32,8 +32,9 @@ end.
 | Users' passwords | `flotila/users/<name>`, PBKDF2-SHA256 with 600,000 iterations | the control plane |
 | API tokens, deploy hooks, invites, badge and calendar feed tokens | stored by their hash only; the secret is shown once | nobody can read them back |
 | Session signing key | `flotila/system` | the control plane |
-| Backup repository password and S3 keys | `nomad/jobs` in the `flotila-system` namespace | backup, restore and snapshot jobs, and the control plane |
 | The key that signs join tokens for new client nodes | `flotila/cluster/join` | the control plane; new nodes get only [short-lived tokens](/guide/autoscaling#security) |
+| Backup repository password and S3 keys | `nomad/jobs` in the `flotila-system` namespace | backup and restore jobs, the Raft snapshot job (through its ACL policy), and the control plane |
+| Nomad management token | `/etc/flotila/nomad-management.token` on the first node only | root there; never stored in Nomad (on Nomad before 2.0, also the snapshot job's variable in `flotila-ops`, see [below](#what-the-control-plane-cannot-reach)) |
 
 Nomad keeps variables encrypted in its Raft state. A task reads only the
 paths of its own job, group and task (and the namespace-wide `nomad/jobs`,
@@ -70,12 +71,48 @@ database of its own. Three things make it valuable:
   with its workload identity, so it holds no long-lived Nomad token. The
   ACL policy `deploy/acl/flotila-cp.hcl` gives it write in the namespaces
   `default` and `flotila-system`, the variable paths `flotila/*` and
-  `nomad/jobs/*`, node write (drain, node meta, autoscaling) and operator
-  read.
+  `nomad/jobs/*`, node write (drain, node meta, autoscaling), operator
+  read, and only `list-jobs`/`read-job` in `flotila-ops`.
 - **The root token** (`FLOTILA_TOKEN`), an admin that no user owns. See
   [The root token](/guide/hardening#the-root-token).
 - **The session key**, which signs session cookies, CI tokens and the
   edge's sign-in codes.
+
+### What the control plane cannot reach
+
+Some of what `bootstrap.sh` sets up is kept out of the control plane's
+Nomad identity on purpose:
+
+- **ACL policies and tokens.** It cannot write ACL policies or create
+  tokens other than client introduction tokens (cluster autoscaling).
+- **The management token.** Only the first node keeps one, in
+  `/etc/flotila/nomad-management.token`. No job and no variable holds it.
+- **Raft snapshots.** The hourly snapshot job runs in the namespace
+  `flotila-ops` with its own workload identity: the task that saves has
+  only the operator capability `snapshot-save` (ACL policy
+  `flotila-snapshot`), the task that uploads only a read of the backup
+  repository's settings (`flotila-snapshot-repo`). The control plane may only read jobs in
+  `flotila-ops` (the Components page shows them): it cannot register,
+  change or exec into a job there, read its logs or its variables, so it
+  cannot borrow that identity. On Nomad before 2.0 saving a snapshot needs
+  a management token; there `install.sh` keeps one in the job's variable in
+  `flotila-ops`, still out of the control plane's reach. Clusters set up
+  before flotila 0.28 kept a management token for the job in
+  `flotila-system`; running `bootstrap.sh` again moves the job and removes
+  the token (see [Disaster recovery](/guide/disaster-recovery#the-snapshot-job)).
+- **Host access from user input.** Every job flotila renders runs Docker
+  tasks without privileged mode, added capabilities, devices, host
+  namespaces or host bind mounts, whatever a user writes into an app or a
+  database; a unit test (`internal/render/hostaccess_test.go`) walks every
+  kind of job and lists the platform's own exceptions with their reasons:
+  BuildKit's relaxed seccomp and AppArmor, volume backups and measurements
+  that bind the volumes' host paths Nomad reports, and CrowdSec's agents
+  reading the edge's logs from Docker. The old app backup kind `volume`
+  bind-mounts a host path: only a global admin sets or changes its path.
+
+This narrows what a flaw in the control plane, or a stolen root token,
+reaches through Nomad's API. It does not make the control plane less
+than root on the nodes (see [below](#what-an-attacker-can-do-from-each-position)).
 
 ### The audit trail
 
@@ -253,19 +290,25 @@ cluster CAs' keys.
 
 **With a Nomad management token.** Owns the cluster: every variable, every
 job, `alloc exec` into any container. `bootstrap.sh` keeps one in
-`/etc/flotila/nomad-management.token` on the first node and gives one to
-the Raft snapshot job (`nomad/jobs/flotila-snapshot` in `flotila-system`).
+`/etc/flotila/nomad-management.token` on the first node, and nowhere else:
+the Raft snapshot job saves with its own narrow identity.
 
 **As the control plane, or a global flotila admin.** The control plane
 may register jobs in `default` and `flotila-system`, and Docker allows
 bind mounts, so its identity amounts to root on the client nodes. A
 global admin chooses the images of platform components on the Components
-page, and some of those mount the Docker socket. Treat both as able to
-reach everything a Nomad management token can.
+page, and some of those mount the Docker socket. Neither reaches the
+management token or the snapshot job through Nomad's API (see
+[What the control plane cannot reach](#what-the-control-plane-cannot-reach)),
+but root on a node is root on what runs there, the first node's
+`/etc/flotila` included. Treat both as able to reach everything a Nomad
+management token can.
 
 **With the backup repository's password and bucket keys.** Reads every
-backup, including the hourly Raft snapshot, which holds every Nomad
-variable. Without the password the bucket holds only restic's encrypted
+backup, including the hourly Raft snapshot, which holds Nomad's whole
+state: every variable and its ACL tokens. The control plane holds these
+credentials (it runs the backups), so guard them like the management
+token. Without the password the bucket holds only restic's encrypted
 data.
 
 **With a join command.** The command `bootstrap.sh --join-command` prints
@@ -283,7 +326,8 @@ We state these so you can plan around them. Some are planned work in the
 - **Shared kernel.** Apps of all projects run as Docker containers in one
   Nomad namespace. On the same node they share its kernel; a container
   escape reaches every workload there. flotila offers no privileged mode,
-  added capabilities or host paths for apps, but it does not run
+  added capabilities or host paths for apps (a render test checks every
+  kind of job), but it does not run
   containers in user namespaces or a sandboxed runtime either. To keep
   projects apart, give them their own nodes with
   [node pools](/guide/placement). Pools isolate projects only with a

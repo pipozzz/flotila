@@ -536,4 +536,7 @@ curl -X POST -H "Authorization: Bearer $T" $URL/api/apps/$app/restore \
 
 The older kinds back up data outside flotila: `postgres` (`source`: a
 database URL, dumped with pg_dump) and `volume` (`source`: a host path on
-the node the backup runs on).
+the node the backup runs on). A `volume` backup bind-mounts that path of
+the node into its backup and restore jobs, so only a global admin sets or
+changes one (others get 403; an app that keeps its stored one saves as
+before). Its path is absolute and clean (no `.` or `..` segments).

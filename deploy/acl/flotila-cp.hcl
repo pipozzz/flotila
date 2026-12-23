@@ -39,6 +39,13 @@ namespace "flotila-system" {
   }
 }
 
+# Operator jobs (the Raft snapshot job): their state for the Components
+# page and the key rotation's wait for running restic tasks. No write, no
+# exec, no logs and no variables: that namespace is out of flotila's reach.
+namespace "flotila-ops" {
+  capabilities = ["list-jobs", "read-job"]
+}
+
 # cluster autoscaling: introduction tokens for new nodes, drain and purge;
 # the Cluster page's node meta (/v1/client/metadata, server/nodemeta.go)
 node {

@@ -16,7 +16,11 @@
 # Optional (backups): RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 #   AWS_DEFAULT_REGION; or SNAPSHOTS=1 when the repository is set in flotila already
 #           SNAPSHOT_NOMAD_ADDR: how the snapshot job reaches Nomad (default NOMAD_ADDR;
-#           unix:///secrets/api.sock = its task API socket, e.g. with a TLS-only API)
+#           unix:///secrets/api.sock = its task API socket, e.g. with a TLS-only API).
+#           The snapshot job runs in the namespace flotila-ops (out of the control
+#           plane's reach) with its workload identity: no management token is
+#           stored (Nomad 2.0+). A snapshot job of an older install in
+#           flotila-system, with its token variable, is moved there.
 # App autoscaling (Nomad Autoscaler + Prometheus, jobs/autoscaler.nomad.hcl):
 #           on by default; APP_AUTOSCALING=false leaves it out. With NOMAD_CACERT
 #           set, Prometheus scrapes the Nomad clients over HTTPS with that CA.
@@ -34,6 +38,8 @@ set -eu
 cd "$(dirname "$0")"
 
 nomad namespace apply -description "flotila platform jobs" flotila-system
+# Jobs the control plane may see but not change (the Raft snapshot job).
+nomad namespace apply -description "flotila operator jobs (the control plane cannot change them)" flotila-ops
 
 acl=''
 if nomad acl policy list >/dev/null 2>&1; then
@@ -67,10 +73,51 @@ if [ -n "${RESTIC_REPOSITORY:-}" ]; then
 fi
 # SNAPSHOTS=1: the repository is in the cluster already (set in flotila's
 # UI): install the snapshot job without writing it.
-if [ -n "${RESTIC_REPOSITORY:-}" ] || [ "${SNAPSHOTS:-}" = 1 ]; then
-  nomad var put -force -namespace flotila-system nomad/jobs/flotila-snapshot \
-    NOMAD_ADDR="${SNAPSHOT_NOMAD_ADDR:-${NOMAD_ADDR:-http://127.0.0.1:4646}}" NOMAD_TOKEN="${NOMAD_TOKEN:-}" >/dev/null
-  nomad job run jobs/snapshot.nomad.hcl
+install_snapshots() {
+  # Its workload identity may save snapshots (Nomad 2.0+). Older Nomad
+  # needs a management token for that: kept in flotila-ops, which the
+  # control plane cannot read.
+  if [ -n "$acl" ]; then
+    # restic reads the repository's settings in flotila-system.
+    nomad acl policy apply -namespace flotila-ops -job flotila-snapshot -group snapshot -task restic \
+      -description "flotila Raft snapshots: the backup repository" flotila-snapshot-repo acl/flotila-snapshot-repo.hcl
+    if out=$(nomad acl policy apply -namespace flotila-ops -job flotila-snapshot -group snapshot -task save \
+      -description "flotila Raft snapshots: save" flotila-snapshot acl/flotila-snapshot.hcl 2>&1); then
+      nomad var purge -namespace flotila-ops nomad/jobs/flotila-snapshot >/dev/null 2>&1 || true
+    else
+      case $out in
+      *snapshot-save*) ;;
+      *) printf '%s\n' "$out" >&2; exit 1 ;;
+      esac
+      echo "install.sh: Nomad before 2.0 saves snapshots only with a management token: the snapshot job keeps one in flotila-ops (upgrade Nomad to drop it)" >&2
+      tokfile=$(mktemp)
+      printf '%s' "${NOMAD_TOKEN:-}" >"$tokfile"
+      nomad var put -force -namespace flotila-ops nomad/jobs/flotila-snapshot NOMAD_TOKEN=@"$tokfile" >/dev/null
+      rm -f "$tokfile"
+    fi
+  fi
+  nomad job run -detach -var "nomad_addr=${SNAPSHOT_NOMAD_ADDR:-${NOMAD_ADDR:-http://127.0.0.1:4646}}" jobs/snapshot.nomad.hcl >/dev/null
+}
+# Releases before 0.28 ran the snapshot job in flotila-system with a
+# management token in its variable there, in the control plane's reach:
+# moved to flotila-ops, the old job and its token removed.
+legacy_snapshots=''
+# (job names match by prefix: compare, flotila-snapshots-* are other jobs)
+if [ "$(nomad job inspect -namespace flotila-system -t '{{.ID}}' flotila-snapshot 2>/dev/null)" = flotila-snapshot ] ||
+  nomad var get -namespace flotila-system nomad/jobs/flotila-snapshot >/dev/null 2>&1; then
+  legacy_snapshots=1
+fi
+if [ -n "${RESTIC_REPOSITORY:-}" ] || [ "${SNAPSHOTS:-}" = 1 ] || [ -n "$legacy_snapshots" ]; then
+  install_snapshots
+fi
+if [ -n "$legacy_snapshots" ]; then
+  # Stopped first, then purged (like flotila's purgeJob).
+  if [ "$(nomad job inspect -namespace flotila-system -t '{{.ID}}' flotila-snapshot 2>/dev/null)" = flotila-snapshot ]; then
+    nomad job stop -namespace flotila-system flotila-snapshot >/dev/null 2>&1 || true
+    nomad job stop -purge -namespace flotila-system flotila-snapshot >/dev/null 2>&1 || true
+  fi
+  nomad var purge -namespace flotila-system nomad/jobs/flotila-snapshot >/dev/null 2>&1 || true
+  echo "install.sh: moved the Raft snapshot job to flotila-ops; it no longer keeps a management token in flotila-system" >&2
 fi
 
 set --

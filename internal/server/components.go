@@ -33,6 +33,13 @@ type componentDef struct {
 	ManagedOn string `json:"managed_on,omitempty"`
 	// Spec: the job file in the repository, for installing by hand.
 	Spec string `json:"spec,omitempty"`
+	// Installer: installed only by bootstrap.sh/install.sh (a namespace
+	// the control plane cannot write in): neither installed, changed nor
+	// removed here.
+	Installer string `json:"installer,omitempty"`
+	// Legacy: the namespace older releases ran the job in (read when the
+	// job is not in Namespace; the page asks to move it).
+	Legacy string `json:"-"`
 }
 
 var components = []componentDef{
@@ -63,8 +70,9 @@ var components = []componentDef{
 	{Key: "autoscaler", Title: "Autoscaler and metrics", Job: "flotila-autoscaler", Namespace: render.SystemNamespace,
 		Description: "Nomad Autoscaler with a small Prometheus that scrapes the nodes, the edge and the apps' own metrics.",
 		Needed:      []string{"app autoscaling", "metrics history", "custom app metrics", "error_rate, latency_high and metric alerts"}, Docs: "/guide/app-autoscaling", Spec: "deploy/jobs/autoscaler.nomad.hcl"},
-	{Key: "snapshots", Title: "Raft snapshots", Job: "flotila-snapshot", Namespace: render.SystemNamespace,
-		Description: "Periodic snapshots of Nomad's state (all of flotila's data) to S3 with restic.",
+	{Key: "snapshots", Title: "Raft snapshots", Job: render.SnapshotJob, Namespace: render.OpsNamespace, Legacy: render.SystemNamespace,
+		Installer:   "bootstrap.sh",
+		Description: "Periodic snapshots of Nomad's state (all of flotila's data) to the backup repository with restic. bootstrap.sh installs it in flotila-ops, out of flotila's reach.",
 		Needed:      []string{"disaster recovery"}, Docs: "/guide/disaster-recovery", Spec: "deploy/jobs/snapshot.nomad.hcl"},
 	{Key: "crowdsec", Title: "CrowdSec", Job: render.CrowdSecLAPIJob, Namespace: render.SystemNamespace, ManagedOn: "edge",
 		Description: "Local API and agents on the edge nodes; the edge blocks the IPs it decides on.",
@@ -102,6 +110,8 @@ type componentView struct {
 	NextRun    string           `json:"next_run,omitempty"`
 	LastRun    *lastRun         `json:"last_run,omitempty"`
 	Error      string           `json:"error,omitempty"`
+	// Warning: something to fix outside flotila (a job in its old place).
+	Warning string `json:"warning,omitempty"`
 }
 
 type lastRun struct {
@@ -114,6 +124,14 @@ func (s *Server) componentState(c componentDef) componentView {
 	v := componentView{componentDef: c, Health: "missing", Installable: componentFile(c) != ""}
 	q := &api.QueryOptions{Namespace: c.Namespace, AllowStale: true}
 	job, _, err := s.nomad.Jobs().Info(c.Job, q)
+	if isNotFound(err) && c.Legacy != "" {
+		// Not moved yet: shown where it runs, with what to do.
+		q = &api.QueryOptions{Namespace: c.Legacy, AllowStale: true}
+		if job, _, err = s.nomad.Jobs().Info(c.Job, q); err == nil {
+			c.Namespace, v.Namespace = c.Legacy, c.Legacy
+			v.Warning = legacyComponentWarning(c)
+		}
+	}
 	if isNotFound(err) {
 		return v
 	} else if err != nil {
@@ -158,7 +176,7 @@ func (s *Server) componentState(c componentDef) componentView {
 		}
 		v.LastRun = s.lastPeriodicRun(c)
 		v.Health = "periodic"
-		if v.LastRun != nil && v.LastRun.Status == "failed" {
+		if (v.LastRun != nil && v.LastRun.Status == "failed") || v.Warning != "" {
 			v.Health = "degraded"
 		}
 		return v
@@ -194,6 +212,26 @@ func (s *Server) componentState(c componentDef) componentView {
 		v.Health = "ok"
 	}
 	return v
+}
+
+// legacyComponentWarning: a component found in the namespace an older
+// release ran it in.
+func legacyComponentWarning(c componentDef) string {
+	if c.Key == "snapshots" {
+		return "runs in " + c.Legacy + " with a Nomad management token in its variable, which the control plane can reach: run bootstrap.sh (or install.sh) of this release again to move it to " + render.OpsNamespace + " without the token"
+	}
+	return "runs in " + c.Legacy + ": install it again with this release's install.sh"
+}
+
+// snapshotJob is the Raft snapshot job, in flotila-ops or (not moved yet)
+// in flotila-system.
+func (s *Server) snapshotJob() (*api.Job, string, error) {
+	j, _, err := s.nomad.Jobs().Info(render.SnapshotJob, &api.QueryOptions{Namespace: render.OpsNamespace, AllowStale: true})
+	if isNotFound(err) {
+		j, _, err = s.nomad.Jobs().Info(render.SnapshotJob, &api.QueryOptions{Namespace: render.SystemNamespace, AllowStale: true})
+		return j, render.SystemNamespace, err
+	}
+	return j, render.OpsNamespace, err
 }
 
 func periodicLocation(p *api.PeriodicConfig) *time.Location {
@@ -275,6 +313,10 @@ func (s *Server) deleteComponent(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.ManagedOn != "" {
 		httpErr(w, 409, fmt.Errorf("%s is managed on the %s page", c.Title, c.ManagedOn))
+		return
+	}
+	if c.Installer != "" {
+		httpErr(w, 409, fmt.Errorf("%s is installed by %s in %s, which flotila cannot change", c.Title, c.Installer, c.Namespace))
 		return
 	}
 	if err := s.purgeJob(c.Job, &api.WriteOptions{Namespace: c.Namespace}); err != nil {

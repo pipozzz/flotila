@@ -72,7 +72,7 @@ func jobVars(src string) []componentVar {
 
 // componentFile is the component's job file, "" if it has none here.
 func componentFile(c componentDef) string {
-	if c.Spec == "" || c.Required || c.ManagedOn != "" {
+	if c.Spec == "" || c.Required || c.ManagedOn != "" || c.Installer != "" {
 		return ""
 	}
 	b, err := deploy.Jobs.ReadFile(strings.TrimPrefix(c.Spec, "deploy/"))
@@ -101,7 +101,6 @@ var componentNotes = map[string][]string{
 	"edge": {"Runs on every node with client meta flotila_edge=true; mark at least one node.",
 		"With Consul ACLs the edge reads its token (CONSUL_HTTP_TOKEN) from its variable nomad/jobs/flotila-edge, which install.sh writes; removing the edge here keeps it."},
 	"autoscaler": {"With Nomad ACLs it needs the policy flotila-autoscaler bound to its job, which install.sh applies (it stays after a removal here); without it, scaling and metrics fail."},
-	"snapshots":  {"Needs the variables install.sh writes in flotila-system (RESTIC_REPOSITORY, RESTIC_PASSWORD, S3 keys; a management token in nomad/jobs/flotila-snapshot). flotila does not handle that token; set them with install.sh or nomad var put first."},
 	"registry":   {"bootstrap.sh installs it on the first node's private address (port 5000, plain HTTP inside the cluster's network; every node's Docker trusts that address). Without bootstrap.sh, set its domain, logins and storage (S3 such as Cloudflare R2, or the node's disk) with Storage settings first: flotila writes them to the variable nomad/jobs/flotila-registry and uses the domain for builds."},
 }
 
@@ -149,6 +148,8 @@ func (s *Server) installableComponent(w http.ResponseWriter, r *http.Request) (c
 		msg := "cannot be installed from here"
 		if c.ManagedOn != "" {
 			msg = "is managed on the " + c.ManagedOn + " page"
+		} else if c.Installer != "" {
+			msg = "is installed by " + c.Installer + " in " + c.Namespace + ", which flotila cannot change"
 		}
 		httpErr(w, 409, fmt.Errorf("%s %s", c.Title, msg))
 		return c, "", false

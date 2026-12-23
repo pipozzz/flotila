@@ -95,10 +95,13 @@ echo "==> admin UI only from private addresses"
 check "admin_allow" "$(api GET /api/hardening | jq -c '.admin_allow')" '["private"]'
 
 echo "==> backups"
-snap() { nomad job periodic force -namespace flotila-system flotila-snapshot >/dev/null; }
+snap() { nomad job periodic force -namespace flotila-ops flotila-snapshot >/dev/null; }
 snap || true
 snaps() { docker run --rm --network $NET -e RESTIC_REPOSITORY -e RESTIC_PASSWORD restic/restic:0.17.3 snapshots --json | jq -e 'length >= 1'; }
 until_ok 300 "Nomad snapshot in the repository" snaps && check "Raft snapshot backed up" yes yes || check "Raft snapshot backed up" no yes
+# No management token in the cluster: the job saves with its identity (#578).
+check "snapshot job in flotila-ops" "$(api GET /api/components/snapshots | jq -r '.namespace + " " + .installer')" "flotila-ops bootstrap.sh"
+check "no stored snapshot token" "$(nomad var get -namespace flotila-system nomad/jobs/flotila-snapshot >/dev/null 2>&1 || nomad var get -namespace flotila-ops nomad/jobs/flotila-snapshot >/dev/null 2>&1 && echo yes || echo no)" no
 check "backup repository in the API" "$(api GET /api/backups/repository | jq -r '.repository // .address // empty' | grep -c 10.88.0.7)" 1
 
 echo "==> health checks"

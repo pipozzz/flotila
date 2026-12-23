@@ -5,7 +5,7 @@ RUN=$PWD/.run
 export NOMAD_ADDR=http://127.0.0.1:34646
 # Stop jobs first so their containers do not outlive the agent.
 if curl -sf $NOMAD_ADDR/v1/status/leader >/dev/null 2>&1; then
-  for ns in default flotila-system; do
+  for ns in default flotila-system flotila-ops; do
     for j in $(curl -sf "$NOMAD_ADDR/v1/jobs?namespace=$ns" | python3 -c 'import json,sys; print(" ".join(j["ID"] for j in json.load(sys.stdin)))' 2>/dev/null); do
       curl -sf -X DELETE "$NOMAD_ADDR/v1/job/$j?namespace=$ns&purge=true" >/dev/null
     done

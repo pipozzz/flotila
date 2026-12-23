@@ -61,6 +61,8 @@ func TestResticJob(t *testing.T) {
 		{sys, "flotila-crowdsec", "service", false},
 		{"default", "flotila-pitr-p--e--db2", "batch", true},
 		{"default", "p--e--web", "service", false},
+		{render.OpsNamespace, "flotila-snapshot/periodic-1", "batch", true},
+		{render.OpsNamespace, "something-else", "batch", false},
 	}
 	for _, c := range cases {
 		if got := resticJob(c.ns, c.id, c.typ); got != c.want {

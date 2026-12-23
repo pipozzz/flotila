@@ -8106,11 +8106,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 
 	run("components", func(t *testing.T) {
 		// Stand-ins for two platform jobs: a service (the build registry)
-		// and a periodic batch (snapshots).
+		// and a periodic batch (snapshots, in flotila-ops; first one of an
+		// older release in flotila-system).
 		root.t = t
-		regW, sysWr := &api.WriteOptions{Namespace: "default"}, &api.WriteOptions{Namespace: render.SystemNamespace}
+		itOpsNamespace(t, nc)
+		regW, sysWr, opsWr := &api.WriteOptions{Namespace: "default"}, &api.WriteOptions{Namespace: render.SystemNamespace}, &api.WriteOptions{Namespace: render.OpsNamespace}
 		defer s.purgeJob("flotila-registry", regW)
-		defer s.purgeJob("flotila-snapshot", sysWr)
+		defer s.purgeJob(render.SnapshotJob, sysWr)
+		defer s.purgeJob(render.SnapshotJob, opsWr)
 		reg := api.NewServiceJob("flotila-registry", "flotila-registry", "", 50)
 		reg.Datacenters = []string{"*"}
 		tg := api.NewTaskGroup("registry", 1)
@@ -8154,7 +8157,21 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("registry: %v", c)
 		}
 		sn := root.must(200, "GET", "/api/components/snapshots", nil)
-		if get(sn, "health") != "periodic" || get(sn, "periodic") != "0 */6 * * *" || get(sn, "next_run") == nil {
+		if get(sn, "health") != "degraded" || get(sn, "namespace") != render.SystemNamespace || !strings.Contains(fmt.Sprint(get(sn, "warning")), "bootstrap.sh") ||
+			get(sn, "periodic") != "0 */6 * * *" || get(sn, "installable") != false {
+			t.Fatalf("snapshots in flotila-system: %v", sn)
+		}
+		if v := root.must(200, "GET", "/api/backups/repository", nil); get(v, "snapshots") != true {
+			t.Fatalf("repository view: %v", v)
+		}
+		// Moved: the job in flotila-ops wins.
+		snap.Namespace = ptrTo(render.OpsNamespace)
+		if _, _, err := nc.Jobs().Register(snap, opsWr); err != nil {
+			t.Fatal(err)
+		}
+		sn = root.must(200, "GET", "/api/components/snapshots", nil)
+		if get(sn, "health") != "periodic" || get(sn, "namespace") != render.OpsNamespace || get(sn, "warning") != nil ||
+			get(sn, "periodic") != "0 */6 * * *" || get(sn, "next_run") == nil || get(sn, "installer") != "bootstrap.sh" {
 			t.Fatalf("snapshots: %v", sn)
 		}
 		if lg := root.must(200, "GET", "/api/components/logs", nil); get(lg, "installed") != false || get(lg, "health") != "missing" {
@@ -8172,15 +8189,23 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if c := root.must(200, "GET", "/api/components/registry", nil); get(c, "installed") != false {
 			t.Fatalf("after delete: %v", c)
 		}
-		root.must(204, "DELETE", "/api/components/snapshots", nil)
+		// The snapshot job is bootstrap.sh's: flotila neither removes nor
+		// installs it.
+		root.must(409, "DELETE", "/api/components/snapshots", nil)
+		root.must(409, "GET", "/api/components/snapshots/install", nil)
+		root.must(409, "POST", "/api/components/snapshots/plan", map[string]any{"variables": map[string]string{}})
+		root.must(409, "PUT", "/api/components/snapshots", map[string]any{"variables": map[string]string{}})
 	})
 
 	run("component install", func(t *testing.T) {
 		// Every embedded job file parses and plans; snapshots (periodic: no
-		// image pulled until it runs) is installed and changed.
+		// image pulled until it runs; installable here only for the test,
+		// bootstrap.sh installs it) is installed and changed.
 		root.t = t
-		sysWr := &api.WriteOptions{Namespace: render.SystemNamespace}
-		defer s.purgeJob("flotila-snapshot", sysWr)
+		itOpsNamespace(t, nc)
+		defer itSnapshotsFromUI()()
+		opsWr := &api.WriteOptions{Namespace: render.OpsNamespace}
+		defer s.purgeJob(render.SnapshotJob, opsWr)
 		defer nc.Variables().Delete("flotila/components/snapshots", nil)
 		for _, key := range []string{"edge", "registry", "logs", "log-collector", "traces", "trace-collector", "autoscaler", "snapshots"} {
 			vars := map[string]string{}
@@ -8199,7 +8224,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(422, "POST", "/api/components/logs/plan", map[string]any{"variables": map[string]string{"nope": "1"}})
 
 		form := root.must(200, "GET", "/api/components/snapshots/install", nil)
-		if get(form, "file") != "deploy/jobs/snapshot.nomad.hcl" || get(form, "variables", 0, "name") != "schedule" || get(form, "variables", 0, "default") != "15 * * * *" || get(form, "notes", 0) == nil {
+		if get(form, "file") != "deploy/jobs/snapshot.nomad.hcl" || get(form, "variables", 0, "name") != "schedule" || get(form, "variables", 0, "default") != "15 * * * *" {
 			t.Fatalf("form: %v", form)
 		}
 		if p := root.must(200, "POST", "/api/components/snapshots/plan", map[string]any{"variables": map[string]string{"schedule": "0 3 * * *"}}); get(p, "type") != "Added" || get(p, "changes", 0) != "new job" {
@@ -8226,8 +8251,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// installed by hand) is behind; installing again updates it and
 		// keeps its schedule from the submission.
 		root.t = t
-		sysWr := &api.WriteOptions{Namespace: render.SystemNamespace}
-		defer s.purgeJob("flotila-snapshot", sysWr)
+		itOpsNamespace(t, nc)
+		defer itSnapshotsFromUI()()
+		sysWr := &api.WriteOptions{Namespace: render.OpsNamespace}
+		defer s.purgeJob(render.SnapshotJob, sysWr)
 		defer nc.Variables().Delete("flotila/components/snapshots", nil)
 		src, err := deploy.Jobs.ReadFile("jobs/snapshot.nomad.hcl")
 		if err != nil {
@@ -8259,7 +8286,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if get(c, "update") != nil || get(c, "periodic") != "0 5 * * *" {
 			t.Fatalf("after update: %v", c)
 		}
-		if sub, _, err := nc.Jobs().Submission("flotila-snapshot", int(get(c, "job_version").(float64)), &api.QueryOptions{Namespace: render.SystemNamespace}); err != nil || sub == nil || !strings.Contains(sub.Variables, "0 5 * * *") {
+		if sub, _, err := nc.Jobs().Submission(render.SnapshotJob, int(get(c, "job_version").(float64)), &api.QueryOptions{Namespace: render.OpsNamespace}); err != nil || sub == nil || !strings.Contains(sub.Variables, "0 5 * * *") {
 			t.Fatalf("submission: %+v %v", sub, err)
 		}
 	})
@@ -22386,4 +22413,22 @@ func groupExecErr(nc *api.Client, job, group, task string, cmd ...string) (strin
 		return strings.TrimSpace(out.String()), err
 	}
 	return "", fmt.Errorf("no running allocation of %s/%s", job, group)
+}
+
+// itOpsNamespace creates flotila-ops (install.sh does in a cluster).
+func itOpsNamespace(t *testing.T, nc *api.Client) {
+	t.Helper()
+	if _, err := nc.Namespaces().Register(&api.Namespace{Name: render.OpsNamespace, Description: "flotila operator jobs"}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// itSnapshotsFromUI makes the snapshot component installable from the
+// API for a test of the install machinery (a periodic job pulls no image
+// until it runs); the returned func undoes it.
+func itSnapshotsFromUI() func() {
+	i := slices.IndexFunc(components, func(c componentDef) bool { return c.Key == "snapshots" })
+	was := components[i].Installer
+	components[i].Installer = ""
+	return func() { components[i].Installer = was }
 }

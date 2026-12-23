@@ -14,10 +14,20 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// SystemNamespace holds platform jobs (edge, backups, snapshots). Its
+// SystemNamespace holds platform jobs (backups, builds, logs, metrics). Its
 // nomad/jobs variable carries the restic/S3 credentials, which app jobs in
 // other namespaces cannot read.
 const SystemNamespace = "flotila-system"
+
+// OpsNamespace holds the jobs install.sh runs that the control plane may
+// read but not register, exec into or read variables of
+// (deploy/acl/flotila-cp.hcl): the Raft snapshot job, whose identity may
+// save a snapshot of the whole cluster.
+const OpsNamespace = "flotila-ops"
+
+// SnapshotJob is the periodic Raft snapshot job (deploy/jobs/snapshot.nomad.hcl).
+// Releases before 0.28 ran it in SystemNamespace.
+const SnapshotJob = "flotila-snapshot"
 
 // Tag marks services the edge proxy routes; DomainTag carries the hostname.
 const (

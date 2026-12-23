@@ -117,7 +117,7 @@ func (s *Server) Bootstrap() error {
 	if ns, _, err := s.nomad.Namespaces().Info(render.SystemNamespace, nil); err != nil || ns == nil {
 		if _, err := s.nomad.Namespaces().Register(&api.Namespace{
 			Name:        render.SystemNamespace,
-			Description: "flotila platform jobs: edge, backups, snapshots",
+			Description: "flotila platform jobs: backups, builds, logs, metrics",
 		}, nil); err != nil {
 			return err
 		}
@@ -1026,6 +1026,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, fmt.Errorf("the token's scopes (%s) do not include env: the request changes the app's env", strings.Join(id.Scopes, ", ")))
 			return
 		}
+	}
+	if err := hostPathBackupAllowed(who(r), &a, old); err != nil {
+		httpErr(w, 403, err)
+		return
 	}
 	if err := s.checkProject(r, a.Project); err != nil {
 		httpErr(w, 422, err)

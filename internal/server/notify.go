@@ -500,17 +500,23 @@ func (s *Server) findEvents(from time.Time) []event {
 	out = append(out, s.auditStreamEvents(from)...)
 	out = append(out, s.tokenEvents(from)...)
 
-	// Backup runs: children of the periodic jobs in the system namespace.
+	// Backup runs: children of the periodic jobs in the system namespace,
+	// and of the Raft snapshot job in the ops namespace.
 	jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: "flotila-", AllowStale: true})
 	if err != nil {
 		slog.Warn("notify: jobs", "err", err)
 	}
+	ops, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.OpsNamespace, Prefix: render.SnapshotJob + "/", AllowStale: true})
+	if err != nil && !isNotFound(err) {
+		slog.Warn("notify: jobs", "namespace", render.OpsNamespace, "err", err)
+	}
+	jobs = append(jobs, ops...)
 	for _, j := range jobs {
 		if j.ParentID == "" || j.Status != "dead" || j.JobSummary == nil || time.Unix(0, j.SubmitTime).Before(from) {
 			continue
 		}
 		name, isBackup := strings.CutPrefix(j.ParentID, "flotila-backup-")
-		if !isBackup && j.ParentID != "flotila-snapshot" {
+		if !isBackup && j.ParentID != render.SnapshotJob {
 			continue
 		}
 		done := 0

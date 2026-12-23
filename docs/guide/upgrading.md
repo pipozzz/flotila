@@ -28,6 +28,13 @@ job files and runs its `deploy/install.sh`, which updates:
 - the edge, autoscaler and snapshot jobs;
 - the control plane.
 
+Upgrading to 0.28 or newer also moves the Raft snapshot job from
+`flotila-system` to `flotila-ops`, where it saves with its own workload
+identity, and removes the Nomad management token earlier releases stored
+for it (`nomad/jobs/flotila-snapshot` in `flotila-system`); see
+[Disaster recovery](/guide/disaster-recovery#the-snapshot-job). Until this
+runs, the Components page marks the job as degraded.
+
 Your settings (domain, email, backups) are kept.
 
 Then run bootstrap.sh again on the other nodes, without options. This
@@ -47,7 +54,8 @@ bootstrap.sh.
 ## Other clusters
 
 Run the new release's `deploy/install.sh` with the same environment as at
-install (`NOMAD_TOKEN`, `FLOTILA_IMAGE`, `FLOTILA_TOKEN`, …). Swapping only
+install (`NOMAD_TOKEN`, `FLOTILA_IMAGE`, `FLOTILA_TOKEN`, …). It moves an
+older snapshot job the same way. Swapping only
 the image (`nomad job run -var image=… deploy/jobs/flotila.nomad.hcl`) is
 enough only when the release notes say only the control plane changed.
 Open new firewall ports yourself (for example 10000-10999 on edge nodes
