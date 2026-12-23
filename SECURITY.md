@@ -14,6 +14,14 @@ release to get a fix ([Upgrading](https://flotila.dev/guide/upgrading)).
 
 The Terraform provider follows the same rule: its latest release.
 
+## Security model
+
+What flotila protects, its trust boundaries, who is trusted with what and
+the known limits are in the
+[security model](https://flotila.dev/reference/security-model). A problem
+listed there as a known limit is not a vulnerability by itself; a way
+around a boundary it describes is.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue, pull request or discussion for a

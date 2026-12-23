@@ -167,6 +167,7 @@ export default defineConfig({
           { text: 'Design', link: '/reference/design' },
           { text: 'Development', link: '/reference/development' },
           { text: 'Stability', link: '/reference/stability' },
+          { text: 'Security model', link: '/reference/security-model' },
         ],
       },
     ],
