@@ -3,12 +3,15 @@
   // so the sparkline is what this page has seen since it opened.
   import Sparkline from './Sparkline.svelte'
   import Icon from './Icon.svelte'
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { bytes, pct } from '../lib/format.js'
 
   let { kind, id } = $props()
   let hist = $state({}) // alloc -> {node, cpu[], mem[], last}
-  let err = $state(false)
+  let err = $state(null) // the last poll's error (polling goes on)
+  let loaded = $state(false)
 
   $effect(() => {
     let alive = true
@@ -16,14 +19,14 @@
       try {
         const ms = await api.metrics(kind, id)
         if (!alive) return
-        err = false
+        err = null; loaded = true
         for (const m of ms) {
           const h = (hist[m.alloc] ??= { node: m.node, cpu: [], mem: [], last: m })
           h.cpu.push(pct(m.cpu_mhz, m.cpu_limit_mhz)); h.mem.push(pct(m.mem_bytes, m.mem_limit_bytes)); h.last = m
           if (h.cpu.length > 60) { h.cpu.shift(); h.mem.shift() }
         }
         for (const k of Object.keys(hist)) if (!ms.some((m) => m.alloc === k)) delete hist[k]
-      } catch { err = true }
+      } catch (e) { if (alive) err = e }
     }
     poll()
     const t = setInterval(() => !document.hidden && poll(), 3000)
@@ -59,6 +62,10 @@
       </div>
     {/each}
   </div>
+{:else if err}
+  <ErrorState error={err} what="the live metrics" compact />
+{:else if !loaded}
+  <Skeleton rows={1} h="h-20" />
 {:else}
-  <div class="card px-4 py-8 text-center text-[13px] text-faint">{err ? 'Metrics are not available.' : 'No running instance, nothing to measure.'}</div>
+  <div class="card px-4 py-8 text-center text-[13px] text-faint">No running instance, nothing to measure. Metrics show up here while an instance runs.</div>
 {/if}

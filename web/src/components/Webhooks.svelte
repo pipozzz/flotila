@@ -1,6 +1,7 @@
 <script>
   // Outgoing webhooks of a project (admin): its events as signed JSON POSTs,
   // in order, retried with backoff. The signing secret is shown once.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -17,7 +18,7 @@
   let hooks = $state(null)
   let loadError = $state('')
   async function load() {
-    try { hooks = await api.webhooks(project); loadError = '' } catch (e) { loadError = e.message; hooks ??= [] }
+    try { hooks = await api.webhooks(project); loadError = '' } catch (e) { loadError = e }
   }
   $effect(() => { project; load() })
 
@@ -110,10 +111,10 @@
     </div>
     <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add webhook</button>
   </div>
-  {#if loadError}<p class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   <ul class="divide-y divide-line" aria-busy={hooks === null}>
     {#if hooks === null}
-      <li class="h-16 animate-pulse"></li>
+      {#if !loadError}<li class="h-16 animate-pulse"></li>{/if}
     {:else}
       {#each hooks as h (h.id)}
         {@const st = hookState(h)}

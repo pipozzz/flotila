@@ -2,6 +2,7 @@
   // An app's env history: every change of its env variables as a version
   // (who, when, which keys; values are never shown) and putting an
   // earlier version back, which deploys like any env change.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -20,7 +21,7 @@
   const ask = (v) => { pick = v; dlg = true }
 
   async function load() {
-    try { list = await api.envHistory(id); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.envHistory(id); error = '' } catch (e) { error = e }
   }
   function toggle() { open = !open; if (open) load() }
 
@@ -52,10 +53,10 @@
     <Icon name="chevron" class="size-3 transition-transform {open ? 'rotate-90' : ''}" />History{#if list?.length}{' '}<span class="chip !text-[10.5px]">{list.length}</span>{/if}
   </button>
   {#if open}
-    {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
+    {#if error}<ErrorState error={error} retry={() => load()} what="the env history" compact class="mt-2" />{/if}
     <ol class="mt-2 grid gap-2" aria-busy={list === null}>
       {#if list === null}
-        {#each [1, 2] as i (i)}<li class="h-10 animate-pulse rounded-lg bg-surface-2"></li>{/each}
+        {#if !error}{#each [1, 2] as i (i)}<li class="h-10 animate-pulse rounded-lg bg-surface-2"></li>{/each}{/if}
       {:else}
         {#each list as v, i (v.version)}
           <li class="flex flex-wrap items-start gap-2 rounded-lg border border-line px-3 py-2">

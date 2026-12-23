@@ -1,6 +1,7 @@
 <script>
   // Rolling upgrades (Cluster page): Nomad/Consul packages or a flotila
   // release, node by node through the node agents bootstrap.sh installs.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -12,7 +13,7 @@
   let v = $state(null)
   let error = $state('')
   async function load() {
-    try { v = await api.clusterUpgrade(); error = '' } catch (e) { error = e.message }
+    try { v = await api.clusterUpgrade(); error = '' } catch (e) { error = e }
   }
   load()
   const run = $derived(v?.upgrade)
@@ -82,7 +83,7 @@
         onclick={() => control(api.resumeUpgrade, 'Retrying')}><Icon name="rotate" class="size-3.5" />Retry {run.steps.find((s) => s.state === 'failed')?.name}</button>
     {/if}
   </div>
-  {#if error}<p role="alert" class="px-5 pt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
 
   {#if run && (running || run.state === 'failed' || (run.finished && Date.now() - new Date(run.finished) < 86400000))}
     <div class="border-b border-line px-5 py-4">

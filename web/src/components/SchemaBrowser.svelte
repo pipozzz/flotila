@@ -4,6 +4,8 @@
   // (GET /api/dbs/{id}/schema, filtered by schema and a name search), and
   // one table's columns, indexes, foreign keys both ways, checks and a
   // view's definition (GET .../schema/table). Read from the catalogs.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import { untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
@@ -33,7 +35,7 @@
       const r = await api.dbSchema(id, { schema, q: q.trim(), offset: more ? list.tables.length : 0 })
       list = more ? { ...r, tables: [...list.tables, ...r.tables] } : r
     } catch (e) {
-      error = e.message
+      error = e
     } finally { loading = false }
   }
   // The search runs a moment after typing stops.
@@ -79,11 +81,11 @@
       </div>
     </div>
     {#if error}
-      <div role="alert" class="px-5 py-4 text-[13px] text-bad">{error}</div>
+      <ErrorState {error} retry={() => load()} what="the schema" compact class="m-3" />
     {:else if !list}
-      <div class="m-5 h-40 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+      <Skeleton rows={4} h="h-8" class="m-5" />
     {:else if !list.tables.length}
-      <p class="px-5 py-4 text-[13px] text-muted">{list.q || list.schema ? 'No table matches.' : 'No tables yet.'}</p>
+      <p class="px-5 py-4 text-[13px] text-muted">{list.q || list.schema ? 'No table matches.' : 'No tables yet: the database is empty until your app\'s migrations (or the Console) create some.'}</p>
     {:else}
       <div class="max-h-[36rem] overflow-auto">
         <table class="w-full text-[12.5px]">

@@ -3,6 +3,7 @@
   // for names the project may use; the edge serves them instead of ACME
   // for those sites (a wildcard for the names one level below). The key is
   // never shown again; they do not renew.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -15,7 +16,7 @@
   let list = $state(null)
   let error = $state('')
   async function load() {
-    try { list = await api.certificates(project); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.certificates(project); error = '' } catch (e) { error = e }
   }
   $effect(() => { project; load() })
 
@@ -72,7 +73,7 @@
     {#if !open}<button type="button" class="btn-outline h-8 shrink-0" onclick={start}><Icon name="upload" class="size-3.5" />Upload certificate</button>{/if}
   </div>
 
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
 
   {#if open}
     <form class="mt-5 grid animate-rise gap-4 rounded-lg border border-line p-4" onsubmit={upload} novalidate>

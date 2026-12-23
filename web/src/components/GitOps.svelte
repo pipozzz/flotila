@@ -4,6 +4,7 @@
   // the commit read last, what differs (drift), recent runs and the
   // plans of open pull requests that change the file; Sync now for
   // deployers, the config for admins.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -18,7 +19,7 @@
   let g = $state(null)
   let loadError = $state('')
   async function load() {
-    try { g = await api.gitops(project); loadError = '' } catch (e) { loadError = e.message }
+    try { g = await api.gitops(project); loadError = '' } catch (e) { loadError = e }
   }
   $effect(() => { project; load() })
   // Poll while a check is due or running.
@@ -150,7 +151,7 @@
       <button type="button" class="btn-primary" onclick={openForm}><Icon name="plus" class="size-3.5" />Follow a file</button>
     {/if}
   </div>
-  {#if loadError}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if g === null && !loadError}
     <p class="px-5 py-4 text-[13px] text-faint" aria-busy="true">Loading…</p>
   {:else if g && g.status === 'off'}

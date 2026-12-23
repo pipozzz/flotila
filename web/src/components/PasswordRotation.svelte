@@ -1,6 +1,7 @@
 <script>
   // Password rotation of a database (rotate): the schedule, the state of a
   // run (the grace period of MySQL and Redis), recent runs and rotating now.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -17,7 +18,7 @@
   let confirming = $state(false)
   async function load() {
     err = ''
-    try { v = await api.rotation(id) } catch (e) { err = e.message }
+    try { v = await api.rotation(id) } catch (e) { err = e }
   }
   $effect(() => { load() })
   $effect(() => {
@@ -46,7 +47,7 @@
     {/if}
   </div>
   {#if err}
-    <p class="mt-3 text-[13px] text-bad">{err}</p>
+    <ErrorState error={err} retry={() => load()} what="the rotation" compact class="mt-3" />
   {:else if !v}
     <div class="mt-3 h-10 animate-pulse rounded-xl bg-surface-2"></div>
   {:else if !v.enabled}

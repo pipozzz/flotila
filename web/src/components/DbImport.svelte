@@ -3,6 +3,7 @@
   // the import in progress with its output, the finished ones with row
   // counts per table, and the dialog that starts one (the project's
   // admins). The URL's password never comes back: runs show it as ***.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -19,7 +20,7 @@
   let confirmCancel = $state(false)
   async function load() {
     loading = true; err = ''
-    try { v = await api.dbImport(id) } catch (e) { err = e.message } finally { loading = false }
+    try { v = await api.dbImport(id) } catch (e) { err = e } finally { loading = false }
   }
   $effect(() => { load() })
   // While one runs, look again every few seconds.
@@ -112,7 +113,7 @@
   <div class="p-5" aria-live="polite">
     <p class="text-[13px] text-muted">Fill this database from one outside flotila (a managed service, an old server) by its URL: a job dumps it with {label}'s own tools and loads the dump here, replacing what the dump holds. The URL's password is used only by that job and never stored or shown.</p>
     {#if err}
-      <p class="mt-4 text-[13px] text-bad" role="alert">{err}</p>
+      <ErrorState error={err} retry={() => load()} what="the imports" compact class="mt-4" />
     {:else if !v}
       <div class="mt-4 h-16 animate-pulse rounded-xl bg-surface-2"></div>
     {:else}

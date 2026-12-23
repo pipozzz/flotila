@@ -2,6 +2,7 @@
   // Notes of an app or a database: Markdown (runbook, owners, links)
   // shown without HTML (Markdown.svelte), edited by the project's
   // deployers, the previous 10 versions viewable and restorable.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Markdown from './Markdown.svelte'
   import Modal from './Modal.svelte'
@@ -23,7 +24,7 @@
   let dlg = $state(false)
   $effect(() => { if (!dlg) shown = null })
 
-  const load = () => api.notes(kind, id).then((n) => { note = n; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.notes(kind, id).then((n) => { note = n; error = '' }).catch((e) => (error = e))
   $effect(() => { load() })
 
   const bytes = $derived(new TextEncoder().encode(draft).length)
@@ -55,9 +56,9 @@
       <button type="button" class="btn-outline h-7 px-2.5 text-[12px]" onclick={edit}><Icon name={note.text ? 'settings' : 'plus'} class="size-3" />{note.text ? 'Edit' : 'Add notes'}</button>
     {/if}
   </div>
-  {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
-  {#if note === null && !error}
-    <div class="mt-3 h-12 animate-pulse rounded-lg bg-surface-2"></div>
+  {#if error}<ErrorState error={error} retry={() => load()} what="the notes" compact class="mt-2" />{/if}
+  {#if note === null}
+    {#if !error}<div class="mt-3 h-12 animate-pulse rounded-lg bg-surface-2"></div>{/if}
   {:else if editing}
     <div class="mt-3 flex gap-1 text-[12px]" role="tablist">
       <button type="button" role="tab" aria-selected={!preview} class="rounded-md px-2 py-1 {preview ? 'text-muted hover:text-ink' : 'bg-surface-2 text-ink'}" onclick={() => (preview = false)}>Write</button>

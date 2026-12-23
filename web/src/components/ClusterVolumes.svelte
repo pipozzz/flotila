@@ -1,6 +1,7 @@
 <script>
   // Cluster → Volumes (admin): each node's disk against the volumes on it
   // and their growth, the largest volumes, and "measure now".
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
@@ -10,7 +11,7 @@
   let v = $state(null)
   let error = $state('')
   let busy = $state(false)
-  const load = () => api.volumes().then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.volumes().then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 30000)
@@ -30,7 +31,7 @@
     <span class="mr-auto text-[12px] text-faint">{#if v?.running}Measuring now…{:else if v?.requested}Measuring within a minute{:else if v?.last_run}Measured {ago(v.last_run)}, every hour{:else}Not measured yet{/if}</span>
     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={busy || v?.running || v?.requested} onclick={measure}><Icon name="rotate" class="size-3.5" />Measure now</button>
   </div>
-  {#if error}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if v?.error}<p class="px-5 py-2 text-[12.5px] text-warn">{v.error}</p>{/if}
   {#if v?.nodes?.length}
     <table class="w-full text-left text-[13px]">

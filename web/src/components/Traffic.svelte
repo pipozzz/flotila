@@ -3,6 +3,8 @@
   // the edge's access log in central logs. Tiles, requests over time by
   // status class, then the top paths, status codes, referrers, user agents
   // and (admins) client IPs.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import TimeChart from './TimeChart.svelte'
   import MarkersToggle from './MarkersToggle.svelte'
@@ -16,11 +18,11 @@
   let range = $state('24h')
   let service = $state('')
   let v = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let loading = $state(false)
   async function load() {
     loading = true
-    try { v = await api.traffic(id, range, service); error = '' } catch (e) { error = e.message } finally { loading = false }
+    try { v = await api.traffic(id, range, service); error = null } catch (e) { error = e } finally { loading = false }
   }
   $effect(() => { range; service; load() })
 
@@ -71,10 +73,9 @@
   <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
 </div>
 
-{#if error}
-  <p class="card mt-4 px-5 py-6 text-[13px] text-bad">{error}</p>
-{:else if !v}
-  <div class="mt-4 grid gap-3 sm:grid-cols-4">{#each [1, 2, 3, 4] as i (i)}<div class="card h-24 animate-pulse"></div>{/each}</div>
+{#if error}<ErrorState {error} retry={load} what="the traffic" compact={!!v} class="mt-4" />{/if}
+{#if !v}
+  {#if !error}<Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-4" class="mt-4" />{/if}
 {:else if !v.available}
   <div class="card mt-4 px-5 py-8 text-center text-[13px]">
     <p class="text-muted">{v.reason}</p>

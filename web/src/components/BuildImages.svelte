@@ -4,6 +4,8 @@
   // the app's image, a deploy of the rollback window, a running
   // allocation, a preview) and, for the project's admin, Delete on those
   // the retention would remove anyway or that are simply not in use.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -19,7 +21,7 @@
   let delOpen = $state(false)
   let busy = $state(false)
 
-  const load = () => api.appImages(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.appImages(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => { id; load() })
 
   const images = $derived(v?.images ?? [])
@@ -49,10 +51,9 @@
       </span>
     {/if}
   </div>
-  {#if error}
-    <p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>
-  {:else if v === null}
-    <div class="h-16 animate-pulse bg-surface-2"></div>
+  {#if error}<ErrorState {error} retry={load} what="the images" compact class="m-3" />{/if}
+  {#if v === null}
+    {#if !error}<Skeleton rows={2} h="h-8" class="m-4" />{/if}
   {:else if !v.registry}
     <p class="px-5 py-3 text-[13px] text-faint">No build registry: builds are off. An admin installs the Build registry on the Components page (or sets FLOTILA_REGISTRY).</p>
   {:else}

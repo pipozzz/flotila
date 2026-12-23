@@ -4,6 +4,7 @@
   // central logs and log drains. Each rule shows the lines it dropped in
   // the last hour; admins of the project add, edit, try and remove rules
   // (the whole list is saved at once).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -22,7 +23,7 @@
     try {
       const r = await api.logExclusions(p)
       if (p === project) { data = r; loadError = '' }
-    } catch (e) { if (p === project) { loadError = e.message; data ??= null } }
+    } catch (e) { if (p === project) { loadError = e; data ??= null } }
   }
   $effect(() => { project; data = null; loadError = ''; load() })
 
@@ -115,7 +116,7 @@
     {/if}
   </summary>
   <p class="border-t border-line px-4 py-2 text-[12px] text-faint">Lines of {project}’s apps that match a rule are dropped by the log collector before central logs and log drains: they are never stored or shipped. <a class="text-accent hover:underline" href="https://flotila.dev/guide/logs#exclusion-filters" target="_blank" rel="noopener">How rules match</a></p>
-  {#if loadError}<p role="alert" class="px-4 pb-3 text-[12.5px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if data && data.collector !== 'ok' && rules.length}
     <p role="alert" class="flex items-center gap-1.5 border-t border-line bg-warn/10 px-4 py-2 text-[12.5px] text-warn">
       <Icon name="alert" class="size-3.5 shrink-0" />

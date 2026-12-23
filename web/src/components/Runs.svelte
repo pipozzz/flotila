@@ -3,6 +3,8 @@
   // its env and databases, in its own container. A run's output is its log;
   // an interactive run opens a terminal (Shell with run) and is removed when
   // the terminal closes. Finished runs are kept for an hour.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Shell from './Shell.svelte'
   import Toggle from './form/Toggle.svelte'
@@ -21,7 +23,7 @@
   let timeout = $state(3600)
   let busy = $state('')
 
-  const load = () => api.runs(id).then((r) => { runs = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.runs(id).then((r) => { runs = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 3000)
@@ -102,10 +104,9 @@
 
     <section class="card overflow-hidden" aria-labelledby="h-runs">
       <h2 id="h-runs" class="border-b border-line px-4 py-2.5 text-[13px] font-medium">Recent runs</h2>
-      {#if error}
-        <p role="alert" class="px-4 py-3 text-[13px] text-bad">{error}</p>
-      {:else if !runs}
-        <div class="m-4 h-16 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+      {#if error}<ErrorState {error} retry={load} what="the runs" compact class="m-3" />{/if}
+      {#if !runs}
+        {#if !error}<Skeleton rows={2} h="h-8" class="m-4" />{/if}
       {:else if !runs.length}
         <p class="px-4 py-4 text-[13px] text-muted">No runs in the last hour. From a terminal: <span class="mono">flotila run -a APP -- COMMAND</span>.</p>
       {:else}

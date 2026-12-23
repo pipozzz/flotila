@@ -3,15 +3,16 @@
 // this replica), it is checked every 15 s until writes work again.
 import { api, setReadOnlyHandler } from './api.js'
 
-export const sys = $state({ info: null, readOnly: '', retryAt: 0 })
+export const sys = $state({ info: null, readOnly: '', retryAt: 0, error: null })
 
 let timer
 export async function loadSystem() {
   try {
     const info = await api.system()
     sys.info = info
+    sys.error = null
     setReadOnly(info.read_only ?? '')
-  } catch {}
+  } catch (e) { sys.error = e }
   return sys.info
 }
 

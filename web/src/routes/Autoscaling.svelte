@@ -2,6 +2,8 @@
   // Cluster autoscaling groups: node pools whose node count flotila keeps
   // between min and max with Hetzner Cloud servers or DigitalOcean droplets.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import CloudAccountModal from '../components/CloudAccountModal.svelte'
   import { toast } from '../lib/toast.svelte.js'
@@ -12,9 +14,9 @@
 
   let list = $state(null)
   let clouds = $state(null)
-  let error = $state('')
+  let error = $state(null)
   async function load() {
-    try { [list, clouds] = await Promise.all([api.groups(), api.clouds()]); error = '' } catch (e) { error = e.message; list ??= []; clouds ??= [] }
+    try { [list, clouds] = await Promise.all([api.groups(), api.clouds()]); error = null } catch (e) { error = e }
   }
   let cloudOpen = $state(false)
   let cloudAccount = $state(null) // replacing its token
@@ -46,12 +48,10 @@
     <a class="btn-primary" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>
   </div>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && list}<ErrorState {error} retry={load} what="the autoscaling groups" compact class="mt-4" />{/if}
 
   {#if list === null}
-    <div class="card mt-6 space-y-3 p-5" aria-busy="true">
-      {#each [1, 2] as i (i)}<div class="h-12 animate-pulse rounded-lg bg-surface-2"></div>{/each}
-    </div>
+    {#if error}<ErrorState {error} retry={load} what="the autoscaling groups" class="mt-6" />{:else}<Skeleton rows={2} class="mt-6" />{/if}
   {:else if !list.length}
     <div class="card mt-6 flex flex-col items-center px-6 py-14 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="layers" class="size-5" /></span>
@@ -102,7 +102,7 @@
       <button type="button" class="btn-ghost" onclick={() => { cloudAccount = null; cloudProvider = 'hetzner'; cloudOpen = true }}><Icon name="plus" class="size-3.5" />Add account</button>
     </div>
     {#if clouds === null}
-      <div class="card mt-4 h-14 animate-pulse bg-surface-2" aria-busy="true"></div>
+      {#if !error}<Skeleton rows={1} h="h-8" class="mt-4" />{/if}
     {:else if !clouds.length}
       <p class="card mt-4 px-5 py-4 text-[13.5px] text-muted">No cloud accounts yet. A group needs one: add the API token of the Hetzner Cloud project or DigitalOcean team your cluster runs in.</p>
     {:else}

@@ -3,6 +3,8 @@
   // admins add, edit and delete their own (built-ins and registry ones are
   // read-only) and manage the registries.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
@@ -88,10 +90,10 @@
     </div>
     {#if can.admin()}<button type="button" class="btn-primary" onclick={() => openNew()}><Icon name="plus" class="size-3.5" />New template</button>{/if}
   </div>
-  {#if tpl.error}<p role="alert" class="mt-4 text-[13px] text-bad">{tpl.error}</p>{/if}
+  {#if tpl.error && tpl.list}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" compact class="mt-4" />{/if}
 
   {#if !tpl.list}
-    <p class="mt-6 text-muted">Loading…</p>
+    {#if tpl.error}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" class="mt-6" />{:else}<Skeleton kind="cards" rows={6} h="h-44" class="mt-6" />{/if}
   {:else}
     {#snippet grid(list)}
       <ul class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

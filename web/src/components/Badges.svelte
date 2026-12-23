@@ -3,6 +3,7 @@
   // app's deploy state or version, a check's uptime, a status page's
   // state). The URL holds the token and is shown once, with Markdown and
   // HTML to paste; a badge shows only its label and value.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -16,7 +17,7 @@
   let list = $state(null)
   let error = $state('')
   async function load() {
-    try { list = await api.badges(project); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.badges(project); error = '' } catch (e) { error = e }
   }
   $effect(() => { project; load() })
 
@@ -89,7 +90,7 @@
     {#if can.admin(project) && !open}<button type="button" class="btn-outline h-8 shrink-0" onclick={start}><Icon name="plus" class="size-3.5" />New badge</button>{/if}
   </div>
 
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if list?.length}
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
       {#each list as b (b.id)}

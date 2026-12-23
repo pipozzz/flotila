@@ -1,6 +1,7 @@
 <script>
   // The second backup repository (admin, PUT /api/backups/copy): databases
   // with "Copy to the second repository" store each backup there too.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -10,7 +11,7 @@
 
   let c = $state(null)
   let loadError = $state('')
-  const load = () => api.backupCopy().then((v) => { c = v; loadError = '' }).catch((e) => (loadError = e.message))
+  const load = () => api.backupCopy().then((v) => { c = v; loadError = '' }).catch((e) => (loadError = e))
   load()
 
   let open = $state(false)
@@ -54,7 +55,7 @@
     <button type="button" class="btn-ghost border border-line" onclick={edit} disabled={!c}><Icon name={c?.configured ? 'settings' : 'plus'} class="size-3.5" />{c?.configured ? 'Change' : 'Set up'}</button>
   </div>
   {#if loadError}
-    <p class="mt-4 text-[13px] text-bad">{loadError}</p>
+    <ErrorState error={loadError} retry={() => load()} compact class="mt-4" />
   {:else if c?.configured}
     <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-[13px]">
       <span class="mono min-w-0 flex-1 break-all">{c.repository}</span>

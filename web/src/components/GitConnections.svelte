@@ -3,6 +3,7 @@
   // access token. App forms list its repositories and branches; saving an
   // app adds the repository's webhook; pushes build, merge/pull requests
   // get previews, builds show as commit statuses.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -14,7 +15,7 @@
   let cs = $state(null)
   let loadError = $state('')
   async function load() {
-    try { cs = await api.gitConnections(); loadError = '' } catch (e) { loadError = e.message }
+    try { cs = await api.gitConnections(); loadError = '' } catch (e) { loadError = e }
   }
   load()
 
@@ -93,7 +94,7 @@
     </div>
     <button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Add connection</button>
   </div>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
   <ul class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={cs === null}>
     {#each cs ?? [] as c (c.name)}
       <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">

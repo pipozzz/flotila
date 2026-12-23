@@ -2,6 +2,7 @@
   // Backup repositories (admin, Components page): the periodic restic
   // check of each repository (settings, Check now, recent runs) and key
   // rotation (progress, the new password shown once).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -14,7 +15,7 @@
 
   let repos = $state(null)
   let error = $state('')
-  const load = () => api.backupRepos().then((r) => { repos = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.backupRepos().then((r) => { repos = r; error = '' }).catch((e) => (error = e))
   const busyRepo = (r) => r.check.running || (r.rotation && !['done', 'failed'].includes(r.rotation.status))
   $effect(() => {
     load()
@@ -110,7 +111,7 @@
 <section class="card mt-6 p-5" aria-labelledby="br-title">
   <h2 id="br-title" class="text-[15px] font-semibold">Backup repositories</h2>
   <p class="mt-1 max-w-3xl text-[12.5px] text-muted">Each repository is checked on a schedule: <code class="mono">restic check</code> verifies its structure and reads a share of the data, so damage shows up before a restore needs it. A failed check raises the <code class="mono">backup_check_failed</code> alert. <a class="text-accent hover:underline" href="https://flotila.dev/guide/database-backups#repository-checks-and-key-rotation" target="_blank" rel="noreferrer">How checks and key rotation work</a></p>
-  {#if error}<p role="alert" class="mt-3 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if !repos && !error}
     <div class="mt-4 grid gap-3 lg:grid-cols-2" aria-busy="true">{#each [1, 2] as i (i)}<div class="h-40 animate-pulse rounded-xl bg-surface-2"></div>{/each}</div>
   {:else if repos}

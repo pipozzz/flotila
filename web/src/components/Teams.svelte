@@ -1,6 +1,8 @@
 <script>
   // Teams (admin): groups of users with roles in projects. A member's
   // role in a project is the highest of their own and their teams'.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -14,7 +16,7 @@
   let teams = $state(null)
   let error = $state('')
   async function load() {
-    try { teams = await api.teams(); error = '' } catch (e) { error = e.message; teams ??= [] }
+    try { teams = await api.teams(); error = '' } catch (e) { error = e }
   }
   load()
 
@@ -75,10 +77,10 @@
     </div>
     <button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Add team</button>
   </div>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   <ul class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={teams === null}>
     {#if teams === null}
-      <li class="px-5 py-4 text-[13px] text-faint">Loading…</li>
+      <li class="px-5 py-4 text-[13px] text-faint">{#if error}Not loaded.{:else}<Skeleton kind="lines" rows={2} />{/if}</li>
     {:else}
       {#each teams as t (t.name)}
         <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">

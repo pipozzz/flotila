@@ -6,6 +6,7 @@
   // The promotion is a normal change as pipeline:<project>, so protected
   // environments ask for an approval and freezes make it wait. Admins
   // edit, pause and remove it; everyone sees where each app stands.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
@@ -22,7 +23,7 @@
   let error = $state('')
   let loaded = $state(false)
   async function load() {
-    try { view = await api.pipeline(p.name); error = '' } catch (e) { error = e.message } finally { loaded = true }
+    try { view = await api.pipeline(p.name); error = '' } catch (e) { error = e } finally { loaded = true }
   }
   $effect(() => {
     void p.pipeline
@@ -182,7 +183,7 @@
   {/if}
 
   {#if error}
-    <p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} compact class="mt-4" />
   {:else if !loaded}
     <p class="mt-4 text-[13px] text-muted">Loading…</p>
   {:else if !pl && !open}

@@ -2239,11 +2239,11 @@ function rightsize(a, range) {
   const out = (a.services ?? []).map((sv) => {
     const cpu = sv.cpu || 200, mem = sv.memory_mb || 256, h = parseInt(hash(a.id + '/' + sv.name), 16)
     const hours = a.environment.startsWith('pr-') ? 9 : range === '14d' ? 336 : 168
-    const cpuP95 = cpu * [0.12, 0.35, 0.6, 1.15][h % 4], memPeak = mem * [0.3, 0.55, 0.8, 0.95][(h >> 3) % 4], oom = (h >> 3) % 4 === 3 && h % 3 === 0 ? 2 : 0
+    const cpuP95 = cpu * [0.12, 0.35, 0.6, 1.15][h % 4], memPeak = mem * [0.3, 0.55, 0.8, 0.95][(h >>> 3) % 4], oom = (h >>> 3) % 4 === 3 && h % 3 === 0 ? 2 : 0
     const c = { reserved: cpu, busy: Math.round(cpuP95), peak: Math.round(cpuP95 * 1.6), suggested: cpu, verdict: 'ok' }
     const m = { reserved: mem, busy: Math.round(memPeak * 0.9), peak: Math.round(memPeak), suggested: mem, verdict: 'ok' }
     const mx = sv.memory_max_mb > mem ? sv.memory_max_mb : 0
-    if (mx) Object.assign(m, { reserved_max: mx, suggested_max: mx, busy: Math.round(mem * [0.4, 0.7, 1.3][h % 3]), peak: Math.round(mx * [0.3, 0.6, 0.95][(h >> 2) % 3]) })
+    if (mx) Object.assign(m, { reserved_max: mx, suggested_max: mx, busy: Math.round(mem * [0.4, 0.7, 1.3][h % 3]), peak: Math.round(mx * [0.3, 0.6, 0.95][(h >>> 2) % 3]) })
     if (hours < 24) {
       c.verdict = m.verdict = 'unknown'
       c.reason = m.reason = `${hours} hours of metrics; at least 24 are needed`
@@ -4336,7 +4336,42 @@ function etagKey(p) {
   return m ? `${m[1]}:${decodeURIComponent(m[2])}` : ''
 }
 
+// ?mock&fail=<regex>:<status> (repeatable): calls whose path (with its
+// query) or "METHOD path" matches answer that status with a body like the
+// server's, to see error, no-permission and read-only states, e.g.
+// fail=^/api/rollouts:403 or fail=^PATCH /api/apps/:423. Statuses: 403
+// (a role; 403s: a token scope), 404, 409, 412, 423, 500, 503 (GETs: no
+// Nomad leader; writes: read-only). ?mock&slow=<ms> answers every call
+// that much later, to see the loading states.
+const demoQuery = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
+const failRules = demoQuery.getAll('fail').flatMap((f) => {
+  const m = f.match(/^(.*):(\d{3}s?)$/)
+  if (!m) return []
+  try { return [{ re: new RegExp(m[1]), status: m[2] }] } catch { return [] }
+})
+const slowMs = Math.min(Math.max(+demoQuery.get('slow') || 0, 0), 60000)
+function failAs(method, path, status) {
+  const write = method !== 'GET'
+  switch (status) {
+    case '403': fail(403, `role "viewer" cannot do this (needs ${write ? 'deployer' : 'admin'})`)
+    case '403s': fail(403, "the token's scopes (read) do not include " + (write ? 'deploy' : 'logs'))
+    case '404': fail(404, 'not found')
+    case '409': fail(409, 'another change to it is in progress (rollout 3f2a91c0); try again when it finishes')
+    case '412': { const msg = 'app shop--production--web changed since you read it: reload it and apply your change again'; fail(412, msg, { error: msg, code: 'etag_mismatch', etag: '"demo-etag-2"' }) }
+    case '423': {
+      const until = new Date(Date.now() + 20 * 3600e3)
+      fail(423, `environment production of shop is frozen until ${until.toISOString().slice(0, 16).replace('T', ' ')} UTC (holiday freeze): deploys wait for the window to end; an admin of the project can override it`,
+        { frozen: { reason: 'holiday freeze', start: new Date(Date.now() - 4 * 3600e3).toISOString(), until: until.toISOString(), environments: ['production'] } })
+    }
+    case '500': fail(500, 'nomad: Unexpected response code: 500 (rpc error: failed to get conn: dial tcp 10.0.0.12:4647: i/o timeout)')
+    case '503': fail(503, write ? 'read-only: a migration to schema v3 is running' : 'Unexpected response code: 500 (No cluster leader)')
+    default: fail(+status.slice(0, 3) || 500, `demo failure ${status}`)
+  }
+}
+
 export async function handle(method, path, body, opts = {}) {
+  if (slowMs) await wait(slowMs)
+  for (const r of failRules) if (r.re.test(path) || r.re.test(`${method} ${path}`)) { await wait(150); failAs(method, path, r.status) }
   const p = new URL(path, 'http://mock.invalid').pathname
   const key = etagKey(p)
   if (p === '/api/projects' && method === 'GET') {
@@ -7599,10 +7634,14 @@ function setupMock(method, p, body) {
 // ---- ?mock&fresh: a cluster just installed ----
 // No projects, apps, databases, autoscaling groups, cloud accounts,
 // approvals, access requests, custom templates or template registries,
-// and no optional part set up: the sidebar shows the "No projects yet"
+// rollouts, watches, uptime checks, status pages, on-call, invites,
+// teams and the like (the pages' empty states), and no optional
+// part set up: the sidebar shows the "No projects yet"
 // state and leaves out Logs, Traces, Approvals, Access and Autoscaling
 // (the command palette still lists them). Plain ?mock is a cluster with everything set up.
-if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys, customTemplates, templateRegistries]) list.splice(0)
+if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys, customTemplates, templateRegistries,
+  rollouts, watches, checksMock, statusPagesMock, oncallSchedules, oncallPolicies, oncallIncidents, inboundEndpoints, silences,
+  invites, teams, auditSinks, logDrains, nodeMaint, ssoProviders, gitConns, secretStores, githubApps, registries, envScheds]) list.splice(0)
 // Nobody has an account: the login opens on the install token and the
 // Setup page walks through the first run.
 if (freshMock) me.name = 'root'

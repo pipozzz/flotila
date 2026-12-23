@@ -1,6 +1,7 @@
 <script>
   // One environment as a live harbour chart: edge → apps → databases, with
   // the wiring drawn between them. Hover a node to trace its connections.
+  import EmptyState from '../components/EmptyState.svelte'
   import { tick } from 'svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
@@ -95,7 +96,7 @@
 </script>
 
 {#if !project}
-  <p class="text-muted">Project <b>{projectName}</b> does not exist or you have no access to it.</p>
+  <EmptyState icon="search" title="No project {projectName}" text="It does not exist, or you have no access to it: an admin can add you to it.">{#snippet action()}<a class="btn-outline" href={href.overview()}>All projects</a>{/snippet}</EmptyState>
 {:else}
   <div class="animate-rise flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">

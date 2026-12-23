@@ -2,6 +2,7 @@
   // Temporary database credentials: your own user for 15 minutes to a
   // day (readonly; readwrite for the project's admins), its password
   // shown once, dropped with its sessions on expiry or revoke.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -22,7 +23,7 @@
   const ttls = [[15, '15 min'], [60, '1 hour'], [240, '4 hours'], [480, '8 hours'], [1440, '1 day']]
 
   async function load() {
-    try { list = await api.tempCredentials(db); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.tempCredentials(db); error = '' } catch (e) { error = e }
   }
   load()
   async function create(ev) {
@@ -50,10 +51,10 @@
 <section class="card p-5" aria-labelledby="h-tmp">
   <h2 id="h-tmp" class="text-[14px] font-semibold">Temporary credentials</h2>
   <p class="mt-1 text-[12.5px] text-muted">Your own database user for a while instead of the app's password. Dropped when it expires, with its open sessions. From a terminal: <span class="mono">{connectCmd}</span><Copy text={connectCmd} label="Copy command" /></p>
-  {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} what="the credentials" compact class="mt-2" />{/if}
   <ul class="mt-3 divide-y divide-line rounded-lg border border-line" aria-busy={list === null}>
     {#if list === null}
-      <li class="h-10 animate-pulse bg-surface-2"></li>
+      {#if error}<li class="px-3 py-2 text-[12.5px] text-faint">Not loaded.</li>{:else}<li class="h-10 animate-pulse bg-surface-2"></li>{/if}
     {:else}
       {#each list as c (c.user)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">

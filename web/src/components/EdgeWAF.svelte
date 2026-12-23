@@ -3,6 +3,7 @@
   // Rule Set matched on services with a waf, read from the end of every
   // edge node's log. A service's mode, paranoia and excluded rules are in
   // its app form.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
@@ -17,7 +18,7 @@
 
   async function load() {
     loading = true
-    try { data = await api.edgeWAF(domain); error = '' } catch (e) { error = e.message } finally { loading = false }
+    try { data = await api.edgeWAF(domain); error = '' } catch (e) { error = e } finally { loading = false }
   }
   load()
 
@@ -40,7 +41,7 @@
     </select>
     <button type="button" class="btn-ghost h-9 border border-line" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5" />Refresh</button>
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if data}
     {#if data.domains.length}
       <div class="card mt-4 overflow-x-auto">

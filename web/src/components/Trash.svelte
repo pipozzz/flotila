@@ -3,6 +3,7 @@
   // the project's trash_days (default 7, 0: deletes are final): stopped,
   // its record, env, files, volumes and backups kept. Restore brings it
   // back (domains and edge ports re-checked), Purge removes it for good.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -15,7 +16,7 @@
   let list = $state(null)
   let error = $state('')
   async function load() {
-    try { list = (await api.trash(project)).items ?? []; error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = (await api.trash(project)).items ?? []; error = '' } catch (e) { error = e }
   }
   $effect(() => { project; load() })
 
@@ -69,7 +70,7 @@
     </form>
   </div>
 
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if list?.length}
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
       {#each list as e (e.id)}

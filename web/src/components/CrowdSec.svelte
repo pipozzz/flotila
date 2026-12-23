@@ -1,6 +1,7 @@
 <script>
   // CrowdSec at the edge (admin): on/off, how it runs, the addresses blocked
   // now (unblock, block by hand) and the scenarios that fired lately.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -16,7 +17,7 @@
     try {
       c = await api.crowdsec(); loadError = ''
       decisions = c.enabled && c.healthy ? await api.crowdsecDecisions() : []
-    } catch (e) { loadError = e.message }
+    } catch (e) { loadError = e }
   }
   load()
   $effect(() => { const t = setInterval(load, 20000); return () => clearInterval(t) })
@@ -85,7 +86,7 @@
       <button type="button" class="btn-ghost border border-line" onclick={openEdit}><Icon name={c.enabled ? 'settings' : 'plus'} class="size-3.5" />{c.enabled ? 'Settings' : 'Turn on'}</button>
     {/if}
   </div>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
 
   {#if c}
     {#if !c.edge_image_ok}

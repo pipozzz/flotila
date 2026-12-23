@@ -3,6 +3,7 @@
   // PATCH body) or a redeploy applied at a time, as the person who
   // scheduled it; approvals and freezes apply when it runs. The list never
   // shows env values, only a summary.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -15,7 +16,7 @@
   let { id, image = '', git = false, onchange = () => {} } = $props()
   let list = $state(null)
   let error = $state('')
-  const load = () => api.scheduledDeploys(id).then((r) => { list = r; error = '' }).catch((e) => { error = e.message; list ??= [] })
+  const load = () => api.scheduledDeploys(id).then((r) => { list = r; error = '' }).catch((e) => { error = e })
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 30000)
@@ -98,10 +99,10 @@
     {#if can.deploy(id)}<button type="button" class="btn-outline -mt-1 h-7 text-[12px]" onclick={schedule}><Icon name="clock" class="size-3.5" />Schedule</button>{/if}
   </div>
   <p class="mt-1 text-xs text-faint">A change or a redeploy at a time, sent as the person who scheduled it: approvals apply, and a freeze makes it wait.</p>
-  {#if error}<p role="alert" class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} what="the scheduled deploys" compact class="mt-2" />{/if}
   <ul class="mt-3 divide-y divide-line rounded-lg border border-line" aria-busy={list === null}>
     {#if list === null}
-      <li class="h-10 animate-pulse bg-surface-2"></li>
+      {#if error}<li class="px-3 py-2 text-[12.5px] text-faint">Not loaded.</li>{:else}<li class="h-10 animate-pulse bg-surface-2"></li>{/if}
     {:else}
       {#each [...open, ...(showPast ? past : [])] as d (d.id)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">

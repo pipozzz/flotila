@@ -1,5 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Health from '../components/Health.svelte'
   import Tabs from '../components/Tabs.svelte'
   import Logs from '../components/Logs.svelte'
@@ -50,12 +51,12 @@
   const sum = $derived(fleet.dbs.find((d) => d.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let allocs = $state([])
   let creds = $state(null)
   let reveal = $state(false)
 
-  const load = () => api.db(id).then((d) => (detail = d)).catch((e) => (error = e.message))
+  const load = () => api.db(id).then((d) => { detail = d; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     let alive = true
@@ -142,9 +143,10 @@
   const when = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'medium' })
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
+{#if error && !detail}
+  <ErrorState {error} retry={load} what="the database" />
 {:else}
+  {#if error}<ErrorState {error} retry={load} what="the database" compact class="mb-4" />{/if}
   <div class="animate-rise">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />

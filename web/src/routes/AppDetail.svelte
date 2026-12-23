@@ -1,5 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Health from '../components/Health.svelte'
   import Pips from '../components/Pips.svelte'
   import Labels from '../components/Labels.svelte'
@@ -67,11 +68,11 @@
   const sum = $derived(fleet.apps.find((a) => a.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let allocs = $state([])
   let scaling = $state([]) // autoscaled services: [{service, desired, running, events}]
 
-  const reload = () => api.app(id).then((d) => (detail = d)).catch((e) => (error = e.message))
+  const reload = () => api.app(id).then((d) => { detail = d; error = null }).catch((e) => (error = e))
   $effect(() => {
     reload()
     let alive = true
@@ -219,9 +220,10 @@
   }
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
+{#if error && !detail}
+  <ErrorState {error} retry={reload} what="the app" />
 {:else}
+  {#if error}<ErrorState {error} retry={reload} what="the app" compact class="mb-4" />{/if}
   <div class="animate-rise">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />

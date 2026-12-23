@@ -4,6 +4,8 @@
   // cache), the slowest operations from the profiler (the database's
   // profile option), collections with sizes and index sizes, and the client
   // operations in progress, which an admin can kill (killOp).
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -14,13 +16,13 @@
 
   let { id } = $props()
   let v = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let pick = $state(null) // an operation to kill
   let open = $state(false)
   let busy = $state(false)
   let shown = $state({}) // collections with their indexes open
 
-  const load = () => api.dbInsights(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbInsights(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 10000)
@@ -53,10 +55,9 @@
   }
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !v}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the insights" compact={!!v} class="mb-4" />{/if}
+{#if !v}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else}
   <div class="grid gap-4">
     <div class="grid gap-4 lg:grid-cols-2">

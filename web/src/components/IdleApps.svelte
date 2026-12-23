@@ -5,6 +5,7 @@
   // pause, delete). A signal whose source is missing (central logs, the
   // metrics history) is unknown: such an app is listed as unknown, never
   // idle. Pause is one click (resume on the app page).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can, refresh } from '../lib/data.svelte.js'
@@ -17,7 +18,7 @@
   let r = $state(null)
   let error = $state('')
   let all = $state(false)
-  const load = () => api.idleApps(project).then((x) => { r = x; error = '' }).catch((e) => { error = e.message; r = null })
+  const load = () => api.idleApps(project).then((x) => { r = x; error = '' }).catch((e) => { error = e; r = null })
   $effect(() => { project; void p.idle_days; load() })
 
   let days = $state(14)
@@ -73,7 +74,7 @@
   </div>
 
   {#if error}
-    <p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} compact class="mt-3" />
   {:else if r === null}
     <div class="mt-4 h-16 animate-pulse rounded-lg bg-surface-2"></div>
   {:else if !r.apps.length}

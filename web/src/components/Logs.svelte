@@ -100,7 +100,7 @@
         <span class={wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}>{l}</span>
       </div>
     {:else}
-      <p class="px-4 py-6 text-[#5d6878]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter ? 'No line matches the filter.' : 'Empty.'}</p>
+      <p class="px-4 py-6 text-[#5d6878]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter ? 'No line matches the filter.' : 'No output from this instance yet.'}</p>
     {/each}
   </div>
   <div class="flex items-center gap-2 border-t border-line px-3 py-1.5 text-[11.5px] text-faint">

@@ -25,7 +25,8 @@ export async function refresh() {
     Object.assign(fleet, { projects, apps, dbs, loaded: true, error: null, updated: Date.now() })
     loadApprovals()
   } catch (e) {
-    fleet.error = e.message
+    // The error itself (status, message) for the shell's error state.
+    fleet.error = e
   }
 }
 

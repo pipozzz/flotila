@@ -4,6 +4,8 @@
   // flame graph, or Compare: the window against an earlier one as a diff
   // graph. Below, the functions by self time as a table (the accessible
   // view of the same data, searchable like the graph).
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import FlameGraph from './FlameGraph.svelte'
   import MissingComponent from './MissingComponent.svelte'
@@ -33,7 +35,10 @@
   let showAll = $state(false)
 
   $effect(() => { if (!service && services.length) service = services[0].name })
-  api.profilesStatus().then((s) => (status = s)).catch((e) => (status = { available: false, reason: e.message }))
+  // A failed status read is an error to retry, not "not installed".
+  let statusErr = $state(null)
+  const loadStatus = () => api.profilesStatus().then((s) => { status = s; statusErr = null }).catch((e) => (statusErr = e))
+  loadStatus()
 
   // Types of the service in the window; keep the chosen one when it is there.
   async function loadTypes() {
@@ -43,7 +48,7 @@
       const r = await api.profileTypes(id, new URLSearchParams({ service, range }))
       types = r.types
       if (!types.some((t) => t.id === type)) type = types[0]?.id ?? ''
-    } catch (e) { error = e.message; types = [] }
+    } catch (e) { error = e; types = [] }
   }
   $effect(() => { service; range; status; loadTypes() })
 
@@ -68,7 +73,7 @@
         r = await api.profile(id, new URLSearchParams({ service, type, range }))
       }
       if (my === seq) data = { ...r, diff: !!w, windows: w }
-    } catch (e) { if (my === seq) { error = e.message; data = null } } finally { if (my === seq) loading = false }
+    } catch (e) { if (my === seq) { error = e; data = null } } finally { if (my === seq) loading = false }
   }
   $effect(() => { type; mode; baseline; load() })
 
@@ -91,8 +96,10 @@
   const fmtWhen = (a, b) => `${new Date(a).toLocaleString()} – ${new Date(b).toLocaleTimeString()}`
 </script>
 
-{#if status === null}
-  <div class="card h-40 animate-pulse"></div>
+{#if statusErr && status === null}
+  <ErrorState error={statusErr} retry={loadStatus} what="profiling" />
+{:else if status === null}
+  <Skeleton rows={3} />
 {:else if !status.available}
   <div class="card px-5 py-8 text-center text-[13px]">
     <Icon name="cpu" class="mx-auto size-6 text-faint" />
@@ -134,9 +141,9 @@
   {/if}
 
   {#if error}
-    <p class="card mt-4 px-5 py-6 text-[13px] text-bad" role="alert">{error}</p>
+    <ErrorState {error} retry={() => (types === null || !types.length ? loadTypes() : load())} what="the profiles" class="mt-4" />
   {:else if types === null || (loading && !data)}
-    <div class="card mt-4 h-64 animate-pulse"></div>
+    <Skeleton rows={1} h="h-56" class="mt-4" />
   {:else if !types.length}
     <div class="card mt-4 px-5 py-8 text-center text-[13px]">
       <p class="font-medium">No profiles from {service} in the last {range}</p>

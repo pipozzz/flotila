@@ -2,6 +2,7 @@
   // A project's quota and usage: what its apps and databases reserve
   // against the limits, what runs now (metrics), per environment; admins
   // edit the limits.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -14,7 +15,7 @@
   let { project } = $props()
   let u = $state(null)
   let error = $state('')
-  const load = () => api.projectUsage(project).then((r) => { u = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.projectUsage(project).then((r) => { u = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     project
     load()
@@ -77,7 +78,7 @@
     </div>
     {#if u && can.admin()}<button type="button" class="btn-ghost border border-line" onclick={edit}><Icon name="settings" class="size-3.5" />{u.quota ? 'Edit quota' : 'Set quota'}</button>{/if}
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if u}
     {#if volLim && volNow >= 0.9 * volLim}
       <p role="status" class="mt-4 rounded-lg border px-3 py-2 text-[12.5px] {volNow >= volLim ? 'border-bad/40 bg-bad/5 text-bad' : 'border-warn/40 bg-warn/5 text-warn'}">

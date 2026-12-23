@@ -2,6 +2,7 @@
   // Template registries: external sources of templates (a GitHub
   // repository or a URL serving index.json). Everyone sees them; admins
   // add, edit, refresh and remove. onchange reloads the gallery.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -16,7 +17,7 @@
   let regs = $state(null)
   let loadError = $state('')
   async function load() {
-    try { regs = await api.templateRegistries(); loadError = '' } catch (e) { loadError = e.message; regs ??= [] }
+    try { regs = await api.templateRegistries(); loadError = '' } catch (e) { loadError = e }
   }
   load()
 
@@ -86,7 +87,7 @@
     {#if can.admin() && regs !== null && !hasOfficial}<button type="button" class="btn-ghost border border-line" onclick={openOfficial}><Icon name="shield" class="size-3.5" />Add the official registry</button>{/if}
     {#if can.admin()}<button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Add registry</button>{/if}
   </div>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
   <ul class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={regs === null}>
     {#each regs ?? [] as r (r.name)}
       <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
@@ -115,7 +116,7 @@
         {/if}
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{regs === null ? 'Loading…' : 'No registries: only built-in and custom templates.'}</li>
+      <li class="px-5 py-8 text-center text-[13px] text-faint">{regs === null ? (loadError ? 'Not loaded.' : 'Loading…') : 'No registries: only built-in and custom templates.'}</li>
     {/each}
   </ul>
 </section>

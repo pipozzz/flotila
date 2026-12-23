@@ -2,6 +2,8 @@
   // Uptime: HTTP/TCP checks run by the control plane, and public status
   // pages built from them.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import CheckForm from '../components/CheckForm.svelte'
@@ -14,12 +16,12 @@
 
   let checks = $state(null)
   let pages = $state(null)
-  let error = $state('')
+  let error = $state(null)
   async function load() {
     try {
       ;[checks, pages] = await Promise.all([api.checks(), api.statusPages()])
-      error = ''
-    } catch (e) { error = e.message; checks ??= []; pages ??= [] }
+      error = null
+    } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -74,13 +76,13 @@
     {#if can.deployAny()}<button type="button" class="btn-primary" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
   </div>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && checks}<ErrorState {error} retry={load} what="the checks and status pages" compact class="mt-4" />{/if}
 
   <section class="mt-6" aria-labelledby="checks-h">
     <h2 id="checks-h" class="flex items-baseline gap-2 text-[15px] font-semibold">Checks
       {#if checks?.length}<span class="text-[12.5px] font-normal text-faint">{checks.length}{down ? ` · ${down} down` : ''}</span>{/if}</h2>
     {#if checks === null}
-      <div class="card mt-3 space-y-3 p-5" aria-busy="true">{#each [1, 2] as i (i)}<div class="h-10 animate-pulse rounded-lg bg-surface-2"></div>{/each}</div>
+      {#if error}<ErrorState {error} retry={load} what="the checks and status pages" class="mt-3" />{:else}<Skeleton rows={3} h="h-10" class="mt-3" />{/if}
     {:else if !checks.length}
       <div class="card mt-3 flex flex-col items-center px-6 py-12 text-center">
         <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="globe" class="size-5" /></span>
@@ -148,7 +150,8 @@
         {/each}
       </ul>
     {:else if pages}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-faint">No status pages yet.</p>
+      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No status pages yet. A status page shows your users the state of the checks you pick{#if can.deployAny()}: start one with New status page{/if}.</p>
+    {:else if !error}<Skeleton rows={1} class="mt-3" />
     {/if}
   </section>
 </div>

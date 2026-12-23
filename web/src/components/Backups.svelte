@@ -1,4 +1,5 @@
 <script>
+  import ErrorState from './ErrorState.svelte'
   import { untrack } from 'svelte'
   // Backups and restore of one app or database: schedule, snapshots in the
   // restic repository, restore with typed confirmation, live restore log.
@@ -29,7 +30,7 @@
     if (!can.deploy(o.id) || !o.backup) return
     listing = true; listErr = ''
     loadPins()
-    try { snaps = await api.backups(o.kind, o.id, from, repo) } catch (e) { listErr = e.message; snaps = null } finally { listing = false }
+    try { snaps = await api.backups(o.kind, o.id, from, repo) } catch (e) { listErr = e; snaps = null } finally { listing = false }
   }
   // A pinned backup still running: look again until it is pinned.
   $effect(() => {
@@ -222,7 +223,7 @@
       {#if !can.deploy(o.id)}
         <p class="px-5 py-6 text-[13px] text-faint">Only deployers and admins can list snapshots.</p>
       {:else if listErr}
-        <p class="px-5 py-6 text-[13px] text-bad">{listErr}</p>
+        <ErrorState error={listErr} retry={list} what="the snapshots" compact class="m-3" />
       {:else if snaps === null}
         <p class="flex items-center gap-2 px-5 py-6 text-[13px] text-faint"><Icon name="rotate" class="size-3.5 animate-spin" />Asking the backup repository…</p>
       {:else}

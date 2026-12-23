@@ -4,6 +4,8 @@
   // elevations in force with revoke, and the history.
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import { api } from '../lib/api.js'
   import { fleet, session, refresh, checkSession } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -11,12 +13,12 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let list = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let busy = $state('')
   let notes = $state({})
 
   async function load() {
-    try { list = (await api.access()).requests; error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = (await api.access()).requests; error = null } catch (e) { error = e }
   }
   load()
   const timer = setInterval(() => { if (!document.hidden) load() }, 15000)
@@ -73,7 +75,7 @@
     Ask for a higher role in a project for a few hours, with a reason. An admin of the project (or its approvers team) approves it, and the role ends by itself.
     Nobody approves their own request; break glass, where a project allows it, is in force at once and notified.
   </p>
-  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the access requests" compact class="mt-4" />{/if}
 
   <section class="card mt-6 p-5" aria-labelledby="h-ask">
     <h2 id="h-ask" class="text-[14px] font-semibold">Ask for access</h2>
@@ -120,7 +122,7 @@
         </div>
       </li>
     {:else}
-      <li class="px-4 py-6 text-center text-[13px] text-faint">{list === null ? 'Loading…' : 'No request waits.'}</li>
+      <li class="px-4 py-6 text-center text-[13px] text-faint">{#if list === null}{#if error}Not loaded (above).{:else}<Skeleton kind="lines" rows={2} />{/if}{:else}No request waits. Ask above, or an admin of a project decides requests here.{/if}</li>
     {/each}
   </ul>
 

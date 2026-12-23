@@ -1,6 +1,8 @@
 <script>
   // Image watches: newer tags for labelled apps, reported or rolled out.
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -9,9 +11,9 @@
   import { appStatus, policies, every, counts } from '../lib/watches.js'
 
   let list = $state(null)
-  let error = $state('')
+  let error = $state(null)
   async function load() {
-    try { list = await api.watches(); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.watches(); error = null } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -32,12 +34,10 @@
     {#if can.deployAny()}<a class="btn-primary" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}
   </div>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && list}<ErrorState {error} retry={load} what="the watches" compact class="mt-4" />{/if}
 
   {#if list === null}
-    <div class="card mt-6 space-y-3 p-5" aria-busy="true">
-      {#each [1, 2] as i (i)}<div class="h-12 animate-pulse rounded-lg bg-surface-2"></div>{/each}
-    </div>
+    {#if error}<ErrorState {error} retry={load} what="the watches" class="mt-6" />{:else}<Skeleton rows={2} class="mt-6" />{/if}
   {:else if !list.length}
     <div class="card mt-6 flex flex-col items-center px-6 py-14 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="eye" class="size-5" /></span>

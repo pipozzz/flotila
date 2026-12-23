@@ -2,6 +2,7 @@
   // Project settings: CI trust rules (keyless deploys). A CI job's OIDC ID
   // token whose claims match a rule is exchanged for a short-lived token
   // limited to this project (POST /api/auth/ci-token).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Choice from './form/Choice.svelte'
@@ -17,7 +18,7 @@
   let list = $state(null)
   let error = $state('')
   async function load() {
-    try { list = await api.ciTrust(project); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.ciTrust(project); error = '' } catch (e) { error = e }
   }
   $effect(() => { project; load() })
 
@@ -100,7 +101,7 @@ jobs:
     </div>
   {/if}
 
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if list?.length}
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
       {#each list as t (t.name)}

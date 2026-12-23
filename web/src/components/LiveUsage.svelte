@@ -2,6 +2,7 @@
   // Live usage of a project's services and databases (GET /api/usage, the
   // same rows as `flotila top`): instances, CPU and memory used now
   // against what they reserve, restarts; refreshed every 10 s.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
@@ -10,7 +11,7 @@
   let u = $state(null)
   let error = $state('')
   let sort = $state('cpu')
-  const load = () => api.usage(project).then((r) => { u = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.usage(project).then((r) => { u = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     project
     load()
@@ -38,7 +39,7 @@
       </select>
     </label>
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if u}
     {#if u.metrics_error}<p class="mt-3 text-[12px] text-faint">CPU and memory used now need the metrics (Components → Autoscaler and metrics).</p>{/if}
     {#if rows.length}

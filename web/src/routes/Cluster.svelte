@@ -3,6 +3,8 @@
   // servers' health, drain / eligibility, a join command for new client
   // nodes, and removing nodes that are gone.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
   import Field from '../components/form/Field.svelte'
@@ -20,9 +22,9 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let c = $state(null)
-  let error = $state('')
+  let error = $state(null)
   async function load() {
-    try { c = await api.cluster(); error = '' } catch (e) { error = e.message }
+    try { c = await api.cluster(); error = null } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -97,10 +99,10 @@
     <button type="button" class="btn-primary" onclick={openAdd}><Icon name="plus" class="size-3.5" />Add node</button>
   </div>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && c}<ErrorState {error} retry={load} what="the cluster" compact class="mt-4" />{/if}
 
   {#if c === null}
-    <div class="card mt-6 space-y-3 p-5" aria-busy="true">{#each [1, 2, 3] as i (i)}<div class="h-12 animate-pulse rounded-lg bg-surface-2"></div>{/each}</div>
+    {#if error}<ErrorState {error} retry={load} what="the cluster" class="mt-6" />{:else}<Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-2 lg:grid-cols-4" class="mt-6" /><Skeleton rows={4} class="mt-4" />{/if}
   {:else}
     <!-- Summary -->
     <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -2,6 +2,8 @@
   // An app's Security tab, below the vulnerabilities: the licenses of the
   // packages in its image (from the SBOM image scanning keeps) and what the
   // license rules of the guardrail policies say about each package.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
@@ -16,10 +18,11 @@
   let only = $state('')
   let allChips = $state(false)
 
+  const load = () => api.appLicenses(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     v = null
-    error = ''
-    api.appLicenses(id).then((r) => (v = r)).catch((e) => (error = e.message))
+    error = null
+    load()
   })
 
   const counts = $derived(Object.fromEntries(['denied', 'warned', 'allowed'].map((s) => [s, (v?.list ?? []).filter((p) => p.status === s).length])))
@@ -45,10 +48,9 @@
     {/if}
   </div>
 
-  {#if error}
-    <p role="alert" class="px-4 py-3 text-[12.5px] text-bad">{error}</p>
-  {:else if !v}
-    <div class="m-4 h-16 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+  {#if error}<ErrorState {error} retry={load} what="the licenses" compact class="m-3" />{/if}
+  {#if !v}
+    {#if !error}<Skeleton rows={2} h="h-8" class="m-4" />{/if}
   {:else}
     {#if v.deny?.length || v.warn?.length}
       <ul class="grid gap-1 border-b border-line px-4 py-2.5 text-[12.5px]">

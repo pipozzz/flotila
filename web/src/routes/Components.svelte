@@ -3,6 +3,8 @@
   // installing, changing and removing the optional ones; the build
   // registry's storage and login.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
   import ComponentInstall from '../components/ComponentInstall.svelte'
@@ -16,8 +18,8 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let list = $state(null)
-  let error = $state('')
-  const load = () => api.components().then((l) => { list = l; error = '' }).catch((e) => (error = e.message))
+  let error = $state(null)
+  const load = () => api.components().then((l) => { list = l; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 15000)
@@ -67,7 +69,7 @@
     <h1 class="text-[26px] font-semibold tracking-tight">Components</h1>
     <p class="mt-1 text-[13.5px] text-muted">flotila's own jobs in Nomad: the control plane, the edge and the optional services behind logs, metrics, builds and backups of the cluster state.</p>
   </div>
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && list}<ErrorState {error} retry={load} what="the components" compact class="mt-4" />{/if}
 
   {#if list}
     <dl class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -138,8 +140,10 @@
     <PlatformJobs />
     <BackupRepos />
     <p class="mt-4 text-[12.5px] text-faint">Install, Update and Settings run the job file of this flotila release (an image that followed the previous release's default moves to this one's; one you set stays) with the variables you set, after a preview of what changes. Credentials a component needs stay in its variable: the build registry's from Storage and login (write-only), the others' (S3 keys, tokens) from <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
-  {:else if !error}
-    <div class="mt-6 grid gap-4 lg:grid-cols-2">{#each [1, 2, 3, 4] as i (i)}<div class="card h-44 animate-pulse"></div>{/each}</div>
+  {:else if error}
+    <ErrorState {error} retry={load} what="the components" class="mt-6" />
+  {:else}
+    <Skeleton kind="cards" rows={4} h="h-44" cols="lg:grid-cols-2" class="mt-6" />
   {/if}
 </div>
 

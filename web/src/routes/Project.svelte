@@ -2,6 +2,7 @@
   // Project settings (admin): description, environments (add empty, copy,
   // tear down, compare and promote), protected environments, deploy freezes, PR preview environments, delete
   // the project.
+  import EmptyState from '../components/EmptyState.svelte'
   import { untrack } from 'svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
@@ -284,7 +285,7 @@
 </script>
 
 {#if !p}
-  <p class="text-muted">{fleet.loaded ? `Project ${project} does not exist.` : 'Loading…'}</p>
+  <EmptyState icon="search" title="No project {project}" text="It does not exist, or you have no access to it: an admin can add you to it.">{#snippet action()}<a class="btn-outline" href={href.overview()}>All projects</a>{/snippet}</EmptyState>
 {:else}
 <div class="mx-auto max-w-4xl">
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">

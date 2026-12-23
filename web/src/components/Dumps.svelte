@@ -4,6 +4,7 @@
   // an hour and downloaded through a short-lived link. A database with
   // masking rules dumps masked (the rules run on a throwaway copy first);
   // only the project's admins may untick it.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -20,7 +21,7 @@
   let starting = $state('')
   async function load() {
     loading = true; err = ''
-    try { info = await api.dumps(id) } catch (e) { err = e.message } finally { loading = false }
+    try { info = await api.dumps(id) } catch (e) { err = e } finally { loading = false }
   }
   $effect(() => { load() })
   const running = $derived(list?.some((d) => d.status === 'running'))
@@ -72,7 +73,7 @@
       <p class="mt-2 text-[13px] text-muted">This database has masking rules: a masked dump loads the data into a throwaway copy inside the dump job, runs the rules there and dumps the copy, so the file never holds the real values of the masked columns. {info.can_unmask ? 'As an admin of the project you may untick Masked.' : "Unmasked dumps need the project's admin."}</p>
     {/if}
     {#if err}
-      <p class="mt-4 text-[13px] text-bad">{err}</p>
+      <ErrorState error={err} retry={() => load()} what="the dumps" compact class="mt-4" />
     {:else if !list}
       <div class="mt-4 h-12 animate-pulse rounded-xl bg-surface-2"></div>
     {:else if list.length}

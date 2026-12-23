@@ -5,6 +5,7 @@
   // generic). The token is shown once with setup hints per registry; the
   // list shows each hook's tag filter, whether calls must be signed, and
   // when it was last used and how it ended.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -43,7 +44,7 @@
   ]
 
   async function load() {
-    try { list = await api.deployHooks(id); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.deployHooks(id); error = '' } catch (e) { error = e }
   }
   load()
   const fullURL = (u) => (u.startsWith('/') ? location.origin + u : u)
@@ -92,10 +93,10 @@
     {#if !git && !follows}A registry's push webhook (Docker Hub, GitHub packages, Harbor, Quay) deploys the pushed tag when the repository is the app's image.{/if}
     Approvals, freezes and policies apply.
   </p>
-  {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} what="the deploy hooks" compact class="mt-2" />{/if}
   <ul class="mt-3 divide-y divide-line rounded-lg border border-line" aria-busy={list === null}>
     {#if list === null}
-      <li class="h-10 animate-pulse bg-surface-2"></li>
+      {#if error}<li class="px-3 py-2 text-[12.5px] text-faint">Not loaded.</li>{:else}<li class="h-10 animate-pulse bg-surface-2"></li>{/if}
     {:else}
       {#each list as h (h.id)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">

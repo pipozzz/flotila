@@ -4,6 +4,7 @@
   // (applies the change as it was asked for), reject, or withdraw your own.
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import { api } from '../lib/api.js'
   import { session, can, refresh } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -12,12 +13,12 @@
   import { approvals as shared, loadApprovals } from '../lib/approvals.svelte.js'
 
   let list = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let busy = $state('')
   let comments = $state({})
 
   async function load() {
-    try { list = await api.approvals(); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.approvals(); error = null } catch (e) { error = e }
   }
   load()
   const timer = setInterval(() => { if (!document.hidden) load() }, 15000)
@@ -83,8 +84,9 @@
     {#if can.admin()}Protect an environment in the project's settings.{/if}
   </p>
 
-  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && list}<ErrorState {error} retry={load} what="the approvals" compact class="mt-4" />{/if}
 
+  {#if error && !list}<ErrorState {error} retry={load} what="the approvals" class="mt-6" />{:else}
   <h2 class="label mt-6">Waiting {#if pending.length}<span class="chip ml-1 !text-[10.5px]">{pending.length}</span>{/if}</h2>
   <ul class="card mt-2 divide-y divide-line overflow-hidden" aria-busy={list === null}>
     {#if list === null}
@@ -148,10 +150,12 @@
           <span class="flex size-11 items-center justify-center rounded-xl bg-surface-2 text-muted"><Icon name="check" class="size-5" /></span>
           <p class="text-[15px] font-medium">Nothing waits for an approval</p>
           <p class="max-w-sm text-[13px] text-muted">When a deployer changes a protected environment, the change shows up here instead of being applied.</p>
+          <a class="inline-flex items-center gap-1 text-[13px] text-accent hover:underline" href="https://flotila.dev/guide/approvals" target="_blank" rel="noreferrer">How approvals work<Icon name="external" class="size-3" /></a>
         </li>
       {/each}
     {/if}
   </ul>
+  {/if}
 
   {#if decided.length}
     <h2 class="label mt-8">Decided in the last 30 days</h2>

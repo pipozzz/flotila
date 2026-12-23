@@ -6,6 +6,8 @@
   // its trace ID. Filters live in the URL, like the Logs page.
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
@@ -19,7 +21,7 @@
   let traces = $state([])
   let more = $state(false)
   let loading = $state(false)
-  let error = $state('')
+  let error = $state(null)
   let missing = $state(false)
   let status = $state(null)
   let detail = $state(null)
@@ -35,11 +37,11 @@
   async function search(ev) {
     ev?.preventDefault()
     history.replaceState(null, '', href.traces(params({ range: f.range === '1h' ? '' : f.range })))
-    loading = true; error = ''; missing = false
+    loading = true; error = null; missing = false
     try {
       const r = await api.searchTraces(params({ limit: 50 }))
       traces = r.traces; more = r.more
-    } catch (e) { error = e.message; missing = e.status === 503; traces = [] } finally { loading = false }
+    } catch (e) { error = e; missing = e.status === 503 && /not running|not installed/.test(e.message); traces = [] } finally { loading = false }
   }
   async function older() {
     const last = traces.at(-1)
@@ -51,8 +53,8 @@
     } catch (e) { toast(e.message, 'bad') } finally { loading = false }
   }
   async function load() {
-    loading = true; error = ''; missing = false
-    try { detail = await api.trace(traceId, traceStart) } catch (e) { error = e.message; missing = e.status === 503 } finally { loading = false }
+    loading = true; error = null; missing = false
+    try { detail = await api.trace(traceId, traceStart) } catch (e) { error = e; missing = e.status === 503 && /not running|not installed/.test(e.message) } finally { loading = false }
   }
   if (traceId) load()
   else search()
@@ -122,7 +124,7 @@
     {/if}
 
     {#if traceId}
-      {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="tracing and the trace collector" />{/if}{/if}
+      {#if error}<ErrorState {error} retry={load} what="the trace" class="mt-4" />{#if missing}<MissingComponent what="tracing and the trace collector" />{/if}{:else if loading && !detail}<Skeleton rows={6} h="h-6" class="mt-5" />{/if}
       {#if detail}
         <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted">
           <span><span class="text-ink tabular-nums">{ms(detail.duration_ms)}</span> total</span>
@@ -210,7 +212,7 @@
         </div>
       </form>
 
-      {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="tracing and the trace collector" />{/if}{/if}
+      {#if error}<ErrorState {error} retry={search} what="the traces" compact class="mt-3" />{#if missing}<MissingComponent what="tracing and the trace collector" />{/if}{/if}
 
       <div class="card mt-4 overflow-x-auto">
         <table class="w-full text-[13px]">
@@ -230,7 +232,7 @@
                 <td class="px-4 py-2 text-right tabular-nums {t.errors ? 'text-bad' : 'text-faint'}">{t.errors || '·'}</td>
               </tr>
             {:else}
-              <tr><td colspan="6" class="px-4 py-10 text-center text-[13px] text-faint">{loading ? 'Searching…' : 'No traces match.'}</td></tr>
+              <tr><td colspan="6" class="px-4 {loading ? 'py-3' : 'py-10'} text-center text-[13px] text-faint">{#if loading}<Skeleton kind="lines" rows={6} label="Searching" />{:else if error}No traces to show: the search failed (above).{:else}No traces match these filters in this time range. Widen the range or clear a filter; apps send spans only while the trace collector runs.{/if}</td></tr>
             {/each}
           </tbody>
         </table>

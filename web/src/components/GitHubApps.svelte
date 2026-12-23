@@ -3,6 +3,7 @@
   // manifest, the user installs it on accounts, and app forms then list its
   // repositories and branches. Pushes build, pull requests get previews,
   // builds show as commit statuses.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -12,7 +13,7 @@
   let gs = $state(null)
   let loadError = $state('')
   async function load() {
-    try { gs = await api.githubApps(); loadError = '' } catch (e) { loadError = e.message }
+    try { gs = await api.githubApps(); loadError = '' } catch (e) { loadError = e }
   }
   load()
 
@@ -61,7 +62,7 @@
     </div>
     <button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Connect GitHub</button>
   </div>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
   <ul class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={gs === null}>
     {#each gs ?? [] as g (g.name)}
       <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">

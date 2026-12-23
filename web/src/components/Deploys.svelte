@@ -3,6 +3,8 @@
   // deploy changed against the one before, the commits in between (git
   // builds, loaded when a row opens) and what going back to it would
   // change compared with the current deploy.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import DeployDiff from './DeployDiff.svelte'
   import DeployProblem from './DeployProblem.svelte'
@@ -11,14 +13,13 @@
 
   let { id } = $props()
   let list = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let open = $state(null) // seq
   let commits = $state({}) // seq → commit range
   let compare = $state({}) // seq → diff against current
 
-  $effect(() => {
-    api.appDeploys(id).then((r) => { list = r; error = '' }).catch((e) => { error = e.message; list = [] })
-  })
+  const load = () => api.appDeploys(id).then((r) => { list = r; error = null }).catch((e) => { error = e })
+  $effect(() => { load() })
   const current = $derived(list?.find((d) => d.current) ?? list?.[0])
   const shortImage = (s) => (s ?? '').split('/').pop()
 
@@ -33,10 +34,9 @@
   }
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !list}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the deploys" compact={!!list} class="mb-4" />{/if}
+{#if !list}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else if !list.length}
   <p class="card px-5 py-8 text-center text-[13px] text-muted">No deploys recorded yet. Each deploy from now on is listed here with what it changed.</p>
 {:else}

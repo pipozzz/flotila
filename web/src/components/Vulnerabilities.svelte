@@ -1,6 +1,8 @@
 <script>
   // An app's Security tab: the last scan of its image (counts by severity,
   // the vulnerabilities with their fixed versions) and a rescan.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -11,12 +13,12 @@
 
   let { id } = $props()
   let scan = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let busy = $state(false)
   let sev = $state('')
   let q = $state('')
 
-  const load = () => api.appScan(id).then((r) => { scan = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.appScan(id).then((r) => { scan = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 15000)
@@ -52,10 +54,9 @@
   const cveURL = (v) => v.startsWith('CVE-') ? `https://nvd.nist.gov/vuln/detail/${v}` : v.startsWith('GHSA-') ? `https://github.com/advisories/${v}` : `https://avd.aquasec.com/nvd/${v.toLowerCase()}`
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !scan}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the scan" compact={!!scan} class="mb-4" />{/if}
+{#if !scan}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else}
   <section class="card p-4">
     <div class="flex flex-wrap items-start gap-3">

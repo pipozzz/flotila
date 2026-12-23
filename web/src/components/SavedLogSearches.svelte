@@ -3,6 +3,7 @@
   // ones of their projects, opened into the filters in one click; the
   // current filters saved under a name (shared with the project for its
   // deployers); an admin turns one into a log_match alert rule.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -16,7 +17,7 @@
   let list = $state(null)
   let error = $state('')
   async function load() {
-    try { list = await api.logSearches(); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.logSearches(); error = '' } catch (e) { error = e }
   }
   load()
 
@@ -79,7 +80,7 @@
     <button type="button" class="btn-ghost ml-auto h-7 px-2 text-[12px]" title="Save the filters above under a name"
       onclick={(e) => { e.preventDefault(); openSave() }}><Icon name="plus" class="size-3.5" />Save current filters</button>
   </summary>
-  {#if error}<p class="px-4 pb-3 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if list?.length}
     <ul class="divide-y divide-line border-t border-line">
       {#each list as s (s.id)}

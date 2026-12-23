@@ -2,6 +2,7 @@
   // Users (admin): role, project scope, roles in single projects
   // (bindings), password, API tokens, delete; invites and teams below.
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
@@ -26,13 +27,13 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let users = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let q = $state('')
   let tokensOf = $state(null) // username whose tokens are expanded
 
   let providers = $state([]) // single sign-on providers, for the link fields
   async function load() {
-    try { users = await api.users(); error = '' } catch (e) { error = e.message; users ??= [] }
+    try { users = await api.users(); error = null } catch (e) { error = e }
   }
   load()
   async function loadProviders() { try { providers = await api.ssoProviders() } catch {} }
@@ -148,8 +149,9 @@
     <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add user</button>
   </div>
 
-  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && users}<ErrorState {error} retry={load} what="the users" compact class="mt-4" />{/if}
 
+  {#if error && !users}<ErrorState {error} retry={load} what="the users" class="mt-6" />{:else}
   <ul class="card mt-6 divide-y divide-line overflow-hidden" aria-busy={users === null}>
     {#if users === null}
       {#each [1, 2, 3] as i (i)}<li class="flex items-center gap-3 px-5 py-4"><span class="size-9 animate-pulse rounded-full bg-surface-2"></span><span class="h-3 w-40 animate-pulse rounded bg-surface-2"></span></li>{/each}
@@ -215,6 +217,7 @@
       {/each}
     {/if}
   </ul>
+  {/if}
 
   <Invites onchange={load} />
 

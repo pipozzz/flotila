@@ -3,6 +3,7 @@
   // the start the node is drained (ineligible), at the end (or "End now")
   // eligible again; node_down is muted meanwhile. schedule(node) opens the
   // dialog from the node table.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -14,7 +15,7 @@
   let { nodes = [], windows = $bindable([]), onchange = () => {} } = $props()
 
   let error = $state('')
-  const load = () => api.nodeMaintenance().then((r) => { windows = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.nodeMaintenance().then((r) => { windows = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 15000)
@@ -69,7 +70,7 @@
     <span class="mr-auto text-[12px] text-faint">Windows drain a node and bring it back; node_down alerts are muted meanwhile. Schedule one from a node's Maintenance button.</span>
     {#if recent.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => (showRecent = !showRecent)}>{showRecent ? 'Hide' : 'Show'} past windows</button>{/if}
   </div>
-  {#if error}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if open.length || (showRecent && recent.length)}
     <table class="w-full text-left text-[13px]">
       <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
