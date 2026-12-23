@@ -323,7 +323,7 @@ services:
 - A failing one shows up in [Why a deploy failed](#why-a-deploy-failed)
   as *Health check* with its type.
 
-In the UI: **Custom health check** on each service in the app form; the
+In the UI: **Custom health check** under *Health and metrics* on each service in the app form; the
 service card shows the check. flotila.yaml and Terraform
 (`services.health`) carry it, and the
 [compose import](/guide/as-code#from-docker-compose) maps `healthcheck`.
@@ -364,7 +364,7 @@ exited in time. A service's `shutdown` tunes each step:
   add `max_kill_timeout = "30m"` to the `client` block.
 
 The change shows in the [deploy diff](#deploy-history) and
-is exported with the app. In the UI: **Graceful shutdown** on each service
+is exported with the app. In the UI: **Graceful shutdown** under *Deploy* on each service
 in the app form; the service card shows the settings. Terraform:
 `services.shutdown` of `flotila_app`. The
 [compose import](/guide/as-code#from-docker-compose) maps
@@ -469,7 +469,7 @@ apps:
   waits for the new one.
 - Apps do not wait for other apps: each starts on its own.
 
-In the UI: the service's **Start after** in the app form; flotila.yaml,
+In the UI: the service's **Start after** (under *Deploy*) in the app form; flotila.yaml,
 Terraform (`services.depends_on`) and the [compose import](/guide/as-code#from-docker-compose) carry it too.
 
 ## One-off runs

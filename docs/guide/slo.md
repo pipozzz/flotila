@@ -31,7 +31,7 @@ domain (requests that never pass the edge cannot be measured).
   (job `flotila-autoscaler`, see [Components](/guide/components)) to keep
   28 days of data; with less, the window counts what there is.
 
-In the UI the objectives are in the service's section of the app form;
+In the UI the objectives are in the service's *Health and metrics* group of the app form;
 the app's metrics show a card per service with the budget left, the burn
 rates and the burn over the window. The overview lists every service with
 objectives, the worst budget first.

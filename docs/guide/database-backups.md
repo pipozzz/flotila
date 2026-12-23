@@ -338,7 +338,7 @@ PUT /api/dbs/shop--staging--main
   "schedule": "0 4 * * 1", "mask": true, "stop_apps": true}}
 ```
 
-(UI: the database form, Refresh from another database; the runs are on the
+(UI: the database form, More settings → Updates and refresh; the runs are on the
 Backups tab.) The source is a database of the same project and kind, with
 a backup schedule; any kind with backups takes one. `schedule` is a cron
 expression in UTC, at most once an hour; without one the database is

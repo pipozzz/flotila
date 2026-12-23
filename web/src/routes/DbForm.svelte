@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte'
+  import { untrack, tick } from 'svelte'
   // Create or edit a database. Engine and name are fixed after creation.
   import Icon from '../components/Icon.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
@@ -8,6 +8,8 @@
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import DbParamsEditor from '../components/DbParamsEditor.svelte'
+  import FormGroup from '../components/form/FormGroup.svelte'
+  import SettingSearch from '../components/form/SettingSearch.svelte'
   import { api } from '../lib/api.js'
   import { refresh, fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -193,6 +195,7 @@
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       keepWeekly = db.backup?.keep_weekly ?? 0; keepMonthly = db.backup?.keep_monthly ?? 0; copyOn = !!db.backup?.copy
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
+      dbOpen = Object.fromEntries(Object.keys(dbOpen).map((g) => [g, dbSet(g).length > 0]))
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
   }
@@ -242,7 +245,12 @@
   async function save(ev) {
     ev?.preventDefault()
     tried = true; serverError = ''
-    if (Object.keys(errors).length) return
+    if (Object.keys(errors).length) {
+      // Unfold the groups holding an error, then scroll to the first one.
+      for (const [g, keys] of Object.entries(dbErrKeys)) if (keys.some((k) => errors[k])) dbOpen[g] = true
+      tick().then(() => document.querySelector('[aria-invalid="true"], p.text-bad, [id$="-err"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      return
+    }
     const b = { kind }
     if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
     if (version.trim()) b.version = version.trim()
@@ -290,6 +298,66 @@
     toast(`Reloaded ${name}: the form shows the current version`)
   }
   const back = editing ? href.db(id) : href.env(where.project, where.environment)
+
+  // ---- folded groups and the search ----
+  // Engine, name, version, memory and the backup schedule come first; the
+  // rest is folded into groups that open by themselves when the stored
+  // database sets something in them.
+  let dbOpen = $state({ retention: false, extensions: false, replicas: false, config: false, security: false, updates: false, placement: false })
+  const dbErrKeys = { replicas: ['replicas'], config: ['maxmemory', 'slowms', 'maint', 'params'], updates: ['refresh', 'refreshSchedule', 'updCron', 'updDuration'] }
+  function dbSet(g) {
+    const out = []
+    const add = (on, l) => { if (on) out.push(l) }
+    if (g === 'retention') { add(+keepWeekly, 'weekly'); add(+keepMonthly, 'monthly'); add(copyOn, 'copy'); add(kind === 'postgres' && pitr, 'point-in-time recovery') }
+    else if (g === 'extensions' && kind === 'postgres') { add(ext, extOf(ext)?.label ?? ext); add(pgExt.length, `${pgExt.length} in the database`) }
+    else if (g === 'replicas') { add(replicaKind && replicas, `${replicas} replica${replicas === 1 ? '' : 's'}`); add(kind === 'postgres' && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
+    else if (g === 'config') {
+      add(redisLike(kind) && (maxmemory.trim() || maxPolicy), 'memory limit'); add(kind === 'mongodb' && slowms.trim(), 'profiler')
+      add(paramKinds.includes(kind) && params.some((p) => p.name), 'parameters'); add(insightKinds.includes(kind) && insights !== (kind !== 'mariadb'), insights ? 'insights on' : 'insights off'); add(kind === 'postgres' && maintOn, 'maintenance')
+    } else if (g === 'security') { add(rotateKinds.includes(kind) && !replicas && rotateOn, 'password rotation'); add(maskKinds.includes(kind) && masking.length, 'masking') }
+    else if (g === 'updates') { add(!updOff && updMinor !== 'off', `updates: ${updMinor}`); add(!noBackup && refreshOn, 'refresh') }
+    else if (g === 'placement') { add(pool, `pool ${pool}`) }
+    return out
+  }
+  const searchItems = $derived.by(() => {
+    const out = []
+    const it = (key, label, where, target, keywords = '', grp = '', when = true) => { if (when) out.push({ key, label, where, target, keywords, grp }) }
+    it('name', 'Name', 'Engine', 'd-name', 'database name')
+    it('ver', 'Version (image tag)', 'Engine', 'd-ver', 'version tag image')
+    it('mem', 'Memory', 'Engine', 'd-mem', 'size ram mb')
+    const bk = !noBackup, r = 'Backups · Retention and recovery'
+    it('bk', 'Back up', 'Backups', 'd-bk', 'backup restic', '', bk)
+    it('sch', 'Backup schedule', 'Backups', 'd-sch', 'cron backup', '', bk && backupOn)
+    it('keep', 'Keep daily backups', 'Backups', 'd-keep', 'retention', '', bk && backupOn)
+    it('keepw', 'Keep weekly', r, 'd-keepw', 'retention weeks', 'retention', bk && backupOn)
+    it('keepm', 'Keep monthly', r, 'd-keepm', 'retention months', 'retention', bk && backupOn)
+    it('copy', 'Copy to the second repository', r, 'd-copy', 'backup copy repository', 'retention', bk && backupOn)
+    it('pitr', 'Point-in-time recovery', r, 'd-pitr', 'pitr wal', 'retention', bk && backupOn && kind === 'postgres')
+    it('drill', 'Restore drill', 'Backups', 'd-drill-on', 'drill test restore check', '', bk && backupOn)
+    const pg = kind === 'postgres'
+    it('ext', 'Extension image', 'More settings · Extensions', 'd-ext', 'pgvector postgis timescaledb vector', 'extensions', pg)
+    it('pgext', 'Extensions in the database', 'More settings · Extensions', 'd-pgext', 'pg_trgm uuid citext hstore pgcrypto create extension', 'extensions', pg)
+    const rg = `More settings · ${pg ? 'Replicas and pooling' : 'Replicas'}`
+    it('rep', 'Replicas', rg, 'd-rep', 'replica standby read-only ha', 'replicas', replicaKind)
+    it('fo', 'Automatic failover', rg, 'd-failover', 'failover promote ha', 'replicas', pg && replicas > 0)
+    it('pooler', 'Connection pooler', rg, 'd-pool-on', 'pgbouncer pool connections', 'replicas', pg)
+    const c = 'More settings · Configuration and insights'
+    it('maxmem', 'maxmemory', c, 'd-maxmem', 'memory limit eviction', 'config', redisLike(kind))
+    it('maxpol', 'maxmemory-policy', c, 'd-maxpol', 'eviction lru lfu policy', 'config', redisLike(kind))
+    it('slowms', 'Slow operation threshold', c, 'd-slowms', 'profiler slowms', 'config', kind === 'mongodb')
+    it('params', 'Configuration parameters', c, 'd-params-add', 'params work_mem shared_buffers max_connections settings', 'config', paramKinds.includes(kind))
+    it('ins', 'Query insights', c, 'd-insights', 'pg_stat_statements performance_schema', 'config', insightKinds.includes(kind))
+    it('maint', 'Scheduled maintenance', c, 'd-maint-on', 'vacuum analyze', 'config', pg)
+    const sc = 'More settings · Credentials and masking'
+    it('rot', 'Password rotation', sc, 'd-rotate', 'rotate password credentials', 'security', rotateKinds.includes(kind) && !replicas)
+    it('mask', 'Data masking', sc, 'd-maskadd', 'mask anonymize pii', 'security', maskKinds.includes(kind))
+    const u = 'More settings · Updates and refresh'
+    it('upd', 'Minor version updates', u, 'd-updmode', 'update patch version window', 'updates', !updOff)
+    it('refresh', 'Refresh from another database', u, 'd-refresh', 'refresh staging copy', 'updates', !noBackup)
+    it('pool', 'Node pool', 'More settings · Placement', 'd-pool', 'placement pool node', 'placement')
+    return out
+  })
+  const pickSetting = (x) => { if (x.grp) dbOpen[x.grp] = true }
 </script>
 
 {#if loadError}
@@ -307,6 +375,10 @@
     </nav>
     <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
     <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password (or keys); linked apps get them automatically.</p>
+  </div>
+
+  <div class="mt-6 max-w-sm">
+    <SettingSearch items={searchItems} onpick={pickSetting} id="db-setting-search" placeholder="Find a setting: replicas, pooler, masking…" />
   </div>
 
   {#if serverError}
@@ -329,284 +401,7 @@
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
-      <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool: it cannot change.' : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
-        <div class="flex gap-2">
-          <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>
-            <option value="">default</option>
-            {#each pools.filter((p) => p.name !== 'default').concat(pool && !pools.some((p) => p.name === pool) ? [{ name: pool, ready: 0 }] : []) as p (p.name)}
-              <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}</option>
-            {/each}
-          </select>
-          {#if pool}<select class="input w-32" bind:value={poolPrefer} aria-label="Required or preferred"><option value={false}>required</option><option value={true}>preferred</option></select>{/if}
-        </div>
-      </Field>
     </div>
-    {#if kind === 'postgres'}
-      <fieldset class="mt-6 border-t border-line pt-5" disabled={!!ext0}>
-        <legend class="text-[14px] font-medium">Extension</legend>
-        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Runs an image of the same Postgres major that carries the extension and creates it; existing data stays. One per database.</p>
-        <div class="mt-3 grid gap-2 sm:grid-cols-4">
-          <label class="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-[13px] {ext === '' ? 'border-accent bg-accent/5' : 'border-line'}">
-            <input type="radio" class="mt-0.5" name="d-ext" value="" bind:group={ext} /><span><span class="font-medium">None</span><span class="block text-[12px] text-faint">The official image.</span></span>
-          </label>
-          {#each extensions as x (x.id)}
-            <label class="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-[13px] {ext === x.id ? 'border-accent bg-accent/5' : 'border-line'}">
-              <input type="radio" class="mt-0.5" name="d-ext" value={x.id} bind:group={ext} />
-              <span><span class="font-medium">{x.label}</span><span class="block text-[12px] text-faint">{x.help} <span class="mono">{x.image}</span>, Postgres {x.min}-{x.max}.</span></span>
-            </label>
-          {/each}
-        </div>
-        {#if ext0}<p class="mt-2 text-[12px] text-faint">{extOf(ext0)?.label ?? ext0} cannot be switched off or changed: tables may use it.</p>
-        {:else if editing && ext}<p class="mt-2 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
-      </fieldset>
-      <fieldset class="mt-6 border-t border-line pt-5">
-        <legend class="text-[14px] font-medium">Extensions in the database</legend>
-        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Created with <span class="mono">CREATE EXTENSION IF NOT EXISTS</span> when the database runs; no restart. Taking one off the list leaves it installed: drop it on the database page.</p>
-        <div class="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
-          {#each pgExtChoices as [n, help] (n)}
-            <label class="flex cursor-pointer items-start gap-2 text-[13px]">
-              <input type="checkbox" class="mt-0.5" value={n} bind:group={pgExt} />
-              <span><span class="mono">{n}</span><span class="block text-[12px] text-faint">{help}</span></span>
-            </label>
-          {/each}
-        </div>
-        {#if pgExtDropped.length}<p class="mt-2 text-[12px] text-faint">{pgExtDropped.join(', ')} stay{pgExtDropped.length === 1 ? 's' : ''} installed until dropped on the database page.</p>{/if}
-      </fieldset>
-    {/if}
-    {#if replicaKind}
-      <div class="mt-6 grid gap-5 border-t border-line pt-5 sm:grid-cols-2">
-        <div>
-          <p class="text-[14px] font-medium">Replicas</p>
-          <p class="mt-0.5 text-[12.5px] text-muted">{kind === 'postgres' ? 'Streaming standbys' : 'Read-only replicas (GTID replication)'}, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page.</p>
-          {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
-          {#if replicas0 === 0 && replicas > 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
-        </div>
-        <Field label="Replicas" id="d-rep" error={err('replicas')} hint="Each takes the memory and CPU above.">
-          <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
-        </Field>
-      </div>
-      {#if replicas > 0 && kind === 'postgres'}
-        <div class="mt-5 flex items-start justify-between gap-4">
-          <div>
-            <p class="text-[14px] font-medium">Automatic failover</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">When Nomad's servers have had the primary's node down this long, the replica with the most WAL is promoted. The old primary stops on its own after 20 s without the servers, so it takes no writes by then. Writes it made that the replica had not received are lost.</p>
-          </div>
-          <Toggle bind:checked={failoverOn} label="Automatic failover" />
-        </div>
-        {#if failoverOn}
-          <div class="mt-4 max-w-xs">
-            <Field label="Promote after" id="d-fo" hint="Seconds with the node down (30-3600).">
-              <Stepper id="d-fo" bind:value={failoverAfter} min={30} max={3600} step={10} suffix="s" />
-            </Field>
-          </div>
-        {/if}
-      {/if}
-    {/if}
-    {#if rotateKinds.includes(kind) && !replicas}
-      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
-        <div>
-          <p class="text-[14px] font-medium">Password rotation</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || redisLike(kind)} The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0} <span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
-        </div>
-        <Toggle bind:checked={rotateOn} label="Password rotation" />
-      </div>
-      {#if rotateOn}
-        <div class="mt-4 max-w-xs">
-          <label class="label" for="d-rot">Rotate</label>
-          <select id="d-rot" class="input mt-1.5" bind:value={rotateEvery}>
-            <option value="">On demand only</option>
-            <option value="7d">Every 7 days</option>
-            <option value="30d">Every 30 days</option>
-            <option value="90d">Every 90 days</option>
-            <option value="180d">Every 180 days</option>
-            {#if rotateEvery && !['7d', '30d', '90d', '180d'].includes(rotateEvery)}<option value={rotateEvery}>Every {rotateEvery}</option>{/if}
-          </select>
-        </div>
-      {/if}
-    {/if}
-    {#if redisLike(kind)}
-      <div class="mt-6 border-t border-line pt-5">
-        <p class="text-[14px] font-medium">Memory limit</p>
-        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{dbKind[kind].label}'s own limit and what it does when the data reaches it. Without a limit {kind} grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0} <span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
-        <div class="mt-4 grid gap-5 sm:grid-cols-2">
-          <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for {kind} itself.">
-            <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
-          </Field>
-          <Field label="maxmemory-policy" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>
-            <select id="d-maxpol" class="input mono" bind:value={maxPolicy}>
-              <option value="">default (noeviction)</option>
-              {#each redisPolicies as [p] (p)}<option value={p}>{p}</option>{/each}
-            </select>
-          </Field>
-        </div>
-      </div>
-    {/if}
-    {#if kind === 'mongodb'}
-      <div class="mt-6 border-t border-line pt-5">
-        <p class="text-[14px] font-medium">Profiler</p>
-        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Records operations slower than the threshold in each database's <span class="mono">system.profile</span> (1 MB per database) for the slow operations on the Insights tab. Costs a write per slow operation.{#if editing && slowms.trim() !== slowms0}{' '}<span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
-        <div class="mt-4 grid gap-5 sm:grid-cols-2">
-          <Field label="Slow operation threshold (ms)" id="d-slowms" error={err('slowms')} hint="Empty: the profiler is off. E.g. 100.">
-            <input id="d-slowms" class="input mono" inputmode="numeric" placeholder="off" bind:value={slowms} />
-          </Field>
-        </div>
-      </div>
-    {/if}
-    {#if paramKinds.includes(kind)}
-      <DbParamsEditor {kind} {editing} bind:rows={params} changed={paramsSig() !== params0} />
-      {#if err('params')}<p class="mt-2 text-[12px] text-bad">{err('params')}</p>{/if}
-    {/if}
-    {#if insightKinds.includes(kind)}
-      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
-        <div>
-          <p class="text-[14px] font-medium">Query insights</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">
-            {#if kind === 'postgres'}Loads <span class="mono">pg_stat_statements</span> for the slowest and most frequent queries on the Insights tab. Costs a little CPU per query.
-            {:else if kind === 'mysql'}Keeps <span class="mono">performance_schema</span> on (MySQL's default) for the slowest and most frequent statements and unused indexes on the Insights tab.
-            {:else}Turns on <span class="mono">performance_schema</span> for the slowest and most frequent statements and unused indexes on the Insights tab. Off by default in MariaDB: it takes some memory (plan about 100 MB more).{/if}
-            {#if editing && insights !== insights0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
-        </div>
-        <Toggle bind:checked={insights} label="Query insights" />
-      </div>
-    {/if}
-    {#if kind === 'postgres'}
-      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
-        <div>
-          <p class="text-[14px] font-medium">Scheduled maintenance</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">A <span class="mono">VACUUM (ANALYZE)</span> of the whole database on a schedule, besides autovacuum: it frees dead rows for reuse, freezes old transaction IDs and refreshes the planner's statistics. Runs are listed on the Insights tab. Does not lock out reads or writes.</p>
-        </div>
-        <Toggle bind:checked={maintOn} label="Scheduled maintenance" />
-      </div>
-      {#if maintOn}
-        <div class="mt-4 max-w-xs">
-          <Field label="Schedule (cron, UTC)" id="d-maint" error={err('maint')} hint="At most once an hour. 0 3 * * 0: Sundays at 03:00.">
-            <input id="d-maint" class="input mono" bind:value={maintSchedule} />
-          </Field>
-        </div>
-      {/if}
-      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
-        <div>
-          <p class="text-[14px] font-medium">Connection pooler</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">PgBouncer in front of the primary, for apps that open many short connections. Links with <span class="mono">pooled</span> connect through it; it follows a promote. Takes 100 MHz and 64 MB.</p>
-        </div>
-        <Toggle bind:checked={poolOn} label="Connection pooler" />
-      </div>
-      {#if poolOn}
-        <div class="mt-5 grid gap-5 sm:grid-cols-3">
-          <Field label="Pool mode" id="d-pmode" hint={poolMode === 'transaction' ? 'A server connection per transaction: no session state (SET, LISTEN, advisory locks) across transactions.' : 'A server connection per client connection.'}>
-            <select id="d-pmode" class="input" bind:value={poolMode}>
-              <option value="transaction">transaction</option>
-              <option value="session">session</option>
-            </select>
-          </Field>
-          <Field label="Pool size" id="d-psize" hint="Server connections per database and user.">
-            <Stepper id="d-psize" bind:value={poolSize} min={1} max={80} />
-          </Field>
-          <Field label="Max clients" id="d-pcli" hint="Client connections the pooler accepts.">
-            <Stepper id="d-pcli" bind:value={poolClients} min={10} max={10000} step={50} />
-          </Field>
-        </div>
-      {/if}
-    {/if}
-  </section>
-
-  {#if maskKinds.includes(kind)}
-  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-mask">
-    <h2 id="h-mask" class="text-[16px] font-semibold">Data masking</h2>
-    <p class="mt-1 text-[13px] text-muted">Rules that run on copies of this database right after their restore: preview data, environment copies with data and restores with <b>mask</b>. This database is never changed. Values mask the same way each time, so joins on them still work.</p>
-    {#if masking.length}
-      <ul class="mt-4 grid gap-2">
-        {#each masking as m, i (i)}
-          {@const c = maskCheck?.[i]}
-          <li class="flex flex-wrap items-center gap-2">
-            <label class="sr-only" for="mk-t-{i}">Table</label>
-            <input id="mk-t-{i}" class="input mono h-8 w-44" bind:value={m.table} placeholder="table" autocomplete="off" oninput={() => (maskCheck = null)} />
-            {#if m.kind !== 'truncate'}
-              <label class="sr-only" for="mk-c-{i}">Column</label>
-              <input id="mk-c-{i}" class="input mono h-8 w-36" bind:value={m.column} placeholder="column" autocomplete="off" oninput={() => (maskCheck = null)} />
-            {/if}
-            <label class="sr-only" for="mk-r-{i}">Rule</label>
-            <select id="mk-r-{i}" class="input h-8 w-48" bind:value={m.kind} onchange={() => (maskCheck = null)}>
-              {#each maskRules as [k, l] (k)}<option value={k}>{l}</option>{/each}
-            </select>
-            {#if m.kind === 'fixed'}<input class="input h-8 w-36" bind:value={m.value} placeholder="value" aria-label="Fixed value" maxlength="200" />{/if}
-            {#if c}<span class="text-[12px] {c.warning ? 'text-warn' : 'text-muted'}" title={c.warning ?? ''}>{c.warning ? 'not found' : `${c.rows?.toLocaleString() ?? '?'} rows`}</span>{/if}
-            <button type="button" class="btn-ghost ml-auto size-8 px-0" aria-label="Remove rule" onclick={() => { masking.splice(i, 1); maskCheck = null }}><Icon name="x" class="size-3.5" /></button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <div class="mt-3 flex flex-wrap gap-2">
-      <button type="button" class="btn-outline h-8 text-[12.5px]" onclick={() => masking.push({ table: '', column: '', kind: 'email', value: '' })}><Icon name="plus" class="size-3.5" />Add rule</button>
-      {#if editing && masking.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={maskChecking} onclick={checkMasking}>{maskChecking ? 'Checking…' : 'Check against this database'}</button>{/if}
-    </div>
-    {#if maskCheck}<p class="mt-2 text-[12px] text-faint">Rows each rule would change in a copy of this database now; nothing was changed.</p>{/if}
-  </section>
-  {/if}
-
-  {#if !noBackup}
-  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-refresh">
-    <div class="flex items-start justify-between gap-4">
-      <div>
-        <h2 id="h-refresh" class="text-[16px] font-semibold">Refresh from another database</h2>
-        <p class="mt-1 max-w-xl text-[13px] text-muted">Restore the latest backup of another {kind} database of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This database's data is replaced each time. Not in a protected environment.{#if !refreshAdmin} Only the project's admins set or change it.{/if}</p>
-      </div>
-      <Toggle bind:checked={refreshOn} label="Refresh from another database" disabled={!refreshAdmin} />
-    </div>
-    {#if refreshOn}
-      <div class="mt-5 grid gap-5 sm:grid-cols-2">
-        <Field label="Source database" id="d-rfrom" error={err('refresh')} hint="Same project and engine, with backups.">
-          <select id="d-rfrom" class="input mono" bind:value={refreshFrom} disabled={!refreshAdmin}>
-            <option value="">Choose…</option>
-            {#each refreshSources as s (s.id)}<option value={s.id}>{s.environment} / {s.name}{s.backup ? '' : ' (no backups)'}</option>{/each}
-            {#if refreshFrom && !refreshSources.some((s) => s.id === refreshFrom)}<option value={refreshFrom}>{refreshFrom}</option>{/if}
-          </select>
-        </Field>
-        <Field label="Schedule (cron, UTC)" id="d-rsch" optional error={err('refreshSchedule')} hint="At most once an hour; empty: only on demand. 0 4 * * *: daily at 04:00.">
-          <input id="d-rsch" class="input mono" bind:value={refreshSchedule} placeholder="0 4 * * *" disabled={!refreshAdmin} />
-        </Field>
-        {#if maskKinds.includes(kind)}
-          <label class="flex items-start gap-2.5 text-[13px] sm:col-span-full">
-            <input type="checkbox" class="mt-0.5" bind:checked={refreshMask} disabled={!refreshAdmin} />
-            <span><span class="font-medium">Mask the copy</span> <span class="text-muted">with the source's masking rules, right after the restore.</span></span>
-          </label>
-        {/if}
-        <label class="flex items-start gap-2.5 text-[13px] sm:col-span-full">
-          <input type="checkbox" class="mt-0.5" bind:checked={refreshStop} disabled={!refreshAdmin} />
-          <span><span class="font-medium">Pause the linked apps</span> <span class="text-muted">while it runs (they show a maintenance page and are resumed after it), instead of seeing the data change under them.</span></span>
-        </label>
-      </div>
-    {/if}
-  </section>
-  {/if}
-
-  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-upd">
-    <h2 id="h-upd" class="text-[16px] font-semibold">Minor version updates</h2>
-    {#if updOff}
-      <p class="mt-1 max-w-xl text-[13px] text-muted">The extension's image follows the Postgres major on its own: there is no tag to update here.</p>
-    {:else}
-      <p class="mt-1 max-w-xl text-[13px] text-muted">Look in the registry for newer tags of the same major ({kind === 'postgres' ? '16.4 → 16.6' : ['redis', 'valkey'].includes(kind) ? '7.2.4 → 7.4.1' : '8.4.3 → 8.4.5'}) and notify, or update in a maintenance window: a backup first, replicas before the primary, back to the old tag if it does not come up. Needs a full version tag; a floating one (17-alpine) is pulled again when the database restarts.</p>
-      <div class="mt-5 grid gap-5 sm:grid-cols-2">
-        <Field label="Mode" id="d-updmode">
-          <select id="d-updmode" class="input" bind:value={updMinor}>
-            <option value="off">Off</option>
-            <option value="notify">Notify (db_update_available)</option>
-            <option value="apply">Apply in the maintenance window</option>
-          </select>
-        </Field>
-        {#if updMinor === 'apply'}
-          <Field label="Window opens (cron)" id="d-updcron" error={err('updCron')} hint="0 3 * * 0: Sundays at 03:00.">
-            <input id="d-updcron" class="input mono" bind:value={updCron} />
-          </Field>
-          <Field label="Window length" id="d-upddur" error={err('updDuration')} hint="15m to 24h.">
-            <input id="d-upddur" class="input mono" bind:value={updDuration} placeholder="2h" />
-          </Field>
-          <Field label="Time zone" id="d-updtz" optional hint="IANA name, e.g. Europe/Bratislava; empty: UTC.">
-            <input id="d-updtz" class="input mono" bind:value={updTz} placeholder="UTC" />
-          </Field>
-        {/if}
-      </div>
-    {/if}
   </section>
 
   {#if noBackup}
@@ -622,7 +417,7 @@
         <p class="mt-1 text-[13px] text-muted">A dump into the restic repository. Restore lives on the database page.</p>
         {#if dbKind[kind]?.backupNote}<p class="mt-1 max-w-xl text-[12.5px] text-muted">{dbKind[kind].backupNote}</p>{/if}
       </div>
-      <Toggle bind:checked={backupOn} label="Back up" />
+      <Toggle id="d-bk" bind:checked={backupOn} label="Back up" />
     </div>
     {#if backupOn && sys.info?.backup_repository === false}
       <p role="alert" class="mt-4 flex items-start gap-2 rounded-lg border border-bad/40 bg-bad/5 p-3 text-[12.5px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>No backup repository is set up, so these backups fail until there is one. {#if can.admin()}<a class="font-medium underline" href={href.system()}>Set it up on the System page</a>.{:else}Ask an admin to set it up on the System page.{/if}</span></p>
@@ -636,31 +431,13 @@
           </div>
         </Field>
         <Field label="Keep daily backups" id="d-keep"><Stepper id="d-keep" bind:value={keep} min={1} max={365} suffix="days" /></Field>
-        <Field label="Keep weekly" id="d-keepw" optional hint="The newest backup of each of that many weeks, besides the daily ones."><Stepper id="d-keepw" bind:value={keepWeekly} min={0} max={520} suffix="weeks" /></Field>
-        <Field label="Keep monthly" id="d-keepm" optional hint="The newest backup of each of that many months."><Stepper id="d-keepm" bind:value={keepMonthly} min={0} max={240} suffix="months" /></Field>
-        <div class="flex items-start justify-between gap-4 sm:col-span-full">
-          <div>
-            <p class="text-[13.5px] font-medium">Copy to the second repository</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{copyRepo?.configured ? `Each backup is stored in ${copyRepo.repository} too, with the same retention; restore from either.` : copyRepo ? 'No second repository is set up yet: an admin adds one on the System page.' : 'Each backup also goes to the cluster\'s second repository (set up by an admin on the System page).'}</p>
-          </div>
-          <Toggle bind:checked={copyOn} label="Copy to the second repository" disabled={copyRepo && !copyRepo.configured && !copyOn} />
-        </div>
       </div>
-      {#if kind === 'postgres'}
-        <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
-          <div>
-            <p class="text-[14px] font-medium">Point-in-time recovery</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Streams the WAL to the repository continuously and adds a base backup to each scheduled one, so a new database can be restored to any second of the last {keep} days. Allows replication for the stream in <span class="mono">pg_hba.conf</span>; saving restarts the database once.</p>
-          </div>
-          <Toggle bind:checked={pitr} label="Point-in-time recovery" />
-        </div>
-      {/if}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Restore drill</p>
           <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restores the latest backup into a throwaway copy of the database and runs a check, so a backup that does not restore shows up before you need it. Results go to the database page and notifications.</p>
         </div>
-        <Toggle bind:checked={drillOn} label="Restore drill" />
+        <Toggle id="d-drill-on" bind:checked={drillOn} label="Restore drill" />
       </div>
       {#if drillOn}
         <div class="mt-5 grid gap-5 sm:grid-cols-2">
@@ -675,11 +452,346 @@
           </Field>
         </div>
       {/if}
+      <div class="mt-5">
+        <FormGroup id="g-db-retention" title="Retention and recovery" icon="shield" sub="Weekly and monthly backups, the second repository{kind === 'postgres' ? ', point-in-time recovery' : ''}" set={dbSet('retention')} bind:open={dbOpen.retention}>
+            <Field label="Keep weekly" id="d-keepw" optional hint="The newest backup of each of that many weeks, besides the daily ones."><Stepper id="d-keepw" bind:value={keepWeekly} min={0} max={520} suffix="weeks" /></Field>
+            <Field label="Keep monthly" id="d-keepm" optional hint="The newest backup of each of that many months."><Stepper id="d-keepm" bind:value={keepMonthly} min={0} max={240} suffix="months" /></Field>
+            <div class="flex items-start justify-between gap-4 sm:col-span-2">
+              <div>
+                <p class="text-[13.5px] font-medium">Copy to the second repository</p>
+                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{copyRepo?.configured ? `Each backup is stored in ${copyRepo.repository} too, with the same retention; restore from either.` : copyRepo ? 'No second repository is set up yet: an admin adds one on the System page.' : 'Each backup also goes to the cluster\'s second repository (set up by an admin on the System page).'}</p>
+              </div>
+              <Toggle id="d-copy" bind:checked={copyOn} label="Copy to the second repository" disabled={copyRepo && !copyRepo.configured && !copyOn} />
+            </div>
+          {#if kind === 'postgres'}
+            <div class="flex items-start justify-between gap-4 border-t border-line pt-5 sm:col-span-2">
+              <div>
+                <p class="text-[14px] font-medium">Point-in-time recovery</p>
+                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Streams the WAL to the repository continuously and adds a base backup to each scheduled one, so a new database can be restored to any second of the last {keep} days. Allows replication for the stream in <span class="mono">pg_hba.conf</span>; saving restarts the database once.</p>
+              </div>
+              <Toggle id="d-pitr" bind:checked={pitr} label="Point-in-time recovery" />
+            </div>
+          {/if}
+        </FormGroup>
+      </div>
     {:else}
       <p class="mt-4 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" class="size-3.5" />Without backups a disk failure loses the data.</p>
     {/if}
   </section>
   {/if}
+
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-more">
+    <h2 id="h-more" class="text-[16px] font-semibold">More settings</h2>
+    <p class="mt-1 text-[13px] text-muted">Folded until you need them; a group opens by itself when it holds a setting.</p>
+    <div class="mt-4 grid gap-2.5">
+      {#if kind === 'postgres'}
+      <FormGroup id="g-db-extensions" title="Extensions" icon="layers" sub={'An image with pgvector, PostGIS or TimescaleDB, extensions created in the database'} set={dbSet('extensions')} cols={false} divided bind:open={dbOpen.extensions}>
+        <div><fieldset disabled={!!ext0}>
+          <legend class="text-[14px] font-medium">Extension</legend>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Runs an image of the same Postgres major that carries the extension and creates it; existing data stays. One per database.</p>
+          <div class="mt-3 grid gap-2 sm:grid-cols-4">
+            <label class="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-[13px] {ext === '' ? 'border-accent bg-accent/5' : 'border-line'}">
+              <input id="d-ext" type="radio" class="mt-0.5" name="d-ext" value="" bind:group={ext} /><span><span class="font-medium">None</span><span class="block text-[12px] text-faint">The official image.</span></span>
+            </label>
+            {#each extensions as x (x.id)}
+              <label class="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-[13px] {ext === x.id ? 'border-accent bg-accent/5' : 'border-line'}">
+                <input type="radio" class="mt-0.5" name="d-ext" value={x.id} bind:group={ext} />
+                <span class="min-w-0 [overflow-wrap:anywhere]"><span class="font-medium">{x.label}</span><span class="block text-[12px] text-faint">{x.help} <span class="mono">{x.image}</span>, Postgres {x.min}-{x.max}.</span></span>
+              </label>
+            {/each}
+          </div>
+          {#if ext0}<p class="mt-2 text-[12px] text-faint">{extOf(ext0)?.label ?? ext0} cannot be switched off or changed: tables may use it.</p>
+          {:else if editing && ext}<p class="mt-2 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
+        </fieldset></div>
+        <div><fieldset>
+          <legend class="text-[14px] font-medium">Extensions in the database</legend>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Created with <span class="mono">CREATE EXTENSION IF NOT EXISTS</span> when the database runs; no restart. Taking one off the list leaves it installed: drop it on the database page.</p>
+          <div id="d-pgext" tabindex="-1" class="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
+            {#each pgExtChoices as [n, help] (n)}
+              <label class="flex cursor-pointer items-start gap-2 text-[13px]">
+                <input type="checkbox" class="mt-0.5" value={n} bind:group={pgExt} />
+                <span><span class="mono">{n}</span><span class="block text-[12px] text-faint">{help}</span></span>
+              </label>
+            {/each}
+          </div>
+          {#if pgExtDropped.length}<p class="mt-2 text-[12px] text-faint">{pgExtDropped.join(', ')} stay{pgExtDropped.length === 1 ? 's' : ''} installed until dropped on the database page.</p>{/if}
+        </fieldset></div>
+      </FormGroup>
+      {/if}
+      {#if replicaKind}
+      <FormGroup id="g-db-replicas" title={kind === 'postgres' ? 'Replicas and pooling' : 'Replicas'} icon="server" sub={kind === 'postgres' ? 'Standbys, automatic failover, PgBouncer' : 'Read-only replicas'} set={dbSet('replicas')} error={tried && !!errors.replicas} cols={false} divided bind:open={dbOpen.replicas}>
+        {#if replicaKind}
+          <div>
+            <div class="grid gap-5 sm:grid-cols-2">
+              <div>
+                <p class="text-[14px] font-medium">Replicas</p>
+                <p class="mt-0.5 text-[12.5px] text-muted">{kind === 'postgres' ? 'Streaming standbys' : 'Read-only replicas (GTID replication)'}, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page.</p>
+                {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
+                {#if replicas0 === 0 && replicas > 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
+              </div>
+              <Field label="Replicas" id="d-rep" error={err('replicas')} hint="Each takes the memory and CPU above.">
+                <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
+              </Field>
+            </div>
+            {#if replicas > 0 && kind === 'postgres'}
+              <div class="mt-5 flex items-start justify-between gap-4">
+                <div>
+                  <p class="text-[14px] font-medium">Automatic failover</p>
+                  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">When Nomad's servers have had the primary's node down this long, the replica with the most WAL is promoted. The old primary stops on its own after 20 s without the servers, so it takes no writes by then. Writes it made that the replica had not received are lost.</p>
+                </div>
+                <Toggle id="d-failover" bind:checked={failoverOn} label="Automatic failover" />
+              </div>
+              {#if failoverOn}
+                <div class="mt-4 max-w-xs">
+                  <Field label="Promote after" id="d-fo" hint="Seconds with the node down (30-3600).">
+                    <Stepper id="d-fo" bind:value={failoverAfter} min={30} max={3600} step={10} suffix="s" />
+                  </Field>
+                </div>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+          {#if kind === 'postgres'}
+          <div>
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-[14px] font-medium">Connection pooler</p>
+                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">PgBouncer in front of the primary, for apps that open many short connections. Links with <span class="mono">pooled</span> connect through it; it follows a promote. Takes 100 MHz and 64 MB.</p>
+              </div>
+              <Toggle id="d-pool-on" bind:checked={poolOn} label="Connection pooler" />
+            </div>
+            {#if poolOn}
+              <div class="mt-5 grid gap-5 sm:grid-cols-3">
+                <Field label="Pool mode" id="d-pmode" hint={poolMode === 'transaction' ? 'A server connection per transaction: no session state (SET, LISTEN, advisory locks) across transactions.' : 'A server connection per client connection.'}>
+                  <select id="d-pmode" class="input" bind:value={poolMode}>
+                    <option value="transaction">transaction</option>
+                    <option value="session">session</option>
+                  </select>
+                </Field>
+                <Field label="Pool size" id="d-psize" hint="Server connections per database and user.">
+                  <Stepper id="d-psize" bind:value={poolSize} min={1} max={80} />
+                </Field>
+                <Field label="Max clients" id="d-pcli" hint="Client connections the pooler accepts.">
+                  <Stepper id="d-pcli" bind:value={poolClients} min={10} max={10000} step={50} />
+                </Field>
+              </div>
+            {/if}
+          </div>
+          {/if}
+      </FormGroup>
+      {/if}
+      {#if paramKinds.includes(kind)}
+      <FormGroup id="g-db-config" title="Configuration and insights" icon="settings" sub={'Engine parameters, memory limit, profiler, query insights, scheduled maintenance'} set={dbSet('config')} error={tried && !!(errors.maxmemory || errors.slowms || errors.maint || errors.params)} cols={false} divided bind:open={dbOpen.config}>
+        {#if redisLike(kind)}
+          <div>
+            <p class="text-[14px] font-medium">Memory limit</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{dbKind[kind].label}'s own limit and what it does when the data reaches it. Without a limit {kind} grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0} <span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
+            <div class="mt-4 grid gap-5 sm:grid-cols-2">
+              <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for {kind} itself.">
+                <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
+              </Field>
+              <Field label="maxmemory-policy" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>
+                <select id="d-maxpol" class="input mono" bind:value={maxPolicy}>
+                  <option value="">default (noeviction)</option>
+                  {#each redisPolicies as [p] (p)}<option value={p}>{p}</option>{/each}
+                </select>
+              </Field>
+            </div>
+          </div>
+        {/if}
+        {#if kind === 'mongodb'}
+          <div>
+            <p class="text-[14px] font-medium">Profiler</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Records operations slower than the threshold in each database's <span class="mono">system.profile</span> (1 MB per database) for the slow operations on the Insights tab. Costs a write per slow operation.{#if editing && slowms.trim() !== slowms0}{' '}<span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+            <div class="mt-4 grid gap-5 sm:grid-cols-2">
+              <Field label="Slow operation threshold (ms)" id="d-slowms" error={err('slowms')} hint="Empty: the profiler is off. E.g. 100.">
+                <input id="d-slowms" class="input mono" inputmode="numeric" placeholder="off" bind:value={slowms} />
+              </Field>
+            </div>
+          </div>
+        {/if}
+          {#if paramKinds.includes(kind)}
+            <div>
+          <DbParamsEditor {kind} {editing} bind:rows={params} changed={paramsSig() !== params0} />
+          {#if err('params')}<p class="mt-2 text-[12px] text-bad">{err('params')}</p>{/if}
+            </div>
+          {/if}
+        {#if insightKinds.includes(kind)}
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <p class="text-[14px] font-medium">Query insights</p>
+              <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">
+                {#if kind === 'postgres'}Loads <span class="mono">pg_stat_statements</span> for the slowest and most frequent queries on the Insights tab. Costs a little CPU per query.
+                {:else if kind === 'mysql'}Keeps <span class="mono">performance_schema</span> on (MySQL's default) for the slowest and most frequent statements and unused indexes on the Insights tab.
+                {:else}Turns on <span class="mono">performance_schema</span> for the slowest and most frequent statements and unused indexes on the Insights tab. Off by default in MariaDB: it takes some memory (plan about 100 MB more).{/if}
+                {#if editing && insights !== insights0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+            </div>
+            <Toggle id="d-insights" bind:checked={insights} label="Query insights" />
+          </div>
+        {/if}
+          {#if kind === 'postgres'}
+          <div>
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-[14px] font-medium">Scheduled maintenance</p>
+                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">A <span class="mono">VACUUM (ANALYZE)</span> of the whole database on a schedule, besides autovacuum: it frees dead rows for reuse, freezes old transaction IDs and refreshes the planner's statistics. Runs are listed on the Insights tab. Does not lock out reads or writes.</p>
+              </div>
+              <Toggle id="d-maint-on" bind:checked={maintOn} label="Scheduled maintenance" />
+            </div>
+            {#if maintOn}
+              <div class="mt-4 max-w-xs">
+                <Field label="Schedule (cron, UTC)" id="d-maint" error={err('maint')} hint="At most once an hour. 0 3 * * 0: Sundays at 03:00.">
+                  <input id="d-maint" class="input mono" bind:value={maintSchedule} />
+                </Field>
+              </div>
+            {/if}
+          </div>
+          {/if}
+      </FormGroup>
+      {/if}
+      {#if (rotateKinds.includes(kind) && !replicas) || maskKinds.includes(kind)}
+      <FormGroup id="g-db-security" title="Credentials and masking" icon="key" sub={'Password rotation, data masking for copies'} set={dbSet('security')} cols={false} divided bind:open={dbOpen.security}>
+        {#if rotateKinds.includes(kind) && !replicas}
+          <div>
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <p class="text-[14px] font-medium">Password rotation</p>
+                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || redisLike(kind)} The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0} <span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
+              </div>
+              <Toggle id="d-rotate" bind:checked={rotateOn} label="Password rotation" />
+            </div>
+            {#if rotateOn}
+              <div class="mt-4 max-w-xs">
+                <label class="label" for="d-rot">Rotate</label>
+                <select id="d-rot" class="input mt-1.5" bind:value={rotateEvery}>
+                  <option value="">On demand only</option>
+                  <option value="7d">Every 7 days</option>
+                  <option value="30d">Every 30 days</option>
+                  <option value="90d">Every 90 days</option>
+                  <option value="180d">Every 180 days</option>
+                  {#if rotateEvery && !['7d', '30d', '90d', '180d'].includes(rotateEvery)}<option value={rotateEvery}>Every {rotateEvery}</option>{/if}
+                </select>
+              </div>
+            {/if}
+          </div>
+        {/if}
+          {#if maskKinds.includes(kind)}
+        <div>
+          <p class="text-[14px] font-medium">Data masking</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Rules that run on copies of this database right after their restore: preview data, environment copies with data and restores with <b>mask</b>. This database is never changed. Values mask the same way each time, so joins on them still work.</p>
+          {#if masking.length}
+            <ul class="mt-4 grid gap-2">
+              {#each masking as m, i (i)}
+                {@const c = maskCheck?.[i]}
+                <li class="flex flex-wrap items-center gap-2">
+                  <label class="sr-only" for="mk-t-{i}">Table</label>
+                  <input id="mk-t-{i}" class="input mono h-8 w-44" bind:value={m.table} placeholder="table" autocomplete="off" oninput={() => (maskCheck = null)} />
+                  {#if m.kind !== 'truncate'}
+                    <label class="sr-only" for="mk-c-{i}">Column</label>
+                    <input id="mk-c-{i}" class="input mono h-8 w-36" bind:value={m.column} placeholder="column" autocomplete="off" oninput={() => (maskCheck = null)} />
+                  {/if}
+                  <label class="sr-only" for="mk-r-{i}">Rule</label>
+                  <select id="mk-r-{i}" class="input h-8 w-48" bind:value={m.kind} onchange={() => (maskCheck = null)}>
+                    {#each maskRules as [k, l] (k)}<option value={k}>{l}</option>{/each}
+                  </select>
+                  {#if m.kind === 'fixed'}<input class="input h-8 w-36" bind:value={m.value} placeholder="value" aria-label="Fixed value" maxlength="200" />{/if}
+                  {#if c}<span class="text-[12px] {c.warning ? 'text-warn' : 'text-muted'}" title={c.warning ?? ''}>{c.warning ? 'not found' : `${c.rows?.toLocaleString() ?? '?'} rows`}</span>{/if}
+                  <button type="button" class="btn-ghost ml-auto size-8 px-0" aria-label="Remove rule" onclick={() => { masking.splice(i, 1); maskCheck = null }}><Icon name="x" class="size-3.5" /></button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" id="d-maskadd" class="btn-outline h-8 text-[12.5px]" onclick={() => masking.push({ table: '', column: '', kind: 'email', value: '' })}><Icon name="plus" class="size-3.5" />Add rule</button>
+            {#if editing && masking.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={maskChecking} onclick={checkMasking}>{maskChecking ? 'Checking…' : 'Check against this database'}</button>{/if}
+          </div>
+          {#if maskCheck}<p class="mt-2 text-[12px] text-faint">Rows each rule would change in a copy of this database now; nothing was changed.</p>{/if}
+        </div>
+          {/if}
+      </FormGroup>
+      {/if}
+      <FormGroup id="g-db-updates" title="Updates and refresh" icon="rotate" sub={'Minor version updates, refresh from another database'} set={dbSet('updates')} error={tried && !!(errors.refresh || errors.refreshSchedule || errors.updCron || errors.updDuration)} cols={false} divided bind:open={dbOpen.updates}>
+      <div>
+        <p class="text-[14px] font-medium">Minor version updates</p>
+        {#if updOff}
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">The extension's image follows the Postgres major on its own: there is no tag to update here.</p>
+        {:else}
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Look in the registry for newer tags of the same major ({kind === 'postgres' ? '16.4 → 16.6' : ['redis', 'valkey'].includes(kind) ? '7.2.4 → 7.4.1' : '8.4.3 → 8.4.5'}) and notify, or update in a maintenance window: a backup first, replicas before the primary, back to the old tag if it does not come up. Needs a full version tag; a floating one (17-alpine) is pulled again when the database restarts.</p>
+          <div class="mt-5 grid gap-5 sm:grid-cols-2">
+            <Field label="Mode" id="d-updmode">
+              <select id="d-updmode" class="input" bind:value={updMinor}>
+                <option value="off">Off</option>
+                <option value="notify">Notify (db_update_available)</option>
+                <option value="apply">Apply in the maintenance window</option>
+              </select>
+            </Field>
+            {#if updMinor === 'apply'}
+              <Field label="Window opens (cron)" id="d-updcron" error={err('updCron')} hint="0 3 * * 0: Sundays at 03:00.">
+                <input id="d-updcron" class="input mono" bind:value={updCron} />
+              </Field>
+              <Field label="Window length" id="d-upddur" error={err('updDuration')} hint="15m to 24h.">
+                <input id="d-upddur" class="input mono" bind:value={updDuration} placeholder="2h" />
+              </Field>
+              <Field label="Time zone" id="d-updtz" optional hint="IANA name, e.g. Europe/Bratislava; empty: UTC.">
+                <input id="d-updtz" class="input mono" bind:value={updTz} placeholder="UTC" />
+              </Field>
+            {/if}
+          </div>
+        {/if}
+      </div>
+        {#if !noBackup}
+      <div>
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <p class="text-[14px] font-medium">Refresh from another database</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restore the latest backup of another {kind} database of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This database's data is replaced each time. Not in a protected environment.{#if !refreshAdmin} Only the project's admins set or change it.{/if}</p>
+          </div>
+          <Toggle id="d-refresh" bind:checked={refreshOn} label="Refresh from another database" disabled={!refreshAdmin} />
+        </div>
+        {#if refreshOn}
+          <div class="mt-5 grid gap-5 sm:grid-cols-2">
+            <Field label="Source database" id="d-rfrom" error={err('refresh')} hint="Same project and engine, with backups.">
+              <select id="d-rfrom" class="input mono" bind:value={refreshFrom} disabled={!refreshAdmin}>
+                <option value="">Choose…</option>
+                {#each refreshSources as s (s.id)}<option value={s.id}>{s.environment} / {s.name}{s.backup ? '' : ' (no backups)'}</option>{/each}
+                {#if refreshFrom && !refreshSources.some((s) => s.id === refreshFrom)}<option value={refreshFrom}>{refreshFrom}</option>{/if}
+              </select>
+            </Field>
+            <Field label="Schedule (cron, UTC)" id="d-rsch" optional error={err('refreshSchedule')} hint="At most once an hour; empty: only on demand. 0 4 * * *: daily at 04:00.">
+              <input id="d-rsch" class="input mono" bind:value={refreshSchedule} placeholder="0 4 * * *" disabled={!refreshAdmin} />
+            </Field>
+            {#if maskKinds.includes(kind)}
+              <label class="flex items-start gap-2.5 text-[13px] sm:col-span-full">
+                <input type="checkbox" class="mt-0.5" bind:checked={refreshMask} disabled={!refreshAdmin} />
+                <span><span class="font-medium">Mask the copy</span> <span class="text-muted">with the source's masking rules, right after the restore.</span></span>
+              </label>
+            {/if}
+            <label class="flex items-start gap-2.5 text-[13px] sm:col-span-full">
+              <input type="checkbox" class="mt-0.5" bind:checked={refreshStop} disabled={!refreshAdmin} />
+              <span><span class="font-medium">Pause the linked apps</span> <span class="text-muted">while it runs (they show a maintenance page and are resumed after it), instead of seeing the data change under them.</span></span>
+            </label>
+          </div>
+        {/if}
+      </div>
+        {/if}
+      </FormGroup>
+      <FormGroup id="g-db-placement" title="Placement" icon="pin" sub={'Node pool of the data volume'} set={dbSet('placement')} cols={false} divided bind:open={dbOpen.placement}>
+        <div class="max-w-md">
+      <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool: it cannot change.' : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
+        <div class="flex gap-2">
+          <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>
+            <option value="">default</option>
+            {#each pools.filter((p) => p.name !== 'default').concat(pool && !pools.some((p) => p.name === pool) ? [{ name: pool, ready: 0 }] : []) as p (p.name)}
+              <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}</option>
+            {/each}
+          </select>
+          {#if pool}<select class="input w-32" bind:value={poolPrefer} aria-label="Required or preferred"><option value={false}>required</option><option value={true}>preferred</option></select>{/if}
+        </div>
+      </Field>
+        </div>
+      </FormGroup>
+    </div>
+  </section>
 
   <div class="mt-6 flex items-center justify-end gap-2">
     <a href={back} class="btn-ghost">Cancel</a>

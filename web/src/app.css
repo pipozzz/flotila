@@ -113,6 +113,11 @@
 .animate-ping-soft { animation: ping-soft 2s cubic-bezier(0, 0, .2, 1) infinite; }
 .animate-rise { animation: rise .35s cubic-bezier(.2, .8, .2, 1) both; }
 
+/* A setting the form's search jumped to: a short glow around its box. */
+@keyframes setting-hit { from { box-shadow: 0 0 0 4px rgb(var(--glow) / .45) } to { box-shadow: 0 0 0 4px rgb(var(--glow) / 0) } }
+.setting-hit { border-radius: .5rem; animation: setting-hit 1.8s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .setting-hit { animation: none !important; outline: 2px solid rgb(var(--glow) / .6); outline-offset: 2px; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
