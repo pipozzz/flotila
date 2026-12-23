@@ -5105,6 +5105,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     domainClaims[pj] = list.filter((x) => x !== c)
     return null
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/registry(\/rotate)?$/))) return registryProjectMock(method, decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/certificates(?:\/([^/]+))?$/))) {
     const pj = decodeURIComponent(m[1]), list = (certsMock[pj] ??= [])
     if (method === 'GET') return list.map(certView)
@@ -6911,8 +6912,21 @@ const compValues = { registry: freshMock ? {} : { address: '10.0.0.11:5000' } }
 // As bootstrap.sh sets it up: the first node's private address (?fresh: none).
 const regMock = freshMock ? { domain: '', username: '', endpoint: '', region: '', bucket: '', access_key_set: false, secret_key_set: false }
   : { domain: '', address: '10.0.0.11:5000', username: 'flotila', endpoint: 'https://0123abcd.r2.cloudflarestorage.com', region: 'auto', bucket: 'flotila-images', access_key_set: true, secret_key_set: true }
+// A project's logins in the managed registry (rotation stamps them).
+const regProjMock = { shop: { created: new Date(Date.now() - 41 * 864e5).toISOString(), rotated: new Date(Date.now() - 9 * 864e5).toISOString(), rotated_by: 'anna' } }
+export function registryProjectMock(method, pj) {
+  if (!projects.some((x) => x.name === pj)) fail(404, 'not found')
+  if (!regMock.username) {
+    if (method === 'POST') fail(409, 'per-project registry users are off: no managed build registry')
+    return { enabled: false, reason: 'no managed build registry' }
+  }
+  const r = (regProjMock[pj] ??= { created: new Date(Date.now() - 12 * 864e5).toISOString() })
+  if (method === 'POST') Object.assign(r, { rotated: new Date().toISOString(), rotated_by: me.name })
+  return { enabled: true, host: regMock.address || regMock.domain, repositories: [`${pj}--**`], push_user: `prj-${pj}-push`, pull_user: `prj-${pj}-pull`, ...r }
+}
 export function registryMock(method, p, body) {
-  const view = () => ({ ...regMock, active: regMock.address || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')) })
+  const view = () => ({ ...regMock, active: regMock.address || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')),
+    project_users: regMock.username ? { enabled: true, projects: projects.length } : { enabled: false, reason: 'no managed build registry', projects: 0 } })
   if (method === 'GET') return view()
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(body.domain ?? '') && (body.domain || !regMock.address)) fail(422, 'domain: a host name such as registry.example.com')
   if (body.bucket && !(body.access_key || regMock.access_key_set) ) fail(422, 'access_key and secret_key: required with a bucket')

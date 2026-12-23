@@ -1227,6 +1227,31 @@ data, so only the project's admins get them.
   the address (constraint on `attr.unique.network.ip-address`, a static
   port): the address is in every built image's name, so it cannot float.
   Joining nodes get it from the join bundle (item `registry`).
+- Registry logins per project (`server/registry_projects.go`): zot's
+  htpasswd + `accessControl` rather than a token service, because zot
+  reloads both files on change (the job's `config.json` and `htpasswd`
+  templates are `noop`; a hash of everything else in the variable sits in
+  a `restart` template), so a project's logins cost no restart. Repository
+  names are app IDs, so one glob `<project>--**` per project covers apps,
+  previews, copies and followers; `segRe` names never contain `--`, and zot
+  takes the longest matching pattern, so a project's rule wins over `**`
+  and another project's never matches. Every pattern repeats the shared
+  logins (the longest match decides alone). Two logins per project, not
+  one: the pull password is in every app task's environment, so it must
+  not push. Login names `prj-<p>-push`/`prj-<p>-pull` cannot collide
+  across projects (different suffixes). The record keeps the bcrypt hashes,
+  so the htpasswd item is a pure function of the records and is rewritten
+  only when a project or password changes (salts would make every pass a
+  reload). Logins are made on demand (a build or a pull copy of the
+  project, CAS create of the record, then the variable recomputed from all
+  records and written check-and-set) and by the loop for every project;
+  the loop removes records of missing projects only after 10 minutes (the
+  project list is a stale read). The mode is decided by the registered job
+  (its template names `ACCESS_CONTROL`): with an older job a project user
+  could not push, so everything keeps the shared logins until the loop has
+  re-registered the job (once per control-plane version), and the flip
+  moves every app's pull copy in one pass (copies are variables, so no
+  redeploy).
 
 ### Backups
 - **Cluster**: periodic job `flotila-snapshot` takes `nomad operator snapshot save`

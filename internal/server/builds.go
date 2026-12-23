@@ -77,7 +77,7 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, e
 		ref = sha
 	}
 	id := newBuildID()
-	if err := s.syncBuildPushAuth(a.ID); err != nil {
+	if err := s.syncBuildPushAuthFor(a.ID, a.Project); err != nil {
 		return "", err
 	}
 	if err := s.syncBuildSecrets(a); err != nil {

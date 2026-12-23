@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -63,6 +62,12 @@ type managedRegistry struct {
 	// Install: install.sh asked for the job; the setup loop registers it
 	// once and clears this (a removal on the Components page sticks).
 	Install bool `json:"install,omitempty"`
+	// PerProject: the apps' pull credentials were last moved to their
+	// projects' logins (true) or the shared one (registry_projects.go).
+	PerProject bool `json:"per_project,omitempty"`
+	// Upgraded: the control-plane version that last re-registered the
+	// registry job for per-project users (once per version).
+	Upgraded string `json:"upgraded,omitempty"`
 }
 
 // Host is where builds push and nodes pull ("" = nowhere yet).
@@ -156,26 +161,6 @@ func (s *Server) buildOpts() render.BuildOpts {
 	return o
 }
 
-// syncBuildPushAuth gives the app's build job the managed registry's
-// login (its task's own variable), or removes it when builds push
-// elsewhere.
-func (s *Server) syncBuildPushAuth(appID string) error {
-	path := render.BuildPushAuthPath(appID)
-	m, err := s.managedRegistry()
-	if err != nil {
-		return err
-	}
-	o := s.buildOpts()
-	if m.Host() == "" || m.Password == "" || strings.SplitN(o.Registry, "/", 2)[0] != m.Host() {
-		if cur, err := s.store.GetVar(render.SystemNamespace, path); err != nil || cur == nil {
-			return err
-		}
-		return s.store.PutVar(render.SystemNamespace, path, nil)
-	}
-	auth := base64.StdEncoding.EncodeToString([]byte(m.Username + ":" + m.Password))
-	return s.store.PutVar(render.SystemNamespace, path, map[string]string{"REGISTRY_AUTH": auth})
-}
-
 type managedRegistryView struct {
 	Domain    string `json:"domain"`
 	Address   string `json:"address,omitempty"` // private IP:port (plain HTTP)
@@ -189,6 +174,8 @@ type managedRegistryView struct {
 	EnvRegistry string        `json:"env_registry,omitempty"`
 	Active      string        `json:"active"` // where builds push now ("" = builds off)
 	Component   componentView `json:"component"`
+	// ProjectUsers: per-project logins (registry_projects.go).
+	ProjectUsers registryProjectsSummary `json:"project_users"`
 }
 
 func (s *Server) registryItems() (map[string]string, error) {
@@ -212,6 +199,7 @@ func (s *Server) managedRegistryState() (managedRegistryView, error) {
 	}
 	c, _ := componentByKey("registry")
 	v.Component = s.componentState(c)
+	v.ProjectUsers = s.registryProjectsSummary()
 	return v, nil
 }
 
@@ -391,17 +379,18 @@ func (s *Server) applyManagedRegistry(m *managedRegistry, oldHost string, items 
 	if m.PullPassword == "" {
 		m.PullUsername, m.PullPassword = registryPullUser, newRegistryPassword()
 	}
-	// Keep working hashes: bcrypt is salted, a new one restarts zot.
-	if h := items["HTPASSWD"]; !htpasswdHas(h, m.Username, m.Password) || !htpasswdHas(h, m.PullUsername, m.PullPassword) {
-		var lines []string
-		for _, u := range [][2]string{{m.Username, m.Password}, {m.PullUsername, m.PullPassword}} {
-			hash, err := bcrypt.GenerateFromPassword([]byte(u[1]), bcrypt.DefaultCost)
-			if err != nil {
-				return err
-			}
-			lines = append(lines, u[0]+":"+string(hash))
-		}
-		items["HTPASSWD"] = strings.Join(lines, "\n")
+	// Keep working hashes (bcrypt is salted): the same file, no reload.
+	// The projects' logins and the access control go in with them.
+	projects, err := s.store.ListRegistryProjects()
+	if err != nil {
+		return err
+	}
+	legacy, err := s.legacyRepos()
+	if err != nil {
+		return err
+	}
+	if _, err := setRegistryAccess(items, m, projects, legacy, true); err != nil {
+		return err
 	}
 	if err := s.store.PutVar("default", registryVarPath, items); err != nil {
 		return err
@@ -469,15 +458,25 @@ func (s *Server) managedRegistryOnce() {
 		return
 	}
 	m, err := s.managedRegistry()
-	if err != nil || m == nil || m.Host() == "" || (m.Password != "" && m.PullPassword != "" && !m.Install) {
+	if err != nil || m == nil || m.Host() == "" {
+		return
+	}
+	setup := m.Password == "" || m.PullPassword == "" || m.Install
+	if !setup && !s.registryUsersDueNow(time.Now()) {
 		return
 	}
 	now := time.Now()
 	if held, err := s.store.TakeRegistrySetupLease(replicaID, now, now.Add(2*time.Minute)); err != nil || !held {
 		return
 	}
-	if err := s.setupManagedRegistry(); err != nil {
-		slog.Warn("managed registry: setup", "err", err)
+	if setup {
+		if err := s.setupManagedRegistry(); err != nil {
+			slog.Warn("managed registry: setup", "err", err)
+			return
+		}
+	}
+	if err := s.reconcileRegistryProjects(); err != nil {
+		slog.Warn("managed registry: project users", "err", err)
 	}
 }
 

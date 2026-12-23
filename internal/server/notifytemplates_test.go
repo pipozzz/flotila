@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -163,9 +164,20 @@ func TestNotifyTemplateRefusals(t *testing.T) {
 func fakeVars(t *testing.T) (*api.Client, func()) {
 	var mu sync.Mutex
 	vars := map[string]*api.Variable{}
+	var idx uint64
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
+		if r.URL.Path == "/v1/vars" { // PrefixList
+			out := []api.VariableMetadata{}
+			for p, v := range vars {
+				if strings.HasPrefix(p, r.URL.Query().Get("prefix")) {
+					out = append(out, api.VariableMetadata{Path: p, ModifyIndex: v.ModifyIndex})
+				}
+			}
+			json.NewEncoder(w).Encode(out)
+			return
+		}
 		path := strings.TrimPrefix(r.URL.Path, "/v1/var/")
 		switch r.Method {
 		case "GET":
@@ -178,6 +190,19 @@ func fakeVars(t *testing.T) (*api.Client, func()) {
 		case "PUT":
 			var v api.Variable
 			json.NewDecoder(r.Body).Decode(&v)
+			if cas := r.URL.Query().Get("cas"); cas != "" { // check-and-set
+				cur := vars[path]
+				if (cas == "0" && cur != nil) || (cas != "0" && (cur == nil || fmt.Sprint(cur.ModifyIndex) != cas)) {
+					w.WriteHeader(http.StatusConflict)
+					if cur == nil {
+						cur = &api.Variable{}
+					}
+					json.NewEncoder(w).Encode(cur)
+					return
+				}
+			}
+			idx++
+			v.Path, v.ModifyIndex = path, idx
 			vars[path] = &v
 			json.NewEncoder(w).Encode(v)
 		case "DELETE":

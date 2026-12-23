@@ -698,6 +698,10 @@ export const api = {
   certificates: (project) => req('GET', `/api/projects/${enc(project)}/certificates`),
   uploadCertificate: (project, body) => req('POST', `/api/projects/${enc(project)}/certificates`, body),
   deleteCertificate: (project, id) => req('DELETE', `/api/projects/${enc(project)}/certificates/${enc(id)}`),
+  // The project's logins in the managed build registry (no passwords);
+  // rotate: new passwords for both (project admin).
+  projectRegistry: (project) => req('GET', `/api/projects/${enc(project)}/registry`),
+  rotateProjectRegistry: (project) => req('POST', `/api/projects/${enc(project)}/registry/rotate`),
   domainClaims: (project) => req('GET', `/api/projects/${enc(project)}/domains`),
   addDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains`, { domain }),
   verifyDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains/${enc(domain)}/verify`),

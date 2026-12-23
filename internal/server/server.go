@@ -97,6 +97,9 @@ type Server struct {
 	sessPol sessionPolicyCache   // the session policy (sessionpolicy.go)
 	tfPol   twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
 	feats   featureCache         // what is set up, for /api/system (features.go)
+
+	// The registry's project users reconcile (registry_projects.go).
+	regUsers registryUsersClock
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -256,6 +259,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/certificates", s.need(A, s.listCertificates))
 	mux.HandleFunc("POST /api/projects/{project}/certificates", s.need(A, s.createCertificate))
 	mux.HandleFunc("DELETE /api/projects/{project}/certificates/{id}", s.need(A, s.deleteCertificate))
+	mux.HandleFunc("GET /api/projects/{project}/registry", s.need(V, s.getRegistryProject))            // the project's logins in the managed build registry (no passwords)
+	mux.HandleFunc("POST /api/projects/{project}/registry/rotate", s.need(A, s.rotateRegistryProject)) // new passwords for the project's registry logins
 	mux.HandleFunc("PUT /api/projects/{project}/ci-trust/{name}", s.need(A, s.putCITrust))
 	mux.HandleFunc("DELETE /api/projects/{project}/ci-trust/{name}", s.need(A, s.deleteCITrust))
 	mux.HandleFunc("GET /api/projects/{project}/secret-stores", s.need(V, s.listSecretStores))
@@ -1171,6 +1176,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		if m := s.backupRepoWarning(); m != "" {
 			viol.Warn = append(viol.Warn, m)
 		}
+	}
+	if m := s.appImageProjectWarning(&a); m != "" {
+		viol.Warn = append(viol.Warn, m)
 	}
 	if err := viol.Error(); err != nil {
 		if noSBOM && len(lic.Deny) > 0 {

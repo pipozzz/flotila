@@ -153,7 +153,9 @@ func pullAuthCopies(a *app.App) []pullCopy {
 	return ps
 }
 
-// pullAuthItems are the credentials of image's registry (nil: none).
+// pullAuthItems are the stored credentials of image's registry (nil:
+// none); an app's tasks get projectPullItems (its project's login in the
+// managed registry).
 func (s *Server) pullAuthItems(image string) (map[string]string, error) {
 	if image == "" {
 		return nil, nil
@@ -175,11 +177,12 @@ func (s *Server) pullAuthItems(image string) (map[string]string, error) {
 func (s *Server) syncPullAuth(a, old *app.App) error {
 	want := map[string]bool{}
 	byImage := map[string]map[string]string{}
+	mode := s.modeOnce()
 	for _, c := range pullAuthCopies(a) {
 		items, ok := byImage[c.image]
 		if !ok {
 			var err error
-			if items, err = s.pullAuthItems(c.image); err != nil {
+			if items, err = s.projectPullItems(a.Project, c.image, mode); err != nil {
 				return err
 			}
 			byImage[c.image] = items

@@ -20,9 +20,18 @@
 # (the Components page's Storage settings, or its setup after install.sh)
 # or by hand:
 #   REGISTRY_STORAGE_S3_BUCKET / _REGION / _REGIONENDPOINT / _ACCESSKEY / _SECRETKEY
-#   HTPASSWD                        bcrypt htpasswd lines; enables auth. The
-#                                   user "flotila" pushes, every other user
-#                                   (flotila-pull) only reads.
+#   HTPASSWD                        bcrypt htpasswd lines; enables auth.
+#   ACCESS_CONTROL                  zot's accessControl as JSON, written by
+#                                   flotila: the shared "flotila" login does
+#                                   everything, "flotila-pull" reads, each
+#                                   project's logins only its repositories
+#                                   (<project>--*). Without it "flotila"
+#                                   pushes and every other user reads.
+#
+# zot reloads its config and htpasswd files when they change, so new
+# project logins and access rules apply without a restart; a change of
+# anything else (storage, auth on or off) restarts the task (the
+# restart.env template).
 
 variable "domain" {
   type        = string
@@ -118,7 +127,7 @@ job "flotila-registry" {
 
       template {
         destination = "local/config.json"
-        change_mode = "restart"
+        change_mode = "noop" # zot reloads it; restart.env restarts on the rest
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-registry" }}{{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ scratch.Set .K .V }}{{ end }}{{ end }}{{ end -}}
         {
@@ -161,10 +170,14 @@ job "flotila-registry" {
             "realm": "flotila",
             {{- if scratch.Key "HTPASSWD" }}
             "auth": { "htpasswd": { "path": "/secrets/htpasswd" } },
+            {{- if scratch.Key "ACCESS_CONTROL" }}
+            "accessControl": {{ scratch.Get "ACCESS_CONTROL" }},
+            {{- else }}
             "accessControl": { "repositories": { "**": {
               "policies": [{ "users": ["flotila"], "actions": ["read", "create", "update", "delete"] }],
               "defaultPolicy": ["read"]
             } } },
+            {{- end }}
             {{- end }}
             "compat": ["docker2s2"]
           },
@@ -176,9 +189,22 @@ job "flotila-registry" {
 
       template {
         destination = "secrets/htpasswd"
-        change_mode = "restart"
+        change_mode = "noop" # zot watches it
         data        = <<-EOT
         {{ if nomadVarExists "nomad/jobs/flotila-registry" }}{{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ if eq .K "HTPASSWD" }}{{ .V }}{{ end }}{{ end }}{{ end }}{{ end }}
+        EOT
+      }
+
+      # What zot does not reload: the storage settings (hashed) and
+      # whether auth is on. A change here restarts the task, which then
+      # reads the config.json rendered with it.
+      template {
+        destination = "secrets/restart.env"
+        change_mode = "restart"
+        data        = <<-EOT
+        {{ if nomadVarExists "nomad/jobs/flotila-registry" }}{{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ if eq .K "HTPASSWD" }}AUTH=on
+        {{ else if ne .K "ACCESS_CONTROL" }}{{ .K }}={{ .V | sha256Hex }}
+        {{ end }}{{ end }}{{ end }}{{ end }}
         EOT
       }
 
