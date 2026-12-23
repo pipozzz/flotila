@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -41,6 +42,43 @@ func (s *Store) PutUser(u *auth.User) error {
 	}
 	_, _, err = s.c.Variables().Create(&api.Variable{Path: userPrefix + u.Name, Items: api.VariableItems{"user": string(b)}}, nil)
 	return err
+}
+
+// UpdateUser changes a user record check-and-set: fn gets the record as
+// the leader has it and may refuse (its error is returned as is); a write
+// that raced another is retried with the newer record. For changes that
+// must not be lost or applied twice (a TOTP step or recovery code used, a
+// passkey challenge spent): two replicas checking the same code at once
+// both pass a plain read, but only one passes here.
+func (s *Store) UpdateUser(name string, fn func(*auth.User) error) (*auth.User, error) {
+	for range 5 {
+		v, _, err := s.c.Variables().Peek(userPrefix+name, nil)
+		if err != nil {
+			return nil, err
+		}
+		if v == nil {
+			return nil, ErrNotFound
+		}
+		var u auth.User
+		if err := json.Unmarshal([]byte(v.Items["user"]), &u); err != nil {
+			return nil, fmt.Errorf("decode user %s: %w", name, err)
+		}
+		if err := fn(&u); err != nil {
+			return nil, err
+		}
+		b, err := json.Marshal(&u)
+		if err != nil {
+			return nil, err
+		}
+		err = s.checkedPut(&api.Variable{Path: userPrefix + name, ModifyIndex: v.ModifyIndex, Items: api.VariableItems{"user": string(b)}})
+		if err == nil {
+			return &u, nil
+		}
+		if !errors.As(err, new(api.ErrCASConflict)) {
+			return nil, err
+		}
+	}
+	return nil, errors.New("user: too many concurrent writes")
 }
 
 // DeleteUser removes the user and all of their API tokens.

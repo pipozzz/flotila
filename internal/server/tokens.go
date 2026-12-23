@@ -110,6 +110,21 @@ func tokenExpiry(in string, at time.Time, maxDays int, now time.Time) (time.Time
 	return exp.Truncate(time.Second), nil
 }
 
+// expiryWithin: a token made by an expiring token expires no later than
+// it (none given inherits the caller's expiry).
+func expiryWithin(exp, parent time.Time) (time.Time, error) {
+	if parent.IsZero() {
+		return exp, nil
+	}
+	if exp.IsZero() {
+		return parent, nil
+	}
+	if exp.After(parent) {
+		return time.Time{}, fmt.Errorf("the expiry is past the calling token's own (%s); a token it makes must not outlive it", parent.UTC().Format(time.RFC3339))
+	}
+	return exp, nil
+}
+
 // touchToken records a token's use, at most once an hour per token and
 // replica, in the background.
 func (s *Server) touchToken(user string, rec *auth.Token, now time.Time) {
@@ -282,7 +297,7 @@ func (s *Server) patchToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New(`want {"allow_ips": ["203.0.113.0/24", ...]} ([] for anywhere)`))
 		return
 	}
-	if who(r).tokenLimited || len(who(r).allowIPs) > 0 {
+	if who(r).tokenLimited || who(r).tokenCapped || len(who(r).allowIPs) > 0 {
 		httpErr(w, 403, errors.New("a token limited to projects, a role or addresses cannot change allowlists"))
 		return
 	}

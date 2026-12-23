@@ -390,7 +390,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("ip:"+ip, loginMaxIP) {
 		w.Header().Set("Retry-After", "300")
 		httpErr(w, http.StatusTooManyRequests, errors.New("too many failed sign-ins; try again in a few minutes"))
@@ -479,12 +479,39 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.writable() == nil {
-		u.PasskeyUsed = append(keep, used+"|"+strconv.FormatInt(st.Expires, 10))
-		u.Passkeys[i].SignCount, u.Passkeys[i].LastUsed = count, now.UTC()
-		if err := s.store.PutUser(u); err != nil {
+		// Check-and-set: the same assertion sent to two replicas at once
+		// signs in once.
+		pkID := u.Passkeys[i].ID
+		fresh, err := s.store.UpdateUser(u.Name, func(x *auth.User) error {
+			keep := x.PasskeyUsed[:0]
+			for _, e := range x.PasskeyUsed {
+				h, exp, _ := strings.Cut(e, "|")
+				t, _ := strconv.ParseInt(exp, 10, 64)
+				if now.Unix() > t {
+					continue
+				}
+				if h == used {
+					return errPasskeyReplayed
+				}
+				keep = append(keep, e)
+			}
+			j := slices.IndexFunc(x.Passkeys, func(p auth.Passkey) bool { return p.ID == pkID })
+			if j < 0 || x.Disabled {
+				return errPasskeyReplayed
+			}
+			x.PasskeyUsed = append(keep, used+"|"+strconv.FormatInt(st.Expires, 10))
+			x.Passkeys[j].SignCount, x.Passkeys[j].LastUsed = count, now.UTC()
+			return nil
+		})
+		if errors.Is(err, errPasskeyReplayed) {
+			fail(u.Name, errors.New("challenge replayed or passkey removed"))
+			return
+		}
+		if err != nil {
 			httpErr(w, 500, err)
 			return
 		}
+		u = fresh
 	}
 	method := "passkey"
 	if purpose == "2fa" {
@@ -499,6 +526,8 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 	s.audit(u.Name, "LOGIN", r, http.StatusOK, method+" sign-in")
 	writeJSON(w, s.identityFor(u, "session", nil).view())
 }
+
+var errPasskeyReplayed = errors.New("passkey challenge replayed")
 
 func (s *Server) userByHandle(handle string) (*auth.User, error) {
 	if handle == "" {

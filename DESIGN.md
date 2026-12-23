@@ -1611,9 +1611,19 @@ data, so only the project's admins get them.
   private network it must stay reachable (the documented way in), and
   that network is trusted anyway (docs/guide/hardening.md).
 - Every write is logged: `audit user=… via=session|token|root method path`.
+- A token narrower than its account (limited to projects, or capped to a
+  role below admin) creates no tokens and changes no allowlists: a token's
+  own limits are not copied onto what it makes, so letting it make one
+  would hand it the account's full access. Tokens an expiring token makes
+  for its own account expire no later than it. Sign-in throttling and the
+  addresses in sign-in history and sessions use the same client address as
+  allowlists (`X-Forwarded-For` only through trusted proxies).
 - **2FA (TOTP)** for password sign-ins: RFC 6238 (SHA-1, 6 digits, 30 s,
   ±1 step), the last used step is stored so a code works once; 10 recovery
-  codes stored as SHA-256. Confirming 2FA bumps `gen` (other sessions end).
+  codes stored as SHA-256. Using a code (and a passkey sign-in challenge)
+  is written check-and-set on the user's record (`store.UpdateUser`), the
+  check repeated on the record being written: two replicas given the same
+  code at once must not both accept it. Confirming 2FA bumps `gen` (other sessions end).
   API tokens are a second factor of their own and are not asked; only a
   password session can change its own 2FA. While read-only (an upgrade is
   migrating) a TOTP code signs in without being recorded and recovery codes

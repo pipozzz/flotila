@@ -64,7 +64,9 @@ GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: opt
                                  read, deploy, env, logs, exec, db, admin, routes outside them
                                  answer 403, see [token scopes](/guide/sign-in#token-scopes));
                                  the token is shown once; GET lists "last_used", "expires_at",
-                                 "allow_ips", "scopes"
+                                 "allow_ips", "scopes"; a token limited to projects or a role
+                                 below admin makes none (403), and one made by an expiring
+                                 token expires no later than it (422 past it)
 PATCH  /api/me/tokens/{id}       {"allow_ips":[…]} change the allowlist ([] = anywhere); not
                                  with a limited or allowlisted token (403)
 DELETE /api/me/tokens/{id}

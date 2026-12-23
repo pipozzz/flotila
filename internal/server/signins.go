@@ -101,7 +101,7 @@ func (s *Server) recordSignInEntry(r *http.Request, user string, e store.SignIn)
 		return
 	}
 	method, result, reason := e.Method, e.Result, e.Reason
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	agent := agentSummary(r.UserAgent())
 	e.IP, e.Agent = ip, agent
 	now := time.Now().UTC().Truncate(time.Second)

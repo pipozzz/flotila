@@ -295,7 +295,7 @@ func (s *Server) inviteState(r *http.Request) (token, user, msg string) {
 	if token == "" {
 		return "", "", ""
 	}
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("ip:"+ip, loginMaxIP) {
 		return "", "", "too many failed attempts; try again in a few minutes"
 	}
@@ -464,7 +464,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, "the provider sent no code")
 		return
 	}
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("ip:"+ip, loginMaxIP) {
 		ssoFail(w, r, "too many failed sign-ins; try again in a few minutes")
 		return
@@ -491,7 +491,15 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 // the account is the invite's, made for this identity (the provider's
 // limits still apply; auto_create plays no part).
 func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, id *ssoIdentity, st ssoState) {
-	name, ip := p.Name, clientIP(r)
+	name, ip := p.Name, s.clientIP(r)
+	// Accounts are found by the subject first: an empty one would match
+	// every account not pinned to this provider yet.
+	if strings.TrimSpace(id.Subject) == "" {
+		s.logins.failed("ip:" + ip)
+		slog.Warn("sso refused: no subject", "provider", name, "ip", ip)
+		ssoFail(w, r, "the sign-in provider did not say who signed in (no subject)")
+		return
+	}
 	if msg := ssoAllowed(p, id); msg != "" {
 		s.logins.failed("ip:" + ip)
 		slog.Warn("sso refused", "provider", name, "who", id.Key, "ip", ip, "why", msg)
@@ -559,6 +567,9 @@ var ssoUserMu sync.Mutex
 // ssoUser finds the account linked to the identity, or creates one when the
 // provider allows it. A link is pinned to the provider's subject on first use.
 func (s *Server) ssoUser(p *store.SSOProvider, id *ssoIdentity) (*auth.User, error) {
+	if strings.TrimSpace(id.Subject) == "" {
+		return nil, errors.New("the sign-in provider did not say who signed in (no subject)")
+	}
 	ssoUserMu.Lock()
 	defer ssoUserMu.Unlock()
 	us, err := s.store.ListUsers()

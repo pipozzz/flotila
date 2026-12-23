@@ -71,7 +71,7 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, u *auth.Us
 	b := make([]byte, 12)
 	rand.Read(b)
 	id := hex.EncodeToString(b)
-	rec := store.SessionRec{ID: id, Gen: u.Gen, Created: now, LastSeen: now, Expires: exp, IP: clientIP(r), Agent: trimAgent(r.UserAgent()), Method: method}
+	rec := store.SessionRec{ID: id, Gen: u.Gen, Created: now, LastSeen: now, Expires: exp, IP: s.clientIP(r), Agent: trimAgent(r.UserAgent()), Method: method}
 	err = s.store.UpdateSessions(u.Name, func(recs []store.SessionRec) []store.SessionRec {
 		// Sessions of an older Gen (password or 2FA changed) cannot sign
 		// in any more: drop their records.
@@ -131,7 +131,7 @@ func (s *Server) sessionLive(r *http.Request, u *auth.User, sess auth.Session) e
 	}
 	s.sessCache.set(key, true)
 	if now.Sub(recs[i].LastSeen) > sessionSeenStep && s.writable() == nil {
-		ip, ua := clientIP(r), trimAgent(r.UserAgent())
+		ip, ua := s.clientIP(r), trimAgent(r.UserAgent())
 		go func() {
 			err := s.store.UpdateSessions(u.Name, func(recs []store.SessionRec) []store.SessionRec {
 				for j := range recs {

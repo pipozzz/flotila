@@ -177,7 +177,7 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, "unknown sign-in provider")
 		return
 	}
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("ip:"+ip, loginMaxIP) {
 		ssoFail(w, r, "too many failed sign-ins; try again in a few minutes")
 		return

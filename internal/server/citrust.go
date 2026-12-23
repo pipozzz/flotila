@@ -235,7 +235,7 @@ func (s *Server) ciIdentity(r *http.Request, tok string) (identity, error) {
 // CI's ID token is the credential) → {"token","expires","project","role",
 // "rule","subject"}.
 func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("ip:"+ip, loginMaxIP) {
 		httpErr(w, http.StatusTooManyRequests, errors.New("too many failed attempts; try again in a few minutes"))
 		return

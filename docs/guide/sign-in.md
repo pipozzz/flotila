@@ -46,7 +46,9 @@ An admin can shorten sessions with a [session policy](#session-policy).
 
 **Sign-in history.** Account lists your sign-ins of the last 90 days:
 when, the address (the client's, from the edge's `X-Forwarded-For`, which
-honours [`TRUSTED_PROXIES`](/guide/edge#behind-a-cdn-or-load-balancer) behind a CDN), the browser
+honours [`TRUSTED_PROXIES`](/guide/edge#behind-a-cdn-or-load-balancer) behind a CDN; the header
+counts only from trusted proxies, as for [token allowlists](#token-ip-allowlists),
+and the same address is what failed sign-ins are throttled by), the browser
 ("Firefox on Linux"), how (password, password + code, passkey, password +
 passkey, single sign-on) and the result: signed in, failed (a wrong
 password, code or passkey) or refused (a disabled account). Admins see any
@@ -194,7 +196,9 @@ and the token (Bearer). A new token replaces the old one;
   `PUT /api/users/{name} {"disabled":true}`). `DELETE` removes it. SCIM
   never changes roles.
 - **Groups** become teams marked as the provider's: SCIM sets their name
-  and members, admins give them roles in projects (bindings). The team's
+  and members, admins give them roles in projects (bindings). Members
+  must be users of the provider (made by its SCIM or linked to it); other
+  accounts are refused with 400. The team's
   name is made from the group's display name (`Platform Ops` →
   `platform-ops`).
 - Supported: `GET/POST /Users`, `GET/PUT/PATCH/DELETE /Users/{id}`, the
@@ -299,7 +303,9 @@ curl -X POST $FLOTILA/api/me/tokens -H "Authorization: Bearer $TOKEN" \
 `projects` limits it to those projects (it sees nothing else, and outside
 any project it can only read); `role` caps it below the user's role in
 every project. Neither can give more than the user has, and a limited token
-cannot create tokens. In the UI: **Limit to projects or a lower role** under
+(projects, or a role below admin) cannot create tokens or change
+allowlists: it could otherwise make itself a token with the user's full
+access. In the UI: **Limit to projects or a lower role** under
 the token name (Account, or a user's Tokens).
 
 ## Token expiry
@@ -308,6 +314,9 @@ A token can expire: `expires_in` (`90d`, `2w`, `12h`, or a duration like
 `36h30m`) or `expires_at` (RFC 3339), at least an hour away. After it the
 token is refused with 401 (`token "…" expired at …; create a new one`),
 like a revoked one; it stays in the list, marked expired, until revoked.
+A token made with an expiring token (`/api/me/tokens`) expires no later
+than the caller: without an expiry it gets the caller's, and a later one
+is refused with 422.
 
 ```sh
 curl -X POST $FLOTILA/api/me/tokens -H "Authorization: Bearer $TOKEN" \

@@ -551,14 +551,17 @@ func (s *Server) scimGetGroup(w http.ResponseWriter, r *http.Request, p *store.S
 }
 
 // scimMembers turns [{value: id}] into the names of existing users.
-func (s *Server) scimMembers(raw any) ([]string, error) {
+// scimMembers reads a members list: users of this provider only (made by
+// its SCIM or linked to it), so a provider's client cannot put accounts it
+// does not manage into its teams.
+func (s *Server) scimMembers(p *store.SSOProvider, raw any) ([]string, error) {
 	list, _ := raw.([]any)
 	var out []string
 	for _, m := range list {
 		obj, _ := m.(map[string]any)
 		id := scimString(obj["value"])
-		if _, err := s.store.GetUser(id); err != nil {
-			return nil, scimErr(400, "invalidValue", "member %q is not a user", id)
+		if u, err := s.store.GetUser(id); err != nil || !scimUserOf(p, u) {
+			return nil, scimErr(400, "invalidValue", "member %q is not a user of this provider", id)
 		}
 		out = append(out, id)
 	}
@@ -574,7 +577,7 @@ func (s *Server) scimCreateGroup(w http.ResponseWriter, r *http.Request, p *stor
 	if display == "" || len(display) > 200 {
 		return scimErr(400, "invalidValue", "displayName is required")
 	}
-	members, err := s.scimMembers(in["members"])
+	members, err := s.scimMembers(p, in["members"])
 	if err != nil {
 		return err
 	}
@@ -641,7 +644,7 @@ func (s *Server) scimUpdateGroup(w http.ResponseWriter, r *http.Request, p *stor
 	return nil
 }
 
-func (s *Server) scimApplyGroup(t *auth.Team, attrs map[string]any) error {
+func (s *Server) scimApplyGroup(p *store.SSOProvider, t *auth.Team, attrs map[string]any) error {
 	for k, v := range attrs {
 		switch strings.ToLower(k) {
 		case "displayname":
@@ -651,7 +654,7 @@ func (s *Server) scimApplyGroup(t *auth.Team, attrs map[string]any) error {
 		case "externalid":
 			t.SCIMExternal = scimString(v)
 		case "members":
-			ms, err := s.scimMembers(v)
+			ms, err := s.scimMembers(p, v)
 			if err != nil {
 				return err
 			}
@@ -669,7 +672,7 @@ func (s *Server) scimReplaceGroup(w http.ResponseWriter, r *http.Request, p *sto
 	if _, ok := in["members"]; !ok {
 		in["members"] = []any{}
 	}
-	return s.scimUpdateGroup(w, r, p, func(t *auth.Team) error { return s.scimApplyGroup(t, in) })
+	return s.scimUpdateGroup(w, r, p, func(t *auth.Team) error { return s.scimApplyGroup(p, t, in) })
 }
 
 // memberPathRe: members[value eq "id"] (a remove of one member).
@@ -705,7 +708,7 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request, p *store
 					t.Members = slices.DeleteFunc(t.Members, func(m string) bool { return m == id })
 				}
 			case op.Op == "add" && path == "members":
-				ms, err := s.scimMembers(v)
+				ms, err := s.scimMembers(p, v)
 				if err != nil {
 					return err
 				}
@@ -715,7 +718,7 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request, p *store
 				if path != "" {
 					attrs = map[string]any{op.Path: v}
 				}
-				if err := s.scimApplyGroup(t, attrs); err != nil {
+				if err := s.scimApplyGroup(p, t, attrs); err != nil {
 					return err
 				}
 			}

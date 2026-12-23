@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -17,7 +18,9 @@ import (
 // provider.
 
 // checkSecondFactor accepts a TOTP code or an unused recovery code and
-// records it as used.
+// records it as used, check-and-set on the user's record: the same code
+// sent twice at once (to two replicas) passes once. On success *u is the
+// record as written.
 //
 // While flotila is read-only (an upgrade is migrating the data) a TOTP code
 // still signs in but is not recorded, so it could be replayed within its
@@ -28,22 +31,50 @@ func (s *Server) checkSecondFactor(u *auth.User, code string) bool {
 		if ro {
 			return false
 		}
-		rest, ok := auth.UseRecoveryCode(u.Recovery, code)
-		if !ok {
+		if _, ok := auth.UseRecoveryCode(u.Recovery, code); !ok {
 			return false
 		}
-		u.Recovery = rest
-		return s.store.PutUser(u) == nil
+		return s.spendSecondFactor(u, func(x *auth.User) bool {
+			rest, ok := auth.UseRecoveryCode(x.Recovery, code)
+			x.Recovery = rest
+			return ok
+		})
 	}
-	step, ok := auth.CheckTOTP(u.TOTP, code, time.Now(), u.TOTPLast)
-	if !ok {
+	now := time.Now()
+	if _, ok := auth.CheckTOTP(u.TOTP, code, now, u.TOTPLast); !ok {
 		return false
 	}
 	if ro {
 		return true
 	}
-	u.TOTPLast = step
-	return s.store.PutUser(u) == nil
+	return s.spendSecondFactor(u, func(x *auth.User) bool {
+		// Checked again on the record being written: another sign-in may
+		// have used this step meanwhile, or the secret changed.
+		step, ok := auth.CheckTOTP(x.TOTP, code, now, x.TOTPLast)
+		x.TOTPLast = step
+		return ok && x.TOTP == u.TOTP
+	})
+}
+
+var errFactorUsed = errors.New("the code was used meanwhile")
+
+// spendSecondFactor applies use to the stored record check-and-set; false
+// when use refuses (the code is spent) or the write fails.
+func (s *Server) spendSecondFactor(u *auth.User, use func(*auth.User) bool) bool {
+	fresh, err := s.store.UpdateUser(u.Name, func(x *auth.User) error {
+		if !use(x) {
+			return errFactorUsed
+		}
+		return nil
+	})
+	if err != nil {
+		if !errors.Is(err, errFactorUsed) {
+			slog.Warn("two-factor: code not recorded", "user", u.Name, "err", err)
+		}
+		return false
+	}
+	*u = *fresh
+	return true
 }
 
 // sessionUser loads the caller's account for /api/me/totp: only a password
