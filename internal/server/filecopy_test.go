@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,13 @@ func TestCopyPath(t *testing.T) {
 	}
 	if d, b := splitCopyPath("/"); d != "/" || b != "." {
 		t.Errorf("split root: %s %s", d, b)
+	}
+	// A name that looks like an option stays a file name for tar.
+	p, _ := copyPath("/tmp/--use-compress-program=id")
+	d, b := splitCopyPath(p)
+	cmd := tarCreateCmd(d, b)
+	if i := slices.Index(cmd, "--"); i < 0 || i != len(cmd)-2 || cmd[len(cmd)-1] != "--use-compress-program=id" {
+		t.Errorf("tar command %q", cmd)
 	}
 }
 

@@ -56,6 +56,13 @@ func copyPath(p string) (string, error) {
 	return path.Clean(p), nil
 }
 
+// tarCreateCmd archives base in dir to stdout. "--" ends the options: a
+// name such as "--use-compress-program=…" is a file, never an option
+// (which could run a command outside the terminal and its recording).
+func tarCreateCmd(dir, base string) []string {
+	return []string{"tar", "-cf", "-", "-C", dir, "--", base}
+}
+
 // splitCopyPath is the directory to run tar in and the name to archive.
 func splitCopyPath(p string) (dir, base string) {
 	if p == "/" {
@@ -351,7 +358,7 @@ func (s *Server) downloadFiles(w http.ResponseWriter, r *http.Request) {
 	cw := &countWriter{w: w, max: max, cancel: cancel}
 	var errOut limitedBuffer
 	errOut.max = 4096
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, []string{"tar", "-cf", "-", "-C", dir, base}, strings.NewReader(""), cw, &errOut, nil, nil)
+	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, tarCreateCmd(dir, base), strings.NewReader(""), cw, &errOut, nil, nil)
 	switch {
 	case cw.over.Load():
 		err = fmt.Errorf("stopped: larger than the limit of %s", humanBytes(max))

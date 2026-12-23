@@ -10,8 +10,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 // fakeLogs is a VictoriaLogs that keeps terminal recordings: it takes
@@ -122,5 +126,27 @@ func TestRecorderLimit(t *testing.T) {
 	}
 	if !rc.cut || rc.size > recordingMax+1024 || !strings.Contains(rc.lines[len(rc.lines)-1], "size limit") {
 		t.Fatalf("cut %v size %d", rc.cut, rc.size)
+	}
+}
+
+// TestRequireRecordingFailsClosed: only a project that is known not to
+// require recording lets an unrecorded session through.
+func TestRequireRecordingFailsClosed(t *testing.T) {
+	var down atomic.Bool
+	nc, _, done := fakeFeatureNomad(t, nil, &down)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+	if err := s.store.PutProject(&app.Project{Name: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutProject(&app.Project{Name: "strict", Terminal: &app.TerminalPolicy{RequireRecording: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.requireRecording("open") || !s.requireRecording("strict") || s.requireRecording("missing") || s.requireRecording("") {
+		t.Error("projects read wrong")
+	}
+	down.Store(true)
+	if !s.requireRecording("open") {
+		t.Error("a project that cannot be read let a session go unrecorded")
 	}
 }

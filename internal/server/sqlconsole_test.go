@@ -1,9 +1,17 @@
 package server
 
 import (
+	"context"
+	"fmt"
+	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 func TestParseCSVResult(t *testing.T) {
@@ -74,5 +82,56 @@ func TestLimitedBuffer(t *testing.T) {
 	b.Write([]byte("defg"))
 	if b.String() != "abcde" || !b.cut {
 		t.Fatalf("%q %v", b.String(), b.cut)
+	}
+}
+
+// TestConsoleClientCommands: what psql or the mysql client would run
+// themselves (a shell command in the database's container) never reaches
+// them, in either mode; ordinary SQL with backslashes in strings does.
+func TestConsoleClientCommands(t *testing.T) {
+	for _, c := range []struct {
+		kind, sql string
+		bad       bool
+	}{
+		{"postgres", `\! id`, true},
+		{"postgres", `\o |id`, true},
+		{"postgres", "  \\copy t to program 'id'", true},
+		{"postgres", `SELECT E'\\!', 1; \! id`, false}, // sent to the server whole: a syntax error there
+		{"mysql", `\! id`, true},
+		{"mysql", "SELECT 1;\nsystem id", true},
+		{"mariadb", "select 1;\n  SYSTEM id", true},
+		{"mariadb", `pager id`, true},
+		{"mysql", `SELECT 1 \P id`, true},
+		{"mysql", `tee /tmp/x`, true},
+		{"mysql", `SELECT 'a\tb', 'c\\', 'd\'e' FROM t WHERE x LIKE 'a\_%'`, false},
+		{"mysql", "SELECT system FROM t", false},
+		{"mysql", `SELECT '\\!'`, false}, // an escaped backslash, then "!"
+		{"redis", `\! id`, false},        // arguments of redis-cli, not a shell
+	} {
+		if err := consoleClientCommand(c.kind, c.sql); (err != nil) != c.bad {
+			t.Errorf("%s %q: %v", c.kind, c.sql, err)
+		}
+	}
+
+	var down atomic.Bool
+	nc, _, done := fakeFeatureNomad(t, nil, &down)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+	for _, kind := range []string{"postgres", "mysql"} {
+		d := &app.Database{ID: "p--prod--" + kind, Name: kind, Kind: kind, Project: "p", Environment: "prod"}
+		if err := s.store.PutDB(d); err != nil {
+			t.Fatal(err)
+		}
+		for _, write := range []bool{false, true} {
+			body := fmt.Sprintf(`{"sql": %q, "write": %v}`, `\! id`, write)
+			r := httptest.NewRequest("POST", "/api/dbs/"+d.ID+"/query", strings.NewReader(body))
+			r.SetPathValue("name", d.ID)
+			r = r.WithContext(context.WithValue(withAuditNote(r).Context(), idKey{}, identity{Name: "admin", Role: auth.Admin, base: auth.Admin, baseAll: true}))
+			w := httptest.NewRecorder()
+			s.queryDB(w, r)
+			if w.Code != 422 || !strings.Contains(w.Body.String(), "not run by the console") {
+				t.Errorf("%s write=%v: %d %s", kind, write, w.Code, w.Body)
+			}
+		}
 	}
 }

@@ -129,6 +129,61 @@ func TestExtractTarRefuses(t *testing.T) {
 	}
 }
 
+// TestExtractTarStaysInRoot: a symlink already in the destination, or one
+// of the archive under another spelling (one directory on macOS's
+// case-insensitive file system), is never followed out of the root.
+func TestExtractTarStaysInRoot(t *testing.T) {
+	mk := func(hs ...*tar.Header) []byte {
+		var b bytes.Buffer
+		tw := tar.NewWriter(&b)
+		for _, h := range hs {
+			tw.WriteHeader(h)
+			if h.Size > 0 {
+				tw.Write(bytes.Repeat([]byte("x"), int(h.Size)))
+			}
+		}
+		tw.Close()
+		return b.Bytes()
+	}
+	outside := t.TempDir()
+	dst := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dst, "d")); err != nil {
+		t.Fatal(err)
+	}
+	// Downloading "/" (top ".") into an existing directory that has a
+	// symlink out of it.
+	archive := mk(&tar.Header{Name: "d/evil", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644})
+	if _, _, err := extractTar(bytes.NewReader(archive), ".", dst); err == nil {
+		t.Error("wrote through a symlink out of the destination")
+	}
+	archive = mk(&tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "d/target"})
+	os.WriteFile(filepath.Join(outside, "target"), []byte("secret"), 0o600)
+	if _, _, err := extractTar(bytes.NewReader(archive), ".", dst); err == nil {
+		t.Error("hard-linked a file through a symlink out of the destination")
+	}
+	// The archive's own symlink under another case.
+	archive = mk(&tar.Header{Name: "x/L", Typeflag: tar.TypeSymlink, Linkname: outside},
+		&tar.Header{Name: "x/l/evil", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644})
+	if _, _, err := extractTar(bytes.NewReader(archive), "x", filepath.Join(t.TempDir(), "out")); err == nil {
+		t.Error("case variant of a symlink accepted")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "evil")); err == nil {
+		t.Error("evil written outside")
+	}
+	// A symlink inside the root that stays inside is still fine.
+	archive = mk(&tar.Header{Name: "x/sub", Typeflag: tar.TypeDir, Mode: 0o755},
+		&tar.Header{Name: "x/link", Typeflag: tar.TypeSymlink, Linkname: "sub"},
+		&tar.Header{Name: "x/sub/f", Typeflag: tar.TypeReg, Size: 2, Mode: 0o644},
+		&tar.Header{Name: "x/hard", Typeflag: tar.TypeLink, Linkname: "x/sub/f"})
+	out := filepath.Join(t.TempDir(), "ok")
+	if _, files, err := extractTar(bytes.NewReader(archive), "x", out); err != nil || files != 4 {
+		t.Fatalf("inside: %d %v", files, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, "link", "f")); string(b) != "xx" {
+		t.Errorf("through the inner link: %q", b)
+	}
+}
+
 // TestCpHTTP runs both directions against a fake server that keeps the
 // "container" in a temporary directory.
 func TestCpHTTP(t *testing.T) {

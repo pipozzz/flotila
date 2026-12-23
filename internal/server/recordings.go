@@ -401,12 +401,17 @@ func (s *Server) getRecording(w http.ResponseWriter, r *http.Request) {
 }
 
 // requireRecording: whether the project's terminals must be recorded.
+// A project that cannot be read counts as one that requires it (a
+// passing Nomad error must not let a session go unrecorded).
 func (s *Server) requireRecording(project string) bool {
 	if project == "" {
 		return false
 	}
 	p, err := s.store.GetProject(project)
-	return err == nil && p.Terminal != nil && p.Terminal.RequireRecording
+	if errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	return err != nil || p.Terminal != nil && p.Terminal.RequireRecording
 }
 
 // sessionEvent records a terminal session that ended.
