@@ -22233,7 +22233,7 @@ envVarGroups:
 		if get(set, "domain") != "apps.it.test" || get(set, "wildcard") != "*.apps.it.test" {
 			t.Fatalf("set: %v", set)
 		}
-		if v := root.must(200, "GET", "/api/cluster/apps-domain", nil); get(v, "dns", "status") == "ok" || get(v, "dns", "addresses").([]any)[0] != "203.0.113.9" {
+		if v := root.must(200, "GET", "/api/cluster/apps-domain", nil); fmt.Sprint(get(v, "dns", "addresses")) != "[203.0.113.9]" || get(v, "dns", "status") == "ok" {
 			t.Fatalf("dns check: %v", v)
 		}
 		if v := root.must(200, "GET", "/api/system", nil); get(v, "apps_domain") != "apps.it.test" {
@@ -22247,7 +22247,7 @@ envVarGroups:
 		root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": true})
 		root.must(200, "PUT", "/api/apps/"+a1, web("auto"))
 		got := root.must(200, "GET", "/api/apps/"+a1, nil)
-		if d := get(got, "services", 0, "domains").([]any); len(d) != 1 || d[0] != want {
+		if d, _ := get(got, "app", "services", 0, "domains").([]any); len(d) != 1 || d[0] != want {
 			t.Fatalf("generated: %v", d)
 		}
 		root.must(200, "PUT", "/api/apps/"+a1, web("auto")) // the same name again
@@ -22255,7 +22255,7 @@ envVarGroups:
 		// Another project: the name is taken (422); "auto" gives it its own.
 		root.must(422, "PUT", "/api/apps/"+a2, web(want))
 		root.must(200, "PUT", "/api/apps/"+a2, web("auto"))
-		if d := get(root.must(200, "GET", "/api/apps/"+a2, nil), "services", 0, "domains").([]any); len(d) != 1 || d[0] != "web-production-"+q+".apps.it.test" {
+		if d, _ := get(root.must(200, "GET", "/api/apps/"+a2, nil), "app", "services", 0, "domains").([]any); len(d) != 1 || d[0] != "web-production-"+q+".apps.it.test" {
 			t.Fatalf("other project: %v", d)
 		}
 		// Nobody claims names of the apps domain.
