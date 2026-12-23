@@ -13,6 +13,19 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- A demo app, flotila hello (`examples/hello`): a guestbook with Postgres,
+  a Redis queue and a worker. It shows which instance and version answered
+  in a colour per version, and has buttons that slow it down or fail half
+  its requests. The built-in template `hello` builds it from flotila's
+  repository, with a worker autoscaled on the queue, a release command,
+  cron, metrics, traces, an SLO and canary deploys. The Overview and Setup
+  offer *Try the demo app* (#624, #625).
+- Docs: [A 15-minute tour](https://flotila.dev/guide/tour) deploys the
+  demo and walks through a canary, a rollback, logs and traces,
+  autoscaling, alerts, an SLO, cron and backups (#626).
+
 ### Fixed
 
 - An app deployed together with a new database (a template, or a database

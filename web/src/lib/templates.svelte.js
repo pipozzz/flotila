@@ -70,6 +70,7 @@ const brandHue = {
   metabase: 250, gitea: 140, listmonk: 230, outline: 275, directus: 295,
   grafana: 55, vaultwarden: 255, nextcloud: 235, mattermost: 262, pocketbase: 200, forgejo: 45,
   paperless: 145, nocodb: 268, baserow: 250, docmost: 205, immich: 330, 'actual-budget': 300,
+  hello: 185, // flotila's own demo: the UI's sea-glass accent
 }
 
 // Monogram colour per template name.

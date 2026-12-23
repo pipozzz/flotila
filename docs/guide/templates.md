@@ -12,6 +12,12 @@ for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
 with pgvector and Redis) and **Actual Budget** (files on a volume); each
 database that can be backed up gets a daily backup.
 
+One more is flotila's own: **flotila hello (demo)** (`hello`) builds the demo
+app from flotila's repository (`examples/hello`, so it needs the build
+registry) with PostgreSQL and Redis, a worker scaled on its queue, a
+release command, a cron job, metrics, traces, an SLO and canary deploys.
+[The 15-minute tour](/guide/tour) uses it.
+
 | Template | Image (default tag) | What it needs after the deploy |
 |---|---|---|
 | `metabase` | `metabase/metabase:v0.66.2` | The setup wizard at the domain creates the admin. About 1.5 GB of memory; the first start takes minutes. |

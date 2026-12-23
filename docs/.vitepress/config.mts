@@ -50,6 +50,7 @@ export default defineConfig({
         text: 'Start',
         items: [
           { text: 'Tutorial: your first app', link: '/guide/getting-started' },
+          { text: 'A 15-minute tour', link: '/guide/tour' },
           { text: 'Install', link: '/guide/install' },
           { text: 'Running in production', link: '/guide/production' },
           { text: 'Projects, environments, services', link: '/guide/concepts' },

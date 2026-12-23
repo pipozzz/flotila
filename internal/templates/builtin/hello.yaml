@@ -1,0 +1,59 @@
+name: hello
+title: flotila hello (demo)
+version: "1.0.0"
+description: flotila's demo app, built from git. A guestbook with Postgres, a Redis queue and an autoscaled worker, plus migrations, cron, metrics, traces, an SLO and canary deploys, so you can try each feature.
+notes: "Open https://${domain}: the page says which instance and version answered. Set APP_VERSION to a new value and save to watch a canary; take the tour at https://flotila.dev/guide/tour."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. hello.example.com", required: true}
+  - {name: ref, title: Git ref, description: "Branch or tag of github.com/pipozzz/flotila to build", default: main}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+  "${name}-redis":
+    kind: redis
+apps:
+  "${name}":
+    labels: {template: hello}
+    source:
+      repo: https://github.com/pipozzz/flotila
+      ref: "${ref}"
+      context: examples/hello
+      watch_paths: ["examples/hello/**"]
+    env:
+      APP_VERSION: "1"
+    databases:
+      - db: "${name}-db"
+      - db: "${name}-redis"
+    release: [migrate]
+    cron:
+      - name: cleanup
+        schedule: "17 * * * *"
+        command: [cleanup]
+        max_duration: 5m
+    services:
+      - name: web
+        port: 8080
+        count: 2
+        domains: ["${domain}"]
+        health_path: /healthz
+        memory_mb: 128
+        metrics: {}
+        deploy:
+          strategy: canary
+          weight: 25
+          auto_promote_seconds: 600
+        slo:
+          availability: 99.5
+          latency: {percentile: 95, ms: 500}
+      - name: worker
+        command: [worker]
+        memory_mb: 128
+        metrics: {port: 9090}
+        shutdown: {timeout: 30s}
+        autoscale:
+          min: 1
+          max: 5
+          metric:
+            queue: {database: "${name}-redis", name: "hello:jobs"}
+            target: 100

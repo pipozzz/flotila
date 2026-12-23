@@ -59,8 +59,8 @@
   <article class="card animate-rise flex flex-col p-5" style="animation-delay:110ms">
     <span class="flex size-10 items-center justify-center rounded-xl bg-info/15 text-info"><Icon name="template" class="size-5" /></span>
     <h2 class="mt-3 text-[15px] font-semibold">From a template</h2>
-    <p class="mt-1 flex-1 text-[13px] text-muted">Ghost, WordPress, n8n, Plausible, Umami, Grafana and more, with their database, in one step.</p>
-    <div class="mt-4"><a href={href.templates()} class="btn-outline h-8 text-[12.5px]"><Icon name="template" class="size-3.5" />Browse templates</a></div>
+    <p class="mt-1 flex-1 text-[13px] text-muted">Ghost, WordPress, n8n, Plausible, Umami, Grafana and more, with their database, in one step. Or flotila's demo app, to see every feature at work.</p>
+    <div class="mt-4 flex flex-wrap items-center gap-2"><a href={href.templates()} class="btn-outline h-8 text-[12.5px]"><Icon name="template" class="size-3.5" />Browse templates</a>{#if can.admin()}<a href={href.setup('first_app')} class="btn-ghost h-8 text-[12.5px]" title="flotila's demo app: a guestbook with Postgres, a Redis queue and a worker">Try the demo app</a>{/if}</div>
   </article>
   <article class="card animate-rise flex flex-col p-5" style="animation-delay:160ms">
     <span class="flex size-10 items-center justify-center rounded-xl bg-surface-3 text-ink"><Icon name="terminal" class="size-5" /></span>

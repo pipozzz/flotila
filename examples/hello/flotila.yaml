@@ -1,0 +1,61 @@
+# flotila's demo app as code. Apply it with the CLI:
+#
+#   HELLO_DOMAIN=hello.example.com flotila apply -f flotila.yaml
+#
+# (flotila plan -f flotila.yaml shows what it would do first.) The app is
+# built from this directory of flotila's repository; the template "hello"
+# in the UI's gallery makes the same thing.
+project: hello
+description: flotila's demo app, a guestbook that shows the platform at work
+environments:
+  production:
+    databases:
+      hello-db:
+        kind: postgres
+        backup: {schedule: "0 3 * * *"}
+      hello-redis:
+        kind: redis
+    apps:
+      hello:
+        source:
+          repo: https://github.com/pipozzz/flotila
+          ref: main
+          context: examples/hello
+          watch_paths: ["examples/hello/**"]
+        env:
+          APP_VERSION: "1"           # change it to deploy a new version (a canary)
+        databases:                   # DATABASE_URL and REDIS_URL
+          - db: hello-db
+          - db: hello-redis
+        release: [migrate]           # once per new image, before it starts
+        cron:
+          - name: cleanup            # removes messages older than KEEP_FOR (7 days)
+            schedule: "17 * * * *"
+            command: [cleanup]
+            max_duration: 5m
+        services:
+          - name: web
+            port: 8080
+            count: 2
+            domains: ["${HELLO_DOMAIN}"]
+            health_path: /healthz
+            memory_mb: 128
+            metrics: {}              # /metrics on the web port
+            deploy:
+              strategy: canary       # a new version gets a quarter of the traffic first
+              weight: 25
+              auto_promote_seconds: 600
+            slo:
+              availability: 99.5
+              latency: {percentile: 95, ms: 500}
+          - name: worker
+            command: [worker]
+            memory_mb: 128
+            metrics: {port: 9090}
+            shutdown: {timeout: 30s} # finishes the job it holds
+            autoscale:
+              min: 1
+              max: 5
+              metric:
+                queue: {database: hello-redis, name: "hello:jobs"}
+                target: 100          # one worker per 100 waiting jobs

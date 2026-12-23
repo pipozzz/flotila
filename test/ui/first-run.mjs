@@ -5,8 +5,8 @@
 // app from a template), a domain, the production checklist (backup
 // repository, the build registry installed inline), a postgres database
 // linked to the app from its form, a redis database added from the app
-// form, one env variable changed inline, a backup now and a
-// restore drill. Buttons and fields are found by their visible text and
+// form, one env variable changed inline, a backup now, a restore
+// drill and the demo app's template. Buttons and fields are found by their visible text and
 // labels, so the wording is checked too.
 //
 //   (cd web && npm ci && npm run build) && node test/ui/first-run.mjs
@@ -610,6 +610,14 @@ try {
     await see('Drill started')
     await see('Restored', slow)
     await see('Check: ')
+  })
+
+  await step('The demo app in the template gallery', async () => {
+    await route('#/templates')
+    await see('flotila hello (demo)')
+    await route(`#/p/${names.project}/production/template/hello`)
+    await see('New flotila hello (demo)')
+    await see('Git ref')
   })
 } catch (e) {
   failed = true

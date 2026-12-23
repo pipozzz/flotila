@@ -648,6 +648,126 @@
   "builtin": true
  },
  {
+  "name": "hello",
+  "title": "flotila hello (demo)",
+  "description": "flotila's demo app, built from git. A guestbook with Postgres, a Redis queue and an autoscaled worker, plus migrations, cron, metrics, traces, an SLO and canary deploys, so you can try each feature.",
+  "notes": "Open https://${domain}: the page says which instance and version answered. Set APP_VERSION to a new value and save to watch a canary; take the tour at https://flotila.dev/guide/tour.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. hello.example.com",
+    "required": true
+   },
+   {
+    "name": "ref",
+    "title": "Git ref",
+    "description": "Branch or tag of github.com/pipozzz/flotila to build",
+    "default": "main"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   },
+   "${name}-redis": {
+    "kind": "redis"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "cron": [
+     {
+      "command": [
+       "cleanup"
+      ],
+      "max_duration": "5m",
+      "name": "cleanup",
+      "schedule": "17 * * * *"
+     }
+    ],
+    "databases": [
+     {
+      "db": "${name}-db"
+     },
+     {
+      "db": "${name}-redis"
+     }
+    ],
+    "env": {
+     "APP_VERSION": "1"
+    },
+    "labels": {
+     "template": "hello"
+    },
+    "release": [
+     "migrate"
+    ],
+    "services": [
+     {
+      "count": 2,
+      "deploy": {
+       "auto_promote_seconds": 600,
+       "strategy": "canary",
+       "weight": 25
+      },
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/healthz",
+      "memory_mb": 128,
+      "metrics": {},
+      "name": "web",
+      "port": 8080,
+      "slo": {
+       "availability": 99.5,
+       "latency": {
+        "ms": 500,
+        "percentile": 95
+       }
+      }
+     },
+     {
+      "autoscale": {
+       "max": 5,
+       "metric": {
+        "queue": {
+         "database": "${name}-redis",
+         "name": "hello:jobs"
+        },
+        "target": 100
+       },
+       "min": 1
+      },
+      "command": [
+       "worker"
+      ],
+      "memory_mb": 128,
+      "metrics": {
+       "port": 9090
+      },
+      "name": "worker",
+      "shutdown": {
+       "timeout": "30s"
+      }
+     }
+    ],
+    "source": {
+     "context": "examples/hello",
+     "ref": "${ref}",
+     "repo": "https://github.com/pipozzz/flotila",
+     "watch_paths": [
+      "examples/hello/**"
+     ]
+    }
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "immich",
   "title": "Immich",
   "description": "Photo and video backup from your phone (timeline, albums, sharing, map) with a PostgreSQL database with pgvector backed up daily, Redis and the library on a volume. Machine learning is off.",
