@@ -189,7 +189,7 @@ leave from the control plane, which sits on the private network.
 | **API tokens** | At most their user's role, optionally limited to projects, [scopes](/guide/sign-in#token-scopes), an [expiry](/guide/sign-in#token-expiry) and an [IP allowlist](/guide/sign-in#token-ip-allowlists). |
 | **[CI trust rules](/guide/ci)** | Exchange a GitHub/GitLab OIDC ID token for a short-lived `flci_` token with the rule's role, projects and scopes. No stored secret. |
 | **[Deploy hooks](/guide/ci#deploy-hooks)** | A secret URL that deploys one app as a deployer of its project, through the same approvals, freezes and policies. |
-| **SSO and [SCIM](/guide/sign-in#scim-provisioning)** | The identity provider vouches for who a user is. Group mappings give teams and project roles. SCIM creates and disables accounts but never changes roles. |
+| **SSO and [SCIM](/guide/sign-in#scim-provisioning)** | The identity provider vouches for who a user is. Group mappings give teams and project roles. SCIM creates and disables accounts, linked admins included, but never changes roles; keep a local admin and the break-glass token as a way in that does not depend on the provider. |
 | **The root token** | Admin everywhere. Skips two-factor, scopes and rate limits, and never expires. Restrict it to [break glass](/guide/hardening#break-glass-only). |
 | **An app's workload identity** | Its own job's variables, and read access to the Consul catalog where it needs a template. Apps get no Nomad token in their environment. |
 | **Terminal sessions** | A shell runs as the container's user. With [central logs](/guide/logs) installed, every session is [recorded](/guide/terminal-recording); a project can refuse unrecorded ones. |
@@ -340,4 +340,5 @@ The steps in order, each with its guide:
 each step.
 
 Found a security problem? Please report it privately: see the
-[security policy](https://github.com/pipozzz/flotila/blob/main/SECURITY.md).
+[security policy](https://github.com/pipozzz/flotila/blob/main/SECURITY.md): we aim to acknowledge a report within 3 working
+days and to give a first assessment within 10.
