@@ -58,13 +58,16 @@ func (s *Store) ListProjects() ([]*app.Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []*app.Project
-	for _, m := range metas {
-		p, err := s.GetProject(strings.TrimPrefix(m.Path, projectPrefix))
+	out := make([]*app.Project, len(metas))
+	errs := make([]error, len(metas))
+	each(len(metas), func(i int) { out[i], errs[i] = s.GetProject(strings.TrimPrefix(metas[i].Path, projectPrefix)) })
+	for _, err := range errs {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+	}
+	if len(out) == 0 {
+		out = nil
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

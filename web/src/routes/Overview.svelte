@@ -5,7 +5,7 @@
   import SLOList from '../components/SLOList.svelte'
   import SetupChecklist from '../components/SetupChecklist.svelte'
   import Copy from '../components/Copy.svelte'
-  import { fleet, session, can } from '../lib/data.svelte.js'
+  import { fleet, session, can, inEnv } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, healthTone, dbKind } from '../lib/format.js'
 
@@ -13,21 +13,25 @@
   const running = $derived(instances.reduce((n, s) => n + s.running, 0))
   const desired = $derived(instances.reduce((n, s) => n + s.count, 0))
   const healthyApps = $derived(fleet.apps.filter((a) => appHealth(a) === 'healthy').length)
+  const toneRank = { bad: 0, warn: 1, info: 2 } // the worst first
   const attention = $derived([
     ...fleet.apps.map((a) => ({ kind: 'app', x: a, h: appHealth(a) })),
     ...fleet.dbs.map((d) => ({ kind: 'db', x: d, h: dbHealth(d) })),
-  ].filter((r) => r.h !== 'healthy'))
+  ].filter((r) => r.h !== 'healthy').toSorted((a, b) => (toneRank[healthTone[a.h]] ?? 3) - (toneRank[healthTone[b.h]] ?? 3)))
   const bad = $derived(attention.filter((r) => healthTone[r.h] === 'bad' || healthTone[r.h] === 'warn').length)
 
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
   function envStats(p, e) {
-    const apps = fleet.apps.filter((a) => a.project === p.name && a.environment === e)
-    const dbs = fleet.dbs.filter((d) => d.project === p.name && d.environment === e)
+    const { apps, dbs } = inEnv(p.name, e)
     const hs = [...apps.map(appHealth), ...dbs.map(dbHealth)]
     return { apps, dbs, hs }
   }
+  // Needs attention: the first few, the rest on demand (a big fleet can
+  // have dozens at once).
+  let attentionAll = $state(false)
+  const attentionShown = $derived(attentionAll ? attention : attention.slice(0, 8))
   const tone = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-info', muted: 'bg-line-strong' }
   // Nothing here yet: a guide instead of 0/0 cards.
   const empty = $derived(fleet.projects.length === 0)
@@ -114,7 +118,7 @@
     </div>
     <div class="grid gap-4 md:grid-cols-2">
       {#each fleet.projects as p, i (p.name)}
-        <article class="card animate-rise group flex flex-col p-0 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-pop" style="animation-delay:{120 + i * 60}ms">
+        <article class="card animate-rise group flex flex-col p-0 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-pop" style="animation-delay:{120 + Math.min(i, 8) * 60}ms">
           <a href={href.env(p.name, p.environments[0])} class="flex items-start gap-3 p-4 pb-3">
             <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent/25 to-info/20 text-[15px] font-semibold uppercase text-accent ring-1 ring-inset ring-accent/25">{p.name[0]}</span>
             <span class="min-w-0 flex-1">
@@ -154,7 +158,7 @@
         </div>
       {:else}
         <ul class="divide-y divide-line">
-          {#each attention as r (r.x.id)}
+          {#each attentionShown as r (r.x.id)}
             <li>
               <a href={r.kind === 'app' ? href.app(r.x.id) : href.db(r.x.id)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
                 <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-muted"><Icon name={r.kind === 'app' ? 'box' : 'db'} /></span>
@@ -167,6 +171,11 @@
             </li>
           {/each}
         </ul>
+        {#if attention.length > 8}
+          <button type="button" class="w-full border-t border-line px-4 py-2.5 text-[12.5px] font-medium text-accent hover:bg-surface-2/60" onclick={() => (attentionAll = !attentionAll)}>
+            {attentionAll ? 'Show the first 8' : `Show all ${attention.length}`}
+          </button>
+        {/if}
       {/if}
     </div>
     <SLOList />

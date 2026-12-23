@@ -150,6 +150,47 @@ in `.github/workflows/ci.yml`: build the UI, run `node test/ui/visual.mjs`
 with `CHROME` set to that wrapper (Docker is on GitHub's runners), and
 upload `test/ui/visual/out/` as an artifact when it fails.
 
+## Large fleets
+
+The UI stays quick with hundreds of apps and databases:
+
+- **Lists answer in one pass.** `GET /api/apps`, `/api/dbs` and
+  `/api/projects`, which every open tab polls every 10 seconds, read each
+  record once and take statuses from one job list; the project list no
+  longer reads the whole fleet once per project. The app list carries each
+  app's database links, so an environment's map needs no request per app.
+- **Long tables show 50 rows** with *Show more* and *Show all* (the
+  Security page's apps and licenses), and their filters apply after a
+  short pause in typing. The Overview lists the first 8 things that need
+  attention, the worst first, with *Show all*.
+- **Events** page back 50 at a time, and the **command palette** searches
+  on the server (30 results).
+
+`?mock&large` is a demo of 30 projects, about 300 apps, 100 databases and
+10,000 events (one environment holds 60 apps), and `test/ui/perf.mjs`
+walks it in headless Chrome. For each page it prints the time until the
+page settles, the API calls it made and the long tasks on the main thread:
+
+```sh
+(cd web && npm ci && npm run build)
+node test/ui/perf.mjs            # ?mock&large
+node test/ui/perf.mjs --small    # the normal demo, to compare
+```
+
+Measured on `?mock&large` (the demo answers each call after 180 ms):
+
+| Page | Before | After |
+| --- | --- | --- |
+| Environment map, 60 apps | 1274 ms, 65 API calls, 364 ms long tasks | 152 ms, 0 calls, 149 ms |
+| Environment list, 60 apps | 65 API calls | 0 calls |
+| Overview | 346 ms, 131 ms long tasks, 228 rows | 275 ms, no long task, 151 rows |
+| Security (scans and licenses) | 638 ms, 653 rows | 453 ms, 155 rows |
+
+On the server, with 30 projects, 300 apps and 100 databases, one poll of
+the project list read about 30,000 variables and now reads about 460; the
+app list read three variables and two jobs per app and now one variable
+per app and one job list.
+
 ## Concurrent edits
 
 Two people (or a person and a script) editing the same app, database or

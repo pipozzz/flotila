@@ -1440,7 +1440,14 @@ and the UI signs in with it; Setup page, Overview "Setup checklist" with the
 health checks, empty Overview with New project / From a template / Install
 the CLI, Setup in the sidebar while open; `?mock&fresh` walks the first run;
 `server/setup.go`, `store/setup.go`, `Setup.svelte`, `SetupChecklist.svelte`,
-`lib/setup.svelte.js`, docs/guide/getting-started.md).
+`lib/setup.svelte.js`, docs/guide/getting-started.md); large
+fleets (#550: `GET /api/apps|dbs|projects` in one pass: specs via
+`store.GetSpecs`/`GetDBs` eight reads at a time, one job list
+(`jobStubs`), one volume and node list (`readDBFacts`), the project list
+from `allContents` once; the app list's `databases` links feed the
+environment map; UI `inEnv` index, `lib/lists.svelte.js` (50-row pages,
+debounced filters), `MoreRows.svelte`; `?mock&large` and
+`test/ui/perf.mjs`; docs/guide/ui.md#large-fleets).
 
 What is planned next: the open GitHub issues.
 

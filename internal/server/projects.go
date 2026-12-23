@@ -74,27 +74,58 @@ type projectView struct {
 	ETag string `json:"etag,omitempty"`
 }
 
-// contents counts the apps and databases of a project per environment.
+// contents lists the apps and databases of a project per environment.
 func (s *Server) contents(project string) (apps, dbs map[string][]string, err error) {
-	apps, dbs = map[string][]string{}, map[string][]string{}
-	ids, err := s.store.List()
+	all, err := s.allContents()
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, id := range ids {
-		if a, err := s.store.Get(id); err == nil && a.Project == project {
-			apps[a.Environment] = append(apps[a.Environment], a.ID)
+	c := all[project]
+	if c.apps == nil {
+		c.apps = map[string][]string{}
+	}
+	if c.dbs == nil {
+		c.dbs = map[string][]string{}
+	}
+	return c.apps, c.dbs, nil
+}
+
+// projectContents: a project's app and database IDs per environment.
+type projectContents struct{ apps, dbs map[string][]string }
+
+// allContents: the contents of every project from one pass over the
+// records (specs only, read a few at a time). The project list used to
+// read every app and database once per project.
+func (s *Server) allContents() (map[string]projectContents, error) {
+	ids, err := s.store.List()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]projectContents{}
+	get := func(p string) projectContents {
+		c, ok := out[p]
+		if !ok {
+			c = projectContents{apps: map[string][]string{}, dbs: map[string][]string{}}
+			out[p] = c
+		}
+		return c
+	}
+	for _, a := range s.store.GetSpecs(ids) {
+		if a != nil {
+			c := get(a.Project)
+			c.apps[a.Environment] = append(c.apps[a.Environment], a.ID)
 		}
 	}
 	if ids, err = s.store.ListDBs(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	for _, id := range ids {
-		if d, err := s.store.GetDB(id); err == nil && d.Project == project {
-			dbs[d.Environment] = append(dbs[d.Environment], d.ID)
+	for _, d := range s.store.GetDBs(ids) {
+		if d != nil {
+			c := get(d.Project)
+			c.dbs[d.Environment] = append(c.dbs[d.Environment], d.ID)
 		}
 	}
-	return apps, dbs, nil
+	return out, nil
 }
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -104,12 +135,16 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eph := s.ephemeralByProject()
+	all, err := s.allContents()
+	if err != nil {
+		all = nil // counted per project, as projectViewOf does alone
+	}
 	out := []projectView{}
 	for _, p := range ps {
 		if !who(r).sees(p.Name) {
 			continue
 		}
-		out = append(out, s.projectViewOf(p, eph))
+		out = append(out, s.projectViewWith(p, eph, all))
 	}
 	writeJSON(w, out)
 }
@@ -149,6 +184,12 @@ func (s *Server) ephemeralByProject() map[string]map[string]ephemeralView {
 }
 
 func (s *Server) projectViewOf(p *app.Project, eph map[string]map[string]ephemeralView) projectView {
+	return s.projectViewWith(p, eph, nil)
+}
+
+// projectViewWith: all, from allContents, holds every project's contents
+// (nil: read this project's).
+func (s *Server) projectViewWith(p *app.Project, eph map[string]map[string]ephemeralView, all map[string]projectContents) projectView {
 	v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}, Ephemeral: eph[p.Name], BranchPreviews: s.branchPreviewsOf(p)}
 	if pv, err := s.store.ProjectVersion(p.Name, store.Stale); err == nil {
 		v.ETag = pv.ETag
@@ -165,7 +206,14 @@ func (s *Server) projectViewOf(p *app.Project, eph map[string]map[string]ephemer
 			}
 		}
 	}
-	if apps, dbs, err := s.contents(p.Name); err == nil {
+	if all != nil {
+		for e, l := range all[p.Name].apps {
+			v.Apps[e] = len(l)
+		}
+		for e, l := range all[p.Name].dbs {
+			v.DBs[e] = len(l)
+		}
+	} else if apps, dbs, err := s.contents(p.Name); err == nil {
 		for e, l := range apps {
 			v.Apps[e] = len(l)
 		}

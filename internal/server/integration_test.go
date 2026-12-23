@@ -21781,6 +21781,70 @@ envVarGroups:
 		dep.must(403, "POST", "/api/setup/admin", map[string]any{"username": "itsetupx", "password": pw})
 	})
 
+	run("lists in one pass", func(t *testing.T) {
+		// The app, database and project lists answer from one pass (#550):
+		// the app list carries each app's links (the environment page needs
+		// no request per app), and the counts and statuses match what the
+		// single records and Nomad say.
+		root.t = t
+		var sum map[string]any
+		for _, a := range root.must(200, "GET", "/api/apps", nil).([]any) {
+			if get(a, "id") == appID {
+				sum = a.(map[string]any)
+			}
+		}
+		one := root.must(200, "GET", "/api/apps/"+appID, nil)
+		if sum == nil || get(sum, "status") == "missing" || len(get(sum, "services").([]any)) != len(get(one, "app", "services").([]any)) {
+			t.Fatalf("app in the list: %v", sum)
+		}
+		want := map[string]bool{}
+		for _, l := range get(one, "app", "databases").([]any) {
+			want[fmt.Sprint(get(l, "db"))] = true
+		}
+		got := map[string]bool{}
+		for _, l := range get(sum, "databases").([]any) {
+			got[fmt.Sprint(get(l, "db"))] = true
+		}
+		if !want[cache] || fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("links in the list %v, in the record %v", got, want)
+		}
+		// Statuses may move between two reads (a job still starting): retried.
+		for i := 0; ; i++ {
+			var a, db map[string]any
+			for _, x := range root.must(200, "GET", "/api/apps", nil).([]any) {
+				if get(x, "id") == appID {
+					a = x.(map[string]any)
+				}
+			}
+			for _, d := range root.must(200, "GET", "/api/dbs", nil).([]any) {
+				if get(d, "id") == cache {
+					db = d.(map[string]any)
+				}
+			}
+			job, _, err := s.nomad.Jobs().Info(appID, nil)
+			single := root.must(200, "GET", "/api/dbs/"+cache, nil)
+			if err == nil && get(a, "status") == *job.Status && db != nil && get(db, "status") == get(single, "summary", "status") &&
+				get(db, "node") == get(single, "summary", "node") && get(db, "running") == get(single, "summary", "running") {
+				break
+			}
+			if i == 20 {
+				t.Fatalf("app %v (job %v); database in the list %v, alone %v", a, job, db, get(single, "summary"))
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		staging := 0
+		for _, a := range root.must(200, "GET", "/api/apps", nil).([]any) {
+			if get(a, "project") == proj && get(a, "environment") == "staging" {
+				staging++
+			}
+		}
+		for _, p := range root.must(200, "GET", "/api/projects", nil).([]any) {
+			if get(p, "name") == proj && get(p, "apps", "staging") != float64(staging) {
+				t.Fatalf("project counts %v, %d apps in staging", get(p, "apps"), staging)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

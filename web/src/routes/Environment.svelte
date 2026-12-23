@@ -8,8 +8,7 @@
   import Pips from '../components/Pips.svelte'
   import Labels from '../components/Labels.svelte'
   import BulkActions from '../components/BulkActions.svelte'
-  import { fleet, can } from '../lib/data.svelte.js'
-  import { api } from '../lib/api.js'
+  import { fleet, can, inEnv } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, dbKind } from '../lib/format.js'
 
@@ -17,8 +16,8 @@
 
   const project = $derived(fleet.projects.find((p) => p.name === projectName))
   const env = $derived(project?.environments.includes(envName) ? envName : project?.environments[0])
-  const apps = $derived(fleet.apps.filter((a) => a.project === projectName && a.environment === env))
-  const dbs = $derived(fleet.dbs.filter((d) => d.project === projectName && d.environment === env))
+  const apps = $derived(inEnv(projectName, env).apps)
+  const dbs = $derived(inEnv(projectName, env).dbs)
   const edgeApps = $derived(apps.filter((a) => a.domains?.length))
 
   let view = $state((() => { try { return localStorage.getItem('envView') ?? 'canvas' } catch { return 'canvas' } })())
@@ -32,14 +31,10 @@
   const allPicked = $derived(deployable.length > 0 && selected.length === deployable.length)
   function pickAll(on) { picked = on ? Object.fromEntries(deployable.map((a) => [a.id, true])) : {} }
 
-  // App → linked databases, from GET /api/apps/{id} (the list has no links).
-  let links = $state({})
-  $effect(() => {
-    for (const a of apps) if (!(a.id in links)) {
-      links[a.id] = []
-      api.app(a.id).then((d) => { links[a.id] = d.app.databases ?? [] }).catch(() => {})
-    }
-  })
+  // App → linked databases: in the app list (GET /api/apps), so the map
+  // needs no request per app.
+  const dbName = $derived(Object.fromEntries(fleet.dbs.map((d) => [d.id, d.name])))
+  const links = $derived(Object.fromEntries(apps.map((a) => [a.id, (a.databases ?? []).map((l) => ({ ...l, name: dbName[l.db] ?? l.db.split('--').at(-1) }))])))
 
   // ---- wiring ----
   let canvas = $state()
@@ -70,7 +65,7 @@
     wires = out
   }
   $effect(() => {
-    apps; dbs; JSON.stringify(links); view
+    apps; dbs; links; view
     measure()
     if (!canvas) return
     const ro = new ResizeObserver(measure)
@@ -86,7 +81,7 @@
   const related = (id) => !hover || id === hover || wires.some((w) => lit(w) && (w.a === id || w.b === id))
 
   const counts = $derived(Object.fromEntries((project?.environments ?? []).map((e) => [e,
-    fleet.apps.filter((a) => a.project === projectName && a.environment === e).length])))
+    inEnv(projectName, e).apps.length])))
 
   let tabs = []
   function tabKey(e, i) {

@@ -52,7 +52,7 @@
   import AppForm from './routes/AppForm.svelte'
   import DbForm from './routes/DbForm.svelte'
   import { api, isMock } from './lib/api.js'
-  import { session, fleet, can, checkSession, startPolling, stopPolling } from './lib/data.svelte.js'
+  import { session, fleet, can, checkSession, startPolling, stopPolling, inEnv } from './lib/data.svelte.js'
   import { sys, loadSystem } from './lib/system.svelte.js'
   import { loadSetup } from './lib/setup.svelte.js'
   import { route, href } from './lib/router.svelte.js'
@@ -100,8 +100,8 @@
   // Worst health per environment, for the sidebar dots.
   const rank = { down: 5, degraded: 4, deploying: 3, building: 2, stopped: 1, healthy: 0 }
   function envHealth(p, e) {
-    const hs = [...fleet.apps.filter((a) => a.project === p && a.environment === e).map(appHealth),
-      ...fleet.dbs.filter((d) => d.project === p && d.environment === e).map(dbHealth)]
+    const { apps, dbs } = inEnv(p, e)
+    const hs = [...apps.map(appHealth), ...dbs.map(dbHealth)]
     if (!hs.length) return null
     return hs.reduce((w, h) => (rank[h] > rank[w] ? h : w), 'healthy')
   }

@@ -752,6 +752,8 @@ type appSummary struct {
 	// builds it deploys (source.from_app).
 	Builds  bool   `json:"builds,omitempty"`
 	FromApp string `json:"from_app,omitempty"`
+	// Databases: the app's links (database ID and env name).
+	Databases []appLink `json:"databases,omitempty"`
 }
 
 type svcSummary struct {
@@ -763,29 +765,70 @@ type svcSummary struct {
 	Volumes  int    `json:"volumes,omitempty"`
 }
 
+// listApps answers in one pass: the app records read a few at a time
+// (specs only: the list shows no env), one job list for the statuses and
+// running counts, and a job read only for apps with autoscaled services
+// (their live count). Before #550 it read each app's env and its job twice.
 func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 	names, err := s.store.List()
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
+	id := who(r)
+	jobs := s.jobStubs()
 	out := []appSummary{}
-	for _, n := range names {
-		a, err := s.store.Get(n)
-		if err != nil || !who(r).sees(a.Project) {
+	for _, a := range s.store.GetSpecs(names) {
+		if a == nil || !id.sees(a.Project) {
 			continue
 		}
-		sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
-			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels,
-			VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes, Builds: a.Builds(), FromApp: a.FollowsApp()}
-		if a.Paused != nil {
-			sum.Paused = &a.Paused.At
-		}
-		if a.Image == "" && a.Source != nil {
-			sum.Status = "awaiting build"
-		}
-		live := map[string]int{} // autoscaled services: the job's count
-		if job, _, err := s.nomad.Jobs().Info(n, store.Stale); err == nil && job.Status != nil {
+		out = append(out, s.appSummaryOf(a, jobs))
+	}
+	writeJSON(w, out)
+}
+
+// jobStubs lists the jobs of the default namespace (apps and databases) by
+// ID, with their summaries; nil when Nomad does not answer (the callers
+// then read each job on its own, as before).
+func (s *Server) jobStubs() map[string]*api.JobListStub {
+	stubs, _, err := s.nomad.Jobs().List(&api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]*api.JobListStub, len(stubs))
+	for _, j := range stubs {
+		out[j.ID] = j
+	}
+	return out
+}
+
+// appLink: a database link in the app list (the environment page draws
+// them without reading each app).
+type appLink struct {
+	DB  string `json:"db"`
+	Env string `json:"env,omitempty"`
+}
+
+// appSummaryOf is an app as the list shows it. jobs: from jobStubs (nil:
+// read the app's job).
+func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appSummary {
+	sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
+		Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels,
+		VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes, Builds: a.Builds(), FromApp: a.FollowsApp()}
+	for _, l := range a.Databases {
+		sum.Databases = append(sum.Databases, appLink{DB: l.DB, Env: l.Env})
+	}
+	if a.Paused != nil {
+		sum.Paused = &a.Paused.At
+	}
+	if a.Image == "" && a.Source != nil {
+		sum.Status = "awaiting build"
+	}
+	autoscaled := slices.ContainsFunc(a.Services, func(sv app.Service) bool { return sv.Autoscale != nil })
+	live := map[string]int{} // autoscaled services: the job's count
+	var groups map[string]api.TaskGroupSummary
+	readJob := func() {
+		if job, _, err := s.nomad.Jobs().Info(a.ID, store.Stale); err == nil && job.Status != nil {
 			sum.Status = *job.Status
 			for _, tg := range job.TaskGroups {
 				if tg.Scaling != nil && tg.Name != nil && tg.Count != nil {
@@ -793,19 +836,31 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
-		for _, sv := range a.Services {
-			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes)}
-			if js != nil {
-				ss.Running = js.Summary[sv.Name].Running
-			}
-			sum.Count += ss.Count
-			sum.Running += ss.Running
-			sum.Services = append(sum.Services, ss)
-		}
-		out = append(out, sum)
 	}
-	writeJSON(w, out)
+	if jobs == nil {
+		readJob()
+		if js, _, _ := s.nomad.Jobs().Summary(a.ID, store.Stale); js != nil {
+			groups = js.Summary
+		}
+	} else if j := jobs[a.ID]; j != nil {
+		sum.Status = j.Status
+		if j.JobSummary != nil {
+			groups = j.JobSummary.Summary
+		}
+		if autoscaled {
+			readJob()
+		}
+	}
+	for _, sv := range a.Services {
+		ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes)}
+		if groups != nil {
+			ss.Running = groups[sv.Name].Running
+		}
+		sum.Count += ss.Count
+		sum.Running += ss.Running
+		sum.Services = append(sum.Services, ss)
+	}
+	return sum
 }
 
 // desiredCount is how many instances of service sv are expected now: its

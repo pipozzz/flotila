@@ -35,44 +35,101 @@ type dbSummary struct {
 	Pooler      bool   `json:"pooler,omitempty"`
 }
 
+// listDBs answers in one pass: the records read a few at a time, one job
+// list, one host volume list and one node list for all of them (before
+// #550 each database read its job twice, every volume and its node).
 func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 	names, err := s.store.ListDBs()
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
+	id := who(r)
+	f := s.readDBFacts()
 	out := []dbSummary{}
-	for _, n := range names {
-		d, err := s.store.GetDB(n)
-		if err != nil || !who(r).sees(d.Project) {
+	for _, d := range s.store.GetDBs(names) {
+		if d == nil || !id.sees(d.Project) {
 			continue
 		}
-		out = append(out, s.dbSummary(d))
+		out = append(out, s.dbSummaryWith(d, f))
 	}
 	writeJSON(w, out)
 }
 
-func (s *Server) dbSummary(d *app.Database) dbSummary {
+// dbFacts: what a database's summary needs from Nomad, read once for a
+// list. A nil part is read per database (Nomad did not answer the list).
+type dbFacts struct {
+	jobs  map[string]*api.JobListStub
+	vols  []*api.HostVolumeStub // nil: findVolume per database
+	nodes map[string]string     // node ID → name; nil: read each node
+}
+
+func (s *Server) readDBFacts() *dbFacts {
+	f := &dbFacts{jobs: s.jobStubs()}
+	if vols, _, err := s.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, &api.QueryOptions{AllowStale: true, Prefix: ""}); err == nil {
+		f.vols = vols
+		if f.vols == nil {
+			f.vols = []*api.HostVolumeStub{}
+		}
+	}
+	if nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{AllowStale: true}); err == nil {
+		f.nodes = make(map[string]string, len(nodes))
+		for _, n := range nodes {
+			f.nodes[n.ID] = n.Name
+		}
+	}
+	return f
+}
+
+func (s *Server) dbSummary(d *app.Database) dbSummary { return s.dbSummaryWith(d, &dbFacts{}) }
+
+func (s *Server) dbSummaryWith(d *app.Database, f *dbFacts) dbSummary {
 	sum := dbSummary{ID: d.ID, Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil,
 		Project: d.Project, Environment: d.Environment, Replicas: d.Replicas, Pooler: d.Pooler != nil}
-	if job, _, err := s.nomad.Jobs().Info(d.ID, store.Stale); err == nil && job.Status != nil {
-		sum.Status = *job.Status
+	var groups map[string]api.TaskGroupSummary
+	if f.jobs == nil {
+		if job, _, err := s.nomad.Jobs().Info(d.ID, store.Stale); err == nil && job.Status != nil {
+			sum.Status = *job.Status
+		} else if d.Origin != nil && d.Origin.Status != "ready" {
+			sum.Status = d.Origin.Status // restoring | failed
+		}
+		if js, _, err := s.nomad.Jobs().Summary(d.ID, store.Stale); err == nil {
+			groups = js.Summary
+		}
+	} else if j := f.jobs[d.ID]; j != nil {
+		sum.Status = j.Status
+		if j.JobSummary != nil {
+			groups = j.JobSummary.Summary
+		}
 	} else if d.Origin != nil && d.Origin.Status != "ready" {
-		sum.Status = d.Origin.Status // restoring | failed
+		sum.Status = d.Origin.Status
 	}
-	if js, _, err := s.nomad.Jobs().Summary(d.ID, store.Stale); err == nil {
-		for name, tg := range js.Summary {
-			if name != "pool" { // Running counts database servers
-				sum.Running += tg.Running
+	for name, tg := range groups {
+		if name != "pool" { // Running counts database servers
+			sum.Running += tg.Running
+		}
+	}
+	var vol *api.HostVolumeStub
+	if f.vols == nil {
+		vol, _ = s.findVolume(d.VolumeName())
+	} else {
+		for _, v := range f.vols {
+			if v.Name == d.VolumeName() && v.Namespace == "default" {
+				vol = v
+				break
 			}
 		}
 	}
-	if vol, err := s.findVolume(d.VolumeName()); err == nil && vol != nil {
+	if vol != nil {
 		sum.Node = vol.NodeID
 		if len(sum.Node) > 8 {
 			sum.Node = sum.Node[:8]
 		}
-		if n, _, err := s.nomad.Nodes().Info(vol.NodeID, store.Stale); err == nil {
+		if f.nodes != nil {
+			if n, ok := f.nodes[vol.NodeID]; ok {
+				sum.Node = n
+			}
+		} else if n, _, err := s.nomad.Nodes().Info(vol.NodeID, store.Stale); err == nil {
 			sum.Node = n.Name
 		}
 	}
