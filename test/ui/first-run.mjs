@@ -19,21 +19,10 @@
 // or visible text with undefined, null, NaN, [object Object] or ${.
 //
 // Node 22+ (global WebSocket), no npm packages. CHROME overrides the
-// browser binary. Without a local Chrome, a wrapper that runs the
-// chromedp/headless-shell image works (host network, so the DevTools
-// port and the page server stay on 127.0.0.1; the image's own entrypoint,
-// which forwards 0.0.0.0:9222, is skipped):
+// browser binary. Without a local Chrome, test/ui/chrome-docker.sh runs
+// the pinned chromedp/headless-shell image (as CI does):
 //
-//   #!/bin/sh
-//   dir=$(printf '%s\n' "$@" | sed -n 's/^--user-data-dir=//p')
-//   name=flotila-first-run-$$
-//   trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT INT TERM
-//   docker run --rm --init --name "$name" --network host --user "$(id -u):$(id -g)" \
-//     -e HOME=/tmp --shm-size=512m -v "$dir:$dir" --entrypoint /headless-shell/headless-shell \
-//     chromedp/headless-shell:160.0.8195.45 --no-sandbox "$@" &
-//   wait $!
-//
-//   CHROME=./chrome-docker node test/ui/first-run.mjs
+//   CHROME=test/ui/chrome-docker.sh node test/ui/first-run.mjs
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

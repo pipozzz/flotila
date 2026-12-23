@@ -1,7 +1,14 @@
 # Tag vX.Y.Z: image ghcr.io/<owner>/flotila (:X.Y.Z and :latest, amd64 +
-# arm64), then a GitHub release with the CLI binaries and bootstrap.sh.
-# The edge image (flotila-caddy) has its own version and workflow (edge.yml).
-# Actions are pinned to commits (tag in the comment).
+# arm64), then a GitHub release with the CLI binaries, bootstrap.sh and the
+# source tarball. The edge image (flotila-caddy) has its own version and
+# workflow (edge.yml). Actions are pinned to commits (tag in the comment).
+#
+# Supply chain: the image is signed with cosign keyless (this workflow's
+# GitHub OIDC identity, logged in Rekor) and carries BuildKit's SBOM and
+# provenance attestations; the release has SPDX SBOMs of the image and the
+# binaries, SHA256SUMS over every file, and a Sigstore bundle
+# (<file>.sigstore.json) for SHA256SUMS and each binary tarball. How to
+# check them: docs/guide/install.md#verify-the-release.
 name: release
 
 on:
@@ -17,6 +24,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # cosign keyless signing
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -33,16 +43,27 @@ jobs:
           tags: type=semver,pattern={{version}}
           flavor: latest=auto
       # The Dockerfile cross-compiles in build-platform stages: no QEMU.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          sbom: true
+          provenance: mode=max
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha,scope=flotila
           cache-to: type=gha,mode=max,scope=flotila
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      # By digest: every tag of this build (X.Y.Z, latest) points at it.
+      - name: Sign the image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/flotila@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE"
 
   # After the images: bootstrap.sh installs the latest release's images.
   release:
@@ -50,6 +71,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      packages: read # the image's SBOM
+      id-token: write # cosign keyless signing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -63,9 +86,11 @@ jobs:
       - name: UI
         working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
-      - name: Binaries
+      - id: bin
+        name: Binaries
         run: |
           v=${GITHUB_REF_NAME#v}
+          echo "version=$v" >>"$GITHUB_OUTPUT"
           mkdir dist
           for os in linux darwin; do
             for arch in amd64 arm64; do
@@ -75,7 +100,38 @@ jobs:
             done
           done
           cp deploy/bootstrap.sh dist/
-          cd dist && sha256sum -- * > SHA256SUMS
+          # bootstrap.sh --verify installs from this one (the job files and
+          # install.sh), not from GitHub's generated archive.
+          git archive --format=tar.gz --prefix="flotila-$v/" -o "dist/flotila_${v}_source.tar.gz" HEAD
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: SBOM of the binaries
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: build
+          format: spdx-json
+          output-file: dist/flotila_${{ steps.bin.outputs.version }}_binaries.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM of the image (linux/amd64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/flotila@${{ needs.images.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: dist/flotila_${{ steps.bin.outputs.version }}_image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Checksums and signatures
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          for f in SHA256SUMS flotila_*.tar.gz; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+          ls -l
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}

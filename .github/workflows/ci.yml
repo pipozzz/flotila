@@ -54,6 +54,106 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-dist
+          path: internal/server/ui/dist
+          retention-days: 3
+
+  # Known vulnerabilities in dependencies: govulncheck fails only on those
+  # reachable from our code (its default), npm audit on high or critical
+  # ones in what ships (no dev dependencies: the docs site has none).
+  vulns:
+    name: dependency vulnerabilities
+    runs-on: ubuntu-latest
+    env:
+      GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run "$GOVULNCHECK" ./...
+      - name: govulncheck (terraform provider)
+        working-directory: terraform-provider-flotila
+        run: go run "$GOVULNCHECK" ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm audit (web)
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+      - name: npm audit (docs)
+        working-directory: docs
+        run: npm audit --omit=dev --audit-level=high
+
+  # The UI's demo (?mock) in headless Chrome: the first run of a new user
+  # and the accessibility check gate the change; the visual comparison only
+  # reports (text rendering differs between machines), its diff images are
+  # an artifact. Chrome is the pinned chromedp/headless-shell image the
+  # visual baselines were made with (test/ui/chrome-docker.sh).
+  ui-checks:
+    name: UI first run + accessibility
+    needs: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHROME: test/ui/chrome-docker.sh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-dist
+          path: internal/server/ui/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: pull Chrome
+        run: test/ui/chrome-docker.sh --pull
+      - name: first run
+        run: node test/ui/first-run.mjs --screens /tmp/first-run
+      - name: accessibility
+        run: node test/ui/a11y.mjs
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-run-screens
+          path: |
+            /tmp/first-run
+            /tmp/flotila-first-run-failed.png
+          if-no-files-found: ignore
+
+  ui-visual:
+    name: UI visual comparison (informational)
+    needs: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHROME: test/ui/chrome-docker.sh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-dist
+          path: internal/server/ui/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: pull Chrome
+        run: test/ui/chrome-docker.sh --pull
+      - id: visual
+        name: visual comparison
+        continue-on-error: true
+        run: node test/ui/visual.mjs --out /tmp/visual
+      - if: steps.visual.outcome != 'success'
+        run: echo "::warning::the UI looks different from test/ui/visual/baseline (see the ui-visual-report artifact; node test/ui/visual.mjs --update when it is meant to)"
+      - if: steps.visual.outcome != 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-visual-report
+          path: /tmp/visual
+          retention-days: 14
 
   edge:
     name: edge image (deploy/caddy)
@@ -165,4 +265,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck -s sh deploy/*.sh internal/render/*.sh
+      - run: shellcheck -s sh deploy/*.sh internal/render/*.sh docs/public/cli.sh test/ui/*.sh

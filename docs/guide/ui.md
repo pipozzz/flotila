@@ -100,8 +100,10 @@ node test/ui/first-run.mjs --screens /tmp/fr  # and a PNG per step
 ```
 
 It needs Node 22 and Chrome or Chromium (`CHROME` points to another
-binary; the script's header has a wrapper that runs the
-`chromedp/headless-shell` image instead). `--url
+binary; `CHROME=test/ui/chrome-docker.sh` runs the pinned
+`chromedp/headless-shell` image instead, as CI does). CI runs it on every
+change (`ui-checks`), and a failure fails the change; the screenshots of
+the steps are the run's `first-run-screens` artifact then. `--url
 https://admin.example.com --token <install token>` walks a real control
 plane that has no users yet, such as a node just set up with
 `bootstrap.sh --single-node`; `FIRST_RUN_REPO`, `FIRST_RUN_REPO_KEY` and
@@ -143,12 +145,14 @@ are loaded. Chrome rasterizes on one thread without partial tiles. Text
 rendering still differs between Chrome builds and systems, so make and
 check baselines with the same browser: the reference is the
 `chromedp/headless-shell:160.0.8195.45` image through the wrapper in
-`test/ui/first-run.mjs`'s header (`CHROME=./chrome-docker`).
+`test/ui/chrome-docker.sh` (`CHROME=test/ui/chrome-docker.sh`).
 
-CI does not run it yet. Wired up, it would be one job after the UI build
-in `.github/workflows/ci.yml`: build the UI, run `node test/ui/visual.mjs`
-with `CHROME` set to that wrapper (Docker is on GitHub's runners), and
-upload `test/ui/visual/out/` as an artifact when it fails.
+CI runs it on every change (`ui-visual` in `.github/workflows/ci.yml`,
+after the UI build, with `CHROME=test/ui/chrome-docker.sh`: that image,
+pinned by digest) for information only: a difference is a warning, not a
+failure, and the report is the `ui-visual-report` artifact of the run.
+Look at it when a change touches the UI; update the baselines with
+`--update` (made with the same wrapper) when the change is meant.
 
 ## Accessibility
 
@@ -218,7 +222,9 @@ It exits 1 on any violation not in `test/ui/a11y-allow.json`, a list of
 `{rule, page, match, reason}` (page and match are substrings of the
 reported page and element); every entry needs a reason, and an entry that
 no longer matches anything fails the run too, so the list stays honest.
-Chrome comes from `CHROME` like the other scripts in `test/ui/`.
+Chrome comes from `CHROME` like the other scripts in `test/ui/`. CI runs
+it after the first run in the same job (`ui-checks`), and a violation
+fails the change.
 
 ## Large fleets
 

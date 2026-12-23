@@ -44,9 +44,22 @@ them one node at a time, servers first. By hand: one server at a time,
 following HashiCorp's upgrade guides. New nodes get the versions pinned in
 bootstrap.sh.
 
+To check the new release's signatures first, run it with `--verify`
+(cosign v3 on the node; see [Verify the release](/guide/install#verify-the-release)):
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --version 0.28.0 --verify
+```
+
+The first node keeps it for later runs, so upgrades from the UI verify
+too; with cosign missing or a signature that does not verify, the upgrade
+stops before anything changes.
+
 ## Other clusters
 
-Run the new release's `deploy/install.sh` with the same environment as at
+Check the release first ([Verify the release](/guide/install#verify-the-release):
+`cosign verify` of the image, `cosign verify-blob` of `SHA256SUMS`), then
+run the new release's `deploy/install.sh` with the same environment as at
 install (`NOMAD_TOKEN`, `FLOTILA_IMAGE`, `FLOTILA_TOKEN`, …). Swapping only
 the image (`nomad job run -var image=… deploy/jobs/flotila.nomad.hcl`) is
 enough only when the release notes say only the control plane changed.
