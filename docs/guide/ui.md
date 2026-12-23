@@ -237,7 +237,8 @@ through each page: every visible control must be reached, look different
 with focus, and not be off screen (also at 390 px, with the menu). The
 main dialogs (command palette, new project, add user, pause, clone and
 delete an app, delete a database, revoke a token, two-factor setup) are
-opened with Enter and checked for focus moving in, Tab staying inside,
+opened with Enter (the shortcuts list and the page's actions with **?**
+and **.**) and checked for focus moving in, Tab staying inside,
 Escape and where focus goes back.
 
 It exits 1 on any violation not in `test/ui/a11y-allow.json`, a list of
@@ -421,6 +422,54 @@ them).
 
 The same search is `flotila open TERM` in the [CLI](/guide/cli#open-in-the-browser) and
 the `search` tool of the [MCP endpoint](/guide/mcp).
+
+### Actions for the page you are on
+
+On an app, a database, an environment or a project page the palette
+starts with a group for that page (**This app: web**, …). Press **.**
+to open the palette with that group alone (Backspace in the empty field
+or the chip shows everything again). What a group holds:
+
+- **App:** **Roll back to the previous deploy** (the newest earlier
+  deploy with another image in the [deploy history](/guide/concepts):
+  its build for a git app, else its image; settings stay as they are),
+  **Redeploy**, **Restart** (instances restarted in place),
+  **Pause**/**Resume**, **Scale** a service (a count, one PATCH), **Set an
+  env variable** (`KEY=value`: one env change and a rolling deploy),
+  open or copy each of its URLs, the Logs, Deploys, Shell, Builds,
+  Metrics and Settings tabs, and Edit. An app that deploys another app's
+  builds has no rollback here (deploy an older build of that app).
+- **Database:** copy the connection command (`flotila proxy …`; for
+  postgres, mysql and mariadb also `flotila db connect …`), the SQL
+  console, **Back up now**, its backups and logs, and Edit.
+- **Environment / project:** a new app, a new database or an app from a
+  template there (per environment on the project page).
+
+Rollback, restart and pause ask first; scaling and env changes ask for
+their value in a small dialog. Everything goes through the same API calls
+as the app page, so roles, approvals of protected environments and deploy
+freezes apply (a refused change says why in the dialog). Actions a viewer
+may not run are not listed.
+
+### Keyboard shortcuts
+
+| Keys | What it does |
+| --- | --- |
+| **Ctrl+K** / **⌘K** | Open or close the command palette |
+| **/** | Search (the palette) |
+| **.** | The palette with this page's actions only |
+| **?** | The list of shortcuts |
+| **g** then **o** | Overview |
+| **g** then **p** | Projects (on the overview) |
+| **g** then **l** | Logs of this app or database, else central logs (of this project) |
+| **g** then **e** | Events (of this project) |
+| **g** then **s** | Settings of this app, database or project (when you may change them) |
+
+The second key of a **g** pair must follow within a second. Shortcuts
+are off while you type in a field or the terminal, with Alt, Ctrl or ⌘
+held (except Ctrl/⌘K) and while a dialog is open. The list is in
+`web/src/lib/shortcuts.js`; "Keyboard shortcuts" in the palette and its
+footer open it too.
 
 ## Notes
 

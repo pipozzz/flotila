@@ -2,13 +2,18 @@
   // ⌘K / Ctrl+K: jump anywhere, run quick actions. ARIA combobox + listbox.
   // Typed text is searched on the server (GET /api/search: everything the
   // caller can see, ranked); pages and actions are matched here. Opened
-  // results are kept as recent items in localStorage.
+  // results are kept as recent items in localStorage. A group at the top
+  // acts on the page open now (an app, a database, an environment or a
+  // project); "." opens the palette with that group alone. The window's
+  // other shortcuts (lib/shortcuts.js: "g o", "g l", …, "?") live here too.
   import Icon from './Icon.svelte'
   import Health from './Health.svelte'
   import Modal from './Modal.svelte'
-  import { fleet, can } from '../lib/data.svelte.js'
-  import { href, go } from '../lib/router.svelte.js'
-  import { appHealth, dbHealth, dbKind } from '../lib/format.js'
+  import { fleet, can, refresh } from '../lib/data.svelte.js'
+  import ShortcutHelp from './ShortcutHelp.svelte'
+  import { href, go, route } from '../lib/router.svelte.js'
+  import { pageContext, jump, typing, dialogOpen } from '../lib/shortcuts.js'
+  import { appHealth, dbHealth, dbKind, ago } from '../lib/format.js'
   import { setTheme } from '../lib/theme.svelte.js'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -17,6 +22,8 @@
 
   let { open = $bindable(false), onlogout } = $props()
   let q = $state('')
+  let ctxOnly = $state(false) // opened with "." : this page's actions only
+  let helpOpen = $state(false)
   let active = $state(0)
   let input = $state()
   let listEl = $state()
@@ -77,22 +84,52 @@
       health: a ? appHealth(a) : d ? dbHealth(d) : undefined, run: () => { remember(r); go(r.url) } }
   }
 
-  // Confirmation of a redeploy started from the palette.
-  let redeployApp = $state(null)
-  let redeployOpen = $state(false)
+  // A confirmation (or one value: a count, KEY=value) for an action
+  // started from the palette, in a Modal: { title, text, detail, confirm,
+  // icon, danger, input: { label, value, type, min, max, hint },
+  // check(value) → error, run(value) }. loading while it is read.
+  let ask = $state(null)
+  let askOpen = $state(false)
+  let askValue = $state('')
+  let askError = $state('')
   let busy = $state(false)
-  async function redeploy() {
-    const a = redeployApp
+  function confirmThen(a) { ask = a; askValue = a.input?.value ?? ''; askError = ''; askOpen = true }
+  async function confirmAsk(e) {
+    e?.preventDefault()
+    const a = ask
+    if (!a?.run || busy) return
+    const v = a.input?.type === 'number' ? String(askValue ?? '').trim() : String(askValue ?? '')
+    askError = a.check?.(v) ?? ''
+    if (askError) return
     busy = true
     try {
-      await api.patchApp(a.id, { restarted: new Date().toISOString() })
-      toast(`Redeploy of ${a.title} started`)
-      redeployOpen = false
-      go(href.app(a.id, 'deploys'))
-    } catch (e) {
-      if (!e.held) toast(e.message, 'bad')
-      redeployOpen = false
+      await a.run(v)
+      askOpen = false
+    } catch (err) {
+      if (err.held) askOpen = false
+      else askError = err.message
     } finally { busy = false }
+  }
+  const redeployAsk = (r) => ({
+    title: `Redeploy ${r.title}?`, icon: 'rotate', confirm: 'Redeploy',
+    text: 'Every instance is replaced, one by one, like a deploy of the same settings; an image tagged latest is pulled again.', detail: r.id,
+    run: async () => {
+      await api.patchApp(r.id, { restarted: new Date().toISOString() })
+      toast(`Redeploy of ${r.title} started`)
+      go(href.app(r.id, 'deploys'))
+    },
+  })
+  // Go to a page, then focus (and show) a heading of it when it has one.
+  function goFocus(to, focus) {
+    go(to)
+    if (!focus) return
+    let tries = 0
+    const step = () => {
+      const h = document.getElementById(focus)
+      if (!h) { if (++tries < 40) setTimeout(step, 50); return }
+      h.tabIndex = -1; h.focus({ preventScroll: true }); h.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+    setTimeout(step, 60)
   }
   const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
   // Quick actions for the best app and database results.
@@ -101,7 +138,7 @@
     for (const r of results.filter((x) => x.type === 'app').slice(0, 2)) {
       out.push({ group: 'Quick actions', icon: 'logs', title: `Logs: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.app(r.id, 'logs')) } })
       if (can.deploy(r.id)) {
-        out.push({ group: 'Quick actions', icon: 'rotate', title: `Redeploy: ${r.title}`, sub: 'replace every instance, like a deploy', run: () => { redeployApp = r; redeployOpen = true } })
+        out.push({ group: 'Quick actions', icon: 'rotate', title: `Redeploy: ${r.title}`, sub: 'replace every instance, like a deploy', run: () => confirmThen(redeployAsk(r)) })
         out.push({ group: 'Quick actions', icon: 'terminal', title: `Shell: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.app(r.id, 'shell')) } })
       }
     }
@@ -110,6 +147,141 @@
         out.push({ group: 'Quick actions', icon: 'code', title: `SQL console: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.db(r.id, 'console')) } })
     return out
   }
+
+  // ---- this page's actions ----
+  const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+  const path = (id) => id.replaceAll('--', '/')
+  // Roll back: the newest deploy before the current one with another image
+  // (deploy history), as its build for a git app, else its image.
+  async function rollbackAsk(a) {
+    const name = a?.name ?? path(ctx.id), id = ctx.id
+    confirmThen({ title: `Roll back ${name}?`, icon: 'rotate', loading: true, text: 'Reading the deploy history…' })
+    const mine = ask
+    try {
+      const list = await api.appDeploys(id)
+      if (ask !== mine) return // another action asked since
+      const i = Math.max(0, list.findIndex((d) => d.current))
+      const cur = list[i]
+      const prev = list.slice(i + 1).find((d) => d.image && d.image !== cur?.image)
+      const git = !!a?.builds
+      if (!prev || (git && !prev.build)) {
+        ask = { title: `Roll back ${name}?`, icon: 'rotate', text: git ? 'No earlier deploy of another build is recorded. The Deploys tab lists what each deploy changed.' : 'No earlier deploy with another image is recorded. The Deploys tab lists what each deploy changed.' }
+        return
+      }
+      ask = {
+        title: `Roll back ${name}?`, icon: 'rotate', confirm: 'Roll back', danger: true,
+        text: `Goes back to deploy #${prev.seq} from ${ago(prev.time)}${prev.by ? ` by ${prev.by}` : ''}${git ? ` (build #${prev.build})` : ''}: every instance is replaced with its image. Other settings stay as they are now.`,
+        detail: prev.image,
+        run: async () => {
+          if (git) await api.deploy(id, prev.build)
+          else await api.patchApp(id, { image: prev.image })
+          toast(`Rolling ${name} back to deploy #${prev.seq}`)
+          go(href.app(id, 'deploys'))
+        },
+      }
+    } catch (e) {
+      if (ask === mine) ask = { title: `Roll back ${name}?`, icon: 'rotate', text: e.message }
+    }
+  }
+  const ctx = $derived(pageContext(route.current))
+  const context = $derived.by(() => {
+    const out = []
+    if (ctx.kind === 'app') {
+      const a = ctx.app, id = ctx.id, name = a?.name ?? path(id), group = `This app: ${name}`
+      const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
+      const tab = (icon, title, t, focus) => it(icon, title, () => goFocus(href.app(id, t), focus))
+      if (can.deploy(id)) {
+        if (!a?.from_app) it('rotate', 'Roll back to the previous deploy', () => rollbackAsk(a), 'confirm first: the previous image, settings stay')
+        it('rotate', 'Redeploy', () => confirmThen(redeployAsk({ id, title: name })), 'replace every instance, like a deploy')
+        it('rotate', 'Restart', () => confirmThen({
+          title: `Restart ${name}?`, icon: 'rotate', confirm: 'Restart', danger: true,
+          text: 'Every running instance is restarted in place with the same version; nothing is deployed. Requests can fail while an instance restarts.', detail: id,
+          run: async () => { await api.restartApp(id); toast(`Restarting ${name}`) },
+        }), 'restart the instances in place')
+        if (a?.paused) it('play', 'Resume', async () => {
+          try { await api.resumeApp(id); toast(`Resuming ${name}`); refresh() } catch (e) { if (!e.held) toast(e.message, 'bad') }
+        }, 'start the services with the counts they had')
+        else it('pause', 'Pause', () => confirmThen({
+          title: `Pause ${name}?`, icon: 'pause', confirm: 'Pause', danger: true,
+          text: 'Every service is scaled to 0 and its domains show the maintenance page until you resume it. Volumes, databases and backups stay. (To suspend its cron jobs too, use Pause on the app page.)', detail: id,
+          run: async () => { await api.pauseApp(id, false); toast(`${name} paused`); refresh() },
+        }), 'scale every service to 0 until resumed')
+        for (const sv of a?.services ?? []) it('scale', `Scale ${sv.name}…`, () => confirmThen({
+          title: `Scale ${sv.name}`, icon: 'scale', confirm: 'Scale',
+          text: `How many instances of ${sv.name} should run? A rolling deploy changes the count; autoscaling, if on, keeps its own bounds.`,
+          input: { label: 'Instances', type: 'number', min: 0, max: 100, value: String(sv.count ?? 1) },
+          check: (v) => (/^\d+$/.test(v) && +v <= 100 ? '' : 'A whole number from 0 to 100.'),
+          run: async (v) => {
+            await api.patchApp(id, { services: { [sv.name]: { count: +v } } })
+            toast(`${name}: ${sv.name} scaled to ${v}`); refresh()
+          },
+        }), `${sv.running ?? 0} of ${sv.count ?? 0} running`)
+        it('key', 'Set an env variable…', () => confirmThen({
+          title: `Set an env variable of ${name}`, icon: 'key', confirm: 'Set and deploy',
+          text: 'One change of the app\'s env (other keys stay), then a rolling deploy. The value is never shown again.',
+          input: { label: 'KEY=value', type: 'text', value: '', placeholder: 'FEATURE_X=on', hint: 'Letters, digits and _ in the key; everything after the first = is the value.' },
+          check: (v) => {
+            const k = v.split('=', 1)[0].trim()
+            if (!v.includes('=')) return 'Write it as KEY=value.'
+            return ENV_KEY.test(k) ? '' : 'The key: a letter or _ first, then letters, digits or _ (64 at most).'
+          },
+          run: async (v) => {
+            const i = v.indexOf('='), k = v.slice(0, i).trim()
+            await api.patchApp(id, { env: { [k]: v.slice(i + 1) } })
+            toast(`${k} set on ${name}: deploying`)
+          },
+        }), 'KEY=value, one change')
+      }
+      for (const d of (a?.domains ?? []).slice(0, 3)) {
+        const url = `https://${d}`
+        it('globe', `Open ${url}`, () => window.open(url, '_blank', 'noopener'))
+        it('copy', `Copy ${url}`, async () => {
+          try { await navigator.clipboard.writeText(url); toast('URL copied') } catch { toast('Copying is not allowed here', 'bad') }
+        })
+      }
+      tab('logs', 'Logs', 'logs')
+      tab('rollout', 'Deploys', 'deploys')
+      if (can.deploy(id)) tab('terminal', 'Shell', 'shell')
+      if (a?.builds) tab('hammer', 'Builds', 'builds')
+      tab('chart', 'Metrics', 'overview', 'h-m')
+      tab('settings', 'Settings', 'config')
+      if (can.deploy(id)) it('settings', 'Edit', () => go(href.editApp(id)), 'image, services, domains, env')
+    } else if (ctx.kind === 'db') {
+      const d = ctx.db, id = ctx.id, name = d?.name ?? path(id), group = `This database: ${name}`
+      const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
+      const kind = d?.kind
+      const copy = (cmd, what) => async () => {
+        try { await navigator.clipboard.writeText(cmd); toast(`${what} copied`) } catch { toast('Copying is not allowed here', 'bad') }
+      }
+      const tunnel = `flotila proxy ${path(id)}`
+      it('copy', 'Copy the connection command', copy(tunnel, 'Command'), `${tunnel}: a local port tunnelled to it`)
+      if (['postgres', 'mysql', 'mariadb'].includes(kind)) {
+        const c = `flotila db connect ${path(id)}`
+        it('copy', 'Copy the command for a temporary login', copy(c, 'Command'), `${c}: your own user for a while`)
+      }
+      if (consoleKinds.includes(kind) && can.deploy(id)) it('code', 'SQL console', () => go(href.db(id, 'console')))
+      const backups = !dbKind[kind]?.noBackup
+      if (backups && d?.backup && can.deploy(id)) it('upload', 'Back up now', async () => {
+        try { await api.backupNow(id); toast('Backup started: the snapshot shows up in Backups when it is done') } catch (e) { toast(e.message, 'bad') }
+      }, 'a snapshot now, besides the schedule')
+      if (backups) it('shield', 'Backups', () => go(href.db(id, 'backups')), 'snapshots and restore')
+      it('logs', 'Logs', () => go(href.db(id, 'logs')))
+      if (can.deploy(id)) it('settings', 'Edit', () => go(href.editDB(id)), 'version, resources, backups, settings')
+    } else if (ctx.kind === 'env' || ctx.kind === 'project') {
+      const p = fleet.projects.find((x) => x.name === ctx.project)
+      const envs = ctx.kind === 'env' ? [ctx.env] : p?.environments ?? []
+      if (can.deploy(ctx.project))
+        for (const e of envs) {
+          const group = ctx.kind === 'env' ? `This environment: ${ctx.project} / ${e}` : `This project: ${ctx.project}`
+          const where = ctx.kind === 'env' ? 'here' : `in ${e}`
+          out.push({ group, icon: 'plus', title: `New app ${where}`, run: () => go(href.newApp(ctx.project, e)) })
+          out.push({ group, icon: 'db', title: `New database ${where}`, run: () => go(href.newDB(ctx.project, e)) })
+          out.push({ group, icon: 'template', title: `From a template ${where}`, run: () => go(href.fromTemplate(ctx.project, e)) })
+        }
+      if (ctx.kind === 'env' && can.admin(ctx.project)) out.push({ group: `This environment: ${ctx.project} / ${ctx.env}`, icon: 'settings', title: 'Project settings', run: () => go(href.project(ctx.project)) })
+    }
+    return out
+  })
 
   // Pages and actions matched in the browser.
   const pages = $derived.by(() => {
@@ -151,6 +323,7 @@
       { group: 'Actions', icon: 'moon', title: 'Dark theme', run: () => setTheme('dark') },
       { group: 'Actions', icon: 'monitor', title: 'System theme', run: () => setTheme('system') },
       ...(recent.length ? [{ group: 'Actions', icon: 'x', title: 'Clear recent items', run: forgetRecent }] : []),
+      { group: 'Actions', icon: 'info', title: 'Keyboard shortcuts', sub: 'press ? anywhere', run: () => { helpOpen = true } },
       { group: 'Actions', icon: 'logout', title: 'Sign out', run: () => onlogout?.() },
     )
     return out
@@ -183,19 +356,22 @@
   const tail = ['Quick actions', 'Go to', 'Create', 'Actions']
   const results = $derived.by(() => {
     const query = q.trim().toLowerCase()
+    const here = query ? context.filter((it) => score(it.title, query) > 0) : context
     let list
-    if (!query) {
-      list = [...recent.map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create' && p.group !== 'Project settings')]
+    if (ctxOnly) list = here
+    else if (!query) {
+      list = [...here, ...recent.map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create' && p.group !== 'Project settings')]
     } else {
       const found = remote.q.toLowerCase() === query && !remote.failed ? remote.results : localEntities(query)
       const local = pages.map((it) => ({ it, s: score(it.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
       const perGroup = {}
-      list = [...found.map((r) => entity(r)), ...actionsFor(found),
+      list = [...here, ...found.map((r) => entity(r)), ...actionsFor(found),
         ...local.filter(({ it }) => (perGroup[it.group] = (perGroup[it.group] ?? 0) + 1) <= 8).map((x) => x.it)]
     }
-    // One block per group: result groups in the order of their best match
-    // (the server ranks), then actions and pages.
-    const rank = (g) => (tail.includes(g) ? 1000 + tail.indexOf(g) : list.findIndex((it) => it.group === g))
+    // One block per group: this page's actions first, result groups in the
+    // order of their best match (the server ranks), then actions and pages.
+    const head = context[0]?.group
+    const rank = (g) => (g === head ? -1 : tail.includes(g) ? 1000 + tail.indexOf(g) : list.findIndex((it) => it.group === g))
     return list.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it.group) - rank(b.it.group) || a.i - b.i).map((x) => x.it).slice(0, 60)
   })
   const grouped = $derived.by(() => {
@@ -218,7 +394,7 @@
       openedAt = location.hash
       wasOpen = true
       q = ''; recent = loadRecent(); queueMicrotask(() => input?.focus())
-    } else if (wasOpen) { wasOpen = false; restoreFocus() }
+    } else if (wasOpen) { wasOpen = false; ctxOnly = false; restoreFocus() }
   })
   function restoreFocus() {
     const o = opener, at = openedAt
@@ -241,6 +417,8 @@
 
   function run(it) { open = false; it.run() }
   function key(e) {
+    // Backspace in an empty field leaves "this page only".
+    if (ctxOnly && e.key === 'Backspace' && !q) { e.preventDefault(); ctxOnly = false; return }
     if (!results.length) { if (e.key === 'Escape') open = false; return }
     if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % results.length }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + results.length) % results.length }
@@ -250,12 +428,32 @@
     else if (e.key === 'Escape') { open = false }
   }
   const typeLabel = (t) => t.replace('_', ' ')
+
+  // The window's shortcuts (lib/shortcuts.js). "g" waits a second for the
+  // second key. None while typing, with a modifier, or under a dialog.
+  let gAt = 0
+  function globalKey(e) {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+      // Not over a native modal dialog: the palette would sit under it.
+      if (!document.querySelector('dialog[open]')) { e.preventDefault(); ctxOnly = false; open = !open }
+      return
+    }
+    if (open || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || typing() || dialogOpen()) { gAt = 0; return }
+    const g = gAt && Date.now() - gAt < 1000
+    gAt = 0
+    if (g) {
+      const j = jump(e.key.toLowerCase(), route.current)
+      if (j) { e.preventDefault(); goFocus(j.to, j.focus) }
+      return
+    }
+    if (e.key === 'g') { gAt = Date.now(); return }
+    if (e.key === '/') { e.preventDefault(); ctxOnly = false; open = true }
+    else if (e.key === '.') { e.preventDefault(); ctxOnly = context.length > 0; open = true }
+    else if (e.key === '?') { e.preventDefault(); helpOpen = true }
+  }
 </script>
 
-<svelte:window onkeydown={(e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); open = !open }
-  else if (e.key === '/' && !open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) { e.preventDefault(); open = true }
-}} />
+<svelte:window onkeydown={globalKey} />
 
 {#if open}
   <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh] backdrop-blur-sm" role="presentation"
@@ -263,7 +461,8 @@
     <div class="animate-rise w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={trap}>
       <div class="flex items-center gap-3 border-b border-line px-4">
         <span class="text-faint"><Icon name="search" class="size-[18px]" /></span>
-        <input bind:this={input} bind:value={q} onkeydown={key} placeholder="Search apps, databases, domains, projects, checks or actions…" maxlength="100"
+        {#if ctxOnly}<button type="button" tabindex="-1" class="chip shrink-0 !text-accent" title="Search everything (Backspace)" onclick={() => { ctxOnly = false; input?.focus() }}>{context[0]?.group}<Icon name="x" class="size-3" /></button>{/if}
+        <input bind:this={input} bind:value={q} onkeydown={key} placeholder={ctxOnly ? 'Actions for this page…' : 'Search apps, databases, domains, projects, checks or actions…'} maxlength="100"
           class="h-14 flex-1 bg-transparent text-[16px] text-ink placeholder:text-faint focus:outline-none"
           role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={results.length ? `cmdk-${active}` : undefined} aria-autocomplete="list" />
         {#if searching}<span class="text-[11px] text-faint" aria-live="polite">searching…</span>{/if}
@@ -287,20 +486,39 @@
             </div>
           {/each}
         {:else}
-          <p class="px-3 py-10 text-center text-sm text-muted">{searching ? 'Searching…' : `Nothing found for “${q}”.`}</p>
+          <p class="px-3 py-10 text-center text-sm text-muted">{ctxOnly ? `No action of this page matches “${q}”.` : searching ? 'Searching…' : `Nothing found for “${q}”.`}</p>
         {/each}
       </div>
       <div class="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-faint">
-        <span><kbd class="mono">↑↓</kbd> navigate</span><span><kbd class="mono">↵</kbd> open</span><span><kbd class="mono">/</kbd> or <kbd class="mono">⌘K</kbd> anywhere</span><span class="ml-auto">flotila</span>
+        <span><kbd class="mono">↑↓</kbd> navigate</span><span><kbd class="mono">↵</kbd> open</span><span><kbd class="mono">/</kbd> or <kbd class="mono">⌘K</kbd> anywhere</span><span><kbd class="mono">.</kbd> this page</span>
+        <button type="button" tabindex="-1" class="ml-auto hover:text-ink" onclick={() => { open = false; helpOpen = true }}><kbd class="mono">?</kbd> all shortcuts</button>
       </div>
     </div>
   </div>
 {/if}
 
-<Modal bind:open={redeployOpen} title="Redeploy {redeployApp?.title}?">
-  Every instance of <span class="mono">{redeployApp?.id}</span> is replaced, one by one, like a deploy of the same settings; an image tagged <span class="mono">latest</span> is pulled again.
+<Modal bind:open={askOpen} title={ask?.title ?? ''}>
+  {#if ask}
+    <form id="cmdk-ask" onsubmit={confirmAsk} novalidate>
+      <p>{ask.text}</p>
+      {#if ask.detail}<p class="mono mt-2 break-all text-[12.5px] text-ink">{ask.detail}</p>{/if}
+      {#if ask.input}
+        <label class="mt-3 block text-[12.5px] font-medium text-ink" for="cmdk-ask-input">{ask.input.label}</label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input id="cmdk-ask-input" class="input mt-1 w-full {ask.input.type === 'text' ? 'mono' : ''}" type={ask.input.type} min={ask.input.min} max={ask.input.max}
+          placeholder={ask.input.placeholder} bind:value={askValue} autocomplete="off" spellcheck="false" autofocus
+          aria-invalid={askError ? 'true' : undefined} aria-describedby={askError ? 'cmdk-ask-err' : ask.input.hint ? 'cmdk-ask-hint' : undefined} />
+        {#if ask.input.hint && !askError}<p id="cmdk-ask-hint" class="mt-1 text-[12px] text-faint">{ask.input.hint}</p>{/if}
+      {/if}
+      {#if askError}<p id="cmdk-ask-err" class="mt-2 text-[12.5px] text-bad" role="alert">{askError}</p>{/if}
+    </form>
+  {/if}
   {#snippet footer()}
-    <button type="button" class="btn-ghost" onclick={() => (redeployOpen = false)}>Cancel</button>
-    <button type="button" class="btn-primary" disabled={busy} onclick={redeploy}><Icon name="rotate" class="size-3.5" />{busy ? 'Redeploying…' : 'Redeploy'}</button>
+    <button type="button" class="btn-ghost" onclick={() => (askOpen = false)}>{ask?.run ? 'Cancel' : 'Close'}</button>
+    {#if ask?.run}
+      <button type="submit" form="cmdk-ask" class={ask.danger ? 'btn-danger' : 'btn-primary'} disabled={busy}><Icon name={ask.icon ?? 'check'} class="size-3.5" />{busy ? 'Working…' : ask.confirm}</button>
+    {/if}
   {/snippet}
 </Modal>
+
+<ShortcutHelp bind:open={helpOpen} />

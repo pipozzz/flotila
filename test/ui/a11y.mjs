@@ -350,9 +350,12 @@ const fixed = [
   { name: 'dashboards', route: '#/dashboards/shop' },
 ]
 // The main dialogs: the page, how to open it, and an action before Escape.
-// open: the text (or aria-label) of the button that opens it.
+// open: the text (or aria-label) of the button that opens it; key: a
+// keyboard shortcut that opens it instead (focus on the page's heading).
 const dialogs = [
   { name: 'command palette', page: 'overview', open: 'Search…' },
+  { name: 'keyboard shortcuts', page: 'overview', key: '?' },
+  { name: 'page actions', page: 'app', key: '.' },
   { name: 'new project', page: 'overview', open: 'New project' },
   { name: 'add user', page: 'users', open: 'Add user' },
   { name: 'app delete', page: 'app-config', open: 'Delete' },
@@ -526,7 +529,12 @@ async function checkKeyboard(p, page, theme) {
 // Shift+Tab stay inside, Escape closes, focus returns.
 async function checkDialog(p, d, theme) {
   const page = `${d.page} › dialog ${d.name}`
-  const opened = await p.js(`(() => {
+  const opened = d.key ? await p.js(`(() => {
+    const h = document.querySelector('main h1')
+    if (!h) return null
+    h.tabIndex = -1; h.focus()
+    return 'the key ' + ${q(d.key)}
+  })()`) : await p.js(`(() => {
     const want = ${q(d.open)}
     const all = [...document.querySelectorAll('button,a[href],[role=button]')].filter(__a11y.visible)
     const label = (e) => [__a11y.norm(e.innerText), __a11y.norm(e.getAttribute('aria-label'))]
@@ -537,8 +545,8 @@ async function checkDialog(p, d, theme) {
     el.focus()
     return __a11y.describe(el)
   })()`)
-  if (!opened) { report(page, theme, { rule: 'dialog-setup', el: d.open, detail: 'the button that opens it was not found (update the dialogs list in a11y.mjs)' }); return }
-  await p.key('Enter')
+  if (!opened) { report(page, theme, { rule: 'dialog-setup', el: d.open ?? d.key, detail: 'the button that opens it was not found (update the dialogs list in a11y.mjs)' }); return }
+  await p.key(d.key ?? 'Enter')
   try { await p.until('dialog open', `!!document.querySelector(${q(DIALOG)})`, 4000) } catch {
     report(page, theme, { rule: 'dialog-setup', el: opened, detail: 'Enter on it opened no dialog' }); return
   }
