@@ -33,6 +33,7 @@ end.
 | API tokens, deploy hooks, invites, badge and calendar feed tokens | stored by their hash only; the secret is shown once | nobody can read them back |
 | Session signing key | `flotila/system` | the control plane |
 | Backup repository password and S3 keys | `nomad/jobs` in the `flotila-system` namespace | backup, restore and snapshot jobs, and the control plane |
+| The key that signs join tokens for new client nodes | `flotila/cluster/join` | the control plane; new nodes get only [short-lived tokens](/guide/autoscaling#security) |
 
 Nomad keeps variables encrypted in its Raft state. A task reads only the
 paths of its own job, group and task (and the namespace-wide `nomad/jobs`,
@@ -269,7 +270,10 @@ data.
 
 **With a join command.** The command `bootstrap.sh --join-command` prints
 carries a token (24 hours) that reads the cluster's join bundle: gossip
-keys and agent certificates. Treat it like a password until it expires.
+keys and agent certificates. A command from **Add node** carries a join
+token flotila signs (24 hours), which reads only the client bundle; a
+cloud server that cluster autoscaling makes gets one for itself in its
+user data (30 minutes). Treat each like a password until it expires.
 
 ## Known limits
 

@@ -190,7 +190,7 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		v.Quorum = voters/2 + 1
 		sort.Slice(v.Servers, func(i, j int) bool { return v.Servers[i].Name < v.Servers[j].Name })
 	}
-	if _, _, _, err := s.store.ClusterJoin(); err == nil {
+	if _, err := s.store.ClusterJoin(); err == nil {
 		v.JoinAvailable = true
 	}
 	for p := range pools {
@@ -313,8 +313,9 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 }
 
 // joinCommand prints a command that joins a new machine as a client node:
-// the cluster's join token (reads only the client bundle), the servers' key
-// pin and a 24 h introduction token for the pool.
+// a 24 h join JWT (logs in as a token that reads only the client bundle),
+// the servers' key pin and a 24 h introduction token for the pool. Clusters
+// not migrated yet get their long-lived token instead (legacy_token).
 func (s *Server) joinCommand(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Pool string `json:"pool"`
@@ -328,7 +329,7 @@ func (s *Server) joinCommand(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("pool: letters, digits, - and _"))
 		return
 	}
-	token, pin, script, err := s.store.ClusterJoin()
+	js, err := s.store.ClusterJoin()
 	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 409, errors.New("no join settings (flotila/cluster/join): clusters made with bootstrap.sh v0.3.0 or newer (with TLS) have them; run bootstrap.sh again on the first node"))
 		return
@@ -342,19 +343,27 @@ func (s *Server) joinCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ttl := 24 * time.Hour
+	token, _, err := joinCredential(js, "join-command-"+body.Pool, ttl, time.Now())
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	intro, _, err := s.nomad.ACLIdentity().CreateClientIntroductionToken(&api.ACLIdentityClientIntroductionTokenRequest{TTL: ttl, NodePool: body.Pool}, nil)
 	if err != nil {
 		httpErr(w, 502, fmt.Errorf("introduction token: %w", err))
 		return
 	}
 	q := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
-	args := []string{"--join " + hostOf(leader), "--join-token " + q(token), "--pin " + q(pin), "--intro-token " + q(intro.JWT), "--client"}
+	args := []string{"--join " + hostOf(leader), "--join-token " + q(token), "--pin " + q(js.Pin), "--intro-token " + q(intro.JWT), "--client"}
 	if body.Pool != "default" {
 		args = append(args, "--node-pool "+q(body.Pool))
 	}
 	if !body.Edge {
 		args = append(args, "--no-edge")
 	}
-	cmd := "curl -fsSL " + q(script) + " | sudo sh -s -- \\\n  " + strings.Join(args, " \\\n  ")
-	writeJSON(w, map[string]any{"command": cmd, "pool": body.Pool, "edge": body.Edge, "expires": time.Now().Add(ttl).UTC()})
+	cmd := "curl -fsSL " + q(js.Script) + " | sudo sh -s -- \\\n  " + strings.Join(args, " \\\n  ")
+	writeJSON(w, map[string]any{"command": cmd, "pool": body.Pool, "edge": body.Edge, "expires": time.Now().Add(ttl).UTC(),
+		// The token in the command never expires: bootstrap.sh on the first
+		// node predates join JWTs (run it again there).
+		"legacy_token": js.Key == ""})
 }

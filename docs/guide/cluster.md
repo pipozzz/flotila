@@ -198,9 +198,15 @@ Docker, Nomad and Consul and joins the machine as a client node over
 verified TLS. Choose its node pool, and whether it runs the edge (public
 ports 80 and 443, [edge DNS](/guide/edge#edge-dns)).
 
-The command is valid for 24 hours and can join several machines. It
-carries secrets that let a machine join the cluster: share it only with
-whoever sets up the machine.
+The command is valid for 24 hours (the dialog shows until when) and can
+join several machines. It carries secrets that let a machine join the
+cluster: share it only with whoever sets up the machine. Both are made for
+this command: a join token flotila signs (bootstrap.sh logs it in as a
+Nomad token that lives 10 minutes and reads only the client join bundle)
+and an introduction token for the chosen pool. On a cluster whose first
+node last ran bootstrap.sh before v0.28.0 the join token never expires and
+the dialog says so: run bootstrap.sh there again (see
+[Cluster autoscaling](/guide/autoscaling#security)).
 
 It needs the join settings that bootstrap.sh v0.3.0 or newer stores on
 clusters with TLS (`flotila/cluster/join`). New Nomad **servers** join

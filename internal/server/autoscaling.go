@@ -629,9 +629,10 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 }
 
 // addNode creates a server whose user data joins it to the cluster as a
-// client of the group's pool, with an introduction token for its name only.
+// client of the group's pool, with a join JWT and an introduction token for
+// its name only, both valid until the server is deleted for not joining.
 func (s *Server) addNode(ctx context.Context, g *store.ScalingGroup, c cloud) (string, error) {
-	token, pin, script, err := s.store.ClusterJoin()
+	js, err := s.store.ClusterJoin()
 	if errors.Is(err, store.ErrNotFound) {
 		return "", errors.New("no join settings (flotila/cluster/join): run bootstrap.sh v0.3.0 or newer on the first node again (clusters with TLS only)")
 	} else if err != nil {
@@ -648,13 +649,22 @@ func (s *Server) addNode(ctx context.Context, g *store.ScalingGroup, c cloud) (s
 	b := make([]byte, 3)
 	rand.Read(b)
 	name := g.Name + "-" + hex.EncodeToString(b)
+	// Both credentials in the user data live only as long as a server may
+	// take to join: a join JWT for this server (logged in as a 10-minute
+	// token that reads the client bundle) and an introduction token bound
+	// to its name.
+	ttl := joinTimeout + 10*time.Minute
+	token, _, err := joinCredential(js, name, ttl, time.Now())
+	if err != nil {
+		return "", err
+	}
 	intro, _, err := s.nomad.ACLIdentity().CreateClientIntroductionToken(&api.ACLIdentityClientIntroductionTokenRequest{
-		TTL: joinTimeout + 10*time.Minute, NodeName: name, NodePool: g.NodePool,
+		TTL: ttl, NodeName: name, NodePool: g.NodePool,
 	}, nil)
 	if err != nil {
 		return "", fmt.Errorf("introduction token: %w", err)
 	}
-	ud := userData(script, joinIP, token, pin, intro.JWT, g.NodePool, g.ExtraArgs)
+	ud := userData(js.Script, joinIP, token, js.Pin, intro.JWT, g.NodePool, g.ExtraArgs)
 	if _, err := c.Create(ctx, g.Name, name, ud); err != nil {
 		// The error goes into the group's events and status: never with
 		// the join secrets, should a provider echo the user data back.

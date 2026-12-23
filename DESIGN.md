@@ -2108,10 +2108,20 @@ scheduler places by reservations: a pool can be full while idle. Servers
 the group made carry the label `flotila-group=<name>`, and only those are
 ever deleted; nodes are matched to servers by name (= hostname = Nomad node
 name). A new server's user data runs `bootstrap.sh --join --client
---node-pool`, with a non-expiring ACL token that reads only the client join
-bundle (bootstrap.sh keeps it with the pin and script URL in
-`flotila/cluster/join`) and an introduction token the control plane makes
-for that node name (so its policy has `node` write). The user data is
+--node-pool`, with a join JWT and an introduction token the control plane
+makes for that node name (so its policy has `node` write), both valid only
+as long as the server may take to join. The control plane cannot create
+ACL tokens (that needs a management token), so bootstrap.sh on the first
+node sets up a Nomad JWT auth method `flotila-join` trusting an ed25519 key
+it keeps with the pin and script URL in `flotila/cluster/join`; flotila
+signs JWTs with it on the stdlib (`server/jointoken.go`) and the new node
+logs one in as a 10-minute token with the policy `flotila-join-client`
+(read the client bundle only). That keeps every credential in user data
+short-lived without a rotation loop, and a JWT per server rather than one
+shared secret. Before v0.28.0 bootstrap.sh stored a non-expiring ACL token
+instead; the control plane still uses it while no key is stored, and the
+next bootstrap.sh run revokes it (by name, so repeating is safe), unless
+it installs a release older than join JWTs (`--version`). The user data is
 readable from the server's metadata service; containers are firewalled off
 it. No SSH from the control plane: nothing to keep in it but the Hetzner
 token, which is a cloud account of its own (`flotila/clouds/<name>`) that
@@ -2142,7 +2152,7 @@ image or script costs one server per attempt, not a pile of them.
 `server/cluster.go`. Nodes, Raft servers (autopilot health, so the
 control plane's policy has `operator` read), drain, eligibility. Adding a
 node prints the same client join command the autoscaler puts in user data,
-with a 24 h introduction token for the pool: the admin runs it on the new
+with a 24 h join JWT and a 24 h introduction token for the pool: the admin runs it on the new
 machine, so flotila needs no SSH access and keeps no keys. Removing a node
 purges it from Nomad only when it is down (a live one would register
 again); Raft servers are left to their own agents. Upgrades of the

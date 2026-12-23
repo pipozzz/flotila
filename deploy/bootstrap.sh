@@ -54,7 +54,8 @@ First node (Nomad + Consul server, flotila, edge):
                          until removed on the Components page)
 Next nodes (the first run prints this command):
   --join IP              private IP of a server
-  --join-token TOKEN     Nomad ACL token that reads the join bundle (24 h)
+  --join-token TOKEN     Nomad ACL token that reads the join bundle (24 h), or
+                         a join JWT from flotila (Add node, cluster autoscaling)
   --pin sha256//HASH     public key of the servers' HTTPS certificate
   --server | --client    role (default: server while there are fewer than 3)
   --node-pool NAME       Nomad node pool of this client (default: default;
@@ -218,7 +219,7 @@ check --public-ip "$O_PUBLIC_IP" "$IPV4"
 check --registry-address "$O_REG_ADDR" "$IPV4:[0-9]{1,5}"
 check --keys "$O_KEYS" '[A-Za-z0-9+/_=-]+:[A-Za-z0-9+/_=-]+'
 check --intro-token "$O_INTRO" '[A-Za-z0-9._-]+'
-check --join-token "$O_JTOKEN" '[0-9a-f-]{36}'
+check --join-token "$O_JTOKEN" '[0-9a-f-]{36}|[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+'
 check --pin "$O_PIN" 'sha256//[A-Za-z0-9+/]{43}='
 check --trusted "$O_TRUSTED" "$IPV4/[0-9]{1,2}(,$IPV4/[0-9]{1,2})*"
 check --image "$O_IMAGE" '[A-Za-z0-9._:/@-]+'
@@ -503,11 +504,11 @@ JOIN_POLICY='namespace "default" {
     }
   }
 }'
-# Clients (--client) read bootstrap/join-client: no server certificates. Cluster
-# autoscaling (flotila) joins nodes with a token that never expires and can read
-# only that bundle (no introduction token: flotila makes one per node); it is
-# kept in flotila/cluster/join with the pin. Join commands also read the 24 h
-# introduction token in bootstrap/join-intro.
+# Clients (--client) read bootstrap/join-client: no server certificates. flotila
+# (cluster autoscaling, Add node) joins clients with a JWT it signs per node or
+# command (autoscale_join below); the JWT logs in as a token that can read only
+# that bundle (no introduction token: flotila makes one per node). Join
+# commands also read the 24 h introduction token in bootstrap/join-intro.
 CLIENT_JOIN_POLICY='namespace "default" {
   variables {
     path "bootstrap/join-client" {
@@ -616,8 +617,18 @@ put_client_bundle() {
 		die "could not store the client join bundle"
 }
 
-# What flotila's cluster autoscaling needs to join a node: a token that reads
-# the client bundle (kept while it still works), the pin, and the script ref.
+# What flotila's cluster autoscaling and Add node need to join a client: the
+# pin, the script ref, and (#572) an ed25519 key flotila signs short-lived join
+# JWTs with. The Nomad JWT auth method flotila-join trusts its public half; its
+# binding rule gives a login the policy flotila-join-client (read the client
+# bundle) for at most 10 minutes. The key is kept across re-runs. The
+# long-lived token older runs stored ("flotila cluster autoscaling") is
+# revoked. A release older than join JWTs (--version) keeps that token.
+JOIN_JWT_SINCE=0.28.0
+join_jwt_release() { # this release's control plane and bootstrap.sh sign/accept join JWTs
+	case $VERSION in "" | custom) return 0 ;; esac
+	[ "$(printf '%s\n%s\n' "$JOIN_JWT_SINCE" "${VERSION%%-*}" | sort -V | head -n1)" = "$JOIN_JWT_SINCE" ]
+}
 autoscale_join() {
 	nomad_env
 	NOMAD_TOKEN=$(token)
@@ -627,16 +638,57 @@ autoscale_join() {
 	printf '%s\n' "$CLIENT_JOIN_POLICY" >"$f"
 	nomad acl policy apply -description "bootstrap.sh: read the client join bundle" flotila-join-client "$f" >/dev/null
 	rm -f "$f"
-	jt=$(ncurl /v1/var/flotila/cluster/join -H "X-Nomad-Token: $NOMAD_TOKEN" | jq -r '.Items.join_token // empty') || jt=''
-	if [ -z "$jt" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $jt" >/dev/null; then
-		jt=$(nomad acl token create -name "flotila cluster autoscaling" -policy flotila-join-client -json | jq -r .SecretID) ||
-			die "could not create the autoscaling join token"
-	fi
+	cur=$(ncurl /v1/var/flotila/cluster/join -H "X-Nomad-Token: $NOMAD_TOKEN") || cur='{}'
+	jt=$(printf '%s' "$cur" | jq -r '.Items.join_token // empty')
 	url=$(script_url)
-	jq -n --arg join_token "$jt" --arg pin "$(pubkey_pin "$TLSD/nomad-server.pem")" \
-		--arg script "$url" \
+	pin=$(pubkey_pin "$TLSD/nomad-server.pem")
+	if ! join_jwt_release; then
+		if [ -z "$jt" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $jt" >/dev/null; then
+			jt=$(nomad acl token create -name "flotila cluster autoscaling" -policy flotila-join-client -json | jq -r .SecretID) ||
+				die "could not create the autoscaling join token"
+		fi
+		jq -n --arg join_token "$jt" --arg pin "$pin" --arg script "$url" \
+			'{Items: $ARGS.named}' | ncurl /v1/var/flotila/cluster/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+			die "could not store the autoscaling join settings"
+		return
+	fi
+	# --- join JWT (#572) ---
+	key=$(printf '%s' "$cur" | jq -r '.Items.jwt_key // empty')
+	if [ -z "$key" ] || ! printf '%s\n' "$key" | openssl pkey -noout >/dev/null 2>&1; then
+		key=$(openssl genpkey -algorithm ed25519) || die "could not create the join key"
+	fi
+	pub=$(printf '%s\n' "$key" | openssl pkey -pubout) || die "could not read the join key"
+	m=$(jq -n --arg pub "$pub" '{Name: "flotila-join", Type: "JWT", TokenLocality: "local",
+		MaxTokenTTL: "10m", TokenNameFormat: "flotila-join-${value.node}",
+		Config: {JWTValidationPubKeys: [$pub], SigningAlgs: ["EdDSA"],
+			BoundIssuer: ["flotila"], BoundAudiences: ["flotila-join"], ClaimMappings: {sub: "node"}}}')
+	if ncurl /v1/acl/auth-method/flotila-join -H "X-Nomad-Token: $NOMAD_TOKEN" >/dev/null; then
+		printf '%s' "$m" | ncurl /v1/acl/auth-method/flotila-join -X POST -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null
+	else
+		printf '%s' "$m" | ncurl /v1/acl/auth-method -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null
+	fi || die "could not set up the join auth method"
+	rules=$(ncurl /v1/acl/binding-rules -H "X-Nomad-Token: $NOMAD_TOKEN") || die "could not list the binding rules"
+	if [ "$(printf '%s' "$rules" | jq '[.[] | select(.AuthMethod == "flotila-join")] | length')" = 0 ]; then
+		jq -n '{AuthMethod: "flotila-join", BindType: "policy", BindName: "flotila-join-client",
+			Description: "flotila join JWTs: read the client join bundle"}' |
+			ncurl /v1/acl/binding-rule -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+			die "could not create the join binding rule"
+	fi
+	jq -n --arg jwt_key "$key" --arg pin "$pin" --arg script "$url" \
 		'{Items: $ARGS.named}' | ncurl /v1/var/flotila/cluster/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
 		die "could not store the autoscaling join settings"
+	# The long-lived token of older runs: revoked once the key is stored
+	# (every token of that name, so a repeat or a lost reference is fine).
+	old=$(ncurl /v1/acl/tokens -H "X-Nomad-Token: $NOMAD_TOKEN" |
+		jq -r '.[] | select(.Name == "flotila cluster autoscaling") | .AccessorID') || old=''
+	for a in $old; do
+		if nomad acl token delete "$a" >/dev/null; then
+			log "revoked the long-lived autoscaling join token"
+		else
+			warn "could not revoke the long-lived autoscaling join token $a (run bootstrap.sh again)"
+		fi
+	done
+	# --- end join JWT ---
 }
 
 # Single-node mode: other machines cannot reach Nomad on the dummy address.
@@ -1211,6 +1263,21 @@ elif [ -n "$O_JTOKEN" ]; then
 	if [ "$O_ROLE" = client ]; then
 		bundle=bootstrap/join-client files="nomad-ca nomad-client nomad-client-key consul-ca"
 	fi
+	# --- join JWT (#572) ---
+	# A join JWT from flotila (Add node, cluster autoscaling) logs in through
+	# the auth method flotila-join as a 10-minute token that reads only the
+	# client bundle.
+	case $O_JTOKEN in *.*)
+		[ "$O_ROLE" = client ] || die "a join JWT from flotila joins clients only: pass --client"
+		log "logging in with the join JWT"
+		O_JTOKEN=$(jq -n --arg t "$O_JTOKEN" '{AuthMethodName: "flotila-join", LoginToken: $t}' |
+			jcurl /v1/acl/login -X PUT --data-binary @- | jq -r '.SecretID // empty') || O_JTOKEN=''
+		check "the login's token" "$O_JTOKEN" '[0-9a-f-]{36}'
+		[ -n "$O_JTOKEN" ] || die "the join JWT was refused by https://$JOIN:4646: expired (make a new join
+command on the Cluster page), unreachable, or the cluster's first node has not run bootstrap.sh v0.28.0+"
+		;;
+	esac
+	# --- end join JWT ---
 	log "fetching the join bundle from $JOIN"
 	b=$(jcurl "/v1/var/$bundle" -H "X-Nomad-Token: $O_JTOKEN") ||
 		die "cannot read the join bundle from https://$JOIN:4646: unreachable (private network,

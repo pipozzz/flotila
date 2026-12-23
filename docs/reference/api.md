@@ -255,7 +255,7 @@ GET    /api/cluster/control-plane  this replica's own numbers (admin): replica, 
                                  last_scrape, routes (the 10 busiest: pattern, requests, errors,
                                  avg_ms), loops [{name, runs, errors, last_duration_s, last_run,
                                  running, lease, lease_held}]; see [Cluster](/guide/cluster#control-plane-metrics)
-POST   /api/cluster/join         {"pool","edge"} → {"command","expires"}: join a client node (admin)
+POST   /api/cluster/join         {"pool","edge"} → {"command","expires","legacy_token"}: join a client node (admin); the command's join and introduction tokens expire at "expires", legacy_token: its join token never expires (first node before bootstrap.sh v0.28.0)
 POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)

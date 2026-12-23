@@ -17,9 +17,10 @@ thresholds, what the last check decided, and the group's activity.
 - The cluster was built by [bootstrap.sh](/guide/install) with TLS, and the
   first node ran bootstrap.sh v0.3.0 or newer (re-run it there once on an
   older cluster). That run stores what new nodes need in the Nomad variable
-  `flotila/cluster/join`: a token that can read only the *client* join
-  bundle (no server certificates), the pin of the servers' HTTPS key, and
-  the bootstrap.sh URL of the cluster's release.
+  `flotila/cluster/join`: a key flotila signs short-lived join tokens with
+  (bootstrap.sh v0.28.0 and newer; see [Security](#security)), the pin of
+  the servers' HTTPS key, and the bootstrap.sh URL of the cluster's
+  release.
 - The cluster's private network is a Hetzner network or a DigitalOcean
   VPC: new servers are attached to it and join over it.
 - A **cloud account**: the API token of the Hetzner Cloud project
@@ -152,8 +153,9 @@ Every 30 seconds one control-plane replica checks each group:
    the load would still fit under the up thresholds on one node less.
 3. **One change per cooldown**, except getting up to `min`.
 
-Adding a node: flotila creates an introduction token for the new server's
-name only, then a server whose user data runs
+Adding a node: flotila signs a join token and creates an introduction
+token for the new server's name only, both valid for 30 minutes, then a
+server whose user data runs
 `bootstrap.sh --join … --client --node-pool <pool> --no-edge`. A server that
 has not joined within 20 minutes is deleted.
 
@@ -172,20 +174,38 @@ until its servers are removed, then delete it.
 
 ## Security
 
-- The token in `flotila/cluster/join` never expires, and new servers get
-  it in their user data. It can read only the client join bundle (gossip
-  keys, the client certificate, the Consul agent token); joining also needs
-  an introduction token, which flotila creates per server, bound to its
-  name, for 30 minutes. Containers cannot reach the cloud metadata service
-  where user data lives (the host firewall drops `169.254.169.254` for
-  them).
+- Nothing long-lived goes into user data. A new server gets two
+  credentials, both made for it alone and valid for 30 minutes (as long as
+  it may take to join, plus 10 minutes):
+  - a **join token**: a JWT flotila signs with the ed25519 key in
+    `flotila/cluster/join` (subject: the server's name). bootstrap.sh logs
+    it in through the Nomad JWT auth method `flotila-join` and gets a
+    Nomad token that lives at most 10 minutes and can read only the client
+    join bundle (gossip keys, the client certificate, the Consul agent
+    token);
+  - an **introduction token** bound to the server's name and the group's
+    pool.
+
+  Both simply expire: Nomad cannot revoke a JWT, but a stolen one is
+  useless after 30 minutes. The key never leaves the cluster: it is read
+  only by the control plane (and a Nomad management token). Containers
+  cannot reach the cloud metadata service where user data lives (the host
+  firewall drops `169.254.169.254` for them).
+- **Older clusters.** A first node that last ran bootstrap.sh before
+  v0.28.0 stored a Nomad token that never expires instead of the key, and
+  flotila puts that token into user data until you run bootstrap.sh
+  (v0.28.0 or newer) on the first node again. That run sets up the auth
+  method and the key, then revokes the old token (named "flotila cluster
+  autoscaling"); it is safe to repeat. The **Add node** dialog warns while
+  the old token is in use.
 - Cloud tokens are write-only: no answer, event, log line or export
   carries them. The DigitalOcean client talks only to
   `https://api.digitalocean.com/v2`, follows no redirects and pages by
   number (never by a URL from an answer). Should a provider's error echo
   the user data back, flotila replaces the join secrets in it before it
   goes into the group's events.
-- To rotate it: delete the token in Nomad (`nomad acl token list`, name
-  "flotila cluster autoscaling") and re-run bootstrap.sh on the first node.
+- To rotate the key: remove the item `jwt_key` from `flotila/cluster/join`
+  (or the whole variable) and re-run bootstrap.sh on the first node; join
+  tokens signed with the old key stop working at once.
 - The control plane's ACL policy has `node { policy = "write" }` for
   introduction tokens, drains and purges.
