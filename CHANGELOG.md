@@ -13,6 +13,36 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-23
+
+The UI, checked page by page: every page has a real empty, loading and
+error state, the forms show the basics first, large fleets stay fast, and
+the UI works from the keyboard and with a screen reader. Three headless
+browser scripts keep it that way.
+
+### Breaking / action needed
+
+- None. Colours of muted text, links and status chips are a little darker
+  in the light theme (WCAG AA contrast).
+
+### Features
+
+- Empty, loading and error states on every page: one loading skeleton,
+  errors with the API's message and Retry, 403 says which role or token
+  scope is needed, 409/412/423/503 explained; `?mock&fail=` and
+  `?mock&slow=` to see them (#546).
+- App and database forms: the basic settings first, the rest in groups
+  with "N set" chips and a settings search (#547).
+- Accessibility: WCAG AA contrast in both themes, dialogs keep and return
+  focus, the narrow menu and toasts work with a keyboard and screen
+  readers, charts have a text summary; `test/ui/a11y.mjs` checks every
+  page (#548).
+- Large fleets: `GET /api/apps`, `/api/dbs` and `/api/projects` read the
+  records in one pass, `GET /api/apps` includes `databases`, long lists
+  are paged; `?mock&large` and `test/ui/perf.mjs` (#549).
+- `test/ui/visual.mjs`: screenshots of 81 page/theme/width combinations
+  compared with baselines (#550).
+
 ## [0.25.0] - 2026-12-23
 
 Verified in the real world: the install, a three-server cluster, upgrades
@@ -632,7 +662,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/pipozzz/flotila/releases/tag/v0.26.0
 [0.25.0]: https://github.com/pipozzz/flotila/releases/tag/v0.25.0
 [0.24.1]: https://github.com/pipozzz/flotila/releases/tag/v0.24.1
 [0.24.0]: https://github.com/pipozzz/flotila/releases/tag/v0.24.0
