@@ -3,6 +3,7 @@
   // (_flotila-challenge.<domain>). With verification on (Edge page), apps
   // may only use names a verified claim covers; *.example.com covers the
   // names below example.com and is proven at example.com.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Copy from './Copy.svelte'
@@ -16,7 +17,7 @@
   let data = $state(null)
   let error = $state('')
   async function load() {
-    try { data = await api.domainClaims(project); error = '' } catch (e) { error = e.message }
+    try { data = await api.domainClaims(project); error = '' } catch (e) { error = e }
   }
   $effect(() => { project; load() })
 
@@ -69,7 +70,7 @@
     {#if can.admin(project) && !adding}<button type="button" class="btn-outline h-8 shrink-0" onclick={() => (adding = true)}><Icon name="plus" class="size-3.5" />Add domain</button>{/if}
   </div>
 
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
 
   {#if adding}
     <form class="mt-4 flex animate-rise flex-wrap items-start gap-2 rounded-lg border border-line p-4" onsubmit={add} novalidate>

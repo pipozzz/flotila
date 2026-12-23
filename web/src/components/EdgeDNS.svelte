@@ -3,6 +3,7 @@
   // addresses, kept up to date through the DNS provider's API (Cloudflare,
   // Route 53, Hetzner, DigitalOcean). App domains point at one
   // of the names (CNAME), so a dead edge node drops out of DNS.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -16,7 +17,7 @@
   let loadError = $state('')
   async function load() {
     try { d = await api.edgeDNS(); loadError = '' } catch (e) {
-      if (e.status === 404) { d = null; loadError = '' } else loadError = e.message
+      if (e.status === 404) { d = null; loadError = '' } else loadError = e
     }
   }
   load()
@@ -100,7 +101,7 @@
       <button type="button" class="btn-ghost border border-line" onclick={openEdit}><Icon name="plus" class="size-3.5" />Set up</button>
     {/if}
   </div>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="mt-3" />{/if}
 
   {#if d === null}
     <p class="card mt-4 px-5 py-8 text-center text-[13px] text-faint">Not set up. Without it, point your domains at the edge nodes yourself (a floating IP or a load balancer).</p>

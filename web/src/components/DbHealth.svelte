@@ -4,6 +4,7 @@
   // each replica's lag, measured every minute for the alerts
   // db_connections, db_long_transaction and db_replication_lag, with the
   // thresholds of the rules in force and the database's alerts.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -13,7 +14,7 @@
   let { id, class: cls = '' } = $props()
   let h = $state(null)
   let error = $state('')
-  const load = () => api.dbHealth(id).then((v) => { h = v; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbHealth(id).then((v) => { h = v; error = '' }).catch((e) => (error = e))
   $effect(() => {
     id
     load()
@@ -59,7 +60,7 @@
     </span>
   </div>
   {#if error}
-    <p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} what="the health" compact class="m-3" />
   {:else if !h}
     <div class="h-28 animate-pulse bg-surface-2/50"></div>
   {:else if !h.measured}

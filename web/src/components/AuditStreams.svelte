@@ -4,6 +4,7 @@
   // that moves only after the sink accepted a batch. Credentials are
   // write-only: the form shows which are set and keeps them when left
   // empty. Shows lag, failures and lost events per sink.
+  import ErrorState from './ErrorState.svelte'
   import { onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -17,7 +18,7 @@
   let data = $state(null)
   let loadError = $state('')
   async function load() {
-    try { data = await api.auditSinks(); loadError = '' } catch (e) { loadError = e.message }
+    try { data = await api.auditSinks(); loadError = '' } catch (e) { loadError = e }
   }
   load()
   const timer = setInterval(() => { if (!document.hidden && !open) load() }, 15000)
@@ -169,7 +170,7 @@
     </div>
     {#if admin}<button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add sink</button>{/if}
   </div>
-  {#if loadError}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   <ul class="divide-y divide-line" aria-busy={data === null}>
     {#each data?.sinks ?? [] as k (k.name)}
       {@const st = status(k)}

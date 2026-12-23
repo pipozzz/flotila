@@ -3,8 +3,10 @@
   // first, followed live (after=) and paged back (before=).
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import AuditStreams from '../components/AuditStreams.svelte'
   import { api } from '../lib/api.js'
+  import { toast } from '../lib/toast.svelte.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -17,7 +19,7 @@
   let events = $state(null)
   let older = $state(0) // cursor for before= (0: nothing older)
   let latest = 0 // cursor for after=
-  let error = $state('')
+  let error = $state(null)
   let loadingOlder = $state(false)
   let fresh = $state(new Set()) // just arrived: highlighted
   const filter = () => ({ ...(project ? { project } : {}), ...(type ? { type } : {}) })
@@ -25,8 +27,8 @@
   async function load() {
     try {
       const r = await api.events({ limit: 50, ...filter() })
-      events = r.events; older = r.next; latest = r.latest ?? 0; error = ''
-    } catch (e) { error = e.message; events ??= [] }
+      events = r.events; older = r.next; latest = r.latest ?? 0; error = null
+    } catch (e) { error = e }
   }
   // The hash chain (admins): verified on demand, exported as JSON lines.
   let chain = $state(null) // null | 'busy' | report | { error }
@@ -45,7 +47,7 @@
       a.download = `flotila-events-${new Date().toISOString().slice(0, 10)}.jsonl`
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-    } catch (e) { error = e.message } finally { exporting = false }
+    } catch (e) { toast(`Export failed: ${e.message}`, 'bad') } finally { exporting = false }
   }
 
   async function loadOlder() {
@@ -53,7 +55,7 @@
     try {
       const r = await api.events({ before: older, limit: 50, ...filter() })
       events = [...events, ...r.events]; older = r.next
-    } catch (e) { error = e.message } finally { loadingOlder = false }
+    } catch (e) { toast(`Older events: ${e.message}`, 'bad') } finally { loadingOlder = false }
   }
   async function follow() {
     if (events === null || document.hidden) return
@@ -142,8 +144,9 @@
     {#if project || type}<button type="button" class="btn-ghost h-9 text-[12.5px]" onclick={() => go(href.events())}><Icon name="x" class="size-3.5" />Clear</button>{/if}
   </div>
 
-  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && events}<ErrorState {error} retry={load} what="the events" compact class="mt-4" />{/if}
 
+  {#if error && !events}<ErrorState {error} retry={load} what="the events" class="mt-4" />{:else}
   <ol class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={events === null} aria-label="Events, newest first">
     {#if events === null}
       {#each [1, 2, 3, 4] as i (i)}<li class="h-14 animate-pulse"></li>{/each}
@@ -175,11 +178,13 @@
         <li class="flex flex-col items-center gap-2 px-6 py-12 text-center">
           <span class="flex size-11 items-center justify-center rounded-xl bg-surface-2 text-muted"><Icon name="list" class="size-5" /></span>
           <p class="text-[15px] font-medium">{project || type ? 'Nothing matches' : 'Nothing recorded yet'}</p>
-          <p class="max-w-sm text-[13px] text-muted">Events show up here as deploys, builds and changes happen.</p>
+          <p class="max-w-sm text-[13px] text-muted">{project || type ? 'No event of this kind was recorded in this project. Clear the filters to see every event.' : 'Events show up here as deploys, builds and changes happen.'}</p>
+          {#if project || type}<button type="button" class="btn-outline mt-2" onclick={() => go(href.events())}><Icon name="x" class="size-3.5" />Clear the filters</button>{/if}
         </li>
       {/each}
     {/if}
   </ol>
+  {/if}
   {#if events?.length && older}
     <div class="mt-3 flex justify-center">
       <button type="button" class="btn-outline" onclick={loadOlder} disabled={loadingOlder}>{loadingOlder ? 'Loading…' : 'Older events'}</button>

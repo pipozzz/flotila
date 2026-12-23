@@ -5,6 +5,8 @@
   // trace ID link to that trace. Filters live in the URL
   // (#/logs?project=…), so an app page links here pre-filtered.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
   import SavedLogSearches from '../components/SavedLogSearches.svelte'
   import LogExclusions from '../components/LogExclusions.svelte'
@@ -18,7 +20,7 @@
   let entries = $state([])
   let more = $state(false)
   let loading = $state(false)
-  let error = $state('')
+  let error = $state(null)
   let missing = $state(false) // central logs not running (503)
   let status = $state(null)
   let live = $state(false)
@@ -36,11 +38,11 @@
     ev?.preventDefault()
     stopLive()
     history.replaceState(null, '', href.logs(params({ range: f.range === '1h' ? '' : f.range })))
-    loading = true; error = ''; missing = false
+    loading = true; error = null; missing = false
     try {
       const r = await api.searchLogs(params({ limit: 200 }))
       entries = r.entries; more = r.more
-    } catch (e) { error = e.message; missing = e.status === 503; entries = [] } finally { loading = false }
+    } catch (e) { error = e; missing = e.status === 503 && /not running|not installed/.test(e.message); entries = [] } finally { loading = false }
   }
   async function older() {
     const last = entries.at(-1)
@@ -55,14 +57,14 @@
     stopLive()
     ctl = new AbortController()
     const c = ctl
-    live = true; error = ''
+    live = true; error = null
     api.tailLogs(params({ range: '' }), c.signal)
       .then((res) => streamLines(res, (ls) => {
         const add = []
         for (const l of ls) { try { add.push(JSON.parse(l)) } catch {} }
         entries = [...add.reverse(), ...entries].slice(0, 2000)
       }))
-      .catch((e) => { if (!c.signal.aborted) error = e.message })
+      .catch((e) => { if (!c.signal.aborted) error = e })
       .finally(() => { if (ctl === c) live = false })
   }
   function stopLive() { ctl?.abort(); ctl = null; live = false }
@@ -156,7 +158,7 @@
     <SavedLogSearches filters={f} onopen={openSaved} />
     {#if f.project && f.scope !== 'platform'}<LogExclusions project={f.project} />{/if}
 
-    {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="central logs and the log collector" />{/if}{/if}
+    {#if error}<ErrorState {error} retry={live ? startLive : search} what="the log lines" compact class="mt-3" />{#if missing}<MissingComponent what="central logs and the log collector" />{/if}{/if}
 
     <div class="card mt-4 overflow-hidden">
       <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-[12px] text-faint">
@@ -179,7 +181,9 @@
             <span class="min-w-0 {wrap ? 'break-all whitespace-pre-wrap' : ''} {e.stream === 'stderr' && !e.level ? 'text-warn' : ''}">{e.message}</span>
           </div>
         {:else}
-          <p class="px-4 py-10 text-center font-sans text-[13px] text-faint">{loading ? 'Searching…' : live ? 'Waiting for new lines…' : 'No lines match.'}</p>
+          {#if loading}<Skeleton kind="lines" rows={8} label="Searching" class="px-4 py-4" />
+          {:else if error}<p class="px-4 py-10 text-center font-sans text-[13px] text-faint">No lines to show: the search failed (above).</p>
+          {:else}<p class="px-4 py-10 text-center font-sans text-[13px] text-faint">{live ? 'Waiting for new lines…' : 'No lines match these filters in this time range. Widen the range, clear a filter or follow new lines with Live.'}</p>{/if}
         {/each}
       </div>
       {#if more && !live}

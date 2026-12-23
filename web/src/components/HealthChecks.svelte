@@ -1,6 +1,7 @@
 <script>
   // Platform health checks (admin, Cluster page): GET /api/health/checks.
   // Problems first with their hint and the docs link; ok checks folded.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
@@ -11,7 +12,7 @@
   let showOk = $state(false)
   async function load(refresh = false) {
     busy = true
-    try { rep = await api.healthChecks(refresh); error = '' } catch (e) { error = e.message } finally { busy = false }
+    try { rep = await api.healthChecks(refresh); error = '' } catch (e) { error = e } finally { busy = false }
   }
   load()
 
@@ -32,7 +33,7 @@
     {/if}
     <button type="button" class="btn-outline ml-auto h-8 text-[12.5px]" disabled={busy} onclick={() => load(true)}><Icon name="rotate" class="size-3.5 {busy ? 'animate-spin' : ''}" />Check now</button>
   </div>
-  {#if error}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if rep === null && !error}
     <div class="space-y-2 p-5" aria-busy="true">{#each [1, 2] as i (i)}<div class="h-8 animate-pulse rounded-lg bg-surface-2"></div>{/each}</div>
   {:else if rep}

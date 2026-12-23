@@ -2,6 +2,8 @@
   // An app's cron jobs: schedule, next run, recent runs with their logs,
   // and "Run now". Nomad keeps finished runs for a few hours; the recorded
   // history (30 days, exit codes, the last lines of output) opens per entry.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -11,7 +13,7 @@
 
   let { id } = $props()
   let entries = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let open = $state(null) // { cron, run }
   let log = $state([])
   let busy = $state('')
@@ -21,7 +23,7 @@
   let histFilter = $state({})
   let histErr = $state({})
 
-  const load = () => api.cron(id).then((c) => { entries = c; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.cron(id).then((c) => { entries = c; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 5000)
@@ -84,10 +86,9 @@
   const when = (t) => new Date(t).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !entries}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the cron jobs" compact={!!entries} class="mb-4" />{/if}
+{#if !entries}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else if !entries.length}
   <div class="card flex flex-col items-center gap-3 px-6 py-12 text-center">
     <span class="flex size-11 items-center justify-center rounded-xl border border-line bg-surface-2 text-accent"><Icon name="clock" class="size-5" /></span>

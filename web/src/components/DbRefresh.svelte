@@ -2,6 +2,7 @@
   // Refresh of a database from another one of the project (refresh): the
   // setting, the next scheduled run, the run in progress and the recorded
   // runs; the project's admins start one now.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -18,7 +19,7 @@
   let confirming = $state(false)
   async function load() {
     loading = true; err = ''
-    try { v = await api.dbRefresh(id) } catch (e) { err = e.message } finally { loading = false }
+    try { v = await api.dbRefresh(id) } catch (e) { err = e } finally { loading = false }
   }
   $effect(() => { load() })
   // While one runs, look again every few seconds.
@@ -54,7 +55,7 @@
   <div class="p-5" aria-live="polite">
     <p class="text-[13px] text-muted">A refresh restores the latest backup of the source into this database, replacing its data: a staging copy kept close to production. With masking, the source's rules run on the copy after the restore.</p>
     {#if err}
-      <p class="mt-4 text-[13px] text-bad">{err}</p>
+      <ErrorState error={err} retry={() => load()} what="the refreshes" compact class="mt-4" />
     {:else if !v}
       <div class="mt-4 h-16 animate-pulse rounded-xl bg-surface-2"></div>
     {:else}

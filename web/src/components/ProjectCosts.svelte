@@ -2,6 +2,7 @@
   // A project's monthly cost estimate: the cluster's prices (admin) applied
   // to what its apps and databases reserve now and to what they use, per
   // environment and app, and what the right-sizing suggestions would save.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -13,7 +14,7 @@
   let { project, p = null, saveBudget = null } = $props() // saveBudget(budget, message)
   let c = $state(null)
   let error = $state('')
-  const load = () => api.projectCosts(project).then((r) => { c = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.projectCosts(project).then((r) => { c = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     project
     load()
@@ -97,7 +98,7 @@
     </div>
     {#if c && can.admin()}<button type="button" class="btn-ghost border border-line" onclick={edit}><Icon name="settings" class="size-3.5" />{c.pricing ? 'Edit prices' : 'Set prices'}</button>{/if}
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   {#if c && !c.pricing}
     <p class="mt-4 rounded-lg border border-dashed border-line px-4 py-3 text-[13px] text-muted">No prices set. {can.admin() ? 'Set a price per vCPU-GHz, GB of memory and GB of volume, or a server\'s monthly price.' : 'An admin sets them for the whole cluster.'}</p>
   {:else if c}

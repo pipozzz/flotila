@@ -2,6 +2,7 @@
   // A database with replicas (GET /api/dbs/{id}/members): each member's role,
   // node and replication lag; promote a replica to primary, or make one
   // copy the data again (resync).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -22,7 +23,7 @@
   let pick = $state(null) // { what: 'promote' | 'resync', member }
   let open = $state(false)
 
-  const load = () => api.dbMembers(id).then((v) => { m = v; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbMembers(id).then((v) => { m = v; error = '' }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 5000)
@@ -65,7 +66,7 @@
     </ul>
   {/if}
   {#if error}
-    <p class="px-5 py-4 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} what="the replicas" compact class="m-3" />
   {:else if !m}
     <div class="h-24 animate-pulse bg-surface-2/50"></div>
   {:else}

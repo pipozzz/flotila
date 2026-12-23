@@ -3,6 +3,7 @@
   // Grafana or any JSON sender posts alerts. A firing alert opens an
   // incident that pages the endpoint's policy; resolved resolves it. The
   // URL is shown once; the list shows the last payloads as received.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -31,7 +32,7 @@
   const projPolicies = $derived(policies.filter((p) => p.project === f.project))
 
   async function load() {
-    try { list = await api.inboundEndpoints(); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.inboundEndpoints(); error = '' } catch (e) { error = e }
   }
   load()
   const fullURL = (u) => (u.startsWith('/') ? location.origin + u : u)
@@ -81,9 +82,9 @@
     <h2 id="inb-h" class="text-[15px] font-semibold">Inbound alerts</h2>
     {#if adminProjects.length}<button type="button" class="btn-outline ml-auto h-8 text-[12.5px]" onclick={() => openForm(null)}><Icon name="plus" class="size-3" />New endpoint</button>{/if}
   </div>
-  {#if error}<p class="mt-2 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-2" />{/if}
   {#if !list}
-    <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    {#if !error}<div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>{/if}
   {:else if !list.length}
     <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No endpoints yet. An endpoint takes alerts from Alertmanager, Grafana or any JSON sender: a firing alert opens an incident that pages a policy, resolved resolves it.</p>
   {:else}

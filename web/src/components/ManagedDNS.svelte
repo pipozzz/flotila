@@ -3,6 +3,7 @@
   // flotila keeps the A records of the apps' domains pointing at the edge
   // nodes, through edge DNS's provider. Only names this project proved with
   // a TXT record, and only records flotila created itself.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -14,7 +15,7 @@
   let error = $state('')
   let busy = $state('')
   async function load() {
-    try { data = await api.managedDNS(project); error = '' } catch (e) { error = e.message }
+    try { data = await api.managedDNS(project); error = '' } catch (e) { error = e }
   }
   $effect(() => { project; load() })
 
@@ -71,7 +72,7 @@
   </div>
 
   {#if error}
-    <p class="mt-3 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} compact class="mt-3" />
   {:else if !data}
     <p class="mt-3 text-[13px] text-muted">Loading…</p>
   {:else}

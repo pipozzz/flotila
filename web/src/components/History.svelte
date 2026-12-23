@@ -1,6 +1,7 @@
 <script>
   // Metrics history from the cluster's Prometheus (the app autoscaling
   // job): a range picker and a chart per metric, refreshed every minute.
+  import ErrorState from './ErrorState.svelte'
   import TimeChart from './TimeChart.svelte'
   import MissingComponent from './MissingComponent.svelte'
   import MarkersToggle from './MarkersToggle.svelte'
@@ -22,14 +23,16 @@
     try { localStorage.setItem('flotila.metricsRange', r) } catch {}
   }
 
+  let tick = $state(0) // Retry
   $effect(() => {
     const r = range
+    void tick
     let alive = true
     async function load() {
       try {
         const res = await api.metricsHistory(kind, id, r)
         if (alive) { h = res; error = ''; missing = false }
-      } catch (e) { if (alive) { error = e.message; missing = e.status === 503 } }
+      } catch (e) { if (alive) { error = e; missing = e.status === 503 && /not running|not installed|autoscaler|prometheus/i.test(e.message) } }
     }
     load()
     const t = setInterval(() => !document.hidden && load(), 60000)
@@ -53,8 +56,10 @@
   </div>
 </div>
 
-{#if error && !h}
-  <div class="card px-4 py-8 text-center text-[13px] text-faint">{error}{#if missing}<div><MissingComponent what="the autoscaler and metrics" /></div>{/if}</div>
+{#if error && !h && missing}
+  <div class="card px-4 py-8 text-center text-[13px] text-faint">{error.message}<div><MissingComponent what="the autoscaler and metrics" /></div></div>
+{:else if error && !h}
+  <ErrorState {error} retry={() => tick++} what="the metrics history" />
 {:else if !h}
   <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
     {#each [1, 2, 3, 4] as i (i)}<div class="card h-52 animate-pulse"></div>{/each}

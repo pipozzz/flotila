@@ -3,6 +3,7 @@
   // series from the registry, the setting and its maintenance window, the
   // update in progress and the recorded ones; deployers check the
   // registry again or update now.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can, refresh } from '../lib/data.svelte.js'
@@ -20,7 +21,7 @@
   async function load(check = false) {
     if (check) checking = true
     err = ''
-    try { v = await api.dbUpdate(id, check) } catch (e) { err = e.message } finally { checking = false }
+    try { v = await api.dbUpdate(id, check) } catch (e) { err = e } finally { checking = false }
   }
   $effect(() => { load() })
   // While one runs, look again every few seconds; reload the page's
@@ -64,7 +65,7 @@
   <div class="p-5" aria-live="polite">
     <p class="text-[13px] text-muted">Newer image tags of the same major, looked up in the registry. An update takes a backup first, then restarts the database on the new tag (replicas before the primary) and watches it come up healthy; a failed one goes back to the old tag.</p>
     {#if err}
-      <p class="mt-4 text-[13px] text-bad">{err}</p>
+      <ErrorState error={err} retry={() => load()} what="the updates" compact class="mt-4" />
     {:else if !v}
       <div class="mt-4 h-16 animate-pulse rounded-xl bg-surface-2"></div>
     {:else}

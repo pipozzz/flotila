@@ -3,6 +3,7 @@
   // the cluster's public key, so the file can live in git; only the
   // control plane opens it on plan/apply/GitOps. Shows the current key
   // (and older ones kept for opening); global admins rotate and delete.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -18,7 +19,7 @@
   let k = $state(null)
   let loadError = $state('')
   async function load() {
-    try { k = await api.sealKey(); loadError = '' } catch (e) { loadError = e.message }
+    try { k = await api.sealKey(); loadError = '' } catch (e) { loadError = e }
   }
   $effect(() => { load() })
 
@@ -76,7 +77,7 @@
       <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!globalAdmin} title={globalAdmin ? 'Make a new key for sealing; older keys still open their values' : adminWhy} onclick={() => (rotateOpen = true)}><Icon name="rotate" class="size-3.5" />Rotate key</button>
     {/if}
   </div>
-  {#if loadError}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if k === null && !loadError}
     <p class="px-5 py-4 text-[13px] text-faint" aria-busy="true">Loading…</p>
   {:else if k}

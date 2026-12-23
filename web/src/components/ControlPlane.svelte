@@ -2,6 +2,7 @@
   // Cluster → Control plane (admin): the numbers of the replica that
   // answered (request rate, errors, background loops and their leases).
   // Each replica keeps its own; Prometheus scrapes all of them (/metrics).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago, bytes } from '../lib/format.js'
@@ -9,7 +10,7 @@
   let v = $state(null)
   let error = $state('')
   let showLoops = $state(false)
-  const load = () => api.controlPlane().then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.controlPlane().then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 10000)
@@ -32,7 +33,7 @@
       </span>
     {/if}
   </div>
-  {#if error}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if v}
     {#if v.read_only}<p class="border-b border-line px-5 py-2 text-[12.5px] text-warn">Read-only: {v.read_only_reason}</p>{/if}
     <div class="grid grid-cols-2 gap-px bg-line sm:grid-cols-4">

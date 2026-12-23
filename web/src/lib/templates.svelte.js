@@ -3,10 +3,10 @@
 import { api } from './api.js'
 import { toYAML } from './yaml.js'
 
-export const tpl = $state({ list: null, error: '' })
+export const tpl = $state({ list: null, error: null })
 export async function loadTemplates(force = false) {
   if (tpl.list && !force) return tpl.list
-  try { tpl.list = await api.templates(); tpl.error = '' } catch (e) { tpl.error = e.message; tpl.list ??= [] }
+  try { tpl.list = await api.templates(); tpl.error = null } catch (e) { tpl.error = e }
   return tpl.list
 }
 

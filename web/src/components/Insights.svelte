@@ -3,6 +3,8 @@
   // frequent and heaviest queries (pg_stat_statements), table and index
   // sizes with unused indexes, and the client connections, which an admin
   // can cancel or terminate.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -15,13 +17,13 @@
   // after turning it on, until then statements is false).
   let { id, enabled = false } = $props()
   let v = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let view = $state('slowest')
   let pick = $state(null) // { pid, action }
   let open = $state(false)
   let busy = $state(false)
 
-  const load = () => api.dbInsights(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbInsights(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 10000)
@@ -48,10 +50,9 @@
   }
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !v}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the insights" compact={!!v} class="mb-4" />{/if}
+{#if !v}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else}
   <div class="grid gap-4">
     <section class="card overflow-hidden" aria-labelledby="h-q">

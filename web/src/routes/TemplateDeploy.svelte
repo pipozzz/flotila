@@ -2,6 +2,8 @@
   // New from template: pick one (gallery), name the instance, fill its
   // settings, preview what it creates, deploy, land on the new app.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
   import { api } from '../lib/api.js'
@@ -110,9 +112,9 @@
       </div>
       {#if can.admin()}<a href={href.templates()} class="btn-outline"><Icon name="settings" class="size-3.5" />Manage templates</a>{/if}
     </div>
-    {#if tpl.error}<p role="alert" class="mt-4 text-[13px] text-bad">{tpl.error}</p>{/if}
+    {#if tpl.error && tpl.list}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" compact class="mt-4" />{/if}
     {#if !tpl.list}
-      <p class="mt-6 text-muted">Loading templates…</p>
+      {#if tpl.error}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" class="mt-6" />{:else}<Skeleton kind="cards" rows={6} h="h-44" class="mt-6" />{/if}
     {:else}
       <ul class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {#each usable(tpl.list) as x, i (refOf(x))}
@@ -121,7 +123,7 @@
       </ul>
     {/if}
   {:else if !tpl.list}
-    <p class="mt-6 text-muted">Loading…</p>
+    {#if tpl.error}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the template" class="mt-6" />{:else}<Skeleton rows={4} class="mt-6" />{/if}
   {:else if !t}
     <p class="mt-6 text-muted">There is no template <b>{tname}</b>. <a class="text-accent hover:underline" href={href.fromTemplate(project, env)}>See all templates</a>.</p>
   {:else}

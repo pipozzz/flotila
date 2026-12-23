@@ -2,6 +2,8 @@
   // Rollouts: one change applied to many apps, batch by batch. Newest first;
   // refreshes every 3 s while one is running or paused.
   import Icon from '../components/Icon.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -9,10 +11,10 @@
   import { rolloutStatus, patchSummary, selectorParts, active } from '../lib/rollouts.js'
 
   let list = $state(null)
-  let error = $state('')
+  let error = $state(null)
 
   async function load() {
-    try { list = await api.rollouts(); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { list = await api.rollouts(); error = null } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -37,12 +39,10 @@
     {/if}
   </div>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && list}<ErrorState {error} retry={load} what="the rollouts" compact class="mt-4" />{/if}
 
   {#if list === null}
-    <div class="card mt-6 space-y-3 p-5" aria-busy="true">
-      {#each [1, 2, 3] as i (i)}<div class="h-12 animate-pulse rounded-lg bg-surface-2"></div>{/each}
-    </div>
+    {#if error}<ErrorState {error} retry={load} what="the rollouts" class="mt-6" />{:else}<Skeleton rows={3} class="mt-6" />{/if}
   {:else if !list.length}
     <div class="card mt-6 flex flex-col items-center px-6 py-14 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="rollout" class="size-5" /></span>

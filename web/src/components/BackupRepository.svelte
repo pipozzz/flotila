@@ -3,6 +3,7 @@
   // where every database and volume backup and the Raft snapshots go.
   // Secrets are write-only; a save tests the repository in a one-shot job
   // (and creates it with "init"); a generated password is shown once.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -18,7 +19,7 @@
   let { embedded = false, onchange } = $props()
   let c = $state(null)
   let loadError = $state('')
-  const load = () => api.backupRepository().then((v) => { c = v; loadError = '' }).catch((e) => (loadError = e.message))
+  const load = () => api.backupRepository().then((v) => { c = v; loadError = '' }).catch((e) => (loadError = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && c?.test?.status === 'running' && load(), 3000)
@@ -92,7 +93,7 @@
     <button type="button" class="btn-ghost border border-line" onclick={edit} disabled={!c}><Icon name={c?.configured ? 'settings' : 'plus'} class="size-3.5" />{c?.configured ? 'Change' : 'Set up'}</button>
   </div>
   {#if loadError}
-    <p role="alert" class="mt-4 text-[13px] text-bad">{loadError}</p>
+    <ErrorState error={loadError} retry={() => load()} compact class="mt-4" />
   {:else if !c}
     <div class="mt-4 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
   {:else if !c.configured}

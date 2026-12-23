@@ -1532,3 +1532,6 @@ docker build --build-arg VERSION=dev -t flotila:dev .
 - The UI build (`dist`) is gitignored; the Dockerfile builds it. A binary
   built without it serves the legacy single-file UI.
 - UI work: `web/NAVRH.md` describes the UI design and its state.
+  Loading, empty and error states use `Skeleton`, `EmptyState` and
+  `ErrorState` (+ `lib/errors.js`); `?mock&fail=<regex>:<status>` and
+  `?mock&slow=<ms>` show them (docs/guide/ui.md).

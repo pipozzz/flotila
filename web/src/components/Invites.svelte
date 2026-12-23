@@ -2,6 +2,8 @@
   // Invites (admin): single-use links that let someone make their own
   // account with the role, projects, project roles and teams set here.
   // Mailed when an email channel exists; the link is shown once.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -21,7 +23,7 @@
   let error = $state('')
   let teamNames = $state([])
   async function load() {
-    try { invites = await api.invites(); error = '' } catch (e) { error = e.message; invites ??= [] }
+    try { invites = await api.invites(); error = '' } catch (e) { error = e }
   }
   load()
   api.teams().then((ts) => (teamNames = ts.filter((t) => !t.scim).map((t) => t.name))).catch(() => {})
@@ -82,10 +84,10 @@
     </div>
     <button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Invite</button>
   </div>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
   <ul class="card mt-4 divide-y divide-line overflow-hidden" aria-busy={invites === null}>
     {#if invites === null}
-      <li class="px-5 py-4 text-[13px] text-faint">Loading…</li>
+      <li class="px-5 py-4 text-[13px] text-faint">{#if error}Not loaded.{:else}<Skeleton kind="lines" rows={2} />{/if}</li>
     {:else}
       {#each invites as inv (inv.id)}
         <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">

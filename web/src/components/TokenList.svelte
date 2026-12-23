@@ -3,6 +3,8 @@
   // once, with an expiry; required when the cluster sets a maximum
   // lifetime), IP allowlists, scopes, revoke. base is /api/me/tokens or
   // /api/users/<name>/tokens.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Copy from './Copy.svelte'
   import Modal from './Modal.svelte'
@@ -60,7 +62,7 @@
   const expired = (t) => t.expires_at && new Date(t.expires_at) <= Date.now()
 
   async function load() {
-    try { tokens = await api.tokens(base); error = '' } catch (e) { error = e.message; tokens ??= [] }
+    try { tokens = await api.tokens(base); error = '' } catch (e) { error = e }
   }
   $effect(() => { base; fresh = null; load() })
 
@@ -144,11 +146,11 @@
   </div>
 {/if}
 
-{#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+{#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
 
 <ul class="mt-4 divide-y divide-line overflow-hidden rounded-xl border border-line" aria-label="API tokens" aria-busy={tokens === null}>
   {#if tokens === null}
-    <li class="px-4 py-4 text-[13px] text-faint">Loading…</li>
+    <li class="px-4 py-4 text-[13px] text-faint">{#if error}Not loaded.{:else}<Skeleton kind="lines" rows={2} />{/if}</li>
   {:else}
     {#each tokens as t (t.id)}
       <li class="flex items-center gap-3 px-4 py-3">

@@ -2,6 +2,7 @@
   // Terminal sessions (admins): every terminal is recorded into the
   // central logs while they run; the list comes from the event log
   // (terminal_session), a recording plays in xterm.js.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import RecordingPlayer from './RecordingPlayer.svelte'
@@ -16,7 +17,7 @@
   let days = $state(30)
   const load = () => Promise.all([api.recordings(project), api.recordingSettings()])
     .then(([l, s]) => { list = l.recordings; set = s; days = s.retention_days; error = '' })
-    .catch((e) => (error = e.message))
+    .catch((e) => (error = e))
   $effect(() => { project; load() })
   const projects = $derived([...new Set((list ?? []).map((r) => r.project).filter(Boolean))].sort())
 
@@ -59,7 +60,7 @@
       </form>
     {/if}
   </div>
-  {#if error}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if list}
     <div class="flex items-center gap-2 px-5 pt-3 text-[12.5px]">
       <label for="ts-project" class="text-muted">Project</label>

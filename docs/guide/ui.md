@@ -191,6 +191,48 @@ the project list read about 30,000 variables and now reads about 460; the
 app list read three variables and two jobs per app and now one variable
 per app and one job list.
 
+## Loading, empty and error states
+
+Every page and card shows the same three states:
+
+- **Loading**: grey blocks in the shape of what comes (rows, tiles or
+  text lines), so the page does not jump when the data arrives.
+- **Empty**: one sentence on what the page holds and how to start, with
+  the button or the guide that does it (a filter that matches nothing
+  offers to clear it).
+- **Error**: what did not load, the API's own message, what it means and
+  **Retry**. A list that loaded before keeps showing its older copy under
+  a one-line error. The error says what to do by kind: a 403 names the
+  role it takes (*Needs the admin role*, with *Ask for access* when
+  [just-in-time access](/guide/access) is on) or the API token's missing
+  scope; a 412 or 409 that somebody changed it meanwhile (reload, then
+  change it again); a 423 the [deploy freeze](/guide/freezes) and that a
+  project admin can override it; a 503 while flotila is
+  [read-only](/guide/upgrading) that saving comes back in a moment, and
+  other 503s (Nomad without a leader, a component not running) to try
+  again shortly. A page for admins opened by someone else says which
+  role it takes instead of falling back to the overview.
+
+The demo can answer with errors and slowly, to see these states without
+breaking a cluster:
+
+```text
+?mock&fail=^/api/rollouts:500              every call to the path answers 500
+?mock&fail=^/api/(apps|dbs)/[^/?]+/:503    sub-resources of apps and databases
+?mock&fail=^PATCH /api/apps/:423           only PATCHes (the method, a space, the path)
+?mock&fail=^/api/users:403&fail=^/api/teams:403s   several rules; 403s: a token scope
+?mock&slow=5000                            every answer 5 s late (the loading states)
+```
+
+`fail=<regex>:<status>` matches the path with its query, or the method,
+a space and the path, and answers with a body like the server's: 403
+(a role; `403s` a token scope), 404, 409, 412 (`etag_mismatch`), 423 (a
+freeze with its window), 500 (a Nomad RPC error) and 503 (reads: no
+cluster leader; writes: read-only, which also raises the banner). The
+shared pieces are `ErrorState.svelte` (with `lib/errors.js`, which turns
+an API error into a title and a next step), `Skeleton.svelte` and
+`EmptyState.svelte` in `web/src/components/`.
+
 ## App and database forms
 
 The app and database forms show the basic settings first. For an app

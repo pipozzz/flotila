@@ -2,6 +2,7 @@
   // Project settings: environment schedules. An environment's apps are
   // paused and resumed on cron entries (staging off at night and over the
   // weekend); deployers override it until the next entry, admins edit it.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
@@ -16,7 +17,7 @@
   let loaded = $state(false)
   let error = $state('')
   async function load() {
-    try { schedules = (await api.envSchedules(project)).schedules ?? []; error = '' } catch (e) { error = e.message } finally { loaded = true }
+    try { schedules = (await api.envSchedules(project)).schedules ?? []; error = '' } catch (e) { error = e } finally { loaded = true }
   }
   $effect(() => { project; load() })
 
@@ -98,7 +99,7 @@
   </div>
 
   {#if error}
-    <p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} compact class="mt-4" />
   {:else if schedules.length}
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
       {#each schedules as s (s.environment)}

@@ -4,6 +4,7 @@
   // Datadog, Better Stack, a syslog server or an HTTP endpoint. Tokens
   // and passwords are write-only. Status: what the collectors reported
   // in the last 15 minutes.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -17,7 +18,7 @@
   let data = $state(null)
   let loadError = $state('')
   async function load() {
-    try { data = await api.logDrains(project); loadError = '' } catch (e) { loadError = e.message }
+    try { data = await api.logDrains(project); loadError = '' } catch (e) { loadError = e }
   }
   $effect(() => { project; load() })
 
@@ -115,7 +116,7 @@
     </div>
     {#if admin}<button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add drain</button>{/if}
   </div>
-  {#if loadError}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if data && data.collector !== 'ok' && data.drains.length}
     <p role="alert" class="border-b border-line bg-warn/10 px-5 py-2.5 text-[12.5px] text-warn">
       {data.collector === 'missing' ? 'The log collector is not installed, so nothing is sent.' : 'The log collector runs an older job file that does not read drains: reinstall it.'}

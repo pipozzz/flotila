@@ -3,15 +3,17 @@
   // server's version and its collections with points, indexed vectors,
   // segments, vector parameters, aliases and the size on disk and in RAM,
   // read by the control plane from Qdrant's REST API.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import { api } from '../lib/api.js'
   import { bytes } from '../lib/format.js'
 
   let { id } = $props()
   let v = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let filter = $state('')
 
-  const load = () => api.dbInsights(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbInsights(id).then((r) => { v = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 15000)
@@ -27,10 +29,9 @@
   const vec = (x) => `${x.name ? x.name + ': ' : ''}${x.size} · ${x.distance}${x.on_disk ? ' · on disk' : ''}`
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !v}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the insights" compact={!!v} class="mb-4" />{/if}
+{#if !v}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else}
   <div class="grid gap-4">
     <section class="card p-5" aria-labelledby="h-qdrant">

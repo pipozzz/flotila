@@ -1,6 +1,8 @@
 <script>
   // An app's release command: the state of its latest run (for the image
   // being deployed), its output, and a retry after a failure.
+  import Skeleton from './Skeleton.svelte'
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -9,11 +11,11 @@
 
   let { id } = $props()
   let rel = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let log = $state([])
   let busy = $state(false)
 
-  const load = () => api.release(id).then((r) => { rel = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.release(id).then((r) => { rel = r; error = null }).catch((e) => (error = e))
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 4000)
@@ -47,10 +49,9 @@
   }
 </script>
 
-{#if error}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
-{:else if !rel}
-  <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{#if error}<ErrorState {error} retry={load} what="the release command" compact={!!rel} class="mb-4" />{/if}
+{#if !rel}
+  {#if !error}<Skeleton rows={3} />{/if}
 {:else}
   {@const s = rel.waiting?.length ? ['text-warn', 'clock', 'Waiting for databases'] : stat[rel.status] ?? ['text-faint', 'pause', rel.status]}
   <div class="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">

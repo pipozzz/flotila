@@ -1,6 +1,8 @@
 <script>
   // Notification channels (admin): where failures, alerts (and optionally successes) go.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
@@ -14,9 +16,9 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let data = $state(null)
-  let error = $state('')
+  let error = $state(null)
   async function load() {
-    try { data = await api.notifications(); error = '' } catch (e) { error = e.message; data ??= { channels: [], events: [] } }
+    try { data = await api.notifications(); error = null } catch (e) { error = e }
   }
   load()
 
@@ -160,11 +162,11 @@
     <button type="button" class="btn-primary" onclick={openNew} disabled={!data}><Icon name="plus" class="size-3.5" />Add channel</button>
   </div>
 
-  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && data}<ErrorState {error} retry={load} what="the channels" compact class="mt-4" />{/if}
 
   <ul class="mt-6 grid gap-3" aria-busy={data === null}>
     {#if data === null}
-      {#each [1, 2] as i (i)}<li class="card h-20 animate-pulse"></li>{/each}
+      {#if error}<li><ErrorState {error} retry={load} what="the channels" /></li>{:else}<li><Skeleton kind="cards" rows={2} h="h-20" cols="" /></li>{/if}
     {:else}
       {#each data.channels as c (c.name)}
         {@const k = kindOf(c.kind)}

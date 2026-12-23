@@ -1,6 +1,7 @@
 <script>
   // Restore drills of a database (backup.drill): the schedule and check,
   // the recorded runs, and starting one now.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -16,7 +17,7 @@
   let starting = $state(false)
   async function load() {
     loading = true; err = ''
-    try { v = await api.drills(id) } catch (e) { err = e.message } finally { loading = false }
+    try { v = await api.drills(id) } catch (e) { err = e } finally { loading = false }
   }
   $effect(() => { load() })
   // While one runs, look again every few seconds.
@@ -45,7 +46,7 @@
   <div class="p-5">
     <p class="text-[13px] text-muted">A drill restores the latest backup into a throwaway copy of the database (no volume, no open port), runs a check against it and throws it away. The running database is not touched.</p>
     {#if err}
-      <p class="mt-4 text-[13px] text-bad">{err}</p>
+      <ErrorState error={err} retry={() => load()} what="the drills" compact class="mt-4" />
     {:else if !v}
       <div class="mt-4 h-16 animate-pulse rounded-xl bg-surface-2"></div>
     {:else}

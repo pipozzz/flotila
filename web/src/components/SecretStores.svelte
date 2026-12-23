@@ -3,6 +3,7 @@
   // Infisical. Env values reference their secrets as
   // ${{secret:<store>:<path>#<key>}}; flotila fetches them before each
   // deploy (and every refresh_minutes). Credentials are write-only.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -16,7 +17,7 @@
   let stores = $state(null)
   let loadError = $state('')
   async function load() {
-    try { stores = await api.secretStores(project); loadError = '' } catch (e) { loadError = e.message }
+    try { stores = await api.secretStores(project); loadError = '' } catch (e) { loadError = e }
   }
   $effect(() => { project; load() })
 
@@ -111,7 +112,7 @@
     </div>
     {#if admin}<button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add store</button>{/if}
   </div>
-  {#if loadError}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   <ul class="divide-y divide-line" aria-busy={stores === null}>
     {#each stores ?? [] as s (s.name)}
       <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">

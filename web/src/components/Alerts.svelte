@@ -1,6 +1,7 @@
 <script>
   // Alert rules (admin): what is firing, the rules with their thresholds,
   // scope and channels, silences, and the history of fired/resolved alerts.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -22,7 +23,7 @@
     try {
       ;[a, hist] = await Promise.all([api.alerts(), api.alertHistory()])
       error = ''
-    } catch (e) { error = e.message }
+    } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -155,7 +156,7 @@
     </div>
     <button type="button" class="btn-outline" onclick={openNew} disabled={!a}><Icon name="plus" class="size-3.5" />Add rule</button>
   </div>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="mt-3" />{/if}
 
   {#if a}
     <!-- Firing -->

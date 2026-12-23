@@ -2,6 +2,7 @@
   // Env groups of a project: shared variables apps take by name (one secret,
   // many apps). A group is for every environment or for one; values are
   // write-only. Saving a group redeploys the apps whose env changed.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
@@ -16,7 +17,7 @@
   let groups = $state(null)
   let loadError = $state('')
   async function load() {
-    try { groups = await api.envGroups(project); loadError = '' } catch (e) { loadError = e.message }
+    try { groups = await api.envGroups(project); loadError = '' } catch (e) { loadError = e }
   }
   $effect(() => { project; load() })
 
@@ -89,7 +90,7 @@
     </div>
     <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />New group</button>
   </div>
-  {#if loadError}<p role="alert" class="px-5 py-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   <ul class="divide-y divide-line" aria-busy={groups === null}>
     {#each groups ?? [] as g (`${g.environment ?? ''}/${g.name}`)}
       <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">

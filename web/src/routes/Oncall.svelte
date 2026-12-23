@@ -3,6 +3,8 @@
   // on call and their next two weeks, escalation policies, and where
   // acknowledge links point, and inbound alert endpoints.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import ScheduleForm from '../components/ScheduleForm.svelte'
@@ -19,7 +21,7 @@
   let schedules = $state(null)
   let policies = $state(null)
   let settings = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let showResolved = $state(false)
   let users = $state([])
   let channels = $state([])
@@ -27,8 +29,8 @@
   async function load() {
     try {
       ;[incidents, schedules, policies] = await Promise.all([api.oncallIncidents(showResolved), api.oncallSchedules(), api.oncallPolicies()])
-      error = ''
-    } catch (e) { error = e.message; incidents ??= []; schedules ??= []; policies ??= [] }
+      error = null
+    } catch (e) { error = e }
   }
   $effect(() => {
     showResolved
@@ -151,7 +153,7 @@
     </div>
   </div>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="on-call" compact={!!incidents} class="mt-4" />{/if}
 
   <section class="mt-6" aria-labelledby="inc-h">
     <div class="flex flex-wrap items-center gap-3">
@@ -160,7 +162,7 @@
       <a class="text-[12.5px] text-accent hover:underline" href={href.incidents()}>All incidents, MTTA/MTTR</a>
     </div>
     {#if !incidents}
-      <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+      {#if !error}<Skeleton rows={2} h="h-10" class="mt-3" />{/if}
     {:else if !incidents.length}
       <p class="card mt-3 px-5 py-4 text-[13px] text-muted">{showResolved ? 'No incidents in the last 90 days.' : 'Nothing open. Incidents start when an alert rule with an escalation policy fires, or an inbound alert arrives.'}</p>
     {:else}
@@ -205,7 +207,7 @@
       {#if adminAny}<button type="button" class="btn-outline ml-auto h-8 text-[12.5px]" onclick={() => { schedEdit = null; schedOpen = true }}><Icon name="plus" class="size-3" />New schedule</button>{/if}
     </div>
     {#if !schedules}
-      <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+      {#if !error}<Skeleton rows={1} h="h-16" class="mt-3" />{/if}
     {:else if !schedules.length}
       <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No schedules yet. A schedule says who is on call when: people take turns, daily or weekly, with layers for nights or weekends.</p>
     {:else}
@@ -275,7 +277,7 @@
       {#if adminAny}<button type="button" class="btn-outline ml-auto h-8 text-[12.5px]" onclick={() => { polEdit = null; polOpen = true }}><Icon name="plus" class="size-3" />New policy</button>{/if}
     </div>
     {#if !policies}
-      <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+      {#if !error}<Skeleton rows={2} h="h-10" class="mt-3" />{/if}
     {:else if !policies.length}
       <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No policies yet. A policy says whom to page first and whom next when nobody acknowledges; pick it in an alert rule.</p>
     {:else}

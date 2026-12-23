@@ -3,6 +3,8 @@
   // what it routes, its settings, and Edge DNS, the unknown-app page and
   // CrowdSec.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import EdgeDNS from '../components/EdgeDNS.svelte'
@@ -16,17 +18,17 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let edge = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let routes = $state(null)
   let certs = $state(null)
   let certsLoading = $state(false)
   let form = $state({ acme_email: '', trusted_proxies: '', client_ip_headers: '', access_log: false })
   async function load() {
     try {
-      edge = await api.edge(); error = ''
+      edge = await api.edge(); error = null
       form = { acme_email: edge.settings.acme_email, trusted_proxies: edge.settings.trusted_proxies, client_ip_headers: edge.settings.client_ip_headers, access_log: !!edge.settings.access_log }
-    } catch (e) { error = e.message }
-    try { routes = await api.edgeRoutes() } catch (e) { error ||= e.message; routes ??= { routes: [], tcp: [] } }
+    } catch (e) { error = e }
+    try { routes = await api.edgeRoutes() } catch (e) { error ||= e; routes ??= { routes: [], tcp: [] } }
   }
   async function loadCerts(refresh) {
     certsLoading = true
@@ -65,7 +67,7 @@
     <h1 class="text-[26px] font-semibold tracking-tight">Edge</h1>
     <p class="mt-1 text-[13.5px] text-muted">Caddy on the edge nodes takes the traffic for every domain, gets the TLS certificates and routes to the apps. It keeps working when the control plane is down.</p>
   </div>
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && edge}<ErrorState {error} retry={load} what="the edge" compact class="mt-4" />{/if}
 
   {#if edge}
     <dl class="mt-5 grid gap-3 sm:grid-cols-4">
@@ -234,8 +236,10 @@
       </div>
       <div class="mt-3 flex justify-end"><button class="btn-primary" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button></div>
     </form>
-  {:else if !error}
-    <div class="mt-6 grid gap-3">{#each [1, 2, 3] as i (i)}<div class="card h-32 animate-pulse"></div>{/each}</div>
+  {:else if error}
+    <ErrorState {error} retry={load} what="the edge" class="mt-6" />
+  {:else}
+    <Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-2 lg:grid-cols-4" class="mt-6" /><Skeleton rows={3} class="mt-4" />
   {/if}
 
   <DomainVerification />

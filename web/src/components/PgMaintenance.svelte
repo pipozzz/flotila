@@ -4,6 +4,7 @@
   // times and estimated bloat of tables and indexes; an admin runs VACUUM
   // (ANALYZE), ANALYZE or REINDEX CONCURRENTLY in the background (POST),
   // and the runs (also the scheduled ones) are listed.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -19,7 +20,7 @@
   let open = $state(false)
   let busy = $state(false)
 
-  const load = () => api.dbMaintenance(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbMaintenance(id).then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => { load() })
   // Faster while a run is in progress.
   const running = $derived(!!v?.running)
@@ -62,7 +63,7 @@
     {/if}
   </div>
   {#if error}
-    <p role="alert" class="px-5 py-4 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} what="the maintenance state" compact class="m-3" />
   {:else if !v}
     <div class="m-5 h-24 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
   {:else}

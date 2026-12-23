@@ -1,6 +1,7 @@
 <script>
   // An app's or database's volumes: the size measured every hour, the
   // growth per day and a 30-day sparkline of the daily sizes.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Sparkline from './Sparkline.svelte'
   import { api } from '../lib/api.js'
@@ -9,7 +10,7 @@
   let { kind = 'apps', id, class: cls = '' } = $props()
   let v = $state(null)
   let error = $state('')
-  const load = () => (kind === 'dbs' ? api.dbVolumes(id) : api.appVolumes(id)).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => (kind === 'dbs' ? api.dbVolumes(id) : api.appVolumes(id)).then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     id
     load()
@@ -27,7 +28,7 @@
       <span class="text-[12px] text-faint">Measured every hour{v?.last_run ? `, last ${ago(v.last_run)}` : ''}; growth over up to a week.</span>
     </div>
     {#if error}
-      <p role="alert" class="px-5 py-3 text-[13px] text-bad">{error}</p>
+      <ErrorState error={error} retry={() => load()} what="the volume sizes" compact class="m-3" />
     {:else}
       <table class="w-full text-[12.5px]">
         <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Volume</th><th scope="col">Node</th><th scope="col">Size</th><th scope="col">Growth</th><th scope="col" class="w-48">30 days</th></tr></thead>

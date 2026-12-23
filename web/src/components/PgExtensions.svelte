@@ -4,6 +4,7 @@
   // EXISTS when saved, or by the maintenance loop once it runs), what else
   // is installed, and what the allow list offers. One taken off the list
   // stays installed: the project's admin drops it here (no CASCADE).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -19,7 +20,7 @@
   let open = $state(false)
   let busy = $state(false)
 
-  const load = () => api.dbExtensions(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbExtensions(id).then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => { load() })
   // Faster while one is waiting to be created.
   const pending = $derived(v?.pending?.length > 0)
@@ -48,7 +49,7 @@
     {#if can.deploy(id)}<a class="text-[12.5px] text-accent hover:underline" href={href.editDB(id)}>Change the list</a>{/if}
   </div>
   {#if error}
-    <p role="alert" class="px-5 py-4 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} what="the extensions" compact class="m-3" />
   {:else if !v}
     <div class="m-5 h-16 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
   {:else}

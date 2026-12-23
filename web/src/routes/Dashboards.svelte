@@ -4,6 +4,9 @@
   // (drag a panel's header, resize by its corner, or the arrow keys on its
   // handle), add, change and remove panels, then save (409 when somebody
   // saved meanwhile). Each panel loads its own data (DashboardPanel).
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import DashboardPanel from '../components/DashboardPanel.svelte'
   import DashboardPanelForm from '../components/DashboardPanelForm.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
@@ -32,11 +35,11 @@
   let tick = $state(0) // refresh all panels
 
   async function loadList() {
-    try { const r = await api.dashboards(project); list = r.dashboards; max = r.max ?? 20; listErr = '' } catch (e) { listErr = e.message; list ??= [] }
+    try { const r = await api.dashboards(project); list = r.dashboards; max = r.max ?? 20; listErr = null } catch (e) { listErr = e }
   }
   async function loadDash(d) {
     dashErr = ''
-    try { dash = await api.dashboard(project, d); range = dash.range || '1h' } catch (e) { dash = null; dashErr = e.status === 404 ? `There is no dashboard ${d} in ${project}.` : e.message }
+    try { dash = await api.dashboard(project, d); range = dash.range || '1h' } catch (e) { dash = null; dashErr = e.status === 404 ? `There is no dashboard ${d} in ${project}.` : e }
   }
   $effect(() => { void project; list = null; loadList() }) // another project's list must not open its first dashboard here
   // No dashboard in the URL: open the first one.
@@ -230,7 +233,7 @@
 <svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} />
 
 {#if !pr}
-  <p class="text-muted">Project <b>{project}</b> does not exist or you have no access to it.</p>
+  <EmptyState icon="search" title="No project {project}" text="It does not exist, or you have no access to it: an admin can add you to it.">{#snippet action()}<a class="btn-outline" href={href.overview()}>All projects</a>{/snippet}</EmptyState>
 {:else}
   <div class="animate-rise flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">
@@ -284,12 +287,11 @@
     </div>
   {/if}
 
-  {#if listErr}<p role="alert" class="mt-4 text-[13px] text-bad">{listErr}</p>{/if}
+  {#if listErr && list}<ErrorState error={listErr} retry={loadList} what="the dashboards" compact class="mt-4" />{/if}
 
   {#if list === null}
-    <div class="mt-6 grid gap-3 md:grid-cols-2" aria-busy="true" aria-label="Loading dashboards">
-      {#each [0, 1, 2, 3] as i (i)}<div class="card h-48 animate-pulse bg-surface-2"></div>{/each}
-    </div>
+    {#if listErr}<ErrorState error={listErr} retry={loadList} what="the dashboards" class="mt-6" />
+    {:else}<Skeleton kind="cards" rows={4} h="h-48" cols="md:grid-cols-2" label="Loading dashboards" class="mt-6" />{/if}
   {:else if !list.length && !id}
     <div class="card mt-6 flex flex-col items-center gap-3 px-6 py-12 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="chart" class="size-6" /></span>
@@ -301,15 +303,15 @@
         <p class="text-[12.5px] text-faint">Ask a deployer of {project} to create one.</p>
       {/if}
     </div>
+  {:else if dashErr && typeof dashErr !== 'string'}
+    <ErrorState error={dashErr} retry={() => loadDash(id)} what="the dashboard" class="mt-6" />
   {:else if dashErr}
     <div class="card mt-6 px-6 py-10 text-center text-[13.5px]" role="alert">
       <p class="text-bad">{dashErr}</p>
       {#if list.length}<a class="mt-2 inline-block text-accent hover:underline" href={href.dashboards(project, list[0].id)}>Open {list[0].title}</a>{/if}
     </div>
   {:else if !dash}
-    <div class="mt-6 grid gap-3 md:grid-cols-2" aria-busy="true" aria-label="Loading the dashboard">
-      {#each [0, 1, 2, 3] as i (i)}<div class="card h-48 animate-pulse bg-surface-2"></div>{/each}
-    </div>
+    <Skeleton kind="cards" rows={4} h="h-48" cols="md:grid-cols-2" label="Loading the dashboard" class="mt-6" />
   {:else}
     {#if editing}
       <p class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-[12.5px] text-muted" role="status">

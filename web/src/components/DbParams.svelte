@@ -2,6 +2,7 @@
   // A database's configuration parameters (GET /api/dbs/{id}/params): the
   // ones set in its params with the value the running server reports, the
   // ones flotila manages, and the rest of the allow list on request.
+  import ErrorState from './ErrorState.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -11,7 +12,7 @@
   let error = $state('')
   let all = $state(false)
 
-  const load = () => api.dbParams(id).then((r) => { v = r; error = '' }).catch((e) => (error = e.message))
+  const load = () => api.dbParams(id).then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => { load() })
   $effect(() => {
     const t = setInterval(() => !document.hidden && load(), 60000)
@@ -27,7 +28,7 @@
     {#if can.deploy(id)}<a class="text-[12.5px] text-accent hover:underline" href={href.editDB(id)}>Change</a>{/if}
   </div>
   {#if error}
-    <p role="alert" class="px-5 py-4 text-[13px] text-bad">{error}</p>
+    <ErrorState error={error} retry={() => load()} what="the parameters" compact class="m-3" />
   {:else if !v}
     <div class="m-5 h-16 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
   {:else}

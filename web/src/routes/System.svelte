@@ -3,6 +3,8 @@
   // backups taken before each migration, with restore (to go back to an
   // older release after an upgrade); GitHub connections; registry credentials; edge DNS.
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
   import BackupRepository from '../components/BackupRepository.svelte'
@@ -17,8 +19,8 @@
   import { sys, loadSystem, parseBackup } from '../lib/system.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let error = $state('')
-  async function load() { error = ''; if (!(await loadSystem())) error = 'Could not load the system state.' }
+  let error = $state(null)
+  async function load() { error = null; if (!(await loadSystem())) error = sys.error ?? 'Could not load the system state.' }
   load()
 
   // Global guardrail policies (every project).
@@ -62,10 +64,8 @@
   <h1 class="mt-3 text-[26px] font-semibold tracking-tight">System</h1>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The flotila release this replica runs and the format of the data it keeps in Nomad. An upgrade migrates the data once, after backing it up; reads keep working during it.</p>
 
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
-
   {#if !info}
-    <div class="mt-6 h-32 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    {#if error}<ErrorState {error} retry={load} what="the system state" class="mt-6" />{:else}<Skeleton kind="cards" rows={3} h="h-24" cols="sm:grid-cols-3" class="mt-6" />{/if}
   {:else}
     <dl class="mt-6 grid gap-3 sm:grid-cols-3">
       <div class="card p-4"><dt class="label">Release</dt><dd class="mono mt-1 text-[15px] font-medium">{info.version}</dd><dd class="mt-0.5 text-[11.5px] text-faint">this replica</dd></div>

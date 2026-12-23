@@ -2,6 +2,7 @@
   // Service level objectives of an app (a service's slo): per objective the
   // error budget left in the window, the burn rate now and the hourly burn
   // rate over the window. Burn 1 spends the budget exactly over the window.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import TimeChart from './TimeChart.svelte'
   import MarkersToggle from './MarkersToggle.svelte'
@@ -13,7 +14,7 @@
   let v = $state(null)
   let err = $state('')
   async function load() {
-    try { v = await api.appSLO(id); err = '' } catch (e) { err = e.message }
+    try { v = await api.appSLO(id); err = '' } catch (e) { err = e }
   }
   $effect(() => { load() })
 
@@ -37,7 +38,7 @@
 </script>
 
 {#if err}
-  <p class="text-[13px] text-bad">{err}</p>
+  <ErrorState error={err} retry={() => load()} what="the SLOs" compact class="" />
 {:else if v && v.services.length}
   <section aria-labelledby="h-slo">
     <h2 id="h-slo" class="mb-3 text-[15px] font-semibold">Service level objectives</h2>

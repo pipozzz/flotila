@@ -3,6 +3,8 @@
   // 25 to a page, and MTTA/MTTR per project over 30 or 90 days. A row
   // opens the incident's page (timeline, notes, postmortem).
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -18,7 +20,8 @@
 
   let incidents = $state(null)
   let more = $state(false)
-  let error = $state('')
+  let error = $state(null)
+  let statsError = $state(null)
   let statsDays = $state(30)
   let stats = $state(null)
 
@@ -27,8 +30,8 @@
       const list = await api.incidents({ project, state: fstate, days: days === 'any' ? '' : days, limit: pageSize + 1, offset: page * pageSize })
       more = list.length > pageSize
       incidents = list.slice(0, pageSize)
-      error = ''
-    } catch (e) { error = e.message; incidents ??= [] }
+      error = null
+    } catch (e) { error = e }
   }
   load()
   $effect(() => {
@@ -37,8 +40,12 @@
   })
   $effect(() => {
     const d = statsDays
-    api.incidentStats(d, project).then((s) => (stats = s.projects)).catch(() => (stats = []))
+    loadStats(d)
   })
+  function loadStats(d = statsDays) {
+    statsError = null
+    return api.incidentStats(d, project).then((s) => (stats = s.projects)).catch((e) => { statsError = e })
+  }
 
   function set(k, v) {
     const q = { project, state: fstate, days, [k]: v }
@@ -78,10 +85,12 @@
         {/each}
       </div>
     </div>
-    {#if !stats}
-      <div class="mt-3 h-16 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    {#if statsError}
+      <ErrorState error={statsError} retry={() => loadStats()} what="the response times" compact class="mt-3" />
+    {:else if !stats}
+      <Skeleton rows={1} h="h-10" class="mt-3" />
     {:else if !stats.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No incidents in the last {statsDays} days.</p>
+      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No incidents in the last {statsDays} days. Incidents are opened by alert rules with an escalation policy (<a class="text-accent hover:underline" href={href.oncall()}>On-call</a>).</p>
     {:else}
       <div class="card mt-3 overflow-x-auto">
         <table class="w-full text-[13px]">
@@ -124,11 +133,11 @@
         </select>
       </div>
     </div>
-    {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+    {#if error && incidents}<ErrorState {error} retry={load} what="the incidents" compact class="mt-3" />{/if}
     {#if !incidents}
-      <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+      {#if error}<ErrorState {error} retry={load} what="the incidents" class="mt-3" />{:else}<Skeleton rows={3} h="h-10" class="mt-3" />{/if}
     {:else if !incidents.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No incidents match.</p>
+      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No incidents match these filters.{#if project || fstate !== 'all' || days !== '30'} <a class="text-accent hover:underline" href={href.incidents()}>Show every incident</a>.{/if}</p>
     {:else}
       <ul class="card mt-3 divide-y divide-line">
         {#each incidents as inc (inc.id)}

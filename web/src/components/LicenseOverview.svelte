@@ -2,6 +2,7 @@
   // Security page: the licenses in each app's image (from the SBOMs the
   // scans keep) and what the license rules of the policies say, with a CSV
   // of each app's packages.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import MoreRows from './MoreRows.svelte'
   import { debounced, paged } from '../lib/lists.svelte.js'
@@ -15,7 +16,7 @@
   let filter = $state('')
 
   async function load() {
-    try { rows = await api.scanLicenses(); error = '' } catch (e) { error = e.message; rows ??= [] }
+    try { rows = await api.scanLicenses(); error = '' } catch (e) { error = e }
   }
   $effect(() => {
     load()
@@ -54,9 +55,9 @@
     </select>
     <input class="input h-9 w-56" type="search" placeholder="Filter apps, licenses…" bind:value={filter} aria-label="Filter apps by name or license" />
   </div>
-  {#if error}<p role="alert" class="border-b border-line px-5 py-2.5 text-[12.5px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if !rows}
-    <div class="m-5 h-20 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+    {#if !error}<div class="m-5 h-20 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>{/if}
   {:else}
     <div class="overflow-x-auto">
       <table class="w-full text-left text-[13px]">

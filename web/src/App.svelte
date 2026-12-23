@@ -7,6 +7,7 @@
   import CommandPalette from './components/CommandPalette.svelte'
   import Toasts from './components/Toasts.svelte'
   import TwoFactorRequired from './components/TwoFactorRequired.svelte'
+  import ErrorState from './components/ErrorState.svelte'
   import Login from './routes/Login.svelte'
   import Invite from './routes/Invite.svelte'
   import Overview from './routes/Overview.svelte'
@@ -52,7 +53,7 @@
   import AppForm from './routes/AppForm.svelte'
   import DbForm from './routes/DbForm.svelte'
   import { api, isMock } from './lib/api.js'
-  import { session, fleet, can, checkSession, startPolling, stopPolling, inEnv } from './lib/data.svelte.js'
+  import { session, fleet, can, checkSession, startPolling, stopPolling, refresh, inEnv } from './lib/data.svelte.js'
   import { sys, loadSystem } from './lib/system.svelte.js'
   import { loadSetup } from './lib/setup.svelte.js'
   import { route, href } from './lib/router.svelte.js'
@@ -106,6 +107,12 @@
     return hs.reduce((w, h) => (rank[h] > rank[w] ? h : w), 'healthy')
   }
   const cur = $derived(route.current)
+  // Pages for admins (of the project, for its settings) and the rollout
+  // form for deployers: anyone else is told which role it takes instead of
+  // landing on the overview.
+  const adminPages = ['users', 'cluster', 'components', 'edge', 'groups', 'group', 'groupForm', 'system', 'setup', 'notifications', 'project']
+  const needRole = $derived(adminPages.includes(cur.name) && !can.admin(cur.name === 'project' ? cur.project : undefined) ? 'admin'
+    : cur.name === 'rolloutForm' && !can.deployAny() ? 'deployer' : '')
   // The admins' "No backups" banner, hidden for this browser session.
   let noBackupsHidden = $state(sessionStorage.getItem('flotila-no-backups-hidden') === '1')
   const curProject = $derived(cur.project ?? (cur.id ? cur.id.split('--')[0] : null))
@@ -213,7 +220,8 @@
             </li>
           {:else}
             <li class="px-2.5 py-1 text-[12.5px] leading-snug text-faint">
-              No projects yet.{#if can.admin()}{' '}<a href={href.overview()} class="text-accent hover:underline">Create one</a> on the overview.{/if}
+              {#if !fleet.loaded}<span class="block h-3 w-28 animate-pulse rounded bg-surface-2" aria-label="Loading projects"></span>
+              {:else}No projects yet.{#if can.admin()}{' '}<a href={href.overview()} class="text-accent hover:underline">Create one</a> on the overview.{/if}{/if}
             </li>
           {/each}
         </ul>
@@ -326,6 +334,10 @@
       <main id="main" class="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         {#if blocked}
           <TwoFactorRequired />
+        {:else if !fleet.loaded && fleet.error}
+          <ErrorState error={fleet.error} retry={refresh} what="projects, apps and databases" />
+        {:else if needRole && session.me}
+          <ErrorState error={{ status: 403, message: `role "${(cur.project && session.me.project_roles?.[cur.project]) || session.me.role || 'viewer'}" cannot do this (needs ${needRole})` }} />
         {:else if !fleet.loaded}
           <div class="space-y-6" aria-busy="true" aria-label="Loading">
             <div class="h-8 w-64 animate-pulse rounded-lg bg-surface-2"></div>

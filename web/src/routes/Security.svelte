@@ -2,6 +2,8 @@
   // Image vulnerabilities of every app the user sees (from the last Trivy
   // scan of its image), and the scanning settings (admins change them).
   import Icon from '../components/Icon.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
   import TerminalSessions from '../components/TerminalSessions.svelte'
   import LicenseOverview from '../components/LicenseOverview.svelte'
@@ -16,13 +18,13 @@
 
   let scans = $state(null)
   let set = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let form = $state({ enabled: false, image: '', rescan_hours: 24, block_severity: '', ignore_unfixed: false })
   const toForm = (s) => ({ enabled: s.enabled, image: s.image ?? '', rescan_hours: s.rescan_hours || 24, block_severity: s.block_severity ?? '', ignore_unfixed: !!s.ignore_unfixed })
 
   async function load() {
-    try { scans = await api.scans(); error = '' } catch (e) { error = e.message; scans ??= [] }
-    try { set = await api.scanning(); if (!dirty) form = toForm(set) } catch (e) { error ||= e.message }
+    try { scans = await api.scans(); error = null } catch (e) { error = e }
+    try { set = await api.scanning(); if (!dirty) form = toForm(set) } catch (e) { error ||= e }
   }
   $effect(() => {
     load()
@@ -77,7 +79,7 @@
     <h1 class="text-[26px] font-semibold tracking-tight">Security</h1>
     <p class="mt-1 text-[13.5px] text-muted">Known vulnerabilities in the images the apps run, from Trivy scans in the cluster. Images are scanned when they are new and again every day; a new critical vulnerability sends a <span class="mono">vulnerabilities_found</span> notification.</p>
   </div>
-  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+  {#if error && scans}<ErrorState {error} retry={load} what="the scans" compact class="mt-4" />{/if}
 
   {#if set && !set.enabled}
     <p class="card mt-5 border-warn/40 p-4 text-[13px]"><Icon name="alert" class="mr-1 inline size-4 text-warn" />Image scanning is off.{#if can.admin()} Turn it on in the settings below.{:else} An admin turns it on here.{/if}</p>
@@ -152,8 +154,10 @@
         </ul>
       {/if}
     </section>
-  {:else if !error}
-    <div class="mt-6 grid gap-3">{#each [1, 2] as i (i)}<div class="card h-32 animate-pulse"></div>{/each}</div>
+  {:else if error}
+    <ErrorState {error} retry={load} what="the scans" class="mt-6" />
+  {:else}
+    <Skeleton kind="cards" rows={5} h="h-20" cols="grid-cols-2 sm:grid-cols-5" class="mt-6" />
   {/if}
 
   {#if set}
