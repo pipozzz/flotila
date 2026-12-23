@@ -55,23 +55,59 @@ too, set it up on **Components → Build registry → Storage and login**:
    from the settings; the address is the one builds push to, so the form
    refuses another one, and without an address it needs the domain).
 
-Two logins are generated once, each a random password, and written as
-bcrypt htpasswd lines with the storage settings into the registry's
-variable `nomad/jobs/flotila-registry` (zot restarts when they change):
+Two shared logins are generated once, each a random password, and written
+as bcrypt htpasswd lines with the storage settings into the registry's
+variable `nomad/jobs/flotila-registry`:
 
-- `flotila` pushes, overwrites and deletes. Each build gets it in its
-  task's own variable (`nomad/jobs/flotila-build-<app>/build/build`), and
-  the control plane uses it for [image retention](#build-images) and
-  [signatures](/guide/signatures).
-- `flotila-pull` only reads. It is the registry's entry in
-  [Registries](/guide/registries), so nodes, image watches and scans pull
-  with it; like every pull credential it is copied into the tasks of apps
-  built here. An app that leaks it can read the cluster's build images, not
-  change them.
+- `flotila` pushes, overwrites and deletes in every repository. Only the
+  control plane uses it: [image retention](#build-images),
+  [signatures](/guide/signatures) and the registry's catalog.
+- `flotila-pull` reads every repository. It is the registry's entry in
+  [Registries](/guide/registries); image scans pull with it.
 
-Without either login zot answers 401. The passwords never leave the API
-(`GET /api/registry` answers the user names, the address and whether keys
-are set).
+### Logins per project
+
+Each project gets two logins of its own, and zot's access control limits
+them to the project's repositories. Build images are named after the app's
+ID, `<project>--<environment>--<name>`, so the project's repositories are
+`<project>--*`: its apps, previews, environment copies and apps that deploy
+another app's builds (`source.from_app`, always in the same project).
+
+| Login | Used by | May |
+| --- | --- | --- |
+| `prj-<project>-push` | the project's builds (the build task's own variable `nomad/jobs/flotila-build-<app>/build/build`) | read and push the project's repositories |
+| `prj-<project>-pull` | the project's apps, cron entries, release commands and runs (copied to each task's own variable) | read the project's repositories |
+
+A build of one project cannot push to another project's repositories, and
+an app cannot pull another project's build images. An app whose image
+names another project's repository saves with a warning, and its pull is
+refused. The logins are made when a project first builds or deploys from
+the registry, or by the control plane within a minute of the project's
+creation, and removed with the project. The passwords live in
+`flotila/registry/projects/<project>`, which only the control plane reads;
+the API never returns them.
+
+The project page's **Build registry logins** card shows the two user names
+and when their passwords were set. A project admin rotates them there (or
+`POST /api/projects/{project}/registry/rotate`): the apps get the new pull
+password at once, used at their next image pull; a build running at that
+moment cannot push and has to run again.
+
+zot reloads its htpasswd and access-control files when flotila changes
+them, so a new project or a rotation does not restart the registry; a
+change of the storage settings does. Without a valid login zot answers 401,
+with a login outside its project 403.
+
+**Upgrading from a release before logins per project.** The control plane
+registers this release's registry job once (same settings; the registry
+restarts once), creates the logins of every existing project and moves the
+apps' pull credentials to their project's login without a redeploy. Builds
+use the project's push login from their next start. Until the new job runs,
+everything keeps the shared logins; the Components page shows **Project
+logins: off** with the reason, and **Settings → Install** on the
+registry's card registers the job by hand if the automatic step failed. Apps of a registry
+from before project IDs (named without `--`) get their exact repository
+name in their project's rules.
 
 When builds have nowhere to push, saving a git app answers 422 `builds are
 off: no build registry …` and the app form says so with a link to the

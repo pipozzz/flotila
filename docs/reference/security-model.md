@@ -162,9 +162,11 @@ interface; it stops containers from reaching the cloud metadata address
 `169.254.169.254`.
 
 **Build registry.** `bootstrap.sh` runs zot on the first node's private
-address, port 5000, over plain HTTP. Two generated logins: `flotila`
-(push, used by builds and the control plane) and `flotila-pull` (read).
-See [The build registry](/guide/builds#the-build-registry).
+address, port 5000, over plain HTTP. The control plane holds two shared
+logins (`flotila` pushes and deletes, `flotila-pull` reads, for scans);
+each project's builds and apps get the project's own push and read-only
+logins, limited to the project's repositories. See
+[Logins per project](/guide/builds#logins-per-project).
 
 **Backup storage.** restic encrypts every backup on the node before it
 leaves, and sends it over HTTPS. The repository password lives in the
@@ -227,9 +229,10 @@ variables.
 **As a build** (a malicious commit or Dockerfile). Builds run the
 repository's Dockerfile on a cluster node, in rootless BuildKit with
 seccomp and AppArmor turned off (BuildKit needs that). The build task holds
-the registry's push login. Treat anyone who can start a build as able to
-push to the build registry, and do not rely on builds of different
-projects being isolated from each other.
+its project's push login for the build registry, which reaches only that
+project's repositories. Treat anyone who can start a build as able to
+replace any image of that project, and do not rely on builds of one
+project being isolated from each other.
 
 **On the private network.** Reads what travels in clear: database
 passwords in connection strings, session cookies between the edge and the
@@ -294,9 +297,13 @@ We state these so you can plan around them. Some are planned work in the
 - **Plain text on the private network**: edge to apps and the control
   plane, apps to databases, the build registry over HTTP. Trust the
   network, or encrypt it underneath (WireGuard).
-- **One push login for all builds.** Builds of every project push with the
-  same registry login, and every app built here pulls with the same
-  read-only login, so an app can read the build images of other projects.
+- **One push login per project.** All builds of a project push with the
+  same login, so a build can replace another image of its project (signed
+  images and [signatures](/guide/signatures) catch that at deploy). Apps
+  pull with their project's read-only login, which is in their
+  environment, so an app can read the other build images of its project,
+  not of other projects. Registries other than the managed one keep one
+  set of credentials per host.
 - **Pull credentials are per registry host**, cluster-wide, and visible in
   the environment of every app that pulls from that host.
 - **Older clusters** keep the TLS and Consul ACL settings they were

@@ -21541,6 +21541,13 @@ envVarGroups:
 		root.t = t
 		const addr = "10.250.0.1:15000"
 		regW := &api.WriteOptions{Namespace: "default"}
+		defer func() { // the projects' registry logins the loop made
+			if metas, _, err := nc.Variables().PrefixList("flotila/registry/projects/", nil); err == nil {
+				for _, m := range metas {
+					nc.Variables().Delete(m.Path, nil)
+				}
+			}
+		}()
 		defer s.purgeJob("flotila-registry", regW)
 		defer nc.Variables().Delete("flotila/components/registry", nil)
 		defer nc.Variables().Delete(managedRegistryPath, nil)
@@ -21939,6 +21946,149 @@ envVarGroups:
 		if !found {
 			t.Fatalf("plan without the pool finding: %v", pl)
 		}
+	})
+
+	run("registry per project", func(t *testing.T) {
+		// zot with per-project logins: a project's push login writes only
+		// its own repositories, its pull login reads only those; the
+		// shared push login (the control plane) works everywhere.
+		root.t = t
+		const domain = "registry-pp.it.localhost"
+		regW := &api.WriteOptions{Namespace: "default"}
+		envBuild := s.build
+		s.build = render.BuildOpts{}
+		defer func() { s.build = envBuild }()
+		defer func() {
+			if metas, _, err := nc.Variables().PrefixList("flotila/registry/projects/", nil); err == nil {
+				for _, m := range metas {
+					nc.Variables().Delete(m.Path, nil)
+				}
+			}
+		}()
+		defer s.purgeJob("flotila-registry", regW)
+		defer nc.Variables().Delete("flotila/components/registry", nil)
+		defer nc.Variables().Delete(managedRegistryPath, nil)
+		defer nc.Variables().Delete(registryVarPath, nil)
+		defer root.call("DELETE", "/api/registries/"+domain, nil)
+		for _, p := range []string{"itrga", "itrgb"} {
+			root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+			defer root.call("DELETE", "/api/projects/"+p, nil)
+		}
+		root.must(200, "PUT", "/api/registry", map[string]any{"domain": domain})
+		// Before the job: off, with the reason; rotation refused.
+		if v := root.must(200, "GET", "/api/projects/itrga/registry", nil); get(v, "enabled") != false || get(v, "reason") == nil {
+			t.Fatalf("off: %v", v)
+		}
+		root.must(409, "POST", "/api/projects/itrga/registry/rotate", nil)
+		root.must(200, "PUT", "/api/components/registry", map[string]any{"variables": map[string]string{}})
+		if err := s.reconcileRegistryProjects(); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.store.GetRegistryProject("itrga")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := s.store.GetRegistryProject("itrgb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := root.must(200, "GET", "/api/projects/itrga/registry", nil)
+		if get(v, "enabled") != true || get(v, "push_user") != "prj-itrga-push" || get(v, "repositories", 0) != "itrga--**" {
+			t.Fatalf("view: %v", v)
+		}
+		if bs, _ := json.Marshal(v); strings.Contains(string(bs), a.PushPassword) || strings.Contains(string(bs), a.PullPassword) {
+			t.Fatal("a password in the view")
+		}
+		if pu := get(root.must(200, "GET", "/api/registry", nil), "project_users"); get(pu, "enabled") != true {
+			t.Fatalf("summary: %v", pu)
+		}
+		m, _ := s.managedRegistry()
+		var addr string
+		for deadline := time.Now().Add(3 * time.Minute); addr == ""; time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatal("registry not running")
+			}
+			allocs, _, err := nc.Jobs().Allocations("flotila-registry", false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, al := range allocs {
+				if al.ClientStatus != "running" {
+					continue
+				}
+				info, _, err := nc.Allocations().Info(al.ID, nil)
+				if err != nil || info.AllocatedResources == nil {
+					continue
+				}
+				for _, n := range info.AllocatedResources.Shared.Networks {
+					for _, p := range n.DynamicPorts {
+						if p.Label == "http" {
+							addr = fmt.Sprintf("http://%s:%d", n.IP, p.Value)
+						}
+					}
+				}
+			}
+		}
+		do := func(method, path, user, pass string) int {
+			req, _ := http.NewRequest(method, addr+path, nil)
+			req.SetBasicAuth(user, pass)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		for deadline := time.Now().Add(time.Minute); do("GET", "/v2/", a.PushUser, a.PushPassword) != 200 || do("GET", "/v2/", b.PullUser, b.PullPassword) != 200; time.Sleep(time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatalf("project logins at %s: %d", addr, do("GET", "/v2/", a.PushUser, a.PushPassword))
+			}
+		}
+		const repoA, repoB = "/v2/itrga--prod--web", "/v2/itrgb--prod--web"
+		checks := []struct {
+			method, path, user, pass string
+			want                     int
+		}{
+			{"POST", repoA + "/blobs/uploads/", a.PushUser, a.PushPassword, 202},
+			{"POST", repoB + "/blobs/uploads/", a.PushUser, a.PushPassword, 403},
+			{"POST", repoA + "/blobs/uploads/", a.PullUser, a.PullPassword, 403},
+			{"GET", repoA + "/tags/list", a.PullUser, a.PullPassword, 0}, // allowed (200 or 404: no image yet)
+			{"GET", repoA + "/tags/list", b.PullUser, b.PullPassword, 403},
+			{"GET", repoB + "/tags/list", a.PushUser, a.PushPassword, 403},
+			{"POST", repoB + "/blobs/uploads/", m.Username, m.Password, 202},
+			{"GET", repoA + "/tags/list", m.PullUsername, m.PullPassword, 0},
+		}
+		for _, c := range checks {
+			got := do(c.method, c.path, c.user, c.pass)
+			if c.want == 0 && (got == 200 || got == 404) {
+				continue
+			}
+			if got != c.want {
+				t.Errorf("%s %s %s: %d, want %d", c.user, c.method, c.path, got, c.want)
+			}
+		}
+		// Builds of a project push with its own login.
+		if err := s.syncBuildPushAuthFor("itrga--prod--web", "itrga"); err != nil {
+			t.Fatal(err)
+		}
+		pa, _ := s.store.GetVar(render.SystemNamespace, render.BuildPushAuthPath("itrga--prod--web"))
+		defer s.store.PutVar(render.SystemNamespace, render.BuildPushAuthPath("itrga--prod--web"), nil)
+		if pa["REGISTRY_AUTH"] != base64.StdEncoding.EncodeToString([]byte(a.PushUser+":"+a.PushPassword)) {
+			t.Fatal("build push login is not the project's")
+		}
+		// Rotation: the old password stops working once zot reloads.
+		root.must(200, "POST", "/api/projects/itrga/registry/rotate", nil)
+		a2, _ := s.store.GetRegistryProject("itrga")
+		for deadline := time.Now().Add(time.Minute); do("GET", "/v2/", a2.PullUser, a2.PullPassword) != 200 || do("GET", "/v2/", a.PullUser, a.PullPassword) != 401; time.Sleep(time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatalf("rotation: new %d old %d", do("GET", "/v2/", a2.PullUser, a2.PullPassword), do("GET", "/v2/", a.PullUser, a.PullPassword))
+			}
+		}
+		root.must(204, "DELETE", "/api/projects/itrgb", nil)
+		if _, err := s.store.GetRegistryProject("itrgb"); err == nil {
+			t.Fatal("logins of a deleted project kept")
+		}
+		root.must(204, "DELETE", "/api/components/registry", nil)
 	})
 
 	run("delete", func(t *testing.T) {

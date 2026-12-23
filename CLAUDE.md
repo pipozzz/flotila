@@ -1472,7 +1472,23 @@ for the project's name, checked for every service's pool (no placement =
 each policy checked on its own so a project's cannot widen the global
 ones; putApp/putDB, plan, violations, export, policy form's pool chips,
 Terraform `policies.node_pools`; `app/policy.go`, `app/placement.go`,
-`server/policies.go`, docs/guide/policies.md#node-pools).
+`server/policies.go`, docs/guide/policies.md#node-pools); registry
+logins per project (managed zot: `prj-<p>-push` for the project's builds,
+read-only `prj-<p>-pull` copied to its apps' tasks by `projectPullItems`,
+zot `accessControl` glob `<p>--**` (+ exact names of pre-ID apps) written
+as item `ACCESS_CONTROL` with the htpasswd into `nomad/jobs/flotila-registry`
+check-and-set, hot-reloaded by zot (`noop` templates + `restart.env`); records
+with hashes in `flotila/registry/projects/<p>`, made on demand (CAS) or by
+the `ManagedRegistry` loop once a minute, removed with the project; on only
+while the registered job's template names `ACCESS_CONTROL`, the loop
+re-registers an older job once per version and moves every pull copy on the
+flip; shared `flotila` (control plane) and `flotila-pull` (scans) everywhere;
+`GET /api/projects/{p}/registry`, `POST .../registry/rotate` (project admin,
+`registry_credentials_rotated`), warning for another project's image,
+`project_users` on `GET /api/registry`; Build registry logins card on the
+project page, Project logins line on Components; `server/registry_projects.go`,
+`store/registryprojects.go`, `ProjectRegistry.svelte`,
+docs/guide/builds.md#logins-per-project).
 
 What is planned next: the open GitHub issues.
 

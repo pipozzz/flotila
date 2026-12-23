@@ -210,7 +210,8 @@ POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, chan
 PUT    /api/components/{key}     {"variables"}: install, change or update from the embedded job file
 GET    /api/registry             the managed build registry (zot): domain, private "address" (set by
                                  bootstrap.sh/install.sh), push login user, S3 endpoint, region,
-                                 bucket, whether keys are set, where builds push (admin)
+                                 bucket, whether keys are set, where builds push, "project_users"
+                                 {enabled, reason, projects} (admin)
 PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:
                                  storage and domain (optional with an address); generates the push
                                  and read-only pull logins once (keys and passwords write-only)
@@ -221,6 +222,13 @@ GET    /api/registry/retention   build image retention: keep_images (0 = default
 PUT    /api/registry/retention   {"keep_images": 1-1000 or 0, "off": bool}
 POST   /api/registry/retention/run  prune every app's repository now → the run (409 while another
                                  replica runs or without a build registry)
+GET    /api/projects/{project}/registry  the project's logins in the managed build registry:
+                                 enabled (per-project users on), reason when off, host,
+                                 repositories (globs), push_user, pull_user, created, rotated,
+                                 rotated_by; never passwords (every role in the project)
+POST   /api/projects/{project}/registry/rotate  new passwords for both logins, copied to the
+                                 project's apps at once (builds at their next start) → the same
+                                 view; 409 while per-project users are off (project admin)
 GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, archs (the
                                  nodes' cpu.arch, for source.platforms) (every role)
 GET    /api/cluster              nodes (status, roles, pool, arch, load, versions, "devices":

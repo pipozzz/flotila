@@ -12,6 +12,7 @@
   import Badges from '../components/Badges.svelte'
   import ProjectDomains from '../components/ProjectDomains.svelte'
   import Certificates from '../components/Certificates.svelte'
+  import ProjectRegistry from '../components/ProjectRegistry.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import LiveUsage from '../components/LiveUsage.svelte'
@@ -350,6 +351,8 @@
   <ProjectDomains {project} />
 
   {#if can.admin(project)}<Certificates {project} />{/if}
+
+  <ProjectRegistry {project} />
 
   <GitOps {project} />
 

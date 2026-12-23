@@ -19,7 +19,12 @@
 
   let list = $state(null)
   let error = $state(null)
-  const load = () => api.components().then((l) => { list = l; error = null }).catch((e) => (error = e))
+  // The build registry's per-project logins (shown on its card).
+  let reg = $state(null)
+  const load = () => {
+    api.registrySettings().then((r) => (reg = r)).catch(() => (reg = null))
+    return api.components().then((l) => { list = l; error = null }).catch((e) => (error = e))
+  }
   $effect(() => {
     load()
     const t = setInterval(() => !document.hidden && load(), 15000)
@@ -107,6 +112,10 @@
               {/if}
               {#if c.update}<dt class="text-muted">This release</dt><dd class="mono text-[12px]">{#each c.update.images as l, i (i)}<span class="block truncate" title={l}>{l}</span>{/each}</dd>{/if}
               {#if c.submitted}<dt class="text-muted">Changed</dt><dd class="text-faint">{ago(c.submitted)}</dd>{/if}
+              {#if c.key === 'registry' && reg?.project_users}{@const pu = reg.project_users}
+                <dt class="text-muted">Project logins</dt>
+                <dd>{#if pu.enabled}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />on</span> <span class="text-faint">· {pu.projects} {pu.projects === 1 ? 'project' : 'projects'}, each limited to its own images</span>{:else}<span class="inline-flex items-center gap-1 text-warn" title={pu.reason}><Icon name="alert" class="size-3" />off</span> <span class="text-faint">· {pu.reason}</span>{/if}</dd>
+              {/if}
             </dl>
           {:else if c.error}
             <p class="mt-3 text-[12.5px] text-bad">{c.error}</p>

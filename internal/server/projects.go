@@ -690,6 +690,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteDashboards(name); err != nil {
 		slog.Warn("delete project: dashboards", "project", name, "err", err)
 	}
+	// Its logins in the managed build registry (registry_projects.go).
+	if err := s.removeRegistryProject(name); err != nil {
+		slog.Warn("delete project: registry logins", "project", name, "err", err)
+	}
 	if gone != nil {
 		s.syncLogExclusionsAfter(gone.Logs, nil) // its exclusion filters leave the collector's config
 	}

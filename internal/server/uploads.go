@@ -106,7 +106,7 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	if err := s.syncBuildPushAuth(a.ID); err != nil {
+	if err := s.syncBuildPushAuthFor(a.ID, a.Project); err != nil {
 		os.Remove(path)
 		httpErr(w, 502, err)
 		return
