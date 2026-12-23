@@ -13,6 +13,30 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
+Verified in the real world: the install, a three-server cluster, upgrades
+through releases and disaster recovery were run end to end on bare
+machines, and a browser walked a new user's first fifteen minutes. What
+they found is fixed here.
+
+### Breaking / action needed
+
+- Run bootstrap.sh again on **every** node after upgrading the first one
+  (as the upgrading guide says): it raises Nomad's client GC threshold to
+  90% and gives nodes that joined before the cluster had a build registry
+  its address. Nomad restarts on each node (tasks keep running).
+
+### Features
+
+- `test/bootstrap/fresh.sh`: three servers end to end as a new user
+  builds them (#541); `upgrade-release.sh`: release to release to main
+  under a request probe (#542); `dr.sh` checks the platform components
+  come back (#543); `test/ui/first-run.mjs`: the first run scripted in a
+  headless browser (#544).
+- Health checks on a fresh cluster warn only about what to act on; a Let's
+  Encrypt staging certificate warns instead of failing (#545).
+
 ### Fixes
 
 - Disaster recovery: after `bootstrap.sh --restore` the build registry,
@@ -26,6 +50,11 @@ the full text with links to the docs.
   upgraded from v0.23 or older) learn its address when bootstrap.sh runs
   again on them; before, Docker on those nodes could not pull built
   images (#542).
+- UI, found by the first-run walk (#544): Setup kept the two-factor offer
+  after creating the admin, focus follows Skip/Next, an app from a
+  template with volumes no longer shows an error untouched, missing spaces
+  after conditional text, an empty environment offers a database.
+- Docs: sidecar tasks do not share the app's network namespace (#497).
 
 ## [0.24.1] - 2026-12-22
 
@@ -603,7 +632,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/pipozzz/flotila/releases/tag/v0.25.0
 [0.24.1]: https://github.com/pipozzz/flotila/releases/tag/v0.24.1
 [0.24.0]: https://github.com/pipozzz/flotila/releases/tag/v0.24.0
 [0.23.0]: https://github.com/pipozzz/flotila/releases/tag/v0.23.0
