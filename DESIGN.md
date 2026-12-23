@@ -1783,6 +1783,24 @@ data, so only the project's admins get them.
   the provider lets in. There is no cluster-wide "2FA required" setting
   yet, so the invite carries `require_2fa`. A used invite is deleted, not
   marked: `invite_accepted` in the event log is its record.
+- **Browser login of the CLI** (`server/cliauth.go`, `store/cliauth.go`)
+  is a device flow like OAuth's, without OAuth: the CLI asks without
+  signing in and gets a short user code (8 letters without vowels) and a
+  32-byte device secret; the record is named by the code's hash and keeps
+  only the secret's hash. The user code is what a human compares: the UI
+  page shows it next to the computer's name and address, so a login link
+  someone else sends is recognisable as not yours. Approving takes a
+  browser session (an API token could otherwise mint tokens for others) and
+  makes an ordinary API token, so expiry, scopes, revocation and the token
+  policy need nothing new. The token is stored only sealed to an X25519 key
+  the CLI made for this login (`internal/seal`), so the record never holds
+  a usable token, and the poll that shows the secret takes it with a
+  check-and-set delete: handed out once. Creating requests and wrong
+  secrets count in the login limiter per address (IPv6 per /64), and at
+  most 500 wait; expired ones are removed by the next request (found by
+  their create time), so no loop is needed. A token approved at the last
+  moment waits 2 minutes past the expiry for its poll; one nobody
+  collected is revoked when its request is removed.
 - **SAML** providers keep the IdP's metadata in the provider record
   (fetched from `metadata_url` on save, so a rotated certificate needs a
   save). Signature checking (goxmldsig, through gosaml2) is the one part of

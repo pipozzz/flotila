@@ -33,6 +33,10 @@ the full text with links to the docs.
   (card, Setup, health check `apps_domain`) says whether the wildcard
   reaches the edge; edge DNS can keep the record. The Setup checklist
   has a sixth step, Apps domain (skip it if you do not want one).
+- CLI: `flotila link` remembers a directory's app in `.flotila/link`, so
+  commands need no `-a` (else the single app of `flotila.yaml`); `flotila
+  login` signs in through the browser: approve the code it shows and it gets
+  its own API token `cli@<host>` (`-token` still pastes one) (#607).
 
 ## [0.29.0] - 2026-12-23
 

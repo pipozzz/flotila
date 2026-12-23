@@ -837,6 +837,11 @@ export const api = {
   createInvite: (body) => req('POST', '/api/invites', body),
   revokeInvite: (id) => req('DELETE', `/api/invites/${enc(id)}`),
   invite: (token) => req('GET', `/api/invites/${enc(token)}`),
+  // Browser login of the CLI (flotila login): the request a code names,
+  // approved (mints the CLI's API token) or denied by the signed-in user.
+  cliAuth: (code) => req('GET', `/api/cli-auth/${enc(code)}`),
+  approveCliAuth: (code, body) => req('POST', `/api/cli-auth/${enc(code)}/approve`, body ?? {}),
+  denyCliAuth: (code) => req('POST', `/api/cli-auth/${enc(code)}/deny`),
   acceptInvite: (token, body) => { setToken(''); return req('POST', `/api/invites/${enc(token)}/accept`, body) },
 
   // Two-factor sign-in (own account, password session only).

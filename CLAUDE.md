@@ -1556,7 +1556,22 @@ offers it, `/api/system` `apps_domain`, setup step `apps_domain`, health
 check `apps_domain`, `apps_domain_changed` event; Apps domain card on the
 Edge page and the Setup step, app form/template prefill;
 `app/appsdomain.go`, `store/appsdomain.go`, `server/appsdomain.go`,
-`AppsDomain.svelte`, docs/guide/domains.md#the-apps-domain).
+`AppsDomain.svelte`, docs/guide/domains.md#the-apps-domain); CLI link and browser login (#607:
+`flotila link [APP] [-p -e -n]` writes `.flotila/link` {url, project,
+environment, app}, found from the working directory upwards; without `-a`
+commands take `FLOTILA_APP`, the link, then the single app of
+`./flotila.yaml` (`implicitApp`), `flotila status` names it, `unlink`;
+init adds `.flotila/` to `.gitignore` and links; `flotila login URL` without
+`-token` (a terminal stdin) runs a device flow: `POST /api/cli-auth` (open,
+throttled per address) {host, public_key X25519} → a user code `XXXX-XXXX`,
+a device secret kept as a hash, `#/cli-auth?code=`, 10 minutes, at most
+`store.CLIAuthMax`, in `flotila/cli-auth/<hash of the code>`; a browser
+session (never a token) approves with lifetime (default 90d, the token
+policy caps it) and scopes: an API token `cli@<host>` sealed with
+`internal/seal` to the CLI's key, `cli_login` event + audit; `POST
+/api/cli-auth/poll` {code, secret} hands it out once (CAS delete),
+`-no-browser`; `cmd/flotila/link.go`, `store/cliauth.go`,
+`server/cliauth.go`, `CliAuth.svelte`, docs/guide/cli.md).
 
 What is planned next: the open GitHub issues.
 

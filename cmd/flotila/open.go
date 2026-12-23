@@ -91,6 +91,8 @@ func cmdOpen(args []string) error {
 			if id, err = a.appID(); err != nil {
 				return err
 			}
+		} else {
+			id, _ = implicitApp() // the linked app, if any
 		}
 		tab := ""
 		switch {
