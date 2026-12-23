@@ -14,6 +14,7 @@ test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster
 test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against a fake Cloudflare API
 test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
+test/bootstrap/netiso.sh             # after up.sh (NODES=3): network isolation off/audit/enforce between two projects
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
 test/bootstrap/upgrade-release.sh    # alone: two servers on release FROM (0.26.0), upgraded to VIA (0.27.0),
                                      # then to the checkout, while a probe requests an app through the edge
@@ -37,6 +38,18 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
 - Nomad CLI on a node: `docker exec -it bs1 bash -l` (sets `NOMAD_ADDR`
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
+
+## Results (2026-12-23, network isolation, `netiso.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+| Scenario | Result |
+|---|---|
+| Two projects (nginx web linked to its redis), a job in `flotila-system`, an unknown job in `default`; caches and webs spread over bs1-bs3 | dry run lists both projects, the unknown job and its warning; with off every connection reaches |
+| Audit | every node applied in 3-15 s; every connection still reaches; the agents reported 18 + 9 connections that enforce would drop within their 2-minute report |
+| Enforce | every node applied in 3 s; a web to the other project's redis and the unknown job time out (same node and across nodes); own links, the platform job and the edge (200) keep working; 22 rules on the cache's node |
+| A new deployment of a web | its first connection to its redis succeeds (the classification window did not show) |
+| `systemctl restart docker` on the cache's node | the hook back at once, the restarted cache reachable from its own project, still not from the other |
+| Off | every node off in 3 s, no `FLOTILA-ISO` rule left on any node, cross-project connections reach again |
+| Notes | one audit run saw the unknown job's connection fail once (not repeated in three later runs); three Docker restarts within 30 min exhaust a database's restart attempts (Nomad's policy, not isolation), so the script warns |
 
 ## Results (2026-12-23, v0.28 isolation changes; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 
