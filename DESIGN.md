@@ -353,9 +353,40 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   as a variables file: one spec, not a second copy rendered in Go, and a
   release's control plane installs that release's components. A Nomad
   plan before registering shows the diff. Credentials stay in the jobs'
-  variables and out of the form (the snapshot job's management token
-  never passes through flotila); ACL policies of components are not
+  variables and out of the form; ACL policies of components are not
   created by the control plane, which cannot write policies.
+- **The Raft snapshot job lives in `flotila-ops`, out of the control
+  plane's reach** (#578). Its identity may save a snapshot, and a
+  snapshot is the whole cluster (variables, ACL tokens), so whoever can
+  register, exec into or read the variables of that job has the cluster.
+  The control plane writes in `flotila-system` (backup jobs, builds), so
+  the job moved to a namespace where its policy grants only `list-jobs`/
+  `read-job` (the Components page). Nomad 2.0 split `snapshot-save` out of
+  management, so the job uses its workload identity and no token is
+  stored at all: policy `flotila-snapshot` (`snapshot-save`) bound to the
+  task that saves, `flotila-snapshot-repo` (the repository settings) to
+  the one that uploads, so neither has both; on older Nomad
+  install.sh keeps a management token in the job's variable in
+  `flotila-ops`. A systemd timer on the servers with a root-only token
+  file was the alternative: it keeps working without Nomad's scheduler,
+  but every server would need the token and restic, and the Components
+  page, failure events and key rotation's drain could not see its runs.
+  It reads the repository settings across namespaces (`nomadVar
+  "nomad/jobs@flotila-system"`, granted by its policy) instead of a copy
+  in `flotila-ops`, which the control plane could not keep in step with
+  repository changes and key rotations; only the RESTIC_*/AWS_* items are
+  rendered, so nothing else the control plane writes there reaches the
+  task. The token-holding task gets no template input from
+  `flotila-system`. Moving is in install.sh (bootstrap.sh runs it), so
+  re-running either migrates: install in `flotila-ops`, then stop and
+  purge the old job and delete its token variable; exact job ID checks,
+  because Nomad's CLI matches IDs by prefix (`flotila-snapshots-*`).
+- **Rendered jobs never reach the host from user input**: a unit test
+  walks every job kind with a hostile app and every database kind and
+  refuses privileged mode, capabilities, devices, host namespaces,
+  security options and absolute bind mounts outside a short allow list
+  with reasons. The old app backup kind `volume` (a host path) is the one
+  user-shaped bind: only a global admin sets or changes its path.
   An update is installing this release's file again: a component is
   behind when its job's images differ from those of the file parsed with
   its current values (parsing is cached per file and values, the page

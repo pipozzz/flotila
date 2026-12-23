@@ -120,6 +120,9 @@
           {:else if c.error}
             <p class="mt-3 text-[12.5px] text-bad">{c.error}</p>
           {/if}
+          {#if c.warning}
+            <p class="mt-3 flex items-start gap-1.5 rounded-lg bg-warn/10 px-2.5 py-2 text-[12.5px] text-warn"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>{c.warning}</span></p>
+          {/if}
 
           <p class="mt-3 text-[12px] text-faint">Needed for: {c.needed_for.join(', ')}</p>
 
@@ -135,6 +138,8 @@
               <div class="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-line bg-surface-2 py-1 pl-2.5 pr-1" title="Or by hand">
                 <code class="mono min-w-0 flex-1 truncate text-[12px]">$ {runCmd(c)}</code><Copy text={runCmd(c)} label="Copy the command" />
               </div>
+            {:else if c.installer}
+              <p class="flex items-start gap-1.5 text-[12px] text-faint" title="The control plane may read this job but not change it"><Icon name="lock" class="mt-0.5 size-3.5 shrink-0" /><span>{#if c.installed}Installed by <code class="mono">{c.installer}</code> in {c.namespace}, which flotila cannot change; it updates with each run of <code class="mono">{c.installer}</code>.{:else}<code class="mono">{c.installer}</code> installs it in flotila-ops once a backup repository is set: set one on the System page, then run <code class="mono">{c.installer}</code> again.{/if}</span></p>
             {:else if c.managed_on}
               <a class="btn-ghost h-8 px-2.5 text-[12.5px]" href={managedLink[c.managed_on]}>Manage on the {c.managed_on} page →</a>
             {:else if c.installable}

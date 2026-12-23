@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pipozzz/flotila/deploy"
+	"github.com/pipozzz/flotila/internal/render"
 )
 
 // Every optional component with a job file has one embedded, and its
@@ -12,7 +13,7 @@ import (
 func TestComponentFiles(t *testing.T) {
 	for _, c := range components {
 		src := componentFile(c)
-		if c.Required || c.ManagedOn != "" {
+		if c.Required || c.ManagedOn != "" || c.Installer != "" {
 			if src != "" {
 				t.Errorf("%s: installable", c.Key)
 			}
@@ -46,6 +47,26 @@ func TestComponentFiles(t *testing.T) {
 	}
 	if img := deploy.EdgeImage(); !strings.HasPrefix(img, "ghcr.io/pipozzz/flotila-caddy:") || strings.ContainsAny(img, " \n") {
 		t.Errorf("edge image %q", img)
+	}
+}
+
+// The Raft snapshot job is installed by install.sh in the ops namespace:
+// never installed, updated or removed from the UI, and its file puts it
+// there.
+func TestSnapshotComponent(t *testing.T) {
+	c := componentDefs("snapshots")
+	if c.Namespace != render.OpsNamespace || c.Legacy != render.SystemNamespace || c.Installer == "" || componentFile(c) != "" {
+		t.Fatalf("%+v", c)
+	}
+	src, err := deploy.Jobs.ReadFile("jobs/snapshot.nomad.hcl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `job "`+c.Job+`"`) || !strings.Contains(string(src), `namespace   = "`+render.OpsNamespace+`"`) {
+		t.Error("snapshot.nomad.hcl: not job flotila-snapshot in flotila-ops")
+	}
+	if w := legacyComponentWarning(c); !strings.Contains(w, "bootstrap.sh") || !strings.Contains(w, render.OpsNamespace) {
+		t.Errorf("warning %q", w)
 	}
 }
 

@@ -4,6 +4,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -1003,8 +1004,8 @@ func (a *App) Validate() error {
 		if b.Schedule == "" {
 			errs = append(errs, errors.New("backup needs a schedule"))
 		}
-		if b.Kind == "volume" && !HostPathRe.MatchString(b.Source) {
-			errs = append(errs, errors.New("backup source must be an absolute host path (letters, digits, . _ - /)"))
+		if b.Kind == "volume" && (!HostPathRe.MatchString(b.Source) || path.Clean(b.Source) != b.Source) {
+			errs = append(errs, errors.New("backup source must be an absolute, clean host path (letters, digits, . _ - /; no . or .. segments)"))
 		}
 	}
 	return errors.Join(errs...)

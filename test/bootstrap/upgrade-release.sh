@@ -122,6 +122,11 @@ second=(src bs2)
 upgrade "the checkout" src bs1 --edge-image $REG/flotila-caddy:$TAG
 after "checkout" "v$TAG"
 check "platform jobs re-rendered" "$(api GET /api/system/rerender | jq -r '.last_run.version')" "v$TAG"
+# The Raft snapshot job moved out of flotila-system with its token (#578).
+check "checkout: snapshot job in flotila-ops" "$(nomad job inspect -namespace flotila-ops -t '{{.ID}}' flotila-snapshot 2>/dev/null)" flotila-snapshot
+check "checkout: old snapshot job gone" "$(nomad job inspect -namespace flotila-system -t '{{.ID}}' flotila-snapshot 2>/dev/null)" ""
+check "checkout: no snapshot token in flotila-system" "$(nomad var get -namespace flotila-system nomad/jobs/flotila-snapshot >/dev/null 2>&1 && echo yes || echo no)" no
+check "checkout: snapshots component" "$(api GET /api/components/snapshots | jq -r '.namespace + " " + (.warning // "-")')" "flotila-ops -"
 check "checkout: registry in daemon.json (bs2)" "$(docker exec bs2 jq -c '."insecure-registries"' /etc/docker/daemon.json 2>/dev/null)" '["10.88.0.11:5000","127.0.0.0/8"]'
 echo "==> health"
 api GET '/api/health/checks?refresh=true' | jq -r '.checks[] | select(.status != "ok") | "  \(.status)\t\(.id): \(.finding)"'

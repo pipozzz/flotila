@@ -29,9 +29,8 @@ import (
 // creates one when there is none at the address.
 
 const (
-	primaryVar     = "nomad/jobs"
-	repoTestMax    = 15 * time.Minute // a test that never finishes is failed
-	snapshotsJobID = "flotila-snapshot"
+	primaryVar  = "nomad/jobs"
+	repoTestMax = 15 * time.Minute // a test that never finishes is failed
 )
 
 // primaryItems maps the API's fields to the variable's items.
@@ -257,7 +256,7 @@ func (s *Server) backupRepoView() (backupRepoView, error) {
 	out := backupRepoView{Configured: v["RESTIC_REPOSITORY"] != "", Repository: redactRepo(v["RESTIC_REPOSITORY"]),
 		AccessKeyID: v["AWS_ACCESS_KEY_ID"], Region: v["AWS_DEFAULT_REGION"],
 		PasswordSet: v["RESTIC_PASSWORD"] != "", SecretKeySet: v["AWS_SECRET_ACCESS_KEY"] != ""}
-	if j, _, err := s.nomad.Jobs().Info(snapshotsJobID, sysQ); err == nil && (j.Stop == nil || !*j.Stop) {
+	if j, _, err := s.snapshotJob(); err == nil && (j.Stop == nil || !*j.Stop) {
 		out.Snapshots = true
 	}
 	if b, err := s.scheduledBackups(); err == nil {

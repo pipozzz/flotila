@@ -201,7 +201,9 @@ DELETE /api/crowdsec/decisions/{id}  unblock: removes every decision on that
 GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
 GET    /api/components           flotila's own jobs with health, image, instances, nodes,
                                  schedule, what needs them and an available update ("update":
-                                 images running → in this release) (admin), see [Components](/guide/components)
+                                 images running → in this release), "installer" (bootstrap.sh: the
+                                 snapshot job in flotila-ops, not changed here: 409), "warning"
+                                 (admin), see [Components](/guide/components)
 GET    /api/components/{key}     one of them
 DELETE /api/components/{key}     stops and purges an optional one → 204
 GET    /api/components/{key}/install  the job file's variables (defaults, current values with this

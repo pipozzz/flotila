@@ -43,7 +43,7 @@ until_ok 600 "database" db_up
 psql "create table orders(id int, item text); insert into orders values (1,'boat'),(2,'oar')" >/dev/null
 nomad job periodic force -namespace flotila-system flotila-backup-shop--prod--main >/dev/null
 until_ok 300 "database backup" db_snap
-nomad job periodic force -namespace flotila-system flotila-snapshot >/dev/null
+nomad job periodic force -namespace flotila-ops flotila-snapshot >/dev/null
 until_ok 300 "Nomad snapshot" two_snaps
 restic_snaps | jq -r '.[] | "  backup: \(.tags | join(",")) \(.time)"'
 
@@ -84,7 +84,7 @@ for j in flotila-logs flotila-autoscaler; do
   until_ok 300 "$j" running "$j" && check "$j running" yes yes || check "$j running" no yes
 done
 until_ok 300 "flotila-registry" running flotila-registry default && check "flotila-registry running" yes yes || check "flotila-registry running" no yes
-nomad job periodic force -namespace flotila-system flotila-snapshot >/dev/null
+nomad job periodic force -namespace flotila-ops flotila-snapshot >/dev/null
 three_snaps() { [ "$(restic_snaps | jq '[.[] | select(.tags | index("nomad-snapshot"))] | length')" -ge 2 ]; }
 until_ok 300 "new snapshot" three_snaps && check "backups after recovery" yes yes || check "backups after recovery" no yes
 exit $fail

@@ -6886,13 +6886,13 @@ const compDefs = [
   { key: 'profiles', title: 'Continuous profiling', job: 'flotila-profiles', namespace: 'flotila-system', description: "Pyroscope: keeps the apps' CPU and memory profiles for flame graphs. While it runs, deploys set PYROSCOPE_SERVER_ADDRESS in every service.", needed_for: ['flame graphs per app and service', 'profiles from apps (the PYROSCOPE_* env)'], docs: '/guide/profiling', spec: 'deploy/jobs/profiles.nomad.hcl',
     state: { type: 'service', image: 'grafana/pyroscope:2.5.1', job_version: 1, desired: 1, running: 1, nodes: ['node-2'], health: 'ok' } },
   { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
-  { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-system', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to S3 with restic.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
+  { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-ops', installer: 'bootstrap.sh', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to the backup repository with restic. bootstrap.sh installs it in flotila-ops, out of flotila\'s reach.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
     state: { type: 'batch', image: 'restic/restic:0.17.3', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
   { key: 'crowdsec', title: 'CrowdSec', job: 'flotila-crowdsec', namespace: 'flotila-system', managed_on: 'edge', description: 'Local API and agents on the edge nodes; the edge blocks the IPs it decides on.', needed_for: ['blocking attackers at the edge'], docs: '/guide/edge#crowdsec', state: null },
 ]
 function compView(d) {
   const { state, ...def } = d
-  const installable = !def.required && !def.managed_on && !!def.spec
+  const installable = !def.required && !def.managed_on && !def.installer && !!def.spec
   if (!state) return { ...def, installable, installed: false, health: 'missing', job_version: 0, desired: 0, running: 0, failed: 0 }
   const version = state.image?.split(':').pop()
   return { ...def, installable, installed: true, status: 'running', failed: 0, version, submitted: new Date(Date.now() - 86400000 * 3).toISOString(), ...structuredClone(state) }
@@ -6949,10 +6949,11 @@ export function componentsMock(method, p, body) {
     const k = decodeURIComponent(sub ? sub[1] : p.split('/').pop())
     const d = compDefs.find((c) => c.key === k) ?? fail(404, 'no such component')
     if (d.required || d.managed_on) fail(409, `${d.title} cannot be installed from here`)
+    if (d.installer) fail(409, `${d.title} is installed by ${d.installer} in ${d.namespace}, which flotila cannot change`)
     const vars = (compVars[k] ?? []).map((v) => ({ ...v, value: compValues[k]?.[v.name] ?? v.default }))
     if (sub?.[2] === 'install') return { key: k, title: d.title, file: d.spec, installed: !!d.state, updates: d.state?.update?.variables,
       variables: vars.map((v) => ({ ...v, value: d.state?.update?.variables?.find((u) => u.variable === v.name)?.to ?? v.value })),
-      notes: k === 'snapshots' ? ['Needs the variables install.sh writes in flotila-system (RESTIC_REPOSITORY, RESTIC_PASSWORD, S3 keys; a management token).'] : [] }
+      notes: [] }
     const vals = body?.variables ?? {}
     for (const v of vars) {
       const val = vals[v.name] ?? v.value
@@ -6975,6 +6976,7 @@ export function componentsMock(method, p, body) {
   if (method === 'DELETE') {
     if (d.required) fail(409, `${d.title.toLowerCase()} cannot be removed here`)
     if (d.managed_on) fail(409, `${d.title} is managed on the ${d.managed_on} page`)
+    if (d.installer) fail(409, `${d.title} is installed by ${d.installer} in ${d.namespace}, which flotila cannot change`)
     d.state = null
     return null
   }

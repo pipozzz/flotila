@@ -68,7 +68,8 @@ another agent's working tree.
  apps = Nomad service jobs (one job per app, one task group per service)
 
  flotila control plane (job "flotila", >= 2 replicas) ─► Nomad API ─► Variables (Raft)
- periodic jobs in namespace flotila-system: DB/app backups (restic), builds, snapshots
+ periodic jobs in namespace flotila-system: DB/app backups (restic), builds
+ Raft snapshots: job flotila-snapshot in flotila-ops (install.sh only; read-only to flotila)
 ```
 
 - **Stateless, off the data path.** If every control-plane replica dies,
@@ -87,7 +88,11 @@ another agent's working tree.
   (old records: just the name). Projects list their environments.
 - **The control plane talks to Nomad** via the task API socket with a
   narrow ACL policy (`deploy/acl/flotila-cp.hcl`: variables `flotila/*` and
-  `nomad/jobs/*`, write in `default` and `flotila-system`).
+  `nomad/jobs/*`, write in `default` and `flotila-system`, only
+  list/read jobs in `flotila-ops`). No Nomad management token is stored in
+  the cluster: the snapshot job saves with its workload identity (policies
+  `deploy/acl/flotila-snapshot.hcl`, `snapshot-save` on its task `save`,
+  and `flotila-snapshot-repo.hcl` on `restic`).
 
 ## Layout
 
@@ -1577,6 +1582,11 @@ docker build --build-arg VERSION=dev -t flotila:dev .
 - **Edge image version**: any change under `deploy/caddy/` needs a new
   `deploy/caddy/VERSION` (CI fails otherwise); `edge.yml` publishes it on
   main, releases of flotila do not build Caddy.
+- **No host access from user input in rendered jobs**: no privileged,
+  capabilities, devices, host namespaces or absolute bind mounts;
+  `internal/render/hostaccess_test.go` walks every job kind, a platform
+  exception goes into its allow list with a reason. Never give the control
+  plane write, exec or variables in `flotila-ops`.
 - **Host volumes** are created with the `mkdir` plugin on the node with the
   most free CPU/memory (`roomiestNode`), and the job follows its volume.
 - **Health checks** send `X-Forwarded-Proto: https` (apps that redirect to

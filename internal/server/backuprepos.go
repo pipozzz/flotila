@@ -522,11 +522,14 @@ func (s *Server) storeRepoPassword(repo, pw string) error {
 // resticJob: a job whose tasks may hold a repository's password from
 // before a switch. Batch jobs of the system namespace (backups, drills,
 // restores, listings, checks; others only delay the removal), the WAL
-// streams, and point-in-time restores in the default namespace.
+// streams, point-in-time restores in the default namespace, and the Raft
+// snapshot runs in the ops namespace.
 func resticJob(ns, jobID, jobType string) bool {
 	switch {
 	case strings.HasPrefix(jobID, "flotila-repokey-"):
 		return false
+	case ns == render.OpsNamespace:
+		return jobType == "batch" && strings.HasPrefix(jobID, render.SnapshotJob)
 	case ns == render.SystemNamespace:
 		return jobType == "batch" || strings.HasPrefix(jobID, "flotila-wal-")
 	default:
@@ -538,9 +541,11 @@ func resticJob(ns, jobID, jobType string) bool {
 // restarted) before the switch.
 func (s *Server) oldPasswordTasks(switched time.Time) ([]string, error) {
 	var out []string
-	for _, ns := range []string{render.SystemNamespace, "default"} {
+	for _, ns := range []string{render.SystemNamespace, "default", render.OpsNamespace} {
 		allocs, _, err := s.nomad.Allocations().List(&api.QueryOptions{Namespace: ns, AllowStale: true, Params: map[string]string{"task_states": "true"}})
-		if err != nil {
+		if ns == render.OpsNamespace && err != nil {
+			continue // a cluster without it yet (or an older ACL policy)
+		} else if err != nil {
 			return nil, err
 		}
 		for _, a := range allocs {
