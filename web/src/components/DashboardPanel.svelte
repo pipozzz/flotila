@@ -53,7 +53,7 @@
   const hasPoints = (c) => c?.series?.some((s) => s.points.length)
   const link = $derived(
     panel.kind === 'check' ? href.check(`${project}--${panel.check}`)
-    : panel.app && panel.environment ? href.app(`${project}--${panel.environment}--${panel.app}`)
+    : panel.app && panel.environment ? href.app(`${project}--${panel.environment}--${panel.app}`, ['app_metric', 'custom_metric', 'slo'].includes(panel.kind) ? 'metrics' : '')
     : panel.database ? href.db(`${project}--${panel.environment}--${panel.database}`)
     : panel.kind === 'node_metric' ? href.cluster()
     : panel.kind === 'log_count' ? href.logs({ project, ...(panel.environment ? { environment: panel.environment } : {}), ...(panel.app ? { app: panel.app } : {}), ...(panel.log?.level ? { level: panel.log.level } : {}), ...(panel.log?.q ? { q: panel.log.q } : {}) })

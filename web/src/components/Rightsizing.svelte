@@ -91,7 +91,7 @@
           {#each rows as s (s.app + '/' + s.service)}
             <tr class="align-top">
               <td class="px-3 py-2">
-                {#if project}<a class="text-accent hover:underline" href={href.app(s.app)}>{appName(s.app)}</a> / {/if}<span class="font-medium">{s.service}</span>
+                {#if project}<a class="text-accent hover:underline" href={href.app(s.app, 'metrics')}>{appName(s.app)}</a> / {/if}<span class="font-medium">{s.service}</span>
                 <span class="block text-[11.5px] text-faint">{s.count} × {s.autoscaled ? 'autoscaled' : 'instances'}{#if s.oom_kills} · <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
               </td>
               {#each [[s.cpu, false], [s.memory, true]] as [x, mem], i (i)}

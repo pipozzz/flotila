@@ -1523,7 +1523,13 @@ env, safety, previews, cost, notify, integrations, danger; a rail, a select
 on narrow screens, the bare address opens General, every card in exactly one
 section of `web/src/lib/projectSettings.js`, which also gives the command
 palette an item per section and card; `routes/Project.svelte`,
-docs/guide/ui.md#project-settings).
+docs/guide/ui.md#project-settings); app page layout (#600: the Overview
+starts with `AppSummary.svelte` above the banners: domains, instances per
+service, the last deploy record from `GET /api/apps/{id}/deploys`, linked
+databases, env key count; then services, domains, databases, notes; the
+charts (performance, SLOs, history, custom metrics, right-sizing) in the
+`metrics` tab `#/apps/<id>/metrics`, `flotila open -metrics`;
+docs/guide/ui.md#the-app-page).
 
 What is planned next: the open GitHub issues.
 

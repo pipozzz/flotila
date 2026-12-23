@@ -235,8 +235,7 @@ a project, environment, database, domain (its app), status page, check
 and so on. With `-logs`, `-deploys`, `-metrics` or `-site` only apps
 count. When several match, the command lists them and opens nothing. The browser is started
 with `xdg-open` (Linux), `open` (macOS) or `rundll32` (Windows); when that
-fails the URL is printed. `-metrics` opens the overview tab, where the
-app's metrics are.
+fails the URL is printed. `-metrics` opens the app's Metrics tab.
 
 ## Doctor
 
