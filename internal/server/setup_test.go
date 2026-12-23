@@ -115,7 +115,7 @@ func TestSetupSteps(t *testing.T) {
 	// A fresh cluster: nothing done, nobody has an account.
 	w := callAs(s.getSetup, rootID, "GET", "/api/setup", "")
 	v := decodeSetup(t, w)
-	if !v.NoUsers || v.Done != 0 || v.Total != 5 || v.Complete || len(v.Steps) != 5 || v.Steps[0].ID != "admin" {
+	if !v.NoUsers || v.Done != 0 || v.Total != 6 || v.Complete || len(v.Steps) != 6 || v.Steps[0].ID != "admin" {
 		t.Fatalf("fresh: %+v", v)
 	}
 	for id, st := range stepState(v) {
@@ -170,10 +170,13 @@ func TestSetupSteps(t *testing.T) {
 	if err := s.store.PutProject(&app.Project{Name: "shop", Environments: []string{"production"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.store.PutAppsDomain(&app.AppsDomain{Domain: "apps.example.com"}); err != nil {
+		t.Fatal(err)
+	}
 	w = callAs(s.getSetup, rootID, "GET", "/api/setup", "")
 	v = decodeSetup(t, w)
 	got := stepState(v)
-	if v.NoUsers || got["admin"] != "done" || got["backups"] != "done" || got["notifications"] != "done" || got["project"] != "done" || got["registry"] != "todo" || v.Done != 4 || v.Complete {
+	if v.NoUsers || got["admin"] != "done" || got["backups"] != "done" || got["notifications"] != "done" || got["project"] != "done" || got["registry"] != "todo" || got["apps_domain"] != "done" || v.Done != 5 || v.Complete {
 		t.Fatalf("after: %+v", v)
 	}
 	if strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), `"pw"`) {

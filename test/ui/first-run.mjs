@@ -64,7 +64,7 @@ if (screens) mkdirSync(screens, { recursive: true })
 // Names of what the walk creates; a run against a real node needs a fresh
 // cluster (or other names: FIRST_RUN_SUFFIX).
 const sfx = process.env.FIRST_RUN_SUFFIX ?? ''
-const names = { admin: 'ada' + sfx, project: 'demo' + sfx, app: 'status', db: 'main' }
+const names = { admin: 'ada' + sfx, project: 'demo' + sfx, app: 'status', db: 'main', apps: process.env.FIRST_RUN_APPS_DOMAIN || 'apps.example.com' }
 const password = 'correct-horse-battery-staple'
 
 let base, server
@@ -411,7 +411,7 @@ try {
     signedIn = true
     await click('Sign in and set up')
     await see('Set up flotila')
-    await see('0 of 5 done or skipped')
+    await see('0 of 6 done or skipped')
   })
 
   await step('Create the admin account', async () => {
@@ -468,6 +468,16 @@ try {
     await see('Where images built from git repositories')
     await focusOn('Build registry')
     await click('Skip for now')
+    await see('A domain of the cluster, such as apps.example.com')
+    await focusOn('Apps domain')
+  })
+
+  await step('Set the apps domain', async () => {
+    await fill('Apps domain', names.apps)
+    await click('Save')
+    await see(`Apps domain: ${names.apps}`)
+    await see(`*.${names.apps}`)
+    await click('Next step')
     await see('Projects hold environments')
     await focusOn('First project')
   })
@@ -487,8 +497,10 @@ try {
     await see('New Uptime Kuma')
     await see(`into ${names.project}/production`)
     await fill('Instance name', names.app)
-    await click('Deploy')
-    await see('Domain is required.')
+    // The apps domain fills in the domain; an own one replaces it.
+    const auto = `${names.app}-production-${names.project}.${names.apps}`
+    await retry(async () => (await page(`document.getElementById('tp-p-domain')?.value`)) === auto ? {} : { error: 'no domain under the apps domain filled in' }, 'the generated domain')
+    await see('Under the cluster\'s apps domain: works at once')
     await fill('Domain', `${names.app}.example.com`)
     await click('Preview')
     await see('Secrets left empty get a new random value')

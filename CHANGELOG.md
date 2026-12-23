@@ -20,6 +20,19 @@ the full text with links to the docs.
   performance, SLOs, history, custom metrics and right-sizing moved to a
   new **Metrics** tab (`#/apps/<id>/metrics`, `flotila open -metrics`)
   (#600).
+### Added
+
+- Apps domain (#602): set a cluster-wide domain such as
+  `apps.example.com` (Edge page, Setup, `bootstrap.sh --apps-domain`,
+  `PUT /api/cluster/apps-domain`) and create one DNS record
+  `*.apps.example.com`; every web app without a domain then gets
+  `<name>-<env>-<project>.apps.example.com` with a certificate and no DNS
+  work. The app form, template deploys and `flotila init` fill it in,
+  `"domains": ["auto"]` asks for it in the API and `flotila.yaml`, the
+  names need no TXT claim and belong to the first app, and a DNS check
+  (card, Setup, health check `apps_domain`) says whether the wildcard
+  reaches the edge; edge DNS can keep the record. The Setup checklist
+  has a sixth step, Apps domain (skip it if you do not want one).
 
 ## [0.29.0] - 2026-12-23
 

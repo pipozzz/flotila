@@ -45,6 +45,10 @@ First node (Nomad + Consul server, flotila, edge):
                          and task ports on a dummy interface (10.250.0.1);
                          the default when the host has no private address
   --email ADDR           ACME contact
+  --apps-domain DOMAIN   e.g. apps.example.com: web apps without a domain get
+                         <name>-<env>-<project>.DOMAIN (point the DNS record
+                         *.DOMAIN at the edge); "off" removes it. Kept until
+                         changed (here or on the Edge page)
   --acme-staging         Let's Encrypt staging CA (tests: no rate limits,
                          untrusted certificates); --acme-production undoes it
   --version VER          flotila release (image tag), default: latest release
@@ -152,7 +156,7 @@ value() {
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
-O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW=''
+O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW='' O_APPS_DOMAIN=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 while [ $# -gt 0 ]; do
 	a=$1
@@ -187,6 +191,7 @@ while [ $# -gt 0 ]; do
 	--join-command) JOIN_CMD_ONLY=1 ;;
 	--rotate-token) ROTATE_ONLY=1 ;;
 	--admin-allow) value O_ADMIN_ALLOW "$a" "$@"; shift ;;
+	--apps-domain) value O_APPS_DOMAIN "$a" "$@"; shift ;;
 	--single-node) O_SINGLE=1 ;;
 	--registry) O_REG=true ;;
 	--no-registry) O_REG=false ;;
@@ -265,6 +270,11 @@ valid_admin_allow() {
 	}
 	END { exit (bad || NR == 0 || NR > 20) }'
 }
+O_APPS_DOMAIN=$(printf '%s' "$O_APPS_DOMAIN" | tr '[:upper:]' '[:lower:]')
+O_APPS_DOMAIN=${O_APPS_DOMAIN#\*.}
+[ -z "$O_APPS_DOMAIN" ] || [ "$O_APPS_DOMAIN" = off ] ||
+	printf '%s' "$O_APPS_DOMAIN" | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$' ||
+	die "invalid --apps-domain: a domain such as apps.example.com, or off: $O_APPS_DOMAIN"
 [ -z "$O_ADMIN_ALLOW" ] || valid_admin_allow "$O_ADMIN_ALLOW" ||
 	die "invalid --admin-allow: off, private, or up to 20 IPv4/IPv6 addresses and CIDR ranges separated by commas: $O_ADMIN_ALLOW"
 # Platform settings from the environment (first node), kept in node.env.
@@ -823,6 +833,7 @@ fi
 [ "$MODE" = init ] || [ -z "$O_REG" ] || die "--registry and --no-registry go on the first node"
 [ "$MODE" = init ] || [ -z "$O_BREPO$O_BPWFILE$O_BKEY$O_BSECRETFILE$O_BREGION" ] || die "--backup-* flags go on the first node"
 [ "$MODE" = init ] || [ -z "$O_ADMIN_ALLOW" ] || die "--admin-allow goes on the first node"
+[ "$MODE" = init ] || [ -z "$O_APPS_DOMAIN" ] || die "--apps-domain goes on the first node"
 [ -n "$O_DOMAIN$DOMAIN" ] || [ -z "$O_ADMIN_ALLOW" ] || [ "$O_ADMIN_ALLOW" = off ] ||
 	warn "--admin-allow without --domain: the admin UI is not on the edge anyway (SSH tunnel only)"
 # The backup flags fill the environment the rest reads (RESTIC_*, AWS_*).
@@ -2476,6 +2487,16 @@ if [ -n "$O_ADMIN_ALLOW" ]; then
 	fi
 fi
 
+# The apps domain: the variable flotila reads (item "domain" wins over
+# what the Edge page stored).
+if [ "$O_APPS_DOMAIN" = off ]; then
+	nomad var purge flotila/apps-domain >/dev/null 2>&1 || true
+	log "apps domain: off"
+elif [ -n "$O_APPS_DOMAIN" ]; then
+	nomad var put -force flotila/apps-domain domain="$O_APPS_DOMAIN" >/dev/null || die "could not write the apps domain"
+	log "apps domain: $O_APPS_DOMAIN (create the DNS record *.$O_APPS_DOMAIN -> the edge nodes' public addresses)"
+fi
+
 flotila_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq length)" -gt 0 ]; }
 log "waiting for flotila (pulls images)"
 wait_for 600 "flotila to pass its health check" flotila_up ||
@@ -2549,6 +2570,10 @@ if [ -n "$health" ] && printf '%s' "$health" | jq -e '.checks[] | select(.id == 
 	else
 		echo "  - Git builds: no build registry (--no-registry): run this again with --registry, or Components page -> Build registry"
 	fi
+fi
+if [ -n "$health" ] && printf '%s' "$health" | jq -e '.checks[] | select(.id == "apps_domain") | .finding | startswith("not set")' >/dev/null; then
+	todo=1
+	echo "  - Apps domain: run this again with --apps-domain apps.example.com (or the Edge page), so web apps get a URL without DNS work"
 fi
 if [ "$channels" = 0 ]; then
 	todo=1

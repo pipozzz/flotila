@@ -55,6 +55,12 @@ Still to set up:
   - Alerts: a notification channel (Notifications page: email, Slack, ...), ...
 ```
 
+Add `--apps-domain apps.example.com` and create the DNS record
+`*.apps.example.com` → the server's address, and every web app gets a
+working URL such as `web-production-shop.apps.example.com` without any
+DNS work of its own ([the apps domain](/guide/domains#the-apps-domain); also
+on the Setup and Edge pages later).
+
 The health lines are the [platform health checks](/guide/cluster) (`flotila
 doctor`). Git builds work right away: the [build
 registry](/guide/builds#the-build-registry) is installed on the server's

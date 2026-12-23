@@ -31,6 +31,7 @@ var setupSteps = []struct{ ID, Title string }{
 	{"backups", "Backup repository"},
 	{"notifications", "Notification channel"},
 	{"registry", "Build registry"},
+	{"apps_domain", "Apps domain"},
 	{"project", "First project"},
 }
 
@@ -108,6 +109,13 @@ func (s *Server) setupFacts(id identity) (map[string]bool, map[string]string, bo
 		done["registry"], detail["registry"] = true, host
 	} else {
 		detail["registry"] = "none: apps run images only (no git or local builds)"
+	}
+	if d, err := s.store.GetAppsDomain(); err != nil {
+		detail["apps_domain"] = "could not check: " + err.Error()
+	} else if d.Domain != "" {
+		done["apps_domain"], detail["apps_domain"] = true, "*."+d.Domain
+	} else {
+		detail["apps_domain"] = "none: every web app needs its own domain and DNS record"
 	}
 	if ps, err := s.store.ListProjects(); err != nil {
 		detail["project"] = "could not check: " + err.Error()

@@ -21784,7 +21784,7 @@ envVarGroups:
 		}
 		v := root.must(200, "GET", "/api/setup", nil)
 		steps, _ := get(v, "steps").([]any)
-		if len(steps) != 5 || get(v, "total") != float64(5) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
+		if len(steps) != 6 || get(v, "total") != float64(6) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
 			t.Fatalf("setup: %v", v)
 		}
 		state := func(v any, id string) any {
@@ -22206,6 +22206,75 @@ envVarGroups:
 		}
 	})
 
+	run("apps domain", func(t *testing.T) {
+		// #602: web services without a domain get <name>-<env>-<project>
+		// under the cluster's apps domain, without a TXT claim; the first
+		// app has the name, another project cannot take it.
+		root.t = t
+		const p, q = "itappsd", "itappsd2"
+		s.lookupHost = func(_ context.Context, name string) ([]string, error) { return []string{"203.0.113.9"}, nil }
+		defer func() { s.lookupHost = nil }()
+		for _, pr := range []string{p, q} {
+			root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"production"}})
+			defer root.call("DELETE", "/api/projects/"+pr, nil)
+		}
+		web := func(domains ...string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 0, "domains": domains}}}
+		}
+		a1, a2 := p+"--production--web", q+"--production--web"
+		defer root.call("DELETE", "/api/apps/"+a1+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+a2+"?purge=true", nil)
+		root.must(422, "PUT", "/api/apps/"+a1, web("auto")) // no apps domain yet
+		defer root.call("PUT", "/api/cluster/apps-domain", map[string]any{"domain": ""})
+		defer root.call("PUT", "/api/domain-settings", map[string]any{"require": false})
+		root.must(422, "PUT", "/api/cluster/apps-domain", map[string]any{"domain": "not a domain"})
+		set := root.must(200, "PUT", "/api/cluster/apps-domain", map[string]any{"domain": "*.Apps.IT.test"})
+		if get(set, "domain") != "apps.it.test" || get(set, "wildcard") != "*.apps.it.test" {
+			t.Fatalf("set: %v", set)
+		}
+		if v := root.must(200, "GET", "/api/cluster/apps-domain", nil); get(v, "dns", "status") == "ok" || get(v, "dns", "addresses").([]any)[0] != "203.0.113.9" {
+			t.Fatalf("dns check: %v", v)
+		}
+		if v := root.must(200, "GET", "/api/system", nil); get(v, "apps_domain") != "apps.it.test" {
+			t.Fatalf("system: %v", get(v, "apps_domain"))
+		}
+		want := "web-production-" + p + ".apps.it.test"
+		if v := root.must(200, "GET", "/api/projects/"+p+"/apps-domain?environment=production&name=web", nil); get(v, "domain") != want {
+			t.Fatalf("suggest: %v", v)
+		}
+		// Verification on: the apps domain's names need no claim.
+		root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": true})
+		root.must(200, "PUT", "/api/apps/"+a1, web("auto"))
+		got := root.must(200, "GET", "/api/apps/"+a1, nil)
+		if d := get(got, "services", 0, "domains").([]any); len(d) != 1 || d[0] != want {
+			t.Fatalf("generated: %v", d)
+		}
+		root.must(200, "PUT", "/api/apps/"+a1, web("auto")) // the same name again
+		root.must(422, "PUT", "/api/apps/"+a1, web("a.b.apps.it.test"))
+		// Another project: the name is taken (422); "auto" gives it its own.
+		root.must(422, "PUT", "/api/apps/"+a2, web(want))
+		root.must(200, "PUT", "/api/apps/"+a2, web("auto"))
+		if d := get(root.must(200, "GET", "/api/apps/"+a2, nil), "services", 0, "domains").([]any); len(d) != 1 || d[0] != "web-production-"+q+".apps.it.test" {
+			t.Fatalf("other project: %v", d)
+		}
+		// Nobody claims names of the apps domain.
+		root.must(409, "POST", "/api/projects/"+q+"/domains", map[string]any{"domain": want})
+		root.must(409, "POST", "/api/projects/"+q+"/domains", map[string]any{"domain": "*.apps.it.test"})
+		root.must(422, "PUT", "/api/projects/"+q, map[string]any{"environments": []string{"production"},
+			"previews": map[string]any{"from": "production", "domain": "pr.apps.it.test"}})
+		// A template's domain param starts under the apps domain.
+		dry := root.must(200, "POST", "/api/templates/uptime-kuma/deploy", map[string]any{"project": p, "environment": "production", "name": "status", "dry_run": true})
+		if !strings.Contains(fmt.Sprint(dry), "status-production-"+p+".apps.it.test") {
+			t.Fatalf("template: %v", dry)
+		}
+		root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": false})
+		root.must(200, "PUT", "/api/cluster/apps-domain", map[string]any{"domain": ""})
+		if v := root.must(200, "GET", "/api/cluster/apps-domain", nil); get(v, "domain") != "" {
+			t.Fatalf("off: %v", v)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -22261,6 +22330,7 @@ var itMove = map[string]int{
 	"redpanda":    3,
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
+	"apps domain": 2,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.

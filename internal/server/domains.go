@@ -147,6 +147,14 @@ func (s *Server) checkDomainNames(project string, want, had []string) error {
 	if len(want) == 0 {
 		return nil
 	}
+	// Names under the apps domain: one label, no claim (appsdomain.go).
+	want, err := checkAppsDomainNames(s.appsDomain(), want, had)
+	if err != nil {
+		return err
+	}
+	if len(want) == 0 {
+		return nil
+	}
 	set, err := s.store.GetDomainSettings()
 	if err != nil {
 		return err
@@ -280,6 +288,10 @@ func (s *Server) addDomainClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.store.GetProject(project); err != nil {
 		httpErr(w, 404, fmt.Errorf("project %s: %w", project, err))
+		return
+	}
+	if ad := s.appsDomain(); app.UnderAppsDomain(ad, d) {
+		httpErr(w, 409, fmt.Errorf("%s is under the cluster's apps domain %s: its names need no claim and belong to the first app that uses them", d, ad))
 		return
 	}
 	all, err := s.store.AllDomainClaims()

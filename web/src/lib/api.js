@@ -711,6 +711,11 @@ export const api = {
   putManagedDNS: (project, b) => req('PUT', `/api/projects/${enc(project)}/dns`, b),
   syncManagedDNS: (project) => req('POST', `/api/projects/${enc(project)}/dns/sync`),
   domainSettings: () => req('GET', '/api/domain-settings'),
+  // The cluster's apps domain (admin): {domain, since, by, wildcard, example, edge_dns: {configured, wildcard}, dns: {name, addresses, edge_ips, status, finding, checked}}.
+  appsDomain: () => req('GET', '/api/cluster/apps-domain'),
+  putAppsDomain: (b) => req('PUT', '/api/cluster/apps-domain', b),
+  // The name an app's service gets under the apps domain ({domain: ''} when there is none).
+  suggestDomain: (project, environment, name, service = 'web') => req('GET', `/api/projects/${enc(project)}/apps-domain?${new URLSearchParams({ environment, name, service })}`),
   putDomainSettings: (b) => req('PUT', '/api/domain-settings', b),
   // Rollouts: one merge patch across every app a label selector matches.
   rollouts: () => req('GET', '/api/rollouts'),
