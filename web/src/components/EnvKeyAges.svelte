@@ -6,7 +6,9 @@
   import { api } from '../lib/api.js'
 
   // prefix: a service's own keys are aged as "<service>:<KEY>".
-  let { id, keys = [], prefix = '' } = $props()
+  // onreplace/onremove (EnvEdit.svelte): each key gets a button to set a
+  // new value and one to remove it.
+  let { id, keys = [], prefix = '', onreplace = null, onremove = null } = $props()
   let ages = $state(null) // key -> {age_days, estimated, secret, stale, changed}
   let max = $state(0)
   $effect(() => {
@@ -26,7 +28,8 @@
   {#each keys as k (k)}
     {@const a = ages?.[prefix + k]}
     <span class="chip mono {a?.stale ? 'border-warn/50 bg-warn/10 text-warn' : ''}" title={a ? title(a) : ''}>
-      <Icon name="key" class="size-3" />{k}{#if a}<span class="ml-1 font-sans text-[10.5px] {a.stale ? '' : 'text-faint'}">{age(a)}</span>{/if}
+      <Icon name="key" class="size-3" />{#if onreplace}<button type="button" class="hover:text-accent hover:underline" title="Set a new value" aria-label="Replace the value of {k}" onclick={() => onreplace(k)}>{k}</button>{:else}{k}{/if}{#if a}<span class="ml-1 font-sans text-[10.5px] {a.stale ? '' : 'text-faint'}">{age(a)}</span>{/if}
+      {#if onremove}<button type="button" class="-mr-1 ml-0.5 rounded text-faint hover:text-bad" title="Remove" aria-label="Remove {k}" onclick={() => onremove(k)}><Icon name="x" class="size-3" /></button>{/if}
     </span>
   {:else}<span class="text-[13px] text-faint">None</span>{/each}
 </div>

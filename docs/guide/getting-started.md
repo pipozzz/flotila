@@ -279,7 +279,8 @@ environment, which says it is empty.
 
 ### A database
 
-Click **Database** at the top of the environment.
+Click the **Database** card of the empty environment (later: *New
+database* in the **⋯** menu at the top of the environment).
 
 - **Engine**: Postgres (the default), **Name**: `db`. Leave the version
   (`17-alpine`) and memory as they are.

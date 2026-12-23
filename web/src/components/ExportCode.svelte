@@ -9,8 +9,8 @@
   import { href, go } from '../lib/router.svelte.js'
   import { setDraft } from '../lib/plan.js'
 
-  let { project, class: cls = 'btn-outline' } = $props()
-  let open = $state(false)
+  // button: false when something else (a header's "⋯" menu) opens it via bind:open.
+  let { project, class: cls = 'btn-outline', open = $bindable(false), button = true } = $props()
   let format = $state('yaml')
   let text = $state('')
   let error = $state(null)
@@ -38,7 +38,7 @@
   }
 </script>
 
-<button type="button" class={cls} onclick={() => (open = true)} title="Export as code"><Icon name="code" class="size-3.5" />Code</button>
+{#if button}<button type="button" class={cls} onclick={() => (open = true)} title="Export as code"><Icon name="code" class="size-3.5" />Code</button>{/if}
 
 <Modal bind:open wide title="Export {project} as code">
   <div class="flex items-center justify-between gap-3">

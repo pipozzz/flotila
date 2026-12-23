@@ -23,7 +23,7 @@
   import { linkEnv } from '../lib/dblinks.js'
   import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
-  let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
+  let { id: idProp = null, project: newProject = null, env: newEnv = null, section: sectionProp = '' } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
   // read the props once.
   const { id, where } = untrack(() => ({
@@ -31,6 +31,16 @@
     where: idProp ? splitId(idProp) : { project: newProject, environment: newEnv },
   }))
   const editing = !!id
+  // ?section= (the Settings tab's Edit links): scrolled to and focused once
+  // the app is loaded.
+  let focusSection = untrack(() => sectionProp)
+  function showSection() {
+    const el = focusSection && document.getElementById('sec-' + focusSection)
+    focusSection = ''
+    if (!el) return
+    el.scrollIntoView({ block: 'start' })
+    el.querySelector('h2')?.focus({ preventScroll: true })
+  }
 
   let loading = $state(editing)
   let loadError = $state(null)
@@ -349,6 +359,7 @@
       srcOpen = { build: srcSet('build').length > 0, release: srcSet('release').length > 0 }
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
       loading = false
+      if (focusSection) tick().then(showSection)
     }).catch((e) => { loadError = e; loading = false })
   }
   if (editing) loadApp()
@@ -1099,7 +1110,7 @@
     <div class="min-w-0 space-y-6">
       <!-- Source -->
       <section id="sec-source" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-source">
-        <h2 id="h-source" class="text-[16px] font-semibold">Source</h2>
+        <h2 id="h-source" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Source</h2>
         <p class="mt-1 text-[13px] text-muted">A ready image from a registry, or a build from a Git repository on every push.</p>
         <div class="mt-5 grid gap-5">
           <Field label="Name" id="f-name" error={err('name')} hint={editing ? 'The name is part of the app address and cannot change.' : `Address: ${where.project}--${where.environment}--${name || '…'}`}>
@@ -1258,7 +1269,7 @@
       <section id="sec-services" class="scroll-mt-20" aria-labelledby="h-svc">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <h2 id="h-svc" class="text-[16px] font-semibold">Services</h2>
+            <h2 id="h-svc" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Services</h2>
             <p class="mt-1 text-[13px] text-muted">Every service runs the same image with the same variables, e.g. web and worker.</p>
           </div>
           <button type="button" class="btn-outline shrink-0" onclick={addService}><Icon name="plus" class="size-3.5" />Add service</button>
@@ -2165,7 +2176,7 @@
       <section id="sec-cron" class="scroll-mt-20" aria-labelledby="h-cron">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <h2 id="h-cron" class="text-[16px] font-semibold">Cron jobs</h2>
+            <h2 id="h-cron" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Cron jobs</h2>
             <p class="mt-1 text-[13px] text-muted">Commands on a schedule, with this app's image, variables and databases. A failed run is not retried.</p>
           </div>
           <button type="button" id="f-cronadd" class="btn-outline shrink-0" onclick={() => cron.push(cronRow({ name: cron.some((c) => c.name === 'cleanup') ? '' : 'cleanup' }))}><Icon name="plus" class="size-3.5" />Add cron job</button>

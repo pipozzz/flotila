@@ -15,6 +15,25 @@ their names). Two things save repeating them across apps:
 A service can also have [variables of its own](#per-service-env), over
 the app's, for that service only.
 
+## Change one variable
+
+The app's **Settings** tab lists its variable names in the **Environment
+variables** card. A deployer changes one variable there without the app
+form:
+
+- **Add variable**: a name and a value; **Add and deploy**.
+- **Replace**: click a name, type the new value; **Replace and deploy**.
+  The old value is never shown, only replaced.
+- **Remove**: the **×** next to a name, after a confirmation.
+
+Each change is one `PATCH /api/apps/{id}` (`{"env":{"KEY":"value"}}`,
+`null` removes), so one deploy and one [history](#history) version;
+approvals and freezes apply as to any deploy. The same works per service
+under *Per service* (`{"services":{"worker":{"env":{…}}}}`). Several keys
+at once: **Import .env** on the same card, or **Edit** for the full form
+at its *Environment variables* section. The CLI's `flotila env set` and
+`flotila env unset` do the same from a terminal.
+
 When a group or a referenced app changes, the apps that take it are
 redeployed (one rollout, one app at a time) with the new values.
 
@@ -178,8 +197,10 @@ PATCH /api/apps/shop--production--web
 
 Where it shows up:
 
-- **UI**: the app's Environment variables card lists each service's keys
-  (with **Import .env** per service); the app form's service section has
+- **UI**: the app's Environment variables card lists each service's keys,
+  each one changed or removed inline, **Add variable to …** and **Import
+  .env** per service ([Change one variable](#change-one-variable)); the
+  app form's service section has
   *Service env* (keep, replace or remove its variables).
 - **CLI**: `flotila env set -a shop/production/web -s worker QUEUE=critical`,
   `flotila env unset … -s worker QUEUE`, `flotila env -a … -s worker` (keys),

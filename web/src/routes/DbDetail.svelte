@@ -49,6 +49,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { credFields, dbHealth, dbKind, splitId, redisLike } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
+  import ActionMenu from '../components/ActionMenu.svelte'
 
   let { id, tab } = $props()
   const sum = $derived(fleet.dbs.find((d) => d.id === id))
@@ -164,6 +165,16 @@
     if (u.status === 'failed' && i === at) return 'failed'
     return i < at ? 'done' : i === at ? (key === 'ready' || key === 'switched' ? 'done' : 'now') : 'todo'
   }
+  // The header (#606): Back up now as the one primary action while backups
+  // are on (else Edit), the rest in "⋯".
+  const canBackup = $derived(can.deploy(id) && !k.noBackup && !!detail?.db?.backup)
+  const menu = $derived([
+    can.deploy(id) && canBackup && { label: 'Edit settings', icon: 'settings', href: href.editDB(id) },
+    !k.noBackup && { label: detail?.db?.backup ? 'Snapshots and restore' : 'Backups', icon: 'shield', href: href.db(id, 'backups') },
+    tabs.some((t) => t.key === 'console') && { label: 'Query console', icon: 'code', href: href.db(id, 'console') },
+    { label: 'Copy the proxy command', icon: 'terminal', title: proxyCmd, onclick: () => navigator.clipboard?.writeText(proxyCmd).then(() => toast('Copied: ' + proxyCmd), () => toast('Could not copy', 'bad')) },
+    { label: 'Copy the ID', icon: 'copy', title: id, onclick: () => navigator.clipboard?.writeText(id).then(() => toast('Copied ' + id), () => toast('Could not copy', 'bad')) },
+  ])
   let backingUp = $state(false)
   async function backupNow() {
     backingUp = true
@@ -192,7 +203,11 @@
         </div>
         <p class="mt-1 text-[13px] text-muted">{k.label} {sum?.version}{#if sum?.node}{' '}· node <span class="mono">{sum.node}</span>{/if}</p>
       </div>
-      {#if can.deploy(id)}<a class="btn-outline ml-auto" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
+      <div class="ml-auto flex items-center gap-2">
+        {#if canBackup}<button type="button" class="btn-primary" onclick={backupNow} disabled={backingUp} title="Start a backup now, besides the schedule"><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>
+        {:else if can.deploy(id)}<a class="btn-outline" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
+        <ActionMenu label="More actions for {sum?.name ?? ids.name}" items={menu} />
+      </div>
     </div>
   </div>
 

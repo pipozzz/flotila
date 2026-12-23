@@ -112,8 +112,8 @@ characters is the install token, and the steps follow what you set up.
 `test/ui/first-run.mjs` walks the first 15 minutes of a new user in
 headless Chrome: the install token, the admin account with an
 authenticator app, the backup repository, a project, an app from a
-template, a second domain, a postgres database linked to the app, a
-backup now and a restore drill. It clicks buttons and fills fields by
+template, a second domain, a postgres database linked to the app, one
+variable changed on the Settings tab, a backup now and a restore drill. It clicks buttons and fills fields by
 their visible text and labels, so changed wording breaks it on purpose,
 and it fails on a console error, a failed request, text that does not
 appear in time, a lost focus where it checks one, or visible
@@ -189,7 +189,11 @@ The UI aims at WCAG 2.1 AA and works without a mouse:
   its card when that button is gone (after turning on two-factor sign-in,
   "Set up" becomes "Turn off"). The command palette (⌘K, Ctrl+K or `/`)
   does the same. On narrow screens the menu is out of the tab order until
-  it is opened; opening moves focus in and Escape closes it.
+  it is opened; opening moves focus in and Escape closes it. The headers'
+  **⋯** menus are menu buttons (`aria-haspopup`, `aria-expanded`): Enter,
+  Space or ↓ opens one on its first item, ↑ on its last; the arrow keys,
+  Home, End and a first letter move; Escape closes it and focus returns to
+  the button.
 - **Names and roles.** Icon-only buttons have an `aria-label`, fields a
   label, tabs `role=tab` with `aria-selected`, toggles ("Show past",
   section headers, "More events") `aria-expanded`, show/hide of a secret
@@ -240,6 +244,10 @@ delete an app, delete a database, revoke a token, two-factor setup) are
 opened with Enter (the shortcuts list and the page's actions with **?**
 and **.**) and checked for focus moving in, Tab staying inside,
 Escape and where focus goes back.
+opened with Enter and checked for focus moving in, Tab staying inside,
+Escape and where focus goes back; so are the **⋯** menus of the app,
+database and environment headers (focus on the first item, ↓ and End
+move, Escape returns focus to the button).
 
 It exits 1 on any violation not in `test/ui/a11y-allow.json`, a list of
 `{rule, page, match, reason}` (page and match are substrings of the
@@ -484,7 +492,28 @@ answers the usual questions:
 - **Env**: how many variables it has (its own and its services'),
   linking to **Settings**.
 
-Under it come the services (instances, chips, scaling), then the domains,
+The header has **Open** (the first domain) and one primary action:
+**Deploy** for an app built from a repository (a new build of its
+branch), **Redeploy** for an image (every instance replaced with the same
+image and settings), **Resume** while it is paused. The rest is in the
+**⋯** menu: *Edit settings*, *Redeploy without a build* (git apps),
+*Restart in place*, *Pause…*, *Clone…*, *Save as template…* and *Export
+definition (JSON)*. The environment's header works the same way (**New
+app**; *New database*, *From a template*, *Import…*, *Dashboards*,
+*Export as code* and *Project settings* in **⋯**) and so does a
+database's (**Back up now** while backups are on, else **Edit**).
+
+On the **Settings** tab each card has an **Edit** link that opens the app
+form at its section (`#/apps/<id>/edit?section=source|services|cron|dbs|env|backup`),
+and the Environment variables card changes one variable at a time
+([Change one variable](/guide/env#change-one-variable)).
+
+An empty environment offers three cards: **App**, **Template** and
+**Database**. **Import…** below them covers a docker-compose file, a
+Heroku app, a `render.yaml` and (for the project's admins) a `.env` file
+into an env group; admins also get **Copy an environment**.
+
+Under the summary come the services (instances, chips, scaling), then the domains,
 the databases and the [notes](#notes). The charts are in the **Metrics**
 tab (`#/apps/<id>/metrics`, `flotila open -metrics`): performance, the
 [SLOs](/guide/slo), the [metrics history](#metrics-history),

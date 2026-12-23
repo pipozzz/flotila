@@ -563,6 +563,6 @@ the **Builds** tab as *skipped* with the reason and some of its files (the
 newest 20 skipped pushes per app are kept), the event log gets a
 `build_skipped` event, and the webhook answers `{"status": "skipped",
 "reason": ...}` (connection webhooks: `"skipped: <reason>"` per app).
-Manual builds (**New build**, `POST /api/apps/{id}/build`), [deploy
+Manual builds (**Deploy** on a git app's page, `POST /api/apps/{id}/build`), [deploy
 hooks](/guide/ci#deploy-hooks), uploads and pull request previews
 always build.

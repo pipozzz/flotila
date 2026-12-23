@@ -27,7 +27,6 @@
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
-  import EnvKeyAges from '../components/EnvKeyAges.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
   import EnvImport from '../components/EnvImport.svelte'
   import DeployHooks from '../components/DeployHooks.svelte'
@@ -51,6 +50,8 @@
   import BuildImages from '../components/BuildImages.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
+  import ActionMenu from '../components/ActionMenu.svelte'
+  import EnvEdit from '../components/EnvEdit.svelte'
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
@@ -205,6 +206,36 @@
       reload()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
+  // Redeploy: the same spec with a new "restarted" time, so Nomad replaces
+  // every instance like a deploy (the command palette's Redeploy too).
+  let redeployOpen = $state(false)
+  async function redeploy() {
+    busy = true
+    try {
+      await api.patchApp(id, { restarted: new Date().toISOString() })
+      toast(`Redeploying ${app.name}`)
+      redeployOpen = false
+      reload(); refresh()
+    } catch (e) { toast(e.message, e.held ? 'ok' : 'bad', e.held ? 6000 : undefined); if (e.held) redeployOpen = false } finally { busy = false }
+  }
+  // The app's definition as a JSON file, as on the Settings tab.
+  function exportJSON() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(app, null, 2) + '\n'], { type: 'application/json' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${app.name}.json` })
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  // The header's "⋯" menu: everything but Open and the primary action.
+  const menu = $derived(app ? [
+    can.deploy(id) && { label: 'Edit settings', icon: 'settings', href: href.editApp(id) },
+    can.deploy(id) && hasSource && !follows && !app.paused && { label: 'Redeploy without a build', icon: 'rotate', title: 'Replace every instance with the current image', onclick: () => (redeployOpen = true) },
+    can.deploy(id) && !app.paused && { label: 'Restart in place', icon: 'rotate', title: 'Restart the running instances in place (no new deployment)', disabled: busy, onclick: restart },
+    can.deploy(id) && !app.paused && { label: 'Pause…', icon: 'pause', title: 'Scale every service to 0 until resumed', onclick: () => (pauseOpen = true) },
+    { separator: true },
+    can.deploy(id) && { label: 'Clone…', icon: 'copy', title: 'Copy this app into another environment or project', onclick: () => (cloneOpen = true) },
+    { label: 'Save as template…', icon: 'template', title: 'Make a template of this app and its databases', onclick: () => (templateOpen = true) },
+    { label: 'Export definition (JSON)', icon: 'download', onclick: exportJSON },
+  ] : [])
   const pausedCounts = $derived(Object.entries(app?.paused_counts ?? {}).map(([s, n]) => `${s} ${n}`).join(', '))
   // The maintenance page of a service (edge only: instances keep running).
   async function setMaint(s, on) {
@@ -245,21 +276,18 @@
           <Labels labels={app?.labels ?? sum?.labels} class="mt-2" />
         </div>
       </div>
-      <div class="flex flex-wrap gap-2">
+      <!-- One primary action (#606): Deploy for a git app (a new build),
+           Redeploy for an image, Resume while paused; the rest in "⋯". -->
+      <div class="flex flex-wrap items-center gap-2">
         {#each (sum?.domains ?? []).slice(0, 1) as d}
           <a class="btn-outline" href="https://{d}" target="_blank" rel="noopener"><Icon name="external" class="size-3.5" />Open</a>
         {/each}
-        {#if can.deploy(id)}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
-        {#if app}<button type="button" class="btn-outline" title="Make a template of this app and its databases" onclick={() => (templateOpen = true)}><Icon name="template" class="size-3.5" />Save as template</button>{/if}
-        {#if app && can.deploy(id)}<button type="button" class="btn-outline" title="Copy this app into another environment or project" onclick={() => (cloneOpen = true)}><Icon name="copy" class="size-3.5" />Clone</button>{/if}
         {#if app && can.deploy(id)}
-          {#if app.paused}<button type="button" class="btn-outline" disabled={busy} title="Start its services with the counts they had" onclick={() => setPaused(false)}><Icon name="play" class="size-3.5" />Resume</button>
-          {:else}<button type="button" class="btn-outline" disabled={busy} title="Restart the running instances in place (no new deployment)" onclick={restart}><Icon name="rotate" class="size-3.5" />Restart</button>
-          <button type="button" class="btn-outline" title="Scale every service to 0 until resumed" onclick={() => (pauseOpen = true)}><Icon name="pause" class="size-3.5" />Pause</button>{/if}
+          {#if app.paused}<button type="button" class="btn-primary" disabled={busy} title="Start its services with the counts they had" onclick={() => setPaused(false)}><Icon name="play" class="size-3.5" />Resume</button>
+          {:else if hasSource && !follows}<button type="button" class="btn-primary" disabled={busy} title="Build the branch's newest commit and deploy it" onclick={() => (buildOpen = true)}><Icon name="hammer" class="size-3.5" />Deploy</button>
+          {:else}<button type="button" class="btn-primary" disabled={busy} title="Replace every instance one by one, with the same image and settings" onclick={() => (redeployOpen = true)}><Icon name="rotate" class="size-3.5" />Redeploy</button>{/if}
         {/if}
-        {#if hasSource && !follows && can.deploy(id)}
-          <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
-        {/if}
+        {#if app}<ActionMenu label="More actions for {app.name}" items={menu} />{/if}
       </div>
     </div>
   </div>
@@ -420,7 +448,10 @@
       {#if app}
         <div class="grid gap-4 lg:grid-cols-2">
           <section class="card p-5">
-            <h2 class="text-[14px] font-semibold">Source</h2>
+            <div class="flex items-start gap-2">
+              <h2 class="mr-auto text-[14px] font-semibold">Source</h2>
+              {#if can.deploy(id)}<a class="-mt-1 inline-flex h-7 items-center px-1 text-[12px] text-accent hover:underline" href={href.editApp(id, 'source')} aria-label="Edit the source">Edit</a>{/if}
+            </div>
             <dl class="mt-3 space-y-2 text-[13px]">
               <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Image</dt><dd class="mono min-w-0 break-all">{app.image || '—'}</dd></div>
               {#if app.signature?.image === app.image}
@@ -460,10 +491,11 @@
           <section class="card p-5">
             <div class="flex items-start gap-2">
               <h2 class="mr-auto text-[14px] font-semibold">Environment variables</h2>
-              {#if can.deploy(id)}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => { envImportService = ''; envImportOpen = true }}><Icon name="upload" class="size-3" />Import .env</button>{/if}
+              {#if can.deploy(id)}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => { envImportService = ''; envImportOpen = true }}><Icon name="upload" class="size-3" />Import .env</button>
+                <a class="-mt-1 inline-flex h-7 items-center px-1 text-[12px] text-accent hover:underline" href={href.editApp(id, 'env')} aria-label="Edit the environment variables in the form">Edit</a>{/if}
             </div>
-            <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.</p>
-            <EnvKeyAges {id} keys={detail.env_keys ?? []} />
+            <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.{#if can.deploy(id)} Click a name to set a new value; each change redeploys the app.{/if}</p>
+            <EnvEdit {id} keys={detail.env_keys ?? []} editable={can.deploy(id)} onchange={reload} />
             {#if app.services.length > 1 || Object.keys(detail.service_env_keys ?? {}).length}
               <div class="mt-4 border-t border-line pt-3">
                 <p class="text-[12.5px] font-medium text-muted">Per service <span class="font-normal text-faint">· over the app's variables, for that service only</span></p>
@@ -474,7 +506,8 @@
                       <span class="mono mr-auto text-[12.5px]">{sv.name}</span>
                       {#if can.deploy(id)}<button type="button" class="btn-ghost h-6 px-2 text-[11.5px]" onclick={() => { envImportService = sv.name; envImportOpen = true }}><Icon name="upload" class="size-3" />Import .env</button>{/if}
                     </div>
-                    {#if keys.length}<EnvKeyAges {id} {keys} prefix="{sv.name}:" />{:else}<p class="mt-1 text-[12px] text-faint">The app's variables only.</p>{/if}
+                    {#if !keys.length}<p class="mt-1 text-[12px] text-faint">The app's variables only.</p>{/if}
+                    {#if keys.length || can.deploy(id)}<EnvEdit {id} {keys} service={sv.name} editable={can.deploy(id)} onchange={reload} />{/if}
                   </div>
                 {/each}
               </div>
@@ -648,6 +681,14 @@
 {#if app}<EnvImport bind:open={envImportOpen} target={{ app: id, ...(envImportService ? { service: envImportService } : {}) }} label={envImportService ? `${app.name} / ${envImportService}` : app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
 {#if app}<CloneApp {id} {app} envKeys={detail?.env_keys ?? []} bind:open={cloneOpen} />{/if}
+
+<Modal bind:open={redeployOpen} title="Redeploy {app?.name}?">
+  Every instance is replaced one by one with the same image and settings{#if app?.services?.some((s) => s.deploy?.strategy === 'canary')}, a canary first{/if}. Use it to pick up a changed env group or secret, or to start fresh instances. Nothing is built.
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (redeployOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={redeploy}><Icon name="rotate" class="size-3.5" />{busy ? 'Redeploying…' : 'Redeploy'}</button>
+  {/snippet}
+</Modal>
 
 <Modal bind:open={pauseOpen} title="Pause {app?.name}?">
   Every service is scaled to 0 and its domains answer with the maintenance page until you resume it. The job, volumes, databases and backups stay; autoscaling, sleeping and scheduled scaling wait for the resume, which starts each service with the count it has now.

@@ -213,5 +213,5 @@ POST /api/apps/shop--production--web/clone
 {"environment":"staging","domains":{"web":["staging.shop.example.com"]},"suspend_cron":true}
 ```
 
-In the UI: **Clone** on the app's page. AI agents have the `clone_app`
+In the UI: *Clone…* in the **⋯** menu of the app's page. AI agents have the `clone_app`
 [MCP tool](/guide/mcp).

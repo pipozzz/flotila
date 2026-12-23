@@ -371,7 +371,7 @@
         {:else if cur.name === 'app'}
           {#key cur.id}<AppDetail id={cur.id} tab={cur.tab} />{/key}
         {:else if cur.name === 'appForm'}
-          {#key cur.id ?? cur.project + '/' + cur.env}<AppForm id={cur.id} project={cur.project} env={cur.env} />{/key}
+          {#key cur.id ?? cur.project + '/' + cur.env}<AppForm id={cur.id} project={cur.project} env={cur.env} section={cur.section} />{/key}
         {:else if cur.name === 'dbForm'}
           {#key cur.id ?? cur.project + '/' + cur.env}<DbForm id={cur.id} project={cur.project} env={cur.env} />{/key}
         {:else if cur.name === 'users' && can.admin()}

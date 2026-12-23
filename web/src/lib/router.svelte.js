@@ -5,6 +5,7 @@
 //   #/dbs/<id>[/<tab>]       database detail
 //   #/p/<p>/<e>/new|newdb    create app / database
 //   #/apps|dbs/<id>/edit     edit
+//   #/apps/<id>/edit?section=source|services|cron|dbs|env|backup  the form scrolled to a section
 //   #/users                  users (admin)
 //   #/account                own password and API tokens
 //   #/invite/<token>         accept an invite (no sign-in)
@@ -44,7 +45,7 @@ function parse(h) {
       if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '' }
       return { name: 'env', project: parts[1], env: parts[2] }
-    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1] } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
+    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'users': return { name: 'users' }
@@ -94,7 +95,7 @@ export const href = {
   app: (id, tab) => `#/apps/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
   newApp: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/new`,
   newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newdb`,
-  editApp: (id) => `#/apps/${encodeURIComponent(id)}/edit`,
+  editApp: (id, section) => `#/apps/${encodeURIComponent(id)}/edit${section ? `?section=${encodeURIComponent(section)}` : ''}`,
   editDB: (id) => `#/dbs/${encodeURIComponent(id)}/edit`,
   users: () => '#/users',
   account: () => '#/account',

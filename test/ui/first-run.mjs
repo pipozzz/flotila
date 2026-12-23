@@ -3,7 +3,8 @@
 // with the install token, the Setup page (admin account with two-factor
 // sign-in, backup repository, first project), an app from a template, a
 // domain, a postgres database linked to the app from its form, a redis
-// database added from the app form, a backup now and a
+// database added from the app form, one env variable changed inline,
+// a backup now and a
 // restore drill. Buttons and fields are found by their visible text and
 // labels, so the wording is checked too.
 //
@@ -511,7 +512,8 @@ try {
   })
 
   await step('Add a second domain', async () => {
-    await click('Edit')
+    await click('More actions')
+    await click('Edit settings')
     await see('Save and deploy')
     await fill('Domains', `www.${names.app}.example.com`)
     await key('Enter')
@@ -522,7 +524,8 @@ try {
 
   await step('Create a postgres database with backups and drills, linked to the app', async () => {
     await click('production')
-    await click('Database')
+    await click('More actions')
+    await click('New database')
     await click('PostgreSQL')
     await fill('Name', names.db)
     if (!(await page(`__fr.find('Back up').el?.getAttribute('aria-checked') === 'true'`))) await click('Back up')
@@ -548,6 +551,16 @@ try {
     await see('Created cache; saving the app…')
     await see('Saved, deploying…')
     await see('REDIS_URL')
+  })
+
+  await step('Change one variable on the Settings tab', async () => {
+    await click('Settings')
+    await click('Add variable')
+    await fill('Name', 'FEATURE_FLAG')
+    await fill('Value', 'on')
+    await click('Add and deploy')
+    await see('Added FEATURE_FLAG on the app: deploying')
+    await see('FEATURE_FLAG')
   })
 
   await step('Back up the database now', async () => {

@@ -30,8 +30,8 @@ tool `bulk_apps`.
 `restart` and `redeploy` differ on purpose: a restart is quick and changes
 nothing, for an app that is stuck or has to reread a file; a redeploy is
 a deploy, safe for traffic and the way to pick up configuration. A single
-app restarts with `POST /api/apps/{id}/restart` (**Restart** on the app's
-page).
+app restarts with `POST /api/apps/{id}/restart` (*Restart in place* in the
+**⋯** menu of the app's page).
 
 ## As you, one app at a time
 

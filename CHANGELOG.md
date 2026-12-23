@@ -38,6 +38,13 @@ the full text with links to the docs.
   login` signs in through the browser: approve the code it shows and it gets
   its own API token `cli@<host>` (`-token` still pastes one) (#607).
 - Create and link databases without leaving the page: "New database" in the app form (created on save before the app), "Link to apps" in the database form and "Link an app" on the database page (#603).
+- UI: change one env variable on the app's Settings tab (add, replace or
+  remove, also per service) as one PATCH and one deploy; each Settings
+  card's **Edit** opens the form at that section. The app, environment and
+  database headers keep one primary action (Deploy/Redeploy, New app, Back
+  up now) and move the rest into a keyboard-accessible **⋯** menu. An
+  empty environment offers App, Template and Database with a small
+  **Import…** menu (#606).
 
 ## [0.29.0] - 2026-12-23
 
