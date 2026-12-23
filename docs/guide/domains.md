@@ -52,10 +52,11 @@ runs.
 
 Pick a domain used for nothing else (`apps.example.com`, not
 `example.com`): every new name under it must be one label below it.
-Keep flotila's own domain (`--domain`) and status page domains outside
-it: they are routed like apps, and a name under the apps domain is free
-for any project. Setting it is refused while a project claims a name
-under it.
+flotila's own domain (`--domain`) and status page domains must stay
+outside it: they are routed like apps, and a name under the apps domain is
+free for any project. Setting it is refused (409) while flotila's domain, a
+status page or a project's claim is under it, and a status page cannot use
+a domain under it later.
 
 A domain of your own works next to it: add `shop.example.com` to the
 service and both names serve the app.

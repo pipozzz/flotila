@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 func TestAppsDomainName(t *testing.T) {
@@ -128,5 +129,12 @@ func TestAppsDomainRoutes(t *testing.T) {
 	a.Services[0].Domains = []string{"auto"}
 	if err := s.resolveAutoDomains(a, nil); !errors.Is(err, app.ErrNoAppsDomain) {
 		t.Fatalf("auto without: %v", err)
+	}
+	// A status page's domain under it would be up for grabs: refused.
+	if err := s.store.PutStatusPage(&store.StatusPage{Name: "public", Domain: "status.taken.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := callAs(s.putAppsDomain, rootID, "PUT", "/api/cluster/apps-domain", `{"domain":"taken.example.com"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "status page public") {
+		t.Fatalf("status page under it: %d %s", w.Code, w.Body)
 	}
 }

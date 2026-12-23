@@ -218,6 +218,9 @@ func (s *Server) validStatusPage(p *store.StatusPage, name string) error {
 	if p.Domain == "" {
 		return nil
 	}
+	if ad := s.appsDomain(); app.UnderAppsDomain(ad, p.Domain) {
+		return fmt.Errorf("domain %s is under the apps domain %s, where any project may take a name: use another domain", p.Domain, ad)
+	}
 	// A domain the edge already serves would make two sites for one host.
 	ids, err := s.store.List()
 	if err != nil {

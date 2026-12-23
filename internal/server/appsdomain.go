@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/store"
@@ -281,6 +282,10 @@ func (s *Server) putAppsDomain(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, err)
 			return
 		}
+		if err := s.appsDomainReserved(r.Context(), dom); err != nil {
+			httpErr(w, 409, err)
+			return
+		}
 	}
 	d := &app.AppsDomain{Domain: dom, Since: old.Since, By: old.By}
 	if dom != old.Domain {
@@ -309,6 +314,34 @@ func (s *Server) putAppsDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	s.emit(store.Event{Time: time.Now().UTC(), Type: "apps_domain_changed", Name: "apps-domain", User: who(r).Name, Detail: cond(dom == "", "apps domain off", "apps domain "+dom)})
 	writeJSON(w, s.appsDomainOut(r.Context(), d, false))
+}
+
+// appsDomainReserved: flotila's own domain (the control plane job's
+// flotila.domain tag) and status pages' domains must stay outside the
+// apps domain, where any project may take a free name without a claim.
+func (s *Server) appsDomainReserved(ctx context.Context, ad string) error {
+	q := (&api.QueryOptions{AllowStale: true}).WithContext(ctx)
+	if job, _, err := s.nomad.Jobs().Info("flotila", q); err == nil && job != nil {
+		for _, tg := range job.TaskGroups {
+			for _, sv := range tg.Services {
+				for _, tag := range sv.Tags {
+					if d, ok := strings.CutPrefix(tag, "flotila.domain="); ok && app.UnderAppsDomain(ad, strings.ToLower(d)) {
+						return fmt.Errorf("flotila's own domain %s is under %s: pick an apps domain that covers nothing else", d, ad)
+					}
+				}
+			}
+		}
+	}
+	pages, err := s.store.ListStatusPages()
+	if err != nil {
+		return err
+	}
+	for _, p := range pages {
+		if p.Domain != "" && app.UnderAppsDomain(ad, p.Domain) {
+			return fmt.Errorf("status page %s uses %s under %s: move it first", p.Name, p.Domain, ad)
+		}
+	}
+	return nil
 }
 
 // appsDomainClaimConflict: a project's claim (not grandfathered) on the
