@@ -28,7 +28,6 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/yamlx"
-	"sigs.k8s.io/yaml"
 )
 
 // Convert reads a compose file and returns the flotila.yaml document for
@@ -83,7 +82,7 @@ func YAML(f *app.ProjectFile) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := yaml.JSONToYAML(js)
+	out, err := yamlx.FromJSON(js)
 	if err != nil {
 		return nil, err
 	}

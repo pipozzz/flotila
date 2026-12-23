@@ -363,8 +363,12 @@ func (c *Cron) validate() []error {
 	}
 	if len(strings.Fields(c.Schedule)) != 5 {
 		errs = append(errs, errors.New(pre+`schedule: five fields (minute hour day month weekday), e.g. "0 3 * * *"`))
-	} else if _, err := cronexpr.Parse(c.Schedule); err != nil {
+	} else if e, err := cronexpr.Parse(c.Schedule); err != nil {
 		errs = append(errs, fmt.Errorf(pre+"schedule: %v", err))
+	} else if e.Next(time.Now()).IsZero() {
+		// e.g. "1-0 * * * *": parses, never runs (and every look for
+		// its next run scans the years up to 2099).
+		errs = append(errs, fmt.Errorf(pre+"schedule %q never matches", c.Schedule))
 	}
 	if c.TimeZone != "" {
 		if _, err := time.LoadLocation(c.TimeZone); err != nil || c.TimeZone == "Local" {

@@ -54,7 +54,7 @@ import (
 	"github.com/pipozzz/flotila/internal/compose"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
-	"sigs.k8s.io/yaml"
+	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
 // The file's types live in app: the compose importer writes them too.
@@ -239,7 +239,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		w.Write(js)
 		return
 	}
-	out, err := yaml.JSONToYAML(js)
+	out, err := yamlx.FromJSON(js)
 	if err != nil {
 		httpErr(w, 500, err)
 		return
