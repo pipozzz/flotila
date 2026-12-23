@@ -314,7 +314,7 @@ var errNoInvite = errors.New("this invite does not exist, was used or has expire
 // ones count as failed sign-ins of the address. A nil invite with a nil
 // error was answered already.
 func (s *Server) openInvite(w http.ResponseWriter, r *http.Request, token string) *store.Invite {
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("ip:"+ip, loginMaxIP) {
 		w.Header().Set("Retry-After", "300")
 		httpErr(w, http.StatusTooManyRequests, errors.New("too many failed attempts; try again in a few minutes"))
@@ -453,7 +453,7 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		}
 		step, ok := auth.CheckTOTP(st.Secret, strings.TrimSpace(b.TOTPCode), time.Now(), 0)
 		if !ok {
-			s.logins.failed("ip:" + clientIP(r))
+			s.logins.failed("ip:" + s.clientIP(r))
 			httpErr(w, 422, errors.New("that code does not match; check the time on your phone and try the next one"))
 			return
 		}
@@ -524,7 +524,7 @@ func (s *Server) joinTeams(user string, teams []string) {
 
 // invited records an accepted invite.
 func (s *Server) invited(r *http.Request, inv *store.Invite, u *auth.User, how string) {
-	slog.Info("audit", "user", u.Name, "via", "invite", "method", "CREATE-USER", "role", u.Role, "invite", inv.ID, "by", inv.By, "ip", clientIP(r))
+	slog.Info("audit", "user", u.Name, "via", "invite", "method", "CREATE-USER", "role", u.Role, "invite", inv.ID, "by", inv.By, "ip", s.clientIP(r))
 	s.audit(u.Name, "CREATE-USER", r, http.StatusOK, "invite "+inv.ID+" from "+inv.By+" accepted with "+how)
 	now := time.Now().UTC()
 	s.inviteEvent(event{Key: "invite/" + inv.ID + "/accepted", Event: "invite_accepted", Name: u.Name, Time: now,

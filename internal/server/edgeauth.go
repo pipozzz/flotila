@@ -163,6 +163,12 @@ func (s *Server) signInDomains() map[string]signInTarget {
 // signInFor finds the service of a host (an exact domain, then a
 // wildcard one).
 func (s *Server) signInFor(host string) (signInTarget, bool) {
+	// Only a plain domain name: start redirects to https://<host>/…, and a
+	// wildcard would otherwise match a "host" such as "evil.example/x?"
+	// with anything before its first dot.
+	if !app.ValidDomain(host) {
+		return signInTarget{}, false
+	}
 	m := s.signInDomains()
 	if t, ok := m[host]; ok {
 		return t, true

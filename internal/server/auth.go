@@ -55,6 +55,14 @@ type identity struct {
 	baseAll bool
 	// tokenLimited: a token limited to projects; elsewhere read-only.
 	tokenLimited bool
+	// tokenCapped: a token capped to a role below admin (which may be
+	// below the account's role or a binding's): like tokenLimited, it makes
+	// no tokens and changes no allowlists, so it cannot mint itself the
+	// account's full access.
+	tokenCapped bool
+	// tokenExpires: when the calling token stops working (zero: never);
+	// tokens it makes do not outlive it.
+	tokenExpires time.Time
 	// need: the role the route requires (set by need()); sees() then
 	// counts only projects where the identity has it.
 	need auth.Role
@@ -202,6 +210,7 @@ func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity
 		grants = slices.DeleteFunc(grants, func(e elevation) bool { return !slices.Contains(tok.Projects, e.Project) })
 	}
 	if tok != nil && tok.Role != "" {
+		id.tokenCapped = tok.Role != auth.Admin
 		id.base = auth.Min(id.base, tok.Role)
 		for p, r := range roles {
 			roles[p] = auth.Min(r, tok.Role)
@@ -405,7 +414,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		}
 		s.touchToken(user, rec, now)
 		ident := s.identityFor(u, "token", rec)
-		ident.allowIPs, ident.Scopes = rec.AllowIPs, rec.Scopes
+		ident.allowIPs, ident.Scopes, ident.tokenExpires = rec.AllowIPs, rec.Scopes, rec.ExpiresAt
 		ident.cred = "token:" + user + "/" + id
 		return ident, nil
 	}
@@ -514,13 +523,18 @@ func (l *limiter) failed(key string) {
 	l.fail[key] = append(l.fail[key], time.Now())
 }
 
-func clientIP(r *http.Request) string {
-	// Behind the edge (Caddy) the peer is the proxy; it sets X-Forwarded-For.
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		return strings.TrimSpace(strings.Split(xff, ",")[0])
+// clientIP is the client's address for sign-in throttling, sign-in
+// history and session records: X-Forwarded-For counts only through
+// trusted proxies (requestAddr, clientaddr.go), so a client cannot pick a
+// fresh address per attempt to get past the per-address limits.
+func (s *Server) clientIP(r *http.Request) string {
+	if a := s.requestAddr(r); a.IsValid() {
+		return a.String()
 	}
-	h, _, _ := net.SplitHostPort(r.RemoteAddr)
-	return h
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return h
+	}
+	return r.RemoteAddr
 }
 
 // ---- handlers ----
@@ -532,7 +546,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.ToLower(strings.TrimSpace(body.Username))
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.logins.blocked("u:"+name, loginMaxUser) || s.logins.blocked("ip:"+ip, loginMaxIP) {
 		w.Header().Set("Retry-After", "300")
 		httpErr(w, http.StatusTooManyRequests, errors.New("too many failed logins; try again in a few minutes"))
@@ -1017,8 +1031,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A limited token cannot mint a token with more access than itself.
-	if r.PathValue("name") == "" && who(r).tokenLimited {
+	// A limited token cannot mint a token with more access than itself:
+	// one limited to projects or capped to a role makes none at all.
+	if r.PathValue("name") == "" && (who(r).tokenLimited || who(r).tokenCapped) {
 		httpErr(w, 403, errors.New("a token limited to projects or a role cannot create tokens"))
 		return
 	}
@@ -1041,6 +1056,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	exp, err := tokenExpiry(body.ExpiresIn, body.ExpiresAt, s.tokenMaxDays(), now)
+	if err == nil && user == who(r).Name {
+		exp, err = expiryWithin(exp, who(r).tokenExpires)
+	}
 	if err != nil {
 		httpErr(w, 422, err)
 		return

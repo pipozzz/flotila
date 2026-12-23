@@ -310,7 +310,7 @@ func (s *Server) statusAuth(w http.ResponseWriter, r *http.Request, name, action
 	}
 	switch {
 	case action == "password" && r.Method == http.MethodPost && g.access == accessPassword:
-		ip := clientIP(r)
+		ip := s.clientIP(r)
 		if s.logins.blocked("status-ip:"+ip, statusPwMaxIP) || s.logins.blocked("status-page:"+name, statusPwMaxPage) {
 			w.Header().Set("Retry-After", "300")
 			writePasswordForm(w, http.StatusTooManyRequests, v.Title, base, "Too many wrong passwords; try again in a few minutes.")
