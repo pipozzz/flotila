@@ -137,7 +137,7 @@
     {#if !incidents}
       {#if error}<ErrorState {error} retry={load} what="the incidents" class="mt-3" />{:else}<Skeleton rows={3} h="h-10" class="mt-3" />{/if}
     {:else if !incidents.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No incidents match these filters.{#if project || fstate !== 'all' || days !== '30'} <a class="text-accent hover:underline" href={href.incidents()}>Show every incident</a>.{/if}</p>
+      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No incidents match these filters.{#if project || fstate !== 'all' || days !== '30'}{' '}<a class="text-accent hover:underline" href={href.incidents()}>Show every incident</a>.{/if}</p>
     {:else}
       <ul class="card mt-3 divide-y divide-line">
         {#each incidents as inc (inc.id)}
@@ -147,7 +147,7 @@
               <span class="mt-1.5 size-2.5 shrink-0 rounded-full {st === 'open' ? 'bg-bad' : st === 'acknowledged' ? 'bg-warn' : 'bg-ok'}" aria-hidden="true"></span>
               <span class="min-w-0 flex-1">
                 <span class="block text-[13.5px] font-medium">{evTitle(inc.event)}{#if inc.name}<span class="mono font-normal text-muted"> · {inc.name.replaceAll('--', '/')}</span>{/if}</span>
-                <span class="mt-0.5 block text-[12px] text-faint">{inc.project} · {when(inc.started)} ({ago(inc.started)}) · {st}{#if inc.acked_by} by {inc.acked_by}{/if}{#if inc.resolved} · lasted {dur(Math.round((new Date(inc.resolved) - new Date(inc.started)) / 1000))}{/if}</span>
+                <span class="mt-0.5 block text-[12px] text-faint">{inc.project} · {when(inc.started)} ({ago(inc.started)}) · {st}{#if inc.acked_by}{' '}by {inc.acked_by}{/if}{#if inc.resolved}{' '}· lasted {dur(Math.round((new Date(inc.resolved) - new Date(inc.started)) / 1000))}{/if}</span>
               </span>
               {#if inc.postmortem}<span class="shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium {inc.postmortem === 'published' ? 'bg-ok/15 text-ok' : 'bg-surface-2 text-muted'}">postmortem {inc.postmortem}</span>{/if}
               {#if inc.severity}<span class="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11.5px] text-muted">{inc.severity}</span>{/if}

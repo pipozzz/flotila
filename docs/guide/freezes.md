@@ -68,9 +68,9 @@ databases, show them too.
 
 When a fix cannot wait, an admin of the project deploys anyway:
 
-- **UI**: the freeze banner on the app's (or database's) page has an
-  **Override for my changes** switch; while it is on, your changes in
-  this tab carry the override.
+- **UI**: the freeze banner on the app's (or database's) page (one line;
+  click it for the details) has an **Override** switch; while it is on,
+  your changes in this tab carry the override.
 - **CLI**: `FLOTILA_OVERRIDE_FREEZE=true flotila deploy …` (any write
   command).
 - **API**: add `?override_freeze=true` to the request.

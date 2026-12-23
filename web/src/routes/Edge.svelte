@@ -98,7 +98,7 @@
                 <td class="px-5 py-2.5 font-medium">{n.name}</td>
                 <td class="mono px-3 py-2.5 text-[12.5px] text-muted">{n.address || '—'}{#if n.public_ip}<span class="block text-faint">public {n.public_ip}</span>{/if}</td>
                 <td class="px-3 py-2.5">{#if n.healthy}<span class="rounded-md bg-ok/10 px-1.5 py-0.5 text-[12px] font-semibold text-ok">Healthy</span>{:else}<span class="rounded-md bg-bad/10 px-1.5 py-0.5 text-[12px] font-semibold text-bad">{n.reason || 'Unhealthy'}</span>{/if}</td>
-                <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if n.alloc}<span class="mono">{n.alloc.slice(0, 8)}</span> · {n.alloc_status}{#if n.started} · up {ago(n.started).replace(' ago', '')}{/if}{#if n.restarts} · <span class="text-warn">{n.restarts} restarts</span>{/if}{:else}—{/if}</td>
+                <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if n.alloc}<span class="mono">{n.alloc.slice(0, 8)}</span> · {n.alloc_status}{#if n.started}{' '}· up {ago(n.started).replace(' ago', '')}{/if}{#if n.restarts}{' '}· <span class="text-warn">{n.restarts} restarts</span>{/if}{:else}—{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px] text-muted">{#if n.last_event}{n.last_event} <span class="text-faint">{ago(n.last_event_at)}</span>{:else}—{/if}</td>
               </tr>
             {:else}
@@ -130,7 +130,7 @@
             {:else}
               {#each certs.certificates as c (c.domain)}
                 <tr>
-                  <td class="mono px-5 py-2.5 text-[12.5px]">{c.domain}{#if c.source === 'uploaded'} <span class="rounded bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] text-accent" title="Uploaded certificate {c.certificate_id}: not renewed by the edge">uploaded</span>{:else if c.source} <span class="rounded bg-surface-2 px-1.5 py-0.5 font-sans text-[11px] text-faint">ACME</span>{/if}</td>
+                  <td class="mono px-5 py-2.5 text-[12.5px]">{c.domain}{#if c.source === 'uploaded'}{' '}<span class="rounded bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] text-accent" title="Uploaded certificate {c.certificate_id}: not renewed by the edge">uploaded</span>{:else if c.source}{' '}<span class="rounded bg-surface-2 px-1.5 py-0.5 font-sans text-[11px] text-faint">ACME</span>{/if}</td>
                   <td class="px-3 py-2.5"><span class="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] font-semibold {certTone[c.status]}">{certLabel[c.status] ?? c.status}</span></td>
                   <td class="px-3 py-2.5 text-[12.5px] text-muted">{c.issuer || '—'}</td>
                   <td class="whitespace-nowrap px-3 py-2.5 text-[12.5px] {c.days_left < 14 && c.not_after ? 'text-warn' : 'text-muted'}">{#if c.not_after}{date(c.not_after)} <span class="text-faint">({c.days_left} d)</span>{:else}—{/if}</td>
@@ -232,7 +232,7 @@
       </div>
       <div class="mt-4 flex items-start gap-3 rounded-lg border border-line px-3 py-2.5">
         <Toggle id="es-al" bind:checked={form.access_log} label="Access log" />
-        <p class="text-[12.5px] text-muted"><span class="font-medium text-ink">Access log</span> — every site writes a line per request into central logs, which the apps' Traffic tab counts.{#if edge.settings.crowdsec} CrowdSec already writes it.{/if}</p>
+        <p class="text-[12.5px] text-muted"><span class="font-medium text-ink">Access log</span> — every site writes a line per request into central logs, which the apps' Traffic tab counts.{#if edge.settings.crowdsec}{' '}CrowdSec already writes it.{/if}</p>
       </div>
       <div class="mt-3 flex justify-end"><button class="btn-primary" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button></div>
     </form>

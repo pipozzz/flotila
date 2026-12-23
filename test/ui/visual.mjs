@@ -58,6 +58,7 @@ const pages = [
   { name: 'watches', route: '#/watches' },
   { name: 'approvals', route: '#/approvals' },
   { name: 'templates', route: '#/templates' },
+  { name: 'template-deploy', route: '#/p/shop/staging/template/actual-budget' },
   { name: 'logs', route: '#/logs' },
   { name: 'traces', route: '#/traces' },
   { name: 'uptime', route: '#/uptime' },

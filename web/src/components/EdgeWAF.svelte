@@ -87,7 +87,7 @@
             {#if open === r.id}
               <ul class="mt-2 grid gap-1 rounded-lg bg-surface-2 p-3 text-[12px]">
                 {#each r.rules as ru (ru.id)}
-                  <li><span class="mono font-medium">{ru.id}</span> {ru.msg}{#if ru.severity && ru.severity !== 'unknown'} <span class="text-faint">· {ru.severity}</span>{/if}{#if ru.data}<div class="mono truncate text-faint" title={ru.data}>{ru.data}</div>{/if}</li>
+                  <li><span class="mono font-medium">{ru.id}</span> {ru.msg}{#if ru.severity && ru.severity !== 'unknown'}{' '}<span class="text-faint">· {ru.severity}</span>{/if}{#if ru.data}<div class="mono truncate text-faint" title={ru.data}>{ru.data}</div>{/if}</li>
                 {:else}
                   <li class="text-faint">No rule lines for this request in the log.</li>
                 {/each}

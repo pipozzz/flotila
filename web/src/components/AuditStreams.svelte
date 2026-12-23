@@ -186,14 +186,14 @@
           </p>
           <p class="mt-0.5 truncate text-[12px] text-faint" title={where(k)}><span class="mono">{where(k)}</span> · {typesText(k)}</p>
           <p class="mt-1 text-[12px] text-muted">
-            {n(k.state.sent)} sent{#if k.state.last_sent} · last <time datetime={k.state.last_sent} title={fullTime(k.state.last_sent)}>{ago(k.state.last_sent)}</time>{/if}
+            {n(k.state.sent)} sent{#if k.state.last_sent}{' '}· last <time datetime={k.state.last_sent} title={fullTime(k.state.last_sent)}>{ago(k.state.last_sent)}</time>{/if}
             · {#if k.state.lag_events}<span title="Events in the log after the cursor; the oldest one waiting is {dur(k.state.lag_seconds)} old">{n(k.state.lag_events)} behind{k.state.lag_seconds ? ` (${dur(k.state.lag_seconds)})` : ''}</span>{:else}up to date{/if}
             {#if k.state.cursor}<span class="mono text-faint" title="The cursor: the last event handled"> · #{k.state.cursor}</span>{/if}
           </p>
           {#if k.state.failing}
             <p class="mt-1 text-[12px] text-bad" role="status">
               <Icon name="alert" class="mr-1 inline size-3" />Failing since <time datetime={k.state.failing_since} title={fullTime(k.state.failing_since)}>{ago(k.state.failing_since)}</time>
-              · {k.state.attempts} {k.state.attempts === 1 ? 'attempt' : 'attempts'}{#if k.state.next && !k.paused} · next try in {until(k.state.next)}{/if}
+              · {k.state.attempts} {k.state.attempts === 1 ? 'attempt' : 'attempts'}{#if k.state.next && !k.paused}{' '}· next try in {until(k.state.next)}{/if}
               <span class="block truncate" title={k.state.last_error}>{k.state.last_error}</span>
             </p>
           {/if}

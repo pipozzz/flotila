@@ -171,7 +171,7 @@
   <button class="btn-outline h-9 px-3" disabled={!testImage.trim() || test?.busy}>{test?.busy ? 'Checking…' : 'Check'}</button>
   {#if test && !test.busy}
     <p class="basis-full text-[12.5px] {test.verified ? 'text-ok' : 'text-bad'}" role="status">
-      {#if test.verified}<Icon name="check" class="mr-1 inline size-3.5" />Signed by <span class="mono">{test.key || test.identity}</span>{#if test.issuer} ({issuerLabel(test.issuer)}){/if} at <span class="mono">{test.digest?.slice(0, 19)}</span>{:else}{test.error}{/if}
+      {#if test.verified}<Icon name="check" class="mr-1 inline size-3.5" />Signed by <span class="mono">{test.key || test.identity}</span>{#if test.issuer}{' '}({issuerLabel(test.issuer)}){/if} at <span class="mono">{test.digest?.slice(0, 19)}</span>{:else}{test.error}{/if}
     </p>
   {/if}
 </form>

@@ -109,7 +109,7 @@ jobs:
           <div class="min-w-0 flex-1">
             <p class="text-[13.5px]"><span class="mono font-medium">{t.name}</span> <span class="text-muted">· {issuerLabel(t.issuer)} · {t.role}, {t.ttl_minutes} min</span></p>
             <p class="mt-1 flex flex-wrap gap-1">{#each Object.entries(t.claims) as [k, v] (k)}<span class="chip mono !text-[11px]">{k} = {v}</span>{/each}</p>
-            <p class="mt-1 text-[12px] text-faint">{#if t.last_used}Last used <time datetime={t.last_used}>{ago(t.last_used)}</time> by <span class="mono">{t.last_subject}</span>{:else}Not used yet{/if}{#if t.audience !== 'flotila'} · audience <span class="mono">{t.audience}</span>{/if}{#if t.allow_ips?.length} · only from <span class="mono">{t.allow_ips.join(', ')}</span>{/if}{#if t.scopes?.length} · scopes {t.scopes.join(', ')}{/if}</p>
+            <p class="mt-1 text-[12px] text-faint">{#if t.last_used}Last used <time datetime={t.last_used}>{ago(t.last_used)}</time> by <span class="mono">{t.last_subject}</span>{:else}Not used yet{/if}{#if t.audience !== 'flotila'}{' '}· audience <span class="mono">{t.audience}</span>{/if}{#if t.allow_ips?.length}{' '}· only from <span class="mono">{t.allow_ips.join(', ')}</span>{/if}{#if t.scopes?.length}{' '}· scopes {t.scopes.join(', ')}{/if}</p>
           </div>
           {#if can.admin(project)}<button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={() => remove(t)} aria-label="Remove the rule {t.name}"><Icon name="x" class="size-3.5" />Remove</button>{/if}
         </li>

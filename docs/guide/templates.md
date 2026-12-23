@@ -63,7 +63,9 @@ so `{"selector": {"labels": {"template": "ghost"}}, "patch": {"image":
 "ghost:5.120-alpine"}}` later upgrades every Ghost site in batches. A
 template only creates: if an app or database of that name exists in the
 environment, 409. After the deploy the instance is an ordinary app (edit
-it, export it with the project).
+it, export it with the project). In the UI the form's **After the deploy**
+card shows the template's notes with what you type filled in (a value not
+given yet, or a secret one, stays a placeholder named after its field).
 
 A template is a fragment of a `flotila.yaml` environment with `${param}`
 placeholders (`${name}` is the instance name). Admins add their own with

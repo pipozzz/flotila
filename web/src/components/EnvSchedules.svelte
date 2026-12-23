@@ -109,11 +109,11 @@
             {#if s.protected}
               <span class="rounded-md bg-bad/10 px-1.5 py-0.5 text-[11px] font-semibold text-bad" title="The environment became protected: the schedule waits">protected: on hold</span>
             {:else if s.state}
-              <span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold {s.state.action === 'pause' ? 'bg-surface-2 text-muted' : 'bg-ok/10 text-ok'}">{verb(s.state.action)}{#if s.state.override} (by {s.state.by || 'hand'}){/if}</span>
+              <span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold {s.state.action === 'pause' ? 'bg-surface-2 text-muted' : 'bg-ok/10 text-ok'}">{verb(s.state.action)}{#if s.state.override}{' '}(by {s.state.by || 'hand'}){/if}</span>
             {/if}
             <span class="min-w-0 flex-1 text-[12.5px] text-muted">
               {#if s.next}Next: <span class="font-medium text-ink">{s.next.action === 'pause' ? 'pauses' : 'resumes'}</span> {untilText(s.next.since)}{/if}
-              · {s.paused?.length ?? 0} of {s.apps} apps paused{#if s.paused_by_hand?.length} ({s.paused_by_hand.length} by hand){/if}
+              · {s.paused?.length ?? 0} of {s.apps} apps paused{#if s.paused_by_hand?.length}{' '}({s.paused_by_hand.length} by hand){/if}
             </span>
             <div class="flex items-center gap-1">
               {#if deployer && !s.protected}
@@ -127,7 +127,7 @@
             </div>
           </div>
           <p class="mt-1 text-[12.5px] text-muted">
-            Pause {s.schedule.pause.map(cronText).join(', ')} · resume {s.schedule.resume.map(cronText).join(', ')} ({s.schedule.time_zone || 'UTC'}){#if s.schedule.exclude?.length} · leaves {#each s.schedule.exclude as x, k (x)}{k ? ', ' : ''}<span class="mono">{x}</span>{/each} alone{/if}{#if s.schedule.suspend_cron} · suspends cron jobs{/if}
+            Pause {s.schedule.pause.map(cronText).join(', ')} · resume {s.schedule.resume.map(cronText).join(', ')} ({s.schedule.time_zone || 'UTC'}){#if s.schedule.exclude?.length}{' '}· leaves {#each s.schedule.exclude as x, k (x)}{k ? ', ' : ''}<span class="mono">{x}</span>{/each} alone{/if}{#if s.schedule.suspend_cron}{' '}· suspends cron jobs{/if}
           </p>
           {#if errorsOf(s).length}
             <ul class="mt-1.5 grid gap-1">

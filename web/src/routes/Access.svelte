@@ -133,7 +133,7 @@
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg {a.break_glass ? 'bg-bad/10 text-bad' : 'bg-ok/10 text-ok'}"><Icon name="key" class="size-4" /></span>
         <div class="min-w-0 flex-1">
           <p class="text-[13.5px] font-medium">{a.user} as <span class="mono">{a.role}</span> in <span class="mono">{a.project}</span>{#if a.break_glass}<span class="chip ml-2 !text-[10.5px] text-bad">break glass</span>{/if}</p>
-          <p class="text-[12px] text-muted">until {time(a.until)}{#if !a.break_glass} · approved by {a.decided_by}{/if} · {a.reason}</p>
+          <p class="text-[12px] text-muted">until {time(a.until)}{#if !a.break_glass}{' '}· approved by {a.decided_by}{/if} · {a.reason}</p>
         </div>
         {#if a.can_decide || a.user === me}
           <button type="button" class="btn-outline h-8" disabled={busy === a.id} onclick={() => act(a, 'revoke')}>{a.user === me ? 'End now' : 'Revoke'}</button>
@@ -152,7 +152,7 @@
           <span class="rounded-md px-1.5 py-0.5 text-[11px] font-medium {tone[a.state] ?? ''}">{a.state}</span>
           <span>{a.user} as <span class="mono">{a.role}</span> in <span class="mono">{a.project}</span> for {a.hours} h</span>
           <span class="text-muted">{a.reason}</span>
-          <span class="ml-auto text-faint" title={time(a.created)}>{ago(a.created)}{#if a.decided_by && !a.break_glass} · {a.decided_by}{/if}{#if a.note}: {a.note}{/if}</span>
+          <span class="ml-auto text-faint" title={time(a.created)}>{ago(a.created)}{#if a.decided_by && !a.break_glass}{' '}· {a.decided_by}{/if}{#if a.note}: {a.note}{/if}</span>
         </li>
       {/each}
     </ul>

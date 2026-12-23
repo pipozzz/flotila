@@ -123,7 +123,7 @@
             <div class="ml-6.5">
               <label class="sr-only" for="hd-list">Addresses and CIDR ranges</label>
               <textarea id="hd-list" class="input mono h-24 w-full max-w-md py-2 text-[12.5px]" bind:value={list} placeholder={'203.0.113.0/24\n198.51.100.7'} spellcheck="false" aria-invalid={!!listErr} aria-describedby="hd-list-hint"></textarea>
-              <p id="hd-list-hint" class="mt-1 text-[12px] {listErr ? 'text-bad' : 'text-faint'}">{listErr || 'One per line, up to 20; IPv4 or IPv6.'}{#if !listErr && view.your_address} You are at <button type="button" class="mono text-accent hover:underline" onclick={() => (list = [...entries, view.your_address].join('\n'))} title="Add your address">{view.your_address}</button>.{/if}</p>
+              <p id="hd-list-hint" class="mt-1 text-[12px] {listErr ? 'text-bad' : 'text-faint'}">{listErr || 'One per line, up to 20; IPv4 or IPv6.'}{#if !listErr && view.your_address}{' '}You are at <button type="button" class="mono text-accent hover:underline" onclick={() => (list = [...entries, view.your_address].join('\n'))} title="Add your address">{view.your_address}</button>.{/if}</p>
             </div>
           {/if}
           <label class="flex items-start gap-2.5 text-[13px]">

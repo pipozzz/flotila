@@ -32,11 +32,11 @@
           {#if v.clone}
             Snapshot <span class="mono">{v.snapshot}</span>, masked with the rules of <a class="mono text-accent hover:underline" href={href.db(v.source)}>{v.source}</a>.
           {:else if v.mode === 'volumes'}
-            The latest volume backups of <a class="mono text-accent hover:underline" href={href.app(v.source)}>{v.source}</a>{#if v.size} ({bytes(v.size)}){/if}; services with volumes start once theirs are restored.
+            The latest volume backups of <a class="mono text-accent hover:underline" href={href.app(v.source)}>{v.source}</a>{#if v.size}{' '}({bytes(v.size)}){/if}; services with volumes start once theirs are restored.
           {:else if v.mode === 'backup'}
-            The latest backup of <a class="mono text-accent hover:underline" href={href.db(v.source)}>{v.source}</a>{#if v.snapshot}: snapshot <span class="mono">{v.snapshot}</span>{#if v.snapshot_time} from {ago(v.snapshot_time)}{/if}{/if}.
+            The latest backup of <a class="mono text-accent hover:underline" href={href.db(v.source)}>{v.source}</a>{#if v.snapshot}: snapshot <span class="mono">{v.snapshot}</span>{#if v.snapshot_time}{' '}from {ago(v.snapshot_time)}{/if}{/if}.
           {:else}
-            Seed command <code class="mono">{(v.command ?? []).join(' ')}</code> run by <a class="mono text-accent hover:underline" href={href.app(v.app, 'runs')}>{v.app}</a>{#if v.run} (run <span class="mono">{v.run}</span>){/if}.
+            Seed command <code class="mono">{(v.command ?? []).join(' ')}</code> run by <a class="mono text-accent hover:underline" href={href.app(v.app, 'runs')}>{v.app}</a>{#if v.run}{' '}(run <span class="mono">{v.run}</span>){/if}.
           {/if}
           Started {ago(v.started)}{#if v.finished}, finished {ago(v.finished)}{/if}.
         </p>

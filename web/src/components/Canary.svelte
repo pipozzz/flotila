@@ -4,6 +4,7 @@
   // share of traffic they get (changed live, no new version), how to reach
   // them on purpose (header or cookie), and promote / abort.
   import Icon from './Icon.svelte'
+  import CompactBanner from './CompactBanner.svelte'
   import Modal from './Modal.svelte'
   import Stepper from './form/Stepper.svelte'
   import { api } from '../lib/api.js'
@@ -47,23 +48,17 @@
 </script>
 
 {#if c?.active}
-  <section class="card mt-5 border-warn/40 px-5 py-4" aria-labelledby="canary-h">
-    <div class="flex flex-wrap items-start gap-3">
-      <span class="mt-0.5 text-warn"><Icon name="rocket" class="size-4" /></span>
-      <div class="min-w-0 flex-1">
-        <h2 id="canary-h" class="text-[14px] font-semibold">Version {c.version} waits for promotion</h2>
-        <p class="mt-0.5 text-[12.5px] text-muted">{c.ready ? 'Its new instances are healthy.' : 'Its new instances are starting.'}
-          Reach it on purpose with the header <span class="mono">{c.header}</span> or the cookie <span class="mono">{c.cookie}</span>.</p>
-      </div>
+  <CompactBanner tone="warn" icon="rocket" label="Version {c.version} waits for promotion">
+    {#snippet summary()}Version {c.version} waits for promotion<span class="font-normal text-muted">{c.ready ? ' · new instances healthy' : ' · new instances starting'}</span>{/snippet}
+    {#snippet actions()}
       {#if can.deploy(id)}
-        <div class="flex gap-2">
-          <button type="button" class="btn-outline h-8 px-3 text-[12.5px] hover:!text-bad" onclick={() => { confirm = 'abort'; open = true }} disabled={busy}><Icon name="x" class="size-3.5" />Abort</button>
-          <button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => { confirm = 'promote'; open = true }} disabled={busy || !c.ready}
-            title={c.ready ? '' : 'Wait until the new instances are healthy'}><Icon name="check" class="size-3.5" />Promote</button>
-        </div>
+        <button type="button" class="btn-outline h-7 px-2.5 text-[12.5px] hover:!text-bad" onclick={() => { confirm = 'abort'; open = true }} disabled={busy}><Icon name="x" class="size-3.5" />Abort</button>
+        <button type="button" class="btn-primary h-7 px-2.5 text-[12.5px]" onclick={() => { confirm = 'promote'; open = true }} disabled={busy || !c.ready}
+          title={c.ready ? '' : 'Wait until the new instances are healthy'}><Icon name="check" class="size-3.5" />Promote</button>
       {/if}
-    </div>
-    <div class="mt-3 divide-y divide-line/60 border-t border-line/60">
+    {/snippet}
+    <p class="text-[12.5px] text-muted">Reach it on purpose with the header <span class="mono">{c.header}</span> or the cookie <span class="mono">{c.cookie}</span>.</p>
+    <div class="mt-2 divide-y divide-line/60 border-t border-line/60">
       {#each c.services as s (s.service)}
         <div class="flex flex-wrap items-center gap-x-5 gap-y-2 py-2.5 text-[13px]">
           <span class="w-28 font-medium">{s.service}</span>
@@ -83,7 +78,7 @@
         </div>
       {/each}
     </div>
-  </section>
+  </CompactBanner>
 {/if}
 
 <Modal bind:open title={confirm === 'promote' ? `Promote version ${c?.version}?` : `Abort version ${c?.version}?`}>

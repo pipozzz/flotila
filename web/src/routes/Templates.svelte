@@ -158,7 +158,7 @@
 <Modal bind:open={edOpen} xl title={ed?.mode === 'new' ? 'New template' : ed?.mode === 'edit' ? `Edit ${ed?.name}` : `${ed?.title ?? ''} (${ed?.source === 'built-in' ? 'built in' : `from ${ed?.source}`})`}>
   {#if ed}
     {#if ed.mode === 'view'}
-      <p class="mb-2 text-[13px]">{ed.source === 'built-in' ? 'Built-in' : 'Registry'} templates are read-only. To change one, start a custom template from it.{#if ed.source !== 'built-in'} Deploy it as <span class="mono">{ed.ref}</span>.{/if}</p>
+      <p class="mb-2 text-[13px]">{ed.source === 'built-in' ? 'Built-in' : 'Registry'} templates are read-only. To change one, start a custom template from it.{#if ed.source !== 'built-in'}{' '}Deploy it as <span class="mono">{ed.ref}</span>.{/if}</p>
     {:else}
       <p class="mb-2 text-[13px]">A fragment of a <span class="mono">flotila.yaml</span> environment with <span class="mono">${'{'}param{'}'}</span> placeholders; <span class="mono">${'{'}name{'}'}</span> is the instance name. Secret params get a random value when left empty (64 hex characters, or <span class="mono">length</span> of them). Built-in names are reserved.</p>
     {/if}

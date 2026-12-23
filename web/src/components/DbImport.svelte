@@ -189,7 +189,7 @@
           {/each}
         </ul>
       {:else if !v.running}
-        <p class="mt-3 text-[13px] text-faint">No imports yet.{#if admin} Start one with Import… and the old database's URL.{/if}</p>
+        <p class="mt-3 text-[13px] text-faint">No imports yet.{#if admin}{' '}Start one with Import… and the old database's URL.{/if}</p>
       {/if}
     {/if}
   </div>

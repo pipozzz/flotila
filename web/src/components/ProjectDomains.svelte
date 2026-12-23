@@ -109,9 +109,9 @@
               <p class="flex items-center gap-2"><span class="w-12 text-faint">Value</span><span class="mono break-all">{c.record.value}</span><Copy text={c.record.value} label="Copy the record value" /></p>
             </div>
           {/if}
-          {#if c.error}<p class="mt-1.5 text-[12.5px] text-bad">{c.error}{#if c.checked} · checked <time datetime={c.checked}>{ago(c.checked)}</time>{/if}</p>{/if}
+          {#if c.error}<p class="mt-1.5 text-[12.5px] text-bad">{c.error}{#if c.checked}{' '}· checked <time datetime={c.checked}>{ago(c.checked)}</time>{/if}</p>{/if}
           <p class="mt-1 text-[12px] text-faint">
-            {#if c.status === 'verified' && c.verified}Verified <time datetime={c.verified}>{ago(c.verified)}</time>{:else}Added <time datetime={c.created}>{ago(c.created)}</time>{/if}{#if c.created_by} by {c.created_by}{/if}
+            {#if c.status === 'verified' && c.verified}Verified <time datetime={c.verified}>{ago(c.verified)}</time>{:else}Added <time datetime={c.created}>{ago(c.created)}</time>{/if}{#if c.created_by}{' '}by {c.created_by}{/if}
             {#if c.used_by.length} · used by {#each c.used_by as u, i (u)}{i ? ', ' : ''}<span class="mono">{u.split('--').slice(1).join('/') || u}</span>{/each}{/if}
           </p>
         </li>

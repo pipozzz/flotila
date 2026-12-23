@@ -123,7 +123,7 @@
           <p class="mt-0.5 text-[12px] text-faint">
             {#if c.serves.length}Serves {#each c.serves as d, i (d)}{i ? ', ' : ''}<span class="mono">{d}</span>{/each}{:else}No site uses it yet{/if}
             {#if c.shadowed?.length} · <span class="text-warn">{c.shadowed.join(', ')} served by a certificate that expires later</span>{/if}
-            · uploaded {ago(c.created)}{#if c.by} by {c.by}{/if}
+            · uploaded {ago(c.created)}{#if c.by}{' '}by {c.by}{/if}
           </p>
         </li>
       {/each}

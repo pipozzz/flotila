@@ -31,7 +31,7 @@
   {#if !d}
     {#if !error}<Skeleton kind="lines" rows={3} class="m-5" />{/if}
   {:else if !d.available}
-    <p class="px-5 py-6 text-[13px] text-muted">{d.reason}{#if d.reason?.includes('access log')} <a class="text-accent hover:underline" href={href.edge()}>Edge settings</a>{/if}</p>
+    <p class="px-5 py-6 text-[13px] text-muted">{d.reason}{#if d.reason?.includes('access log')}{' '}<a class="text-accent hover:underline" href={href.edge()}>Edge settings</a>{/if}</p>
   {:else if !d.apps.length}
     <p class="px-5 py-6 text-[13px] text-faint">No requests in this range.</p>
   {:else}

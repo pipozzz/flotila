@@ -84,7 +84,7 @@
       <dl class="mt-4 grid gap-3 text-[13px] sm:grid-cols-3">
         <div class="rounded-xl border border-line bg-surface-2 px-3 py-2"><dt class="label">Earliest</dt><dd class="mt-0.5 font-medium">{when(win.from)}</dd></div>
         <div class="rounded-xl border border-line bg-surface-2 px-3 py-2"><dt class="label">Latest</dt><dd class="mt-0.5 font-medium">{when(win.to)}</dd></div>
-        <div class="rounded-xl border border-line bg-surface-2 px-3 py-2"><dt class="label">Archive</dt><dd class="mt-0.5 text-muted">{win.base_backups} base backup{win.base_backups === 1 ? '' : 's'}{#if win.wal_at} · WAL {since(win.wal_at)}{:else} · <span class="text-warn">no WAL yet</span>{/if}</dd></div>
+        <div class="rounded-xl border border-line bg-surface-2 px-3 py-2"><dt class="label">Archive</dt><dd class="mt-0.5 text-muted">{win.base_backups} base backup{win.base_backups === 1 ? '' : 's'}{#if win.wal_at}{' '}· WAL {since(win.wal_at)}{:else}{' '}· <span class="text-warn">no WAL yet</span>{/if}</dd></div>
       </dl>
       {#if can.admin(id)}
         <form class="mt-5 grid gap-4 border-t border-line pt-5" onsubmit={restore} novalidate>

@@ -49,7 +49,7 @@
         <Toggle id="dver-on" label="Require verified domains" bind:checked={require} />
         <div class="text-[13px]">
           <p class="font-medium">Require verified domains</p>
-          <p class="text-muted">{#if set.require && set.since}On since <time datetime={set.since}>{ago(set.since)}</time>{#if set.by} ({set.by}){/if}. {/if}Domains an app already has are kept.</p>
+          <p class="text-muted">{#if set.require && set.since}On since <time datetime={set.since}>{ago(set.since)}</time>{#if set.by}{' '}({set.by}){/if}. {/if}Domains an app already has are kept.</p>
         </div>
       </div>
       <Field label="Free suffixes" id="dver-free" optional error={sufErr} hint="Names equal to or below these need no proof: the cluster's own zone, e.g. apps.example.com.">

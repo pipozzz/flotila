@@ -28,7 +28,7 @@
       <span class="mt-0.5 {e.status === 'failed' ? 'text-bad' : 'text-warn'}"><Icon name="alert" class="size-4" /></span>
       <div class="min-w-0 flex-1">
         <p class="font-medium">{title} <span class="ml-1 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold text-muted">{kindLabel[e.kind] ?? e.kind}</span>
-          <span class="ml-1 text-[12px] font-normal text-faint">version {e.version}{#if e.service} · service {e.service}{/if}</span></p>
+          <span class="ml-1 text-[12px] font-normal text-faint">version {e.version}{#if e.service}{' '}· service {e.service}{/if}</span></p>
         <p class="mt-1 break-words">{e.reason}</p>
         {#if e.hint}<p class="mt-1 text-muted"><span class="font-medium text-ink">Hint:</span> {e.hint}</p>{/if}
         {#if e.logs?.length}
