@@ -38,7 +38,9 @@ type compSpec struct {
 
 // completions: every CLI command (the server itself takes no command).
 var completions = map[string]*compSpec{
-	"login":    {args: []string{""}},
+	"login":    {flags: "token no-browser", args: []string{""}},
+	"link":     {flags: "p=project e=env n= dir=dir", args: []string{"app"}},
+	"unlink":   {},
 	"logout":   {},
 	"whoami":   {},
 	"ci-token": {},

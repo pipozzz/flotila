@@ -19,7 +19,8 @@
   import { fleet, refresh, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { dbKind, linkCompanions, splitId } from '../lib/format.js'
+  import { dbKind, dbDefaults, linkCompanions, splitId } from '../lib/format.js'
+  import { linkEnv } from '../lib/dblinks.js'
   import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
@@ -261,6 +262,22 @@
   let cron = $state([])
   let release = $state('')
   let links = $state({}) // dbId -> { on, env, parts: {host: 'DB_HOST', …}, adv }
+  // A database created on save before the app and linked to it (#603), or
+  // null: { kind, version, name, env }.
+  let newDb = $state(null)
+  let savingStep = $state('') // what save() is doing now, for the button
+  const linkedEnvs = () => Object.entries(links).filter(([, l]) => l.on).map(([, l]) => l.env.trim())
+  function addNewDb() {
+    const taken = new Set(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment).map((d) => d.name))
+    const nm = ['db', 'main', 'data'].find((n) => !taken.has(n)) ?? `db${taken.size + 1}`
+    newDb = { kind: 'postgres', version: '', name: nm, env: linkEnv({ name: nm, kind: 'postgres' }, linkedEnvs()) }
+    tick().then(() => document.getElementById('nd-kind')?.focus())
+  }
+  function newDbKind(kind) {
+    const was = dbKind[newDb.kind]?.env
+    newDb.kind = kind
+    if (!newDb.env.trim() || newDb.env === was || newDb.env.endsWith('_' + was)) newDb.env = linkEnv({ name: newDb.name, kind }, linkedEnvs())
+  }
   // Parts of a connection for apps that do not read a URL (env_parts).
   const linkParts = [
     { k: 'host', hint: 'DB_HOST' }, { k: 'port', hint: 'DB_PORT' }, { k: 'hostport', hint: 'DB_HOSTPORT' },
@@ -335,6 +352,31 @@
     }).catch((e) => { loadError = e; loading = false })
   }
   if (editing) loadApp()
+
+  // The apps domain (#602): a new app's web services start with their
+  // name under the cluster's apps domain, e.g. web-production-shop.apps.example.com
+  // (asked from the API: a name another app took gets a hash). It stays
+  // editable; a name the user removed is not filled in again.
+  const autoDomains = {} // service key -> the name filled in
+  let autoTimer
+  $effect(() => {
+    if (editing || !sys.info?.apps_domain || nameError(name)) return
+    const n = name, want = services.filter((s) => s.web && !s.tcp).map((s) => [s.key, s.name || 'web'])
+    clearTimeout(autoTimer)
+    autoTimer = setTimeout(async () => {
+      for (const [key, svcName] of want) {
+        if (!segRe.test(svcName)) continue
+        let domain = ''
+        try { ({ domain } = await api.suggestDomain(where.project, where.environment, n, svcName)) } catch { continue }
+        const s = untrack(() => services.find((x) => x.key === key))
+        if (!s || !domain) continue
+        const prev = autoDomains[key]
+        if ((!prev && !s.domains.length) || (prev && s.domains.length === 1 && s.domains[0] === prev)) { s.domains = [domain]; autoDomains[key] = domain }
+      }
+    }, 300)
+    return () => clearTimeout(autoTimer)
+  })
+  const isAuto = (s) => !!sys.info?.apps_domain && s.domains.some((d) => d.endsWith('.' + sys.info.apps_domain))
 
   // ---- validation ----
   const errors = $derived.by(() => {
@@ -564,6 +606,14 @@
       const v = l.parts[p.k].trim()
       if (v && !envKeyRe.test(v)) e[`link.${db}.${p.k}`] = `“${v}” is not a valid variable name.`
     }
+    if (newDb) {
+      const n = nameError(newDb.name)
+      if (n) e['link.new.name'] = n
+      else if (envDbs.some((d) => d.name === newDb.name)) e['link.new.name'] = 'A database of this name exists in this environment: link it above.'
+      else if (newDb.kind === 's3' && newDb.name.length < 3) e['link.new.name'] = 'A bucket name needs at least 3 characters.'
+      if (!envKeyRe.test(newDb.env.trim())) e['link.new.env'] = 'Invalid variable name.'
+      else if (linkedEnvs().includes(newDb.env.trim())) e['link.new.env'] = 'Another linked database uses this variable.'
+    }
     if (backup.kind && backup.kind !== 'volumes' && !backup.source.trim() && !(hadBackup && editing)) e.bsource = 'Enter what to back up.'
     if (backup.kind === 'volumes' && !services.some((s) => s.volumes?.length)) e.bsource = 'No service has a volume: add one, or back up something else.'
     return e
@@ -759,7 +809,12 @@
     }
     saving = true
     const target = id ?? `${where.project}--${where.environment}--${name}`
+    // A new database first, the way flotila init does it: once its record
+    // exists (it need not run yet) the app is saved with the link. When
+    // the database cannot be created the app is not saved.
+    if (newDb && !(await createNewDb())) { saving = false; savingStep = ''; return }
     try {
+      savingStep = ''
       const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
       conflict = false
       toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
@@ -771,7 +826,36 @@
       conflict = false
       serverError = e.message
       window.scrollTo({ top: 0, behavior: 'smooth' })
-    } finally { saving = false }
+    } finally { saving = false; savingStep = '' }
+  }
+  // createNewDb creates the database of newDb and turns it into an ordinary
+  // link of the form (so a failed app save does not create it twice).
+  async function createNewDb() {
+    const nd = $state.snapshot(newDb)
+    const dbId = `${where.project}--${where.environment}--${nd.name}`
+    savingStep = `Creating ${dbKind[nd.kind]?.service ? 'service' : 'database'} ${nd.name}…`
+    try {
+      const b = { kind: nd.kind, project: where.project, environment: where.environment, name: nd.name }
+      if (nd.version.trim()) b.version = nd.version.trim()
+      if (!dbKind[nd.kind]?.noBackup) b.backup = { schedule: '0 3 * * *', keep_daily: 14 }
+      const res = await api.putDB(dbId, b)
+      if (res?.approval) {
+        serverError = `The database ${nd.name} waits for an approval (protected environment), so the app was not saved. Save the app once the database is approved, or without it.`
+        newDb = null
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return false
+      }
+      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
+      toast(`Created ${nd.name}; saving the app…`)
+      await refresh()
+      links[dbId] = { on: true, env: nd.env.trim(), parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(nd.env.trim()) } }
+      newDb = null
+      return true
+    } catch (e) {
+      serverError = `Could not create the database ${nd.name}, so the app was not saved: ${e.message}`
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return false
+    }
   }
   // Overwrite: save again against the version stored now.
   function overwrite() {
@@ -1224,7 +1308,7 @@
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
                     {#if !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check under Health and metrics."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
                     <div class="sm:col-span-2">
-                      <Field label="Domains" id="s{s.key}-dom" optional hint="Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.">
+                      <Field label="Domains" id="s{s.key}-dom" optional hint={isAuto(s) ? `Names under the cluster's apps domain (${sys.info.apps_domain}) work at once: no DNS record, the edge gets the certificate. Add your own domain too, or instead.` : 'Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.'}>
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
@@ -2204,11 +2288,46 @@
               </div>
             {/if}
           {:else}
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong p-4">
-              <p class="text-[13px] text-muted">There is no database in this environment yet.</p>
-              <a class="btn-outline" href={href.newDB(where.project, where.environment)}><Icon name="db" class="size-3.5" />Create database</a>
-            </div>
+            {#if !newDb}<p class="rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-muted">There is no database in this environment yet. Add one here: it is created when you save, before the app.</p>{/if}
           {/each}
+          {#if newDb}
+            {@const nk = dbKind[newDb.kind]}
+            {@const comp = linkCompanions(newDb.kind, newDb.env.trim())}
+            <div class="rounded-xl border border-accent/50 bg-accent/[.04] p-3" role="group" aria-labelledby="nd-title">
+              <div class="flex items-center gap-3">
+                <span aria-hidden="true" class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{nk?.color ?? '#64748b'}">{nk?.short ?? '?'}</span>
+                <div class="min-w-0 flex-1"><h3 id="nd-title" class="text-[14px] font-medium">New {nk?.service ? 'service' : 'database'}</h3><p class="text-[12px] text-faint">Created when you save, before the app{nk?.noBackup ? '' : ', with daily backups'}; change it later on its page.</p></div>
+                <button type="button" class="btn-ghost h-8 px-2 text-[12.5px]" onclick={() => (newDb = null)} aria-label="Remove the new database"><Icon name="x" class="size-3.5" /></button>
+              </div>
+              <div class="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label for="nd-kind" class="mb-1 block text-[12px] font-medium text-muted">Engine</label>
+                  <select id="nd-kind" class="input h-9 text-[13px]" value={newDb.kind} onchange={(e) => newDbKind(e.currentTarget.value)}>
+                    {#each Object.entries(dbKind) as [kk, v] (kk)}<option value={kk}>{v.label}</option>{/each}
+                  </select>
+                </div>
+                <div>
+                  <label for="nd-ver" class="mb-1 block text-[12px] font-medium text-muted">Version <span class="font-normal text-faint">optional</span></label>
+                  <input id="nd-ver" class="input mono h-9 text-[13px]" bind:value={newDb.version} placeholder={dbDefaults[newDb.kind]?.version} autocomplete="off" spellcheck="false" />
+                </div>
+                <div>
+                  <label for="nd-name" class="mb-1 block text-[12px] font-medium text-muted">Database name</label>
+                  <input id="nd-name" class="input mono h-9 text-[13px]" bind:value={newDb.name} maxlength="30" autocomplete="off" spellcheck="false"
+                    aria-invalid={!!err('link.new.name')} aria-describedby={err('link.new.name') ? 'nd-name-err' : undefined} />
+                  {#if err('link.new.name')}<p id="nd-name-err" class="mt-1 text-[11.5px] text-bad">{err('link.new.name')}</p>{/if}
+                </div>
+                <div>
+                  <label for="nd-env" class="mb-1 block text-[12px] font-medium text-muted">Variable</label>
+                  <input id="nd-env" class="input mono h-9 text-[13px]" bind:value={newDb.env} autocomplete="off" spellcheck="false"
+                    aria-invalid={!!err('link.new.env')} aria-describedby={err('link.new.env') ? 'nd-env-err' : undefined} />
+                  {#if err('link.new.env')}<p id="nd-env-err" class="mt-1 text-[11.5px] text-bad">{err('link.new.env')}</p>{/if}
+                </div>
+              </div>
+              {#if comp.length}<p class="mt-2 text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
+            </div>
+          {:else}
+            <button type="button" class="btn-outline h-9" onclick={addNewDb}><Icon name="plus" class="size-3.5" />New database</button>
+          {/if}
         </div>
       </section>
 
@@ -2312,7 +2431,7 @@
       {/if}
       <a href={back} class="btn-ghost ml-auto">Cancel</a>
       <button type="submit" class="btn-primary h-9 px-4" disabled={saving}>
-        <Icon name="rocket" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save and deploy' : 'Create and deploy'}
+        <Icon name="rocket" class="size-3.5" />{saving ? (savingStep || 'Saving…') : editing ? 'Save and deploy' : 'Create and deploy'}
       </button>
     </div>
   </div>

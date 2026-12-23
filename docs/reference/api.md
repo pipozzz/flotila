@@ -34,6 +34,26 @@ POST   /api/login/passkey        {"state","id","client_data_json","authenticator
 GET    /api/login/hint           no sign-in: {"no_users":true|false}, whether nobody has an
                                  account yet (the login screen then opens on the install
                                  token); nothing else, false when it cannot be read
+POST   /api/cli-auth             no sign-in (rate class auth, 10 a 5 minutes per address):
+                                 {"host","public_key" (the CLI's X25519 key, base64)} → 201
+                                 {"code" (XXXX-XXXX),"secret" (the device secret, kept only as a
+                                 hash),"url" (#/cli-auth?code=…),"name" (cli@<host>),"expires",
+                                 "expires_in" (600 s),"interval"}; see [browser login](/guide/cli#browser-login)
+POST   /api/cli-auth/poll        no sign-in: {"code","secret"} → 202 {"status":"pending"}; 200
+                                 {"status":"approved","sealed_token" (sealed:v1:… to the CLI's
+                                 key),"user","token_id","name","expires_at"} once (up to 2 minutes
+                                 after the expiry), the request is deleted check-and-set; 403
+                                 {"status":"denied"}; 404 unknown, expired, collected or another
+                                 secret (an approved token nobody collected is revoked); 503
+                                 read-only
+GET    /api/cli-auth/{code}      a browser session (403 for tokens): the request to approve →
+                                 {"code","host","name","addr","agent","created","expires",
+                                 "status","max_days","default_days"}; 404 unknown or expired
+POST   /api/cli-auth/{code}/approve  {"expires_in" (default 90d, at most the token policy's
+                                 maximum),"projects","role","scopes"} (browser session): mints
+                                 an API token named cli@<host> for the caller, sealed for the
+                                 CLI; audited, event `cli_login`; 409 decided already
+POST   /api/cli-auth/{code}/deny the CLI's next poll gets 403
 GET    /api/setup                first-run setup (admin): {"steps":[{"id" (admin, backups,
                                  notifications, registry, project),"title","state" (done: the
                                  cluster has it; skipped; todo),"detail","skipped":{"at","by"}}],
@@ -1170,6 +1190,9 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
                                  {"env_restore":N}: the env of history version N (not with "env")
+                                 {"databases":[…]} replaces the whole list of links: the UI's
+                                 "Link to apps"/"Link an app" read the app, append the link and
+                                 send it with If-Match (one PATCH per app, guide/databases)
                                  {"env_import":{"dotenv":"A=1\n…","remove_missing":false}}: set what a
                                  .env file says, one env change (not with "env"); 422 with its errors
                                  by line; remove_missing also removes the keys it lacks;
@@ -1482,6 +1505,20 @@ GET    /api/domain-settings      {"require","free_suffixes","since","by"}: domai
 PUT    /api/domain-settings      {"require","free_suffixes"} (admin); turning require on records the
                                  domains in use as grandfathered claims; see
                                  [Custom domains](/guide/domains)
+GET    /api/cluster/apps-domain  {"domain","since","by","wildcard":"*.<domain>","example",
+                                 "edge_dns":{configured,wildcard},"dns":{name,addresses,edge_ips,
+                                 status:ok|missing|elsewhere|unknown,finding,checked}} (admin;
+                                 ?check=false skips the DNS lookup); see
+                                 [The apps domain](/guide/domains#the-apps-domain)
+PUT    /api/cluster/apps-domain  {"domain":"apps.example.com","edge_dns":true} (admin): "" turns it
+                                 off (names in use stay with their apps); edge_dns adds
+                                 *.<domain> to edge DNS's names; 409 while a project claims a
+                                 name under it; event apps_domain_changed
+GET    /api/projects/{p}/apps-domain?environment=&name=&service=  {"domain","apps_domain"}: the
+                                 name the app's service gets under the apps domain (taken: with
+                                 a hash of the app), "" when there is none (viewer). A service's
+                                 domain "auto" in PUT/PATCH /api/apps asks for it (422 without
+                                 an apps domain)
 GET    /api/projects/{p}/domains  {"settings","claims":[{domain,status:"pending"|"verified",
                                  grandfathered,created,created_by,verified,checked,error,
                                  record:{type,name,value} (pending),used_by:[app ids],

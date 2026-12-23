@@ -1,5 +1,68 @@
 # Custom domains
 
+## The apps domain
+
+The quickest way to a working URL: give the cluster an **apps domain**, for
+example `apps.example.com`, and create one DNS record,
+`*.apps.example.com`, an `A` record with the edge nodes' public addresses.
+From then on every web service without a domain of its own can get one:
+
+```
+<name>-<env>-<project>.apps.example.com      web-production-shop.apps.example.com
+<service>-<name>-<env>-<project>.<…>          (a web service not named web)
+```
+
+The edge asks Let's Encrypt for a certificate for each name as it would for
+any domain (the HTTP challenge, so no wildcard certificate and no DNS
+credentials are needed), and the app is reachable a few seconds after it
+runs.
+
+- **Set it** on the **Edge** page (card *Apps domain*), on the Setup page,
+  with `bootstrap.sh --apps-domain apps.example.com`, or `PUT
+  /api/cluster/apps-domain {"domain":"apps.example.com"}` (admin). The
+  setting lives in the Nomad variable `flotila/apps-domain`; an empty
+  domain (`--apps-domain off`) turns it off, and apps keep the names they
+  have.
+- **The DNS check** on the card and in the `apps_domain` health check
+  looks up a name under the domain and compares the answer with the edge
+  nodes' public addresses (`bootstrap.sh --public-ip`): ok, missing,
+  pointing elsewhere, or unknown (no edge node has a public address
+  recorded). With [edge DNS](/guide/edge) set up, **Let edge DNS keep
+  \*.apps.example.com** adds the wildcard to its names, so it always lists
+  the healthy edge nodes.
+- **Where the name comes from**: the app form fills it in for a new app's
+  web services (you can change or remove it), a template's `domain`
+  setting starts as the instance's name under the apps domain, `flotila
+  init` offers it as the default, and an API create or update may send
+  `"domains": ["auto"]` for a service (422 without an apps domain).
+  `flotila.yaml` may say `domains: [auto]` too; plans compare the name it
+  stands for, so it shows no drift.
+- **Long names**: a label has at most 63 characters; a longer one is cut
+  and ends with a hash of the whole name, so it stays unique and the same
+  on every save.
+- **Ownership**: names under the apps domain belong to the cluster. No
+  project needs (or may make) a TXT claim on them, even with verification
+  on below; the first app to use a name has it, and an app of another
+  project gets a 422 (apps of one project may still share it at
+  [different paths](/guide/edge)). When the generated name is taken, the
+  app gets the name with a hash of its own ID instead. Only names of one
+  label directly below the apps domain are allowed (the wildcard record
+  covers no deeper names), and a project's preview domain cannot be under
+  it.
+
+Pick a domain used for nothing else (`apps.example.com`, not
+`example.com`): every new name under it must be one label below it.
+flotila's own domain (`--domain`) and status page domains must stay
+outside it: they are routed like apps, and a name under the apps domain is
+free for any project. Setting it is refused (409) while flotila's domain, a
+status page or a project's claim is under it, and a status page cannot use
+a domain under it later.
+
+A domain of your own works next to it: add `shop.example.com` to the
+service and both names serve the app.
+
+## Domain verification
+
 By default any app may put any name in `domains` (and `redirect_from`), and
 the edge serves it and asks Let's Encrypt for a certificate. That is fine in a
 cluster one team runs. When a cluster hosts several teams or your customers'
@@ -8,7 +71,7 @@ controls a domain with a DNS TXT record before its apps may use it, so one
 project can never take over a name another project, or nobody in the cluster,
 controls.
 
-## Turning it on
+### Turning it on
 
 **Edge** → **Domain verification** (admin):
 
@@ -28,7 +91,7 @@ for exactly that name), and so does `*.<previews.domain>` of every project
 with [PR previews](/guide/previews). An app also always keeps the names it
 already has.
 
-## Proving a domain
+### Proving a domain
 
 In the project's settings, **Domains** → **Add domain** (admin of the
 project):
@@ -59,7 +122,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" $FLOTILA/api/projects/shop/domain
 The record can be removed once the claim is verified. flotila does not look
 it up again.
 
-## What a claim allows
+### What a claim allows
 
 With verification on, saving an app (from the UI, the API, `flotila apply`,
 GitOps, a repository's config file or a template) is refused with 422 when it

@@ -33,7 +33,7 @@ import (
 )
 
 var devCommands = map[string]func(args []string) error{
-	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami,
+	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami, "link": cmdLink, "unlink": cmdUnlink,
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
@@ -61,7 +61,15 @@ func cmdCIToken([]string) error {
 }
 
 const devUsage = `
-  flotila login [URL]                          store the server and an API token
+  flotila login [URL] [-no-browser] [-token]   sign in: approve the code it shows in the
+                                               browser (signed in to the UI) and it stores
+                                               the server and a new API token (cli@<host>,
+                                               90 days); -token pastes a token instead
+  flotila link [APP] [-p P] [-e E] [-n NAME] [-dir D]
+                                               link this directory to an app (picked from
+                                               a list when several match): .flotila/link,
+                                               the default app of commands run here
+  flotila unlink                               remove the link
   flotila init [-dir D] [-p P] [-e E] [-n NAME] [-domain D] [-port N] [-db KIND|none]
                [-upload] [-o FILE] [-no-create] [-y]
                                                set up an app from this directory:
@@ -290,7 +298,8 @@ const devUsage = `
   flotila seal -print-key                      the cluster's public key (for -key)
 
 APP and DB are <project>/<environment>/<name> or <project>--<environment>--<name>;
-FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or
+without -a: FLOTILA_APP, else the directory's link (flotila link), else the
+single app of ./flotila.yaml. GROUP is <project>/<name> (project-wide) or
 <project>/<environment>/<name>. login stores URL and token in
 ~/.config/flotila/config.json; FLOTILA_URL and FLOTILA_TOKEN override it.
 `
@@ -324,13 +333,16 @@ func loadConfig() cliConfig {
 
 func cmdLogin(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	if err := fs.Parse(args); err != nil {
+	paste := fs.Bool("token", false, "paste an API token made in the UI instead of approving in the browser")
+	noBrowser := fs.Bool("no-browser", false, "print the approval link instead of opening a browser")
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
 		return err
 	}
 	c := loadConfig()
 	in := bufio.NewReader(os.Stdin)
-	if fs.NArg() > 0 {
-		c.URL = fs.Arg(0)
+	if len(pos) > 0 {
+		c.URL = pos[0]
 	}
 	if c.URL == "" {
 		fmt.Fprint(os.Stderr, "Server URL (https://admin.example.com): ")
@@ -341,16 +353,24 @@ func cmdLogin(args []string) error {
 		return fmt.Errorf("server URL %q: want https://host", c.URL)
 	}
 	c.URL = strings.TrimRight(c.URL, "/")
-	fmt.Fprint(os.Stderr, "API token (Account → API tokens in the UI): ")
 	var tok []byte
-	if term.IsTerminal(int(os.Stdin.Fd())) {
+	switch {
+	case !*paste && term.IsTerminal(int(os.Stdin.Fd())):
+		// The browser login: approve in the UI, no token to copy.
+		t, err := browserLogin(c.URL, !*noBrowser)
+		if err != nil {
+			return err
+		}
+		tok = []byte(t)
+	case term.IsTerminal(int(os.Stdin.Fd())):
+		fmt.Fprint(os.Stderr, "API token (Account → API tokens in the UI): ")
 		b, err := term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
 			return err
 		}
 		tok = b
-	} else {
+	default: // a token piped in (scripts)
 		line, _ := in.ReadString('\n')
 		tok = []byte(line)
 	}
@@ -415,6 +435,7 @@ type appArgs struct {
 	fs      *flag.FlagSet
 	app     *string
 	service *string
+	quiet   bool // the command names the implicit app itself (status)
 }
 
 func newAppFlags(name string, withService bool) appArgs {
@@ -431,7 +452,14 @@ func newAppFlags(name string, withService bool) appArgs {
 func (a appArgs) appID() (string, error) {
 	id := strings.TrimSpace(*a.app)
 	if id == "" {
-		return "", errors.New("which app? -a project/environment/name (or FLOTILA_APP)")
+		var from string
+		if id, from = implicitApp(); id != "" && !a.quiet {
+			// Say which app a command without -a works on.
+			fmt.Fprintf(os.Stderr, "%s (from %s)\n", strings.ReplaceAll(id, app.Sep, "/"), from)
+		}
+	}
+	if id == "" {
+		return "", errors.New("which app? -a project/environment/name, FLOTILA_APP, or flotila link in this directory")
 	}
 	if strings.Count(id, "/") == 2 {
 		id = strings.ReplaceAll(id, "/", "--")
@@ -808,6 +836,12 @@ func cmdStatus(args []string) error {
 	a := newAppFlags("status", true)
 	if err := a.fs.Parse(args); err != nil {
 		return err
+	}
+	if strings.TrimSpace(*a.app) == "" {
+		if id, from := implicitApp(); id != "" {
+			fmt.Printf("App %s (from %s)\n", strings.ReplaceAll(id, app.Sep, "/"), from)
+			a.quiet = true
+		}
 	}
 	id, err := a.appID()
 	if err != nil {

@@ -19,7 +19,7 @@
     {#each list.slice(0, 8) as sv (sv.app + sv.service)}
       {@const o = worst(sv)}
       <li>
-        <a href={href.app(sv.app)} class="block px-4 py-3 hover:bg-surface-2/60">
+        <a href={href.app(sv.app, 'metrics')} class="block px-4 py-3 hover:bg-surface-2/60">
           <span class="flex items-center gap-2">
             <span class="min-w-0 flex-1 truncate text-[13.5px] font-medium">{sv.app.split('--').at(-1)} <span class="text-muted">· {sv.service}</span></span>
             {#if o?.fast_burn || o?.slow_burn}<Icon name="alert" class="size-3.5 {text[tone(o)]}" />{/if}

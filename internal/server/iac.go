@@ -843,6 +843,10 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			if err != nil {
 				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
 			}
+			// domains: [auto] plans as the name the save gives (appsdomain.go).
+			if err := s.resolveAutoDomains(want, cur); err != nil {
+				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
+			}
 			if cur == nil {
 				if _, ok := dbAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("app %s/%s: a database has this name", e, n)

@@ -21784,7 +21784,7 @@ envVarGroups:
 		}
 		v := root.must(200, "GET", "/api/setup", nil)
 		steps, _ := get(v, "steps").([]any)
-		if len(steps) != 5 || get(v, "total") != float64(5) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
+		if len(steps) != 6 || get(v, "total") != float64(6) || get(steps[0], "id") != "admin" || get(v, "dismissed") != nil {
 			t.Fatalf("setup: %v", v)
 		}
 		state := func(v any, id string) any {
@@ -22206,6 +22206,155 @@ envVarGroups:
 		}
 	})
 
+	run("apps domain", func(t *testing.T) {
+		// #602: web services without a domain get <name>-<env>-<project>
+		// under the cluster's apps domain, without a TXT claim; the first
+		// app has the name, another project cannot take it.
+		root.t = t
+		const p, q = "itappsd", "itappsd2"
+		s.lookupHost = func(_ context.Context, name string) ([]string, error) { return []string{"203.0.113.9"}, nil }
+		defer func() { s.lookupHost = nil }()
+		for _, pr := range []string{p, q} {
+			root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"production"}})
+			defer root.call("DELETE", "/api/projects/"+pr, nil)
+		}
+		web := func(domains ...string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 0, "domains": domains}}}
+		}
+		a1, a2 := p+"--production--web", q+"--production--web"
+		defer root.call("DELETE", "/api/apps/"+a1+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+a2+"?purge=true", nil)
+		root.must(422, "PUT", "/api/apps/"+a1, web("auto")) // no apps domain yet
+		defer root.call("PUT", "/api/cluster/apps-domain", map[string]any{"domain": ""})
+		defer root.call("PUT", "/api/domain-settings", map[string]any{"require": false})
+		root.must(422, "PUT", "/api/cluster/apps-domain", map[string]any{"domain": "not a domain"})
+		set := root.must(200, "PUT", "/api/cluster/apps-domain", map[string]any{"domain": "*.Apps.IT.test"})
+		if get(set, "domain") != "apps.it.test" || get(set, "wildcard") != "*.apps.it.test" {
+			t.Fatalf("set: %v", set)
+		}
+		if v := root.must(200, "GET", "/api/cluster/apps-domain", nil); fmt.Sprint(get(v, "dns", "addresses")) != "[203.0.113.9]" || get(v, "dns", "status") == "ok" {
+			t.Fatalf("dns check: %v", v)
+		}
+		if v := root.must(200, "GET", "/api/system", nil); get(v, "apps_domain") != "apps.it.test" {
+			t.Fatalf("system: %v", get(v, "apps_domain"))
+		}
+		want := "web-production-" + p + ".apps.it.test"
+		if v := root.must(200, "GET", "/api/projects/"+p+"/apps-domain?environment=production&name=web", nil); get(v, "domain") != want {
+			t.Fatalf("suggest: %v", v)
+		}
+		// Verification on: the apps domain's names need no claim.
+		root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": true})
+		root.must(200, "PUT", "/api/apps/"+a1, web("auto"))
+		got := root.must(200, "GET", "/api/apps/"+a1, nil)
+		if d, _ := get(got, "app", "services", 0, "domains").([]any); len(d) != 1 || d[0] != want {
+			t.Fatalf("generated: %v", d)
+		}
+		root.must(200, "PUT", "/api/apps/"+a1, web("auto")) // the same name again
+		root.must(422, "PUT", "/api/apps/"+a1, web("a.b.apps.it.test"))
+		// Another project: the name is taken (422); "auto" gives it its own.
+		root.must(422, "PUT", "/api/apps/"+a2, web(want))
+		root.must(200, "PUT", "/api/apps/"+a2, web("auto"))
+		if d, _ := get(root.must(200, "GET", "/api/apps/"+a2, nil), "app", "services", 0, "domains").([]any); len(d) != 1 || d[0] != "web-production-"+q+".apps.it.test" {
+			t.Fatalf("other project: %v", d)
+		}
+		// Nobody claims names of the apps domain.
+		root.must(409, "POST", "/api/projects/"+q+"/domains", map[string]any{"domain": want})
+		root.must(409, "POST", "/api/projects/"+q+"/domains", map[string]any{"domain": "*.apps.it.test"})
+		root.must(422, "PUT", "/api/projects/"+q, map[string]any{"environments": []string{"production"},
+			"previews": map[string]any{"from": "production", "domain": "pr.apps.it.test"}})
+		// A template's domain param starts under the apps domain.
+		dry := root.must(200, "POST", "/api/templates/uptime-kuma/deploy", map[string]any{"project": p, "environment": "production", "name": "status", "dry_run": true})
+		if !strings.Contains(fmt.Sprint(dry), "status-production-"+p+".apps.it.test") {
+			t.Fatalf("template: %v", dry)
+		}
+		root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": false})
+		root.must(200, "PUT", "/api/cluster/apps-domain", map[string]any{"domain": ""})
+		if v := root.must(200, "GET", "/api/cluster/apps-domain", nil); get(v, "domain") != "" {
+			t.Fatalf("off: %v", v)
+		}
+	})
+
+	run("cli browser login", func(t *testing.T) {
+		// flotila login without a token: a request with a code, approved by
+		// a browser session, collected once by the CLI with its secret and
+		// opened with its key; denied and token-approved requests refused.
+		root.t = t
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/itcli", map[string]any{"role": "deployer", "password": pw})
+		defer root.call("DELETE", "/api/users/itcli", nil)
+		key, err := seal.NewKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli := &itClient{t: t, base: root.base, client: &http.Client{Transport: signInRT{ua: "Go-http-client/1.1", ip: "192.0.2.91"}}}
+		start := func() (code, secret string) {
+			t.Helper()
+			out := cli.must(201, "POST", "/api/cli-auth", map[string]any{"host": "it laptop", "public_key": key.Public})
+			code, secret = fmt.Sprint(get(out, "code")), fmt.Sprint(get(out, "secret"))
+			if len(code) != 9 || len(secret) < 40 || get(out, "name") != "cli@it-laptop" || !strings.HasSuffix(fmt.Sprint(get(out, "url")), "#/cli-auth?code="+code) {
+				t.Fatalf("create: %v", out)
+			}
+			return code, secret
+		}
+		cli.must(422, "POST", "/api/cli-auth", map[string]any{"host": "x", "public_key": "nope"})
+		code, secret := start()
+		poll := map[string]any{"code": code, "secret": secret}
+		if out := cli.must(202, "POST", "/api/cli-auth/poll", poll); get(out, "status") != "pending" {
+			t.Fatalf("pending: %v", out)
+		}
+		cli.must(404, "POST", "/api/cli-auth/poll", map[string]any{"code": code, "secret": "not-it"})
+		// The install token (and any API token) cannot approve.
+		root.must(403, "POST", "/api/cli-auth/"+code+"/approve", nil)
+		cli.must(401, "GET", "/api/cli-auth/"+code, nil)
+
+		b := sessionClient(t, root.base)
+		b.must(200, "POST", "/api/login", map[string]any{"username": "itcli", "password": pw})
+		v := b.must(200, "GET", "/api/cli-auth/"+strings.ToLower(code), nil)
+		if get(v, "host") != "it-laptop" || get(v, "addr") != "192.0.2.91" || get(v, "status") != "pending" || strings.Contains(fmt.Sprint(v), secret) {
+			t.Fatalf("view: %v", v)
+		}
+		b.must(422, "POST", "/api/cli-auth/"+code+"/approve", map[string]any{"scopes": []string{"everything"}})
+		b.must(200, "POST", "/api/cli-auth/"+code+"/approve", map[string]any{"expires_in": "7d", "scopes": []string{"deploy"}})
+		b.must(409, "POST", "/api/cli-auth/"+code+"/approve", nil)
+		out := cli.must(200, "POST", "/api/cli-auth/poll", poll)
+		if get(out, "user") != "itcli" || get(out, "expires_at") == nil {
+			t.Fatalf("collect: %v", out)
+		}
+		cli.must(404, "POST", "/api/cli-auth/poll", poll) // once
+		pl, _, err := seal.Open([]seal.Key{key}, fmt.Sprint(get(out, "sealed_token")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc := &itClient{t: t, base: root.base, token: pl.Value}
+		if me := tc.must(200, "GET", "/api/me", nil); get(me, "name") != "itcli" || get(me, "via") != "token" || fmt.Sprint(get(me, "scopes")) != "[deploy]" {
+			t.Fatalf("me with the CLI's token: %v", me)
+		}
+		toks := fmt.Sprint(b.must(200, "GET", "/api/me/tokens", nil))
+		if !strings.Contains(toks, "cli@it-laptop") {
+			t.Fatalf("tokens: %s", toks)
+		}
+		// The CLI's own token cannot approve another login.
+		code2, secret2 := start()
+		tc.must(403, "POST", "/api/cli-auth/"+code2+"/approve", nil)
+		b.must(200, "POST", "/api/cli-auth/"+code2+"/deny", nil)
+		if code, out := cli.call("POST", "/api/cli-auth/poll", map[string]any{"code": code2, "secret": secret2}); code != 403 || get(out, "status") != "denied" {
+			t.Fatalf("denied: %d %v", code, out)
+		}
+		cli.must(404, "POST", "/api/cli-auth/poll", map[string]any{"code": code2, "secret": secret2})
+
+		for i := 0; ; i++ {
+			s.flushEvents()
+			if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=cli_login", nil)), "itcli approved a CLI login from it-laptop") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no cli_login event")
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -22261,6 +22410,7 @@ var itMove = map[string]int{
 	"redpanda":    3,
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
+	"apps domain": 2,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.

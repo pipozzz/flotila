@@ -479,6 +479,26 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   has, so switching it on never stops a running site; a claim an app's
   names depend on cannot be deleted while verification is on. Off by
   default: a single-team cluster gains nothing from it.
+- **The apps domain** (`flotila/apps-domain`, #602) gives every web
+  service a working URL, `<name>-<env>-<project>.<apps domain>`, from one
+  wildcard DNS record the admin creates once. Certificates stay per name
+  through the edge's normal ACME HTTP challenge: a wildcard certificate
+  would need DNS credentials at the edge and a DNS challenge, while the
+  per-name ones are issued in seconds by the path every domain already
+  takes, so nothing in the edge changes. The names belong to the cluster
+  rather than a project: they skip the TXT claims (no project could prove
+  them anyway, the zone is the cluster's), claims under the apps domain
+  are refused, and uniqueness is the route check every domain has (first
+  app wins, other projects get a 422). The label is generated from the
+  ID's parts so a person can read it; over 63 characters it is cut and
+  ends with a hash of the whole name, and a label someone typed by hand
+  for another app makes the generator use a hash of the app's ID, so
+  `"auto"` always resolves to the same name for the same app. Only one
+  label below the apps domain is allowed because the wildcard record
+  covers no deeper names. The name is filled in where an app is made
+  (the form, templates, `flotila init`, `"auto"` in the API), not
+  invented at deploy time: it is stored in the app like any domain, so
+  export, plans, previews and the edge need no special case.
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,
@@ -1763,6 +1783,24 @@ data, so only the project's admins get them.
   the provider lets in. There is no cluster-wide "2FA required" setting
   yet, so the invite carries `require_2fa`. A used invite is deleted, not
   marked: `invite_accepted` in the event log is its record.
+- **Browser login of the CLI** (`server/cliauth.go`, `store/cliauth.go`)
+  is a device flow like OAuth's, without OAuth: the CLI asks without
+  signing in and gets a short user code (8 letters without vowels) and a
+  32-byte device secret; the record is named by the code's hash and keeps
+  only the secret's hash. The user code is what a human compares: the UI
+  page shows it next to the computer's name and address, so a login link
+  someone else sends is recognisable as not yours. Approving takes a
+  browser session (an API token could otherwise mint tokens for others) and
+  makes an ordinary API token, so expiry, scopes, revocation and the token
+  policy need nothing new. The token is stored only sealed to an X25519 key
+  the CLI made for this login (`internal/seal`), so the record never holds
+  a usable token, and the poll that shows the secret takes it with a
+  check-and-set delete: handed out once. Creating requests and wrong
+  secrets count in the login limiter per address (IPv6 per /64), and at
+  most 500 wait; expired ones are removed by the next request (found by
+  their create time), so no loop is needed. A token approved at the last
+  moment waits 2 minutes past the expiry for its poll; one nobody
+  collected is revoked when its request is removed.
 - **SAML** providers keep the IdP's metadata in the provider record
   (fetched from `metadata_url` on save, so a rotated certificate needs a
   save). Signature checking (goxmldsig, through gosaml2) is the one part of
@@ -3715,6 +3753,18 @@ only for admins. A fact that cannot be read counts as set up (fail open):
 showing an empty page beats hiding one because Nomad was slow. Collapsed
 sections are a per-browser preference in localStorage, like recent palette
 items, not a server record.
+
+### The app page: a summary first, charts in their own tab
+The Overview used to open on charts and end with services, domains and
+databases about 6,000 px down. It now opens with a summary built only
+from what the page loads anyway (the app record, the fleet summary's
+running counts) plus the deploy list the Deploys tab reads, so no new
+route: the newest record (`current`) is the last deploy. The summary sits
+above the banners (approvals, canaries, failed deploys) because those can
+fill a phone's first screen on their own. The charts moved unchanged to a
+`metrics` tab, so they load only when asked for: an app page without a
+tab, or with one it no longer has, still opens the Overview, which keeps
+every old link working.
 
 ### OpenAPI description
 `GET /api/openapi.json` is generated from the route table itself rather

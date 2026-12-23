@@ -8,6 +8,7 @@
 //   #/users                  users (admin)
 //   #/account                own password and API tokens
 //   #/invite/<token>         accept an invite (no sign-in)
+//   #/cli-auth?code=<code>   approve a browser login of the CLI (flotila login)
 //   #/notifications          channels (admin)
 //   #/logs[?project=…&…]     central logs: search and live tail
 //   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
@@ -49,6 +50,7 @@ function parse(h) {
     case 'users': return { name: 'users' }
     case 'invite': return { name: 'invite', token: parts[1] ?? '' }
     case 'account': return { name: 'account' }
+    case 'cli-auth': return { name: 'cliAuth', code: new URLSearchParams(qs).get('code') ?? parts[1] ?? '' }
     case 'notifications': return { name: 'notifications' }
     case 'logs': return { name: 'logs', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'traces': return { name: 'traces', query: Object.fromEntries(new URLSearchParams(qs)) }

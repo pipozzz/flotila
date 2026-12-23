@@ -50,6 +50,7 @@
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
+  import AppSummary from '../components/AppSummary.svelte'
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
@@ -98,6 +99,7 @@
   const followers = $derived(fleet.apps.filter((a) => a.from_app === id))
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
+    { key: 'metrics', label: 'Metrics', icon: 'chart', href: href.app(id, 'metrics') },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
     ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
@@ -262,6 +264,12 @@
     </div>
   </div>
 
+  <!-- The summary first, above the banners, so the first screen says where
+       the app lives, whether it runs, its last deploy and its databases. -->
+  {#if tab === 'overview' || !tabs.some((t) => t.key === tab)}
+    <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
+  {/if}
+
   {#each updates as u (u.watch)}
     <div class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-info/30 bg-info/[.06] px-4 py-2.5 text-[13px]">
       <span class="text-info"><Icon name="eye" class="size-4" /></span>
@@ -312,6 +320,25 @@
       {@const sid = splitId(id)}
       <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
       <Logs kind="apps" {id} {allocs} />
+    {:else if tab === 'metrics'}
+      <section aria-labelledby="h-m">
+        <h2 id="h-m" class="mb-3 text-[15px] font-semibold">Performance</h2>
+        <Metrics kind="apps" {id} />
+      </section>
+
+      {#if (detail?.app?.services ?? []).some((s) => s.slo)}<div class="mt-8"><SLOCard {id} /></div>{/if}
+
+      <section class="mt-8" aria-labelledby="h-hist">
+        <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
+        <History kind="apps" {id} />
+      </section>
+
+      <section class="mt-8" aria-labelledby="h-cm">
+        <h2 id="h-cm" class="mb-1 text-[15px] font-semibold">Custom metrics</h2>
+        <AppMetrics {id} services={detail?.app?.services ?? []} />
+      </section>
+
+      <div class="mt-8"><Rightsizing {id} onchange={reload} /></div>
     {:else if tab === 'cron'}
       <Cron {id} />
     {:else if tab === 'release'}
@@ -478,27 +505,7 @@
         </div>
       {/if}
     {:else}
-      <section aria-labelledby="h-m">
-        <h2 id="h-m" class="mb-3 text-[15px] font-semibold">Performance</h2>
-        <Metrics kind="apps" {id} />
-      </section>
-
-      {#if (detail?.app?.services ?? []).some((s) => s.slo)}<div class="mt-8"><SLOCard {id} /></div>{/if}
-
-      <section class="mt-8" aria-labelledby="h-hist">
-        <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
-        <History kind="apps" {id} />
-      </section>
-      <Notes kind="apps" {id} class="mt-8" />
-
-      <section class="mt-8" aria-labelledby="h-cm">
-        <h2 id="h-cm" class="mb-1 text-[15px] font-semibold">Custom metrics</h2>
-        <AppMetrics {id} services={detail?.app?.services ?? []} />
-      </section>
-
-      <div class="mt-8"><Rightsizing {id} onchange={reload} /></div>
-
-      <div class="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="h-svc">
           <h2 id="h-svc" class="mb-3 text-[15px] font-semibold">Services</h2>
           <div class="space-y-4">
@@ -602,6 +609,20 @@
         </section>
 
         <aside class="space-y-6">
+          {#if sum?.domains?.length}
+            <section aria-labelledby="h-dom">
+              <h2 id="h-dom" class="mb-3 text-[15px] font-semibold">Domains</h2>
+              <ul class="card divide-y divide-line overflow-hidden">
+                {#each sum.domains as d}
+                  <li class="flex items-center gap-2 px-4 py-2.5 text-[13px]">
+                    <span class="text-ok"><Icon name="shield" class="size-3.5" /></span>
+                    <a href="https://{d}" target="_blank" rel="noopener" class="min-w-0 flex-1 truncate hover:text-accent">{d}</a>
+                    <Copy text="https://{d}" />
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
           <section aria-labelledby="h-db">
             <h2 id="h-db" class="mb-3 text-[15px] font-semibold">Databases</h2>
             <ul class="card divide-y divide-line overflow-hidden">
@@ -617,22 +638,9 @@
               {/each}
             </ul>
           </section>
-          {#if sum?.domains?.length}
-            <section aria-labelledby="h-dom">
-              <h2 id="h-dom" class="mb-3 text-[15px] font-semibold">Domains</h2>
-              <ul class="card divide-y divide-line overflow-hidden">
-                {#each sum.domains as d}
-                  <li class="flex items-center gap-2 px-4 py-2.5 text-[13px]">
-                    <span class="text-ok"><Icon name="shield" class="size-3.5" /></span>
-                    <a href="https://{d}" target="_blank" rel="noopener" class="min-w-0 flex-1 truncate hover:text-accent">{d}</a>
-                    <Copy text="https://{d}" />
-                  </li>
-                {/each}
-              </ul>
-            </section>
-          {/if}
         </aside>
       </div>
+      <Notes kind="apps" {id} class="mt-8" />
     {/if}
   </div>
 {/if}

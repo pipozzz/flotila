@@ -21,7 +21,7 @@ import (
 func cmdOpen(args []string) error {
 	a := newAppFlags("open", false)
 	logs := a.fs.Bool("logs", false, "the Logs tab")
-	metrics := a.fs.Bool("metrics", false, "the overview's performance charts")
+	metrics := a.fs.Bool("metrics", false, "the Metrics tab")
 	deploys := a.fs.Bool("deploys", false, "the Deploys tab")
 	site := a.fs.Bool("site", false, "the app's first domain instead of the UI")
 	printOnly := a.fs.Bool("print", false, "print the URL instead of opening it")
@@ -91,6 +91,8 @@ func cmdOpen(args []string) error {
 			if id, err = a.appID(); err != nil {
 				return err
 			}
+		} else {
+			id, _ = implicitApp() // the linked app, if any
 		}
 		tab := ""
 		switch {
@@ -98,6 +100,8 @@ func cmdOpen(args []string) error {
 			tab = "logs"
 		case *deploys:
 			tab = "deploys"
+		case *metrics:
+			tab = "metrics"
 		}
 		if id == "" && (*logs || *metrics || *deploys) {
 			return errors.New("which app? flotila open APP (or -a, FLOTILA_APP)")
@@ -190,7 +194,7 @@ func resolveTerm(term string, appOnly bool) (*searchHit, error) {
 }
 
 // uiURL: the UI's page of an app (hash routes, see web/src/lib/router.svelte.js),
-// or the overview without one. The overview tab holds the metrics.
+// or the overview without one.
 func uiURL(base, id, tab string) string {
 	u := strings.TrimRight(base, "/") + "/#/"
 	if id == "" {

@@ -22,12 +22,35 @@ A step-by-step first deploy with the CLI is in the
 
 ## Sign in
 
-Create a token in the UI (**Account → API tokens**), then:
-
 ```sh
-flotila login https://admin.example.com   # asks for the token
+flotila login https://admin.example.com   # approve in the browser
 flotila whoami
 ```
+
+### Browser login
+
+`flotila login` prints a code such as `BCDF-GHJK` and opens the UI's
+**Sign in the CLI** page (`#/cli-auth?code=…`). Sign in there if you are not
+yet (two-factor sign-in included), check that the page shows the same code
+and the computer you are on, and **Approve**. The CLI gets an API token of
+your account named `cli@<host>`, valid for 90 days (or less: pick 7 or 30
+days, and optionally [scopes](/guide/sign-in#token-scopes), on the page; the
+cluster's [maximum token lifetime](/guide/sign-in#token-expiry) caps it).
+**Deny** sends it away. The token is on your **Account** page like any other,
+where you revoke it.
+
+- `-no-browser` only prints the link (a remote machine over SSH: open it on
+  your own computer).
+- `-token` asks for a token made in the UI (**Account → API tokens**)
+  instead; a token piped into `flotila login URL` is read the same way.
+- A request lasts 10 minutes and is collected once (a token approved at
+  the last moment waits 2 more minutes for the CLI, then it is revoked). The code is shown on
+  both sides so you approve the login you started; only the CLI that made
+  the request can collect the token: it holds a secret the server keeps
+  only as a hash, and the token is sealed to a key that never leaves the
+  CLI. A token cannot approve a login: it takes a browser session.
+- The approval is in the [event log](/guide/events) as `cli_login` and in
+  the audit log.
 
 `login` checks the token and stores the URL and token in
 `~/.config/flotila/config.json` (mode 0600; `FLOTILA_CONFIG` picks another
@@ -63,6 +86,10 @@ flotila init -no-create -o flotila.yaml        # only write the file
    postgres, mysql, mariadb, mongo, redis or valkey image in a compose file. It
    offers to create one named `db` and link it (`-db KIND` picks one,
    `-db none` skips it).
+   The domain: `-domain`, else (when the cluster has an [apps
+   domain](/guide/domains#the-apps-domain)) the app's name under it, such
+   as `web-production-shop.apps.example.com`, offered as the default;
+   `-domain auto` asks for that name explicitly.
 3. **The source**: the `origin` remote as an https URL (SSH remotes are
    rewritten) and the current branch. A private repository needs a token
    or a [GitHub](/guide/github) / [GitLab](/guide/gitlab) connection in
@@ -71,15 +98,38 @@ flotila init -no-create -o flotila.yaml        # only write the file
    right away and with every `flotila deploy -dir .`.
 
 It writes `flotila.yaml` ([projects as code](/guide/as-code); `-o` another
-file, `-o ''` none), creates the project (with that environment) if it is
-missing, the database and the app, and prints the domain's URL. An app
+file, `-o ''` none) and adds `.flotila/` to `.gitignore`, creates the project
+(with that environment) if it is missing, the database and the app,
+[links](#link-a-directory) the directory to the app, and prints the domain's URL. An app
 that exists already is left alone. `-y` asks nothing: flags, then the
 defaults (the directory's name for app and project, `production`).
+
+## Link a directory
+
+`flotila link` remembers in `.flotila/link` (in this directory) which app
+it is, so commands run here (and in its subdirectories) need no `-a`:
+
+```sh
+flotila link                       # pick the app from a list
+flotila link shop/production/web   # or name it
+flotila link -p shop -e staging    # only that project and environment's apps to pick from
+flotila status                     # App shop/production/web (from .flotila/link), then its instances
+flotila unlink
+```
+
+The file holds the server's URL, project, environment and app (no token);
+signed in to another server, the link is not used (a warning says so).
+A command that takes the app from the link or `flotila.yaml` names it on
+stderr first. It belongs to
+your checkout, not the repository: `flotila init` adds `.flotila/` to
+`.gitignore`, `flotila link` suggests it.
 
 ## Apps
 
 An app is named `<project>/<environment>/<name>` (or its ID
-`<project>--<environment>--<name>`) with `-a`; `FLOTILA_APP` sets a default.
+`<project>--<environment>--<name>`) with `-a`. Without `-a` a command takes
+`FLOTILA_APP`, else the directory's [link](#link-a-directory), else the only
+app of `./flotila.yaml` (when it has exactly one).
 
 ```sh
 flotila apps -p shop                       # state, instances, image, domains
@@ -235,8 +285,7 @@ a project, environment, database, domain (its app), status page, check
 and so on. With `-logs`, `-deploys`, `-metrics` or `-site` only apps
 count. When several match, the command lists them and opens nothing. The browser is started
 with `xdg-open` (Linux), `open` (macOS) or `rundll32` (Windows); when that
-fails the URL is printed. `-metrics` opens the overview tab, where the
-app's metrics are.
+fails the URL is printed. `-metrics` opens the app's Metrics tab.
 
 ## Doctor
 

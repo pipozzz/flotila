@@ -47,6 +47,8 @@ type Server struct {
 	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
 	// lookupTXT resolves TXT records for domain claims (domains.go; nil: DNS).
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
+	// lookupHost resolves the apps domain's DNS check (appsdomain.go; nil: DNS).
+	lookupHost func(ctx context.Context, name string) ([]string, error)
 	// dbTags lists a database image's tags for minor updates (dbupdates.go;
 	// nil: the registry). dbUpdateSameTag lets an update target the tag
 	// the database runs (tests only).
@@ -136,7 +138,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/ci-token", s.open(s.ciToken))
 	mux.HandleFunc("POST /api/login/passkey/options", s.open(s.passkeyLoginOptions))
 	mux.HandleFunc("POST /api/login/passkey", s.open(s.passkeyLogin))
-	mux.HandleFunc("GET /api/login/hint", s.open(s.loginHint))             // {"no_users"}: the login screen opens on the install token
+	mux.HandleFunc("GET /api/login/hint", s.open(s.loginHint))                       // {"no_users"}: the login screen opens on the install token
+	mux.HandleFunc("POST /api/cli-auth", s.open(s.createCLIAuth))                    // browser login of the CLI: a request with a user code and a device secret
+	mux.HandleFunc("POST /api/cli-auth/poll", s.open(s.pollCLIAuth))                 // the CLI collects its token once (sealed to its key)
+	mux.HandleFunc("GET /api/cli-auth/{code}", s.need(V, s.getCLIAuth))              // a CLI login request to approve (browser session)
+	mux.HandleFunc("POST /api/cli-auth/{code}/approve", s.need(V, s.approveCLIAuth)) // mint the CLI's API token (event cli_login)
+	mux.HandleFunc("POST /api/cli-auth/{code}/deny", s.need(V, s.denyCLIAuth))
 	mux.HandleFunc("GET /api/setup", s.need(A, s.getSetup))                // first-run setup steps: done, skipped or todo
 	mux.HandleFunc("PATCH /api/setup", s.need(A, s.patchSetup))            // skip a step (or take it back), dismiss the checklist
 	mux.HandleFunc("POST /api/setup/admin", s.need(A, s.createSetupAdmin)) // the first admin account (never replaces one)
@@ -177,6 +184,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{project}/dns/sync", s.need(A, s.syncManagedDNS))
 	mux.HandleFunc("GET /api/domain-settings", s.need(V, s.getDomainSettings))
 	mux.HandleFunc("PUT /api/domain-settings", s.need(A, s.putDomainSettings))
+	mux.HandleFunc("GET /api/cluster/apps-domain", s.need(A, s.getAppsDomain))                // the setting + its DNS check
+	mux.HandleFunc("PUT /api/cluster/apps-domain", s.need(A, s.putAppsDomain))                // {domain, edge_dns}
+	mux.HandleFunc("GET /api/projects/{project}/apps-domain", s.need(V, s.suggestAppsDomain)) // the name an app would get
 	mux.HandleFunc("GET /api/pricing", s.need(V, s.getPricing))
 	mux.HandleFunc("PUT /api/pricing", s.need(A, s.putPricing))
 	mux.HandleFunc("DELETE /api/pricing", s.need(A, s.deletePricing))
@@ -1139,6 +1149,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
+	}
+	if err := s.resolveAutoDomains(&a, old); err != nil {
+		httpErr(w, 422, err)
+		return
 	}
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)

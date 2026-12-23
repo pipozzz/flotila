@@ -1534,7 +1534,51 @@ SQL console, back up now; new app/database/template in an environment;
 one Modal that also asks for values; `.` opens the palette with that group
 alone, `g o|p|l|e|s` jump keys, `?` the list (`ShortcutHelp.svelte`), off
 while typing, with modifiers or under a dialog; `lib/shortcuts.js`,
-`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts).
+`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts); app page layout (#600: the Overview
+starts with `AppSummary.svelte` above the banners: domains, instances per
+service, the last deploy record from `GET /api/apps/{id}/deploys`, linked
+databases, env key count; then services, domains, databases, notes; the
+charts (performance, SLOs, history, custom metrics, right-sizing) in the
+`metrics` tab `#/apps/<id>/metrics`, `flotila open -metrics`;
+docs/guide/ui.md#the-app-page); the apps domain (#602:
+`flotila/apps-domain` (item `domain` from bootstrap.sh `--apps-domain`
+wins), `GET/PUT /api/cluster/apps-domain` admin with a DNS check of
+`flotila-dns-check.<domain>` against the edge nodes' public IPs
+(`s.lookupHost` in tests) and `edge_dns` adding `*.<domain>` to edge DNS's
+names (Route 53's `\052` read back); web services get
+`<svc->name-env-project` labels (`app.AppsDomainLabel`, cut + hash over 63,
+`AppsDomainAlt` with the app's hash when taken), `"auto"` in a service's
+domains resolved in putApp and plans (`resolveAutoDomains`), `GET
+/api/projects/{p}/apps-domain` for the forms; names under it skip TXT
+claims, must be one label, claims under it 409, uniqueness by
+`checkRoutes`; template `domain` params default to it, `flotila init`
+offers it, `/api/system` `apps_domain`, setup step `apps_domain`, health
+check `apps_domain`, `apps_domain_changed` event; Apps domain card on the
+Edge page and the Setup step, app form/template prefill;
+`app/appsdomain.go`, `store/appsdomain.go`, `server/appsdomain.go`,
+`AppsDomain.svelte`, docs/guide/domains.md#the-apps-domain); CLI link and browser login (#607:
+`flotila link [APP] [-p -e -n]` writes `.flotila/link` {url, project,
+environment, app}, found from the working directory upwards; without `-a`
+commands take `FLOTILA_APP`, the link, then the single app of
+`./flotila.yaml` (`implicitApp`), `flotila status` names it, `unlink`;
+init adds `.flotila/` to `.gitignore` and links; `flotila login URL` without
+`-token` (a terminal stdin) runs a device flow: `POST /api/cli-auth` (open,
+throttled per address) {host, public_key X25519} → a user code `XXXX-XXXX`,
+a device secret kept as a hash, `#/cli-auth?code=`, 10 minutes, at most
+`store.CLIAuthMax`, in `flotila/cli-auth/<hash of the code>`; a browser
+session (never a token) approves with lifetime (default 90d, the token
+policy caps it) and scopes: an API token `cli@<host>` sealed with
+`internal/seal` to the CLI's key, `cli_login` event + audit; `POST
+/api/cli-auth/poll` {code, secret} hands it out once (CAS delete),
+`-no-browser`; `cmd/flotila/link.go`, `store/cliauth.go`,
+`server/cliauth.go`, `CliAuth.svelte`, docs/guide/cli.md); creating and linking databases from
+either side (#603, UI only: AppForm's "New database" creates it with
+`PUT /api/dbs/{id}` before the app's PUT and turns it into an ordinary
+link, a failure keeps the app unsaved; DbForm's "Link to apps" and the
+database page's "Link an app" dialog read each app and send one `PATCH`
+of its whole `databases` list with If-Match, variable by kind or
+`<NAME>_<default>` when taken; `web/src/lib/dblinks.js`,
+`LinkApps.svelte`, docs/guide/databases.md#create-and-link-in-one-go).
 
 What is planned next: the open GitHub issues.
 

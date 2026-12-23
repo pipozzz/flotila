@@ -59,6 +59,11 @@ export const dbKind = {
   redpanda: { env: 'KAFKA_BROKERS', label: 'Redpanda', short: 'Rp', color: '#e2401b', service: true, noBackup: 'Topics and messages are not backed up.' },
 }
 
+// The default image tag and memory per kind (mirrors app.Kinds,
+// internal/app/db.go).
+export const dbDefaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 }, valkey: { version: '9.2-alpine', mem: 256 },
+  clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 }, qdrant: { version: 'v1.21.0', mem: 1024 }, redpanda: { version: 'v26.2.8', mem: 1024 } }
+
 // redisLike: the kinds that speak the Redis protocol and share its UI
 // (insights, key browser, console, memory limit; app.RedisLike).
 export const redisLike = (kind) => kind === 'redis' || kind === 'valkey'

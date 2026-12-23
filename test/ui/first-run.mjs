@@ -2,7 +2,8 @@
 // The first 15 minutes of a new user, walked in headless Chrome: sign in
 // with the install token, the Setup page (admin account with two-factor
 // sign-in, backup repository, first project), an app from a template, a
-// domain, a postgres database linked to the app, a backup now and a
+// domain, a postgres database linked to the app from its form, a redis
+// database added from the app form, a backup now and a
 // restore drill. Buttons and fields are found by their visible text and
 // labels, so the wording is checked too.
 //
@@ -64,7 +65,7 @@ if (screens) mkdirSync(screens, { recursive: true })
 // Names of what the walk creates; a run against a real node needs a fresh
 // cluster (or other names: FIRST_RUN_SUFFIX).
 const sfx = process.env.FIRST_RUN_SUFFIX ?? ''
-const names = { admin: 'ada' + sfx, project: 'demo' + sfx, app: 'status', db: 'main' }
+const names = { admin: 'ada' + sfx, project: 'demo' + sfx, app: 'status', db: 'main', apps: process.env.FIRST_RUN_APPS_DOMAIN || 'apps.example.com' }
 const password = 'correct-horse-battery-staple'
 
 let base, server
@@ -411,7 +412,7 @@ try {
     signedIn = true
     await click('Sign in and set up')
     await see('Set up flotila')
-    await see('0 of 5 done or skipped')
+    await see('0 of 6 done or skipped')
   })
 
   await step('Create the admin account', async () => {
@@ -468,6 +469,16 @@ try {
     await see('Where images built from git repositories')
     await focusOn('Build registry')
     await click('Skip for now')
+    await see('A domain of the cluster, such as apps.example.com')
+    await focusOn('Apps domain')
+  })
+
+  await step('Set the apps domain', async () => {
+    await fill('Apps domain', names.apps)
+    await click('Save')
+    await see(`Apps domain: ${names.apps}`)
+    await see(`*.${names.apps}`)
+    await click('Next step')
     await see('Projects hold environments')
     await focusOn('First project')
   })
@@ -487,8 +498,10 @@ try {
     await see('New Uptime Kuma')
     await see(`into ${names.project}/production`)
     await fill('Instance name', names.app)
-    await click('Deploy')
-    await see('Domain is required.')
+    // The apps domain fills in the domain; an own one replaces it.
+    const auto = `${names.app}-production-${names.project}.${names.apps}`
+    await retry(async () => (await page(`document.getElementById('tp-p-domain')?.value`)) === auto ? {} : { error: 'no domain under the apps domain filled in' }, 'the generated domain')
+    await see('Under the cluster\'s apps domain: works at once')
     await fill('Domain', `${names.app}.example.com`)
     await click('Preview')
     await see('Secrets left empty get a new random value')
@@ -507,7 +520,7 @@ try {
     await see(`www.${names.app}.example.com`)
   })
 
-  await step('Create a postgres database with backups and drills', async () => {
+  await step('Create a postgres database with backups and drills, linked to the app', async () => {
     await click('production')
     await click('Database')
     await click('PostgreSQL')
@@ -515,25 +528,36 @@ try {
     if (!(await page(`__fr.find('Back up').el?.getAttribute('aria-checked') === 'true'`))) await click('Back up')
     await click('Restore drill')
     await see('Drill schedule')
+    await click(names.app, { within: 'Link to apps' })
     await click('Create database')
     await see('Creating database…')
+    await see(`Linked to ${names.app}, deploying`)
     await see('PostgreSQL 17')
+    await retry(() => page(`__fr.find(${q(names.app)}, 'Linked apps')`), 'the app under Linked apps')
   })
 
-  await step('Link the database to the app', async () => {
+  await step('Add a redis database from the app form', async () => {
     await click('production')
     await click(names.app)
-    await click('Edit')
-    await click(`Link ${names.db}`)
-    await click('Save and deploy')
-    await see('Saved, deploying…')
     await see('DATABASE_URL')
+    await click('Edit')
+    await click('New database')
+    await pick('Engine', 'Redis')
+    await fill('Database name', 'cache')
+    await click('Save and deploy')
+    await see('Created cache; saving the app…')
+    await see('Saved, deploying…')
+    await see('REDIS_URL')
   })
 
   await step('Back up the database now', async () => {
     await click('production')
     await click(names.db)
     await see('Restore drill')
+    await click('Link an app')
+    await see('Every app of this environment is linked already.')
+    await click('Cancel')
+    await noDialog()
     await click('Back up now')
     await see('Backup started')
   })

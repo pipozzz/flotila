@@ -470,6 +470,28 @@ are off while you type in a field or the terminal, with Alt, Ctrl or ⌘
 held (except Ctrl/⌘K) and while a dialog is open. The list is in
 `web/src/lib/shortcuts.js`; "Keyboard shortcuts" in the palette and its
 footer open it too.
+## The app page
+
+An app's **Overview** starts with a summary, above any banner (a change
+waiting for approval, a canary, a failed deploy), so the first screen
+answers the usual questions:
+
+- **Domains**, as links (with the service's path when it has one);
+- **Instances** per service, running out of desired;
+- **Last deploy**: when, who, and the commit and build or the image,
+  linking to the **Deploys** tab;
+- **Databases** it is linked to, linking to each;
+- **Env**: how many variables it has (its own and its services'),
+  linking to **Settings**.
+
+Under it come the services (instances, chips, scaling), then the domains,
+the databases and the [notes](#notes). The charts are in the **Metrics**
+tab (`#/apps/<id>/metrics`, `flotila open -metrics`): performance, the
+[SLOs](/guide/slo), the [metrics history](#metrics-history),
+[custom metrics](/guide/app-metrics) and [right-sizing](/guide/rightsizing).
+Links from dashboards, the SLO list and the project's right-sizing card
+open that tab; an app link without a tab (or with one it does not have)
+opens the Overview.
 
 ## Notes
 
@@ -503,7 +525,7 @@ each, refreshed every minute, hover for the values):
 
 | Where | Charts |
 |---|---|
-| App page | per service: CPU (of what it reserves), memory, running instances, restarts; for services with domains, from the edge: requests per second, server errors (5xx) per second, latency (95th percentile), traffic in and out |
+| App page (Metrics tab) | per service: CPU (of what it reserves), memory, running instances, restarts; for services with domains, from the edge: requests per second, server errors (5xx) per second, latency (95th percentile), traffic in and out |
 | Database page | CPU, memory, restarts |
 | Cluster page (admins) | per node: CPU, memory and disk use; the edge in total: requests and 5xx per second, traffic in and out |
 
