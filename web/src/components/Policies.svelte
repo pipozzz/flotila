@@ -2,7 +2,8 @@
   // Guardrail policies: rules every app and database save must pass. Used
   // twice: a project's own (envs = its environments, project = its name:
   // also lists what breaks them now) and the global list on the System
-  // page (envs = null: any environment name, typed in).
+  // page (envs = null: any environment name, typed in; a global policy may
+  // also name the projects it covers).
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Choice from './form/Choice.svelte'
@@ -22,7 +23,22 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, lic_allow: '', lic_deny: '', lic_missing: 'warn' }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '' }
+  }
+
+  // Node pools for the picker under the field (GET /api/pools).
+  let pools = $state([])
+  let poolsLoaded = false
+  $effect(() => {
+    if (!open || poolsLoaded) return
+    poolsLoaded = true
+    api.pools().then((x) => (pools = x ?? [])).catch(() => {})
+  })
+  const split = (v) => v.split(/[\s,]+/).filter(Boolean)
+  const poolPat = (x) => x.length <= 128 && /^[a-zA-Z0-9_*?-]*$/.test(x.replaceAll('{project}', ''))
+  function addPool(n) {
+    const cur = split(f.node_pools)
+    f.node_pools = (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]).join(', ')
   }
 
   async function loadFindings() {
@@ -42,8 +58,12 @@
     if (licenseErrors(ld)) e.lic_deny = licenseErrors(ld)
     const both = la.find((x) => ld.some((y) => canonID(y) === canonID(x)))
     if (both && !e.lic_deny) e.lic_deny = `${both} is also allowed.`
+    const bad = split(f.node_pools).find((x) => !poolPat(x))
+    if (bad) e.node_pools = `${bad}: a pool name or glob of letters, digits, -, _, * and ?, or {project}.`
+    const badp = split(f.projects).find((x) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(x.replace(/^!/, '')))
+    if (badp) e.projects = `${badp}: a project name, or !name to leave it out.`
     const lic = la.length || ld.length || f.lic_missing === 'deny'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic || split(f.node_pools).length
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
@@ -57,6 +77,10 @@
     if (regs.length) p.registries = regs
     for (const k of ['no_latest', 'digest', 'verify', 'backups']) if (f[k]) p[k] = true
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
+    const np = split(f.node_pools)
+    if (np.length) p.node_pools = np
+    const pr = envs ? [] : split(f.projects)
+    if (pr.length) p.projects = pr
     const la = splitLicenses(f.lic_allow), ld = splitLicenses(f.lic_deny)
     if (la.length || ld.length || f.lic_missing === 'deny') {
       p.licenses = {}
@@ -71,7 +95,8 @@
     const p = list[i]
     f = { ...blank(), ...p, mode: p.mode || 'deny', envs: [...(p.environments ?? [])], envText: (p.environments ?? []).join(', '), registries: (p.registries ?? []).join(', '),
       min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '', max_memory_max_mb: p.max_memory_max_mb || '',
-      lic_allow: (p.licenses?.allow ?? []).join(', '), lic_deny: (p.licenses?.deny ?? []).join(', '), lic_missing: p.licenses?.missing || 'warn' }
+      lic_allow: (p.licenses?.allow ?? []).join(', '), lic_deny: (p.licenses?.deny ?? []).join(', '), lic_missing: p.licenses?.missing || 'warn',
+      node_pools: (p.node_pools ?? []).join(', '), projects: (p.projects ?? []).join(', ') }
     editing = i
     open = true
     tried = false
@@ -107,6 +132,7 @@
     if (p.max_memory_mb) r.push(`at most ${p.max_memory_mb} MB`)
     if (p.max_memory_max_mb) r.push(`limit at most ${p.max_memory_max_mb} MB`)
     if (p.backups) r.push('backups')
+    if (p.node_pools?.length) r.push(`node pools ${p.node_pools.join(', ')}`)
     if (p.licenses?.allow?.length) r.push(`licenses only ${p.licenses.allow.length > 4 ? `${p.licenses.allow.slice(0, 4).join(', ')} +${p.licenses.allow.length - 4}` : p.licenses.allow.join(', ')}`)
     if (p.licenses?.deny?.length) r.push(`no ${p.licenses.deny.length > 4 ? `${p.licenses.deny.slice(0, 4).join(', ')} +${p.licenses.deny.length - 4}` : p.licenses.deny.join(', ')}`)
     if (p.licenses?.missing === 'deny') r.push('an SBOM')
@@ -135,7 +161,7 @@
           <div class="min-w-0 flex-1">
             <p class="mono text-[13.5px] font-medium">{p.name}</p>
             <p class="text-[12.5px] text-muted">
-              {#if p.environments?.length}{#each p.environments as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each}{:else}all environments{/if} · {rules(p)}
+              {#if p.projects?.length}{#each p.projects as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each} · {/if}{#if p.environments?.length}{#each p.environments as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each}{:else}all environments{/if} · {rules(p)}
             </p>
           </div>
           <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={busy} onclick={() => edit(i)} aria-label="Edit the policy {p.name}">Edit</button>
@@ -176,6 +202,9 @@
           <Field label="Environments" id="pol-envs" hint="Names, comma separated; empty: all">
             <input id="pol-envs" class="input mono" bind:value={f.envText} placeholder="production" />
           </Field>
+          <Field label="Projects" id="pol-projects" error={tried ? err.projects : ''} hint="Names, comma separated; !name leaves one out; empty: all">
+            <input id="pol-projects" class="input mono" bind:value={f.projects} placeholder="!ml" autocomplete="off" spellcheck="false" aria-invalid={tried && !!err.projects} />
+          </Field>
         {/if}
       </div>
       <Choice label="When a save breaks it" bind:value={f.mode} options={[
@@ -196,6 +225,18 @@
         <Field label="Allowed registries" id="pol-reg-{project}" hint="Image prefixes, comma separated: ghcr.io/acme/. Built images are not checked.">
           <input id="pol-reg-{project}" class="input mono" bind:value={f.registries} placeholder="ghcr.io/acme/" />
         </Field>
+        <Field label="Allowed node pools" id="pol-pools-{project}" error={tried ? err.node_pools : ''} hint={'Pools services, cron jobs, one-off runs and databases may run in: names or globs, {project} for the project\'s name. default is where everything without a placement runs; leave it out to require a pool.'}>
+          <input id="pol-pools-{project}" class="input mono" bind:value={f.node_pools} placeholder={'default, {project}'} autocomplete="off" spellcheck="false" aria-invalid={tried && !!err.node_pools} />
+        </Field>
+        {#if pools.length}
+          <div class="-mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Node pools of the cluster">
+            <span class="text-[12px] text-muted">Pools:</span>
+            {#each [...pools.map((x) => x.name), ...(envs ? [] : ['{project}'])] as n (n)}
+              {@const on = split(f.node_pools).includes(n)}
+              <button type="button" class="chip mono cursor-pointer text-[12px] {on ? '!border-accent !text-ink' : ''}" aria-pressed={on} onclick={() => addPool(n)}>{#if on}<Icon name="check" class="size-3" />{/if}{n}</button>
+            {/each}
+          </div>
+        {/if}
         <div class="grid gap-3 sm:grid-cols-2">
           {#each [['no_latest', 'A tag, not latest', 'Images name a tag other than latest'], ['digest', 'Pinned by digest', 'Images as name@sha256:…'], ['verify', 'Verified deploys', 'Services with domains check each deploy'], ['backups', 'Backups', 'Databases and apps with volumes have a schedule']] as [k, t, sub] (k)}
             <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">

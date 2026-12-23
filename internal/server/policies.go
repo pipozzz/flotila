@@ -19,18 +19,19 @@ import (
 // flotila plan lists what a change would break.
 
 // policiesFor are the policies a project's saves are checked against:
-// the global ones, then the project's.
+// the global ones that cover it, then the project's (app.ForProject).
 func (s *Server) policiesFor(project string) ([]app.Policy, error) {
 	ps, err := s.store.GlobalPolicies()
 	if err != nil {
 		return nil, err
 	}
+	var own []app.Policy
 	if p, err := s.store.GetProject(project); err == nil {
-		ps = append(ps, p.Policies...)
+		own = p.Policies
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
-	return ps, nil
+	return app.ForProject(ps, project, own), nil
 }
 
 // appViolations checks a as it would be deployed (with defaults).
@@ -85,7 +86,7 @@ func (s *Server) putGlobalPolicies(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
-	if err := app.ValidatePolicies(body.Policies, nil); err != nil {
+	if err := app.ValidateGlobalPolicies(body.Policies); err != nil {
 		httpErr(w, 422, err)
 		return
 	}

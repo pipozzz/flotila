@@ -3519,7 +3519,7 @@ function systemMock(method, p, body) {
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/policies\/violations$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1]))
     if (!pr) fail(404, 'project not found')
-    const ps = [...globalPolicies, ...(pr.policies ?? [])]
+    const ps = mockPoliciesFor(pr)
     const findings = []
     const add = (kind, x, deny, warn) => { if (deny.length || warn.length) findings.push({ kind, id: x.id, environment: x.environment, ...(deny.length ? { deny } : {}), ...(warn.length ? { warn } : {}) }) }
     for (const a of apps.filter((x) => x.project === pr.name)) {
@@ -3531,6 +3531,7 @@ function systemMock(method, p, body) {
           if (po.max_memory_mb && sv.memory_mb > po.max_memory_mb) out.push(`${po.name}: service ${sv.name}: ${sv.memory_mb} MB memory, at most ${po.max_memory_mb}`)
           if (po.max_memory_max_mb && Math.max(sv.memory_max_mb ?? 0, sv.memory_mb) > po.max_memory_max_mb) out.push(`${po.name}: service ${sv.name}: may use ${Math.max(sv.memory_max_mb ?? 0, sv.memory_mb)} MB memory (memory_max_mb), at most ${po.max_memory_max_mb}`)
           if (po.verify && a.domains?.length && sv.port && !sv.verify) out.push(`${po.name}: service ${sv.name}: set verify (deploy verification)`)
+          if (po.node_pools) for (const pool of mockPools(sv.placement)) if (!mockPoolOK(po.node_pools, pool)) out.push(`${po.name}: service ${sv.name}: runs in node pool ${pool}, allowed: ${po.node_pools.join(', ')}`)
         }
         if (po.no_latest && !a.source && /:latest$|^[^:]+$/.test(a.image ?? '')) out.push(`${po.name}: image ${a.image}: give a version tag, not latest`)
       }
@@ -3539,8 +3540,10 @@ function systemMock(method, p, body) {
     }
     for (const d of dbs.filter((x) => x.project === pr.name)) {
       const deny = []
-      for (const po of ps.filter((po) => po.backups && po.mode !== 'warn' && (!po.environments?.length || po.environments.includes(d.environment))))
-        if (!d.backup && d.kind !== 'redis') deny.push(`${po.name}: set a backup schedule`)
+      for (const po of ps.filter((po) => po.mode !== 'warn' && (!po.environments?.length || po.environments.includes(d.environment)))) {
+        if (po.backups && !d.backup && d.kind !== 'redis') deny.push(`${po.name}: set a backup schedule`)
+        if (po.node_pools) for (const pool of mockPools(d.placement)) if (!mockPoolOK(po.node_pools, pool)) deny.push(`${po.name}: runs in node pool ${pool}, allowed: ${po.node_pools.join(', ')}`)
+      }
       add('database', d, deny, [])
     }
     findings.sort((a, b) => (!!b.deny - !!a.deny) || a.id.localeCompare(b.id))
@@ -6965,7 +6968,16 @@ export function componentsMock(method, p, body) {
 }
 
 // ---- guardrail policies ----
-let globalPolicies = [{ name: 'tags', mode: 'warn', no_latest: true }]
+let globalPolicies = [{ name: 'tags', mode: 'warn', no_latest: true }, { name: 'pools', projects: ['!ml'], node_pools: ['default', 'workers', '{project}'] }]
+// mockPoliciesFor: the global policies covering a project, then its own,
+// {project} in node pool patterns replaced (app.ForProject).
+function mockPoliciesFor(pr) {
+  const covers = (po) => { const inc = (po.projects ?? []).filter((x) => !x.startsWith('!')); return !(po.projects ?? []).includes('!' + pr.name) && (!inc.length || inc.includes(pr.name)) }
+  return [...globalPolicies.filter(covers), ...(pr.policies ?? [])].map((po) => (po.node_pools ? { ...po, node_pools: po.node_pools.map((x) => x.replaceAll('{project}', pr.name)) } : po))
+}
+// mockPoolOK: pool matches a pattern (* and ?).
+const mockPoolOK = (pats, pool) => pats.some((x) => new RegExp('^' + x.replace(/[*?]/g, (c) => (c === '*' ? '.*' : '.')) + '$').test(pool))
+const mockPools = (pl) => (!pl?.pool || pl.pool === 'default' ? ['default'] : pl.prefer ? [pl.pool, 'default'] : [pl.pool])
 function mockCheckPolicies(ps, envs) {
   const seen = new Set()
   for (const [i, po] of (ps ?? []).entries()) {
@@ -6980,7 +6992,9 @@ function mockCheckPolicies(ps, envs) {
       if (l.missing && !['warn', 'deny', 'allow'].includes(l.missing)) fail(422, `policy ${po.name}: licenses: missing: warn, deny or allow`)
       if (!l.allow?.length && !l.deny?.length && l.missing !== 'deny') fail(422, `policy ${po.name}: licenses: set allow or deny (or missing: deny)`)
     }
-    if (!(po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups || po.licenses)) fail(422, `policy ${po.name}: no rules`)
+    if (po.projects?.length && envs) fail(422, `policy ${po.name}: projects: only in global policies (a project's own cover that project)`)
+    for (const x of po.node_pools ?? []) if (!/^[a-zA-Z0-9_*?-]*$/.test(x.replaceAll('{project}', '')) || !x) fail(422, `policy ${po.name}: node_pools "${x}": a pool name or glob of letters, digits, -, _, * and ?, or {project}`)
+    if (!(po.node_pools?.length || po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups || po.licenses)) fail(422, `policy ${po.name}: no rules`)
   }
 }
 

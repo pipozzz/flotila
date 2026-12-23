@@ -178,6 +178,7 @@ Optional:
 - `min_instances` (Number) Services with a port run at least this many instances (autoscaled: the minimum).
 - `mode` (String) deny (default) or warn.
 - `no_latest` (Boolean) Images name a tag other than latest.
+- `node_pools` (List of String) Node pools the project's services, one-off jobs and databases may run in: names or globs with * and ?, {project} for the project's name. default is the pool of everything without a placement; list it to allow that.
 - `registries` (List of String) An app's image starts with one of these prefixes, e.g. ghcr.io/acme/ (built images are not checked).
 - `verify` (Boolean) Services with domains verify their deploys.
 

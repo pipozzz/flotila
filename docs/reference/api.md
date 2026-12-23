@@ -424,7 +424,10 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  not PagerDuty; omitted keeps it, {} removes it), see
                                  [Digests](/guide/notifications#digests)
 GET    /api/policies             {"policies":[…]}: the global policies, for every project
-PUT    /api/policies             {"policies":[…]}: replace them (admin)
+                                 (or the "projects" a policy names; "!name" leaves one out)
+PUT    /api/policies             {"policies":[…]}: replace them (admin); rules include
+                                 "node_pools": ["default","{project}","gpu-*"], see
+                                 [node pools](/guide/policies#node-pools)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
                                  "database","id","environment","deny":[…],"warn":[…]}]}: what
                                  breaks the policies now (refused or warned on its next save;

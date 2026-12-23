@@ -279,9 +279,9 @@ We state these so you can plan around them. Some are planned work in the
   added capabilities or host paths for apps, but it does not run
   containers in user namespaces or a sandboxed runtime either. To keep
   projects apart, give them their own nodes with
-  [node pools](/guide/placement). Pools are not reserved per project:
-  any deployer may place an app in any pool, so only trusted projects
-  should share a cluster.
+  [node pools](/guide/placement). Pools isolate projects only with a
+  [`node_pools` policy](/guide/policies#node-pools): without one any
+  deployer may place an app in any pool.
 - **A flat network.** Containers reach every task port on the private
   network. flotila has no network policy or service mesh between apps or
   projects.
@@ -324,7 +324,8 @@ The steps in order, each with its guide:
    [IP-limited](/guide/sign-in#token-ip-allowlists) tokens or
    [keyless CI deploys](/guide/ci), never the root token.
 7. Put projects that must not share a kernel on their own
-   [node pools](/guide/placement).
+   [node pools](/guide/placement), reserved by a global
+   [`node_pools` policy](/guide/policies#node-pools).
 8. Turn on [terminal recording](/guide/terminal-recording) requirements for
    production projects.
 9. Set a [backup repository](/guide/database-backups#the-backup-repository)
