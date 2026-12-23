@@ -171,7 +171,7 @@
       {#each data.channels as c (c.name)}
         {@const k = kindOf(c.kind)}
         <li class="card flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
-          <span class="flex size-10 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold text-white" style="background:{k.swatch}">{k.short}</span>
+          <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold text-white" style="background:{k.swatch}">{k.short}</span>
           <div class="min-w-0 flex-1 basis-56">
             <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{k.title}</span>
               {#if c.templates && Object.keys(c.templates).length}{@const n = Object.keys(c.templates).length}<span class="chip ml-1 !text-[11px]" title="Message templates: {Object.keys(c.templates).join(', ')}"><Icon name="code" class="size-3" />{n} template{n === 1 ? '' : 's'}</span>{/if}</p>

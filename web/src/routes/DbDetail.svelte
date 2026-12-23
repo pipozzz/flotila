@@ -82,8 +82,13 @@
     ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
     ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
+  let revealBtn = $state()
   async function loadCreds() {
-    try { creds = await api.dbCredentials(id) } catch (e) { toast(e.message, 'bad') }
+    try {
+      creds = await api.dbCredentials(id)
+      // The button that asked is gone: keep keyboard focus in the card.
+      queueMicrotask(() => revealBtn?.focus())
+    } catch (e) { toast(e.message, 'bad') }
   }
   const mask = (s) => (reveal ? s : s.replace(/:([^:@/]+)@/, ':••••••••@'))
 
@@ -155,7 +160,7 @@
       <span aria-current="page" class="text-ink">{ids.name}</span>
     </nav>
     <div class="mt-3 flex flex-wrap items-center gap-4">
-      <span class="mono flex size-12 items-center justify-center rounded-2xl text-[15px] font-bold text-white" style="background:linear-gradient(135deg,{k.color},color-mix(in oklab,{k.color} 60%,black));box-shadow:0 10px 24px -10px {k.color}">{k.short}</span>
+      <span aria-hidden="true" class="mono flex size-12 items-center justify-center rounded-2xl text-[15px] font-bold text-white" style="background:linear-gradient(135deg,{k.color},color-mix(in oklab,{k.color} 60%,black));box-shadow:0 10px 24px -10px {k.color}">{k.short}</span>
       <div>
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{sum?.name ?? ids.name}</h1>
@@ -324,7 +329,7 @@
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">
             <h2 id="h-conn" class="text-[14px] font-semibold">Connection</h2>
-            {#if creds}<button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => (reveal = !reveal)}><Icon name="eye" class="size-3.5" />{reveal ? 'Hide' : 'Reveal'}</button>{/if}
+            {#if creds}<button bind:this={revealBtn} type="button" class="btn-ghost h-7 text-[12px]" aria-pressed={reveal} onclick={() => (reveal = !reveal)}><Icon name="eye" class="size-3.5" />{reveal ? 'Hide' : 'Reveal'}</button>{/if}
           </div>
           {#if creds}
             <dl class="mt-3 space-y-2 text-[13px]">

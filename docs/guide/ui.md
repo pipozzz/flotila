@@ -150,6 +150,76 @@ in `.github/workflows/ci.yml`: build the UI, run `node test/ui/visual.mjs`
 with `CHROME` set to that wrapper (Docker is on GitHub's runners), and
 upload `test/ui/visual/out/` as an artifact when it fails.
 
+## Accessibility
+
+The UI aims at WCAG 2.1 AA and works without a mouse:
+
+- **Keyboard.** Every control is a real button, link or field in the tab
+  order, with a visible focus ring (the accent outline, or the field's
+  glow). "Skip to content" is the first stop. The tabs of an app, a
+  database and a project's environments move with the arrow keys. Dialogs take focus
+  when they open, keep Tab and Shift+Tab inside, close on Escape and give
+  focus back to the button that opened them, or to the first control of
+  its card when that button is gone (after turning on two-factor sign-in,
+  "Set up" becomes "Turn off"). The command palette (⌘K, Ctrl+K or `/`)
+  does the same. On narrow screens the menu is out of the tab order until
+  it is opened; opening moves focus in and Escape closes it.
+- **Names and roles.** Icon-only buttons have an `aria-label`, fields a
+  label, tabs `role=tab` with `aria-selected`, toggles ("Show past",
+  section headers, "More events") `aria-expanded`, show/hide of a secret
+  `aria-pressed`, the sidebar's current page `aria-current`. Brand
+  monograms next to a name are hidden from screen readers.
+- **Announcements.** Toasts are read out from a live region that is
+  always on the page; a failure is an alert.
+- **Contrast.** Text and status colours keep 4.5:1 on every surface and on
+  their own tinted chips in both themes: the design tokens in
+  `web/src/app.css` (`--muted`, `--faint`, `--accent`, `--ok`, `--warn`,
+  `--bad`, `--info`) were chosen for it, so new UI that uses them stays
+  readable. Status is never colour alone (an icon and a word).
+- **Charts.** A chart is an image with its title as the name, a summary of
+  each series (now, lowest, highest) and a table of up to 24 points for
+  screen readers; uptime bars name their period, the flame graph is
+  driven with the arrow keys and describes the frame in focus.
+
+### The accessibility check
+
+`test/ui/a11y.mjs` checks the demo (`?mock`) in headless Chrome, in the
+light and the dark theme: every page of the sidebar, the projects'
+environments and dashboards, the account page, project settings, an app
+and a database with each of their tabs, the app and database forms and
+Setup on a fresh cluster.
+
+```sh
+(cd web && npm ci && npm run build)
+node test/ui/a11y.mjs                       # everything, about 2.5 minutes
+node test/ui/a11y.mjs --theme dark users    # one theme, pages whose name has "users"
+node test/ui/a11y.mjs --no-keyboard         # static checks only
+node test/ui/a11y.mjs --list                # the pages and dialogs it visits
+```
+
+On each page an injected script and the accessibility tree
+(`Accessibility.getFullAXTree`) find: controls and images without an
+accessible name, `<img>` without `alt`, duplicate ids, a missing `<main>`
+or `<h1>`, ARIA references to missing elements, tabs outside a tablist or
+without `aria-selected`, menus without items, disclosures (a chevron, a
+"Show …" button) without `aria-expanded`, click handlers on elements the
+keyboard cannot reach, no live region, and text under the WCAG AA
+contrast ratio, computed from the text's colour over the backgrounds
+behind it (opacity included; disabled controls, text on images and the
+text of a `role=img` skipped). In the light theme it then presses Tab
+through each page: every visible control must be reached, look different
+with focus, and not be off screen (also at 390 px, with the menu). The
+main dialogs (command palette, new project, add user, pause, clone and
+delete an app, delete a database, revoke a token, two-factor setup) are
+opened with Enter and checked for focus moving in, Tab staying inside,
+Escape and where focus goes back.
+
+It exits 1 on any violation not in `test/ui/a11y-allow.json`, a list of
+`{rule, page, match, reason}` (page and match are substrings of the
+reported page and element); every entry needs a reason, and an entry that
+no longer matches anything fails the run too, so the list stays honest.
+Chrome comes from `CHROME` like the other scripts in `test/ui/`.
+
 ## Large fleets
 
 The UI stays quick with hundreds of apps and databases:

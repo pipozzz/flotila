@@ -74,7 +74,7 @@
           {#if can.deploy(id)}
             <span class="ml-auto flex items-center gap-2">
               <span class="text-[12px] text-muted">traffic</span>
-              <span class="w-36"><Stepper id="cw-{s.service}" bind:value={weights[s.service]} min={0} max={100} step={5} suffix="%" /></span>
+              <span class="w-36"><Stepper id="cw-{s.service}" label="Traffic to the new version of {s.service} in %" bind:value={weights[s.service]} min={0} max={100} step={5} suffix="%" /></span>
               <button type="button" class="btn-outline h-8 px-2.5 text-[12px]" onclick={() => setWeight(s.service)} disabled={busy || +weights[s.service] === s.weight}>Set</button>
             </span>
           {:else}

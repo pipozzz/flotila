@@ -7,7 +7,8 @@
     "build": "vite build",
     "check": "svelte-check",
     "demo": "vite build -c vite.demo.config.js",
-    "visual": "node ../test/ui/visual.mjs"
+    "visual": "node ../test/ui/visual.mjs",
+    "a11y": "node ../test/ui/a11y.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.1",

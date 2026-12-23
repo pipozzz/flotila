@@ -68,7 +68,7 @@
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
     <h2 id="h-maint" class="text-[14px] font-semibold">Maintenance</h2>
     <span class="mr-auto text-[12px] text-faint">Windows drain a node and bring it back; node_down alerts are muted meanwhile. Schedule one from a node's Maintenance button.</span>
-    {#if recent.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => (showRecent = !showRecent)}>{showRecent ? 'Hide' : 'Show'} past windows</button>{/if}
+    {#if recent.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={showRecent} onclick={() => (showRecent = !showRecent)}>{showRecent ? 'Hide' : 'Show'} past windows</button>{/if}
   </div>
   {#if error}<ErrorState error={error} retry={() => load()} compact class="m-3" />{/if}
   {#if open.length || (showRecent && recent.length)}

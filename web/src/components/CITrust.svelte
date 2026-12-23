@@ -89,7 +89,7 @@ jobs:
     <div class="min-w-0 flex-1">
       <h2 id="h-ci" class="text-[15px] font-semibold">CI deploys without a stored token</h2>
       <p class="mt-0.5 text-[13px] text-muted">Trust the OIDC tokens GitHub Actions or GitLab CI give their jobs: a job whose repository and branch match a rule gets a token for this project that lasts minutes. No API token to store in the CI, rotate or leak.
-        <button type="button" class="text-accent hover:underline" onclick={() => (showSnippet = !showSnippet)}>{showSnippet ? 'Hide' : 'Show'} a GitHub Actions example</button></p>
+        <button type="button" class="text-accent hover:underline" aria-expanded={showSnippet} onclick={() => (showSnippet = !showSnippet)}>{showSnippet ? 'Hide' : 'Show'} a GitHub Actions example</button></p>
     </div>
     {#if can.admin(project) && !open}<button type="button" class="btn-outline h-8 shrink-0" onclick={start}><Icon name="plus" class="size-3.5" />Add rule</button>{/if}
   </div>

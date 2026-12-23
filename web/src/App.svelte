@@ -91,6 +91,25 @@
   const blocked = $derived(twoFactor?.status === 'blocked')
   $effect(() => { if (session.me && !blocked) startPolling(); else stopPolling() })
   $effect(() => { route.current; navOpen = false })
+  // Narrow screens: the sidebar is off screen until opened, and then out of
+  // the tab order (inert); opening it moves focus in, Escape closes it and
+  // focus goes back to the menu button.
+  let wide = $state(true)
+  let menuBtn = $state(), asideEl = $state()
+  $effect(() => {
+    const mq = matchMedia('(min-width: 1024px)')
+    const f = () => (wide = mq.matches)
+    f(); mq.addEventListener('change', f)
+    return () => mq.removeEventListener('change', f)
+  })
+  function openNav() {
+    navOpen = true
+    queueMicrotask(() => asideEl?.querySelector('nav a, nav button')?.focus())
+  }
+  function closeNav() {
+    navOpen = false
+    queueMicrotask(() => menuBtn?.focus())
+  }
 
   async function logout() {
     try { await api.logout() } catch {}
@@ -158,6 +177,8 @@
   </h2>
 {/snippet}
 
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && navOpen && !wide && !document.querySelector('dialog[open],[role=dialog][aria-modal=true]')) closeNav() }} />
+
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-pop">Skip to content</a>
 
 {#if !session.checked}
@@ -168,7 +189,7 @@
   <Login />
 {:else}
   <div class="flex min-h-screen">
-    <aside class="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-surface transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full'}" aria-label="Navigation">
+    <aside bind:this={asideEl} id="sidebar" inert={!wide && !navOpen} class="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-surface transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full'}" aria-label="Navigation">
       <div class="flex h-14 items-center gap-2.5 px-4">
         <Logo />
         <span class="text-[15px] font-semibold tracking-tight">flotila</span>
@@ -274,12 +295,12 @@
       </div>
     </aside>
     {#if navOpen}
-      <button type="button" aria-label="Close menu" class="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] lg:hidden" onclick={() => (navOpen = false)}></button>
+      <button type="button" aria-label="Close menu" tabindex="-1" class="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] lg:hidden" onclick={closeNav}></button>
     {/if}
 
     <div class="flex min-w-0 flex-1 flex-col">
       <header class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/75 px-4 backdrop-blur-xl sm:px-6">
-        <button type="button" class="btn-ghost size-8 px-0 lg:hidden" aria-label="Open menu" aria-expanded={navOpen} onclick={() => (navOpen = true)}>
+        <button bind:this={menuBtn} type="button" class="btn-ghost size-8 px-0 lg:hidden" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onclick={openNav}>
           <Icon name="menu" />
         </button>
         <div class="flex-1"></div>

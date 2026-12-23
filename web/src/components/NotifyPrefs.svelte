@@ -84,7 +84,7 @@
               {#each common as [v, l] (v)}
                 <label class="flex items-center gap-1.5"><input type="checkbox" checked={s.events.includes(v)} onchange={() => toggle(s.events, v)} />{l}</label>
               {/each}
-              <button type="button" class="text-[12.5px] text-accent hover:underline" onclick={() => (more[i] = !more[i])}>{more[i] ? 'Fewer events' : `More events${s.events.some((e) => others.includes(e)) ? ` (${s.events.filter((e) => others.includes(e)).length})` : ''}`}</button>
+              <button type="button" class="text-[12.5px] text-accent hover:underline" aria-expanded={!!more[i]} onclick={() => (more[i] = !more[i])}>{more[i] ? 'Fewer events' : `More events${s.events.some((e) => others.includes(e)) ? ` (${s.events.filter((e) => others.includes(e)).length})` : ''}`}</button>
             </div>
             {#if more[i]}
               <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px]">

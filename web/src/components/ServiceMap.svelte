@@ -130,10 +130,10 @@
         </div>
       </div>
       <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-muted">
-        <span class="flex items-center gap-1.5"><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--accent)" stroke-width="2" /></svg>route</span>
-        <span class="flex items-center gap-1.5"><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--muted)" stroke-width="2" /></svg>database link</span>
-        <span class="flex items-center gap-1.5"><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 4" /></svg>env reference</span>
-        <span class="flex items-center gap-1.5"><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--info)" stroke-width="2" stroke-dasharray="2 4" /></svg>traced calls (red: 5% errors or more)</span>
+        <span class="flex items-center gap-1.5"><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--accent)" stroke-width="2" /></svg>route</span>
+        <span class="flex items-center gap-1.5"><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--muted)" stroke-width="2" /></svg>database link</span>
+        <span class="flex items-center gap-1.5"><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 4" /></svg>env reference</span>
+        <span class="flex items-center gap-1.5"><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke="var(--info)" stroke-width="2" stroke-dasharray="2 4" /></svg>traced calls (red: 5% errors or more)</span>
         {#if m.traces !== 'on'}<span class="text-faint">{m.traces === 'off' ? 'Tracing is off: no traced calls.' : `Traces: ${m.traces_error}`}</span>{/if}
       </div>
       {#if hover !== null}

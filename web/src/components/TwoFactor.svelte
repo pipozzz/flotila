@@ -25,7 +25,8 @@
     const q = qrcode(0, 'M')
     q.addData(text)
     q.make()
-    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
+    // The wrapper is the image (role=img with a label); the svg is its picture.
+    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }).replace('<svg ', '<svg aria-hidden="true" ')
   }
 
   async function start() {

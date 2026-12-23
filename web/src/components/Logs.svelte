@@ -91,16 +91,16 @@
   </div>
   <!-- Scrollable region must be keyboard-focusable (WCAG 2.1.1). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div bind:this={box} onscroll={() => (stick = box.scrollHeight - box.scrollTop - box.clientHeight < 24)}
+  <div bind:this={box} onscroll={(e) => { const b = e.currentTarget; stick = b.scrollHeight - b.scrollTop - b.clientHeight < 24 }}
     class="mono h-[60vh] min-h-[320px] overflow-auto bg-[#07090d] px-0 py-2 text-[12.5px] leading-[1.6] text-[#c9d3df]" role="log" aria-live="off" tabindex="0" aria-label="Logs">
     {#each shown as l, i}
       {@const lv = level(l)}
       <div class="flex gap-3 px-3 hover:bg-white/[.03] {lv === 'bad' ? 'bg-[#fb7185]/[.07] text-[#fda4af]' : lv === 'warn' ? 'text-[#fcd34d]' : ''}">
-        <span class="w-10 shrink-0 select-none text-right text-[#3b4757]">{i + 1}</span>
+        <span class="w-10 shrink-0 select-none text-right text-[#7c8798]">{i + 1}</span>
         <span class={wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}>{l}</span>
       </div>
     {:else}
-      <p class="px-4 py-6 text-[#5d6878]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter ? 'No line matches the filter.' : 'No output from this instance yet.'}</p>
+      <p class="px-4 py-6 text-[#848fa0]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter ? 'No line matches the filter.' : 'No output from this instance yet.'}</p>
     {/each}
   </div>
   <div class="flex items-center gap-2 border-t border-line px-3 py-1.5 text-[11.5px] text-faint">

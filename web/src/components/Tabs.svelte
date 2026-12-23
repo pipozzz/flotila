@@ -2,7 +2,7 @@
   // Route-backed tabs (links), with arrow-key movement.
   import Icon from './Icon.svelte'
   import { go } from '../lib/router.svelte.js'
-  let { tabs, active } = $props() // tabs: [{key,label,icon,href}]
+  let { tabs, active, label = 'Sections' } = $props() // tabs: [{key,label,icon,href}]
   let els = []
   function key(e, i) {
     const n = tabs.length
@@ -12,7 +12,7 @@
   }
 </script>
 
-<div role="tablist" class="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
+<div role="tablist" aria-label={label} class="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
   {#each tabs as t, i (t.key)}
     {@const sel = t.key === active}
     <a bind:this={els[i]} role="tab" href={t.href} aria-selected={sel} tabindex={sel ? 0 : -1} onkeydown={(e) => key(e, i)}

@@ -51,7 +51,7 @@
     const q = qrcode(0, 'M')
     q.addData(text)
     q.make()
-    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
+    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }).replace('<svg ', '<svg aria-hidden="true" ')
   }
 
   async function submit(e) {
