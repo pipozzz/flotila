@@ -13,7 +13,7 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
-## [0.25.0] - 2026-12-22
+## [0.25.0] - 2026-12-23
 
 Verified in the real world: the install, a three-server cluster, upgrades
 through releases and disaster recovery were run end to end on bare
