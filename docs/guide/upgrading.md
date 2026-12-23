@@ -71,6 +71,11 @@ registry](/guide/builds#the-build-registry) learn its address when
 bootstrap.sh runs again on them (from v0.25.0): run it on every node after
 the first.
 
+Upgrading to a release with the [outbound request
+guard](/guide/hardening#outbound-requests) keeps the kinds that already had
+private targets (webhooks, uptime checks, contacts, GitOps URLs, log
+drains) allowed; review them in Hardening.
+
 Some releases change what flotila puts in app jobs. An app then gets a new
 job version at its next deploy, not during the upgrade itself.
 

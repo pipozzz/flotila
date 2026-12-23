@@ -336,7 +336,11 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   job does on a node (edge probes, database imports, log drains through
   the collector) is checked when saved only. Tests reach their fakes on
   127.0.0.1 through `AllowLoopbackForTests`, set from `_test.go` files,
-  so a production binary cannot turn it on.
+  so a production binary cannot turn it on. Upgrades must not break what
+  worked: migration 3 fills the policy record once (only while it is
+  missing) with the kinds whose stored targets already name a private
+  address or a name resolving to one, and writes it even with none, so a
+  fresh cluster ends with nothing allowed and a rerun changes nothing.
 
 - **Components** are a fixed list in the control plane (job ID, namespace,
   what needs it), not discovered from job meta: the page must also show

@@ -229,6 +229,22 @@ var lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
+// Resolve resolves a name like the guarded dialers do (an IP literal is
+// itself).
+func Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
+	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return []netip.Addr{a.Unmap()}, nil
+	}
+	return lookup(ctx, host)
+}
+
+// NeedsPrivate: the address is one only a policy with private networks
+// reaches (never what every policy refuses: loopback, metadata, ...).
+func NeedsPrivate(a netip.Addr) bool {
+	ap := netip.AddrPortFrom(a.Unmap(), 0)
+	return Public.CheckAddr(ap) != nil && Private.CheckAddr(ap) == nil
+}
+
 // SetLookupForTests replaces name resolution (a fake rebinding DNS) and
 // returns a function that restores it. Tests only.
 func SetLookupForTests(f func(ctx context.Context, host string) ([]netip.Addr, error)) (restore func()) {

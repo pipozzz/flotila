@@ -243,6 +243,12 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" https://admin.example.com/api/hard
   -d '{"outbound_private": ["checks"]}'
 ```
 
+Upgrading keeps the kinds that already had private targets allowed: the
+upgrade's schema migration allows each kind whose saved webhooks, checks,
+contacts, GitOps URLs or log drains named a private address (or a name
+resolving to one) and records it as a `hardening_changed` event; review
+them in Hardening. A fresh cluster starts with none allowed.
+
 Saving a URL that names a refused address answers 422 at once; a name
 that resolves to one fails when flotila connects (the check result, the
 webhook delivery or the notification error says `refused address …`).

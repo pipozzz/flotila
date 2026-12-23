@@ -301,3 +301,64 @@ func TestCheckHostPort(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMigrateOutbound(t *testing.T) {
+	fakeDNS(t)
+	var down atomic.Bool
+	nc, _, done := fakeFeatureNomad(t, nil, &down)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+
+	// A fresh cluster: the record is written with no kinds.
+	if err := s.migrateOutbound(); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.store.GetVar("default", outboundPath); v == nil || v["private"] != "" {
+		t.Fatalf("fresh: %v", v)
+	}
+	s.store.PutVar("default", outboundPath, nil)
+
+	// An upgrade: a private webhook, a public check, a contact on a name
+	// that resolves to metadata (refused always: allows nothing), a GitOps
+	// URL that does not resolve.
+	if err := s.store.PutWebhook(&store.Webhook{ID: "shop--ci", Project: "shop", Name: "ci", URL: "http://10.0.0.5/hook"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutCheck(&store.Check{ID: "shop--web", Project: "shop", Name: "web", Type: "http", Target: "https://192.0.2.10/"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutContacts("ana", []store.Contact{{Kind: "webhook", URL: "http://meta.example/x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.migrateOutbound(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.readOutbound()
+	if err != nil || len(got) != 1 || got[0] != outWebhooks {
+		t.Fatalf("after the upgrade: %v %v", got, err)
+	}
+	// A rerun changes nothing, also with a private check added since.
+	if err := s.store.PutCheck(&store.Check{ID: "shop--db", Project: "shop", Name: "db", Type: "tcp", Target: "private.example:5432"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.migrateOutbound(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.readOutbound(); len(got) != 1 || got[0] != outWebhooks {
+		t.Fatalf("rerun: %v", got)
+	}
+	if migrations[len(migrations)-1].to != SchemaVersion || SchemaVersion != 3 {
+		t.Fatalf("migration not appended: %d", SchemaVersion)
+	}
+}
+
+func TestTargetNeedsPrivate(t *testing.T) {
+	fakeDNS(t)
+	for target, want := range map[string]bool{"http://10.0.0.5/": true, "tcp://private.example:5432": true, "dns://192.168.1.1:53": true,
+		"http://meta.example/": false, "http://169.254.169.254/": false, "https://192.0.2.10/": false, "http://nope.example/": false,
+		"tcp://127.0.0.1:22": false, "": false} {
+		if got := targetNeedsPrivate(target); got != want {
+			t.Errorf("%q: %v, want %v", target, got, want)
+		}
+	}
+}

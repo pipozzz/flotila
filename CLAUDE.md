@@ -1460,7 +1460,9 @@ s3check), opt-in classes `webhooks`/`checks`/`contacts`/`gitops`/
 (`flotila/outbound-policy`, cached 30 s), save-time 422s via `CheckURL`/
 `checkHostPort` (also edge probes, drains, database imports); tests:
 `AllowLoopbackForTests` in `netguard_hook_test.go` per package,
-`strictNet(t)`, `SetLookupForTests` for rebinding; `server/outbound.go`,
+`strictNet(t)`, `SetLookupForTests` for rebinding; migration 3
+`migrateOutbound` allows on upgrade the kinds that had private targets,
+record written once even empty; `server/outbound.go`,
 Hardening card, docs/guide/hardening.md#outbound-requests).
 
 What is planned next: the open GitHub issues.
