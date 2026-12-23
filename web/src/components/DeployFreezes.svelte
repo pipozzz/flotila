@@ -71,7 +71,7 @@
   {#if envs.some((e) => p.frozen?.[e])}
     <ul class="mt-4 grid gap-1.5">
       {#each envs.filter((e) => p.frozen?.[e]) as e (e)}
-        <li class="flex items-center gap-2 rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn"><Icon name="lock" class="size-3.5" /><span><span class="mono font-medium">{e}</span> is frozen until {untilText(p.frozen[e].until)}{#if p.frozen[e].reason} ({p.frozen[e].reason}){/if}</span></li>
+        <li class="flex items-center gap-2 rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn"><Icon name="lock" class="size-3.5" /><span><span class="mono font-medium">{e}</span> is frozen until {untilText(p.frozen[e].until)}{#if p.frozen[e].reason}{' '}({p.frozen[e].reason}){/if}</span></li>
       {/each}
     </ul>
   {/if}
@@ -84,7 +84,7 @@
           <div class="min-w-0 flex-1">
             <p class="text-[13.5px] font-medium">{windowText(f)}</p>
             <p class="text-[12.5px] text-muted">
-              {#if f.environments?.length}{#each f.environments as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each}{:else}all environments{/if}{#if f.reason} · {f.reason}{/if}
+              {#if f.environments?.length}{#each f.environments as e, k (e)}{k ? ', ' : ''}<span class="mono">{e}</span>{/each}{:else}all environments{/if}{#if f.reason}{' '}· {f.reason}{/if}
             </p>
           </div>
           <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" disabled={busy} onclick={() => remove(i)} aria-label="Remove the window {windowText(f)}"><Icon name="x" class="size-3.5" />Remove</button>

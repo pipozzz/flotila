@@ -211,7 +211,7 @@
                   <td class="px-3 py-2.5">
                     {#if s.id}
                       <a href={href.app(s.id)} class="mono block max-w-[16rem] truncate text-[12.5px] hover:text-accent" title={s.image || 'not built yet'}>{s.image || '(not built yet)'}</a>
-                      {#if d}<span class="mt-0.5 flex items-center gap-1 text-[12px] {d.tone}" title={s.deploy_reason || (s.healthy_since ? `healthy since ${exact(s.healthy_since)}` : '')}><Icon name={d.icon} class="size-3" />{d.word}{#if s.healthy_since} <span class="text-faint">{ago(s.healthy_since).replace(' ago', '')}</span>{/if}</span>{/if}
+                      {#if d}<span class="mt-0.5 flex items-center gap-1 text-[12px] {d.tone}" title={s.deploy_reason || (s.healthy_since ? `healthy since ${exact(s.healthy_since)}` : '')}><Icon name={d.icon} class="size-3" />{d.word}{#if s.healthy_since}{' '}<span class="text-faint">{ago(s.healthy_since).replace(' ago', '')}</span>{/if}</span>{/if}
                     {:else}
                       <span class="text-[12.5px] text-faint">—</span>
                     {/if}

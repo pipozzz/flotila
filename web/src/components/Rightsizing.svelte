@@ -74,7 +74,7 @@
     <Skeleton kind="lines" rows={3} class="mt-4" />
   {:else}
     {#if r.savings.cpu || r.savings.memory_mb}
-      <p class="mt-4 text-[13px]">Applying every suggestion: <strong class="tabular-nums">{signed(r.savings.cpu, false)}</strong> CPU and <strong class="tabular-nums">{signed(r.savings.memory_mb, true)}</strong> memory reserved{#if r.quota} (against the project quota){/if}.</p>
+      <p class="mt-4 text-[13px]">Applying every suggestion: <strong class="tabular-nums">{signed(r.savings.cpu, false)}</strong> CPU and <strong class="tabular-nums">{signed(r.savings.memory_mb, true)}</strong> memory reserved{#if r.quota}{' '}(against the project quota){/if}.</p>
     {/if}
     <div class="mt-4 overflow-x-auto rounded-lg border border-line">
       <table class="w-full text-[13px]">
@@ -92,7 +92,7 @@
             <tr class="align-top">
               <td class="px-3 py-2">
                 {#if project}<a class="text-accent hover:underline" href={href.app(s.app, 'metrics')}>{appName(s.app)}</a> / {/if}<span class="font-medium">{s.service}</span>
-                <span class="block text-[11.5px] text-faint">{s.count} × {s.autoscaled ? 'autoscaled' : 'instances'}{#if s.oom_kills} · <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
+                <span class="block text-[11.5px] text-faint">{s.count} × {s.autoscaled ? 'autoscaled' : 'instances'}{#if s.oom_kills}{' '}· <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
               </td>
               {#each [[s.cpu, false], [s.memory, true]] as [x, mem], i (i)}
                 <td class="px-3 py-2 tabular-nums">

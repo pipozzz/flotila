@@ -44,7 +44,7 @@
 
 <div>
   <p class="text-[14px] font-medium">Configuration parameters</p>
-  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Engine settings from an allow list, set on the server's command line; the database page shows the values it runs with.{#if managed.length}{' '}flotila sets {managed.slice(0, 3).map((m) => m.name).join(', ')} and a few others itself.{/if}{#if editing && changed} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Engine settings from an allow list, set on the server's command line; the database page shows the values it runs with.{#if managed.length}{' '}flotila sets {managed.slice(0, 3).map((m) => m.name).join(', ')} and a few others itself.{/if}{#if editing && changed}{' '}<span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
   {#if loadError}
     <ErrorState error={loadError} retry={load} what="the parameters" compact class="mt-3" />
   {:else if defs}

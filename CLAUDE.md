@@ -1587,7 +1587,17 @@ the Settings tab's Environment variables card adds, replaces and removes
 one key (app or a service's) as one PATCH, values write-only,
 `EnvEdit.svelte`; cards' Edit links open the form at
 `#/apps/<id>/edit?section=`; an empty environment shows App/Template/
-Database cards and an "Import…" menu; docs/guide/env.md#change-one-variable).
+Database cards and an "Import…" menu; docs/guide/env.md#change-one-variable); UI polish (#608: `features`
+`rollouts`/`watches`/`oncall`/`incidents` in `GET /api/system` from
+paths alone for on-call (IDs `<project>--…`) and per-record projects of
+rollouts/watches re-read only when their modify index moves
+(`featureCache.recs`), nav items `empty: true` ("none yet"); the release
+line inside the sidebar's bordered footer; one-line banners on the app
+page that expand on click (`CompactBanner.svelte`); the template's "After
+the deploy" text with the form's values or a placeholder per missing
+value; Nomad words (allocation, job) replaced by "instance"/"platform
+service" with the Nomad term in a tooltip; `server/features.go`,
+`web/src/lib/nav.js`, docs/guide/ui.md).
 
 What is planned next: the open GitHub issues.
 

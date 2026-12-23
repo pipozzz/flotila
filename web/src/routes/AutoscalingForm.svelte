@@ -331,7 +331,7 @@
 
       <section class="card p-5 sm:p-6" aria-labelledby="h-when">
         <h2 id="h-when" class="flex items-center gap-2.5 text-[16px] font-semibold"><span class="flex size-6 items-center justify-center rounded-full bg-accent/10 text-[12px] text-accent">4</span>When</h2>
-        <p class="mt-1 text-[13px] text-muted">By what allocations reserve on the ready nodes (not live usage). A job that cannot be placed adds a node too. One change per cooldown.</p>
+        <p class="mt-1 text-[13px] text-muted">By what the running instances reserve on the ready nodes (not live usage). An instance that cannot be placed adds a node too. One change per cooldown.</p>
         {#if err('thresholds')}<p role="alert" class="mt-3 text-[13px] text-bad">{err('thresholds')}</p>{/if}
         <div class="mt-5 grid gap-5 sm:grid-cols-4">
           <Field label="Add at CPU" id="g-ucpu"><Stepper id="g-ucpu" bind:value={upCPU} min={1} max={100} suffix="%" /></Field>
@@ -339,7 +339,7 @@
           <Field label="Remove at CPU" id="g-dcpu" hint="Both under these."><Stepper id="g-dcpu" bind:value={downCPU} min={1} max={99} suffix="%" /></Field>
           <Field label="Remove at memory" id="g-dmem"><Stepper id="g-dmem" bind:value={downMem} min={1} max={99} suffix="%" /></Field>
           <Field label="Cooldown" id="g-cool"><Stepper id="g-cool" bind:value={cooldown} min={60} max={86400} step={60} suffix="s" /></Field>
-          <Field label="Drain deadline" id="g-drain" hint="Then remaining allocations stop."><Stepper id="g-drain" bind:value={drain} min={0} max={86400} step={60} suffix="s" /></Field>
+          <Field label="Drain deadline" id="g-drain" hint="Then the instances still on the node stop."><Stepper id="g-drain" bind:value={drain} min={0} max={86400} step={60} suffix="s" /></Field>
         </div>
       </section>
     </div>

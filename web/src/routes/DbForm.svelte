@@ -613,7 +613,7 @@
         {#if redisLike(kind)}
           <div>
             <p class="text-[14px] font-medium">Memory limit</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{dbKind[kind].label}'s own limit and what it does when the data reaches it. Without a limit {kind} grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0} <span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{dbKind[kind].label}'s own limit and what it does when the data reaches it. Without a limit {kind} grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0}{' '}<span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
             <div class="mt-4 grid gap-5 sm:grid-cols-2">
               <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for {kind} itself.">
                 <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
@@ -684,7 +684,7 @@
             <div class="flex items-start justify-between gap-4">
               <div>
                 <p class="text-[14px] font-medium">Password rotation</p>
-                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || redisLike(kind)} The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0} <span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
+                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || redisLike(kind)}{' '}The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0}{' '}<span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
               </div>
               <Toggle id="d-rotate" bind:checked={rotateOn} label="Password rotation" />
             </div>
@@ -772,7 +772,7 @@
         <div class="flex items-start justify-between gap-4">
           <div>
             <p class="text-[14px] font-medium">Refresh from another database</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restore the latest backup of another {kind} database of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This database's data is replaced each time. Not in a protected environment.{#if !refreshAdmin} Only the project's admins set or change it.{/if}</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restore the latest backup of another {kind} database of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This database's data is replaced each time. Not in a protected environment.{#if !refreshAdmin}{' '}Only the project's admins set or change it.{/if}</p>
           </div>
           <Toggle id="d-refresh" bind:checked={refreshOn} label="Refresh from another database" disabled={!refreshAdmin} />
         </div>

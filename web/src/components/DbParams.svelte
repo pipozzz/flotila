@@ -53,7 +53,7 @@
     {/if}
     {#if v.managed.length}
       <p class="border-t border-line px-5 py-2.5 text-[12px] text-faint">Set by flotila:
-        {#each v.managed as m, i (m.name)}{i ? ', ' : ''}<span class="mono" title={m.reason}>{m.name}</span>{#if m.current} = <span class="mono">{m.current}</span>{/if}{/each}.</p>
+        {#each v.managed as m, i (m.name)}{i ? ', ' : ''}<span class="mono" title={m.reason}>{m.name}</span>{#if m.current}{' '}= <span class="mono">{m.current}</span>{/if}{/each}.</p>
     {/if}
     <div class="border-t border-line px-5 py-2.5">
       <button type="button" class="text-[12.5px] text-accent hover:underline" aria-expanded={all} onclick={() => (all = !all)}>{all ? 'Hide' : 'Show'} the other {rest.length} parameters of the allow list</button>

@@ -45,6 +45,7 @@ the full text with links to the docs.
   up now) and move the rest into a keyboard-accessible **⋯** menu. An
   empty environment offers App, Template and Database with a small
   **Import…** menu (#606).
+- UI polish (#608): on a fresh cluster the sidebar leaves out Rollouts, Watches, Incidents and On-call until there is something in them (`GET /api/system` `features` gains `rollouts`, `watches`, `oncall`, `incidents`; the pages stay in the command palette); the release line no longer runs into the last sidebar item; freeze, approval and canary banners on the app page are one line each and expand on click (and "12:00 AM (holidays)" gets its space, as does text after a condition elsewhere in the UI, such as "acknowledged by"); the template's "After the deploy" card fills in the form's values as you type instead of showing `${domain}`; Nomad words in buttons and empty states (allocations, jobs) become plain ones with the Nomad term in a tooltip.
 
 ## [0.29.0] - 2026-12-23
 

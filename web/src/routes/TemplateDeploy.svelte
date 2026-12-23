@@ -29,6 +29,27 @@
 
   let name = $state('')
   let values = $state({})
+  // The template's notes with the form's values as they are typed (#608):
+  // a value not given yet, or a secret one, is a placeholder named after
+  // its field rather than a raw ${domain}.
+  const noteParts = $derived.by(() => {
+    if (!t?.notes) return []
+    const out = []
+    let last = 0
+    for (const m of t.notes.matchAll(/\$\{([a-z_][a-z0-9_]*)\}/g)) {
+      out.push({ text: t.notes.slice(last, m.index) })
+      last = m.index + m[0].length
+      const k = m[1], p = t.params?.find((x) => x.name === k)
+      const label = k === 'name' ? 'instance name' : (p?.title || k).toLowerCase()
+      const v = k === 'name' ? name.trim() : values[k]?.trim() || p?.default
+      if (p?.secret) out.push({ hole: label, title: 'The value you set in the form (not shown)' })
+      else if (v) out.push({ text: v })
+      else if (p || k === 'name') out.push({ hole: label, title: 'Filled in from the form' })
+      else out.push({ text: m[0] })
+    }
+    out.push({ text: t.notes.slice(last) })
+    return out
+  })
   let tried = $state(false)
   let busy = $state('') // 'preview' | 'deploy'
   let error = $state('')
@@ -199,12 +220,12 @@
               <li class="flex items-center gap-2"><span class="text-ok" aria-hidden="true">+</span><Icon name={c.kind === 'app' ? 'box' : 'db'} class="size-3.5 text-faint" /><span class="mono min-w-0 truncate {clash.includes(c.n) ? 'text-bad' : ''}">{c.n}</span><span class="ml-auto text-[11.5px] text-faint">{c.kind}</span></li>
             {/each}
           </ul>
-          <p class="mt-3 text-[12px] text-faint">Label <span class="mono">template={t.name}</span>{#if t.version} (and <span class="mono">template-version</span>){/if} on the app, so a rollout can upgrade every {t.title} at once.</p>
+          <p class="mt-3 text-[12px] text-faint">Label <span class="mono">template={t.name}</span>{#if t.version}{' '}(and <span class="mono">template-version</span>){/if} on the app, so a rollout can upgrade every {t.title} at once.</p>
         </section>
         {#if t.notes}
           <section class="card p-4 text-[12.5px] text-muted" aria-labelledby="h-after">
             <h2 id="h-after" class="label">After the deploy</h2>
-            <p class="mt-2">{t.notes.replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (m, k) => (k === 'name' ? name : values[k]?.trim() || t.params?.find((p) => p.name === k)?.default) || m)}</p>
+            <p class="mt-2">{#each noteParts as part, i (i)}{#if part.hole}<span class="rounded bg-surface-2 px-0.5 font-medium text-muted" title={part.title}>{part.hole}</span>{:else}{part.text}{/if}{/each}</p>
           </section>
         {/if}
       </aside>

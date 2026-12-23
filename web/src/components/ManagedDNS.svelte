@@ -60,7 +60,7 @@
     <div class="min-w-0 flex-1">
       <h3 id="h-mdns" class="flex flex-wrap items-center gap-2 text-[14px] font-semibold">DNS records
         {#if data}<span class="chip !text-[11px] {data.manage ? 'bg-ok/10 text-ok' : ''}">{data.manage ? 'managed' : 'not managed'}</span>{/if}</h3>
-      <p class="mt-0.5 text-[13px] text-muted">flotila can create the A records of this project's app domains and keep them on the healthy edge nodes, through the DNS provider of edge DNS{#if data?.provider_name} ({data.provider_name}){/if}.
+      <p class="mt-0.5 text-[13px] text-muted">flotila can create the A records of this project's app domains and keep them on the healthy edge nodes, through the DNS provider of edge DNS{#if data?.provider_name}{' '}({data.provider_name}){/if}.
         Only names this project proved above, and only records flotila created: a name that already has other A records is left alone.
         Records go when the domain is removed or the app is purged (not while it is in the trash).</p>
     </div>
@@ -102,7 +102,7 @@
             </div>
             {#if n.message}<p class="mt-1 text-[12.5px] {n.status === 'error' || n.status === 'conflict' ? 'text-bad' : 'text-muted'}">{n.message}</p>{/if}
             {#if n.checked || n.zone}
-              <p class="mt-0.5 text-[12px] text-faint">{#if n.zone}zone <span class="mono">{n.zone}</span>{/if}{#if n.checked}{n.zone ? ' · ' : ''}checked <time datetime={n.checked} title={full(n.checked)}>{ago(n.checked)}</time>{/if}{#if n.changed} · changed <time datetime={n.changed} title={full(n.changed)}>{ago(n.changed)}</time>{/if}</p>
+              <p class="mt-0.5 text-[12px] text-faint">{#if n.zone}zone <span class="mono">{n.zone}</span>{/if}{#if n.checked}{n.zone ? ' · ' : ''}checked <time datetime={n.checked} title={full(n.checked)}>{ago(n.checked)}</time>{/if}{#if n.changed}{' '}· changed <time datetime={n.changed} title={full(n.changed)}>{ago(n.changed)}</time>{/if}</p>
             {/if}
           </li>
         {/each}

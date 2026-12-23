@@ -112,7 +112,7 @@
 <Modal bind:open={dlgOpen} title="Maintenance of {node?.name}" wide>
   {#snippet children()}
     <form id="nm-form" class="grid gap-4 text-ink" onsubmit={save}>
-      <p class="text-[13px] text-muted">At the start flotila drains the node: its allocations move to other nodes (the edge and other system jobs stay) and it takes no new ones. When the window ends it is eligible again. Alerts that the node is down are muted meanwhile.</p>
+      <p class="text-[13px] text-muted">At the start flotila drains the node: its app instances move to other nodes (the edge and other platform services stay) and it takes no new ones. When the window ends it is eligible again. Alerts that the node is down are muted meanwhile.</p>
       <div class="grid gap-4 sm:grid-cols-2">
         <Field label="Start" id="nm-start" hint={f.now ? 'Within 30 seconds.' : 'In your browser’s time.'}>
           <div class="flex items-center gap-2">

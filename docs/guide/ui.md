@@ -51,11 +51,15 @@ without tracing running (both installed on the Components page),
 **Autoscaling** without a cloud account or autoscaling group,
 **Approvals** without a protected environment and **Access** without a
 just-in-time access policy in a project you can see (both in the project's
-settings). The facts come from `GET /api/system` (`features`, read again at
+settings). Pages that only list what exists stay out while they would be
+empty: **Rollouts** and **Watches** until there is a rollout or an image
+watch you can see, **On-call** until a project you can see has a schedule
+or an escalation policy, **Incidents** until it has an incident. The facts come from `GET /api/system` (`features`, read again at
 most once a minute as you move around); when one cannot be read the page is
 shown. A left-out page stays one search away: the command palette lists
-every page, marked "not set up yet", and the sidebar's footnote says how
-many are left out. Approvals and Access also show up while something waits
+every page, and the sidebar's footnote says how many are left out. Open
+one and it shows in the sidebar while you are there, marked "not set up"
+(or "none yet" for the pages that list what exists). Approvals and Access also show up while something waits
 there. What your role may open is unchanged: the Admin section is for
 admins only.
 

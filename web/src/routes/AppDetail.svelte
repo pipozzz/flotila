@@ -311,7 +311,7 @@
   {#if app?.paused}
     <div role="status" class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/30 bg-warn/[.06] px-4 py-2.5 text-[13px]">
       <span class="text-warn"><Icon name="pause" class="size-4" /></span>
-      <span class="min-w-0 flex-1">Paused {ago(app.paused.at)}{#if app.paused.origin === 'schedule'} by the <a class="underline" href={href.project(app.project, 'general', 'schedules')}>environment's schedule</a>{#if app.paused.by && !app.paused.by.startsWith('schedule:')} (applied by <span class="font-medium">{app.paused.by}</span>){/if}{:else if app.paused.by} by <span class="font-medium">{app.paused.by}</span>{/if}: no instance runs and its domains show the maintenance page.
+      <span class="min-w-0 flex-1">Paused {ago(app.paused.at)}{#if app.paused.origin === 'schedule'}{' '}by the <a class="underline" href={href.project(app.project, 'general', 'schedules')}>environment's schedule</a>{#if app.paused.by && !app.paused.by.startsWith('schedule:')}{' '}(applied by <span class="font-medium">{app.paused.by}</span>){/if}{:else if app.paused.by}{' '}by <span class="font-medium">{app.paused.by}</span>{/if}: no instance runs and its domains show the maintenance page.
         {#if pausedCounts}<span class="text-muted">Resume starts {pausedCounts}.</span>{/if}
         {#if app.paused.cron?.length}<span class="text-muted">Cron suspended: <span class="mono">{app.paused.cron.join(', ')}</span>.</span>{/if}</span>
       {#if can.deploy(id)}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} onclick={() => setPaused(false)}>Resume</button>{/if}
@@ -465,7 +465,7 @@
                 {#if app.source.watch_paths?.length}
                   <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Watch paths</dt><dd class="mono min-w-0 break-all">{app.source.watch_paths.join(', ')} <span class="block font-sans text-[12px] text-faint">Pushes that change nothing here do not build.</span></dd></div>
                 {/if}
-                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builder</dt><dd class="mono">{#if app.source.builder === 'railpack'}Railpack{:else}{app.source.builder === 'dockerfile' ? '' : 'auto: '}{app.source.dockerfile || 'Dockerfile'}{#if app.source.builder !== 'dockerfile'} <span class="text-faint">or</span> Railpack{/if}{/if}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builder</dt><dd class="mono">{#if app.source.builder === 'railpack'}Railpack{:else}{app.source.builder === 'dockerfile' ? '' : 'auto: '}{app.source.dockerfile || 'Dockerfile'}{#if app.source.builder !== 'dockerfile'}{' '}<span class="text-faint">or</span> Railpack{/if}{/if}{#if app.source.context}{' '}<span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
                 {#if app.source.config_path}
                   {@const rc = app.repo_config}
                   <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Config file</dt><dd class="min-w-0">
@@ -556,7 +556,7 @@
                   {#if s.client_auth}
                     {@const cs = detail?.client_cas?.[s.name] ?? []}
                     {@const soon = cs.filter((c) => c.days_left < 14)}
-                    <span class="chip {soon.length ? '!border-warn/40 !text-warn' : ''}" title="Client certificates (mutual TLS): {s.client_auth.mode === 'verify_if_given' ? 'verified when sent; requests without one reach the app without X-Client-Cert-Subject' : 'required at the edge'}. CAs: {cs.map((c) => `${c.subject} (until ${new Date(c.not_after).toLocaleDateString()})`).join('; ') || '—'}"><Icon name="lock" class="size-3" />mTLS {s.client_auth.mode === 'verify_if_given' ? 'optional' : 'required'}{#if soon.length} · CA {soon.some((c) => c.days_left < 0) ? 'expired' : 'expires soon'}{/if}</span>
+                    <span class="chip {soon.length ? '!border-warn/40 !text-warn' : ''}" title="Client certificates (mutual TLS): {s.client_auth.mode === 'verify_if_given' ? 'verified when sent; requests without one reach the app without X-Client-Cert-Subject' : 'required at the edge'}. CAs: {cs.map((c) => `${c.subject} (until ${new Date(c.not_after).toLocaleDateString()})`).join('; ') || '—'}"><Icon name="lock" class="size-3" />mTLS {s.client_auth.mode === 'verify_if_given' ? 'optional' : 'required'}{#if soon.length}{' '}· CA {soon.some((c) => c.days_left < 0) ? 'expired' : 'expires soon'}{/if}</span>
                   {/if}
                   {#if app.sleeping?.[s.name]}<span class="chip !border-info/40 !text-info" title="Asleep since {new Date(app.sleeping[s.name]).toLocaleString()}: the next request to its domains wakes it"><Icon name="pause" class="size-3" />asleep {ago(app.sleeping[s.name])}</span>
                   {:else if s.sleep_after}<span class="chip" title="Scales to 0 after {s.sleep_after} without requests"><Icon name="clock" class="size-3" />sleeps after {s.sleep_after}</span>{/if}

@@ -40,7 +40,7 @@
           {#if v.status === 'waiting'}The checks start once the new version is healthy (deployed {ago(v.started)}).
           {:else if v.status === 'verifying'}Checking every new instance since {ago(v.since)}.
           {:else if v.status === 'rolled_back'}{v.reason}. The previous config is back as version {v.rolled_back_to}.
-          {:else}{v.reason}{#if v.finished} · {ago(v.finished)}{/if}{/if}
+          {:else}{v.reason}{#if v.finished}{' '}· {ago(v.finished)}{/if}{/if}
         </p>
       </div>
     </div>
@@ -50,7 +50,7 @@
           <li class="rounded-lg border border-line px-3 py-2 text-[12.5px]">
             <p class="flex items-center gap-2"><span class="font-medium">{s.name}</span>
               <span class="chip {s.rounds === 0 ? '' : s.last_ok ? 'text-ok' : 'text-bad'}">{s.rounds === 0 ? 'not checked yet' : s.last_ok ? 'passing' : `failing ${s.failed}×`}</span>
-              <span class="ml-auto text-faint tabular-nums">{s.rounds} rounds{#if s.failed_total} · {s.failed_total} failed{/if}</span></p>
+              <span class="ml-auto text-faint tabular-nums">{s.rounds} rounds{#if s.failed_total}{' '}· {s.failed_total} failed{/if}</span></p>
             {#if s.last}<p class="mono mt-1 break-words text-muted">{s.last}</p>{/if}
           </li>
         {/each}

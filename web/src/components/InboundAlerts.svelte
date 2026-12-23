@@ -118,7 +118,7 @@
                 <li class="rounded-lg border border-line px-3 py-2 text-[12.5px]">
                   <p class="text-muted">
                     <span class="tabular-nums text-faint">{when(p.time)}</span> ·
-                    {p.alerts} alert{p.alerts === 1 ? '' : 's'} ({p.firing} firing, {p.resolved} resolved){#if p.opened} · {p.opened} opened{/if}{#if p.updated} · {p.updated} updated{/if}{#if p.closed} · {p.closed} resolved{/if}{#if p.dropped} · <span class="text-warn">{p.dropped} dropped</span>{/if}
+                    {p.alerts} alert{p.alerts === 1 ? '' : 's'} ({p.firing} firing, {p.resolved} resolved){#if p.opened}{' '}· {p.opened} opened{/if}{#if p.updated}{' '}· {p.updated} updated{/if}{#if p.closed}{' '}· {p.closed} resolved{/if}{#if p.dropped}{' '}· <span class="text-warn">{p.dropped} dropped</span>{/if}
                   </p>
                   {#if p.error}<p class="mt-0.5 text-bad">{p.error}</p>{/if}
                   {#if p.body}<pre class="mono mt-1.5 max-h-40 overflow-auto rounded bg-surface-2 px-2 py-1.5 text-[11.5px] leading-relaxed whitespace-pre-wrap break-all">{p.body}</pre>{/if}

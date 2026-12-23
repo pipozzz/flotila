@@ -377,11 +377,14 @@ GET    /api/system               build version, data schema (known/stored), read
                                  migration history, backups (admin), "memory_oversubscription"
                                  (Nomad honours memory_max_mb; absent: unknown),
                                  "backup_repository" (the primary backup repository is set), "features":
-                                 {"logs","traces","autoscaling","approvals","access","builds"}:
+                                 {"logs","traces","autoscaling","approvals","access","builds",
+                                 "rollouts","watches","oncall","incidents"}:
                                  which optional parts are set up (central logs / tracing running;
                                  a cloud account or autoscaling group, admins only; a protected
                                  environment / an access policy in a project the caller sees; a
-                                 build registry to push to;
+                                 build registry to push to; a rollout / an image watch the caller
+                                 may see; an on-call schedule or escalation policy / an incident
+                                 in a project the caller sees;
                                  true when it cannot be read; cached 15 s); the UI hides the
                                  pages of the others from its sidebar
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)

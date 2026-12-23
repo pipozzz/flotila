@@ -43,14 +43,14 @@
       <p class="text-muted">Same commit.</p>
     {:else}
       <div>
-        <p class="label mb-1.5">{commits.back ? 'Commits rolled back' : 'Commits'}{#if commits.total} · {commits.total}{/if}</p>
+        <p class="label mb-1.5">{commits.back ? 'Commits rolled back' : 'Commits'}{#if commits.total}{' '}· {commits.total}{/if}</p>
         {#if commits.back}<p class="mb-1.5 text-warn">These commits are rolled back: the target runs older code.</p>{/if}
         <ul class="divide-y divide-line rounded-lg border border-line">
           {#each commits.commits as c (c.sha)}
             <li class="flex items-baseline gap-2 px-3 py-1.5">
               {#if c.url}<a class="mono text-accent hover:underline" href={c.url} target="_blank" rel="noopener">{c.sha.slice(0, 7)}</a>{:else}<span class="mono">{c.sha.slice(0, 7)}</span>{/if}
               <span class="min-w-0 flex-1 truncate" title={c.message}>{c.message}</span>
-              <span class="shrink-0 text-faint">{c.author}{#if c.time} · {ago(c.time)}{/if}</span>
+              <span class="shrink-0 text-faint">{c.author}{#if c.time}{' '}· {ago(c.time)}{/if}</span>
             </li>
           {/each}
         </ul>

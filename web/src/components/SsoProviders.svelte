@@ -265,7 +265,7 @@
 </Modal>
 
 <Modal bind:open={delOpen} title="Remove {del?.title || del?.name}?">
-  {#snippet children()}Nobody can sign in through it any more. Users keep their accounts, passwords and tokens.{#if del?.group_mappings?.length} The teams and project roles its group mappings gave are taken back.{/if}{/snippet}
+  {#snippet children()}Nobody can sign in through it any more. Users keep their accounts, passwords and tokens.{#if del?.group_mappings?.length}{' '}The teams and project roles its group mappings gave are taken back.{/if}{/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
     <button type="button" class="btn-danger" onclick={doDelete}>Remove</button>
