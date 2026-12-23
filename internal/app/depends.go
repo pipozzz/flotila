@@ -185,3 +185,19 @@ func (a *App) DropUnlinkedDependencies() {
 	}
 	a.dropUnlinkedQueues()
 }
+
+// StartDependencies are the service's depends_on plus a healthy wait for
+// each of the app's WaitLinks it does not already list.
+func (a *App) StartDependencies(sv *Service) []Dependency {
+	deps := sv.DependsOn
+	for _, name := range a.WaitLinks {
+		if slices.ContainsFunc(deps, func(d Dependency) bool { return d.Database == name }) {
+			continue
+		}
+		if a.DependencyLink(Dependency{Database: name}) == nil {
+			continue
+		}
+		deps = append(slices.Clip(deps), Dependency{Database: name})
+	}
+	return deps
+}

@@ -69,8 +69,13 @@ type App struct {
 	Profiling string `json:"-"`
 	// FirstVersion: the app has no job yet (set by the control plane for
 	// each deploy); its services get at least FirstStartTimeout.
-	FirstVersion bool    `json:"-"`
-	Backup       *Backup `json:"backup,omitempty"`
+	FirstVersion bool `json:"-"`
+	// WaitLinks: linked databases (names in the environment) whose job is
+	// still starting when the app deploys (set by the control plane for
+	// each deploy). Every service waits for them like a depends_on, so the
+	// link's template does not render before the database registers.
+	WaitLinks []string `json:"-"`
+	Backup    *Backup  `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every service.
 	Databases []DBLink  `json:"databases,omitempty"`
 	Services  []Service `json:"services"`

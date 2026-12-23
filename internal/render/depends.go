@@ -44,7 +44,7 @@ wait_for() {
 	t := api.NewTask(DependsTask, "docker").
 		SetConfig("image", dependsImage).
 		SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: false})
-	for i, d := range sv.DependsOn {
+	for i, d := range a.StartDependencies(sv) {
 		name := DependencyService(a, d)
 		if name == "" {
 			continue // Validate refuses it; nothing to wait for

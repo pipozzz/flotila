@@ -468,6 +468,12 @@ apps:
   [upgraded](/guide/database-replicas#major-version-upgrades) database
   waits for the new one.
 - Apps do not wait for other apps: each starts on its own.
+- Without `depends_on`, a deploy still waits for a linked database that is
+  starting at that moment (its job registered, no healthy instance yet),
+  such as one created together with the app from a template: every
+  service waits for it as if it had `depends_on: [{database: …}]`, so the
+  app does not start without the link's variables. Later deploys, once
+  the database runs, do not wait.
 
 In the UI: the service's **Start after** (under *Deploy*) in the app form; flotila.yaml,
 Terraform (`services.depends_on`) and the [compose import](/guide/as-code#from-docker-compose) carry it too.

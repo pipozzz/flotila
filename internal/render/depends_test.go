@@ -53,3 +53,31 @@ func TestAppJobDependsOn(t *testing.T) {
 		t.Errorf("no depends_on: %v", cron.Tasks)
 	}
 }
+
+// A linked database still starting (WaitLinks, #622): every service waits
+// for it, once, besides its own depends_on; without it no waiter.
+func TestAppJobWaitLinks(t *testing.T) {
+	mk := func() *app.App {
+		return &app.App{ID: "shop--prod--api", Project: "shop", Environment: "prod", Name: "api", Image: "nginx",
+			Databases: []app.DBLink{{DB: "shop--prod--pg", Env: "DATABASE_URL", Kind: "postgres"}},
+			Services: []app.Service{
+				{Name: "web", Port: 8080, Count: 1, CPU: 100, MemoryMB: 64, DependsOn: []app.Dependency{{Database: "pg"}}},
+				{Name: "worker", Count: 1, CPU: 100, MemoryMB: 64},
+			}}
+	}
+	a := mk()
+	if job := AppJob(a); len(job.TaskGroups[1].Tasks) != 1 || len(job.TaskGroups[0].Tasks) != 2 {
+		t.Fatalf("without WaitLinks: %d/%d tasks", len(job.TaskGroups[0].Tasks), len(job.TaskGroups[1].Tasks))
+	}
+	a.WaitLinks = []string{"pg", "gone"}
+	job := AppJob(a)
+	for _, tg := range job.TaskGroups {
+		if len(tg.Tasks) != 2 || tg.Tasks[0].Name != DependsTask || len(tg.Tasks[0].Templates) != 1 ||
+			!strings.Contains(*tg.Tasks[0].Templates[0].EmbeddedTmpl, `service "shop--prod--pg"`) {
+			t.Fatalf("%s: %v", *tg.Name, tg.Tasks)
+		}
+	}
+	if len(a.Services[1].DependsOn) != 0 || len(a.Services[0].DependsOn) != 1 {
+		t.Fatalf("spec changed: %+v", a.Services)
+	}
+}

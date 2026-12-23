@@ -22399,6 +22399,44 @@ envVarGroups:
 		}
 	})
 
+	run("new database link waits", func(t *testing.T) {
+		// #622: an app saved right after its new database waits for the
+		// database's Consul service (a depends-on task in every group), so
+		// its link template renders with the address; once the database is
+		// healthy, a redeploy has no waiter.
+		root.t = t
+		const p = "itlinkwait"
+		db, id := p+"--prod--cache", p+"--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "databases": []any{map[string]any{"db": db}},
+			"services": []any{map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32}}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		tasks := func() []string {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			for _, tk := range job.TaskGroups[0].Tasks {
+				out = append(out, tk.Name)
+			}
+			return out
+		}
+		if got := tasks(); len(got) != 2 || got[0] != render.DependsTask {
+			t.Fatalf("first deploy with a starting database: %v", got)
+		}
+		waitHealthy(t, root, "dbs", db, 0)
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		if got := tasks(); len(got) != 1 {
+			t.Fatalf("redeploy with a healthy database: %v", got)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
