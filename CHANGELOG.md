@@ -13,6 +13,51 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-23
+
+A security pass: authentication, exec and the SQL console, and outbound
+requests were reviewed and fixed, parsers are fuzzed, and the security
+model is written down.
+
+### Breaking / action needed
+
+- Outbound requests to private networks are now refused by default for
+  project webhooks and status page subscriber webhooks, uptime checks,
+  users' contact methods, GitOps URL sources and log drains. Upgrading
+  keeps each kind that already had a private target allowed; review them
+  in Users → Hardening → Outbound requests (`outbound_private` in
+  `PUT /api/hardening`). Loopback, link-local and cloud metadata addresses
+  and Nomad/Consul ports are always refused.
+- Guarded outbound requests ignore `HTTP_PROXY`/`HTTPS_PROXY`.
+- Uptime checks follow at most 5 redirects and never from https to http;
+  a DNS check can no longer use Consul DNS (port 8600) as its resolver.
+- An API token limited to a role below admin can no longer create tokens;
+  a token created by an expiring token expires no later than it.
+- The SQL console refuses psql backslash commands and the mysql/mariadb
+  client commands (`\!`, `system`, `pager`, `tee`) with 422.
+- A cron entry that can never run is refused ("never matches").
+
+### Security
+
+- Authentication review (#551): capped tokens could mint uncapped ones;
+  sign-in limits and history trusted `X-Forwarded-For` from any client;
+  an edge sign-in host check allowed a redirect with a code; SSO with an
+  empty subject; second-factor codes used twice across replicas; SCIM
+  group members limited to the provider's users. Role and scope of about
+  40 sensitive routes are pinned by a test.
+- Exec, terminal, proxy and file copy review (#552): the SQL console
+  could run client commands outside SQL; file copy downloads pass `--`
+  to tar; `flotila cp` extracts through `os.Root` and compares symlink
+  names without case; required terminal recording fails closed.
+- Outbound request guard (#553): `internal/netguard` checks the address
+  at connect time (DNS rebinding, redirects), caps redirects and response
+  sizes; private networks per kind as an admin opt-in.
+- Fuzz tests for 24 parsers (#554); found and fixed: some strings lost or
+  refused when writing flotila.yaml (a new YAML writer, list items now
+  indented under their key) and cron entries that never match.
+- Security model in the docs: what flotila protects, trust boundaries,
+  who is trusted with what, known limits, a hardening checklist (#556).
+
 ## [0.26.0] - 2026-12-23
 
 The UI, checked page by page: every page has a real empty, loading and
@@ -662,7 +707,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/pipozzz/flotila/releases/tag/v0.27.0
 [0.26.0]: https://github.com/pipozzz/flotila/releases/tag/v0.26.0
 [0.25.0]: https://github.com/pipozzz/flotila/releases/tag/v0.25.0
 [0.24.1]: https://github.com/pipozzz/flotila/releases/tag/v0.24.1
