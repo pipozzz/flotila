@@ -63,6 +63,10 @@ flotila init -no-create -o flotila.yaml        # only write the file
    postgres, mysql, mariadb, mongo, redis or valkey image in a compose file. It
    offers to create one named `db` and link it (`-db KIND` picks one,
    `-db none` skips it).
+   The domain: `-domain`, else (when the cluster has an [apps
+   domain](/guide/domains#the-apps-domain)) the app's name under it, such
+   as `web-production-shop.apps.example.com`, offered as the default;
+   `-domain auto` asks for that name explicitly.
 3. **The source**: the `origin` remote as an https URL (SSH remotes are
    rewritten) and the current branch. A private repository needs a token
    or a [GitHub](/guide/github) / [GitLab](/guide/gitlab) connection in

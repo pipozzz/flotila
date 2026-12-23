@@ -1482,6 +1482,20 @@ GET    /api/domain-settings      {"require","free_suffixes","since","by"}: domai
 PUT    /api/domain-settings      {"require","free_suffixes"} (admin); turning require on records the
                                  domains in use as grandfathered claims; see
                                  [Custom domains](/guide/domains)
+GET    /api/cluster/apps-domain  {"domain","since","by","wildcard":"*.<domain>","example",
+                                 "edge_dns":{configured,wildcard},"dns":{name,addresses,edge_ips,
+                                 status:ok|missing|elsewhere|unknown,finding,checked}} (admin;
+                                 ?check=false skips the DNS lookup); see
+                                 [The apps domain](/guide/domains#the-apps-domain)
+PUT    /api/cluster/apps-domain  {"domain":"apps.example.com","edge_dns":true} (admin): "" turns it
+                                 off (names in use stay with their apps); edge_dns adds
+                                 *.<domain> to edge DNS's names; 409 while a project claims a
+                                 name under it; event apps_domain_changed
+GET    /api/projects/{p}/apps-domain?environment=&name=&service=  {"domain","apps_domain"}: the
+                                 name the app's service gets under the apps domain (taken: with
+                                 a hash of the app), "" when there is none (viewer). A service's
+                                 domain "auto" in PUT/PATCH /api/apps asks for it (422 without
+                                 an apps domain)
 GET    /api/projects/{p}/domains  {"settings","claims":[{domain,status:"pending"|"verified",
                                  grandfathered,created,created_by,verified,checked,error,
                                  record:{type,name,value} (pending),used_by:[app ids],

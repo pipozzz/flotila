@@ -12,6 +12,7 @@
   import EdgeWAF from '../components/EdgeWAF.svelte'
   import CrowdSec from '../components/CrowdSec.svelte'
   import DomainVerification from '../components/DomainVerification.svelte'
+  import AppsDomain from '../components/AppsDomain.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -242,6 +243,7 @@
     <Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-2 lg:grid-cols-4" class="mt-6" /><Skeleton rows={3} class="mt-4" />
   {/if}
 
+  <AppsDomain />
   <DomainVerification />
   <EdgeDNS />
   {#if wafRoutes.length}<EdgeWAF domains={wafRoutes} />{/if}

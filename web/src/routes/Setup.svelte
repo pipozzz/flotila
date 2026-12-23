@@ -1,5 +1,5 @@
 <script>
-  // First-run setup (admin): five steps from the install token to a
+  // First-run setup (admin): six steps from the install token to a
   // working cluster. Whether a step is done comes from the cluster (GET
   // /api/setup), so work done elsewhere counts; each step can be skipped
   // and the skip taken back. The open step follows #/setup/<step>, else
@@ -12,6 +12,7 @@
   import Copy from '../components/Copy.svelte'
   import BackupRepository from '../components/BackupRepository.svelte'
   import RegistrySettings from '../components/RegistrySettings.svelte'
+  import AppsDomain from '../components/AppsDomain.svelte'
   import TwoFactor from '../components/TwoFactor.svelte'
   import Passkeys from '../components/Passkeys.svelte'
   import { api } from '../lib/api.js'
@@ -42,6 +43,7 @@
     backups: 'Where database and volume backups and flotila\'s own state snapshots go. Without one, a lost disk loses the data.',
     notifications: 'Where failed deploys, failed backups and alerts are sent, so problems do not wait for someone to look.',
     registry: 'Where images built from git repositories and local directories are pushed. Apps from ready-made images do not need it.',
+    apps_domain: 'A domain of the cluster, such as apps.example.com: every web app without a domain of its own gets a name under it, with a certificate, and needs no DNS work. One wildcard DNS record points at the edge.',
     project: 'Projects hold environments (production, staging) and the apps and databases in them.',
   }
 
@@ -316,6 +318,9 @@
                   </div>
                   <p class="mt-3 text-[12.5px] text-faint">bootstrap.sh installs the registry (zot) on the first node's private address unless told not to; a domain through the edge and an S3 bucket are optional. An external registry instead: <code>FLOTILA_REGISTRY</code> of the control plane (<a class="text-accent hover:underline" href="https://flotila.dev/guide/builds" target="_blank" rel="noreferrer">builds guide</a>).</p>
                 {/if}
+
+              {:else if s.id === 'apps_domain'}
+                <AppsDomain embedded onsaved={loadSetup} />
 
               {:else if s.id === 'project'}
                 {#if s.state === 'done'}

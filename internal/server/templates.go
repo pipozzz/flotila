@@ -221,6 +221,7 @@ func (s *Server) deployTemplate(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("project %s has no environment %q", p.Name, b.Environment))
 		return
 	}
+	s.defaultTemplateDomain(t, &b)
 	dbs, apps, notes, err := t.Expand(b.Name, b.Params)
 	if err != nil {
 		httpErr(w, 422, err)
@@ -353,4 +354,27 @@ func (s *Server) appTemplate(w http.ResponseWriter, r *http.Request) {
 		out["saved"] = true
 	}
 	writeJSON(w, out)
+}
+
+// defaultTemplateDomain fills an empty "domain" param with the instance's
+// name under the apps domain (appsdomain.go), when the cluster has one;
+// "auto" asks for it too.
+func (s *Server) defaultTemplateDomain(t *templates.Template, b *deployBody) {
+	if d := b.Params["domain"]; (d != "" && !strings.EqualFold(d, app.AutoDomain)) || !slices.ContainsFunc(t.Params, func(p templates.Param) bool { return p.Name == "domain" }) {
+		return
+	}
+	ad := s.appsDomain()
+	if ad == "" || app.ValidSegment("app", b.Name) != nil {
+		return
+	}
+	id := app.MakeID(b.Project, b.Environment, b.Name)
+	others, err := s.otherApps(id)
+	if err != nil {
+		return
+	}
+	if b.Params == nil {
+		b.Params = map[string]string{}
+	}
+	a := &app.App{ID: id, Project: b.Project, Environment: b.Environment, Name: b.Name}
+	b.Params["domain"] = s.appsDomainName(a, nil, "web", ad, others)
 }

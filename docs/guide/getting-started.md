@@ -127,6 +127,9 @@ curl -fsSL https://flotila.dev/bootstrap.sh \
   | sudo sh -s -- --domain admin.example.com --email you@example.com
 ```
 
+Add `--apps-domain apps.example.com` (and a DNS record
+`*.apps.example.com` → the server) if you want every app to get a URL of
+its own without DNS work: see [the apps domain](/guide/domains#the-apps-domain).
 `--domain` is where the UI will live, `--email` the contact Let's Encrypt
 uses for certificate notices, `--backup-repo` the restic repository (it is
 created, with a new generated password, when there is none at that
@@ -242,7 +245,7 @@ emergencies (**Users** → **Hardening** → *Break-glass only*): see
 ### First-run setup
 
 The Setup page (Admin → **Setup** in the sidebar, or search for it with
-⌘K) lists five steps; each one can be done now, done later elsewhere, or
+⌘K) lists six steps; each one can be done now, done later elsewhere, or
 skipped with **Skip for now** (and **Undo skip**):
 
 | Step | Done when | Here or elsewhere |
@@ -251,6 +254,7 @@ skipped with **Skip for now** (and **Undo skip**):
 | Backup repository | the primary repository is set | System, `bootstrap.sh --backup-repo` |
 | Notification channel | a channel exists (Slack, Discord, Teams, Mattermost, Google Chat or a webhook here; every kind on Notifications) | Notifications |
 | Build registry | builds have a registry to push to (bootstrap.sh installs one unless `--no-registry`) | Components |
+| Apps domain | the cluster has an [apps domain](/guide/domains#the-apps-domain): web apps without a domain get `<name>-<env>-<project>.<apps domain>`; the step shows the DNS record to create and checks it | Edge, `bootstrap.sh --apps-domain` |
 | First project | a project exists | Overview → New project |
 
 Whether a step is done is read from the cluster each time, so work done
@@ -303,7 +307,10 @@ Back in the environment, click **New app**.
    **Builder**: Auto (it finds no Dockerfile and uses Railpack).
 3. **Services**: there is one web service named `web` on port 8080 with 2
    instances. Keep the port: the app reads `$PORT`, which flotila sets to
-   it. In **Domains** type `hello.example.com` and press Enter.
+   it. In **Domains** type `hello.example.com` and press Enter. With an
+   [apps domain](/guide/domains#the-apps-domain) the field already holds
+   `web-production-hello.apps.example.com`, which works without a DNS
+   record of its own; keep it, replace it, or add yours next to it.
 4. **Databases and services**: switch on **Link db**. The variable name
    next to it is `DATABASE_URL`, which is what `server.js` reads.
 
@@ -396,6 +403,10 @@ Created app hello--production--web from https://github.com/<you>/hello (main); b
 A private repository needs a token or a GitHub/GitLab connection (app settings); later pushes build when its webhook points at the app.
 URL: https://hello.example.com (point its DNS at the edge)
 ```
+
+Without `-domain`, and when the cluster has an [apps
+domain](/guide/domains#the-apps-domain), `init` offers
+`web-production-hello.apps.example.com` and the URL works at once.
 
 It wrote `flotila.yaml`, the project as code: commit it, and
 `flotila plan` / `flotila apply` keep the cluster in line with it from

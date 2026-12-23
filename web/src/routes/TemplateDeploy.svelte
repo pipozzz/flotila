@@ -11,6 +11,8 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { nameError } from '../lib/forms.js'
+  import { sys } from '../lib/system.svelte.js'
+  import { untrack } from 'svelte'
   import { actionLook } from '../lib/plan.js'
   import { tpl, loadTemplates, setNote, linkify, tint, refOf, usable, sourceLabel } from '../lib/templates.svelte.js'
 
@@ -42,6 +44,23 @@
     values = Object.fromEntries((t.params ?? []).map((p) => [p.name, '']))
     name = taken.has(t.name) || taken.has(`${t.name}-db`) ? '' : t.name
     result = null; error = ''; nameTaken = ''; tried = false
+  })
+
+  // The apps domain (#602): a "domain" param starts as the instance's name
+  // under it (editable; replaced while it is the one filled in).
+  let autoDomain = ''
+  let autoTimer
+  $effect(() => {
+    if (!t || !sys.info?.apps_domain || !(t.params ?? []).some((p) => p.name === 'domain') || nameError(name)) return
+    const n = name
+    clearTimeout(autoTimer)
+    autoTimer = setTimeout(async () => {
+      let domain = ''
+      try { ({ domain } = await api.suggestDomain(project, env, n)) } catch { return }
+      const cur = untrack(() => values.domain ?? '')
+      if (domain && (!cur.trim() || cur === autoDomain)) { values.domain = domain; autoDomain = domain }
+    }, 300)
+    return () => clearTimeout(autoTimer)
   })
 
   // What the instance creates, from the template's keys.
@@ -147,7 +166,7 @@
         </Field>
         {#each t.params ?? [] as p (p.name)}
           {@const id = `tp-p-${p.name}`}
-          {@const hint = [p.description, p.default ? `Default: ${p.default}` : '', p.secret ? 'Never shown again after deploy.' : ''].filter(Boolean).join(' · ')}
+          {@const hint = [p.description, p.default ? `Default: ${p.default}` : '', p.secret ? 'Never shown again after deploy.' : '', p.name === 'domain' && sys.info?.apps_domain && values.domain?.endsWith('.' + sys.info.apps_domain) ? `Under the cluster's apps domain: works at once, no DNS record` : ''].filter(Boolean).join(' · ')}
           <Field label={p.title || p.name} {id} optional={!p.required || !!p.default || p.secret} error={tried ? errs[p.name] : ''} {hint}>
             {#if p.secret}
               <div class="relative">

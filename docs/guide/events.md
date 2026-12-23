@@ -24,6 +24,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `auth_new_device`, `auth_failures` | a [sign-in from a new device](/guide/sign-in), five failed sign-ins to one account within 15 minutes |
 | `root_token_used` | the root token was used while [restricted to break-glass use](/guide/hardening#break-glass-only) (`detail`: the address, the first request and the reason; at most one a minute per address and reason on a replica) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
+| `apps_domain_changed` | an admin set, changed or turned off the [apps domain](/guide/domains#the-apps-domain) (`detail`: the new domain) |
 | `hardening_changed` | an admin changed the root token's mode or the [admin allowlist](/guide/hardening#admin-ui-access) (`detail`: the new settings) |
 | `network_isolation_changed` | an admin changed the [network isolation](/guide/network-isolation) mode or its trusted jobs (`detail`: what changed) |
 | `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |

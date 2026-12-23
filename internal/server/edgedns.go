@@ -137,7 +137,7 @@ func (s *Server) putEdgeDNS(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	for i, n := range b.Names {
 		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
-		if !hostnameRe.MatchString(n) || len(n) > 253 {
+		if !hostnameRe.MatchString(strings.TrimPrefix(n, "*.")) || len(n) > 253 { // *.<apps domain> too
 			httpErr(w, 422, fmt.Errorf("names: %q is not a host name", b.Names[i]))
 			return
 		}

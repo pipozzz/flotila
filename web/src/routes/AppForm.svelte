@@ -336,6 +336,31 @@
   }
   if (editing) loadApp()
 
+  // The apps domain (#602): a new app's web services start with their
+  // name under the cluster's apps domain, e.g. web-production-shop.apps.example.com
+  // (asked from the API: a name another app took gets a hash). It stays
+  // editable; a name the user removed is not filled in again.
+  const autoDomains = {} // service key -> the name filled in
+  let autoTimer
+  $effect(() => {
+    if (editing || !sys.info?.apps_domain || nameError(name)) return
+    const n = name, want = services.filter((s) => s.web && !s.tcp).map((s) => [s.key, s.name || 'web'])
+    clearTimeout(autoTimer)
+    autoTimer = setTimeout(async () => {
+      for (const [key, svcName] of want) {
+        if (!segRe.test(svcName)) continue
+        let domain = ''
+        try { ({ domain } = await api.suggestDomain(where.project, where.environment, n, svcName)) } catch { continue }
+        const s = untrack(() => services.find((x) => x.key === key))
+        if (!s || !domain) continue
+        const prev = autoDomains[key]
+        if ((!prev && !s.domains.length) || (prev && s.domains.length === 1 && s.domains[0] === prev)) { s.domains = [domain]; autoDomains[key] = domain }
+      }
+    }, 300)
+    return () => clearTimeout(autoTimer)
+  })
+  const isAuto = (s) => !!sys.info?.apps_domain && s.domains.some((d) => d.endsWith('.' + sys.info.apps_domain))
+
   // ---- validation ----
   const errors = $derived.by(() => {
     const e = {}
@@ -1224,7 +1249,7 @@
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
                     {#if !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check under Health and metrics."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
                     <div class="sm:col-span-2">
-                      <Field label="Domains" id="s{s.key}-dom" optional hint="Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.">
+                      <Field label="Domains" id="s{s.key}-dom" optional hint={isAuto(s) ? `Names under the cluster's apps domain (${sys.info.apps_domain}) work at once: no DNS record, the edge gets the certificate. Add your own domain too, or instead.` : 'Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.'}>
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>

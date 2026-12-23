@@ -205,6 +205,7 @@ type initPlan struct {
 	Stack                      stack
 	Repo, Ref                  string // "" Repo: built from uploads
 	DBName                     string // "" no database
+	Generated                  bool   // Domain is under the cluster's apps domain
 }
 
 // appBody is the app's PUT body (also its entry in flotila.yaml).
@@ -269,7 +270,7 @@ func cmdInit(args []string) error {
 	project := fs.String("p", "", "project (created when missing)")
 	env := fs.String("e", "", "environment (default production)")
 	name := fs.String("n", "", "app name (default the directory's name)")
-	domain := fs.String("domain", "", "a domain for the web service")
+	domain := fs.String("domain", "", "a domain for the web service (default: a name under the cluster's apps domain, when it has one)")
 	port := fs.Int("port", 0, "the port the app listens on (default: detected)")
 	db := fs.String("db", "", "database kind to create and link (default: detected; none: no database)")
 	upload := fs.Bool("upload", false, "build from this directory's uploads even with a git remote")
@@ -326,9 +327,19 @@ func cmdInit(args []string) error {
 		}
 	}
 	p.Domain = *domain
-	if p.Domain == "" && interactive {
-		p.Domain = ask("Domain (empty: none yet)", "")
+	if p.Domain == app.AutoDomain || (p.Domain == "" && !*noCreate) {
+		// The cluster's apps domain gives a name at once (empty: none).
+		p.Domain = suggestDomain(p.Project, p.Env, p.Name)
 	}
+	suggested := p.Domain
+	if *domain == "" && interactive {
+		q := "Domain (empty: none yet)"
+		if suggested != "" {
+			q = "Domain (the cluster's apps domain gives this one; DNS is ready)"
+		}
+		p.Domain = ask(q, suggested)
+	}
+	p.Generated = suggested != "" && p.Domain == suggested
 	switch kind := *db; {
 	case kind == "none":
 		p.Stack.DB = ""
@@ -430,7 +441,11 @@ func createInit(p initPlan, dir string) error {
 		fmt.Printf("Deploy again with: flotila deploy -a %s -dir .\n", id)
 	}
 	if p.Domain != "" {
-		fmt.Printf("URL: https://%s (point its DNS at the edge)\n", p.Domain)
+		if p.Generated {
+			fmt.Printf("URL: https://%s\n", p.Domain)
+		} else {
+			fmt.Printf("URL: https://%s (point its DNS at the edge)\n", p.Domain)
+		}
 	} else {
 		fmt.Printf("No domain yet: add one with flotila.yaml (flotila apply) or the app's settings. Logs: flotila logs -a %s -f\n", id)
 	}
@@ -442,4 +457,21 @@ func orDefault(s, d string) string {
 		return d
 	}
 	return s
+}
+
+// suggestDomain asks the API for the app's name under the cluster's apps
+// domain ("" when there is none or the API cannot be asked).
+func suggestDomain(project, env, name string) string {
+	c, err := newClient()
+	if err != nil {
+		return ""
+	}
+	var out struct {
+		Domain string `json:"domain"`
+	}
+	q := url.Values{"environment": {env}, "name": {name}}
+	if err := c.getJSON("/api/projects/"+url.PathEscape(project)+"/apps-domain?"+q.Encode(), &out); err != nil {
+		return ""
+	}
+	return out.Domain
 }

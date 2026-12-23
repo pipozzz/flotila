@@ -1523,7 +1523,23 @@ env, safety, previews, cost, notify, integrations, danger; a rail, a select
 on narrow screens, the bare address opens General, every card in exactly one
 section of `web/src/lib/projectSettings.js`, which also gives the command
 palette an item per section and card; `routes/Project.svelte`,
-docs/guide/ui.md#project-settings).
+docs/guide/ui.md#project-settings); the apps domain (#602:
+`flotila/apps-domain` (item `domain` from bootstrap.sh `--apps-domain`
+wins), `GET/PUT /api/cluster/apps-domain` admin with a DNS check of
+`flotila-dns-check.<domain>` against the edge nodes' public IPs
+(`s.lookupHost` in tests) and `edge_dns` adding `*.<domain>` to edge DNS's
+names (Route 53's `\052` read back); web services get
+`<svc->name-env-project` labels (`app.AppsDomainLabel`, cut + hash over 63,
+`AppsDomainAlt` with the app's hash when taken), `"auto"` in a service's
+domains resolved in putApp and plans (`resolveAutoDomains`), `GET
+/api/projects/{p}/apps-domain` for the forms; names under it skip TXT
+claims, must be one label, claims under it 409, uniqueness by
+`checkRoutes`; template `domain` params default to it, `flotila init`
+offers it, `/api/system` `apps_domain`, setup step `apps_domain`, health
+check `apps_domain`, `apps_domain_changed` event; Apps domain card on the
+Edge page and the Setup step, app form/template prefill;
+`app/appsdomain.go`, `store/appsdomain.go`, `server/appsdomain.go`,
+`AppsDomain.svelte`, docs/guide/domains.md#the-apps-domain).
 
 What is planned next: the open GitHub issues.
 

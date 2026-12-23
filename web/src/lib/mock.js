@@ -3551,7 +3551,7 @@ function systemMock(method, p, body) {
   }
   if (p === '/api/system') {
     const { read_only, ...rest } = sysState
-    return structuredClone({ ...rest, ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }),
+    return structuredClone({ ...rest, apps_domain: appsDomainMock?.domain ?? '', ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }),
       features: { ...rest.features, autoscaling: me.role === 'admin' && rest.features.autoscaling } })
   }
   const b = body?.backup ?? fail(400, 'body: {"backup": "<name from GET /api/system>"}')
@@ -4646,6 +4646,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       { id: 'disk', category: 'cluster', title: 'Disk and memory', status: 'warn', finding: 'node-3: disk / 88%', items: ['node-3: disk / 88%'], hint: 'free space (docker system prune on the node, old volumes) or add a disk; at 100% databases stop', docs: '/guide/cluster' },
       { id: 'clock', category: 'cluster', title: 'Clocks', status: 'ok', finding: '3 node(s) within 2s of the control plane (largest 40ms on node-2)', docs: '/guide/cluster' },
       { id: 'edge', category: 'edge', title: 'Edge nodes', status: 'ok', finding: '2 edge nodes healthy', docs: '/guide/edge' },
+      { id: 'apps_domain', category: 'edge', title: 'Apps domain', status: 'ok', finding: '*.apps.example.com resolves to 203.0.113.11, 203.0.113.12 (the edge)', docs: '/guide/domains#the-apps-domain' },
       { id: 'certificates', category: 'edge', title: 'Certificates', status: 'fail', finding: '1 of 9 certificates need attention', items: ['analytics.example.com: missing (no such host)'], hint: "check the domain's DNS points at the edge; the Edge page shows the ACME error", docs: '/guide/edge' },
       { id: 'backups', category: 'data', title: 'Backups', status: 'warn', finding: '1 database(s) without backups', items: ['shop--staging--cache'], hint: 'set backup.schedule on each database that holds data you need', docs: '/guide/database-backups#backup-retention-and-a-second-repository' },
       { id: 'drills', category: 'data', title: 'Restore drills', status: 'ok', finding: '1 database(s) drilled, the last drills passed', docs: '/guide/database-backups#restore-drills' },
@@ -4662,6 +4663,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       set('nodes', { finding: '1 node(s) ready' })
       set('disk', { status: 'ok', finding: 'every node under 80% disk and memory' })
       set('certificates', { status: 'ok', finding: 'no domains yet' })
+      set('apps_domain', appsDomainMock ? {} : { finding: 'not set: every web app needs a domain of its own', hint: 'set an apps domain on the Edge page so new apps get a URL at once' })
       set('backups', backupRepo.configured ? { status: 'ok', finding: 'no databases or volumes to back up yet' } : { status: 'fail', finding: 'no backup repository: scheduled backups fail', hint: 'set one up on the Setup or System page' })
       set('drills', { status: 'ok', finding: 'no databases to drill yet' })
       set('components', { status: 'ok', finding: '2 installed, healthy and current' })
@@ -5124,6 +5126,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
+  if (p === '/api/cluster/apps-domain' || /^\/api\/projects\/[^/]+\/apps-domain$/.test(p)) return appsDomainMockRoute(method, p, body, url)
   if (p === '/api/domain-settings') {
     if (method === 'PUT') {
       const free = [...new Set((body.free_suffixes ?? []).map((x) => x.toLowerCase()))].sort()
@@ -7106,6 +7109,42 @@ function freezeView(pr) {
 
 // ---- CI trust rules ----
 // Domain verification (Edge page) and each project's claims.
+// The apps domain (#602): web apps without a domain get
+// <name>-<env>-<project>.apps.example.com; ?fresh has none yet.
+let appsDomainMock = freshMock ? null : { domain: 'apps.example.com', since: new Date(Date.now() - 12 * 86400e3).toISOString(), by: 'admin' }
+function mockAppsLabel(project, env, name, service = 'web') {
+  const clean = (x) => (x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  let l = [service !== 'web' ? service : '', name, env, project].map(clean).filter(Boolean).join('-') || 'app'
+  if (l.length > 63) l = l.slice(0, 54).replace(/-+$/, '') + '-' + [...l].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').slice(0, 8)
+  return l
+}
+function appsDomainMockRoute(method, p, body, url) {
+  if (p === '/api/cluster/apps-domain') {
+    if (me.role !== 'admin') fail(403, 'forbidden')
+    if (method === 'PUT') {
+      const d = (body.domain ?? '').trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '')
+      if (d && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(d)) fail(422, `apps domain "${d}": a domain such as apps.example.com`)
+      if (body.edge_dns) {
+        if (!edgeDNS) fail(422, 'edge_dns: edge DNS is not set up (Edge page → Edge DNS)')
+        if (!edgeDNS.names.includes('*.' + d)) edgeDNS.names.push('*.' + d)
+      }
+      appsDomainMock = d ? { domain: d, since: appsDomainMock?.domain === d ? appsDomainMock.since : new Date().toISOString(), by: appsDomainMock?.domain === d ? appsDomainMock.by : me.name } : null
+    }
+    if (!appsDomainMock) return { domain: '' }
+    const d = appsDomainMock.domain, edgeIPs = ['203.0.113.11', '203.0.113.12']
+    const inDNS = d === 'apps.example.com' || edgeDNS?.names.includes('*.' + d)
+    return { ...structuredClone(appsDomainMock), wildcard: '*.' + d, example: mockAppsLabel('shop', 'production', 'web') + '.' + d,
+      edge_dns: { configured: !!edgeDNS, wildcard: !!edgeDNS?.names.includes('*.' + d) },
+      ...(url?.searchParams.get('check') === 'false' ? {} : { dns: inDNS
+        ? { name: 'flotila-dns-check.' + d, addresses: edgeIPs, edge_ips: edgeIPs, status: 'ok', finding: `*.${d} resolves to ${edgeIPs.join(', ')} (the edge)`, checked: new Date().toISOString() }
+        : { name: 'flotila-dns-check.' + d, addresses: [], edge_ips: edgeIPs, status: 'missing', finding: `flotila-dns-check.${d} does not resolve (no record): create an A record *.${d} pointing at the edge`, checked: new Date().toISOString() } }) }
+  }
+  const m = p.match(/^\/api\/projects\/([^/]+)\/apps-domain$/)
+  if (!appsDomainMock) return { domain: '', apps_domain: '' }
+  const pj = decodeURIComponent(m[1]), env = url.searchParams.get('environment') ?? '', name = url.searchParams.get('name') ?? '', svc = url.searchParams.get('service') || 'web'
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(env) || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) fail(422, 'environment and name: lowercase letters, digits and single dashes')
+  return { domain: mockAppsLabel(pj, env, name, svc) + '.' + appsDomainMock.domain, apps_domain: appsDomainMock.domain }
+}
 let domainSettings = { require: true, free_suffixes: ['apps.example.com'], since: new Date(Date.now() - 40 * 86400e3).toISOString(), by: 'admin' }
 // Uploaded TLS certificates per project (never the key).
 const certsMock = {
@@ -7709,9 +7748,10 @@ function setupMock(method, p, body) {
     backups: [!!backupRepo.configured, backupRepo.configured ? backupRepo.repository : 'no repository: scheduled backups fail'],
     notifications: [channels.length > 0, channels.length ? channels.map((c) => c.name).sort().join(', ') : 'no channel: failures and alerts reach nobody'],
     registry: [!!(regMock.address || regMock.domain), regMock.address || regMock.domain || 'none: apps run images only (no git or local builds)'],
+    apps_domain: [!!appsDomainMock, appsDomainMock ? '*.' + appsDomainMock.domain : 'none: every web app needs its own domain and DNS record'],
     project: [projects.length > 0, projects.length ? `${projects.length} project${projects.length === 1 ? '' : 's'}` : 'no project yet'],
   }
-  const titles = { admin: 'Admin account', backups: 'Backup repository', notifications: 'Notification channel', registry: 'Build registry', project: 'First project' }
+  const titles = { admin: 'Admin account', backups: 'Backup repository', notifications: 'Notification channel', registry: 'Build registry', apps_domain: 'Apps domain', project: 'First project' }
   const steps = Object.entries(titles).map(([id, title]) => {
     const [done, detail] = facts[id]
     const skipped = setupRec.skipped[id]

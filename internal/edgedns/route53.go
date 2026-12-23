@@ -140,7 +140,8 @@ func (c *Route53) set(ctx context.Context, z Zone, name string) (*r53Set, error)
 	if err := c.do(ctx, "GET", "/2013-04-01/hostedzone/"+url.PathEscape(z.ID)+"/rrset", q, nil, &out); err != nil {
 		return nil, err
 	}
-	if len(out.Sets) == 0 || out.Sets[0].Type != "A" || !strings.EqualFold(strings.TrimSuffix(out.Sets[0].Name, "."), name) {
+	// Route 53 lists a wildcard's * as \052.
+	if len(out.Sets) == 0 || out.Sets[0].Type != "A" || !strings.EqualFold(strings.ReplaceAll(strings.TrimSuffix(out.Sets[0].Name, "."), `\052`, "*"), name) {
 		return nil, nil
 	}
 	return &out.Sets[0], nil

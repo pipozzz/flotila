@@ -479,6 +479,26 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   has, so switching it on never stops a running site; a claim an app's
   names depend on cannot be deleted while verification is on. Off by
   default: a single-team cluster gains nothing from it.
+- **The apps domain** (`flotila/apps-domain`, #602) gives every web
+  service a working URL, `<name>-<env>-<project>.<apps domain>`, from one
+  wildcard DNS record the admin creates once. Certificates stay per name
+  through the edge's normal ACME HTTP challenge: a wildcard certificate
+  would need DNS credentials at the edge and a DNS challenge, while the
+  per-name ones are issued in seconds by the path every domain already
+  takes, so nothing in the edge changes. The names belong to the cluster
+  rather than a project: they skip the TXT claims (no project could prove
+  them anyway, the zone is the cluster's), claims under the apps domain
+  are refused, and uniqueness is the route check every domain has (first
+  app wins, other projects get a 422). The label is generated from the
+  ID's parts so a person can read it; over 63 characters it is cut and
+  ends with a hash of the whole name, and a label someone typed by hand
+  for another app makes the generator use a hash of the app's ID, so
+  `"auto"` always resolves to the same name for the same app. Only one
+  label below the apps domain is allowed because the wildcard record
+  covers no deeper names. The name is filled in where an app is made
+  (the form, templates, `flotila init`, `"auto"` in the API), not
+  invented at deploy time: it is stored in the app like any domain, so
+  export, plans, previews and the edge need no special case.
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,

@@ -47,6 +47,8 @@ type Server struct {
 	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
 	// lookupTXT resolves TXT records for domain claims (domains.go; nil: DNS).
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
+	// lookupHost resolves the apps domain's DNS check (appsdomain.go; nil: DNS).
+	lookupHost func(ctx context.Context, name string) ([]string, error)
 	// dbTags lists a database image's tags for minor updates (dbupdates.go;
 	// nil: the registry). dbUpdateSameTag lets an update target the tag
 	// the database runs (tests only).
@@ -177,6 +179,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{project}/dns/sync", s.need(A, s.syncManagedDNS))
 	mux.HandleFunc("GET /api/domain-settings", s.need(V, s.getDomainSettings))
 	mux.HandleFunc("PUT /api/domain-settings", s.need(A, s.putDomainSettings))
+	mux.HandleFunc("GET /api/cluster/apps-domain", s.need(A, s.getAppsDomain))                // the setting + its DNS check
+	mux.HandleFunc("PUT /api/cluster/apps-domain", s.need(A, s.putAppsDomain))                // {domain, edge_dns}
+	mux.HandleFunc("GET /api/projects/{project}/apps-domain", s.need(V, s.suggestAppsDomain)) // the name an app would get
 	mux.HandleFunc("GET /api/pricing", s.need(V, s.getPricing))
 	mux.HandleFunc("PUT /api/pricing", s.need(A, s.putPricing))
 	mux.HandleFunc("DELETE /api/pricing", s.need(A, s.deletePricing))
@@ -1139,6 +1144,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
+	}
+	if err := s.resolveAutoDomains(&a, old); err != nil {
+		httpErr(w, 422, err)
+		return
 	}
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)

@@ -258,6 +258,9 @@ type systemView struct {
 	BackupRepository bool `json:"backup_repository"`
 	// Features: which optional parts are set up (features.go).
 	Features sysFeatures `json:"features"`
+	// AppsDomain: the cluster's apps domain ("" = off; appsdomain.go), so
+	// forms can offer a generated name.
+	AppsDomain string `json:"apps_domain"`
 }
 
 // system: GET /api/system — build and data versions, read-only state.
@@ -279,6 +282,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		v.BackupRepository = cfg.repository != ""
 	}
 	v.Features = featuresFor(who(r), s.featureFacts())
+	v.AppsDomain = s.appsDomain()
 	writeJSON(w, v)
 }
 
