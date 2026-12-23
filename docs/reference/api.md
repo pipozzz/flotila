@@ -34,6 +34,26 @@ POST   /api/login/passkey        {"state","id","client_data_json","authenticator
 GET    /api/login/hint           no sign-in: {"no_users":true|false}, whether nobody has an
                                  account yet (the login screen then opens on the install
                                  token); nothing else, false when it cannot be read
+POST   /api/cli-auth             no sign-in (rate class auth, 10 a 5 minutes per address):
+                                 {"host","public_key" (the CLI's X25519 key, base64)} → 201
+                                 {"code" (XXXX-XXXX),"secret" (the device secret, kept only as a
+                                 hash),"url" (#/cli-auth?code=…),"name" (cli@<host>),"expires",
+                                 "expires_in" (600 s),"interval"}; see [browser login](/guide/cli#browser-login)
+POST   /api/cli-auth/poll        no sign-in: {"code","secret"} → 202 {"status":"pending"}; 200
+                                 {"status":"approved","sealed_token" (sealed:v1:… to the CLI's
+                                 key),"user","token_id","name","expires_at"} once (up to 2 minutes
+                                 after the expiry), the request is deleted check-and-set; 403
+                                 {"status":"denied"}; 404 unknown, expired, collected or another
+                                 secret (an approved token nobody collected is revoked); 503
+                                 read-only
+GET    /api/cli-auth/{code}      a browser session (403 for tokens): the request to approve →
+                                 {"code","host","name","addr","agent","created","expires",
+                                 "status","max_days","default_days"}; 404 unknown or expired
+POST   /api/cli-auth/{code}/approve  {"expires_in" (default 90d, at most the token policy's
+                                 maximum),"projects","role","scopes"} (browser session): mints
+                                 an API token named cli@<host> for the caller, sealed for the
+                                 CLI; audited, event `cli_login`; 409 decided already
+POST   /api/cli-auth/{code}/deny the CLI's next poll gets 403
 GET    /api/setup                first-run setup (admin): {"steps":[{"id" (admin, backups,
                                  notifications, registry, project),"title","state" (done: the
                                  cluster has it; skipped; todo),"detail","skipped":{"at","by"}}],

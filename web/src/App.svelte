@@ -13,6 +13,7 @@
   import Overview from './routes/Overview.svelte'
   import Users from './routes/Users.svelte'
   import Account from './routes/Account.svelte'
+  import CliAuth from './routes/CliAuth.svelte'
   import Notifications from './routes/Notifications.svelte'
   import LogSearch from './routes/LogSearch.svelte'
   import Traces from './routes/Traces.svelte'
@@ -443,6 +444,8 @@
           {#key cur.project}<Project project={cur.project} section={cur.section} card={cur.card} />{/key}
         {:else if cur.name === 'account'}
           <Account />
+        {:else if cur.name === 'cliAuth'}
+          {#key cur.code}<CliAuth code={cur.code} />{/key}
         {:else if cur.name === 'db'}
           {#key cur.id}<DbDetail id={cur.id} tab={cur.tab} />{/key}
         {:else}

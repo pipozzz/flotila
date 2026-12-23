@@ -359,18 +359,22 @@ yourself.
 
 ### Sign in
 
-In the UI (signed in as your user, step 3), open **Account** →
-**API tokens**, name a token `laptop` and **Create token**. Copy it: it is
-shown only once. Then:
-
 ```sh
 flotila login https://admin.example.com
 ```
 
 ```
-API token (Account → API tokens in the UI):
+Your code: BCDF-GHJK
+Approve the login in the browser that just opened (check that it shows BCDF-GHJK), or open:
+  https://admin.example.com/#/cli-auth?code=BCDF-GHJK
+Waiting for approval (Ctrl-C to stop)…
 Signed in to https://admin.example.com as alice (admin).
 ```
+
+In the browser (signed in as your user, step 3) check that the code
+matches and click **Approve**: the CLI gets its own API token, `cli@<your
+computer>`, for 90 days ([browser login](/guide/cli#browser-login); on a
+server without a browser add `-no-browser` and open the link elsewhere).
 
 ### Set up the app
 
@@ -390,12 +394,18 @@ Detected: node (port 3000; a postgres database: DATABASE_URL in .env.example)
 Environment [production]:
 Create a postgres database and link it? (y/n) [y]:
 Wrote flotila.yaml
+Added .flotila/ to .gitignore
 Created project hello with environment production
 Created postgres database hello--production--db (linked as DATABASE_URL)
 Created app hello--production--web from https://github.com/<you>/hello (main); build 20261222-101500-a1b2c3 started
 A private repository needs a token or a GitHub/GitLab connection (app settings); later pushes build when its webhook points at the app.
 URL: https://hello.example.com (point its DNS at the edge)
+Linked this directory to hello/production/web (/home/you/hello/.flotila/link): commands here need no -a.
 ```
+
+It also linked the directory to the app (`.flotila/link`, ignored by git):
+commands run here need no `-a hello/production/web`
+([link](/guide/cli#link-a-directory)).
 
 It wrote `flotila.yaml`, the project as code: commit it, and
 `flotila plan` / `flotila apply` keep the cluster in line with it from

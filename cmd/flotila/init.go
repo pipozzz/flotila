@@ -361,10 +361,27 @@ func cmdInit(args []string) error {
 		}
 		fmt.Println("Wrote", *write)
 	}
+	if *write != "" {
+		if added, err := ensureGitignore(abs); err != nil {
+			fmt.Fprintln(os.Stderr, "warning: .gitignore:", err)
+		} else if added {
+			fmt.Println("Added .flotila/ to .gitignore")
+		}
+	}
 	if *noCreate {
 		return nil
 	}
-	return createInit(p, abs)
+	if err := createInit(p, abs); err != nil {
+		return err
+	}
+	// Commands run here default to the new app.
+	l := appLink{URL: currentBase(), Project: p.Project, Environment: p.Env, App: p.Name}
+	if lp, err := writeLink(abs, l); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: link:", err)
+	} else {
+		fmt.Printf("Linked this directory to %s (%s): commands here need no -a.\n", l, lp)
+	}
+	return nil
 }
 
 // createInit creates what is missing and, for an upload app, uploads dir.

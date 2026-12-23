@@ -340,6 +340,7 @@ const app = 'shop--production--web', db = 'shop--production--main'
 const fixed = [
   { name: 'overview', route: '#/' },
   { name: 'account', route: '#/account' },
+  { name: 'cli-auth', route: '#/cli-auth?code=BCDF-GHJK' },
   { name: 'project-settings', route: '#/p/shop/settings' },
   ...['domains', 'env', 'safety', 'previews', 'cost', 'notify', 'integrations', 'danger'].map((x) => ({ name: `project-settings-${x}`, route: `#/p/shop/settings/${x}` })),
   { name: 'app', route: `#/apps/${app}`, tabs: true },

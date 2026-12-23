@@ -22206,6 +22206,86 @@ envVarGroups:
 		}
 	})
 
+	run("cli browser login", func(t *testing.T) {
+		// flotila login without a token: a request with a code, approved by
+		// a browser session, collected once by the CLI with its secret and
+		// opened with its key; denied and token-approved requests refused.
+		root.t = t
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/itcli", map[string]any{"role": "deployer", "password": pw})
+		defer root.call("DELETE", "/api/users/itcli", nil)
+		key, err := seal.NewKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli := &itClient{t: t, base: root.base, client: &http.Client{Transport: signInRT{ua: "Go-http-client/1.1", ip: "192.0.2.91"}}}
+		start := func() (code, secret string) {
+			t.Helper()
+			out := cli.must(201, "POST", "/api/cli-auth", map[string]any{"host": "it laptop", "public_key": key.Public})
+			code, secret = fmt.Sprint(get(out, "code")), fmt.Sprint(get(out, "secret"))
+			if len(code) != 9 || len(secret) < 40 || get(out, "name") != "cli@it-laptop" || !strings.HasSuffix(fmt.Sprint(get(out, "url")), "#/cli-auth?code="+code) {
+				t.Fatalf("create: %v", out)
+			}
+			return code, secret
+		}
+		cli.must(422, "POST", "/api/cli-auth", map[string]any{"host": "x", "public_key": "nope"})
+		code, secret := start()
+		poll := map[string]any{"code": code, "secret": secret}
+		if out := cli.must(202, "POST", "/api/cli-auth/poll", poll); get(out, "status") != "pending" {
+			t.Fatalf("pending: %v", out)
+		}
+		cli.must(404, "POST", "/api/cli-auth/poll", map[string]any{"code": code, "secret": "not-it"})
+		// The install token (and any API token) cannot approve.
+		root.must(403, "POST", "/api/cli-auth/"+code+"/approve", nil)
+		cli.must(401, "GET", "/api/cli-auth/"+code, nil)
+
+		b := sessionClient(t, root.base)
+		b.must(200, "POST", "/api/login", map[string]any{"username": "itcli", "password": pw})
+		v := b.must(200, "GET", "/api/cli-auth/"+strings.ToLower(code), nil)
+		if get(v, "host") != "it-laptop" || get(v, "addr") != "192.0.2.91" || get(v, "status") != "pending" || strings.Contains(fmt.Sprint(v), secret) {
+			t.Fatalf("view: %v", v)
+		}
+		b.must(422, "POST", "/api/cli-auth/"+code+"/approve", map[string]any{"scopes": []string{"everything"}})
+		b.must(200, "POST", "/api/cli-auth/"+code+"/approve", map[string]any{"expires_in": "7d", "scopes": []string{"deploy"}})
+		b.must(409, "POST", "/api/cli-auth/"+code+"/approve", nil)
+		out := cli.must(200, "POST", "/api/cli-auth/poll", poll)
+		if get(out, "user") != "itcli" || get(out, "expires_at") == nil {
+			t.Fatalf("collect: %v", out)
+		}
+		cli.must(404, "POST", "/api/cli-auth/poll", poll) // once
+		pl, _, err := seal.Open([]seal.Key{key}, fmt.Sprint(get(out, "sealed_token")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc := &itClient{t: t, base: root.base, token: pl.Value}
+		if me := tc.must(200, "GET", "/api/me", nil); get(me, "name") != "itcli" || get(me, "via") != "token" || fmt.Sprint(get(me, "scopes")) != "[deploy]" {
+			t.Fatalf("me with the CLI's token: %v", me)
+		}
+		toks := fmt.Sprint(b.must(200, "GET", "/api/me/tokens", nil))
+		if !strings.Contains(toks, "cli@it-laptop") {
+			t.Fatalf("tokens: %s", toks)
+		}
+		// The CLI's own token cannot approve another login.
+		code2, secret2 := start()
+		tc.must(403, "POST", "/api/cli-auth/"+code2+"/approve", nil)
+		b.must(200, "POST", "/api/cli-auth/"+code2+"/deny", nil)
+		if code, out := cli.call("POST", "/api/cli-auth/poll", map[string]any{"code": code2, "secret": secret2}); code != 403 || get(out, "status") != "denied" {
+			t.Fatalf("denied: %d %v", code, out)
+		}
+		cli.must(404, "POST", "/api/cli-auth/poll", map[string]any{"code": code2, "secret": secret2})
+
+		for i := 0; ; i++ {
+			s.flushEvents()
+			if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=cli_login", nil)), "itcli approved a CLI login from it-laptop") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no cli_login event")
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

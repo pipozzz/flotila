@@ -118,7 +118,7 @@
       <TokenList base="/api/me/tokens" />
       <div class="mt-4 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]">
         <p class="font-medium">Command line</p>
-        <p class="mt-0.5 text-muted">Sign in with a token, then deploy, tail logs and open a shell from a terminal (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli" target="_blank" rel="noopener">CLI guide</a>):</p>
+        <p class="mt-0.5 text-muted">Run this, then approve the code it shows here in the browser; it then deploys, tails logs and opens a shell from a terminal (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli" target="_blank" rel="noopener">CLI guide</a>):</p>
         <p class="mono mt-1.5 flex items-center gap-1 break-all">flotila login {location.origin}<Copy text={`flotila login ${location.origin}`} label="Copy command" /></p>
       </div>
       <McpConnect />

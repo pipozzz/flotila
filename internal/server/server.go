@@ -136,7 +136,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/ci-token", s.open(s.ciToken))
 	mux.HandleFunc("POST /api/login/passkey/options", s.open(s.passkeyLoginOptions))
 	mux.HandleFunc("POST /api/login/passkey", s.open(s.passkeyLogin))
-	mux.HandleFunc("GET /api/login/hint", s.open(s.loginHint))             // {"no_users"}: the login screen opens on the install token
+	mux.HandleFunc("GET /api/login/hint", s.open(s.loginHint))                       // {"no_users"}: the login screen opens on the install token
+	mux.HandleFunc("POST /api/cli-auth", s.open(s.createCLIAuth))                    // browser login of the CLI: a request with a user code and a device secret
+	mux.HandleFunc("POST /api/cli-auth/poll", s.open(s.pollCLIAuth))                 // the CLI collects its token once (sealed to its key)
+	mux.HandleFunc("GET /api/cli-auth/{code}", s.need(V, s.getCLIAuth))              // a CLI login request to approve (browser session)
+	mux.HandleFunc("POST /api/cli-auth/{code}/approve", s.need(V, s.approveCLIAuth)) // mint the CLI's API token (event cli_login)
+	mux.HandleFunc("POST /api/cli-auth/{code}/deny", s.need(V, s.denyCLIAuth))
 	mux.HandleFunc("GET /api/setup", s.need(A, s.getSetup))                // first-run setup steps: done, skipped or todo
 	mux.HandleFunc("PATCH /api/setup", s.need(A, s.patchSetup))            // skip a step (or take it back), dismiss the checklist
 	mux.HandleFunc("POST /api/setup/admin", s.need(A, s.createSetupAdmin)) // the first admin account (never replaces one)

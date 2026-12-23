@@ -323,6 +323,8 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		"POST /api/logs/searches": true, "DELETE /api/logs/searches/{id}": true, "POST /api/watches/{name}/check": true,
 		"POST /api/access": true, "POST /api/access/{id}/{action}": true, "POST /api/approvals/{id}/approve": true,
 		"POST /api/approvals/{id}/reject": true,
+		// Anyone signed in may give their own CLI a token of their own.
+		"POST /api/cli-auth/{code}/approve": true, "POST /api/cli-auth/{code}/deny": true,
 	}
 	adminAreas := []string{"/api/users", "/api/teams", "/api/invites", "/api/sso/providers", "/api/hardening", "/api/rate-limits",
 		"/api/cluster", "/api/components", "/api/backups", "/api/registries", "/api/edge", "/api/crowdsec", "/api/audit-stream",

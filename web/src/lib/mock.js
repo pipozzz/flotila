@@ -3814,6 +3814,30 @@ function mockAllowIPs(list = []) {
 }
 // Invites: the demo's pending ones; tokens of those made here (any other
 // token opens the first one, so #/invite/demo shows the page).
+// Browser logins of the CLI: any well-formed code is a pending request
+// from a laptop (#/cli-auth?code=BCDF-GHJK).
+const cliAuths = {}
+function cliAuthMock(method, p, body) {
+  const m = p.match(/^\/api\/cli-auth\/([^/]+)(?:\/(approve|deny))?$/)
+  if (!m) return undefined
+  const code = decodeURIComponent(m[1]).toUpperCase().replace(/[\s-]/g, '')
+  if (!/^[BCDFGHJKLMNPQRSTVWXZ]{8}$/.test(code)) fail(404, 'no such CLI login request: check the code')
+  const c = code.slice(0, 4) + '-' + code.slice(4)
+  const r = (cliAuths[c] ??= { code: c, host: 'ada-laptop.local', name: 'cli@ada-laptop.local', addr: '203.0.113.24', agent: 'Go-http-client on Linux',
+    created: new Date(Date.now() - 20e3).toISOString(), expires: new Date(Date.now() + 580e3).toISOString(), status: 'pending' })
+  const view = () => ({ ...structuredClone(r), max_days: tokenSettings.max_days, default_days: Math.min(90, tokenSettings.max_days || 90) })
+  if (method === 'GET') return view()
+  if (r.status !== 'pending') fail(409, `this request was ${r.status} already`)
+  if (m[2] === 'deny') { r.status = 'denied'; r.user = me.name; return view() }
+  const days = parseInt(body?.expires_in || `${Math.min(90, tokenSettings.max_days || 90)}d`)
+  if (tokenSettings.max_days && days > tokenSettings.max_days) fail(422, `the expiry is past the cluster's maximum token lifetime of ${tokenSettings.max_days} days`)
+  const list = (tokens[me.name] ??= [])
+  list.push({ id: Math.random().toString(16).slice(2, 12), name: r.name, created: new Date().toISOString(), expires_at: daysAhead(days),
+    ...(body?.scopes?.length ? { scopes: body.scopes } : {}), ...(body?.projects?.length ? { projects: body.projects } : {}) })
+  r.status = 'approved'; r.user = me.name
+  return view()
+}
+
 const invites = [
   { id: 'a1b2c3d4e5f6', role: 'deployer', projects: ['shop'], bindings: [{ project: 'blog', role: 'viewer' }], teams: ['blog-team'], email: 'jana@firma.sk', require_2fa: true, by: 'peter', created: daysAgo(1), expires: daysAhead(6) },
   { id: '0f9e8d7c6b5a', role: 'viewer', by: 'peter', created: daysAgo(9), expires: daysAgo(2) },
@@ -5044,6 +5068,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       .filter((t) => t.idle_days >= days)
   }
   if (p.startsWith('/api/invites')) { const v = invitesMock(method, p, body); if (v !== undefined) return v }
+  if (p.startsWith('/api/cli-auth/')) { const v = cliAuthMock(method, p, body); if (v !== undefined) return v }
   if (p === '/api/users') return users.map(userView)
   if (p === '/api/teams') return structuredClone(teams)
   if ((m = p.match(/^\/api\/teams\/([^/]+)$/))) {
