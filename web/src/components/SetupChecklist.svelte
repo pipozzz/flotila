@@ -13,6 +13,9 @@
   // The health checks only while the checklist shows (they take a moment).
   $effect(() => { if (setupOpen() && !health) api.healthChecks().then((h) => (health = h)).catch((e) => (health = { checks: [], error: e.message })) })
   const st = $derived(setup.status)
+  // Once the admin account and the first app are there (or skipped), what
+  // is left makes the cluster production-ready.
+  const started = $derived(!!st && st.steps.filter((s) => s.group === 'start').every((s) => s.state !== 'todo'))
   // Health findings to look at (fail first), at most four.
   const issues = $derived((health?.checks ?? []).filter((c) => c.status !== 'ok').sort((a, b) => (a.status === 'fail' ? -1 : 0) - (b.status === 'fail' ? -1 : 0)).slice(0, 4))
   const more = $derived(Math.max(0, (health?.checks ?? []).filter((c) => c.status !== 'ok').length - issues.length))
@@ -30,10 +33,10 @@
     <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
       <span class="flex size-9 items-center justify-center rounded-xl bg-accent/15 text-accent"><Icon name="rocket" /></span>
       <div class="min-w-0 flex-1">
-        <h2 id="h-setup" class="text-[15px] font-semibold">Setup checklist</h2>
-        <p class="text-[12.5px] text-muted">{st.done} of {st.total} done or skipped. A few minutes now saves a bad day later.</p>
+        <h2 id="h-setup" class="text-[15px] font-semibold">{started ? 'Make it production-ready' : 'Setup checklist'}</h2>
+        <p class="text-[12.5px] text-muted">{st.done} of {st.total} done or skipped. {started ? 'Backups, alerts, builds and app addresses: a few minutes now saves a bad day later.' : 'Your admin account and a first app, then a few steps that keep it safe.'}</p>
       </div>
-      <a href={href.setup()} class="btn-primary h-8 px-3 text-[12.5px]">Continue setup</a>
+      <a href={href.setup(st.steps.find((s) => s.state === 'todo')?.id)} class="btn-primary h-8 px-3 text-[12.5px]">{started ? 'Continue' : 'Continue setup'}</a>
       <button type="button" class="btn-ghost h-8 px-2 text-[12.5px]" onclick={hide} disabled={hiding} title="Hide the checklist (Setup stays in search, ⌘K)">Hide</button>
     </div>
     <div class="h-1 bg-surface-3" aria-hidden="true"><div class="h-full bg-accent transition-[width] duration-700" style="width:{(st.done / st.total) * 100}%"></div></div>

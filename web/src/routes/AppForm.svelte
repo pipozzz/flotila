@@ -18,6 +18,7 @@
   import { sys } from '../lib/system.svelte.js'
   import { fleet, refresh, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
+  import InstallRegistry from '../components/InstallRegistry.svelte'
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, dbDefaults, linkCompanions, splitId } from '../lib/format.js'
   import { linkEnv } from '../lib/dblinks.js'
@@ -1136,7 +1137,10 @@
             </Field>
           {:else}
             {#if sys.info?.features?.builds === false}
-              <p role="alert" class="flex items-start gap-2 rounded-lg border border-bad/40 bg-bad/5 p-3 text-[12.5px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>Builds are off: this cluster has no build registry to push images to, so saving is refused. {#if can.admin()}<a class="font-medium underline" href={href.components()}>Install the Build registry on the Components page</a> (bootstrap.sh installs it unless run with <code class="mono">--no-registry</code>).{:else}Ask an admin to install the Build registry on the Components page.{/if}</span></p>
+              <div class="rounded-lg border border-bad/40 bg-bad/5 p-3 text-[12.5px] text-bad">
+                <p role="alert" class="flex items-start gap-2"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>Builds are off: this cluster has no build registry to push images to, so saving is refused. {#if can.admin()}Install it here (bootstrap.sh installs it unless run with <code class="mono">--no-registry</code>):{:else}Ask an admin to install the Build registry on the Components page.{/if}</span></p>
+                {#if can.admin()}<InstallRegistry />{/if}
+              </div>
             {/if}
             <div class="grid gap-5 sm:grid-cols-2">
               {#if mode === 'git' && connOptions.length}

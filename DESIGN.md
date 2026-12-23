@@ -3989,7 +3989,8 @@ and `credentials = false` keeps a password out of the state entirely.
 - **Done is read, never stored** (`server/setup.go`): each step's state
   comes from the cluster on every `GET /api/setup` (an admin account, the
   primary backup repository, a notification channel, a registry builds
-  push to, a project the caller sees), so the CLI, bootstrap.sh, another
+  push to, the apps domain, an app the caller sees), so the CLI,
+  bootstrap.sh, another
   admin or another page completes a step without the setup knowing.
   `flotila/setup` keeps only skips and the checklist's dismissal, written
   check-and-set with a re-read on conflict; a done step wins over a skip.
@@ -4004,6 +4005,18 @@ and `credentials = false` keeps a password out of the state entirely.
   second admin racing it can never reset an existing account's password.
   The UI then signs in with the new password, dropping the install token
   from the tab, so the second factor is enrolled on the real account.
+- **The first app comes right after the admin account** (#605): a new
+  user wants to see something run before configuring backups and alerts,
+  so the steps are in two groups, `start` (admin, `first_app`) and
+  `production` (backups, notifications, registry, apps domain). The first
+  app is done when an app exists, not a project: the step creates the
+  project on the way. It replaced the `project` step; PATCH still takes
+  `project` and a skip stored under it counts, so older clients and
+  records keep working. The registry is installed in place (the app form
+  and the step) through the same `PUT /api/registry` and
+  `PUT /api/components/registry` as the Components page, with
+  `registry.<apps domain>` as the default domain, which the apps domain's
+  wildcard record already points at the edge.
 - **The checklist ends** when every step is done or skipped, or on
   **Hide**: platform health findings are shown next to it but do not keep
   it open, since a real cluster always has some warning.

@@ -42,18 +42,18 @@
 <div class="animate-rise">
   <p class="text-[13px] text-muted">{greet}, {session.me.name}</p>
   <h1 class="mt-1 text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]" style="text-wrap:balance">Welcome aboard. Nothing runs here yet.</h1>
-  <p class="mt-2 max-w-2xl text-[14px] text-muted">{can.admin() ? 'Start with a project: it holds environments such as production and staging, and the apps and databases in them.' : 'No project is shared with you yet. Ask an admin to create one or to give you access; meanwhile, set up the command line.'}</p>
+  <p class="mt-2 max-w-2xl text-[14px] text-muted">{can.admin() ? 'Start with an app: a ready-made one from a template or any Docker image. flotila makes a project for it, with environments such as production and staging.' : 'No project is shared with you yet. Ask an admin to create one or to give you access; meanwhile, set up the command line.'}</p>
 </div>
 
 {#if can.admin()}<SetupChecklist />{/if}
 
 <section aria-label="Get started" class="mt-7 grid gap-4 md:grid-cols-3">
   <article class="card animate-rise flex flex-col p-5" style="animation-delay:60ms">
-    <span class="flex size-10 items-center justify-center rounded-xl bg-accent/15 text-accent"><Icon name="grid" class="size-5" /></span>
-    <h2 class="mt-3 text-[15px] font-semibold">New project</h2>
-    <p class="mt-1 flex-1 text-[13px] text-muted">A name and its environments. Then add an app from an image or a git repository, and a database.</p>
-    <div class="mt-4">
-      {#if can.admin()}<NewProject />{:else}<span class="text-[12.5px] text-faint">Projects are created by admins.</span>{/if}
+    <span class="flex size-10 items-center justify-center rounded-xl bg-accent/15 text-accent"><Icon name="rocket" class="size-5" /></span>
+    <h2 class="mt-3 text-[15px] font-semibold">Deploy your first app</h2>
+    <p class="mt-1 flex-1 text-[13px] text-muted">A template or a Docker image, into a new project, with an address under the apps domain when the cluster has one.</p>
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      {#if can.admin()}<a href={href.setup('first_app')} class="btn-primary h-8 text-[12.5px]"><Icon name="rocket" class="size-3.5" />Deploy an app</a><NewProject />{:else}<span class="text-[12.5px] text-faint">Projects are created by admins.</span>{/if}
     </div>
   </article>
   <article class="card animate-rise flex flex-col p-5" style="animation-delay:110ms">

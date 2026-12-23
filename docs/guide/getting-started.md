@@ -245,25 +245,39 @@ emergencies (**Users** → **Hardening** → *Break-glass only*): see
 ### First-run setup
 
 The Setup page (Admin → **Setup** in the sidebar, or search for it with
-⌘K) lists six steps; each one can be done now, done later elsewhere, or
-skipped with **Skip for now** (and **Undo skip**):
+⌘K) lists six steps in two groups; each one can be done now, done later
+elsewhere, or skipped with **Skip for now** (and **Undo skip**).
+
+**Get started**: your admin account, then **Deploy your first app** right
+away. The step creates a project for it (a name and its environments; with
+projects already there, you pick the project and environment), shows
+whether the cluster has an [apps domain](/guide/domains#the-apps-domain)
+(the app then gets an address under it at once) or lets you set one in
+place, and sends you to **Pick a template** or **Deploy an image**.
+
+**Make it production-ready**: backups, alerts, builds from git and app
+addresses, best done before real users arrive. The Build registry step
+installs the registry in place when the cluster has none (**Install the
+build registry**: a domain, under the apps domain by default, then the job,
+then a wait until it runs).
 
 | Step | Done when | Here or elsewhere |
 |---|---|---|
 | Admin account | an admin account exists | Users |
+| Deploy your first app | an app the admin sees exists | a template, an environment's **New app**, `flotila init` |
 | Backup repository | the primary repository is set | System, `bootstrap.sh --backup-repo` |
 | Notification channel | a channel exists (Slack, Discord, Teams, Mattermost, Google Chat or a webhook here; every kind on Notifications) | Notifications |
-| Build registry | builds have a registry to push to (bootstrap.sh installs one unless `--no-registry`) | Components |
+| Build registry | builds have a registry to push to (bootstrap.sh installs one unless `--no-registry`) | here, the app form, Components |
 | Apps domain | the cluster has an [apps domain](/guide/domains#the-apps-domain): web apps without a domain get `<name>-<env>-<project>.<apps domain>`; the step shows the DNS record to create and checks it | Edge, `bootstrap.sh --apps-domain` |
-| First project | a project exists | Overview → New project |
 
 Whether a step is done is read from the cluster each time, so work done
 on another page, with the CLI or by another admin counts. Until every
-step is done or skipped, the **Overview** shows a **Setup checklist** next
+step is done or skipped, the **Overview** shows a **Setup checklist**
+(titled **Make it production-ready** once the first app is there) next
 to what the [health checks](/guide/cluster#health-checks) find; **Hide**
 takes it away for good (the Setup page stays in search). An empty
-Overview offers a new project, a template and the CLI instead of empty
-counters.
+Overview offers **Deploy your first app**, a template and the CLI instead
+of empty counters.
 
 Now choose your path: [the UI](#_4a-deploy-from-the-ui) or
 [the command line](#_4b-deploy-from-the-command-line).
@@ -586,10 +600,14 @@ certificate is issued as soon as the record points at the server.
 ### Saving the app: "builds are off: no build registry"
 
 The cluster has no build registry: bootstrap.sh ran with `--no-registry`,
-on a public `--private-ip`, or by an older release. Install it on the
-**Components** page (**Build registry** → **Storage and login**, then
-**Install**), or run the bootstrap command again with `--registry`. The app
-form says the same above the repository fields.
+on a public `--private-ip`, or by an older release. An admin installs it
+from the app form itself: **Install the build registry** above the
+repository fields asks for its domain (`registry.<apps domain>` when the
+cluster has an apps domain, which its DNS record covers), installs the job
+and waits until it runs. The same button is in Setup's Build registry
+step; the **Components** page (**Build registry** → **Storage and login**,
+then **Install**) has every setting, or run the bootstrap command again
+with `--registry`.
 
 ### The build does not start, or the deploy says "No room"
 

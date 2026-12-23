@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
@@ -25,23 +26,36 @@ import (
 // Before anyone has an account the login screen asks GET /api/login/hint,
 // which answers one boolean (no_users) and nothing else.
 
-// setupSteps in the order the Setup page shows them.
-var setupSteps = []struct{ ID, Title string }{
-	{"admin", "Admin account"},
-	{"backups", "Backup repository"},
-	{"notifications", "Notification channel"},
-	{"registry", "Build registry"},
-	{"apps_domain", "Apps domain"},
-	{"project", "First project"},
+// setupSteps in the order the Setup page shows them: the admin account and
+// the first app get a new cluster going (group "start"); the rest make it
+// production-ready (group "production").
+var setupSteps = []struct{ ID, Title, Group string }{
+	{"admin", "Admin account", "start"},
+	{"first_app", "Deploy your first app", "start"},
+	{"backups", "Backup repository", "production"},
+	{"notifications", "Notification channel", "production"},
+	{"registry", "Build registry", "production"},
+	{"apps_domain", "Apps domain", "production"},
 }
 
-func setupStepKnown(id string) bool {
-	return slices.ContainsFunc(setupSteps, func(s struct{ ID, Title string }) bool { return s.ID == id })
+// setupStepAliases: step IDs of earlier releases. "project" (a first
+// project) became "first_app" (a first app, which brings its project);
+// PATCH still takes it and a skip stored under it counts.
+var setupStepAliases = map[string]string{"project": "first_app"}
+
+func setupStepID(id string) (string, bool) {
+	if to, ok := setupStepAliases[id]; ok {
+		id = to
+	}
+	return id, slices.ContainsFunc(setupSteps, func(s struct{ ID, Title, Group string }) bool { return s.ID == id })
 }
 
 type setupStepView struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// Group: start (admin, first app) or production (what makes the
+	// cluster safe to rely on).
+	Group string `json:"group"`
 	// State: done (the cluster has it), skipped (an admin chose to go on
 	// without it) or todo.
 	State   string           `json:"state"`
@@ -117,17 +131,32 @@ func (s *Server) setupFacts(id identity) (map[string]bool, map[string]string, bo
 	} else {
 		detail["apps_domain"] = "none: every web app needs its own domain and DNS record"
 	}
-	if ps, err := s.store.ListProjects(); err != nil {
-		detail["project"] = "could not check: " + err.Error()
+	if ids, err := s.store.List(); err != nil {
+		detail["first_app"] = "could not check: " + err.Error()
 	} else {
-		n := 0
-		for _, p := range ps {
-			if id.sees(p.Name) {
-				n++
+		var seen []string
+		for _, appID := range ids {
+			project, _, ok := strings.Cut(appID, app.Sep)
+			if !ok { // a record from before projects: its project is in the spec
+				a, err := s.store.GetSpec(appID)
+				if err != nil {
+					continue
+				}
+				project = a.Project
+			}
+			if id.sees(project) {
+				seen = append(seen, appID)
 			}
 		}
-		done["project"] = n > 0
-		detail["project"] = map[bool]string{true: fmt.Sprintf("%d %s", n, cond(n == 1, "project", "projects")), false: "no project yet"}[n > 0]
+		done["first_app"] = len(seen) > 0
+		switch len(seen) {
+		case 0:
+			detail["first_app"] = "no app yet: a template or an image"
+		case 1:
+			detail["first_app"] = displayAppID(seen[0])
+		default:
+			detail["first_app"] = fmt.Sprintf("%d apps", len(seen))
+		}
 	}
 	return done, detail, noUsers
 }
@@ -136,8 +165,14 @@ func (s *Server) setupView(id identity, st *store.Setup) setupView {
 	done, detail, noUsers := s.setupFacts(id)
 	v := setupView{Steps: []setupStepView{}, Total: len(setupSteps), Dismissed: st.Dismissed, NoUsers: noUsers}
 	for _, step := range setupSteps {
-		sv := setupStepView{ID: step.ID, Title: step.Title, State: "todo", Detail: detail[step.ID]}
-		switch m, skipped := st.Skipped[step.ID]; {
+		sv := setupStepView{ID: step.ID, Title: step.Title, Group: step.Group, State: "todo", Detail: detail[step.ID]}
+		m, skipped := st.Skipped[step.ID]
+		for old, to := range setupStepAliases {
+			if to == step.ID && !skipped {
+				m, skipped = st.Skipped[old]
+			}
+		}
+		switch {
 		case done[step.ID]:
 			sv.State = "done"
 		case skipped:
@@ -179,21 +214,29 @@ func (s *Server) patchSetup(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New(`nothing to change: {"steps": {"backups": "skipped"}} or {"dismissed": true}`))
 		return
 	}
+	steps := map[string]string{}
 	for id, state := range body.Steps {
-		if !setupStepKnown(id) {
-			httpErr(w, 422, fmt.Errorf("steps: %q is not a step (admin, backups, notifications, registry, project)", id))
+		step, ok := setupStepID(id)
+		if !ok {
+			httpErr(w, 422, fmt.Errorf("steps: %q is not a step (admin, first_app, backups, notifications, registry, apps_domain)", id))
 			return
 		}
 		if state != "skipped" && state != "todo" {
 			httpErr(w, 422, fmt.Errorf("steps.%s: %q is not skipped or todo", id, state))
 			return
 		}
+		steps[step] = state
 	}
 	mark := store.SetupMark{At: time.Now().UTC(), By: who(r).Name}
 	st, err := s.store.UpdateSetup(func(st *store.Setup) error {
-		for id, state := range body.Steps {
+		for id, state := range steps {
 			if state == "todo" {
 				delete(st.Skipped, id)
+				for old, to := range setupStepAliases {
+					if to == id {
+						delete(st.Skipped, old)
+					}
+				}
 				continue
 			}
 			if _, ok := st.Skipped[id]; !ok {
@@ -279,3 +322,7 @@ func (s *Server) loginHint(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]bool{"no_users": err == nil && !has})
 }
+
+// displayAppID: project/environment/name of an app ID (an old record's
+// name as it is).
+func displayAppID(id string) string { return strings.ReplaceAll(id, app.Sep, "/") }
