@@ -15,6 +15,7 @@ the full text with links to the docs.
 
 - Project settings are split into sections (General & environments, Domains & certificates, Env & secrets, Deploy safety, Previews, Cost & usage, Notifications & reports, Integrations, Danger zone), each at its own address `#/p/<project>/settings/<section>`, with a rail on wide screens and a select on narrow ones; the old address opens General, the command palette finds each section and card by name, and links into settings land on the right card (#601).
 - Command palette: actions for the page you are on (an app's rollback, restart, redeploy, pause/resume, scale, env variable, URLs and tabs; a database's connection command, SQL console and backups; new apps and databases in an environment), `.` for those alone, jump keys `g o`/`g p`/`g l`/`g e`/`g s` and a `?` list of shortcuts (#604).
+- UI polish (#608): on a fresh cluster the sidebar leaves out Rollouts, Watches, Incidents and On-call until there is something in them (`GET /api/system` `features` gains `rollouts`, `watches`, `oncall`, `incidents`; the pages stay in the command palette); the release line no longer runs into the last sidebar item; freeze, approval and canary banners on the app page are one line each and expand on click (and "12:00 AM (holidays)" gets its space); the template's "After the deploy" card fills in the form's values as you type instead of showing `${domain}`; Nomad words in buttons and empty states (allocations, jobs) become plain ones with the Nomad term in a tooltip.
 
 ## [0.29.0] - 2026-12-23
 

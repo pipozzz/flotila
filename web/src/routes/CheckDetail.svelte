@@ -246,7 +246,7 @@
                 <td class="px-5 py-2.5 text-right text-muted">{l.last ? ago(l.last.time) : '—'}</td>
               </tr>
             {:else}
-              <tr><td colspan="5" class="px-5 py-3 text-faint">No location has reported yet. Edge nodes run the check with the edge job's probe group.</td></tr>
+              <tr><td colspan="5" class="px-5 py-3 text-faint">No location has reported yet. Edge nodes run the check from the edge itself.</td></tr>
             {/each}
           </tbody>
         </table>

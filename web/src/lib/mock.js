@@ -3495,7 +3495,7 @@ const freshMock = typeof location !== 'undefined' && new URLSearchParams(locatio
 const sysState = {
   version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   backup_repository: !noBackupsDemo,
-  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds'].map((k) => [k, !freshMock])),
+  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },

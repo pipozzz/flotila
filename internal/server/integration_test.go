@@ -21563,7 +21563,7 @@ envVarGroups:
 		s.feats.mu.Unlock()
 		f := get(root.must(200, "GET", "/api/system", nil), "features")
 		fm, ok := f.(map[string]any)
-		if !ok || len(fm) != 6 {
+		if !ok || len(fm) != 10 {
 			t.Fatalf("features: %v", f)
 		}
 		if logs := get(root.must(200, "GET", "/api/logs/status", nil), "available"); fm["logs"] != logs {
@@ -22203,6 +22203,39 @@ envVarGroups:
 		}
 		if os.Getenv("FLOTILA_IT_IFACE") == "" {
 			t.Log("blocking itself (an app of one project cannot reach another's database) needs the node agent: test/bootstrap")
+		}
+	})
+
+	run("sidebar features of records", func(t *testing.T) {
+		// Rollouts, watches, on-call and incidents in the sidebar only once
+		// the caller sees one: a user of a fresh project sees none, then a
+		// watch and a schedule of that project.
+		root.t = t
+		const p = "itsbar"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		root.must(200, "PUT", "/api/users/itsbar", map[string]any{"role": "deployer", "password": "it-password-123", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itsbar", nil)
+		tok := root.must(200, "POST", "/api/users/itsbar/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		features := func() map[string]any {
+			s.feats.mu.Lock()
+			s.feats.at = time.Time{}
+			s.feats.mu.Unlock()
+			return get(lim.must(200, "GET", "/api/system", nil), "features").(map[string]any)
+		}
+		if f := features(); f["rollouts"] != false || f["watches"] != false || f["oncall"] != false || f["incidents"] != false {
+			t.Fatalf("fresh project: %v", f)
+		}
+		root.must(200, "PUT", "/api/watches/itsbar", map[string]any{
+			"selector": map[string]any{"labels": map[string]string{"tier": "web"}, "project": p},
+			"policy":   "minor", "action": "notify"})
+		defer root.call("DELETE", "/api/watches/itsbar", nil)
+		root.must(200, "PUT", "/api/oncall/schedules/"+p+"--primary", map[string]any{"layers": []any{
+			map[string]any{"users": []string{"itsbar"}, "start": time.Now().UTC().Truncate(time.Minute), "rotation_days": 7}}})
+		defer root.call("DELETE", "/api/oncall/schedules/"+p+"--primary", nil)
+		if f := features(); f["watches"] != true || f["oncall"] != true || f["incidents"] != false {
+			t.Fatalf("with a watch and a schedule: %v", f)
 		}
 	})
 

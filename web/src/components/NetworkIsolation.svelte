@@ -95,7 +95,7 @@
     {#if v.projects.length}
       <table class="w-full text-left text-[13px]">
         <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
-          <tr><th class="px-5 py-2 font-medium">Project</th><th class="px-5 py-2 font-medium">Allocations</th><th class="px-5 py-2 font-medium">Ports</th><th class="px-5 py-2 font-medium">Nodes</th><th class="px-5 py-2 font-medium" title="Connection attempts (packets) from other projects or unknown containers, counted by the nodes since the rules were loaded">{blockedWord}</th></tr>
+          <tr><th class="px-5 py-2 font-medium">Project</th><th class="px-5 py-2 font-medium" title="Running instances (Nomad allocations)">Instances</th><th class="px-5 py-2 font-medium">Ports</th><th class="px-5 py-2 font-medium">Nodes</th><th class="px-5 py-2 font-medium" title="Connection attempts (packets) from other projects or unknown containers, counted by the nodes since the rules were loaded">{blockedWord}</th></tr>
         </thead>
         <tbody class="divide-y divide-line">
           {#each v.projects as p (p.project)}

@@ -1534,7 +1534,17 @@ SQL console, back up now; new app/database/template in an environment;
 one Modal that also asks for values; `.` opens the palette with that group
 alone, `g o|p|l|e|s` jump keys, `?` the list (`ShortcutHelp.svelte`), off
 while typing, with modifiers or under a dialog; `lib/shortcuts.js`,
-`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts).
+`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts); UI polish (#608: `features`
+`rollouts`/`watches`/`oncall`/`incidents` in `GET /api/system` from
+paths alone for on-call (IDs `<project>--…`) and per-record projects of
+rollouts/watches re-read only when their modify index moves
+(`featureCache.recs`), nav items `empty: true` ("none yet"); the release
+line inside the sidebar's bordered footer; one-line banners on the app
+page that expand on click (`CompactBanner.svelte`); the template's "After
+the deploy" text with the form's values or a placeholder per missing
+value; Nomad words (allocation, job) replaced by "instance"/"platform
+service" with the Nomad term in a tooltip; `server/features.go`,
+`web/src/lib/nav.js`, docs/guide/ui.md).
 
 What is planned next: the open GitHub issues.
 
