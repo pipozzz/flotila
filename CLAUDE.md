@@ -1523,7 +1523,18 @@ env, safety, previews, cost, notify, integrations, danger; a rail, a select
 on narrow screens, the bare address opens General, every card in exactly one
 section of `web/src/lib/projectSettings.js`, which also gives the command
 palette an item per section and card; `routes/Project.svelte`,
-docs/guide/ui.md#project-settings).
+docs/guide/ui.md#project-settings); page actions and keyboard shortcuts
+(the command palette's group for the open app, database, environment or
+project from `pageContext`: an app's rollback to the newest earlier deploy
+with another image (its build for a git app, else PATCH `image`; none for
+followers), redeploy, restart, pause/resume, scale, env `KEY=value` as one
+PATCH, URLs, tabs, edit; a database's `flotila proxy`/`db connect` command,
+SQL console, back up now; new app/database/template in an environment;
+`can.*` hides what the role may not run, rollback/restart/pause confirm in
+one Modal that also asks for values; `.` opens the palette with that group
+alone, `g o|p|l|e|s` jump keys, `?` the list (`ShortcutHelp.svelte`), off
+while typing, with modifiers or under a dialog; `lib/shortcuts.js`,
+`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts).
 
 What is planned next: the open GitHub issues.
 
