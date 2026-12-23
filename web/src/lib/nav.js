@@ -1,6 +1,7 @@
 // The sidebar's sections (App.svelte) and the command palette's "Go to"
 // pages (CommandPalette.svelte) from one list. A page of a feature that is
-// not set up (GET /api/system "features") stays out of the sidebar, unless
+// not set up or has nothing in it yet (GET /api/system "features":
+// rollouts, watches, on-call, incidents) stays out of the sidebar, unless
 // it is the page open now, but the palette always lists it. Sections
 // collapse; which ones are collapsed is kept per browser.
 import { href } from './router.svelte.js'
@@ -10,11 +11,13 @@ import { session, can } from './data.svelte.js'
 import { setup, setupOpen } from './setup.svelte.js'
 
 // it: id, title (sidebar), find (palette title), icon, to(), match(route),
-// feature (a key of features), admin, badge() → { n, title, tone }.
+// feature (a key of features), empty (the feature is "something exists",
+// e.g. a rollout: "none yet" rather than "not set up"), admin,
+// badge() → { n, title, tone }.
 export const navSections = [
   { id: 'deliver', title: 'Deliver', items: [
-    { id: 'rollouts', title: 'Rollouts', icon: 'rollout', to: () => href.rollouts(), match: (c) => c.name.startsWith('rollout') },
-    { id: 'watches', title: 'Watches', find: 'Image watches', icon: 'eye', to: () => href.watches(), match: (c) => c.name.startsWith('watch') },
+    { id: 'rollouts', title: 'Rollouts', icon: 'rollout', feature: 'rollouts', empty: true, to: () => href.rollouts(), match: (c) => c.name.startsWith('rollout') },
+    { id: 'watches', title: 'Watches', find: 'Image watches', icon: 'eye', feature: 'watches', empty: true, to: () => href.watches(), match: (c) => c.name.startsWith('watch') },
     { id: 'approvals', title: 'Approvals', icon: 'stamp', feature: 'approvals', to: () => href.approvals(), match: (c) => c.name === 'approvals',
       badge: () => approvals.pending ? { n: approvals.pending, title: `${approvals.pending} waiting`, tone: 'info' } : null },
     { id: 'templates', title: 'Templates', icon: 'template', to: () => href.templates(), match: (c) => c.name === 'templates' || c.name === 'tplDeploy' },
@@ -26,8 +29,8 @@ export const navSections = [
     { id: 'events', title: 'Events', find: 'Events: deploys, builds, alerts, changes', icon: 'list', to: () => href.events(), match: (c) => c.name === 'events' },
   ] },
   { id: 'respond', title: 'Respond', items: [
-    { id: 'incidents', title: 'Incidents', icon: 'siren', to: () => href.incidents(), match: (c) => c.name === 'incidents' || c.name === 'incident' },
-    { id: 'oncall', title: 'On-call', find: 'On-call schedules and escalation', icon: 'calendar', to: () => href.oncall(), match: (c) => c.name === 'oncall' },
+    { id: 'incidents', title: 'Incidents', icon: 'siren', feature: 'incidents', empty: true, to: () => href.incidents(), match: (c) => c.name === 'incidents' || c.name === 'incident' },
+    { id: 'oncall', title: 'On-call', find: 'On-call schedules and escalation', icon: 'calendar', feature: 'oncall', empty: true, to: () => href.oncall(), match: (c) => c.name === 'oncall' },
     { id: 'security', title: 'Security', find: 'Security: image vulnerabilities, recordings', icon: 'shieldCheck', to: () => href.security(), match: (c) => c.name === 'security' },
     { id: 'access', title: 'Access', find: 'Access requests', icon: 'key', feature: 'access', to: () => href.access(), match: (c) => c.name === 'access',
       badge: () => session.me?.elevations?.length ? { n: session.me.elevations.length, title: 'elevated access in force', tone: 'ok' } : null },

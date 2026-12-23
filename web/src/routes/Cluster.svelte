@@ -245,12 +245,12 @@
                     <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => { removeOf = n; removeOpen = true }} disabled={!!busy}>Remove</button>
                   {:else if n.drain || !n.eligible}
                     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy}
-                      onclick={() => act(n, 'undrain', () => api.undrainNode(n.id), `${n.name} is eligible again`)}>{n.drain ? 'Cancel drain' : 'Make eligible'}</button>
+                      onclick={() => act(n, 'undrain', () => api.undrainNode(n.id), `${n.name} takes new instances again`)}>{n.drain ? 'Cancel drain' : 'Resume'}</button>
                   {:else}
                     <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Drain it for a window, now or later; eligible again after" onclick={() => maint?.schedule(n)}>Maintenance</button>
-                    <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Keep new allocations off it; running ones stay"
-                      onclick={() => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new allocations`)}>Pause</button>
-                    <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy} onclick={() => { deadline = 600; drainOf = n; drainOpen = true }}>Drain</button>
+                    <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Keep new app instances (Nomad allocations) off it; running ones stay"
+                      onclick={() => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new instances`)}>Pause</button>
+                    <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy} title="Move its app instances to other nodes" onclick={() => { deadline = 600; drainOf = n; drainOpen = true }}>Drain</button>
                   {/if}
                 </div>
               </td>
@@ -277,7 +277,7 @@
 </div>
 
 <Modal bind:open={drainOpen} title="Drain {drainOf?.name}?">
-  <p>Its allocations move to other nodes, respecting each app's update settings; it takes no new ones. The edge and other system jobs keep running on it. Cancel the drain to bring it back.</p>
+  <p>Its app instances move to other nodes, respecting each app's update settings; it takes no new ones. The edge and other platform services keep running on it. Cancel the drain to bring it back.</p>
   <label class="mt-4 block text-[13px] font-medium" for="dr-deadline">Stop what is left after</label>
   <select id="dr-deadline" class="input mt-1.5 w-56" bind:value={deadline}>
     <option value={600}>10 minutes</option><option value={1800}>30 minutes</option><option value={3600}>1 hour</option><option value={0}>Now (stop everything)</option>
@@ -290,7 +290,7 @@
 </Modal>
 
 <Modal bind:open={removeOpen} title="Remove {removeOf?.name}?">
-  <p>flotila forgets the node: it is down and its allocations have been replaced elsewhere. If the machine comes back with its Nomad agent, it registers again.</p>
+  <p>flotila forgets the node: it is down and its app instances have been replaced elsewhere. If the machine comes back with its Nomad agent, it registers again.</p>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (removeOpen = false)}>Cancel</button>
     <button type="button" class="btn-danger" onclick={remove}>Remove</button>

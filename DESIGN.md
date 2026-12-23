@@ -3765,6 +3765,16 @@ fill a phone's first screen on their own. The charts moved unchanged to a
 `metrics` tab, so they load only when asked for: an app page without a
 tab, or with one it no longer has, still opens the Overview, which keeps
 every old link working.
+Pages that only list records (rollouts, image watches, on-call schedules,
+incidents) count as "not set up" while the caller would see none of them
+(#608): a fresh cluster's sidebar then shows what can be used rather than
+four empty lists. The on-call facts come from variable paths alone (IDs
+are `<project>--<name>`); a rollout's or a watch's projects are inside its
+record, so the cache keeps each record's projects with its modify index
+and reads only records that changed: listing them every 15 s stays one
+prefix list per kind. A record nobody may see by project (a rollout
+target without a project, a watch without one) counts only for callers
+who see every project, as in `seesRollout`/`seesWatch`.
 
 ### OpenAPI description
 `GET /api/openapi.json` is generated from the route table itself rather

@@ -149,7 +149,7 @@
     const id = sectionOf(cur) ?? (curProject ? 'projects' : null)
     untrack(() => { if (id && collapsed.includes(id)) { collapsed = collapsed.filter((x) => x !== id); saveCollapsed(collapsed) } })
   })
-  // Pages left out because their part is not set up (in the palette).
+  // Pages left out because their part is not set up or has nothing yet (in the palette).
   const hidden = $derived(navSections.flatMap((sec) => sec.items.filter((it) => allowed(sec, it) && !it.quiet && !setUp(it) && !it.match(cur))))
   const hiddenCount = $derived(hidden.length)
   const hiddenTitles = $derived(hidden.map((it) => it.title).join(', '))
@@ -260,7 +260,7 @@
                   <a href={it.to()} aria-current={here ? 'page' : undefined}
                     class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {here ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
                     <Icon name={it.icon} /> <span class="flex-1 truncate">{it.title}</span>
-                    {#if !setUp(it) && !it.quiet}<span class="text-[11px] text-faint" title="Not set up yet: shown while open, otherwise in search (⌘K)">not set up</span>{/if}
+                    {#if !setUp(it) && !it.quiet}<span class="text-[11px] text-faint" title="{it.empty ? 'Nothing here yet' : 'Not set up yet'}: shown while open, otherwise in search (⌘K)">{it.empty ? 'none yet' : 'not set up'}</span>{/if}
                     {#if b}<span class="rounded-full px-1.5 text-[11px] font-semibold {b.tone === 'ok' ? 'bg-ok/15 text-ok' : 'bg-info/15 text-info'}" title={b.title}>{b.n}</span>{/if}
                   </a>
                 </li>
@@ -270,17 +270,19 @@
         {/each}
         {#if hiddenCount}
           <p class="mt-4 px-2.5 text-[11.5px] leading-snug text-faint">
-            <button type="button" class="hover:text-ink" onclick={() => (paletteOpen = true)} title={hiddenTitles}>{hiddenCount} more {hiddenCount === 1 ? 'page' : 'pages'} for parts not set up: search (⌘K)</button>
+            <button type="button" class="hover:text-ink" onclick={() => (paletteOpen = true)} title={hiddenTitles}>{hiddenCount} more {hiddenCount === 1 ? 'page' : 'pages'} not set up or empty yet: search (⌘K)</button>
           </p>
         {/if}
       </nav>
-      {#if sys.info}
-        {@const label = `flotila ${sys.info.version} · schema v${sys.info.stored_schema}`}
-        <p class="px-5 pb-2 text-[11px] text-faint">
-          {#if can.admin()}<a href={href.system()} class="mono hover:text-ink" title="Release and data schema">{label}</a>{:else}<span class="mono" title="Release and data schema">{label}</span>{/if}
-        </p>
-      {/if}
-      <div class="border-t border-line p-3">
+      <!-- The release line sits inside the bordered footer, so the scrolled
+           nav ends at the border instead of running into it. -->
+      <div class="border-t border-line p-3 pt-2">
+        {#if sys.info}
+          {@const label = `flotila ${sys.info.version} · schema v${sys.info.stored_schema}`}
+          <p class="truncate px-1.5 pb-1.5 text-[11px] text-faint">
+            {#if can.admin()}<a href={href.system()} class="mono hover:text-ink" title="Release and data schema">{label}</a>{:else}<span class="mono" title="Release and data schema">{label}</span>{/if}
+          </p>
+        {/if}
         <div class="flex items-center gap-2.5 rounded-lg px-1.5 py-1">
           <a href={href.account()} title="Account and API tokens" aria-current={cur.name === 'account' ? 'page' : undefined}
             class="-m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 hover:bg-surface-2 {cur.name === 'account' ? 'bg-surface-2' : ''}">
@@ -371,7 +373,7 @@
         {:else if cur.name === 'app'}
           {#key cur.id}<AppDetail id={cur.id} tab={cur.tab} />{/key}
         {:else if cur.name === 'appForm'}
-          {#key cur.id ?? cur.project + '/' + cur.env}<AppForm id={cur.id} project={cur.project} env={cur.env} />{/key}
+          {#key cur.id ?? cur.project + '/' + cur.env}<AppForm id={cur.id} project={cur.project} env={cur.env} section={cur.section} />{/key}
         {:else if cur.name === 'dbForm'}
           {#key cur.id ?? cur.project + '/' + cur.env}<DbForm id={cur.id} project={cur.project} env={cur.env} />{/key}
         {:else if cur.name === 'users' && can.admin()}

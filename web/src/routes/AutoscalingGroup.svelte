@@ -128,7 +128,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-[13px]">
             <thead class="border-b border-line text-left">
-              <tr class="[&>th]:label [&>th]:px-5 [&>th]:py-2.5 [&>th]:font-medium"><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Allocations</th><th scope="col">Made by</th></tr>
+              <tr class="[&>th]:label [&>th]:px-5 [&>th]:py-2.5 [&>th]:font-medium"><th scope="col">Node</th><th scope="col">Status</th><th scope="col" title="App instances placed on the node (Nomad allocations)">Instances</th><th scope="col">Made by</th></tr>
             </thead>
             <tbody class="divide-y divide-line">
               {#each st.nodes as n (n.name)}

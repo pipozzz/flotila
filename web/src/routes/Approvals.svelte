@@ -166,7 +166,7 @@
           <div class="min-w-0 flex-1">
             <p class="text-[13.5px]">{a.summary} <span class="mono text-[12px] text-muted">{a.project}/{a.environment}</span></p>
             <p class="mt-0.5 text-[12.5px] text-muted">
-              asked by {a.requested_by}{#if a.decided_by} · {a.status === 'rejected' && a.decided_by === a.requested_by ? 'withdrawn' : a.status} by {(a.status === 'approved' || a.status === 'failed') && votes(a).length > 1 ? votes(a).map((v) => v.user).join(', ') : a.decided_by}{/if}
+              asked by {a.requested_by}{#if a.decided_by}{' '}· {a.status === 'rejected' && a.decided_by === a.requested_by ? 'withdrawn' : a.status} by {(a.status === 'approved' || a.status === 'failed') && votes(a).length > 1 ? votes(a).map((v) => v.user).join(', ') : a.decided_by}{/if}
               {#if a.status === 'rejected' && votes(a).length} · after {votes(a).length} of {required(a)} approvals ({votes(a).map((v) => v.user).join(', ')}){/if}
               {#if a.comment && a.comment !== 'withdrawn'} · “{a.comment}”{/if}
             </p>

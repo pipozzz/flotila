@@ -117,13 +117,15 @@ whole picture.
 
 ## Maintenance: drain
 
-**Drain** moves a node's allocations to other nodes and keeps new ones
-off it, for example before a reboot or a kernel update. Each app is moved
-respecting its update settings. System jobs, such as the edge, keep
-running on the node. What has not moved by the deadline (10 minutes by
-default) is stopped. **Cancel drain** makes the node eligible again.
+**Drain** moves a node's app instances (Nomad allocations) to other nodes
+and keeps new ones off it, for example before a reboot or a kernel update.
+Each app is moved respecting its update settings. Platform services that
+run on every node (Nomad system jobs), such as the edge, keep running on
+the node. What has not moved by the deadline (10 minutes by default) is
+stopped. **Cancel drain** makes the node eligible again.
 
-**Pause** only keeps new allocations off a node; running ones stay.
+**Pause** only keeps new app instances off a node; running ones stay.
+**Resume** takes new ones again.
 
 A Nomad server that is drained still votes in Raft: restart servers one
 at a time and wait until the cluster is healthy again before the next.

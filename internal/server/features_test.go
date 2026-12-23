@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,35 @@ func TestFeaturesFor(t *testing.T) {
 	}
 	// Projects that could not be read: shown rather than hidden.
 	if got := featuresFor(blog, featureFacts{Unknown: true}); !got.Approvals || !got.Access || got.Logs {
+		t.Errorf("unknown: %+v", got)
+	}
+}
+
+// Rollouts, watches, on-call and incidents: shown only to who sees one.
+func TestFeaturesForRecords(t *testing.T) {
+	f := featureFacts{
+		Rollouts:  [][]string{{"shop", "blog"}, {""}},
+		Watches:   [][]string{{"shop"}},
+		Oncall:    map[string]bool{"shop": true},
+		Incidents: map[string]bool{"blog": true}}
+	admin := identity{Name: "a", Role: auth.Admin, base: auth.Admin, baseAll: true}
+	if got := featuresFor(admin, f); !got.Rollouts || !got.Watches || !got.Oncall || !got.Incidents {
+		t.Errorf("admin: %+v", got)
+	}
+	// The rollout over shop and blog needs both; the legacy one everyone.
+	blog := identity{Name: "v", Role: auth.Viewer, Projects: []string{"blog"}, base: auth.Viewer, baseIn: []string{"blog"}}
+	if got := featuresFor(blog, f); got.Rollouts || got.Watches || got.Oncall || !got.Incidents {
+		t.Errorf("blog viewer: %+v", got)
+	}
+	both := identity{Name: "b", Role: auth.Viewer, Projects: []string{"blog", "shop"}, base: auth.Viewer, baseIn: []string{"blog", "shop"}}
+	if got := featuresFor(both, f); !got.Rollouts || !got.Watches || !got.Oncall || !got.Incidents {
+		t.Errorf("both: %+v", got)
+	}
+	// A fresh cluster: nothing; unreadable: shown.
+	if got := featuresFor(admin, featureFacts{}); got.Rollouts || got.Watches || got.Oncall || got.Incidents {
+		t.Errorf("fresh: %+v", got)
+	}
+	if got := featuresFor(blog, featureFacts{RolloutsUnknown: true, WatchesUnknown: true, OncallUnknown: true}); !got.Rollouts || !got.Watches || !got.Oncall || !got.Incidents {
 		t.Errorf("unknown: %+v", got)
 	}
 }
@@ -116,7 +146,8 @@ func TestFeatureFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := s.featureFacts()
-	if !f.Logs || f.Traces || f.Autoscaling || f.Builds || f.Unknown || f.Protected["shop"] || f.Access["shop"] {
+	if !f.Logs || f.Traces || f.Autoscaling || f.Builds || f.Unknown || f.Protected["shop"] || f.Access["shop"] ||
+		len(f.Rollouts) != 0 || len(f.Watches) != 0 || len(f.Oncall) != 0 || len(f.Incidents) != 0 || f.OncallUnknown || f.RolloutsUnknown || f.WatchesUnknown {
 		t.Fatalf("fresh: %+v", f)
 	}
 	// Cached: a second read asks Nomad nothing.
@@ -137,16 +168,48 @@ func TestFeatureFacts(t *testing.T) {
 	if _, _, err := nc.Variables().Create(&api.Variable{Path: managedRegistryPath, Items: api.VariableItems{"registry": `{"address":"10.250.0.1:5000","install":true}`}}, nil); err != nil {
 		t.Fatal(err)
 	}
+	// A rollout, a watch, a schedule and an incident.
+	if err := s.store.PutRollout(&store.Rollout{ID: "r1", Targets: []store.Target{{ID: "shop--production--web"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutWatch(&store.Watch{Name: "w1", Selector: store.Selector{Project: "shop"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutSchedule(&store.Schedule{ID: "shop--primary", Project: "shop", Name: "primary"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutOncallIncident(&store.OncallIncident{ID: "blog--inc-1", Project: "blog"}); err != nil {
+		t.Fatal(err)
+	}
 	s.feats.at = time.Time{}
 	f = s.featureFacts()
 	if !f.Autoscaling || !f.Builds || !f.Protected["shop"] || !f.Access["shop"] {
 		t.Fatalf("set up: %+v", f)
 	}
+	if fmt.Sprint(f.Rollouts, f.Watches) != "[[shop]] [[shop]]" || !f.Oncall["shop"] || !f.Incidents["blog"] || f.Oncall["blog"] {
+		t.Fatalf("records: %+v", f)
+	}
+	// Unchanged records are not read again; a removed one is dropped.
+	// (a marked memo entry survives a refresh: the record was not read).
+	rp := s.feats.recs["rollouts/r1"]
+	rp.projects = []string{"marked"}
+	s.feats.recs["rollouts/r1"] = rp
+	s.feats.at = time.Time{}
+	if f = s.featureFacts(); fmt.Sprint(f.Rollouts) != "[[marked]]" {
+		t.Fatalf("re-read: %v", f.Rollouts)
+	}
+	if err := s.store.DeleteWatch("w1"); err != nil {
+		t.Fatal(err)
+	}
+	s.feats.at = time.Time{}
+	if f = s.featureFacts(); len(f.Watches) != 0 || len(f.Rollouts) != 1 || len(s.feats.recs) != 1 {
+		t.Fatalf("watch removed: %+v %v", f, s.feats.recs)
+	}
 	// Nomad not answering: everything counts as set up (pages shown).
 	down.Store(true)
 	s.feats.at = time.Time{}
 	f = s.featureFacts()
-	if !f.Logs || !f.Traces || !f.Autoscaling || !f.Builds || !f.Unknown {
+	if !f.Logs || !f.Traces || !f.Autoscaling || !f.Builds || !f.Unknown || !f.OncallUnknown || !f.RolloutsUnknown || !f.WatchesUnknown {
 		t.Fatalf("down: %+v", f)
 	}
 	// FLOTILA_TRACES set: tracing counts as running without the service.
@@ -166,7 +229,7 @@ func TestSystemFeaturesJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"features":{"logs":true,"traces":false,"autoscaling":false,"approvals":false,"access":false,"builds":false}`) {
+	if !strings.Contains(string(b), `"features":{"logs":true,"traces":false,"autoscaling":false,"approvals":false,"access":false,"builds":false,"rollouts":false,"watches":false,"oncall":false,"incidents":false}`) {
 		t.Errorf("json: %s", b)
 	}
 }

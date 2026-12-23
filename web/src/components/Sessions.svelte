@@ -73,7 +73,7 @@
           <Icon name="monitor" class="size-4 text-muted" />
           <div class="min-w-0 flex-1">
             <p class="flex items-center gap-2 text-[13.5px] font-medium">{device(s.user_agent)}{#if s.current}<span class="chip !text-[10.5px] text-ok">this browser</span>{/if}</p>
-            <p class="text-[12px] text-faint" title={s.user_agent}>{s.ip || 'unknown address'} · {method(s.method)} · signed in {ago(s.created)} · active {ago(s.last_seen)}{#if s.ends} · <span title="Ends {new Date(s.ends).toLocaleString()}">ends {endsIn(s.ends)}</span>{/if}</p>
+            <p class="text-[12px] text-faint" title={s.user_agent}>{s.ip || 'unknown address'} · {method(s.method)} · signed in {ago(s.created)} · active {ago(s.last_seen)}{#if s.ends}{' '}· <span title="Ends {new Date(s.ends).toLocaleString()}">ends {endsIn(s.ends)}</span>{/if}</p>
           </div>
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => revoke(s)} disabled={busy}>{s.current ? 'Sign out' : 'Revoke'}</button>
         </li>

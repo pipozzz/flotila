@@ -356,3 +356,25 @@ func (s *Store) ListOncallIncidents() ([]*OncallIncident, error) {
 func (s *Store) TakeOncallLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease(oncallLeasePath, owner, now, until)
 }
+
+// OncallProjects: the projects with an on-call schedule or escalation
+// policy, and those with an incident, from the variables' paths alone
+// (IDs are <project>--<name>), for the sidebar's features.
+func (s *Store) OncallProjects() (setUp, incidents map[string]bool, err error) {
+	setUp, incidents = map[string]bool{}, map[string]bool{}
+	for _, p := range []struct {
+		prefix string
+		into   map[string]bool
+	}{{oncallSchedulePrefix, setUp}, {oncallPolicyPrefix, setUp}, {oncallIncidentPrefix, incidents}} {
+		ids, err := s.listIDs(p.prefix)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			if project, _, ok := strings.Cut(id, "--"); ok {
+				p.into[project] = true
+			}
+		}
+	}
+	return setUp, incidents, nil
+}

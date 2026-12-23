@@ -10,7 +10,8 @@ POST /api/apps/shop--staging--web/pause   {"suspend_cron": true}
 POST /api/apps/shop--staging--web/resume
 ```
 
-Or **Pause** and **Resume** on the app's page, `flotila apps pause|resume`,
+Or *Pause…* in the **⋯** menu of the app's page (**Resume** is the
+header's button while it is paused), `flotila apps pause|resume`,
 or the MCP tools `pause_app` and `resume_app`. Pausing and resuming need
 the deployer role in the app's project.
 Several apps pause or resume at once with [bulk actions](/guide/bulk-actions).

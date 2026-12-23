@@ -82,7 +82,7 @@
   {#if error && scans}<ErrorState {error} retry={load} what="the scans" compact class="mt-4" />{/if}
 
   {#if set && !set.enabled}
-    <p class="card mt-5 border-warn/40 p-4 text-[13px]"><Icon name="alert" class="mr-1 inline size-4 text-warn" />Image scanning is off.{#if can.admin()} Turn it on in the settings below.{:else} An admin turns it on here.{/if}</p>
+    <p class="card mt-5 border-warn/40 p-4 text-[13px]"><Icon name="alert" class="mr-1 inline size-4 text-warn" />Image scanning is off.{#if can.admin()}{' '}Turn it on in the settings below.{:else}{' '}An admin turns it on here.{/if}</p>
   {/if}
 
   {#if scans}

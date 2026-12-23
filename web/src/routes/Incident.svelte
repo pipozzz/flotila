@@ -145,8 +145,8 @@
           {evTitle(inc.event)}{#if inc.name}<span class="mono text-[18px] font-normal text-muted">{inc.name.replaceAll('--', '/')}</span>{/if}
         </h1>
         <p class="mt-1 text-[13px] text-muted">
-          {inc.project} · started {when(inc.started)} ({ago(inc.started)}) · {st}{#if inc.acked_by} by {inc.acked_by}{/if}{#if inc.resolved} · resolved {when(inc.resolved)}{/if}
-          {#if inc.source} · from {inc.source.replace('--', '/')}{/if}{#if inc.severity} · {inc.severity}{/if}{#if /^https?:\/\//i.test(inc.url ?? '')} · <a class="text-accent hover:underline" href={inc.url} target="_blank" rel="noopener noreferrer">source</a>{/if}
+          {inc.project} · started {when(inc.started)} ({ago(inc.started)}) · {st}{#if inc.acked_by}{' '}by {inc.acked_by}{/if}{#if inc.resolved}{' '}· resolved {when(inc.resolved)}{/if}
+          {#if inc.source} · from {inc.source.replace('--', '/')}{/if}{#if inc.severity}{' '}· {inc.severity}{/if}{#if /^https?:\/\//i.test(inc.url ?? '')}{' '}· <a class="text-accent hover:underline" href={inc.url} target="_blank" rel="noopener noreferrer">source</a>{/if}
         </p>
       </div>
       {#if st !== 'resolved' && can.deploy(inc.project)}
@@ -166,7 +166,7 @@
             {#each inc.log ?? [] as n, i (i)}
               <li class="relative text-[12.5px]">
                 <span class="absolute -left-[27px] top-0.5 flex size-3.5 items-center justify-center rounded-full bg-surface {kindTone[n.kind] ?? 'text-faint'}"><Icon name={kindIcon[n.kind] ?? 'clock'} class="size-3" /></span>
-                <p class="text-faint tabular-nums">{when(n.time)}{#if n.by} · {n.by}{/if}{#if n.kind === 'page' && n.level} · level {n.level}{/if}</p>
+                <p class="text-faint tabular-nums">{when(n.time)}{#if n.by}{' '}· {n.by}{/if}{#if n.kind === 'page' && n.level}{' '}· level {n.level}{/if}</p>
                 {#if n.kind === 'note'}
                   <p class="mt-0.5 whitespace-pre-wrap rounded-lg bg-surface-2 px-2.5 py-1.5 text-ink">{n.text}</p>
                 {:else}
@@ -230,7 +230,7 @@
         {:else if pm === undefined}
           <div class="mt-3 h-24 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
         {:else if !pm}
-          <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No postmortem yet.{#if !can.admin(inc.project)} The project's admins write it.{/if}</p>
+          <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No postmortem yet.{#if !can.admin(inc.project)}{' '}The project's admins write it.{/if}</p>
         {:else}
           <div class="card mt-3 grid gap-4 px-5 py-4">
             {#each [['Summary', pm.summary], ['Impact', pm.impact], ['Root cause', pm.root_cause]] as [t, v] (t)}
@@ -249,7 +249,7 @@
                 </ul>
               </div>
             {/if}
-            <p class="text-[12px] text-faint">by {pm.author}, {ago(pm.updated)}{#if pm.published} · published to <a class="text-accent hover:underline" href={href.statusPage(pm.published.page)}>{pm.published.page}</a> by {pm.published.by} {ago(pm.published.update)}{/if}</p>
+            <p class="text-[12px] text-faint">by {pm.author}, {ago(pm.updated)}{#if pm.published}{' '}· published to <a class="text-accent hover:underline" href={href.statusPage(pm.published.page)}>{pm.published.page}</a> by {pm.published.by} {ago(pm.published.update)}{/if}</p>
           </div>
         {/if}
       </section>

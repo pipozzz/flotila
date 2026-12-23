@@ -42,6 +42,10 @@
 //                (dialog-escape), focus returns to the opener or, when it
 //                is gone, to an element on the page, never to <body>
 //                (dialog-return); their content gets the static checks too
+//   menu-*       the headers' "⋯" menus (ActionMenu.svelte): Enter on the
+//                button moves focus to the first item (menu-focus), ArrowDown
+//                and End move it (menu-arrows), Escape closes the menu and
+//                focus returns to the button (menu-escape)
 //
 // Exit 1 on a violation not in the allow-list test/ui/a11y-allow.json:
 // [{ "rule": "contrast", "page": "edge", "match": "text of the element",
@@ -352,7 +356,8 @@ const fixed = [
 ]
 // The main dialogs: the page, how to open it, and an action before Escape.
 // open: the text (or aria-label) of the button that opens it; key: a
-// keyboard shortcut that opens it instead (focus on the page's heading).
+// keyboard shortcut that opens it instead (focus on the page's heading);
+// menu: the aria-label prefix of the "⋯" menu that holds that button.
 const dialogs = [
   { name: 'command palette', page: 'overview', open: 'Search…' },
   { name: 'keyboard shortcuts', page: 'overview', key: '?' },
@@ -360,11 +365,18 @@ const dialogs = [
   { name: 'new project', page: 'overview', open: 'New project' },
   { name: 'add user', page: 'users', open: 'Add user' },
   { name: 'app delete', page: 'app-config', open: 'Delete' },
-  { name: 'app clone', page: 'app', open: 'Clone' },
+  { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
   { name: 'db delete', page: 'database', open: 'Delete' },
   { name: 'token revoke', page: 'account', open: 'Revoke' },
-  { name: 'app pause', page: 'app', open: 'Pause' },
+  { name: 'app pause', page: 'app', menu: 'More actions', open: 'Pause…' },
   { name: 'two-factor', page: 'account', open: 'Set up', twoFactor: true },
+]
+
+// The "⋯" menus: the page and the aria-label prefix of the menu button.
+const menus = [
+  { page: 'app', label: 'More actions' },
+  { page: 'database', label: 'More actions' },
+  { page: 'environment', label: 'More actions' },
 ]
 
 const violations = [] // {rule, page, theme, el, detail}
@@ -530,6 +542,19 @@ async function checkKeyboard(p, page, theme) {
 // Shift+Tab stay inside, Escape closes, focus returns.
 async function checkDialog(p, d, theme) {
   const page = `${d.page} › dialog ${d.name}`
+  if (d.menu) {
+    // Open the menu first; the menu button is the opener focus returns to.
+    const ok = await p.js(`(() => {
+      const b = [...document.querySelectorAll('button[aria-haspopup=menu]')].find((e) => __a11y.visible(e) && (e.getAttribute('aria-label') ?? '').startsWith(${q(d.menu)}))
+      if (!b) return false
+      b.setAttribute('data-a11y-menu-opener', '')
+      b.focus()
+      return true
+    })()`)
+    if (!ok) { report(page, theme, { rule: 'dialog-setup', el: d.menu, detail: 'the menu button was not found (update the dialogs list in a11y.mjs)' }); return }
+    await p.key('Enter')
+    try { await p.until('menu open', `!!document.querySelector('[role=menu]')`, 3000) } catch { report(page, theme, { rule: 'dialog-setup', el: d.menu, detail: 'Enter opened no menu' }); return }
+  }
   const opened = d.key ? await p.js(`(() => {
     const h = document.querySelector('main h1')
     if (!h) return null
@@ -537,11 +562,13 @@ async function checkDialog(p, d, theme) {
     return 'the key ' + ${q(d.key)}
   })()`) : await p.js(`(() => {
     const want = ${q(d.open)}
-    const all = [...document.querySelectorAll('button,a[href],[role=button]')].filter(__a11y.visible)
+    const all = [...document.querySelectorAll(${q(d.menu ? '[role=menu] [role=menuitem]' : 'button,a[href],[role=button]')})].filter(__a11y.visible)
     const label = (e) => [__a11y.norm(e.innerText), __a11y.norm(e.getAttribute('aria-label'))]
     const el = all.find((e) => label(e).includes(want)) ?? all.find((e) => label(e).some((t) => t.startsWith(want)))
     if (!el) return null
-    el.setAttribute('data-a11y-opener', '')
+    const menuBtn = document.querySelector('[data-a11y-menu-opener]')
+    menuBtn?.removeAttribute('data-a11y-menu-opener')
+    ;(menuBtn ?? el).setAttribute('data-a11y-opener', '')
     el.scrollIntoView({ block: 'center' })
     el.focus()
     return __a11y.describe(el)
@@ -596,6 +623,36 @@ async function checkDialog(p, d, theme) {
   if (back !== 'ok') report(page, theme, { rule: 'dialog-return', el: opened, detail: `focus after closing: ${back}` })
 }
 
+// A "⋯" menu: Enter opens it on the first item, ArrowDown/End move,
+// Escape closes it and focus returns to the button.
+async function checkMenu(p, m, theme) {
+  const page = `${m.page} › menu`
+  const el = await p.js(`(() => {
+    const b = [...document.querySelectorAll('button[aria-haspopup=menu]')].find((e) => __a11y.visible(e) && (e.getAttribute('aria-label') ?? '').startsWith(${q(m.label)}))
+    if (!b) return null
+    b.setAttribute('data-a11y-menu', '')
+    b.focus()
+    return __a11y.describe(b)
+  })()`)
+  if (!el) { report(page, theme, { rule: 'menu-setup', el: m.label, detail: 'no menu button (update the menus list in a11y.mjs)' }); return }
+  await p.key('Enter')
+  await sleep(150)
+  const items = `[...document.querySelectorAll('[role=menu] [role=menuitem]')]`
+  if (await p.js(`document.querySelector('[data-a11y-menu]').getAttribute('aria-expanded') !== 'true'`)) report(page, theme, { rule: 'menu-focus', el, detail: 'aria-expanded is not true while open' })
+  if (!(await p.js(`${items}[0] === document.activeElement`))) report(page, theme, { rule: 'menu-focus', el, detail: 'focus is not on the first item' })
+  else {
+    await checkStatic(p, page, theme, '[role=menu]')
+    await p.key('ArrowDown')
+    if (!(await p.js(`${items}.indexOf(document.activeElement) === 1 || ${items}.length < 2`))) report(page, theme, { rule: 'menu-arrows', el, detail: 'ArrowDown did not move to the second item' })
+    await p.key('End')
+    if (!(await p.js(`${items}.filter((e) => !e.hasAttribute('aria-disabled')).at(-1) === document.activeElement`))) report(page, theme, { rule: 'menu-arrows', el, detail: 'End did not move to the last item' })
+  }
+  await p.key('Escape')
+  await sleep(150)
+  const back = await p.js(`(() => { const b = document.querySelector('[data-a11y-menu]'); b?.removeAttribute('data-a11y-menu'); return document.querySelector('[role=menu]') ? 'still open' : document.activeElement === b ? 'ok' : __a11y.describe(document.activeElement) })()`)
+  if (back !== 'ok') report(page, theme, { rule: 'menu-escape', el, detail: `after Escape: ${back}` })
+}
+
 const themes = (opt.theme ? [opt.theme] : ['light', 'dark'])
 const wanted = (name) => !only.length || only.some((w) => name.includes(w))
 const started = Date.now()
@@ -633,6 +690,11 @@ try {
       await checkStatic(p, pg.name, theme)
       if (theme === 'light' && !opt['no-keyboard']) {
         await checkKeyboard(p, pg.name, theme)
+        for (const m of menus.filter((m) => m.page === pg.name || (m.page === 'environment' && pg.name === 'p-shop-production'))) {
+          await p.js(`location.hash = ${q(pg.route)}`)
+          await p.settle()
+          await checkMenu(p, m, theme)
+        }
         for (const d of dialogs.filter((d) => d.page === pg.name)) {
           await p.js(`location.hash = ${q(pg.route)}`)
           await p.settle()

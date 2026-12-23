@@ -179,7 +179,7 @@
                 <p class="mt-1 text-[12px] text-faint">
                   {inc.project} · started {ago(inc.started)} · {state === 'open' ? `level ${inc.level + 1} paged${inc.next_at ? `, next level ${when(inc.next_at)}` : ', no level left'}` : state === 'acknowledged' ? `acknowledged by ${inc.acked_by} ${ago(inc.acked)}` : `resolved ${ago(inc.resolved)}`}
                   {#if inc.paged?.length} · paged {inc.paged.map((t) => t.name).join(', ')}{/if}
-                  {#if inc.source} · from {inc.source.replace('--', '/')}{/if}{#if inc.severity} · {inc.severity}{/if}{#if /^https?:\/\//i.test(inc.url ?? '')} · <a class="text-accent hover:underline" href={inc.url} target="_blank" rel="noopener noreferrer">source</a>{/if}
+                  {#if inc.source} · from {inc.source.replace('--', '/')}{/if}{#if inc.severity}{' '}· {inc.severity}{/if}{#if /^https?:\/\//i.test(inc.url ?? '')}{' '}· <a class="text-accent hover:underline" href={inc.url} target="_blank" rel="noopener noreferrer">source</a>{/if}
                 </p>
               </div>
               <div class="flex shrink-0 gap-1.5">

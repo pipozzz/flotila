@@ -157,7 +157,7 @@
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13.5px] font-medium">{t.name}</span>
-          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}{#if t.scopes?.length} · <span title="Scopes: what the token may do">scopes {t.scopes.join(', ')}</span>{/if}{#if t.allow_ips?.length} · <span class="mono" title="Only from {t.allow_ips.join(', ')}">from {t.allow_ips.length === 1 ? t.allow_ips[0] : `${t.allow_ips[0]} +${t.allow_ips.length - 1}`}</span>{/if}
+          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length}{' '}· only {t.projects.join(', ')}{/if}{#if t.role}{' '}· at most {t.role}{/if}{#if t.scopes?.length}{' '}· <span title="Scopes: what the token may do">scopes {t.scopes.join(', ')}</span>{/if}{#if t.allow_ips?.length}{' '}· <span class="mono" title="Only from {t.allow_ips.join(', ')}">from {t.allow_ips.length === 1 ? t.allow_ips[0] : `${t.allow_ips[0]} +${t.allow_ips.length - 1}`}</span>{/if}
             · {#if t.last_used}<span title={new Date(t.last_used).toLocaleString()}>used {ago(t.last_used)}</span>{:else}not used yet{/if}</span>
         </span>
         {#if expired(t)}

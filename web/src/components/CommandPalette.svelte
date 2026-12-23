@@ -302,7 +302,7 @@
     for (const sec of navSections)
       for (const it of sec.items) {
         if (!allowed(sec, it)) continue
-        out.push({ ...nav(it.icon, it.find ?? it.title, it.to()), ...(setUp(it) || it.quiet ? {} : { sub: 'not set up yet (not in the sidebar)' }) })
+        out.push({ ...nav(it.icon, it.find ?? it.title, it.to()), ...(setUp(it) || it.quiet ? {} : { sub: it.empty ? 'none yet (not in the sidebar)' : 'not set up yet (not in the sidebar)' }) })
         out.push(...(extra[it.id] ?? []))
       }
     out.push(

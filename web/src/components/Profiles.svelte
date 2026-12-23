@@ -137,7 +137,7 @@
     <button type="button" class="btn-ghost ml-auto h-8 text-[12.5px]" onclick={() => (types === null || !types.length ? loadTypes() : load())} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
   </div>
   {#if !status.env}
-    <p class="mt-2 text-[12.5px] text-warn"><Icon name="alert" class="mr-1 inline size-3.5" />Deploys do not set the profiling env right now (Pyroscope's job is not running in this cluster): apps must be pointed at it by hand.</p>
+    <p class="mt-2 text-[12.5px] text-warn"><Icon name="alert" class="mr-1 inline size-3.5" />Deploys do not set the profiling env right now (the profiling component, Pyroscope, is not running in this cluster): apps must be pointed at it by hand.</p>
   {/if}
 
   {#if error}

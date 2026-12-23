@@ -95,7 +95,7 @@
           <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
           <span class="min-w-0 flex-1 basis-56">
             <span class="block truncate text-[13.5px] font-medium">{t.name} <span class="font-normal text-muted">of {t.user}</span></span>
-            <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created {since(t.created)} · {t.last_used ? `last used ${ago(t.last_used)}` : 'never used'}{#if t.expires_at && !t.expired} · expires {new Date(t.expires_at).toLocaleDateString()}{/if}</span>
+            <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created {since(t.created)} · {t.last_used ? `last used ${ago(t.last_used)}` : 'never used'}{#if t.expires_at && !t.expired}{' '}· expires {new Date(t.expires_at).toLocaleDateString()}{/if}</span>
           </span>
           <span class="chip !text-[11px] {t.expired ? 'text-bad' : ''}">{t.expired ? 'expired' : `idle ${t.idle_days} days`}</span>
           <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10" onclick={() => { revoke = t; confirmOpen = true }}>Revoke</button>

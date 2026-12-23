@@ -142,3 +142,22 @@ func (s *Store) DeleteRollout(id string) error {
 	_, err := s.c.Variables().Delete(rolloutPrefix+id, nil)
 	return err
 }
+
+// Indexes: the modify index of each variable under the rollouts' or the
+// watches' prefix by its ID (what = "rollouts" or "watches"), so a
+// caller re-reads only the records that changed.
+func (s *Store) Indexes(what string) (map[string]uint64, error) {
+	prefix := map[string]string{"rollouts": rolloutPrefix, "watches": watchPrefix}[what]
+	if prefix == "" {
+		return nil, fmt.Errorf("unknown records %q", what)
+	}
+	metas, _, err := s.c.Variables().PrefixList(prefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]uint64, len(metas))
+	for _, m := range metas {
+		out[strings.TrimPrefix(m.Path, prefix)] = m.ModifyIndex
+	}
+	return out, nil
+}

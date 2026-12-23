@@ -94,12 +94,12 @@
         <div class="flex items-center justify-between gap-2"><span class="label">Oldest transaction</span>{@render status(longL)}</div>
         {#if h.longest}
           <p class="mt-1 text-[16px] font-semibold tabular-nums">{dur(longest)}<span class="text-[12px] font-normal text-faint"> · {h.longest.state || 'open'}</span></p>
-          <p class="mt-0.5 truncate text-[12px] text-muted" title="session {h.longest.pid}{h.longest.user ? ` of ${h.longest.user}` : ''}{h.longest.database ? ` in ${h.longest.database}` : ''}">session <span class="mono">{h.longest.pid}</span>{#if h.longest.user} of <span class="mono">{h.longest.user}</span>{/if}{#if h.longest.database} in <span class="mono">{h.longest.database}</span>{/if}</p>
+          <p class="mt-0.5 truncate text-[12px] text-muted" title="session {h.longest.pid}{h.longest.user ? ` of ${h.longest.user}` : ''}{h.longest.database ? ` in ${h.longest.database}` : ''}">session <span class="mono">{h.longest.pid}</span>{#if h.longest.user}{' '}of <span class="mono">{h.longest.user}</span>{/if}{#if h.longest.database}{' '}in <span class="mono">{h.longest.database}</span>{/if}</p>
           {#if h.longest.query}<p class="mono mt-0.5 truncate text-[11.5px] text-faint" title={h.longest.query}>{h.longest.query}</p>{/if}
         {:else}
           <p class="mt-1 text-[13px] text-muted">None open: no client is inside a transaction or a statement.</p>
         {/if}
-        <p class="mt-1.5 text-[11.5px] text-faint">{alertAt('db_long_transaction')}{#if h.longest && longL !== 'ok' && can.deploy(id)} · <a class="text-accent hover:underline" href={href.db(id, 'insights')}>end it in Insights</a>{/if}</p>
+        <p class="mt-1.5 text-[11.5px] text-faint">{alertAt('db_long_transaction')}{#if h.longest && longL !== 'ok' && can.deploy(id)}{' '}· <a class="text-accent hover:underline" href={href.db(id, 'insights')}>end it in Insights</a>{/if}</p>
       </div>
       {#if h.replicas?.length}
         <div class="bg-surface px-5 py-3.5">

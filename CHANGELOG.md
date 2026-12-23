@@ -38,6 +38,14 @@ the full text with links to the docs.
   login` signs in through the browser: approve the code it shows and it gets
   its own API token `cli@<host>` (`-token` still pastes one) (#607).
 - Create and link databases without leaving the page: "New database" in the app form (created on save before the app), "Link to apps" in the database form and "Link an app" on the database page (#603).
+- UI: change one env variable on the app's Settings tab (add, replace or
+  remove, also per service) as one PATCH and one deploy; each Settings
+  card's **Edit** opens the form at that section. The app, environment and
+  database headers keep one primary action (Deploy/Redeploy, New app, Back
+  up now) and move the rest into a keyboard-accessible **⋯** menu. An
+  empty environment offers App, Template and Database with a small
+  **Import…** menu (#606).
+- UI polish (#608): on a fresh cluster the sidebar leaves out Rollouts, Watches, Incidents and On-call until there is something in them (`GET /api/system` `features` gains `rollouts`, `watches`, `oncall`, `incidents`; the pages stay in the command palette); the release line no longer runs into the last sidebar item; freeze, approval and canary banners on the app page are one line each and expand on click (and "12:00 AM (holidays)" gets its space, as does text after a condition elsewhere in the UI, such as "acknowledged by"); the template's "After the deploy" card fills in the form's values as you type instead of showing `${domain}`; Nomad words in buttons and empty states (allocations, jobs) become plain ones with the Nomad term in a tooltip.
 
 ## [0.29.0] - 2026-12-23
 

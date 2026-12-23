@@ -9,6 +9,7 @@
   import Pips from '../components/Pips.svelte'
   import Labels from '../components/Labels.svelte'
   import BulkActions from '../components/BulkActions.svelte'
+  import ActionMenu from '../components/ActionMenu.svelte'
   import { fleet, can, inEnv } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, dbKind } from '../lib/format.js'
@@ -84,6 +85,25 @@
   const counts = $derived(Object.fromEntries((project?.environments ?? []).map((e) => [e,
     inEnv(projectName, e).apps.length])))
 
+  // One primary action per header (#606): New app; the rest in "⋯".
+  let exportOpen = $state(false)
+  const menu = $derived([
+    { label: 'New database', icon: 'db', href: href.newDB(projectName, env) },
+    { label: 'From a template', icon: 'template', href: href.fromTemplate(projectName, env) },
+    { label: 'Import…', icon: 'upload', title: 'docker-compose, Heroku or Render', href: href.importCompose(projectName, env) },
+    { separator: true },
+    { label: 'Dashboards', icon: 'chart', title: `Charts, checks, SLOs, log counts and live usage of ${projectName} on one page`, href: href.dashboards(projectName) },
+    { label: 'Export as code', icon: 'code', title: 'The project as flotila.yaml', onclick: () => (exportOpen = true) },
+    can.admin(projectName) && { label: 'Project settings', icon: 'settings', href: href.project(projectName) },
+  ])
+  // The empty environment's "Import…" menu.
+  const importMenu = $derived([
+    { label: 'docker-compose file', icon: 'upload', href: href.importCompose(projectName, env) },
+    { label: 'Heroku app', icon: 'upload', href: href.importCompose(projectName, env, 'heroku') },
+    { label: 'render.yaml', icon: 'upload', href: href.importCompose(projectName, env, 'render') },
+    can.admin(projectName) && { label: '.env file into an env group', icon: 'key', href: href.project(projectName, 'env', 'env-groups') },
+  ])
+
   let tabs = []
   function tabKey(e, i) {
     const n = project.environments.length
@@ -117,12 +137,8 @@
           </button>
         {/each}
       </div>
-      <a href={href.dashboards(projectName)} class="btn-outline" title="Charts, checks, SLOs, log counts and live usage of {projectName} on one page"><Icon name="chart" class="size-3.5" />Dashboards</a>
-      <ExportCode project={projectName} />
-      {#if can.admin(projectName)}<a href={href.project(projectName)} class="btn-ghost size-9 px-0" aria-label="Project settings" title="Project settings"><Icon name="settings" /></a>{/if}
-      <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
-      <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
-      <a href={href.importCompose(projectName, env)} class="btn-ghost size-9 px-0" aria-label="Import from docker-compose, Heroku or Render" title="Import from docker-compose, Heroku or Render"><Icon name="upload" /></a>
+      <ActionMenu label="More actions for {projectName}" items={menu} />
+      <ExportCode project={projectName} button={false} bind:open={exportOpen} />
       <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
     </div>
   </div>
@@ -140,20 +156,31 @@
   </div>
 
   {#if apps.length === 0 && dbs.length === 0}
-    <div class="dotgrid mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong px-6 py-20 text-center">
-      <span class="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface text-accent shadow-card"><Icon name="rocket" class="size-6" /></span>
-      <p class="text-[15px] font-medium">Environment <span class="mono">{env}</span> is empty</p>
-      <p class="max-w-sm text-[13px] text-muted">Add an app from a Docker image or a Git repository, start Ghost, WordPress or another template, create a database, or copy another environment.</p>
-      <div class="mt-2 flex flex-wrap justify-center gap-2">
-        <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
-        <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
-        <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
-        <a href={href.importCompose(projectName, env)} class="btn-outline"><Icon name="upload" class="size-3.5" />From docker-compose</a>
-        <a href={href.importCompose(projectName, env, 'heroku')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Heroku</a>
-        <a href={href.importCompose(projectName, env, 'render')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Render</a>
-        {#if can.admin(projectName)}<a href={href.project(projectName, 'general', 'environments')} class="btn-outline"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
+    <!-- Three ways in (#606): an app, a template, a database; imports and
+         copying an environment in a small menu below. -->
+    <section aria-labelledby="h-empty" class="dotgrid mt-6 rounded-2xl border border-dashed border-line-strong px-5 py-10 sm:px-8 sm:py-14">
+      <div class="text-center">
+        <h2 id="h-empty" class="text-[16px] font-semibold">Environment <span class="mono">{env}</span> is empty</h2>
+        <p class="mt-1 text-[13px] text-muted">Start with one of these:</p>
       </div>
-    </div>
+      <ul class="mx-auto mt-6 grid max-w-3xl gap-3 sm:grid-cols-3">
+        {#each [
+          { href: href.newApp(projectName, env), icon: 'box', title: 'App', text: 'A Docker image or a Git repository, built on every push.' },
+          { href: href.fromTemplate(projectName, env), icon: 'template', title: 'Template', text: 'Ghost, WordPress, n8n and more, with their databases.' },
+          { href: href.newDB(projectName, env), icon: 'db', title: 'Database', text: 'Postgres, MySQL, Redis and others, backed up.' },
+        ] as c, i (c.title)}
+          <li><a href={c.href} class="card group flex h-full flex-col gap-2 p-4 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-pop {i === 0 ? '!border-accent/40' : ''}">
+            <span class="flex size-9 items-center justify-center rounded-lg border border-line bg-surface-2 text-accent"><Icon name={c.icon} class="size-[18px]" /></span>
+            <span class="text-[14.5px] font-semibold">{c.title}</span>
+            <span class="text-[12.5px] leading-snug text-muted">{c.text}</span>
+          </a></li>
+        {/each}
+      </ul>
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-2 text-[13px]">
+        <ActionMenu text="Import…" align="left" label="Import into {env}" items={importMenu} />
+        {#if can.admin(projectName)}<a href={href.project(projectName, 'general', 'environments')} class="btn-ghost"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
+      </div>
+    </section>
   {:else if view === 'canvas'}
     <div bind:this={canvas} role="tabpanel" aria-label="Map of environment {env}"
       class="dotgrid relative mt-6 overflow-hidden rounded-2xl border border-line bg-surface-2/40 p-5 sm:p-8">

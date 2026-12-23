@@ -70,7 +70,7 @@
                 {/if}
                 <span class="text-muted" title={when(r.finished)}>{since(r.finished)}</span>
                 <span class="text-faint">{minutes(r)}</span>
-                {#if r.snapshot}<span class="text-faint">snapshot <span class="mono">{r.snapshot}</span>{#if r.taken} from {when(r.taken)}{/if}</span>{/if}
+                {#if r.snapshot}<span class="text-faint">snapshot <span class="mono">{r.snapshot}</span>{#if r.taken}{' '}from {when(r.taken)}{/if}</span>{/if}
               </div>
               {#if r.check}<p class="mt-1 text-[12.5px] text-muted">Check: <span class="mono text-ink">{r.check}</span></p>{/if}
               {#if r.error}<pre class="mono mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-bad">{r.error}</pre>{/if}

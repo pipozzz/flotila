@@ -60,9 +60,10 @@
     scale: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
     info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-5M12 8h.01',
     fingerprint: 'M12 11v3c0 2.5-.6 4.6-1.7 6.4M8.5 9.5A3.5 3.5 0 0 1 15.5 11v2c0 2-.3 3.8-.9 5.4M5.2 8A7.5 7.5 0 0 1 19.5 11v2.5M4.5 12.5v1c0 1.7-.4 3.2-1 4.5M18.6 17.5c.3-1 .6-2.1.8-3.3M7.4 18.5c.9-1.6 1.1-3.3 1.1-5',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
   }
 </script>
 
 <svg class={cls} data-icon={name} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  {#if name === 'play'}<path d={P.play} fill="currentColor" stroke="none" />{:else}<path d={P[name]} />{/if}
+  {#if name === 'play'}<path d={P.play} fill="currentColor" stroke="none" />{:else if name === 'more'}{#each [5, 12, 19] as x}<circle cx={x} cy="12" r="1.6" fill="currentColor" stroke="none" />{/each}{:else}<path d={P[name]} />{/if}
 </svg>
