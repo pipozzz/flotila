@@ -659,6 +659,15 @@ Databases are named by their environment name, not ID, so the field means
 the same in a copied environment and in `flotila.yaml`; the PITR/upgrade
 switch renames it with the link. The waiter gives up after the start
 timeout and the group's healthy deadline gets that much more.
+A deploy also waits for each linked database whose job is still starting
+(registered, not stopped, no healthy running allocation: `startingLinks`,
+read from Nomad since the control plane has no Consul client): the link
+template renders once and then only on a change, so rendered before the
+database's service exists the task would start without the link's
+variables (#622). It is a transient `App.WaitLinks` merged by
+`App.StartDependencies`, not stored in the spec, so a later deploy with
+the database running renders no waiter; a database that is gone or
+stopped is not waited for, as before.
 
 Names exclude `--` and `.`, so IDs never collide and volume names stay
 unique. Records from before projects keep their ID (= name), Consul name and

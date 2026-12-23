@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- An app deployed together with a new database (a template, or a database
+  created a moment before) could start before the database registered and
+  run without the link's variables (empty host and URL). A deploy now waits
+  for a linked database that is still starting, like `depends_on` (#622).
+
 ## [0.30.0] - 2026-12-23
 
 Intuitive, simple, powerful: a new cluster goes from the admin account to
