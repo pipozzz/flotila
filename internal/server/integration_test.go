@@ -21907,9 +21907,9 @@ envVarGroups:
 		if code != 422 || !strings.Contains(fmt.Sprint(out), "pools: service web: runs in node pool gpu") {
 			t.Fatalf("another pool: %d %v", code, out)
 		}
-		root.must(200, "PUT", "/api/apps/"+id, svc(nil))                                       // default
-		root.must(200, "PUT", "/api/apps/"+id, svc(map[string]any{"pool": p, "prefer": true})) // its own, falling back to default
-		code, out = root.call("PUT", "/api/dbs/"+p+"--prod--main", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu"}})
+		root.must(200, "PUT", "/api/apps/"+id, svc(nil))                                                                                                        // default
+		root.must(200, "PUT", "/api/apps/"+id, svc(map[string]any{"pool": p, "prefer": true}))                                                                  // its own, falling back to default
+		code, out = root.call("PUT", "/api/dbs/"+p+"--prod--main", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu", "prefer": true}}) // prefer: the pool has no node here
 		if code != 422 || !strings.Contains(fmt.Sprint(out), "pools: runs in node pool gpu") {
 			t.Fatalf("db in another pool: %d %v", code, out)
 		}
