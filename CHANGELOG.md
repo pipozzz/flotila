@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-23
+
+A demo app to show what flotila does: *flotila hello*, a guestbook with
+Postgres, a Redis queue and an autoscaled worker, deployed from the
+built-in template `hello` and walked through in a 15-minute tour (canary,
+rollback, logs and traces, alerts, an SLO, cron and backups). Also a fix
+for apps deployed together with a new database.
+
 ### Added
 
 - A demo app, flotila hello (`examples/hello`): a guestbook with Postgres,
@@ -866,7 +874,9 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/pipozzz/flotila/releases/tag/v0.31.0
+[0.30.0]: https://github.com/pipozzz/flotila/releases/tag/v0.30.0
 [0.29.0]: https://github.com/pipozzz/flotila/releases/tag/v0.29.0
 [0.28.0]: https://github.com/pipozzz/flotila/releases/tag/v0.28.0
 [0.27.0]: https://github.com/pipozzz/flotila/releases/tag/v0.27.0
