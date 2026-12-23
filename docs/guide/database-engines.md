@@ -135,7 +135,7 @@ statements (`olap_db.events` → `copy_db.events`). The
 ## Extensions: pgvector, PostGIS, TimescaleDB
 
 A postgres database can run with one of three extensions (UI: the
-database form; API, `flotila.yaml` and Terraform: `extensions`):
+database form's Extensions group; API, `flotila.yaml` and Terraform: `extensions`):
 
 | Extension | `extensions` | Image | Postgres |
 | --- | --- | --- | --- |
@@ -191,7 +191,7 @@ SELECT create_hypertable('metrics', 'time');
 ## Extensions in the database
 
 Besides the image's extension, a postgres database lists the extensions
-created in it (UI: the database form; API, `flotila.yaml` and Terraform:
+created in it (UI: the database form's Extensions group; API, `flotila.yaml` and Terraform:
 `pg_extensions`). Names come from an allow list of contrib extensions
 every postgres image carries, plus the image's own extension (`vector`,
 `postgis` or `timescaledb` when `extensions` has it):
@@ -235,7 +235,7 @@ environments:
 
 Postgres, MySQL, MariaDB, MongoDB, Redis and Valkey databases take engine
 settings from an allow list per kind (UI: Configuration parameters in the
-database form; API, `flotila.yaml` and Terraform: `params`):
+database form's Configuration and insights group; API, `flotila.yaml` and Terraform: `params`):
 
 ```yaml
 # flotila.yaml

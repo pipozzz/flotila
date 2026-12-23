@@ -148,7 +148,7 @@ failure to export it never fails the build.
   (a package that changed under the same version, a `curl` of a moving URL).
   The build shows *Rebuilt without the cache*.
 - **Turn it off** for an app with `source.cache: false` (the *Reuse the
-  build cache* checkbox in the app form, `cache = false` in Terraform):
+  build cache* checkbox under *Build settings* in the app form, `cache = false` in Terraform):
   builds then neither import nor export it. The tag stays in the registry
   (retention never deletes it).
 
@@ -200,7 +200,7 @@ RUN --mount=type=secret,id=NPM_TOKEN,env=NPM_TOKEN npm ci
 - The build log names them (`flotila: build arguments ...`,
   `flotila: build secrets ...`), never their values.
 
-Set them in the app form under *Build arguments* and *Build secrets*, in
+Set them in the app form under *Build settings* → *Build arguments* and *Build secrets*, in
 `flotila.yaml`, or in Terraform (`source.build_args`, `source.build_secrets`).
 `GIT_AUTH_TOKEN` is the clone token's secret (see
 [private repositories](#private-repositories)) and cannot be a build
@@ -265,7 +265,7 @@ apps:
   it with a [placement](/guide/placement) pool when its source app's
   platforms do not cover every node.
 
-Set them in the app form under *Platforms*, in `flotila.yaml`, or in
+Set them in the app form under *Build settings* → *Platforms*, in `flotila.yaml`, or in
 Terraform (`source.platforms`). Changing them takes effect with the next
 build: until then the running image is the earlier one.
 

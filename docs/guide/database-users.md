@@ -175,7 +175,7 @@ GET  /api/dbs/shop--production--main/rotation
  "runs": [{"time": "…", "by": "schedule", "ok": true}, …]}
 ```
 
-(UI: the database form, Password rotation; the database page's Password
+(UI: the database form, More settings → Credentials and masking; the database page's Password
 rotation card with Rotate now.) `rotate: {}` allows rotating on demand
 only; `every` is days (`30d`) or a duration (`720h`), from 1 to 365 days.
 The first scheduled rotation is one interval after the schedule is set.

@@ -36,9 +36,9 @@
   function remove(i) { rows = rows.filter((_, j) => j !== i) }
 </script>
 
-<div class="mt-6 border-t border-line pt-5">
+<div>
   <p class="text-[14px] font-medium">Configuration parameters</p>
-  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Engine settings from an allow list, set on the server's command line; the database page shows the values it runs with.{#if managed.length} flotila sets {managed.slice(0, 3).map((m) => m.name).join(', ')} and a few others itself.{/if}{#if editing && changed} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Engine settings from an allow list, set on the server's command line; the database page shows the values it runs with.{#if managed.length}{' '}flotila sets {managed.slice(0, 3).map((m) => m.name).join(', ')} and a few others itself.{/if}{#if editing && changed} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
   {#if loadError}
     <p class="mt-3 text-[12.5px] text-bad">{loadError}</p>
   {:else if defs}
@@ -67,7 +67,7 @@
         {/each}
       </ul>
     {/if}
-    <button type="button" class="btn-outline mt-3" onclick={add} disabled={rows.length >= defs.length}><Icon name="plus" class="size-3.5" />Add parameter</button>
+    <button type="button" id="d-params-add" class="btn-outline mt-3" onclick={add} disabled={rows.length >= defs.length}><Icon name="plus" class="size-3.5" />Add parameter</button>
   {:else}
     <div class="mt-4 h-10 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
   {/if}

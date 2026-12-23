@@ -14,7 +14,7 @@ In both, the new version is also reachable on purpose: every request with
 the header `X-Flotila-Canary: 1` or the cookie `flotila_canary=1` goes to
 it. That is how you try a blue-green version before anyone else sees it.
 
-Set it per service in the app form (*New versions*), or in the API and
+Set it per service in the app form (*Deploy* → *New versions*), or in the API and
 `flotila.yaml`:
 
 ```yaml

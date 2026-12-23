@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte'
+  import { untrack, tick } from 'svelte'
   // Create or edit an app: source, services, cron jobs, databases, env, backup.
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
   import Icon from '../components/Icon.svelte'
@@ -10,6 +10,8 @@
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import ScaleMetricFields from '../components/ScaleMetricFields.svelte'
+  import FormGroup from '../components/form/FormGroup.svelte'
+  import SettingSearch from '../components/form/SettingSearch.svelte'
   import { api } from '../lib/api.js'
   import { sys } from '../lib/system.svelte.js'
   import { fleet, refresh, can } from '../lib/data.svelte.js'
@@ -173,6 +175,7 @@
     // Graceful shutdown (shutdown): empty fields keep Nomad's defaults.
     sd: { on: !!s.shutdown, timeout: s.shutdown?.timeout ?? '', signal: s.shutdown?.signal ?? '', delay: s.shutdown?.delay ?? '' },
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
+    grp: { edge: false, scaling: false, deploy: false, health: false, runtime: false, files: false, placement: false }, // folded groups open (svcGroups)
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
     rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
@@ -306,7 +309,7 @@
       if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => {
         const keys = service_env_keys?.[s.name] ?? []
-        return { ...svc(s), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } }
+        return withGroups({ ...svc(s), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } })
       })
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -324,6 +327,7 @@
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
       envMode = envKeys.length ? 'keep' : 'replace'
+      srcOpen = { build: srcSet('build').length > 0, release: srcSet('release').length > 0 }
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
@@ -517,12 +521,12 @@
       const scNames = new Set()
       s.sc.forEach((x, j) => {
         const n = x.name.trim()
-        if (!segRe.test(n) || n.length > 20) e[`s${i}.sc${j}`] = 'Name: lowercase letters, digits and dashes, at most 20 characters.'
-        else if (n === 'app' || n === 'depends-on') e[`s${i}.sc${j}`] = `“${n}” is reserved: pick another name.`
-        else if (scNames.has(n)) e[`s${i}.sc${j}`] = 'Another task of this service has this name.'
-        else if (!/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(x.image.trim())) e[`s${i}.sc${j}`] = 'An image like busybox:1.37 or ghcr.io/org/tool:1.2.'
-        else if (parseEnv(x.env).some((r) => !envKeyRe.test(r.k))) e[`s${i}.sc${j}`] = 'Env: KEY=value lines; keys of letters, digits and _.'
-        else if (!(+x.cpu >= 10) || !(+x.memory_mb >= 16)) e[`s${i}.sc${j}`] = 'At least 10 MHz and 16 MB.'
+        if (!segRe.test(n) || n.length > 20) e[`s${i}.sx${j}`] = 'Name: lowercase letters, digits and dashes, at most 20 characters.'
+        else if (n === 'app' || n === 'depends-on') e[`s${i}.sx${j}`] = `“${n}” is reserved: pick another name.`
+        else if (scNames.has(n)) e[`s${i}.sx${j}`] = 'Another task of this service has this name.'
+        else if (!/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(x.image.trim())) e[`s${i}.sx${j}`] = 'An image like busybox:1.37 or ghcr.io/org/tool:1.2.'
+        else if (parseEnv(x.env).some((r) => !envKeyRe.test(r.k))) e[`s${i}.sx${j}`] = 'Env: KEY=value lines; keys of letters, digits and _.'
+        else if (!(+x.cpu >= 10) || !(+x.memory_mb >= 16)) e[`s${i}.sx${j}`] = 'At least 10 MHz and 16 MB.'
         scNames.add(n)
       })
       if (s.sc.length > 5) e[`s${i}.scs`] = 'At most 5 tasks per service.'
@@ -742,7 +746,13 @@
     e?.preventDefault()
     tried = true; serverError = ''
     if (Object.keys(errors).length) {
-      queueMicrotask(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      // Unfold every service and group that holds an error, then scroll to the first.
+      services.forEach((s, i) => {
+        for (const g of svcGroups) if (groupErr(i, g.key)) { s.open = true; s.grp[g.key] = true }
+        if (errors[`s${i}.name`] || errors[`s${i}.port`] || errors[`s${i}.tcp`] || errors[`s${i}.udp`] || errors[`s${i}.count`]) s.open = true
+      })
+      if (errors.buildArgs || errors.buildSecrets) srcOpen.build = true
+      tick().then(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"], .text-bad[id$="-err"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
       return
     }
     saving = true
@@ -775,6 +785,168 @@
   function addService() {
     const n = services.some((s) => s.name === 'worker') ? '' : 'worker'
     services.push({ ...svc({ name: n, count: 1 }), web: false })
+  }
+
+  // ---- folded groups and the search ----
+  // A service shows its basic settings (name, type, port, domains, health
+  // path, instances, size, command); the rest is folded into these groups,
+  // named like the guide's chapters. A group opens by itself when the
+  // stored app sets something in it.
+  const svcGroups = [
+    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'IP allowlist' : 'Path, access, headers, CORS, limits, client certificates, redirects, maintenance, sleeping' },
+    { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
+    { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
+    { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
+    { key: 'runtime', title: 'Runtime', icon: 'cpu', when: () => true, sub: () => 'Memory burst, GPUs, ephemeral disk, service env, sidecar and init tasks' },
+    { key: 'files', title: 'Volumes and files', icon: 'layers', when: () => true, sub: () => 'Persistent volumes, config files' },
+    { key: 'placement', title: 'Placement', icon: 'server', when: () => true, sub: () => 'Node pool, spreading instances' },
+  ]
+  const groupTitle = Object.fromEntries(svcGroups.map((g) => [g.key, g.title]))
+  // What a group of a service sets (names for the chip's title).
+  function groupSet(s, g) {
+    const out = []
+    const add = (on, l) => { if (on) out.push(l) }
+    const page = s.web && !s.tcp
+    if (g === 'edge') {
+      if (s.web && s.tcp) add(s.allow_ips.length, 'IP allowlist')
+      else if (s.web) {
+        add(s.path.trim() && s.path.trim() !== '/', 'path'); add(s.redirect_from.length, 'redirect from'); add(s.allow_ips.length, 'IP allowlist')
+        add(s.rl.on, 'rate limit'); add(s.waf.mode, 'firewall'); add(s.sso.on, 'sign-in'); add(s.auth.length, 'basic auth')
+        add(s.maint.on || s.maint.message.trim() || s.maint.allow_ips.length, 'maintenance'); add(pageCodes.some((c) => s.pages[c].trim()), 'error pages')
+        add(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on, 'response headers'); add(s.cors.on, 'CORS'); add(s.lim.on, 'limits')
+        add(s.mtls.on, 'client certificates'); add(s.redirs.length || s.rewrites.length, 'redirects and rewrites'); add(s.sleep.on, 'sleep when idle')
+      }
+    } else if (g === 'scaling') { add(s.auto, 'autoscale'); add(s.sched.length, 'schedule') }
+    else if (g === 'deploy') {
+      add(page && s.start_timeout, 'start timeout'); add(!s.volumes.length && s.dep.strategy !== 'rolling', s.dep.strategy.replace('_', '-'))
+      add(page && !s.volumes.length && s.vf.on, 'verification'); add(Object.values(s.after).some(Boolean), 'start after'); add(s.sd.on, 'graceful shutdown')
+    } else if (g === 'health') { add(s.hc.on, 'custom health check'); add(s.mx.on, 'metrics'); add(page && !s.volumes.length && s.slo.on, 'objectives') }
+    else if (g === 'runtime') {
+      add(s.memmax.on, 'memory burst'); add(s.gpu.on, 'GPUs'); add(s.disk.on, 'ephemeral disk')
+      add(s.senv.keys.length || (s.senv.mode === 'replace' && s.senv.text.trim()), 'service env'); add(s.sc.length, 'sidecar tasks')
+    } else if (g === 'files') { add(s.volumes.length, 'volumes'); add(s.files.length, 'config files') }
+    else if (g === 'placement') { add(s.pl.pool, 'node pool'); add(s.pl.spread, 'spreading') }
+    return out
+  }
+  // Error keys (s<i>.<key>) per group.
+  const groupErrRe = {
+    edge: /^(path|access|a\d+|rl|pages|hdr|h\d+|cors|lim|mtls|rules|rd\d+|rw\d+|sleep)$/, scaling: /^(auto|am|sc\d+)$/, deploy: /^(dep|vf|deps|sdd|sdt)$/,
+    health: /^(hc|mx|slo)$/, runtime: /^(memmax|gpu|disk|senv|sx\d+|scs)$/, files: /^(v\d+|f\d+|files)$/, placement: /^$/,
+  }
+  const groupErr = (i, g) => Object.keys(errors).some((k) => k.startsWith(`s${i}.`) && groupErrRe[g].test(k.slice(`s${i}.`.length)))
+  // FormGroup's props for a group of a service.
+  const gp = (s, i, key) => {
+    const g = svcGroups.find((x) => x.key === key)
+    return { id: `s${s.key}-g-${key}`, title: g.title, icon: g.icon, sub: g.sub(s), set: groupSet(s, key), error: tried && groupErr(i, key) }
+  }
+  function withGroups(s) {
+    s.grp = Object.fromEntries(svcGroups.map((g) => [g.key, g.when(s) && groupSet(s, g.key).length > 0]))
+    return s
+  }
+  // The source's folded groups: build settings, release command and labels.
+  let srcOpen = $state({ build: false, release: false })
+  function srcSet(g) {
+    const out = []
+    const add = (on, l) => { if (on) out.push(l) }
+    if (g === 'build') {
+      add(src.builder !== 'railpack' && src.builder !== 'static' && src.dockerfile.trim(), 'Dockerfile'); add(src.context.trim(), 'context')
+      add(mode === 'git' && src.config_path.trim(), 'config file'); add(mode === 'git' && src.watch_paths.trim(), 'watch paths'); add(src.keep_images !== '', 'images to keep')
+      add(src.build_args.trim(), 'build arguments'); add(src.build_secrets.length, 'build secrets'); add(src.platforms.length, 'platforms'); add(!src.cache, 'no cache')
+    } else { add(release.trim(), 'release command'); add(labels.length, 'labels') }
+    return out
+  }
+  // Every setting the search finds: [label, group, target id suffix, keywords, when].
+  const svcSettings = [
+    ['Service name', '', 'name', 'rename'],
+    ['Port', '', 'port', 'listen', (s) => s.web],
+    ['Public TCP port', '', 'tcp', 'tcp edge port', (s) => s.web && s.tcp],
+    ['Public UDP port', '', 'udp', 'udp edge port', (s) => s.web && s.tcp],
+    ['Health check path', '', 'hp', 'health path readiness', (s) => s.web && !s.tcp && !s.hc.on],
+    ['Domains', '', 'dom', 'domain hostname https tls', (s) => s.web && !s.tcp],
+    ['Instances', '', 'count', 'count replicas scale', () => true],
+    ['CPU', '', 'cpu', 'size mhz resources', () => true],
+    ['Memory', '', 'mem', 'size mb ram resources', () => true],
+    ['Command', '', 'cmd', 'cmd entrypoint args', () => true],
+    ['Path prefix', 'edge', 'path', 'path routing strip prefix', (s) => s.web && !s.tcp && s.domains.length],
+    ['Redirect from', 'edge', 'redir', 'www redirect domains', (s) => s.web && !s.tcp],
+    ['Allow only from', 'edge', 'ips', 'ip allowlist cidr access', (s) => s.web && !s.tcp],
+    ['Allow only from', 'edge', 'tips', 'ip allowlist cidr access', (s) => s.web && s.tcp],
+    ['Rate limit', 'edge', 'rl', 'throttle 429 requests', (s) => s.web && !s.tcp],
+    ['Web application firewall', 'edge', 'waf', 'waf owasp crs coraza', (s) => s.web && !s.tcp],
+    ['Sign in with flotila', 'edge', 'sso', 'sso login auth users teams', (s) => s.web && !s.tcp],
+    ['Basic auth', 'edge', 'authadd', 'password user login', (s) => s.web && !s.tcp],
+    ['Maintenance mode', 'edge', 'maint', 'maintenance page 503 downtime', (s) => s.web && !s.tcp],
+    ['Error pages', 'edge', 'p502', '502 503 504 error page', (s) => s.web && !s.tcp],
+    ['Security headers', 'edge', 'hsec', 'hsts nosniff referrer x-frame-options', (s) => s.web && !s.tcp],
+    ['Response headers', 'edge', 'hdradd', 'set remove header cache-control', (s) => s.web && !s.tcp],
+    ['CORS', 'edge', 'cors', 'cross-origin origins preflight', (s) => s.web && !s.tcp],
+    ['Limits and timeouts', 'edge', 'lim', 'body size upload 413 read write timeout', (s) => s.web && !s.tcp],
+    ['Client certificates', 'edge', 'mtls', 'mtls mutual tls ca certificate', (s) => s.web && !s.tcp],
+    ['Redirects and rewrites', 'edge', 'rdadd', 'redirect rewrite path rules', (s) => s.web && !s.tcp],
+    ['Sleep when idle', 'edge', 'sleep', 'scale to zero idle wake', (s) => s.web && !s.tcp],
+    ['Autoscale', 'scaling', 'auto', 'autoscaling min max target cpu memory requests queue metric', (s) => !s.volumes.length],
+    ['Scheduled scaling', 'scaling', 'schadd', 'schedule cron night weekend instances', (s) => !s.volumes.length],
+    ['Start timeout', 'deploy', 'st', 'deadline first deploy', (s) => s.web && !s.tcp],
+    ['Deploy strategy', 'deploy', 'strat', 'canary blue-green rolling new versions promote', (s) => !s.volumes.length],
+    ['Verify after deploy', 'deploy', 'vf', 'verification rollback check', (s) => s.web && !s.tcp && !s.volumes.length],
+    ['Start after', 'deploy', 'after', 'depends on start order wait', (s) => depTargets(s).length || Object.keys(s.after).length],
+    ['Graceful shutdown', 'deploy', 'sd', 'kill signal sigterm sigquit stop timeout delay drain', () => true],
+    ['Custom health check', 'health', 'hc', 'health check http tcp grpc command restart', () => true],
+    ['Prometheus metrics', 'health', 'mx', 'metrics scrape exporter', () => true],
+    ['Service level objectives', 'health', 'slo', 'slo error budget availability latency', (s) => s.web && !s.tcp && !s.volumes.length],
+    ['Burst above the reserved memory', 'runtime', 'mmx', 'memory limit max oversubscription', () => true],
+    ['GPUs', 'runtime', 'gpu', 'gpu nvidia cuda device', () => true],
+    ['Ephemeral disk', 'runtime', 'disk', 'disk scratch space', () => true],
+    ['Service env', 'runtime', 'senv', 'environment variables per service', () => true],
+    ['Sidecar and init tasks', 'runtime', 'scadd', 'sidecar init post stop task proxy', () => true],
+    ['Persistent volumes', 'files', 'voladd', 'volume storage data disk', () => true],
+    ['Config files', 'files', 'fileadd', 'file config mount nginx', () => true],
+    ['Node pool', 'placement', 'pool', 'placement pool nodes', () => true],
+    ['Spread instances', 'placement', 'spr', 'spread zone nodes', () => true],
+  ]
+  const searchItems = $derived.by(() => {
+    const out = [
+      { key: 'name', label: 'Name', where: 'Source', target: 'f-name', keywords: 'app name' },
+      ...(mode === 'image' ? [{ key: 'image', label: 'Image', where: 'Source', target: 'f-image', keywords: 'docker tag registry' }] : []),
+      ...(mode === 'follow' ? [{ key: 'from', label: 'Builds of', where: 'Source', target: 'f-from', keywords: 'follow app' }] : []),
+      ...(mode === 'git' ? [{ key: 'repo', label: 'Repository', where: 'Source', target: 'f-repo', keywords: 'git url' }, { key: 'ref', label: 'Branch', where: 'Source', target: 'f-ref', keywords: 'git ref tag' }] : []),
+    ]
+    if (mode === 'git' || mode === 'upload') {
+      out.push({ key: 'builder', label: 'Builder', where: 'Source', target: 'f-builder', keywords: 'dockerfile railpack static site' })
+      const b = (key, label, target, keywords) => out.push({ key, label, where: 'Source · Build settings', target, keywords, src: 'build' })
+      if (src.builder !== 'railpack' && src.builder !== 'static') b('df', 'Dockerfile', 'f-df', 'dockerfile path')
+      b('ctx', 'Context directory', 'f-ctx', 'build context monorepo')
+      if (mode === 'git') { b('cfg', 'Config file in the repository', 'f-cfg', 'flotila.yaml config path'); b('watch', 'Watch paths', 'f-watch', 'monorepo globs push') }
+      b('keep', 'Build images to keep', 'f-keep', 'retention registry')
+      b('bargs', 'Build arguments', 'f-bargs', 'build-arg arg')
+      b('bsec', 'Build secrets', 'f-bsec', 'secret npm token')
+      b('plat', 'Platforms', 'f-plat', 'arm64 amd64 multi-platform architecture')
+      b('cache', 'Reuse the build cache', 'f-cache', 'cache no-cache layers')
+    }
+    out.push({ key: 'release', label: 'Release command', where: 'Source · Release and labels', target: 'f-release', keywords: 'migrations migrate', src: 'release' })
+    out.push({ key: 'labels', label: 'Labels', where: 'Source · Release and labels', target: 'f-labels', keywords: 'label rollouts', src: 'release' })
+    for (const s of services) {
+      for (const [label, g, t, keywords, when] of svcSettings) {
+        if (when && !when(s)) continue
+        out.push({ key: `${s.key}:${t}`, label, keywords, target: `s${s.key}-${t}`, svc: s.key, grp: g,
+          where: `Service ${s.name || 'new'}${g ? ` · ${groupTitle[g]}` : ''}` })
+      }
+    }
+    out.push(
+      { key: 'cron', label: 'Cron jobs', where: 'Cron jobs', target: 'f-cronadd', keywords: 'cron schedule periodic job' },
+      { key: 'dbs', label: 'Databases and services', where: 'Databases', target: 'h-dbs', keywords: 'database link postgres redis DATABASE_URL' },
+      { key: 'env', label: 'Environment variables', where: 'Variables', target: 'h-env', keywords: 'env secrets variables' },
+      { key: 'envg', label: 'Env groups', where: 'Variables', target: 'h-env', keywords: 'env group shared' },
+      { key: 'backup', label: 'Backup', where: 'Backup', target: 'h-bk', keywords: 'backup restic' },
+    )
+    return out
+  })
+  function pickSetting(it) {
+    if (it.src) srcOpen[it.src] = true
+    if (it.svc) {
+      const s = services.find((x) => x.key === it.svc)
+      if (s) { s.open = true; if (it.grp) s.grp[it.grp] = true }
+    }
   }
   function pasteEnv(e, i) {
     const t = e.clipboardData?.getData('text') ?? ''
@@ -821,9 +993,12 @@
     </div>
   {/if}
 
-  <div class="mt-8 grid gap-8 lg:grid-cols-[180px_minmax(0,1fr)]">
-    <nav aria-label="Form sections" class="hidden lg:block">
-      <ul class="sticky top-20 space-y-0.5">
+  <div class="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[200px_minmax(0,1fr)]">
+    <div class="lg:sticky lg:top-20 lg:self-start">
+      <SettingSearch items={searchItems} onpick={pickSetting} id="app-setting-search" placeholder="Find a setting…" />
+      <p class="mt-1.5 hidden text-[11.5px] leading-snug text-faint lg:block">Type part of a name, e.g. CORS or GPU: its group opens and the field gets focus.</p>
+    <nav aria-label="Form sections" class="mt-4 hidden lg:block">
+      <ul class="space-y-0.5">
         {#each sections as s}
           <li><a href="#{s.id}" onclick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
             class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] text-muted hover:bg-surface-2 hover:text-ink">
@@ -833,6 +1008,7 @@
         {/each}
       </ul>
     </nav>
+    </div>
 
     <div class="min-w-0 space-y-6">
       <!-- Source -->
@@ -931,57 +1107,64 @@
                     <textarea id="f-sred" class="input mono min-h-16 py-2" rows="3" bind:value={site.redirects} placeholder="/old-page /new-page"></textarea>
                   </Field>
                 </div>
-              {:else if src.builder !== 'railpack'}
-                <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
               {/if}
-              <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
-              {#if mode === 'git'}
-              <Field label="Config file in the repository" id="f-cfg" optional hint="Services, cron, release and env from this file are applied with each build (flotila.yaml format, app part). Domains stay here.">
-                <input id="f-cfg" class="input mono" bind:value={src.config_path} placeholder="flotila.yaml" />
-              </Field>
-              <div class="sm:col-span-2">
-                <Field label="Watch paths" id="f-watch" optional hint="One glob per line from the repository root; ** spans directories, ! excludes. A push builds only when a changed file matches. Empty: every push builds. Manual builds always build.">
-                  <textarea id="f-watch" class="input mono min-h-16 py-2" rows="3" bind:value={src.watch_paths} placeholder={'services/api/**\nlibs/shared/**\n!**/*.md'}></textarea>
-                </Field>
-              </div>
-              {/if}
-              <Field label="Build images to keep" id="f-keep" optional hint="The newest kept in the build registry; images in use (the live one, deploys you can roll back to, previews) always stay. Empty: the cluster default.">
-                <input id="f-keep" class="input mono" type="number" min="1" max="1000" bind:value={src.keep_images} placeholder="20" />
-              </Field>
-              <div class="sm:col-span-2">
-                <Field label="Build arguments" id="f-bargs" optional error={err('buildArgs')} hint="NAME=value, one per line: --build-arg for a Dockerfile (ARG NAME), variables for Railpack. Plain values, shown in deploy diffs; use build secrets for credentials.">
-                  <textarea id="f-bargs" class="input mono min-h-16 py-2" rows="3" bind:value={src.build_args} placeholder="NODE_VERSION=22"></textarea>
-                </Field>
-              </div>
-              <div class="sm:col-span-2">
-                <Field label="Build secrets" id="f-bsec" optional error={err('buildSecrets')} hint="Names of this app's variables given to the build as BuildKit secrets: RUN --mount=type=secret,id=NAME in a Dockerfile. Never stored in the image or printed in the build log.">
-                  <TagInput id="f-bsec" bind:values={src.build_secrets} lower={false} max={50} mono placeholder="NPM_TOKEN" validate={(k) => !envKeyRe.test(k) ? 'Letters, digits and _, not starting with a digit.' : k === 'GIT_AUTH_TOKEN' ? 'Reserved for the clone token.' : src.build_secrets.includes(k) ? 'Already listed.' : ''} />
-                </Field>
-              </div>
-              <div class="sm:col-span-2">
-                <Field label="Platforms" id="f-plat" optional error={noNode} hint="Build one image for each (an image index); the app then runs only on nodes of these architectures. Platforms the build node does not run need QEMU on it. None: the build node's own platform.{nodeArchs ? ` Your nodes: ${nodeArchs}.` : ''}">
-                  <div id="f-plat" class="flex flex-wrap gap-x-4 gap-y-1.5 pt-1">
-                    {#each platformList as p (p)}
-                      <label class="mono flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" class="accent-accent" checked={src.platforms.includes(p)} disabled={!src.platforms.includes(p) && src.platforms.length >= 4}
-                        onchange={(ev) => { src.platforms = ev.currentTarget.checked ? [...src.platforms, p] : src.platforms.filter((x) => x !== p) }} />{p}</label>
-                    {/each}
-                  </div>
-                </Field>
-              </div>
-              <label class="flex items-center gap-2 text-[12.5px] sm:col-span-2"><input type="checkbox" bind:checked={src.cache} class="accent-accent" />Reuse the build cache <span class="text-faint">(layers stored in the build registry; unchanged steps are not built again)</span></label>
               {#if mode === 'git' && !src.conn}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
                   <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
                 </Field>
               {/if}
+              <div class="sm:col-span-2">
+                <FormGroup id="g-build" title="Build settings" icon="hammer" sub="Dockerfile, context, config file, watch paths, arguments and secrets, platforms, cache" set={srcSet('build')} error={tried && !!(errors.buildArgs || errors.buildSecrets)} bind:open={srcOpen.build}>
+                  {#if src.builder !== 'static' && src.builder !== 'railpack'}
+                    <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
+                  {/if}
+                  <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
+                  {#if mode === 'git'}
+                  <Field label="Config file in the repository" id="f-cfg" optional hint="Services, cron, release and env from this file are applied with each build (flotila.yaml format, app part). Domains stay here.">
+                    <input id="f-cfg" class="input mono" bind:value={src.config_path} placeholder="flotila.yaml" />
+                  </Field>
+                  <div class="sm:col-span-2">
+                    <Field label="Watch paths" id="f-watch" optional hint="One glob per line from the repository root; ** spans directories, ! excludes. A push builds only when a changed file matches. Empty: every push builds. Manual builds always build.">
+                      <textarea id="f-watch" class="input mono min-h-16 py-2" rows="3" bind:value={src.watch_paths} placeholder={'services/api/**\nlibs/shared/**\n!**/*.md'}></textarea>
+                    </Field>
+                  </div>
+                  {/if}
+                  <Field label="Build images to keep" id="f-keep" optional hint="The newest kept in the build registry; images in use (the live one, deploys you can roll back to, previews) always stay. Empty: the cluster default.">
+                    <input id="f-keep" class="input mono" type="number" min="1" max="1000" bind:value={src.keep_images} placeholder="20" />
+                  </Field>
+                  <div class="sm:col-span-2">
+                    <Field label="Build arguments" id="f-bargs" optional error={err('buildArgs')} hint="NAME=value, one per line: --build-arg for a Dockerfile (ARG NAME), variables for Railpack. Plain values, shown in deploy diffs; use build secrets for credentials.">
+                      <textarea id="f-bargs" class="input mono min-h-16 py-2" rows="3" bind:value={src.build_args} placeholder="NODE_VERSION=22"></textarea>
+                    </Field>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <Field label="Build secrets" id="f-bsec" optional error={err('buildSecrets')} hint="Names of this app's variables given to the build as BuildKit secrets: RUN --mount=type=secret,id=NAME in a Dockerfile. Never stored in the image or printed in the build log.">
+                      <TagInput id="f-bsec" bind:values={src.build_secrets} lower={false} max={50} mono placeholder="NPM_TOKEN" validate={(k) => !envKeyRe.test(k) ? 'Letters, digits and _, not starting with a digit.' : k === 'GIT_AUTH_TOKEN' ? 'Reserved for the clone token.' : src.build_secrets.includes(k) ? 'Already listed.' : ''} />
+                    </Field>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <Field label="Platforms" id="f-plat" optional error={noNode} hint="Build one image for each (an image index); the app then runs only on nodes of these architectures. Platforms the build node does not run need QEMU on it. None: the build node's own platform.{nodeArchs ? ` Your nodes: ${nodeArchs}.` : ''}">
+                      <div id="f-plat" tabindex="-1" class="flex flex-wrap gap-x-4 gap-y-1.5 pt-1">
+                        {#each platformList as p (p)}
+                          <label class="mono flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" class="accent-accent" checked={src.platforms.includes(p)} disabled={!src.platforms.includes(p) && src.platforms.length >= 4}
+                            onchange={(ev) => { src.platforms = ev.currentTarget.checked ? [...src.platforms, p] : src.platforms.filter((x) => x !== p) }} />{p}</label>
+                        {/each}
+                      </div>
+                    </Field>
+                  </div>
+                  <label class="flex items-center gap-2 text-[12.5px] sm:col-span-2"><input id="f-cache" type="checkbox" bind:checked={src.cache} class="accent-accent" />Reuse the build cache <span class="text-faint">(layers stored in the build registry; unchanged steps are not built again)</span></label>
+                </FormGroup>
+              </div>
             </div>
           {/if}
-          <Field label="Release command" id="f-release" optional hint="Runs once for every new image before it is deployed (e.g. database migrations), with this app's variables and databases. If it fails, the running version stays.">
-            <input id="f-release" class="input mono" bind:value={release} placeholder="bin/rails db:migrate" autocomplete="off" />
-          </Field>
-          <Field label="Labels" id="f-labels" optional hint="key=value, e.g. template=ghost or team=web. Rollouts pick apps by label. Up to {maxLabels}.">
-            <TagInput id="f-labels" bind:values={labels} lower={false} max={maxLabels} mono placeholder="template=ghost" validate={(s) => labelError(s, labels)} />
-          </Field>
+          <FormGroup id="g-release" title="Release and labels" icon="play" sub="A command before each new image, labels for rollouts" set={srcSet('release')} bind:open={srcOpen.release}>
+            <Field label="Release command" id="f-release" optional hint="Runs once for every new image before it is deployed (e.g. database migrations), with this app's variables and databases. If it fails, the running version stays.">
+              <input id="f-release" class="input mono" bind:value={release} placeholder="bin/rails db:migrate" autocomplete="off" />
+            </Field>
+            <Field label="Labels" id="f-labels" optional hint="key=value, e.g. template=ghost or team=web. Rollouts pick apps by label. Up to {maxLabels}.">
+              <TagInput id="f-labels" bind:values={labels} lower={false} max={maxLabels} mono placeholder="template=ghost" validate={(s) => labelError(s, labels)} />
+            </Field>
+          </FormGroup>
         </div>
       </section>
 
@@ -1035,594 +1218,18 @@
                     <Field label="Public UDP port" id="s{s.key}-udp" error={err(`s${i}.udp`)} optional hint="UDP datagrams (DNS, game servers, WireGuard) from every edge node; not the TCP port's number.">
                       <input id="s{s.key}-udp" class="input mono" type="number" min="10000" max="10999" bind:value={s.udp_port} placeholder="none" aria-invalid={!!err(`s${i}.udp`)} />
                     </Field>
-                    <div class="sm:col-span-2">
-                      <Field label="Allow only from" id="s{s.key}-tips" optional hint="IP addresses or CIDR ranges; the edge closes other connections. Empty = everyone.">
-                        <TagInput id="s{s.key}-tips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
-                      </Field>
-                    </div>
                   {:else if s.web}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
-                    {#if !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check below."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
-                    <Field label="Start timeout" id="s{s.key}-st" hint="How long an instance may take to pass its check (image pull included). A first deploy gets at least 10 minutes.">
-                      <select id="s{s.key}-st" class="input" bind:value={s.start_timeout}>
-                        <option value="">3 minutes (default)</option>
-                        {#each ['5m', '10m', '15m', '20m', '30m'].concat(s.start_timeout && !['5m', '10m', '15m', '20m', '30m'].includes(s.start_timeout) ? [s.start_timeout] : []) as v (v)}<option value={v}>{v.endsWith('m') ? `${parseInt(v)} minutes` : v}</option>{/each}
-                      </select>
-                    </Field>
+                    {#if !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check under Health and metrics."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
                     <div class="sm:col-span-2">
                       <Field label="Domains" id="s{s.key}-dom" optional hint="Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.">
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
-                    {#if s.domains.length}
-                      <Field label="Path" id="s{s.key}-path" optional error={err(`s${i}.path`)} hint="Only this prefix of the domains, e.g. /api (and everything below it). Other services of this app or other apps of the project can share the domains at other paths; the longest prefix wins and a service without a path gets the rest.">
-                        <input id="s{s.key}-path" class="input mono" bind:value={s.path} placeholder="/ (the whole domain)" aria-invalid={!!err(`s${i}.path`)} />
-                      </Field>
-                      <div class="flex items-end pb-2">
-                        <label class="flex items-center gap-2 text-[12.5px]" class:opacity-50={!s.path.trim() || s.path.trim() === '/'}><input type="checkbox" bind:checked={s.strip} disabled={!s.path.trim() || s.path.trim() === '/'} /> Strip the prefix (the service gets <span class="mono">{(s.path.trim() || '/api')}/users</span> as <span class="mono">/users</span>)</label>
-                      </div>
-                    {/if}
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode || s.sso.on)}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, firewall, sign-in, basic auth</span></summary>
-                      {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
-                      <div class="mt-3 grid gap-4">
-                        <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
-                          <TagInput id="s{s.key}-redir" bind:values={s.redirect_from} placeholder="www.example.com" validate={domainError} mono max={10} />
-                        </Field>
-                        <Field label="Allow only from" id="s{s.key}-ips" optional hint="IP addresses or CIDR ranges; everyone else gets 403 at the edge. Empty = everyone. Behind a CDN, set the edge's TRUSTED_PROXIES.">
-                          <TagInput id="s{s.key}-ips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
-                        </Field>
-                        <div>
-                          <div class="flex items-start gap-3">
-                            <Toggle id="s{s.key}-rl" bind:checked={s.rl.on} label="Rate limit" />
-                            <div class="min-w-0">
-                              <label for="s{s.key}-rl" class="text-[13px] font-medium">Rate limit</label>
-                              <p class="mt-0.5 text-[12px] text-muted">Requests per client IP; over the limit the edge answers 429 with Retry-After. Each edge node counts on its own.</p>
-                            </div>
-                          </div>
-                          {#if s.rl.on}
-                            {#if err(`s${i}.rl`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.rl`)}</p>{/if}
-                            <div class="mt-3 grid gap-4 sm:grid-cols-[10rem_10rem_minmax(0,1fr)]">
-                              <Field label="Requests" id="s{s.key}-rln"><Stepper id="s{s.key}-rln" bind:value={s.rl.requests} min={1} max={1000000} step={10} /></Field>
-                              <Field label="Per" id="s{s.key}-rlw">
-                                <select id="s{s.key}-rlw" class="input" bind:value={s.rl.per}>
-                                  {#each [...new Set(['1s', '10s', '1m', '10m', '1h', s.rl.per])] as v (v)}<option value={v}>{{ '1s': 'second', '10s': '10 seconds', '1m': 'minute', '10m': '10 minutes', '1h': 'hour' }[v] ?? v}</option>{/each}
-                                </select>
-                              </Field>
-                              <Field label="Only paths" id="s{s.key}-rlp" optional hint="Empty = every path. E.g. /api/*, /login.">
-                                <TagInput id="s{s.key}-rlp" bind:values={s.rl.paths} placeholder="/api/*" mono max={10} validate={(p) => (/^(\*|\/)[A-Za-z0-9._~!$&'()+,;=:@%/*-]{0,199}$/.test(p) && !p.replace(/^\*|\*$/g, '').includes('*') ? '' : 'A path like /api/* or /login.')} />
-                              </Field>
-                            </div>
-                          {/if}
-                        </div>
-                        <div>
-                          <p class="text-[13px] font-medium">Web application firewall <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                          <p class="mt-0.5 text-[12px] text-muted">The OWASP Core Rule Set at the edge. Start with <b>Detect</b>, look at the matches on the Edge page, exclude rules that misfire, then switch to <b>Block</b> (403).</p>
-                          <div class="mt-3 grid gap-4 sm:grid-cols-[10rem_10rem_minmax(0,1fr)]">
-                            <Field label="Mode" id="s{s.key}-waf">
-                              <select id="s{s.key}-waf" class="input" bind:value={s.waf.mode}>
-                                <option value="">Off</option><option value="detect">Detect (log only)</option><option value="block">Block</option>
-                              </select>
-                            </Field>
-                            {#if s.waf.mode}
-                              <Field label="Paranoia level" id="s{s.key}-wafp" hint="Higher catches more and misfires more.">
-                                <select id="s{s.key}-wafp" class="input" bind:value={s.waf.paranoia}>
-                                  {#each [1, 2, 3, 4] as v (v)}<option value={v}>{v}{v === 1 ? ' (default)' : ''}</option>{/each}
-                                </select>
-                              </Field>
-                              <Field label="Exclude rules" id="s{s.key}-wafx" optional hint="Rule IDs that misfire for this app, e.g. 942100.">
-                                <TagInput id="s{s.key}-wafx" bind:values={s.waf.exclude} placeholder="942100" mono max={100} validate={(v) => (/^[1-9][0-9]{0,6}$/.test(v) ? '' : 'A rule ID, e.g. 942100.')} />
-                              </Field>
-                            {/if}
-                          </div>
-                        </div>
-                        <div>
-                          <div class="flex items-start gap-3">
-                            <Toggle id="s{s.key}-sso" bind:checked={s.sso.on} label="Sign in with flotila" />
-                            <div class="min-w-0">
-                              <label for="s{s.key}-sso" class="text-[13px] font-medium">Sign in with flotila</label>
-                              <p class="mt-0.5 text-[12px] text-muted">Only flotila users who can see this project get through the edge (with your sign-in method, 2FA and SSO). The app gets the user in the <span class="mono">X-Flotila-User</span> header.</p>
-                            </div>
-                          </div>
-                          {#if s.sso.on}
-                            <div class="mt-3 grid gap-4 sm:grid-cols-2">
-                              <Field label="Only teams" id="s{s.key}-ssot" optional hint="Empty with no users = everyone in the project.">
-                                <TagInput id="s{s.key}-ssot" bind:values={s.sso.teams} placeholder="ops" mono max={50} validate={(v) => (/^[a-z][a-z0-9-]{1,30}$/.test(v) ? '' : 'A team name: lowercase letters, digits, -.')} />
-                              </Field>
-                              <Field label="Only users" id="s{s.key}-ssou" optional hint="Admins always get through.">
-                                <TagInput id="s{s.key}-ssou" bind:values={s.sso.users} placeholder="ann" mono max={50} validate={(v) => (/^[a-z][a-z0-9-]{1,30}$/.test(v) ? '' : 'A user name: lowercase letters, digits, -.')} />
-                              </Field>
-                            </div>
-                          {/if}
-                        </div>
-                        <div>
-                          <div class="mb-1.5 flex items-center justify-between">
-                            <p class="text-[13px] font-medium">Basic auth <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.auth.push({ key: ++seq, user: '', password: '', hash: '' })}><Icon name="plus" class="size-3" />User</button>
-                          </div>
-                          {#each s.auth as u, j (u.key)}
-                            <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
-                              <input class="input mono" bind:value={u.user} placeholder="user" aria-label="User" autocomplete="off" aria-invalid={!!err(`s${i}.a${j}`)} />
-                              <input class="input" type="password" bind:value={u.password} placeholder={u.hash ? 'unchanged' : 'password'} aria-label="Password for {u.user || 'the user'}" autocomplete="new-password" />
-                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove user {u.user}" onclick={() => s.auth.splice(j, 1)}><Icon name="x" /></button>
-                              {#if err(`s${i}.a${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.a${j}`)}</p>{/if}
-                            </div>
-                          {:else}
-                            <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No password: anyone who can reach the domain can open it.</p>
-                          {/each}
-                        </div>
-                      </div>
-                    </details>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.maint.on || pageCodes.some((c) => s.pages[c]))}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Maintenance & error pages <span class="text-[12px] font-normal text-faint">what the edge shows instead of the app</span>{#if s.maint.on}<span class="ml-2 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn">maintenance on</span>{/if}</summary>
-                      {#if err(`s${i}.pages`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.pages`)}</p>{/if}
-                      <div class="mt-3 grid gap-4">
-                        <div class="flex items-start gap-3">
-                          <Toggle id="s{s.key}-maint" bind:checked={s.maint.on} label="Maintenance" />
-                          <div>
-                            <label for="s{s.key}-maint" class="text-[13.5px] font-medium">Maintenance</label>
-                            <p class="mt-0.5 text-[12.5px] text-muted">The edge answers every request with a maintenance page (503) and does not proxy to the app. Instances keep running; switching it does not restart them.</p>
-                          </div>
-                        </div>
-                        <Field label="Message" id="s{s.key}-mmsg" optional hint="Plain text, up to 300 characters. Empty: a generic message.">
-                          <textarea id="s{s.key}-mmsg" class="input min-h-16 py-2" rows="2" maxlength="300" bind:value={s.maint.message} placeholder="We are doing some maintenance. Please try again in a few minutes."></textarea>
-                        </Field>
-                        <Field label="Still let through" id="s{s.key}-mips" optional hint="IP addresses or CIDR ranges that reach the app during maintenance (your office, to check it).">
-                          <TagInput id="s{s.key}-mips" bind:values={s.maint.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
-                        </Field>
-                        <div>
-                          <p class="mb-1.5 text-[13px] font-medium">Error pages <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                          <p class="mb-2 text-[12.5px] text-muted">A message on the edge's own page when it cannot get an answer from the app; empty keeps the default. Errors the app returns itself pass through unchanged.</p>
-                          <div class="grid gap-2">
-                            {#each pageCodes as c (c)}
-                              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
-                                <label for="s{s.key}-p{c}" class="mono text-[12.5px] text-muted" title={pageHint[c]}>{c}</label>
-                                <input id="s{s.key}-p{c}" class="input" maxlength="300" bind:value={s.pages[c]} placeholder={pageHint[c]} />
-                              </div>
-                            {/each}
-                          </div>
-                        </div>
-                      </div>
-                    </details>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on)}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Response headers <span class="text-[12px] font-normal text-faint">set or remove headers at the edge, security preset</span></summary>
-                      {#if err(`s${i}.hdr`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hdr`)}</p>{/if}
-                      <div class="mt-3 grid gap-4">
-                        <div>
-                          <div class="flex items-start gap-3">
-                            <Toggle id="s{s.key}-hsec" bind:checked={s.hdr.sec.on} label="Security headers" />
-                            <div class="min-w-0">
-                              <label for="s{s.key}-hsec" class="text-[13px] font-medium">Security headers</label>
-                              <p class="mt-0.5 text-[12px] text-muted"><span class="mono">Strict-Transport-Security</span>, <span class="mono">X-Content-Type-Options: nosniff</span>, <span class="mono">Referrer-Policy</span> and <span class="mono">X-Frame-Options</span>, each only when the app does not send it. Headers set below win.</p>
-                            </div>
-                          </div>
-                          {#if s.hdr.sec.on}
-                            <div class="mt-3 grid gap-4 sm:grid-cols-3">
-                              <Field label="HSTS max-age" id="s{s.key}-hsts" hint="Seconds; 31536000 = a year.">
-                                <input id="s{s.key}-hsts" class="input mono" type="number" min="1" max="63072000" bind:value={s.hdr.sec.hsts} />
-                              </Field>
-                              <Field label="Frame options" id="s{s.key}-hfo">
-                                <select id="s{s.key}-hfo" class="input" bind:value={s.hdr.sec.frame}><option value="SAMEORIGIN">SAMEORIGIN</option><option value="DENY">DENY</option></select>
-                              </Field>
-                              <Field label="Referrer policy" id="s{s.key}-hrp">
-                                <select id="s{s.key}-hrp" class="input" bind:value={s.hdr.sec.ref}>
-                                  {#each referrerPolicies as v (v)}<option value={v}>{v}</option>{/each}
-                                </select>
-                              </Field>
-                              <label class="flex items-center gap-2 text-[12.5px] sm:col-span-3"><input type="checkbox" bind:checked={s.hdr.sec.sub} /> HSTS for subdomains too (<span class="mono">includeSubDomains</span>)</label>
-                            </div>
-                          {/if}
-                        </div>
-                        <div>
-                          <div class="mb-1.5 flex items-center justify-between">
-                            <p class="text-[13px] font-medium">Set <span class="text-[11.5px] font-normal text-faint">replaces the app's own value</span></p>
-                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.hdr.set.push({ key: ++seq, name: '', value: '' })}><Icon name="plus" class="size-3" />Header</button>
-                          </div>
-                          {#each s.hdr.set as x, j (x.key)}
-                            <div class="mb-2 grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-start gap-2">
-                              <input class="input mono" bind:value={x.name} placeholder="Cache-Control" aria-label="Header name" autocomplete="off" aria-invalid={!!err(`s${i}.h${j}`)} />
-                              <input class="input mono" bind:value={x.value} placeholder="public, max-age=3600" aria-label="Value of {x.name || 'the header'}" autocomplete="off" maxlength="400" />
-                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove header {x.name}" onclick={() => s.hdr.set.splice(j, 1)}><Icon name="x" /></button>
-                              {#if err(`s${i}.h${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.h${j}`)}</p>{/if}
-                            </div>
-                          {/each}
-                        </div>
-                        <Field label="Remove" id="s{s.key}-hrm" optional hint="Headers dropped from every response, e.g. Server, X-Powered-By.">
-                          <TagInput id="s{s.key}-hrm" bind:values={s.hdr.remove} placeholder="X-Powered-By" mono max={20} validate={(v) => (!hdrNameRe.test(v) ? 'Letters, digits and dashes.' : hdrFixed.includes(v.toLowerCase()) || v.toLowerCase().startsWith('x-flotila-') ? 'This header cannot be changed at the edge.' : '')} />
-                        </Field>
-                      </div>
-                    </details>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.cors.on}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">CORS <span class="text-[12px] font-normal text-faint">cross-origin requests answered at the edge</span></summary>
-                      {#if err(`s${i}.cors`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.cors`)}</p>{/if}
-                      <div class="mt-3 grid gap-4">
-                        <div class="flex items-start gap-3">
-                          <Toggle id="s{s.key}-cors" bind:checked={s.cors.on} label="CORS" />
-                          <div class="min-w-0">
-                            <label for="s{s.key}-cors" class="text-[13px] font-medium">Allow cross-origin requests</label>
-                            <p class="mt-0.5 text-[12px] text-muted">The edge answers preflight <span class="mono">OPTIONS</span> requests itself (they never reach the app) and adds <span class="mono">Access-Control-Allow-Origin</span> for an allowed origin, replacing the app's own CORS headers. Responses vary by <span class="mono">Origin</span>.</p>
-                          </div>
-                        </div>
-                        {#if s.cors.on}
-                          <Field label="Allowed origins" id="s{s.key}-corso" hint="https://app.example.com, https://*.example.com (one label), http://localhost:3000, or * for any origin.">
-                            <TagInput id="s{s.key}-corso" bind:values={s.cors.origins} placeholder="https://app.example.com" mono max={20}
-                              validate={(v) => { const o = v.trim().toLowerCase().replace(/\/+$/, ''); return o === '*' || corsOriginRe.test(o) ? '' : 'A scheme and host, like https://app.example.com (no path).' }} />
-                          </Field>
-                          <div class="grid gap-4 sm:grid-cols-2">
-                            <Field label="Methods" id="s{s.key}-corsm" optional hint="Default: {corsDefaultMethods.join(', ')}.">
-                              <TagInput id="s{s.key}-corsm" bind:values={s.cors.methods} placeholder="GET" mono max={10} validate={(v) => (/^[A-Za-z]{1,20}$/.test(v.trim()) ? '' : 'A method name, like GET.')} />
-                            </Field>
-                            <Field label="Request headers" id="s{s.key}-corsh" optional hint="Headers a request may send; default: whatever the browser asks for.">
-                              <TagInput id="s{s.key}-corsh" bind:values={s.cors.headers} placeholder="Content-Type" mono max={20} validate={(v) => (hdrNameRe.test(v.trim()) ? '' : 'Letters, digits and dashes.')} />
-                            </Field>
-                            <Field label="Exposed headers" id="s{s.key}-corse" optional hint="Response headers scripts may read.">
-                              <TagInput id="s{s.key}-corse" bind:values={s.cors.expose} placeholder="X-Request-Id" mono max={20} validate={(v) => (hdrNameRe.test(v.trim()) ? '' : 'Letters, digits and dashes.')} />
-                            </Field>
-                            <Field label="Preflight max age" id="s{s.key}-corsa" hint="Seconds a browser caches the answer (at most 86400).">
-                              <input id="s{s.key}-corsa" class="input mono" type="number" min="1" max="86400" bind:value={s.cors.max_age} />
-                            </Field>
-                          </div>
-                          <label class="flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.cors.credentials} /> Allow credentials (cookies, <span class="mono">Authorization</span>); not with <span class="mono">*</span></label>
-                        {/if}
-                      </div>
-                    </details>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.lim.on}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Limits and timeouts <span class="text-[12px] font-normal text-faint">request body size and proxy timeouts at the edge</span></summary>
-                      {#if err(`s${i}.lim`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.lim`)}</p>{/if}
-                      <div class="mt-3 grid gap-3">
-                        <div class="flex items-start gap-3">
-                          <Toggle id="s{s.key}-lim" bind:checked={s.lim.on} label="Limits" />
-                          <div>
-                            <label for="s{s.key}-lim" class="text-[13px] font-medium">Limit request bodies and proxy timeouts</label>
-                            <p class="mt-0.5 text-[12px] text-muted">A larger body is answered <span class="mono">413</span> by the edge. Timeouts are waits between reads or writes, not for a whole request; empty keeps the edge's default (1s to connect, no read or write timeout).</p>
-                          </div>
-                        </div>
-                        {#if s.lim.on}
-                          <div class="grid gap-3 sm:grid-cols-2">
-                            <Field label="Max request body" id="s{s.key}-limb" optional hint="10MB, 512KiB, 1GB (1KiB to 10GiB).">
-                              <input id="s{s.key}-limb" class="input mono" bind:value={s.lim.max_body} placeholder="10MB" />
-                            </Field>
-                            <Field label="Connect timeout" id="s{s.key}-limd" optional hint="Before trying another instance (100ms to 1m, default 1s).">
-                              <input id="s{s.key}-limd" class="input mono" bind:value={s.lim.dial} placeholder="1s" />
-                            </Field>
-                            <Field label="Read timeout" id="s{s.key}-limr" optional hint="Longest wait for the app's response or its next part (1s to 24h); a response not started by then is a 504.">
-                              <input id="s{s.key}-limr" class="input mono" bind:value={s.lim.read} placeholder="60s" />
-                            </Field>
-                            <Field label="Write timeout" id="s{s.key}-limw" optional hint="Longest wait to send the next part of the request to the app (1s to 24h).">
-                              <input id="s{s.key}-limw" class="input mono" bind:value={s.lim.write} placeholder="60s" />
-                            </Field>
-                          </div>
-                        {/if}
-                      </div>
-                    </details>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.mtls.on}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Client certificates <span class="text-[12px] font-normal text-faint">mutual TLS at the edge</span></summary>
-                      {#if err(`s${i}.mtls`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mtls`)}</p>{/if}
-                      <div class="mt-3 grid gap-3">
-                        <div class="flex items-start gap-3">
-                          <Toggle id="s{s.key}-mtls" bind:checked={s.mtls.on} label="Client certificates" />
-                          <div>
-                            <label for="s{s.key}-mtls" class="text-[13px] font-medium">Ask clients for a certificate from your CA</label>
-                            <p class="mt-0.5 text-[12px] text-muted">The edge verifies it in the TLS handshake and passes the verified one to the app as <span class="mono">X-Client-Cert-Subject</span>, <span class="mono">X-Client-Cert-Issuer</span> and <span class="mono">X-Client-Cert-Fingerprint</span>; whatever a client sends under these names is removed. It applies to whole domains: every service on a domain needs the same setting.</p>
-                          </div>
-                        </div>
-                        {#if s.mtls.on}
-                          <fieldset class="grid gap-2">
-                            <legend class="label mb-1">Mode</legend>
-                            <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.mtls.mode} value="require" /><span><span class="font-medium">Require</span> <span class="text-muted">: no connection without a certificate your CA issued.</span></span></label>
-                            <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.mtls.mode} value="verify_if_given" /><span><span class="font-medium">Verify if given</span> <span class="text-muted">: a certificate is verified when sent, but requests without one reach the app too.</span></span></label>
-                          </fieldset>
-                          {#if s.mtls.mode === 'verify_if_given'}
-                            <p class="flex items-start gap-1.5 rounded-md bg-warn/10 px-3 py-2 text-[12px] text-warn" role="note"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />The app must check <span class="mono">X-Client-Cert-Subject</span> itself: a request without a certificate arrives without it.</p>
-                          {/if}
-                          <div>
-                            <div class="mb-1 flex items-center gap-2">
-                              <label class="label" for="s{s.key}-mtlsca">CA certificates (PEM)</label>
-                              <label class="btn-ghost ml-auto h-7 cursor-pointer text-[12px]"><Icon name="upload" class="size-3.5" />Choose file
-                                <input type="file" accept=".pem,.crt,.cer,text/plain" class="sr-only" onchange={async (ev) => { const f = ev.currentTarget.files?.[0]; if (f) { s.mtls.ca = f.size > 32768 ? s.mtls.ca : await f.text(); if (f.size > 32768) toast(`${f.name} is over 32 KiB`, 'bad') } ev.currentTarget.value = '' }} /></label>
-                            </div>
-                            <textarea id="s{s.key}-mtlsca" bind:value={s.mtls.ca} spellcheck="false" autocomplete="off" aria-invalid={!!err(`s${i}.mtls`)}
-                              placeholder={'-----BEGIN CERTIFICATE-----\n(the CA that issues your client certificates)\n-----END CERTIFICATE-----'}
-                              class="input mono h-32 resize-y py-2 text-[12px] leading-snug"></textarea>
-                            <p class="mt-1 text-[12px] text-faint">1 to 10 CA certificates, no keys. Several CAs: paste them one after another; rotate by adding the new CA before the old one expires.</p>
-                          </div>
-                          {#if cas?.[s.name]?.length}
-                            <ul class="grid gap-1 text-[12px] text-muted" aria-label="Saved CA certificates">
-                              {#each cas[s.name] as c (c.fingerprint)}
-                                <li class="flex flex-wrap items-center gap-x-2"><Icon name="lock" class="size-3.5 text-faint" /><span class="mono truncate" title={c.subject}>{c.subject}</span>
-                                  <span class:text-warn={c.days_left < 14} title={new Date(c.not_after).toLocaleString()}>{c.days_left < 0 ? 'expired' : `until ${new Date(c.not_after).toLocaleDateString()}`}</span>
-                                  <span class="mono text-faint" title="SHA-256 {c.fingerprint}">{c.fingerprint.slice(0, 16)}</span></li>
-                              {/each}
-                            </ul>
-                          {/if}
-                        {/if}
-                      </div>
-                    </details>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.redirs.length || s.rewrites.length)}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Redirects and rewrites <span class="text-[12px] font-normal text-faint">path rules at the edge</span></summary>
-                      {#if err(`s${i}.rules`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.rules`)}</p>{/if}
-                      <p class="mt-2 text-[12px] text-muted">Paths as the visitor sends them{s.path.trim() ? `, starting with ${s.path.trim()}` : ''}, matched without regard to case; a prefix ends in <span class="mono">*</span> and <span class="mono">{'{path}'}</span> in the target is what it matched. They run after the access rules: redirects first (the first match answers), then the rewrites in order, then the request goes to the app.</p>
-                      <div class="mt-3 grid gap-4">
-                        <div>
-                          <div class="mb-1.5 flex items-center justify-between">
-                            <p class="text-[13px] font-medium">Redirects <span class="text-[11.5px] font-normal text-faint">answered by the edge</span></p>
-                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.redirs.push({ key: ++seq, from: '', to: '', code: 301 })}><Icon name="plus" class="size-3" />Redirect</button>
-                          </div>
-                          {#each s.redirs as r, j (r.key)}
-                            <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_auto] items-start gap-2">
-                              <input class="input mono" bind:value={r.from} placeholder="/blog/*" aria-label="Redirect from" autocomplete="off" maxlength="200" aria-invalid={!!err(`s${i}.rd${j}`)} />
-                              <input class="input mono" bind:value={r.to} placeholder="https://blog.example.com/{'{path}'}" aria-label="Redirect to" autocomplete="off" maxlength="300" />
-                              <select class="input" bind:value={r.code} aria-label="Status code">{#each redirCodes as c (c)}<option value={c}>{c}</option>{/each}</select>
-                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove redirect {r.from}" onclick={() => s.redirs.splice(j, 1)}><Icon name="x" /></button>
-                              {#if err(`s${i}.rd${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.rd${j}`)}</p>{/if}
-                            </div>
-                          {/each}
-                        </div>
-                        <div>
-                          <div class="mb-1.5 flex items-center justify-between">
-                            <p class="text-[13px] font-medium">Rewrites <span class="text-[11.5px] font-normal text-faint">the app gets another path, the query stays</span></p>
-                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.rewrites.push({ key: ++seq, from: '', to: '' })}><Icon name="plus" class="size-3" />Rewrite</button>
-                          </div>
-                          {#each s.rewrites as r, j (r.key)}
-                            <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
-                              <input class="input mono" bind:value={r.from} placeholder="/v1/*" aria-label="Rewrite from" autocomplete="off" maxlength="200" aria-invalid={!!err(`s${i}.rw${j}`)} />
-                              <input class="input mono" bind:value={r.to} placeholder="/api/v1/{'{path}'}" aria-label="Rewrite to" autocomplete="off" maxlength="300" />
-                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove rewrite {r.from}" onclick={() => s.rewrites.splice(j, 1)}><Icon name="x" /></button>
-                              {#if err(`s${i}.rw${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.rw${j}`)}</p>{/if}
-                            </div>
-                          {/each}
-                        </div>
-                      </div>
-                    </details>
-                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
-                      <div class="flex items-start justify-between gap-4">
-                        <div>
-                          <p class="text-[13.5px] font-medium">Sleep when idle</p>
-                          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">With no requests at the edge for this long, the service scales to 0. The first request to one of its domains wakes it: the visitor sees a "waking up" page for the few seconds it takes to start. For previews and rarely used apps; needs the app autoscaling component (the edge's request metrics).</p>
-                        </div>
-                        <Toggle id="s{s.key}-sleep" bind:checked={s.sleep.on} label="Sleep when idle" />
-                      </div>
-                      {#if s.sleep.on}
-                        <div class="mt-3 max-w-xs">
-                          <Field label="Sleep after" id="s{s.key}-sleepa" error={err(`s${i}.sleep`)}>
-                            <select id="s{s.key}-sleepa" class="input" bind:value={s.sleep.after}>
-                              {#each [...new Set(['15m', '30m', '1h', '2h', '6h', '24h', s.sleep.after])] as v (v)}<option value={v}>{v.replace(/m$/, ' minutes').replace(/h$/, ' hours').replace(/^1 hours$/, '1 hour')}</option>{/each}
-                            </select>
-                          </Field>
-                        </div>
-                      {/if}
-                    </div>
                   {/if}
                   <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
                     <Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />
                   </Field>
-                  {#if !s.volumes.length}
-                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
-                      <div class="flex items-start gap-3">
-                        <Toggle id="s{s.key}-auto" bind:checked={s.auto} label="Autoscale" />
-                        <div>
-                          <label for="s{s.key}-auto" class="text-[13.5px] font-medium">Autoscale</label>
-                          <p class="mt-0.5 text-[12.5px] text-muted">The Nomad Autoscaler keeps the instances between a minimum and a maximum, adding them when the average per instance goes above a target and removing them when it falls below. With several targets the busiest one wins.</p>
-                        </div>
-                      </div>
-                      {#if s.auto}
-                        {#if err(`s${i}.auto`)}<p class="mt-3 text-[12px] text-bad" role="alert">{err(`s${i}.auto`)}</p>{/if}
-                        <div class="mt-4 grid gap-4 sm:grid-cols-3">
-                          <Field label="Minimum" id="s{s.key}-amin"><Stepper id="s{s.key}-amin" bind:value={s.as.min} min={1} max={100} /></Field>
-                          <Field label="Maximum" id="s{s.key}-amax"><Stepper id="s{s.key}-amax" bind:value={s.as.max} min={+s.as.min || 1} max={100} /></Field>
-                          <Field label="Cooldown" id="s{s.key}-acool" hint="Between changes."><Stepper id="s{s.key}-acool" bind:value={s.as.cooldown} min={30} max={86400} step={30} suffix="s" /></Field>
-                          <Field label="CPU target" id="s{s.key}-acpu" hint="Of the reserved CPU; 0 = off."><Stepper id="s{s.key}-acpu" bind:value={s.as.cpu} min={0} max={100} step={5} suffix="%" /></Field>
-                          <Field label="Memory target" id="s{s.key}-amem" hint="Of the reserved memory; 0 = off."><Stepper id="s{s.key}-amem" bind:value={s.as.mem} min={0} max={100} step={5} suffix="%" /></Field>
-                          {#if s.web && !s.tcp}
-                            <Field label="Requests per second" id="s{s.key}-arps" hint={s.domains.length ? 'Per instance, through the edge; 0 = off.' : 'Needs a domain: counted at the edge.'}>
-                              <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
-                            </Field>
-                          {/if}
-                        </div>
-                        <ScaleMetricFields bind:m={s.as.metric} id="s{s.key}" metricServices={services.filter((x) => x.mx.on).map((x) => x.name)} {queueDbs} error={err(`s${i}.am`)} />
-                      {/if}
-                    </div>
-                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
-                      <div class="flex items-start justify-between gap-3">
-                        <div>
-                          <p class="text-[13.5px] font-medium">Schedule</p>
-                          <p class="mt-0.5 text-[12.5px] text-muted">{s.auto ? 'Change the minimum and maximum at set times' : 'Change the instance count at set times'}, e.g. none at night and on weekends. The entry whose time passed last is in force; deploys keep it.</p>
-                        </div>
-                        <button type="button" class="btn-ghost h-7 shrink-0 text-[12px]" onclick={() => s.sched.push({ key: ++seq, cron: s.sched.length ? '0 7 * * 1-5' : '0 20 * * 1-5', off: !s.sched.length, count: Math.max(+s.count, 1), min: +s.as.min || 1, max: +s.as.max || 2 })}><Icon name="plus" class="size-3" />Entry</button>
-                      </div>
-                      {#if s.sched.length}
-                        <div class="mt-3 grid gap-2">
-                          {#each s.sched as en, j (en.key)}
-                            <div class="flex flex-wrap items-center gap-2">
-                              <input class="input mono w-40" bind:value={en.cron} placeholder="0 20 * * 1-5" aria-label="Cron" aria-invalid={!!err(`s${i}.sc${j}`)} autocomplete="off" />
-                              <label class="flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={en.off} />None</label>
-                              {#if !en.off}
-                                {#if s.auto}
-                                  <div class="w-32"><Stepper id="s{s.key}-sc{j}-min" bind:value={en.min} min={1} max={100} /></div><span class="text-[12px] text-faint">to</span>
-                                  <div class="w-32"><Stepper id="s{s.key}-sc{j}-max" bind:value={en.max} min={+en.min || 1} max={100} /></div>
-                                {:else}
-                                  <div class="w-32"><Stepper id="s{s.key}-sc{j}-n" bind:value={en.count} min={0} max={100} /></div><span class="text-[12px] text-faint">instances</span>
-                                {/if}
-                              {/if}
-                              <button type="button" class="btn-ghost ml-auto size-7 px-0 text-faint hover:text-bad" aria-label="Remove entry" onclick={() => s.sched.splice(j, 1)}><Icon name="x" class="size-3.5" /></button>
-                              {#if err(`s${i}.sc${j}`)}<p class="w-full text-[12px] text-bad">{err(`s${i}.sc${j}`)}</p>{/if}
-                            </div>
-                          {/each}
-                          <div class="mt-1 max-w-72">
-                            <Field label="Time zone" id="s{s.key}-sctz" optional hint="IANA name; empty = UTC.">
-                              <input id="s{s.key}-sctz" class="input mono" bind:value={s.sched_tz} placeholder="Europe/Bratislava" autocomplete="off" />
-                            </Field>
-                          </div>
-                        </div>
-                      {/if}
-                    </div>
-                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
-                      <p class="text-[13.5px] font-medium">New versions</p>
-                      <div class="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Deploy strategy of {s.name || 'the service'}">
-                        {#each strategies as st (st.key)}
-                          <button type="button" role="radio" aria-checked={s.dep.strategy === st.key}
-                            onclick={() => { if (s.dep.strategy !== st.key) s.dep.weight = st.key === 'blue_green' ? 0 : 10; s.dep.strategy = st.key }}
-                            class="h-8 rounded-lg border px-3 text-[12.5px] font-medium transition-colors {s.dep.strategy === st.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong hover:text-ink'}">{st.label}</button>
-                        {/each}
-                      </div>
-                      <p class="mt-1.5 text-[12.5px] text-muted">{strategies.find((x) => x.key === s.dep.strategy)?.help}</p>
-                      {#if s.dep.strategy !== 'rolling'}
-                        {#if err(`s${i}.dep`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.dep`)}</p>{/if}
-                        <div class="mt-3 grid gap-4 sm:grid-cols-3">
-                          {#if s.web && !s.tcp}
-                            <Field label="Traffic to the new version" id="s{s.key}-dw" hint="Until promoted; change it live on the app's page.">
-                              <Stepper id="s{s.key}-dw" bind:value={s.dep.weight} min={0} max={100} step={5} suffix="%" />
-                            </Field>
-                          {/if}
-                          <div class="sm:col-span-2">
-                            <div class="flex items-start gap-3">
-                              <Toggle id="s{s.key}-da" bind:checked={s.dep.auto} label="Promote automatically" />
-                              <div class="min-w-0">
-                                <label for="s{s.key}-da" class="text-[13px] font-medium">Promote automatically</label>
-                                <p class="mt-0.5 text-[12px] text-muted">After the new instances have been healthy this long with no alert of the app firing; an alert meanwhile aborts.</p>
-                                {#if s.dep.auto}<div class="mt-2 max-w-48"><Stepper id="s{s.key}-dafter" bind:value={s.dep.after} min={30} max={86400} step={60} suffix="s" /></div>{/if}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      {/if}
-                      {#if s.web && !s.tcp}
-                        <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
-                          <Toggle id="s{s.key}-vf" bind:checked={s.vf.on} label="Verify after deploy" />
-                          <div class="min-w-0 flex-1">
-                            <label for="s{s.key}-vf" class="text-[13px] font-medium">Verify after deploy</label>
-                            <p class="mt-0.5 text-[12px] text-muted">Once a new version is healthy, flotila requests a path on every new instance for a while. Failed rounds in a row roll the app back to its previous config.</p>
-                            {#if s.vf.on}
-                              {#if err(`s${i}.vf`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.vf`)}</p>{/if}
-                              <div class="mt-3 grid gap-3 sm:grid-cols-3">
-                                <Field label="Path" id="s{s.key}-vfp"><input id="s{s.key}-vfp" class="input mono" bind:value={s.vf.path} placeholder="/healthz" autocomplete="off" /></Field>
-                                <Field label="Status" id="s{s.key}-vfs" optional hint="Empty = any 2xx or 3xx."><input id="s{s.key}-vfs" class="input mono" inputmode="numeric" bind:value={s.vf.status} placeholder="200" autocomplete="off" /></Field>
-                                <Field label="Body contains" id="s{s.key}-vfb" optional><input id="s{s.key}-vfb" class="input mono" bind:value={s.vf.body} placeholder={'"status":"ok"'} autocomplete="off" /></Field>
-                                <Field label="For" id="s{s.key}-vff">
-                                  <select id="s{s.key}-vff" class="input" bind:value={s.vf.for}>
-                                    {#each ['30s', '1m', '2m', '5m', '10m', '30m'].concat(['30s', '1m', '2m', '5m', '10m', '30m'].includes(s.vf.for) ? [] : [s.vf.for]) as d (d)}<option value={d}>{d}</option>{/each}
-                                  </select>
-                                </Field>
-                                <Field label="Every" id="s{s.key}-vfe">
-                                  <select id="s{s.key}-vfe" class="input" bind:value={s.vf.every}>
-                                    {#each ['5s', '10s', '30s', '1m'].concat(['5s', '10s', '30s', '1m'].includes(s.vf.every) ? [] : [s.vf.every]) as d (d)}<option value={d}>{d}</option>{/each}
-                                  </select>
-                                </Field>
-                                <Field label="Failed rounds in a row" id="s{s.key}-vfn"><Stepper id="s{s.key}-vfn" bind:value={s.vf.failures} min={1} max={20} step={1} /></Field>
-                              </div>
-                              <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.vf.rollback} class="accent-accent" />Roll back on failure (otherwise only notify)</label>
-                            {/if}
-                          </div>
-                        </div>
-                        <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
-                          <Toggle id="s{s.key}-slo" bind:checked={s.slo.on} label="Service level objectives" />
-                          <div class="min-w-0 flex-1">
-                            <label for="s{s.key}-slo" class="text-[13px] font-medium">Service level objectives</label>
-                            <p class="mt-0.5 text-[12px] text-muted">Measured at the edge on the service's domains. The error budget is what the objective leaves; the SLO alerts fire when it burns too fast. Shown on the Metrics tab.</p>
-                            {#if s.slo.on}
-                              {#if err(`s${i}.slo`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.slo`)}</p>{/if}
-                              <div class="mt-3 grid gap-3 sm:grid-cols-3">
-                                <Field label="Window" id="s{s.key}-slow">
-                                  <select id="s{s.key}-slow" class="input" bind:value={s.slo.window}><option value="7d">7 days</option><option value="28d">28 days</option></select>
-                                </Field>
-                                <div class="sm:col-span-2">
-                                  <label class="flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.slo.availOn} class="accent-accent" />Availability (no 5xx)</label>
-                                  {#if s.slo.availOn}
-                                    <select class="input mt-1.5 max-w-40" bind:value={s.slo.avail} aria-label="Availability objective">
-                                      {#each [99, 99.5, 99.9, 99.95, 99.99].concat([99, 99.5, 99.9, 99.95, 99.99].includes(s.slo.avail) ? [] : [s.slo.avail]) as a (a)}<option value={a}>{a}%</option>{/each}
-                                    </select>
-                                  {/if}
-                                </div>
-                                <div class="sm:col-span-3">
-                                  <label class="flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.slo.latOn} class="accent-accent" />Latency</label>
-                                  {#if s.slo.latOn}
-                                    <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px]">
-                                      <select class="input w-24" bind:value={s.slo.pct} aria-label="Percentile"><option value={95}>p95</option><option value={99}>p99</option>{#if ![95, 99].includes(s.slo.pct)}<option value={s.slo.pct}>p{s.slo.pct}</option>{/if}</select>
-                                      under
-                                      <select class="input w-32" bind:value={s.slo.ms} aria-label="Milliseconds">{#each latencyBounds as b (b)}<option value={b}>{b >= 1000 ? `${b / 1000} s` : `${b} ms`}</option>{/each}</select>
-                                    </div>
-                                  {/if}
-                                </div>
-                              </div>
-                              {#if !s.slo.availOn && !s.slo.latOn}<p class="mt-2 text-[12px] text-warn">Pick availability, latency or both.</p>{/if}
-                            {/if}
-                          </div>
-                        </div>
-                      {/if}
-                    </div>
-                  {/if}
-                  <div class="flex items-start gap-3 border-t border-line pt-3 sm:col-span-2">
-                    <Toggle id="s{s.key}-hc" bind:checked={s.hc.on} label="Custom health check" />
-                    <div class="min-w-0 flex-1">
-                      <label for="s{s.key}-hc" class="text-[13px] font-medium">Custom health check</label>
-                      <p class="mt-0.5 text-[12px] text-muted">{s.web ? (s.tcp ? (portSet(s.tcp_port) ? 'Instead of a TCP connect' : 'UDP has no check by default (healthy while running)') : 'Instead of a GET on the health path') : 'A worker has none by default'}: HTTP with headers, TCP, gRPC health or a command in the container. The edge routes only to instances that pass, and a deploy waits for them.</p>
-                      {#if s.hc.on}
-                        {#if err(`s${i}.hc`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hc`)}</p>{/if}
-                        <div class="mt-3 grid gap-3 sm:grid-cols-3">
-                          <Field label="Type" id="s{s.key}-hct">
-                            <select id="s{s.key}-hct" class="input" bind:value={s.hc.type} disabled={!s.web}>
-                              {#each (s.web ? [['http', 'HTTP'], ['tcp', 'TCP connect'], ['grpc', 'gRPC health'], ['command', 'Command']] : [['command', 'Command']]) as [v, l] (v)}<option value={v}>{l}</option>{/each}
-                            </select>
-                          </Field>
-                          {#if s.web && s.hc.type === 'http'}
-                            <Field label="Path" id="s{s.key}-hcp" hint="Any 2xx passes."><input id="s{s.key}-hcp" class="input mono" bind:value={s.hc.path} placeholder="/healthz" autocomplete="off" /></Field>
-                            <Field label="Host" id="s{s.key}-hch" optional><input id="s{s.key}-hch" class="input mono" bind:value={s.hc.host} placeholder="app.example.com" autocomplete="off" /></Field>
-                            <div class="sm:col-span-3">
-                              <Field label="Headers" id="s{s.key}-hchd" optional hint="One Name: value per line. X-Forwarded-Proto: https is sent unless set here.">
-                                <textarea id="s{s.key}-hchd" class="input mono min-h-16 py-2" rows="2" bind:value={s.hc.headers} placeholder="Authorization: Bearer health-only"></textarea>
-                              </Field>
-                            </div>
-                          {:else if s.web && s.hc.type === 'grpc'}
-                            <div class="sm:col-span-2"><Field label="gRPC service" id="s{s.key}-hcg" optional hint="Empty = the server as a whole."><input id="s{s.key}-hcg" class="input mono" bind:value={s.hc.grpc} placeholder="my.pkg.Service" autocomplete="off" /></Field></div>
-                          {:else if !s.web || s.hc.type === 'command'}
-                            <div class="sm:col-span-2"><Field label="Command" id="s{s.key}-hcc" hint="Runs in the container without a shell; exit 0 is healthy. sh -c &quot;…&quot; for a shell."><input id="s{s.key}-hcc" class="input mono" bind:value={s.hc.command} placeholder="pg_isready -h localhost" autocomplete="off" /></Field></div>
-                          {/if}
-                          <Field label="Every" id="s{s.key}-hci">
-                            <select id="s{s.key}-hci" class="input" bind:value={s.hc.interval}>
-                              {#each ['5s', '10s', '15s', '30s', '1m', '2m', '5m'].concat(['5s', '10s', '15s', '30s', '1m', '2m', '5m'].includes(s.hc.interval) ? [] : [s.hc.interval]) as d (d)}<option value={d}>{d}</option>{/each}
-                            </select>
-                          </Field>
-                          <Field label="Timeout" id="s{s.key}-hcto">
-                            <select id="s{s.key}-hcto" class="input" bind:value={s.hc.timeout}>
-                              {#each ['1s', '2s', '3s', '5s', '10s', '30s'].concat(['1s', '2s', '3s', '5s', '10s', '30s'].includes(s.hc.timeout) ? [] : [s.hc.timeout]) as d (d)}<option value={d}>{d}</option>{/each}
-                            </select>
-                          </Field>
-                          <Field label="Restart after" id="s{s.key}-hcf" optional hint="Failed checks in a row. Empty = only out of rotation.">
-                            <input id="s{s.key}-hcf" class="input mono" inputmode="numeric" bind:value={s.hc.failures} placeholder="3" autocomplete="off" />
-                          </Field>
-                          {#if s.hc.failures !== ''}
-                            <Field label="Grace" id="s{s.key}-hcgr" hint="After a start, failures do not count for this long.">
-                              <select id="s{s.key}-hcgr" class="input" bind:value={s.hc.grace}>
-                                <option value="">30s (default)</option>
-                                {#each ['0s', '10s', '1m', '2m', '5m', '10m'].concat(['', '0s', '10s', '1m', '2m', '5m', '10m'].includes(s.hc.grace) ? [] : [s.hc.grace]) as d (d)}<option value={d}>{d}</option>{/each}
-                              </select>
-                            </Field>
-                          {/if}
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="flex items-start gap-3 border-t border-line pt-3 sm:col-span-2">
-                    <Toggle id="s{s.key}-mx" bind:checked={s.mx.on} label="Prometheus metrics" />
-                    <div class="min-w-0 flex-1">
-                      <label for="s{s.key}-mx" class="text-[13px] font-medium">Prometheus metrics</label>
-                      <p class="mt-0.5 text-[12px] text-muted">The cluster's Prometheus scrapes the service's metrics endpoint; chart them and alert on them on the Metrics tab. Needs the Autoscaler and metrics component.</p>
-                      {#if s.mx.on}
-                        {#if err(`s${i}.mx`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mx`)}</p>{/if}
-                        <div class="mt-3 grid gap-3 sm:grid-cols-3">
-                          <Field label="Port" id="s{s.key}-mxp" optional={s.web} hint={s.web ? `Empty = the service's port (${s.port}).` : 'The container port of the metrics.'}>
-                            <input id="s{s.key}-mxp" class="input mono" inputmode="numeric" bind:value={s.mx.port} placeholder={s.web ? String(s.port) : '9100'} autocomplete="off" />
-                          </Field>
-                          <Field label="Path" id="s{s.key}-mxpa"><input id="s{s.key}-mxpa" class="input mono" bind:value={s.mx.path} placeholder="/metrics" autocomplete="off" /></Field>
-                          <Field label="Every" id="s{s.key}-mxi">
-                            <select id="s{s.key}-mxi" class="input" bind:value={s.mx.interval}>
-                              {#each ['10s', '15s', '30s', '1m', '2m', '5m'].concat(['10s', '15s', '30s', '1m', '2m', '5m'].includes(s.mx.interval) ? [] : [s.mx.interval]) as d (d)}<option value={d}>{d}</option>{/each}
-                            </select>
-                          </Field>
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Size</p>
                     <div class="flex gap-1.5" role="radiogroup" aria-label="Service size">
@@ -1635,225 +1242,832 @@
                   <Field label="CPU" id="s{s.key}-cpu"><Stepper id="s{s.key}-cpu" bind:value={s.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
                   <Field label="Memory" id="s{s.key}-mem" hint={s.memmax.on ? 'Reserved: what scheduling, quotas and costs count.' : ''}><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
                   <div class="sm:col-span-2">
-                    <div class="flex items-start gap-3">
-                      <Toggle id="s{s.key}-mmx" bind:checked={s.memmax.on} label="Burst above the reserved memory" />
-                      <div class="min-w-0">
-                        <label for="s{s.key}-mmx" class="text-[13px] font-medium">Burst above the reserved memory</label>
-                        <p class="mt-0.5 text-[12px] text-muted">An instance may use up to a limit when its node has memory to spare (Nomad's memory oversubscription). Above the reservation it is the first killed when the node runs short.</p>
-                      </div>
-                    </div>
-                    {#if s.memmax.on}
-                      <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
-                        <Field label="Memory limit" id="s{s.key}-mmxv" error={err(`s${i}.memmax`)}><Stepper id="s{s.key}-mmxv" bind:value={s.memmax.mb} min={16} max={65536} step={128} suffix="MB" /></Field>
-                      </div>
-                      {#if sys.info?.memory_oversubscription === false}
-                        <p class="mt-2 text-[12px] text-warn" role="note">Memory oversubscription is off in this cluster's Nomad scheduler, so saving is refused. An operator turns it on with <code class="mono">nomad operator scheduler set-config -memory-oversubscription=true</code>.</p>
-                      {/if}
-                    {/if}
-                  </div>
-                  <div class="sm:col-span-2">
-                    <div class="flex items-start gap-3">
-                      <Toggle id="s{s.key}-gpu" bind:checked={s.gpu.on} label="GPUs" />
-                      <div class="min-w-0">
-                        <label for="s{s.key}-gpu" class="text-[13px] font-medium">GPUs</label>
-                        <p class="mt-0.5 text-[12px] text-muted">Each instance gets GPUs from a node whose device plugin advertises them (Cluster page). Saving is refused when no ready node has enough.</p>
-                      </div>
-                    </div>
-                    {#if s.gpu.on}
-                      <div class="mt-3 grid gap-4 sm:grid-cols-3">
-                        <Field label="Per instance" id="s{s.key}-gpun" error={err(`s${i}.gpu`)}><Stepper id="s{s.key}-gpun" bind:value={s.gpu.count} min={1} max={8} suffix="GPU" /></Field>
-                        <Field label="Vendor" id="s{s.key}-gpuv" optional hint="Empty = any."><input id="s{s.key}-gpuv" class="input mono" bind:value={s.gpu.vendor} placeholder="nvidia" autocomplete="off" /></Field>
-                        <Field label="Model" id="s{s.key}-gpum" optional hint="Part of the name, e.g. A100."><input id="s{s.key}-gpum" class="input" bind:value={s.gpu.model} placeholder="any" autocomplete="off" /></Field>
-                      </div>
-                    {/if}
-                  </div>
-                  <div class="sm:col-span-2">
-                    <div class="flex items-start gap-3">
-                      <Toggle id="s{s.key}-disk" bind:checked={s.disk.on} label="Ephemeral disk" />
-                      <div class="min-w-0">
-                        <label for="s{s.key}-disk" class="text-[13px] font-medium">Ephemeral disk</label>
-                        <p class="mt-0.5 text-[12px] text-muted">Scratch space and logs of each instance, lost when it moves. Default: Nomad's 300 MB.</p>
-                      </div>
-                    </div>
-                    {#if s.disk.on}
-                      <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
-                        <Field label="Disk" id="s{s.key}-diskv" error={err(`s${i}.disk`)}><Stepper id="s{s.key}-diskv" bind:value={s.disk.mb} min={10} max={1048576} step={512} suffix="MB" /></Field>
-                      </div>
-                    {/if}
-                  </div>
-                  <div class="sm:col-span-2">
-                    <div class="flex items-start gap-3">
-                      <Toggle id="s{s.key}-sd" bind:checked={s.sd.on} label="Graceful shutdown" />
-                      <div class="min-w-0">
-                        <label for="s{s.key}-sd" class="text-[13px] font-medium">Graceful shutdown</label>
-                        <p class="mt-0.5 text-[12px] text-muted">When an instance stops it leaves the edge, waits the delay, gets the signal and is killed after the timeout. For workers that finish their job and servers that drain requests.</p>
-                      </div>
-                    </div>
-                    {#if s.sd.on}
-                      <div class="mt-3 grid gap-4 sm:grid-cols-3">
-                        <Field label="Delay" id="s{s.key}-sdd" optional error={err(`s${i}.sdd`)} hint={s.web && !s.tcp ? 'Out of the edge before the signal, so in-flight requests finish. 0s–5m.' : 'Wait before the signal. 0s–5m.'}>
-                          <input id="s{s.key}-sdd" class="input mono" bind:value={s.sd.delay} placeholder="none" autocomplete="off" aria-invalid={!!err(`s${i}.sdd`)} />
-                        </Field>
-                        <Field label="Signal" id="s{s.key}-sds" hint="nginx and php-fpm drain on SIGQUIT.">
-                          <select id="s{s.key}-sds" class="input mono" bind:value={s.sd.signal}>
-                            <option value="">SIGTERM (default)</option>
-                            {#each (s.sd.signal === 'SIGTERM' ? ['SIGTERM'] : []).concat(['SIGINT', 'SIGQUIT', 'SIGHUP', 'SIGUSR1', 'SIGUSR2', 'SIGWINCH']) as sig (sig)}<option value={sig}>{sig}</option>{/each}
-                          </select>
-                        </Field>
-                        <Field label="Timeout" id="s{s.key}-sdt" optional error={err(`s${i}.sdt`)} hint="Time to exit after the signal before a kill. 1s–30m; Nomad clients allow 30s unless raised.">
-                          <input id="s{s.key}-sdt" class="input mono" bind:value={s.sd.timeout} placeholder="5s" autocomplete="off" aria-invalid={!!err(`s${i}.sdt`)} />
-                        </Field>
-                      </div>
-                    {/if}
-                  </div>
-                  <div class="sm:col-span-2">
                     <Field label="Command" id="s{s.key}-cmd" optional hint="Empty = the image's CMD. The entrypoint stays.">
                       <input id="s{s.key}-cmd" class="input mono" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} autocomplete="off" />
                     </Field>
                   </div>
-                  {#if depTargets(s).length || Object.keys(s.after).length}
-                    {@const targets = depTargets(s)}
-                    <div class="sm:col-span-2">
-                      <p class="mb-1 text-[13px] font-medium">Start after <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                      <p class="mb-2 text-[12px] text-muted">Each instance waits for these before it starts, up to the start timeout. Only services with a port register to be waited for.</p>
-                      <div class="flex flex-wrap gap-2">
-                        {#each targets as t (t.key)}
-                          {@const on = !!s.after[t.key]}
-                          <div class="flex h-9 items-center rounded-lg border {on ? 'border-accent bg-accent/10' : 'border-line'}">
-                            <button type="button" aria-pressed={on} onclick={() => { if (on) delete s.after[t.key]; else s.after[t.key] = 'healthy' }}
-                              class="inline-flex h-full items-center gap-1.5 px-3 text-[12.5px] font-medium {on ? 'text-accent' : 'text-muted hover:text-ink'}">
-                              <Icon name={t.kind === 'database' ? 'db' : 'globe'} class="size-3.5" /><span class="mono">{t.name}</span>
-                            </button>
-                            {#if on}
-                              <select class="mr-1 h-7 rounded-md border-0 bg-transparent pr-6 text-[12px] text-ink" bind:value={s.after[t.key]} aria-label="Wait until {t.name} is">
-                                <option value="healthy">healthy</option><option value="started">started</option>
-                              </select>
+                  <div class="grid gap-2.5 sm:col-span-2">
+                    <p class="label">More settings</p>
+                    {#if s.web}
+                    <FormGroup {...gp(s, i, 'edge')} bind:open={s.grp.edge}>
+                      {#if s.tcp}
+                          <div class="sm:col-span-2">
+                            <Field label="Allow only from" id="s{s.key}-tips" optional hint="IP addresses or CIDR ranges; the edge closes other connections. Empty = everyone.">
+                              <TagInput id="s{s.key}-tips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
+                            </Field>
+                          </div>
+                      {:else}
+                        {#if !s.domains.length}
+                          <p class="text-[12.5px] text-muted sm:col-span-2">These apply at the edge on the service's domains: add a domain first.</p>
+                        {/if}
+                          {#if s.domains.length}
+                            <Field label="Path" id="s{s.key}-path" optional error={err(`s${i}.path`)} hint="Only this prefix of the domains, e.g. /api (and everything below it). Other services of this app or other apps of the project can share the domains at other paths; the longest prefix wins and a service without a path gets the rest.">
+                              <input id="s{s.key}-path" class="input mono" bind:value={s.path} placeholder="/ (the whole domain)" aria-invalid={!!err(`s${i}.path`)} />
+                            </Field>
+                            <div class="flex items-end pb-2">
+                              <label class="flex items-center gap-2 text-[12.5px]" class:opacity-50={!s.path.trim() || s.path.trim() === '/'}><input type="checkbox" bind:checked={s.strip} disabled={!s.path.trim() || s.path.trim() === '/'} /> Strip the prefix (the service gets <span class="mono">{(s.path.trim() || '/api')}/users</span> as <span class="mono">/users</span>)</label>
+                            </div>
+                          {/if}
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode || s.sso.on)}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, firewall, sign-in, basic auth</span></summary>
+                            {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
+                            <div class="mt-3 grid gap-4">
+                              <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
+                                <TagInput id="s{s.key}-redir" bind:values={s.redirect_from} placeholder="www.example.com" validate={domainError} mono max={10} />
+                              </Field>
+                              <Field label="Allow only from" id="s{s.key}-ips" optional hint="IP addresses or CIDR ranges; everyone else gets 403 at the edge. Empty = everyone. Behind a CDN, set the edge's TRUSTED_PROXIES.">
+                                <TagInput id="s{s.key}-ips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
+                              </Field>
+                              <div>
+                                <div class="flex items-start gap-3">
+                                  <Toggle id="s{s.key}-rl" bind:checked={s.rl.on} label="Rate limit" />
+                                  <div class="min-w-0">
+                                    <label for="s{s.key}-rl" class="text-[13px] font-medium">Rate limit</label>
+                                    <p class="mt-0.5 text-[12px] text-muted">Requests per client IP; over the limit the edge answers 429 with Retry-After. Each edge node counts on its own.</p>
+                                  </div>
+                                </div>
+                                {#if s.rl.on}
+                                  {#if err(`s${i}.rl`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.rl`)}</p>{/if}
+                                  <div class="mt-3 grid gap-4 sm:grid-cols-[10rem_10rem_minmax(0,1fr)]">
+                                    <Field label="Requests" id="s{s.key}-rln"><Stepper id="s{s.key}-rln" bind:value={s.rl.requests} min={1} max={1000000} step={10} /></Field>
+                                    <Field label="Per" id="s{s.key}-rlw">
+                                      <select id="s{s.key}-rlw" class="input" bind:value={s.rl.per}>
+                                        {#each [...new Set(['1s', '10s', '1m', '10m', '1h', s.rl.per])] as v (v)}<option value={v}>{{ '1s': 'second', '10s': '10 seconds', '1m': 'minute', '10m': '10 minutes', '1h': 'hour' }[v] ?? v}</option>{/each}
+                                      </select>
+                                    </Field>
+                                    <Field label="Only paths" id="s{s.key}-rlp" optional hint="Empty = every path. E.g. /api/*, /login.">
+                                      <TagInput id="s{s.key}-rlp" bind:values={s.rl.paths} placeholder="/api/*" mono max={10} validate={(p) => (/^(\*|\/)[A-Za-z0-9._~!$&'()+,;=:@%/*-]{0,199}$/.test(p) && !p.replace(/^\*|\*$/g, '').includes('*') ? '' : 'A path like /api/* or /login.')} />
+                                    </Field>
+                                  </div>
+                                {/if}
+                              </div>
+                              <div>
+                                <p class="text-[13px] font-medium">Web application firewall <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                                <p class="mt-0.5 text-[12px] text-muted">The OWASP Core Rule Set at the edge. Start with <b>Detect</b>, look at the matches on the Edge page, exclude rules that misfire, then switch to <b>Block</b> (403).</p>
+                                <div class="mt-3 grid gap-4 sm:grid-cols-[10rem_10rem_minmax(0,1fr)]">
+                                  <Field label="Mode" id="s{s.key}-waf">
+                                    <select id="s{s.key}-waf" class="input" bind:value={s.waf.mode}>
+                                      <option value="">Off</option><option value="detect">Detect (log only)</option><option value="block">Block</option>
+                                    </select>
+                                  </Field>
+                                  {#if s.waf.mode}
+                                    <Field label="Paranoia level" id="s{s.key}-wafp" hint="Higher catches more and misfires more.">
+                                      <select id="s{s.key}-wafp" class="input" bind:value={s.waf.paranoia}>
+                                        {#each [1, 2, 3, 4] as v (v)}<option value={v}>{v}{v === 1 ? ' (default)' : ''}</option>{/each}
+                                      </select>
+                                    </Field>
+                                    <Field label="Exclude rules" id="s{s.key}-wafx" optional hint="Rule IDs that misfire for this app, e.g. 942100.">
+                                      <TagInput id="s{s.key}-wafx" bind:values={s.waf.exclude} placeholder="942100" mono max={100} validate={(v) => (/^[1-9][0-9]{0,6}$/.test(v) ? '' : 'A rule ID, e.g. 942100.')} />
+                                    </Field>
+                                  {/if}
+                                </div>
+                              </div>
+                              <div>
+                                <div class="flex items-start gap-3">
+                                  <Toggle id="s{s.key}-sso" bind:checked={s.sso.on} label="Sign in with flotila" />
+                                  <div class="min-w-0">
+                                    <label for="s{s.key}-sso" class="text-[13px] font-medium">Sign in with flotila</label>
+                                    <p class="mt-0.5 text-[12px] text-muted">Only flotila users who can see this project get through the edge (with your sign-in method, 2FA and SSO). The app gets the user in the <span class="mono">X-Flotila-User</span> header.</p>
+                                  </div>
+                                </div>
+                                {#if s.sso.on}
+                                  <div class="mt-3 grid gap-4 sm:grid-cols-2">
+                                    <Field label="Only teams" id="s{s.key}-ssot" optional hint="Empty with no users = everyone in the project.">
+                                      <TagInput id="s{s.key}-ssot" bind:values={s.sso.teams} placeholder="ops" mono max={50} validate={(v) => (/^[a-z][a-z0-9-]{1,30}$/.test(v) ? '' : 'A team name: lowercase letters, digits, -.')} />
+                                    </Field>
+                                    <Field label="Only users" id="s{s.key}-ssou" optional hint="Admins always get through.">
+                                      <TagInput id="s{s.key}-ssou" bind:values={s.sso.users} placeholder="ann" mono max={50} validate={(v) => (/^[a-z][a-z0-9-]{1,30}$/.test(v) ? '' : 'A user name: lowercase letters, digits, -.')} />
+                                    </Field>
+                                  </div>
+                                {/if}
+                              </div>
+                              <div>
+                                <div class="mb-1.5 flex items-center justify-between">
+                                  <p class="text-[13px] font-medium">Basic auth <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                                  <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-authadd" onclick={() => s.auth.push({ key: ++seq, user: '', password: '', hash: '' })}><Icon name="plus" class="size-3" />User</button>
+                                </div>
+                                {#each s.auth as u, j (u.key)}
+                                  <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
+                                    <input class="input mono" bind:value={u.user} placeholder="user" aria-label="User" autocomplete="off" aria-invalid={!!err(`s${i}.a${j}`)} />
+                                    <input class="input" type="password" bind:value={u.password} placeholder={u.hash ? 'unchanged' : 'password'} aria-label="Password for {u.user || 'the user'}" autocomplete="new-password" />
+                                    <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove user {u.user}" onclick={() => s.auth.splice(j, 1)}><Icon name="x" /></button>
+                                    {#if err(`s${i}.a${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.a${j}`)}</p>{/if}
+                                  </div>
+                                {:else}
+                                  <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No password: anyone who can reach the domain can open it.</p>
+                                {/each}
+                              </div>
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.maint.on || pageCodes.some((c) => s.pages[c]))}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Maintenance & error pages <span class="text-[12px] font-normal text-faint">what the edge shows instead of the app</span>{#if s.maint.on}<span class="ml-2 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn">maintenance on</span>{/if}</summary>
+                            {#if err(`s${i}.pages`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.pages`)}</p>{/if}
+                            <div class="mt-3 grid gap-4">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-maint" bind:checked={s.maint.on} label="Maintenance" />
+                                <div>
+                                  <label for="s{s.key}-maint" class="text-[13.5px] font-medium">Maintenance</label>
+                                  <p class="mt-0.5 text-[12.5px] text-muted">The edge answers every request with a maintenance page (503) and does not proxy to the app. Instances keep running; switching it does not restart them.</p>
+                                </div>
+                              </div>
+                              <Field label="Message" id="s{s.key}-mmsg" optional hint="Plain text, up to 300 characters. Empty: a generic message.">
+                                <textarea id="s{s.key}-mmsg" class="input min-h-16 py-2" rows="2" maxlength="300" bind:value={s.maint.message} placeholder="We are doing some maintenance. Please try again in a few minutes."></textarea>
+                              </Field>
+                              <Field label="Still let through" id="s{s.key}-mips" optional hint="IP addresses or CIDR ranges that reach the app during maintenance (your office, to check it).">
+                                <TagInput id="s{s.key}-mips" bind:values={s.maint.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
+                              </Field>
+                              <div>
+                                <p class="mb-1.5 text-[13px] font-medium">Error pages <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                                <p class="mb-2 text-[12.5px] text-muted">A message on the edge's own page when it cannot get an answer from the app; empty keeps the default. Errors the app returns itself pass through unchanged.</p>
+                                <div class="grid gap-2">
+                                  {#each pageCodes as c (c)}
+                                    <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+                                      <label for="s{s.key}-p{c}" class="mono text-[12.5px] text-muted" title={pageHint[c]}>{c}</label>
+                                      <input id="s{s.key}-p{c}" class="input" maxlength="300" bind:value={s.pages[c]} placeholder={pageHint[c]} />
+                                    </div>
+                                  {/each}
+                                </div>
+                              </div>
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on)}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Response headers <span class="text-[12px] font-normal text-faint">set or remove headers at the edge, security preset</span></summary>
+                            {#if err(`s${i}.hdr`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hdr`)}</p>{/if}
+                            <div class="mt-3 grid gap-4">
+                              <div>
+                                <div class="flex items-start gap-3">
+                                  <Toggle id="s{s.key}-hsec" bind:checked={s.hdr.sec.on} label="Security headers" />
+                                  <div class="min-w-0">
+                                    <label for="s{s.key}-hsec" class="text-[13px] font-medium">Security headers</label>
+                                    <p class="mt-0.5 text-[12px] text-muted"><span class="mono">Strict-Transport-Security</span>, <span class="mono">X-Content-Type-Options: nosniff</span>, <span class="mono">Referrer-Policy</span> and <span class="mono">X-Frame-Options</span>, each only when the app does not send it. Headers set below win.</p>
+                                  </div>
+                                </div>
+                                {#if s.hdr.sec.on}
+                                  <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                                    <Field label="HSTS max-age" id="s{s.key}-hsts" hint="Seconds; 31536000 = a year.">
+                                      <input id="s{s.key}-hsts" class="input mono" type="number" min="1" max="63072000" bind:value={s.hdr.sec.hsts} />
+                                    </Field>
+                                    <Field label="Frame options" id="s{s.key}-hfo">
+                                      <select id="s{s.key}-hfo" class="input" bind:value={s.hdr.sec.frame}><option value="SAMEORIGIN">SAMEORIGIN</option><option value="DENY">DENY</option></select>
+                                    </Field>
+                                    <Field label="Referrer policy" id="s{s.key}-hrp">
+                                      <select id="s{s.key}-hrp" class="input" bind:value={s.hdr.sec.ref}>
+                                        {#each referrerPolicies as v (v)}<option value={v}>{v}</option>{/each}
+                                      </select>
+                                    </Field>
+                                    <label class="flex items-center gap-2 text-[12.5px] sm:col-span-3"><input type="checkbox" bind:checked={s.hdr.sec.sub} /> HSTS for subdomains too (<span class="mono">includeSubDomains</span>)</label>
+                                  </div>
+                                {/if}
+                              </div>
+                              <div>
+                                <div class="mb-1.5 flex items-center justify-between">
+                                  <p class="text-[13px] font-medium">Set <span class="text-[11.5px] font-normal text-faint">replaces the app's own value</span></p>
+                                  <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-hdradd" onclick={() => s.hdr.set.push({ key: ++seq, name: '', value: '' })}><Icon name="plus" class="size-3" />Header</button>
+                                </div>
+                                {#each s.hdr.set as x, j (x.key)}
+                                  <div class="mb-2 grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-start gap-2">
+                                    <input class="input mono" bind:value={x.name} placeholder="Cache-Control" aria-label="Header name" autocomplete="off" aria-invalid={!!err(`s${i}.h${j}`)} />
+                                    <input class="input mono" bind:value={x.value} placeholder="public, max-age=3600" aria-label="Value of {x.name || 'the header'}" autocomplete="off" maxlength="400" />
+                                    <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove header {x.name}" onclick={() => s.hdr.set.splice(j, 1)}><Icon name="x" /></button>
+                                    {#if err(`s${i}.h${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.h${j}`)}</p>{/if}
+                                  </div>
+                                {/each}
+                              </div>
+                              <Field label="Remove" id="s{s.key}-hrm" optional hint="Headers dropped from every response, e.g. Server, X-Powered-By.">
+                                <TagInput id="s{s.key}-hrm" bind:values={s.hdr.remove} placeholder="X-Powered-By" mono max={20} validate={(v) => (!hdrNameRe.test(v) ? 'Letters, digits and dashes.' : hdrFixed.includes(v.toLowerCase()) || v.toLowerCase().startsWith('x-flotila-') ? 'This header cannot be changed at the edge.' : '')} />
+                              </Field>
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.cors.on}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">CORS <span class="text-[12px] font-normal text-faint">cross-origin requests answered at the edge</span></summary>
+                            {#if err(`s${i}.cors`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.cors`)}</p>{/if}
+                            <div class="mt-3 grid gap-4">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-cors" bind:checked={s.cors.on} label="CORS" />
+                                <div class="min-w-0">
+                                  <label for="s{s.key}-cors" class="text-[13px] font-medium">Allow cross-origin requests</label>
+                                  <p class="mt-0.5 text-[12px] text-muted">The edge answers preflight <span class="mono">OPTIONS</span> requests itself (they never reach the app) and adds <span class="mono">Access-Control-Allow-Origin</span> for an allowed origin, replacing the app's own CORS headers. Responses vary by <span class="mono">Origin</span>.</p>
+                                </div>
+                              </div>
+                              {#if s.cors.on}
+                                <Field label="Allowed origins" id="s{s.key}-corso" hint="https://app.example.com, https://*.example.com (one label), http://localhost:3000, or * for any origin.">
+                                  <TagInput id="s{s.key}-corso" bind:values={s.cors.origins} placeholder="https://app.example.com" mono max={20}
+                                    validate={(v) => { const o = v.trim().toLowerCase().replace(/\/+$/, ''); return o === '*' || corsOriginRe.test(o) ? '' : 'A scheme and host, like https://app.example.com (no path).' }} />
+                                </Field>
+                                <div class="grid gap-4 sm:grid-cols-2">
+                                  <Field label="Methods" id="s{s.key}-corsm" optional hint="Default: {corsDefaultMethods.join(', ')}.">
+                                    <TagInput id="s{s.key}-corsm" bind:values={s.cors.methods} placeholder="GET" mono max={10} validate={(v) => (/^[A-Za-z]{1,20}$/.test(v.trim()) ? '' : 'A method name, like GET.')} />
+                                  </Field>
+                                  <Field label="Request headers" id="s{s.key}-corsh" optional hint="Headers a request may send; default: whatever the browser asks for.">
+                                    <TagInput id="s{s.key}-corsh" bind:values={s.cors.headers} placeholder="Content-Type" mono max={20} validate={(v) => (hdrNameRe.test(v.trim()) ? '' : 'Letters, digits and dashes.')} />
+                                  </Field>
+                                  <Field label="Exposed headers" id="s{s.key}-corse" optional hint="Response headers scripts may read.">
+                                    <TagInput id="s{s.key}-corse" bind:values={s.cors.expose} placeholder="X-Request-Id" mono max={20} validate={(v) => (hdrNameRe.test(v.trim()) ? '' : 'Letters, digits and dashes.')} />
+                                  </Field>
+                                  <Field label="Preflight max age" id="s{s.key}-corsa" hint="Seconds a browser caches the answer (at most 86400).">
+                                    <input id="s{s.key}-corsa" class="input mono" type="number" min="1" max="86400" bind:value={s.cors.max_age} />
+                                  </Field>
+                                </div>
+                                <label class="flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.cors.credentials} /> Allow credentials (cookies, <span class="mono">Authorization</span>); not with <span class="mono">*</span></label>
+                              {/if}
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.lim.on}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Limits and timeouts <span class="text-[12px] font-normal text-faint">request body size and proxy timeouts at the edge</span></summary>
+                            {#if err(`s${i}.lim`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.lim`)}</p>{/if}
+                            <div class="mt-3 grid gap-3">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-lim" bind:checked={s.lim.on} label="Limits" />
+                                <div>
+                                  <label for="s{s.key}-lim" class="text-[13px] font-medium">Limit request bodies and proxy timeouts</label>
+                                  <p class="mt-0.5 text-[12px] text-muted">A larger body is answered <span class="mono">413</span> by the edge. Timeouts are waits between reads or writes, not for a whole request; empty keeps the edge's default (1s to connect, no read or write timeout).</p>
+                                </div>
+                              </div>
+                              {#if s.lim.on}
+                                <div class="grid gap-3 sm:grid-cols-2">
+                                  <Field label="Max request body" id="s{s.key}-limb" optional hint="10MB, 512KiB, 1GB (1KiB to 10GiB).">
+                                    <input id="s{s.key}-limb" class="input mono" bind:value={s.lim.max_body} placeholder="10MB" />
+                                  </Field>
+                                  <Field label="Connect timeout" id="s{s.key}-limd" optional hint="Before trying another instance (100ms to 1m, default 1s).">
+                                    <input id="s{s.key}-limd" class="input mono" bind:value={s.lim.dial} placeholder="1s" />
+                                  </Field>
+                                  <Field label="Read timeout" id="s{s.key}-limr" optional hint="Longest wait for the app's response or its next part (1s to 24h); a response not started by then is a 504.">
+                                    <input id="s{s.key}-limr" class="input mono" bind:value={s.lim.read} placeholder="60s" />
+                                  </Field>
+                                  <Field label="Write timeout" id="s{s.key}-limw" optional hint="Longest wait to send the next part of the request to the app (1s to 24h).">
+                                    <input id="s{s.key}-limw" class="input mono" bind:value={s.lim.write} placeholder="60s" />
+                                  </Field>
+                                </div>
+                              {/if}
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.mtls.on}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Client certificates <span class="text-[12px] font-normal text-faint">mutual TLS at the edge</span></summary>
+                            {#if err(`s${i}.mtls`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mtls`)}</p>{/if}
+                            <div class="mt-3 grid gap-3">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-mtls" bind:checked={s.mtls.on} label="Client certificates" />
+                                <div>
+                                  <label for="s{s.key}-mtls" class="text-[13px] font-medium">Ask clients for a certificate from your CA</label>
+                                  <p class="mt-0.5 text-[12px] text-muted">The edge verifies it in the TLS handshake and passes the verified one to the app as <span class="mono">X-Client-Cert-Subject</span>, <span class="mono">X-Client-Cert-Issuer</span> and <span class="mono">X-Client-Cert-Fingerprint</span>; whatever a client sends under these names is removed. It applies to whole domains: every service on a domain needs the same setting.</p>
+                                </div>
+                              </div>
+                              {#if s.mtls.on}
+                                <fieldset class="grid gap-2">
+                                  <legend class="label mb-1">Mode</legend>
+                                  <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.mtls.mode} value="require" /><span><span class="font-medium">Require</span> <span class="text-muted">: no connection without a certificate your CA issued.</span></span></label>
+                                  <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.mtls.mode} value="verify_if_given" /><span><span class="font-medium">Verify if given</span> <span class="text-muted">: a certificate is verified when sent, but requests without one reach the app too.</span></span></label>
+                                </fieldset>
+                                {#if s.mtls.mode === 'verify_if_given'}
+                                  <p class="flex items-start gap-1.5 rounded-md bg-warn/10 px-3 py-2 text-[12px] text-warn" role="note"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />The app must check <span class="mono">X-Client-Cert-Subject</span> itself: a request without a certificate arrives without it.</p>
+                                {/if}
+                                <div>
+                                  <div class="mb-1 flex items-center gap-2">
+                                    <label class="label" for="s{s.key}-mtlsca">CA certificates (PEM)</label>
+                                    <label class="btn-ghost ml-auto h-7 cursor-pointer text-[12px]"><Icon name="upload" class="size-3.5" />Choose file
+                                      <input type="file" accept=".pem,.crt,.cer,text/plain" class="sr-only" onchange={async (ev) => { const f = ev.currentTarget.files?.[0]; if (f) { s.mtls.ca = f.size > 32768 ? s.mtls.ca : await f.text(); if (f.size > 32768) toast(`${f.name} is over 32 KiB`, 'bad') } ev.currentTarget.value = '' }} /></label>
+                                  </div>
+                                  <textarea id="s{s.key}-mtlsca" bind:value={s.mtls.ca} spellcheck="false" autocomplete="off" aria-invalid={!!err(`s${i}.mtls`)}
+                                    placeholder={'-----BEGIN CERTIFICATE-----\n(the CA that issues your client certificates)\n-----END CERTIFICATE-----'}
+                                    class="input mono h-32 resize-y py-2 text-[12px] leading-snug"></textarea>
+                                  <p class="mt-1 text-[12px] text-faint">1 to 10 CA certificates, no keys. Several CAs: paste them one after another; rotate by adding the new CA before the old one expires.</p>
+                                </div>
+                                {#if cas?.[s.name]?.length}
+                                  <ul class="grid gap-1 text-[12px] text-muted" aria-label="Saved CA certificates">
+                                    {#each cas[s.name] as c (c.fingerprint)}
+                                      <li class="flex flex-wrap items-center gap-x-2"><Icon name="lock" class="size-3.5 text-faint" /><span class="mono truncate" title={c.subject}>{c.subject}</span>
+                                        <span class:text-warn={c.days_left < 14} title={new Date(c.not_after).toLocaleString()}>{c.days_left < 0 ? 'expired' : `until ${new Date(c.not_after).toLocaleDateString()}`}</span>
+                                        <span class="mono text-faint" title="SHA-256 {c.fingerprint}">{c.fingerprint.slice(0, 16)}</span></li>
+                                    {/each}
+                                  </ul>
+                                {/if}
+                              {/if}
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.redirs.length || s.rewrites.length)}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Redirects and rewrites <span class="text-[12px] font-normal text-faint">path rules at the edge</span></summary>
+                            {#if err(`s${i}.rules`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.rules`)}</p>{/if}
+                            <p class="mt-2 text-[12px] text-muted">Paths as the visitor sends them{s.path.trim() ? `, starting with ${s.path.trim()}` : ''}, matched without regard to case; a prefix ends in <span class="mono">*</span> and <span class="mono">{'{path}'}</span> in the target is what it matched. They run after the access rules: redirects first (the first match answers), then the rewrites in order, then the request goes to the app.</p>
+                            <div class="mt-3 grid gap-4">
+                              <div>
+                                <div class="mb-1.5 flex items-center justify-between">
+                                  <p class="text-[13px] font-medium">Redirects <span class="text-[11.5px] font-normal text-faint">answered by the edge</span></p>
+                                  <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-rdadd" onclick={() => s.redirs.push({ key: ++seq, from: '', to: '', code: 301 })}><Icon name="plus" class="size-3" />Redirect</button>
+                                </div>
+                                {#each s.redirs as r, j (r.key)}
+                                  <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_auto] items-start gap-2">
+                                    <input class="input mono" bind:value={r.from} placeholder="/blog/*" aria-label="Redirect from" autocomplete="off" maxlength="200" aria-invalid={!!err(`s${i}.rd${j}`)} />
+                                    <input class="input mono" bind:value={r.to} placeholder="https://blog.example.com/{'{path}'}" aria-label="Redirect to" autocomplete="off" maxlength="300" />
+                                    <select class="input" bind:value={r.code} aria-label="Status code">{#each redirCodes as c (c)}<option value={c}>{c}</option>{/each}</select>
+                                    <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove redirect {r.from}" onclick={() => s.redirs.splice(j, 1)}><Icon name="x" /></button>
+                                    {#if err(`s${i}.rd${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.rd${j}`)}</p>{/if}
+                                  </div>
+                                {/each}
+                              </div>
+                              <div>
+                                <div class="mb-1.5 flex items-center justify-between">
+                                  <p class="text-[13px] font-medium">Rewrites <span class="text-[11.5px] font-normal text-faint">the app gets another path, the query stays</span></p>
+                                  <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.rewrites.push({ key: ++seq, from: '', to: '' })}><Icon name="plus" class="size-3" />Rewrite</button>
+                                </div>
+                                {#each s.rewrites as r, j (r.key)}
+                                  <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
+                                    <input class="input mono" bind:value={r.from} placeholder="/v1/*" aria-label="Rewrite from" autocomplete="off" maxlength="200" aria-invalid={!!err(`s${i}.rw${j}`)} />
+                                    <input class="input mono" bind:value={r.to} placeholder="/api/v1/{'{path}'}" aria-label="Rewrite to" autocomplete="off" maxlength="300" />
+                                    <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove rewrite {r.from}" onclick={() => s.rewrites.splice(j, 1)}><Icon name="x" /></button>
+                                    {#if err(`s${i}.rw${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.rw${j}`)}</p>{/if}
+                                  </div>
+                                {/each}
+                              </div>
+                            </div>
+                          </details>
+                          <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                            <div class="flex items-start justify-between gap-4">
+                              <div>
+                                <p class="text-[13.5px] font-medium">Sleep when idle</p>
+                                <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">With no requests at the edge for this long, the service scales to 0. The first request to one of its domains wakes it: the visitor sees a "waking up" page for the few seconds it takes to start. For previews and rarely used apps; needs the app autoscaling component (the edge's request metrics).</p>
+                              </div>
+                              <Toggle id="s{s.key}-sleep" bind:checked={s.sleep.on} label="Sleep when idle" />
+                            </div>
+                            {#if s.sleep.on}
+                              <div class="mt-3 max-w-xs">
+                                <Field label="Sleep after" id="s{s.key}-sleepa" error={err(`s${i}.sleep`)}>
+                                  <select id="s{s.key}-sleepa" class="input" bind:value={s.sleep.after}>
+                                    {#each [...new Set(['15m', '30m', '1h', '2h', '6h', '24h', s.sleep.after])] as v (v)}<option value={v}>{v.replace(/m$/, ' minutes').replace(/h$/, ' hours').replace(/^1 hours$/, '1 hour')}</option>{/each}
+                                  </select>
+                                </Field>
+                              </div>
                             {/if}
                           </div>
-                        {:else}
-                          <p class="text-[12px] text-faint">Nothing to wait for: link a database or add a web service.</p>
-                        {/each}
-                      </div>
-                      {#if err(`s${i}.deps`)}<p class="mt-1.5 text-[12px] text-bad" role="alert">{err(`s${i}.deps`)}</p>{/if}
-                    </div>
-                  {/if}
-                  <div class="sm:col-span-2">
-                    <div class="mb-1.5 flex items-center justify-between">
-                      <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                      <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => { s.volumes.push({ name: '', path: '', uid: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
-                    </div>
-                    {#each s.volumes as v, j}
-                      <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_80px_auto] items-start gap-2">
-                        <input class="input mono" bind:value={v.name} placeholder="uploads" aria-label="Volume name" aria-invalid={!!err(`s${i}.v${j}`)} />
-                        <input class="input mono" bind:value={v.path} placeholder="/app/uploads" aria-label="Path in the container" />
-                        <input class="input mono" type="number" min="0" bind:value={v.uid} placeholder="uid" aria-label="Owner UID" title="UID owning the directory (for images running as non-root)" />
-                        <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove volume" onclick={() => s.volumes.splice(j, 1)}><Icon name="x" /></button>
-                        {#if err(`s${i}.v${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.v${j}`)}</p>{/if}
-                      </div>
-                    {:else}
-                      <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No volumes: the service is stateless and can run on any node.</p>
-                    {/each}
-                  </div>
-                  <div class="sm:col-span-2">
-                    <div class="mb-1.5 flex items-center justify-between">
-                      <p class="text-[13px] font-medium">Config files <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                      <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.files.push({ key: ++seq, path: '', content: '', mode: '', secret: false, stored: '' })}><Icon name="plus" class="size-3" />File</button>
-                    </div>
-                    {#each s.files as f, j (f.key)}
-                      <div class="mb-2 rounded-lg border border-line p-2.5">
-                        <div class="grid grid-cols-[minmax(0,1fr)_80px_auto_auto] items-center gap-2">
-                          <input class="input mono" bind:value={f.path} placeholder="/etc/nginx/conf.d/default.conf" aria-label="Path in the container" aria-invalid={!!err(`s${i}.f${j}`)} autocomplete="off" />
-                          <input class="input mono" bind:value={f.mode} placeholder="0644" aria-label="Mode" title="Octal permissions (default 0644)" autocomplete="off" />
-                          <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title="The content is never shown again"><input type="checkbox" bind:checked={f.secret} class="accent-accent" />Secret</label>
-                          <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove file" onclick={() => s.files.splice(j, 1)}><Icon name="x" /></button>
+                      {/if}
+                    </FormGroup>
+                    {/if}
+                    {#if !s.volumes.length}
+                    <FormGroup {...gp(s, i, 'scaling')} bind:open={s.grp.scaling}>
+                      <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                        <div class="flex items-start gap-3">
+                          <Toggle id="s{s.key}-auto" bind:checked={s.auto} label="Autoscale" />
+                          <div>
+                            <label for="s{s.key}-auto" class="text-[13.5px] font-medium">Autoscale</label>
+                            <p class="mt-0.5 text-[12.5px] text-muted">The Nomad Autoscaler keeps the instances between a minimum and a maximum, adding them when the average per instance goes above a target and removing them when it falls below. With several targets the busiest one wins.</p>
+                          </div>
                         </div>
-                        <textarea class="input mono mt-2 min-h-24 py-2 text-[12px]" rows="6" bind:value={f.content} spellcheck="false" aria-label="Content of {f.path || 'the file'}"
-                          placeholder={f.stored ? `Stored (${f.stored}); leave empty to keep it.` : 'The file\'s text. ${{api.URL}}, ${{db.URL}} and ${{secret:store:path#key}} are resolved; {{ }} stays as written.'}></textarea>
-                        {#if err(`s${i}.f${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.f${j}`)}</p>{/if}
+                        {#if s.auto}
+                          {#if err(`s${i}.auto`)}<p class="mt-3 text-[12px] text-bad" role="alert">{err(`s${i}.auto`)}</p>{/if}
+                          <div class="mt-4 grid gap-4 sm:grid-cols-3">
+                            <Field label="Minimum" id="s{s.key}-amin"><Stepper id="s{s.key}-amin" bind:value={s.as.min} min={1} max={100} /></Field>
+                            <Field label="Maximum" id="s{s.key}-amax"><Stepper id="s{s.key}-amax" bind:value={s.as.max} min={+s.as.min || 1} max={100} /></Field>
+                            <Field label="Cooldown" id="s{s.key}-acool" hint="Between changes."><Stepper id="s{s.key}-acool" bind:value={s.as.cooldown} min={30} max={86400} step={30} suffix="s" /></Field>
+                            <Field label="CPU target" id="s{s.key}-acpu" hint="Of the reserved CPU; 0 = off."><Stepper id="s{s.key}-acpu" bind:value={s.as.cpu} min={0} max={100} step={5} suffix="%" /></Field>
+                            <Field label="Memory target" id="s{s.key}-amem" hint="Of the reserved memory; 0 = off."><Stepper id="s{s.key}-amem" bind:value={s.as.mem} min={0} max={100} step={5} suffix="%" /></Field>
+                            {#if s.web && !s.tcp}
+                              <Field label="Requests per second" id="s{s.key}-arps" hint={s.domains.length ? 'Per instance, through the edge; 0 = off.' : 'Needs a domain: counted at the edge.'}>
+                                <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
+                              </Field>
+                            {/if}
+                          </div>
+                          <ScaleMetricFields bind:m={s.as.metric} id="s{s.key}" metricServices={services.filter((x) => x.mx.on).map((x) => x.name)} {queueDbs} error={err(`s${i}.am`)} />
+                        {/if}
                       </div>
-                    {:else}
-                      <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No config files: nginx.conf, a Prometheus config or app.yaml can live here instead of in the image. Mounted read-only; a change is a new deploy.</p>
-                    {/each}
-                    {#if err(`s${i}.files`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.files`)}</p>{/if}
-                  </div>
-                  <div class="sm:col-span-2">
-                    <p class="mb-1.5 text-[13px] font-medium">Service env <span class="text-[11.5px] font-normal text-faint">optional · over the app's variables, for this service only</span></p>
-                    {#if s.senv.keys.length}
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        {#each s.senv.keys as k (k)}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{/each}
+                      <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                        <div class="flex items-start justify-between gap-3">
+                          <div>
+                            <p class="text-[13.5px] font-medium">Schedule</p>
+                            <p class="mt-0.5 text-[12.5px] text-muted">{s.auto ? 'Change the minimum and maximum at set times' : 'Change the instance count at set times'}, e.g. none at night and on weekends. The entry whose time passed last is in force; deploys keep it.</p>
+                          </div>
+                          <button type="button" class="btn-ghost h-7 shrink-0 text-[12px]" id="s{s.key}-schadd" onclick={() => s.sched.push({ key: ++seq, cron: s.sched.length ? '0 7 * * 1-5' : '0 20 * * 1-5', off: !s.sched.length, count: Math.max(+s.count, 1), min: +s.as.min || 1, max: +s.as.max || 2 })}><Icon name="plus" class="size-3" />Entry</button>
+                        </div>
+                        {#if s.sched.length}
+                          <div class="mt-3 grid gap-2">
+                            {#each s.sched as en, j (en.key)}
+                              <div class="flex flex-wrap items-center gap-2">
+                                <input class="input mono w-40" bind:value={en.cron} placeholder="0 20 * * 1-5" aria-label="Cron" aria-invalid={!!err(`s${i}.sc${j}`)} autocomplete="off" />
+                                <label class="flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={en.off} />None</label>
+                                {#if !en.off}
+                                  {#if s.auto}
+                                    <div class="w-32"><Stepper id="s{s.key}-sc{j}-min" bind:value={en.min} min={1} max={100} /></div><span class="text-[12px] text-faint">to</span>
+                                    <div class="w-32"><Stepper id="s{s.key}-sc{j}-max" bind:value={en.max} min={+en.min || 1} max={100} /></div>
+                                  {:else}
+                                    <div class="w-32"><Stepper id="s{s.key}-sc{j}-n" bind:value={en.count} min={0} max={100} /></div><span class="text-[12px] text-faint">instances</span>
+                                  {/if}
+                                {/if}
+                                <button type="button" class="btn-ghost ml-auto size-7 px-0 text-faint hover:text-bad" aria-label="Remove entry" onclick={() => s.sched.splice(j, 1)}><Icon name="x" class="size-3.5" /></button>
+                                {#if err(`s${i}.sc${j}`)}<p class="w-full text-[12px] text-bad">{err(`s${i}.sc${j}`)}</p>{/if}
+                              </div>
+                            {/each}
+                            <div class="mt-1 max-w-72">
+                              <Field label="Time zone" id="s{s.key}-sctz" optional hint="IANA name; empty = UTC.">
+                                <input id="s{s.key}-sctz" class="input mono" bind:value={s.sched_tz} placeholder="Europe/Bratislava" autocomplete="off" />
+                              </Field>
+                            </div>
+                          </div>
+                        {/if}
                       </div>
-                      <div class="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="What to do with the env of {s.name || 'the service'}">
-                        {#each [['keep', 'Keep'], ['replace', 'Replace all'], ['clear', 'Remove all']] as [m, l]}
-                          <button type="button" role="radio" aria-checked={s.senv.mode === m}
-                            onclick={() => { s.senv.mode = m; if (m === 'replace' && !s.senv.text.trim()) s.senv.text = s.senv.keys.map((k) => `${k}=`).join('\n') }}
-                            class="h-7 rounded-lg border px-2.5 text-[12.5px] font-medium {s.senv.mode === m ? (m === 'clear' ? 'border-bad bg-bad/10 text-bad' : 'border-accent bg-accent/10 text-accent') : 'border-line text-muted hover:text-ink'}">{l}</button>
-                        {/each}
-                      </div>
+                    </FormGroup>
                     {/if}
-                    {#if s.senv.mode === 'replace'}
-                      {#if s.senv.keys.length}<p class="mt-2 text-[12px] text-warn">Saving replaces this service's variables with the ones below. Values are never returned, so fill them in.</p>{/if}
-                      <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={s.senv.text} spellcheck="false" aria-label="Env of service {s.name || 'the service'}" aria-invalid={!!err(`s${i}.senv`)}
-                        placeholder="QUEUE=critical&#10;WORKER_CONCURRENCY=10&#10;(may reference ${'{{'}api.URL{'}}'}, ${'{{'}db.URL{'}}'} or a secret store; secret like the app's env)"></textarea>
-                    {:else if s.senv.mode === 'clear'}
-                      <p class="mt-2 text-[12.5px] text-bad">After saving, this service runs with the app's variables only.</p>
-                    {/if}
-                    {#if err(`s${i}.senv`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.senv`)}</p>{/if}
-                  </div>
-                  <div class="sm:col-span-2">
-                    <div class="mb-1.5 flex items-center justify-between">
-                      <p class="text-[13px] font-medium">Sidecar and init tasks <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: false, cpu: 100, memory_mb: 128 })}><Icon name="plus" class="size-3" />Task</button>
-                    </div>
-                    {#each s.sc as x, j (x.key)}
-                      <div class="mb-2 rounded-lg border border-line p-2.5">
-                        <div class="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_auto] items-center gap-2">
-                          <input class="input mono" bind:value={x.name} placeholder="proxy" aria-label="Task name" aria-invalid={!!err(`s${i}.sc${j}`)} autocomplete="off" />
-                          <input class="input mono" bind:value={x.image} placeholder="busybox:1.37" aria-label="Image of {x.name || 'the task'}" autocomplete="off" />
-                          <select class="input" bind:value={x.lifecycle} aria-label="Lifecycle of {x.name || 'the task'}">
-                            <option value="sidecar">sidecar: runs next to the app</option>
-                            <option value="init">init: runs before, must exit 0</option>
-                            <option value="post_stop">post stop: runs after it stops</option>
+                    <FormGroup {...gp(s, i, 'deploy')} bind:open={s.grp.deploy}>
+                    {#if s.web && !s.tcp}
+                        <Field label="Start timeout" id="s{s.key}-st" hint="How long an instance may take to pass its check (image pull included). A first deploy gets at least 10 minutes.">
+                          <select id="s{s.key}-st" class="input" bind:value={s.start_timeout}>
+                            <option value="">3 minutes (default)</option>
+                            {#each ['5m', '10m', '15m', '20m', '30m'].concat(s.start_timeout && !['5m', '10m', '15m', '20m', '30m'].includes(s.start_timeout) ? [s.start_timeout] : []) as v (v)}<option value={v}>{v.endsWith('m') ? `${parseInt(v)} minutes` : v}</option>{/each}
                           </select>
-                          <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove task" onclick={() => s.sc.splice(j, 1)}><Icon name="x" /></button>
+                        </Field>
+                    {/if}
+                    {#if !s.volumes.length}
+                      <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                        <p class="text-[13.5px] font-medium">New versions</p>
+                        <div class="mt-2 flex flex-wrap gap-1.5" id="s{s.key}-strat" tabindex="-1" role="radiogroup" aria-label="Deploy strategy of {s.name || 'the service'}">
+                          {#each strategies as st (st.key)}
+                            <button type="button" role="radio" aria-checked={s.dep.strategy === st.key}
+                              onclick={() => { if (s.dep.strategy !== st.key) s.dep.weight = st.key === 'blue_green' ? 0 : 10; s.dep.strategy = st.key }}
+                              class="h-8 rounded-lg border px-3 text-[12.5px] font-medium transition-colors {s.dep.strategy === st.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong hover:text-ink'}">{st.label}</button>
+                          {/each}
                         </div>
-                        <div class="mt-2 grid grid-cols-[minmax(0,1fr)_90px_90px] items-center gap-2">
-                          <input class="input mono" bind:value={x.command} placeholder="Command (default: the image's), e.g. sh -c 'cp /seed/* /alloc/data/'" aria-label="Command of {x.name || 'the task'}" autocomplete="off" />
-                          <input class="input mono" type="number" min="10" bind:value={x.cpu} aria-label="CPU (MHz)" title="CPU reserved (MHz)" />
-                          <input class="input mono" type="number" min="16" bind:value={x.memory_mb} aria-label="Memory (MB)" title="Memory reserved and its limit (MB)" />
-                        </div>
-                        <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={x.env} spellcheck="false" aria-label="Env of {x.name || 'the task'}"
-                          placeholder="KEY=value lines: the task's own env, stored in the app's spec (not secret)"></textarea>
-                        <label class="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={x.inherit} class="accent-accent" />Also the service's env: the app's env, env groups and database links (secrets stay in Nomad variables)</label>
-                        {#if err(`s${i}.sc${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.sc${j}`)}</p>{/if}
+                        <p class="mt-1.5 text-[12.5px] text-muted">{strategies.find((x) => x.key === s.dep.strategy)?.help}</p>
+                        {#if s.dep.strategy !== 'rolling'}
+                          {#if err(`s${i}.dep`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.dep`)}</p>{/if}
+                          <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                            {#if s.web && !s.tcp}
+                              <Field label="Traffic to the new version" id="s{s.key}-dw" hint="Until promoted; change it live on the app's page.">
+                                <Stepper id="s{s.key}-dw" bind:value={s.dep.weight} min={0} max={100} step={5} suffix="%" />
+                              </Field>
+                            {/if}
+                            <div class="sm:col-span-2">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-da" bind:checked={s.dep.auto} label="Promote automatically" />
+                                <div class="min-w-0">
+                                  <label for="s{s.key}-da" class="text-[13px] font-medium">Promote automatically</label>
+                                  <p class="mt-0.5 text-[12px] text-muted">After the new instances have been healthy this long with no alert of the app firing; an alert meanwhile aborts.</p>
+                                  {#if s.dep.auto}<div class="mt-2 max-w-48"><Stepper id="s{s.key}-dafter" bind:value={s.dep.after} min={30} max={86400} step={60} suffix="s" /></div>{/if}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        {/if}
+                        {#if s.web && !s.tcp}
+                          <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
+                            <Toggle id="s{s.key}-vf" bind:checked={s.vf.on} label="Verify after deploy" />
+                            <div class="min-w-0 flex-1">
+                              <label for="s{s.key}-vf" class="text-[13px] font-medium">Verify after deploy</label>
+                              <p class="mt-0.5 text-[12px] text-muted">Once a new version is healthy, flotila requests a path on every new instance for a while. Failed rounds in a row roll the app back to its previous config.</p>
+                              {#if s.vf.on}
+                                {#if err(`s${i}.vf`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.vf`)}</p>{/if}
+                                <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                                  <Field label="Path" id="s{s.key}-vfp"><input id="s{s.key}-vfp" class="input mono" bind:value={s.vf.path} placeholder="/healthz" autocomplete="off" /></Field>
+                                  <Field label="Status" id="s{s.key}-vfs" optional hint="Empty = any 2xx or 3xx."><input id="s{s.key}-vfs" class="input mono" inputmode="numeric" bind:value={s.vf.status} placeholder="200" autocomplete="off" /></Field>
+                                  <Field label="Body contains" id="s{s.key}-vfb" optional><input id="s{s.key}-vfb" class="input mono" bind:value={s.vf.body} placeholder={'"status":"ok"'} autocomplete="off" /></Field>
+                                  <Field label="For" id="s{s.key}-vff">
+                                    <select id="s{s.key}-vff" class="input" bind:value={s.vf.for}>
+                                      {#each ['30s', '1m', '2m', '5m', '10m', '30m'].concat(['30s', '1m', '2m', '5m', '10m', '30m'].includes(s.vf.for) ? [] : [s.vf.for]) as d (d)}<option value={d}>{d}</option>{/each}
+                                    </select>
+                                  </Field>
+                                  <Field label="Every" id="s{s.key}-vfe">
+                                    <select id="s{s.key}-vfe" class="input" bind:value={s.vf.every}>
+                                      {#each ['5s', '10s', '30s', '1m'].concat(['5s', '10s', '30s', '1m'].includes(s.vf.every) ? [] : [s.vf.every]) as d (d)}<option value={d}>{d}</option>{/each}
+                                    </select>
+                                  </Field>
+                                  <Field label="Failed rounds in a row" id="s{s.key}-vfn"><Stepper id="s{s.key}-vfn" bind:value={s.vf.failures} min={1} max={20} step={1} /></Field>
+                                </div>
+                                <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.vf.rollback} class="accent-accent" />Roll back on failure (otherwise only notify)</label>
+                              {/if}
+                            </div>
+                          </div>
+                        {/if}
                       </div>
-                    {:else}
-                      <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No extra tasks: a proxy, a log shipper or an exporter can run next to the app, and an init task can prepare /alloc before it starts. They share localhost and /alloc with the app.</p>
-                    {/each}
-                    {#if err(`s${i}.scs`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.scs`)}</p>{/if}
-                  </div>
-                  <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
-                    <div class="flex gap-2">
-                      <select id="s{s.key}-pool" class="input min-w-0 flex-1" bind:value={s.pl.pool}>
-                        <option value="">default</option>
-                        {#each pools.filter((p) => p.name !== 'default').concat(s.pl.pool && !pools.some((p) => p.name === s.pl.pool) ? [{ name: s.pl.pool, ready: 0 }] : []) as p (p.name)}
-                          <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}{p.autoscaling_groups ? ' + autoscaling' : ''}</option>
-                        {/each}
-                      </select>
-                      {#if s.pl.pool}
-                        <select class="input w-32" bind:value={s.pl.prefer} aria-label="Required or preferred">
-                          <option value={false}>required</option><option value={true}>preferred</option>
-                        </select>
+                    {/if}
+                    {#if depTargets(s).length || Object.keys(s.after).length}
+                      {@const targets = depTargets(s)}
+                      <div id="s{s.key}-after" tabindex="-1" class="sm:col-span-2">
+                        <p class="mb-1 text-[13px] font-medium">Start after <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                        <p class="mb-2 text-[12px] text-muted">Each instance waits for these before it starts, up to the start timeout. Only services with a port register to be waited for.</p>
+                        <div class="flex flex-wrap gap-2">
+                          {#each targets as t (t.key)}
+                            {@const on = !!s.after[t.key]}
+                            <div class="flex h-9 items-center rounded-lg border {on ? 'border-accent bg-accent/10' : 'border-line'}">
+                              <button type="button" aria-pressed={on} onclick={() => { if (on) delete s.after[t.key]; else s.after[t.key] = 'healthy' }}
+                                class="inline-flex h-full items-center gap-1.5 px-3 text-[12.5px] font-medium {on ? 'text-accent' : 'text-muted hover:text-ink'}">
+                                <Icon name={t.kind === 'database' ? 'db' : 'globe'} class="size-3.5" /><span class="mono">{t.name}</span>
+                              </button>
+                              {#if on}
+                                <select class="mr-1 h-7 rounded-md border-0 bg-transparent pr-6 text-[12px] text-ink" bind:value={s.after[t.key]} aria-label="Wait until {t.name} is">
+                                  <option value="healthy">healthy</option><option value="started">started</option>
+                                </select>
+                              {/if}
+                            </div>
+                          {:else}
+                            <p class="text-[12px] text-faint">Nothing to wait for: link a database or add a web service.</p>
+                          {/each}
+                        </div>
+                        {#if err(`s${i}.deps`)}<p class="mt-1.5 text-[12px] text-bad" role="alert">{err(`s${i}.deps`)}</p>{/if}
+                      </div>
+                    {/if}
+                    <div class="sm:col-span-2">
+                      <div class="flex items-start gap-3">
+                        <Toggle id="s{s.key}-sd" bind:checked={s.sd.on} label="Graceful shutdown" />
+                        <div class="min-w-0">
+                          <label for="s{s.key}-sd" class="text-[13px] font-medium">Graceful shutdown</label>
+                          <p class="mt-0.5 text-[12px] text-muted">When an instance stops it leaves the edge, waits the delay, gets the signal and is killed after the timeout. For workers that finish their job and servers that drain requests.</p>
+                        </div>
+                      </div>
+                      {#if s.sd.on}
+                        <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                          <Field label="Delay" id="s{s.key}-sdd" optional error={err(`s${i}.sdd`)} hint={s.web && !s.tcp ? 'Out of the edge before the signal, so in-flight requests finish. 0s–5m.' : 'Wait before the signal. 0s–5m.'}>
+                            <input id="s{s.key}-sdd" class="input mono" bind:value={s.sd.delay} placeholder="none" autocomplete="off" aria-invalid={!!err(`s${i}.sdd`)} />
+                          </Field>
+                          <Field label="Signal" id="s{s.key}-sds" hint="nginx and php-fpm drain on SIGQUIT.">
+                            <select id="s{s.key}-sds" class="input mono" bind:value={s.sd.signal}>
+                              <option value="">SIGTERM (default)</option>
+                              {#each (s.sd.signal === 'SIGTERM' ? ['SIGTERM'] : []).concat(['SIGINT', 'SIGQUIT', 'SIGHUP', 'SIGUSR1', 'SIGUSR2', 'SIGWINCH']) as sig (sig)}<option value={sig}>{sig}</option>{/each}
+                            </select>
+                          </Field>
+                          <Field label="Timeout" id="s{s.key}-sdt" optional error={err(`s${i}.sdt`)} hint="Time to exit after the signal before a kill. 1s–30m; Nomad clients allow 30s unless raised.">
+                            <input id="s{s.key}-sdt" class="input mono" bind:value={s.sd.timeout} placeholder="5s" autocomplete="off" aria-invalid={!!err(`s${i}.sdt`)} />
+                          </Field>
+                        </div>
                       {/if}
                     </div>
-                  </Field>
-                  <Field label="Spread instances" id="s{s.key}-spr" hint="Over nodes by default; or over a node meta key such as zone.">
-                    <select id="s{s.key}-spr" class="input" bind:value={s.pl.spread}>
-                      <option value="">across nodes</option>
-                      <option value="zone">across zones (meta zone)</option>
-                      {#if s.pl.spread && !['zone', 'none'].includes(s.pl.spread)}<option value={s.pl.spread}>across meta {s.pl.spread}</option>{/if}
-                      <option value="none">no spreading</option>
-                    </select>
-                  </Field>
+                    </FormGroup>
+                    <FormGroup {...gp(s, i, 'health')} bind:open={s.grp.health}>
+                    <div class="flex items-start gap-3 sm:col-span-2">
+                      <Toggle id="s{s.key}-hc" bind:checked={s.hc.on} label="Custom health check" />
+                      <div class="min-w-0 flex-1">
+                        <label for="s{s.key}-hc" class="text-[13px] font-medium">Custom health check</label>
+                        <p class="mt-0.5 text-[12px] text-muted">{s.web ? (s.tcp ? (portSet(s.tcp_port) ? 'Instead of a TCP connect' : 'UDP has no check by default (healthy while running)') : 'Instead of a GET on the health path') : 'A worker has none by default'}: HTTP with headers, TCP, gRPC health or a command in the container. The edge routes only to instances that pass, and a deploy waits for them.</p>
+                        {#if s.hc.on}
+                          {#if err(`s${i}.hc`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hc`)}</p>{/if}
+                          <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                            <Field label="Type" id="s{s.key}-hct">
+                              <select id="s{s.key}-hct" class="input" bind:value={s.hc.type} disabled={!s.web}>
+                                {#each (s.web ? [['http', 'HTTP'], ['tcp', 'TCP connect'], ['grpc', 'gRPC health'], ['command', 'Command']] : [['command', 'Command']]) as [v, l] (v)}<option value={v}>{l}</option>{/each}
+                              </select>
+                            </Field>
+                            {#if s.web && s.hc.type === 'http'}
+                              <Field label="Path" id="s{s.key}-hcp" hint="Any 2xx passes."><input id="s{s.key}-hcp" class="input mono" bind:value={s.hc.path} placeholder="/healthz" autocomplete="off" /></Field>
+                              <Field label="Host" id="s{s.key}-hch" optional><input id="s{s.key}-hch" class="input mono" bind:value={s.hc.host} placeholder="app.example.com" autocomplete="off" /></Field>
+                              <div class="sm:col-span-3">
+                                <Field label="Headers" id="s{s.key}-hchd" optional hint="One Name: value per line. X-Forwarded-Proto: https is sent unless set here.">
+                                  <textarea id="s{s.key}-hchd" class="input mono min-h-16 py-2" rows="2" bind:value={s.hc.headers} placeholder="Authorization: Bearer health-only"></textarea>
+                                </Field>
+                              </div>
+                            {:else if s.web && s.hc.type === 'grpc'}
+                              <div class="sm:col-span-2"><Field label="gRPC service" id="s{s.key}-hcg" optional hint="Empty = the server as a whole."><input id="s{s.key}-hcg" class="input mono" bind:value={s.hc.grpc} placeholder="my.pkg.Service" autocomplete="off" /></Field></div>
+                            {:else if !s.web || s.hc.type === 'command'}
+                              <div class="sm:col-span-2"><Field label="Command" id="s{s.key}-hcc" hint="Runs in the container without a shell; exit 0 is healthy. sh -c &quot;…&quot; for a shell."><input id="s{s.key}-hcc" class="input mono" bind:value={s.hc.command} placeholder="pg_isready -h localhost" autocomplete="off" /></Field></div>
+                            {/if}
+                            <Field label="Every" id="s{s.key}-hci">
+                              <select id="s{s.key}-hci" class="input" bind:value={s.hc.interval}>
+                                {#each ['5s', '10s', '15s', '30s', '1m', '2m', '5m'].concat(['5s', '10s', '15s', '30s', '1m', '2m', '5m'].includes(s.hc.interval) ? [] : [s.hc.interval]) as d (d)}<option value={d}>{d}</option>{/each}
+                              </select>
+                            </Field>
+                            <Field label="Timeout" id="s{s.key}-hcto">
+                              <select id="s{s.key}-hcto" class="input" bind:value={s.hc.timeout}>
+                                {#each ['1s', '2s', '3s', '5s', '10s', '30s'].concat(['1s', '2s', '3s', '5s', '10s', '30s'].includes(s.hc.timeout) ? [] : [s.hc.timeout]) as d (d)}<option value={d}>{d}</option>{/each}
+                              </select>
+                            </Field>
+                            <Field label="Restart after" id="s{s.key}-hcf" optional hint="Failed checks in a row. Empty = only out of rotation.">
+                              <input id="s{s.key}-hcf" class="input mono" inputmode="numeric" bind:value={s.hc.failures} placeholder="3" autocomplete="off" />
+                            </Field>
+                            {#if s.hc.failures !== ''}
+                              <Field label="Grace" id="s{s.key}-hcgr" hint="After a start, failures do not count for this long.">
+                                <select id="s{s.key}-hcgr" class="input" bind:value={s.hc.grace}>
+                                  <option value="">30s (default)</option>
+                                  {#each ['0s', '10s', '1m', '2m', '5m', '10m'].concat(['', '0s', '10s', '1m', '2m', '5m', '10m'].includes(s.hc.grace) ? [] : [s.hc.grace]) as d (d)}<option value={d}>{d}</option>{/each}
+                                </select>
+                              </Field>
+                            {/if}
+                          </div>
+                        {/if}
+                      </div>
+                    </div>
+                    <div class="flex items-start gap-3 sm:col-span-2">
+                      <Toggle id="s{s.key}-mx" bind:checked={s.mx.on} label="Prometheus metrics" />
+                      <div class="min-w-0 flex-1">
+                        <label for="s{s.key}-mx" class="text-[13px] font-medium">Prometheus metrics</label>
+                        <p class="mt-0.5 text-[12px] text-muted">The cluster's Prometheus scrapes the service's metrics endpoint; chart them and alert on them on the Metrics tab. Needs the Autoscaler and metrics component.</p>
+                        {#if s.mx.on}
+                          {#if err(`s${i}.mx`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mx`)}</p>{/if}
+                          <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                            <Field label="Port" id="s{s.key}-mxp" optional={s.web} hint={s.web ? `Empty = the service's port (${s.port}).` : 'The container port of the metrics.'}>
+                              <input id="s{s.key}-mxp" class="input mono" inputmode="numeric" bind:value={s.mx.port} placeholder={s.web ? String(s.port) : '9100'} autocomplete="off" />
+                            </Field>
+                            <Field label="Path" id="s{s.key}-mxpa"><input id="s{s.key}-mxpa" class="input mono" bind:value={s.mx.path} placeholder="/metrics" autocomplete="off" /></Field>
+                            <Field label="Every" id="s{s.key}-mxi">
+                              <select id="s{s.key}-mxi" class="input" bind:value={s.mx.interval}>
+                                {#each ['10s', '15s', '30s', '1m', '2m', '5m'].concat(['10s', '15s', '30s', '1m', '2m', '5m'].includes(s.mx.interval) ? [] : [s.mx.interval]) as d (d)}<option value={d}>{d}</option>{/each}
+                              </select>
+                            </Field>
+                          </div>
+                        {/if}
+                      </div>
+                    </div>
+                    {#if s.web && !s.tcp && !s.volumes.length}
+                      <div class="flex items-start gap-3 sm:col-span-2">
+                        <Toggle id="s{s.key}-slo" bind:checked={s.slo.on} label="Service level objectives" />
+                        <div class="min-w-0 flex-1">
+                          <label for="s{s.key}-slo" class="text-[13px] font-medium">Service level objectives</label>
+                          <p class="mt-0.5 text-[12px] text-muted">Measured at the edge on the service's domains. The error budget is what the objective leaves; the SLO alerts fire when it burns too fast. Shown on the Metrics tab.</p>
+                          {#if s.slo.on}
+                            {#if err(`s${i}.slo`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.slo`)}</p>{/if}
+                            <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                              <Field label="Window" id="s{s.key}-slow">
+                                <select id="s{s.key}-slow" class="input" bind:value={s.slo.window}><option value="7d">7 days</option><option value="28d">28 days</option></select>
+                              </Field>
+                              <div class="sm:col-span-2">
+                                <label class="flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.slo.availOn} class="accent-accent" />Availability (no 5xx)</label>
+                                {#if s.slo.availOn}
+                                  <select class="input mt-1.5 max-w-40" bind:value={s.slo.avail} aria-label="Availability objective">
+                                    {#each [99, 99.5, 99.9, 99.95, 99.99].concat([99, 99.5, 99.9, 99.95, 99.99].includes(s.slo.avail) ? [] : [s.slo.avail]) as a (a)}<option value={a}>{a}%</option>{/each}
+                                  </select>
+                                {/if}
+                              </div>
+                              <div class="sm:col-span-3">
+                                <label class="flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.slo.latOn} class="accent-accent" />Latency</label>
+                                {#if s.slo.latOn}
+                                  <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px]">
+                                    <select class="input w-24" bind:value={s.slo.pct} aria-label="Percentile"><option value={95}>p95</option><option value={99}>p99</option>{#if ![95, 99].includes(s.slo.pct)}<option value={s.slo.pct}>p{s.slo.pct}</option>{/if}</select>
+                                    under
+                                    <select class="input w-32" bind:value={s.slo.ms} aria-label="Milliseconds">{#each latencyBounds as b (b)}<option value={b}>{b >= 1000 ? `${b / 1000} s` : `${b} ms`}</option>{/each}</select>
+                                  </div>
+                                {/if}
+                              </div>
+                            </div>
+                            {#if !s.slo.availOn && !s.slo.latOn}<p class="mt-2 text-[12px] text-warn">Pick availability, latency or both.</p>{/if}
+                          {/if}
+                        </div>
+                      </div>
+                    {/if}
+                    </FormGroup>
+                    <FormGroup {...gp(s, i, 'runtime')} bind:open={s.grp.runtime}>
+                    <div class="sm:col-span-2">
+                      <div class="flex items-start gap-3">
+                        <Toggle id="s{s.key}-mmx" bind:checked={s.memmax.on} label="Burst above the reserved memory" />
+                        <div class="min-w-0">
+                          <label for="s{s.key}-mmx" class="text-[13px] font-medium">Burst above the reserved memory</label>
+                          <p class="mt-0.5 text-[12px] text-muted">An instance may use up to a limit when its node has memory to spare (Nomad's memory oversubscription). Above the reservation it is the first killed when the node runs short.</p>
+                        </div>
+                      </div>
+                      {#if s.memmax.on}
+                        <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+                          <Field label="Memory limit" id="s{s.key}-mmxv" error={err(`s${i}.memmax`)}><Stepper id="s{s.key}-mmxv" bind:value={s.memmax.mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+                        </div>
+                        {#if sys.info?.memory_oversubscription === false}
+                          <p class="mt-2 text-[12px] text-warn" role="note">Memory oversubscription is off in this cluster's Nomad scheduler, so saving is refused. An operator turns it on with <code class="mono">nomad operator scheduler set-config -memory-oversubscription=true</code>.</p>
+                        {/if}
+                      {/if}
+                    </div>
+                    <div class="sm:col-span-2">
+                      <div class="flex items-start gap-3">
+                        <Toggle id="s{s.key}-gpu" bind:checked={s.gpu.on} label="GPUs" />
+                        <div class="min-w-0">
+                          <label for="s{s.key}-gpu" class="text-[13px] font-medium">GPUs</label>
+                          <p class="mt-0.5 text-[12px] text-muted">Each instance gets GPUs from a node whose device plugin advertises them (Cluster page). Saving is refused when no ready node has enough.</p>
+                        </div>
+                      </div>
+                      {#if s.gpu.on}
+                        <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                          <Field label="Per instance" id="s{s.key}-gpun" error={err(`s${i}.gpu`)}><Stepper id="s{s.key}-gpun" bind:value={s.gpu.count} min={1} max={8} suffix="GPU" /></Field>
+                          <Field label="Vendor" id="s{s.key}-gpuv" optional hint="Empty = any."><input id="s{s.key}-gpuv" class="input mono" bind:value={s.gpu.vendor} placeholder="nvidia" autocomplete="off" /></Field>
+                          <Field label="Model" id="s{s.key}-gpum" optional hint="Part of the name, e.g. A100."><input id="s{s.key}-gpum" class="input" bind:value={s.gpu.model} placeholder="any" autocomplete="off" /></Field>
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="sm:col-span-2">
+                      <div class="flex items-start gap-3">
+                        <Toggle id="s{s.key}-disk" bind:checked={s.disk.on} label="Ephemeral disk" />
+                        <div class="min-w-0">
+                          <label for="s{s.key}-disk" class="text-[13px] font-medium">Ephemeral disk</label>
+                          <p class="mt-0.5 text-[12px] text-muted">Scratch space and logs of each instance, lost when it moves. Default: Nomad's 300 MB.</p>
+                        </div>
+                      </div>
+                      {#if s.disk.on}
+                        <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+                          <Field label="Disk" id="s{s.key}-diskv" error={err(`s${i}.disk`)}><Stepper id="s{s.key}-diskv" bind:value={s.disk.mb} min={10} max={1048576} step={512} suffix="MB" /></Field>
+                        </div>
+                      {/if}
+                    </div>
+                    <div id="s{s.key}-senv" tabindex="-1" class="sm:col-span-2">
+                      <p class="mb-1.5 text-[13px] font-medium">Service env <span class="text-[11.5px] font-normal text-faint">optional · over the app's variables, for this service only</span></p>
+                      {#if s.senv.keys.length}
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          {#each s.senv.keys as k (k)}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{/each}
+                        </div>
+                        <div class="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="What to do with the env of {s.name || 'the service'}">
+                          {#each [['keep', 'Keep'], ['replace', 'Replace all'], ['clear', 'Remove all']] as [m, l]}
+                            <button type="button" role="radio" aria-checked={s.senv.mode === m}
+                              onclick={() => { s.senv.mode = m; if (m === 'replace' && !s.senv.text.trim()) s.senv.text = s.senv.keys.map((k) => `${k}=`).join('\n') }}
+                              class="h-7 rounded-lg border px-2.5 text-[12.5px] font-medium {s.senv.mode === m ? (m === 'clear' ? 'border-bad bg-bad/10 text-bad' : 'border-accent bg-accent/10 text-accent') : 'border-line text-muted hover:text-ink'}">{l}</button>
+                          {/each}
+                        </div>
+                      {/if}
+                      {#if s.senv.mode === 'replace'}
+                        {#if s.senv.keys.length}<p class="mt-2 text-[12px] text-warn">Saving replaces this service's variables with the ones below. Values are never returned, so fill them in.</p>{/if}
+                        <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={s.senv.text} spellcheck="false" aria-label="Env of service {s.name || 'the service'}" aria-invalid={!!err(`s${i}.senv`)}
+                          placeholder="QUEUE=critical&#10;WORKER_CONCURRENCY=10&#10;(may reference ${'{{'}api.URL{'}}'}, ${'{{'}db.URL{'}}'} or a secret store; secret like the app's env)"></textarea>
+                      {:else if s.senv.mode === 'clear'}
+                        <p class="mt-2 text-[12.5px] text-bad">After saving, this service runs with the app's variables only.</p>
+                      {/if}
+                      {#if err(`s${i}.senv`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.senv`)}</p>{/if}
+                    </div>
+                    <div class="sm:col-span-2">
+                      <div class="mb-1.5 flex items-center justify-between">
+                        <p class="text-[13px] font-medium">Sidecar and init tasks <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-scadd" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: false, cpu: 100, memory_mb: 128 })}><Icon name="plus" class="size-3" />Task</button>
+                      </div>
+                      {#each s.sc as x, j (x.key)}
+                        <div class="mb-2 rounded-lg border border-line p-2.5">
+                          <div class="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_auto] items-center gap-2">
+                            <input class="input mono" bind:value={x.name} placeholder="proxy" aria-label="Task name" aria-invalid={!!err(`s${i}.sx${j}`)} autocomplete="off" />
+                            <input class="input mono" bind:value={x.image} placeholder="busybox:1.37" aria-label="Image of {x.name || 'the task'}" autocomplete="off" />
+                            <select class="input" bind:value={x.lifecycle} aria-label="Lifecycle of {x.name || 'the task'}">
+                              <option value="sidecar">sidecar: runs next to the app</option>
+                              <option value="init">init: runs before, must exit 0</option>
+                              <option value="post_stop">post stop: runs after it stops</option>
+                            </select>
+                            <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove task" onclick={() => s.sc.splice(j, 1)}><Icon name="x" /></button>
+                          </div>
+                          <div class="mt-2 grid grid-cols-[minmax(0,1fr)_90px_90px] items-center gap-2">
+                            <input class="input mono" bind:value={x.command} placeholder="Command (default: the image's), e.g. sh -c 'cp /seed/* /alloc/data/'" aria-label="Command of {x.name || 'the task'}" autocomplete="off" />
+                            <input class="input mono" type="number" min="10" bind:value={x.cpu} aria-label="CPU (MHz)" title="CPU reserved (MHz)" />
+                            <input class="input mono" type="number" min="16" bind:value={x.memory_mb} aria-label="Memory (MB)" title="Memory reserved and its limit (MB)" />
+                          </div>
+                          <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={x.env} spellcheck="false" aria-label="Env of {x.name || 'the task'}"
+                            placeholder="KEY=value lines: the task's own env, stored in the app's spec (not secret)"></textarea>
+                          <label class="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={x.inherit} class="accent-accent" />Also the service's env: the app's env, env groups and database links (secrets stay in Nomad variables)</label>
+                          {#if err(`s${i}.sx${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.sx${j}`)}</p>{/if}
+                        </div>
+                      {:else}
+                        <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No extra tasks: a proxy, a log shipper or an exporter can run next to the app, and an init task can prepare /alloc before it starts. They share localhost and /alloc with the app.</p>
+                      {/each}
+                      {#if err(`s${i}.scs`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.scs`)}</p>{/if}
+                    </div>
+                    </FormGroup>
+                    <FormGroup {...gp(s, i, 'files')} bind:open={s.grp.files}>
+                    <div class="sm:col-span-2">
+                      <div class="mb-1.5 flex items-center justify-between">
+                        <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-voladd" onclick={() => { s.volumes.push({ name: '', path: '', uid: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
+                      </div>
+                      {#each s.volumes as v, j}
+                        <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_80px_auto] items-start gap-2">
+                          <input class="input mono" bind:value={v.name} placeholder="uploads" aria-label="Volume name" aria-invalid={!!err(`s${i}.v${j}`)} />
+                          <input class="input mono" bind:value={v.path} placeholder="/app/uploads" aria-label="Path in the container" />
+                          <input class="input mono" type="number" min="0" bind:value={v.uid} placeholder="uid" aria-label="Owner UID" title="UID owning the directory (for images running as non-root)" />
+                          <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove volume" onclick={() => s.volumes.splice(j, 1)}><Icon name="x" /></button>
+                          {#if err(`s${i}.v${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.v${j}`)}</p>{/if}
+                        </div>
+                      {:else}
+                        <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No volumes: the service is stateless and can run on any node.</p>
+                      {/each}
+                    </div>
+                    <div class="sm:col-span-2">
+                      <div class="mb-1.5 flex items-center justify-between">
+                        <p class="text-[13px] font-medium">Config files <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-fileadd" onclick={() => s.files.push({ key: ++seq, path: '', content: '', mode: '', secret: false, stored: '' })}><Icon name="plus" class="size-3" />File</button>
+                      </div>
+                      {#each s.files as f, j (f.key)}
+                        <div class="mb-2 rounded-lg border border-line p-2.5">
+                          <div class="grid grid-cols-[minmax(0,1fr)_80px_auto_auto] items-center gap-2">
+                            <input class="input mono" bind:value={f.path} placeholder="/etc/nginx/conf.d/default.conf" aria-label="Path in the container" aria-invalid={!!err(`s${i}.f${j}`)} autocomplete="off" />
+                            <input class="input mono" bind:value={f.mode} placeholder="0644" aria-label="Mode" title="Octal permissions (default 0644)" autocomplete="off" />
+                            <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title="The content is never shown again"><input type="checkbox" bind:checked={f.secret} class="accent-accent" />Secret</label>
+                            <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove file" onclick={() => s.files.splice(j, 1)}><Icon name="x" /></button>
+                          </div>
+                          <textarea class="input mono mt-2 min-h-24 py-2 text-[12px]" rows="6" bind:value={f.content} spellcheck="false" aria-label="Content of {f.path || 'the file'}"
+                            placeholder={f.stored ? `Stored (${f.stored}); leave empty to keep it.` : 'The file\'s text. ${{api.URL}}, ${{db.URL}} and ${{secret:store:path#key}} are resolved; {{ }} stays as written.'}></textarea>
+                          {#if err(`s${i}.f${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.f${j}`)}</p>{/if}
+                        </div>
+                      {:else}
+                        <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No config files: nginx.conf, a Prometheus config or app.yaml can live here instead of in the image. Mounted read-only; a change is a new deploy.</p>
+                      {/each}
+                      {#if err(`s${i}.files`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.files`)}</p>{/if}
+                    </div>
+                    </FormGroup>
+                    <FormGroup {...gp(s, i, 'placement')} bind:open={s.grp.placement}>
+                    <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
+                      <div class="flex gap-2">
+                        <select id="s{s.key}-pool" class="input min-w-0 flex-1" bind:value={s.pl.pool}>
+                          <option value="">default</option>
+                          {#each pools.filter((p) => p.name !== 'default').concat(s.pl.pool && !pools.some((p) => p.name === s.pl.pool) ? [{ name: s.pl.pool, ready: 0 }] : []) as p (p.name)}
+                            <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}{p.autoscaling_groups ? ' + autoscaling' : ''}</option>
+                          {/each}
+                        </select>
+                        {#if s.pl.pool}
+                          <select class="input w-32" bind:value={s.pl.prefer} aria-label="Required or preferred">
+                            <option value={false}>required</option><option value={true}>preferred</option>
+                          </select>
+                        {/if}
+                      </div>
+                    </Field>
+                    <Field label="Spread instances" id="s{s.key}-spr" hint="Over nodes by default; or over a node meta key such as zone.">
+                      <select id="s{s.key}-spr" class="input" bind:value={s.pl.spread}>
+                        <option value="">across nodes</option>
+                        <option value="zone">across zones (meta zone)</option>
+                        {#if s.pl.spread && !['zone', 'none'].includes(s.pl.spread)}<option value={s.pl.spread}>across meta {s.pl.spread}</option>{/if}
+                        <option value="none">no spreading</option>
+                      </select>
+                    </Field>
+                    </FormGroup>
+                  </div>
                 </div>
               {/if}
             </article>
@@ -1868,7 +2082,7 @@
             <h2 id="h-cron" class="text-[16px] font-semibold">Cron jobs</h2>
             <p class="mt-1 text-[13px] text-muted">Commands on a schedule, with this app's image, variables and databases. A failed run is not retried.</p>
           </div>
-          <button type="button" class="btn-outline shrink-0" onclick={() => cron.push(cronRow({ name: cron.some((c) => c.name === 'cleanup') ? '' : 'cleanup' }))}><Icon name="plus" class="size-3.5" />Add cron job</button>
+          <button type="button" id="f-cronadd" class="btn-outline shrink-0" onclick={() => cron.push(cronRow({ name: cron.some((c) => c.name === 'cleanup') ? '' : 'cleanup' }))}><Icon name="plus" class="size-3.5" />Add cron job</button>
         </div>
         <div class="mt-4 space-y-4">
           {#each cron as c, i (c.key)}
@@ -1918,7 +2132,7 @@
 
       <!-- Databases -->
       <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
-        <h2 id="h-dbs" class="text-[16px] font-semibold">Databases and services</h2>
+        <h2 id="h-dbs" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Databases and services</h2>
         <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
         <div class="mt-4 space-y-2">
           {#each envDbs as d (d.id)}
@@ -1998,7 +2212,7 @@
 
       <!-- Env -->
       <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
-        <h2 id="h-env" class="text-[16px] font-semibold">Environment variables</h2>
+        <h2 id="h-env" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Environment variables</h2>
         <p class="mt-1 text-[13px] text-muted">Stored in Nomad Variables, never in the job spec. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
         {#if groupsAvail.length || envGroups.length}
           <div class="mt-4">
@@ -2049,7 +2263,7 @@
 
       <!-- Backup -->
       <section id="sec-backup" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-bk">
-        <h2 id="h-bk" class="text-[16px] font-semibold">Backup</h2>
+        <h2 id="h-bk" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Backup</h2>
         <p class="mt-1 text-[13px] text-muted">The services' volumes, or data outside flotila. Databases created in flotila have their own backups.</p>
         <div class="mt-4">
           <Choice label="What to back up" bind:value={backup.kind} options={[

@@ -191,6 +191,44 @@ the project list read about 30,000 variables and now reads about 460; the
 app list read three variables and two jobs per app and now one variable
 per app and one job list.
 
+## App and database forms
+
+The app and database forms show the basic settings first. For an app
+that is the source (image or repository), and per service the name,
+type, port, health path, domains, instances, size, CPU, memory and
+command. For a database it is the kind, version, memory and backups
+(schedule, daily copies, restore drill). Everything else folds into
+groups named like the guide pages:
+
+- **App, source:** *Build settings* (Dockerfile, context, config file,
+  watch paths, images kept, build arguments and secrets, platforms,
+  cache) and *Release and labels*.
+- **App, per service:** *Edge* (path, access rules, maintenance and
+  error pages, headers, CORS, limits, client certificates, redirects,
+  sleeping), *Scaling* (autoscaling and scheduled scaling), *Deploy*
+  (start timeout, new versions and verification, start after, graceful
+  shutdown), *Health and metrics* (custom health check, Prometheus
+  metrics, SLOs), *Runtime* (memory burst, GPU, disk, service env,
+  sidecars), *Volumes and files* and *Placement*.
+- **Database:** *Retention and recovery* (weekly and monthly copies,
+  the second repository, point-in-time recovery) under Backups. Under
+  More settings: *Extensions*, *Replicas and pooling*, *Configuration
+  and insights*, *Credentials and masking*, *Updates and refresh* and
+  *Placement*.
+
+A group opens by itself when it holds a setting that differs from the
+default, and its header counts them ("3 set"; hover for the names).
+When a save fails validation, the groups with an error open and are
+marked, and the page scrolls to the first error. A new app or database
+starts with every group closed.
+
+**Find a setting** at the top of each form searches the labels of all
+settings, folded or not (for example `cors`, `gpu`, `pooler`). Pick one
+with the mouse or the arrow keys and Enter: its service and group open,
+the page scrolls to the field, focuses it and highlights it briefly.
+The groups' headers are buttons with `aria-expanded`, so they work with
+the keyboard and screen readers.
+
 ## Concurrent edits
 
 Two people (or a person and a script) editing the same app, database or

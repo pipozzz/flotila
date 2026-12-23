@@ -238,7 +238,7 @@ PUT /api/dbs/shop--production--main
 {"kind": "postgres", "backup": {"schedule": "0 3 * * *", "keep_daily": 7, "pitr": true}}
 ```
 
-(UI: the database form, Backups → Point-in-time recovery.) Turning it on
+(UI: the database form, Backups → Retention and recovery → Point-in-time recovery.) Turning it on
 restarts the database once: flotila allows replication for the stream in
 `pg_hba.conf`. The window opens with the first base backup: the next
 scheduled backup, or **Back up now** (`POST /api/dbs/{id}/backups`).
