@@ -357,7 +357,13 @@ tagged `flotila-autoscaling` + `flotila-group:<group>` and named
 `<group>-…`, deleted only after a re-read shows both, `autoscale/digitalocean.go`,
 `DigitalOceanServers.svelte`); tested
 with fake APIs (`internal/autoscale/hcloudtest`, `internal/autoscale/dotest`,
-`test/bootstrap/autoscale.sh` for both); app autoscaling (a service's
+`test/bootstrap/autoscale.sh` for both; join tokens: an ES256 JWT per
+new server (30 min) or Add node command (24 h) signed with `jwt_key` of
+`flotila/cluster/join`, logged in by bootstrap.sh through the Nomad JWT
+auth method `flotila-join` as a 10-minute `flotila-join-client` token;
+the old non-expiring token used only while no key is stored, revoked by
+bootstrap.sh's `autoscale_join`, `legacy_token` on the join command;
+`server/jointoken.go`); app autoscaling (a service's
 `autoscale`: Nomad Autoscaler + a small Prometheus in job
 `flotila-autoscaler`, CPU/memory/requests per second from the edge,
 `render/scaling.go`, `server/appscaling.go`; deploys keep its counts);

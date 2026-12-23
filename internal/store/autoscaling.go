@@ -167,15 +167,29 @@ func (s *Store) ListGroups() ([]*ScalingGroup, error) {
 	return out, nil
 }
 
+// JoinSettings is what bootstrap.sh stored in ClusterJoinPath.
+type JoinSettings struct {
+	// Key is the PEM (PKCS #8) ed25519 key flotila signs short-lived join
+	// JWTs with; Nomad's auth method "flotila-join" trusts its public half
+	// and logs a JWT in as a 10-minute token that reads only the client
+	// join bundle (bootstrap.sh v0.28.0 and newer).
+	Key string
+	// Token is the long-lived ACL token older bootstrap.sh runs stored
+	// instead of Key (it never expires); used only while Key is missing.
+	Token  string
+	Pin    string
+	Script string
+}
+
 // ClusterJoin returns what bootstrap.sh stored for joining new nodes, or
 // ErrNotFound (a cluster bootstrapped without TLS, or by an older script).
-func (s *Store) ClusterJoin() (token, pin, script string, err error) {
+func (s *Store) ClusterJoin() (JoinSettings, error) {
 	v, _, err := s.c.Variables().Peek(ClusterJoinPath, nil)
 	if err != nil {
-		return "", "", "", err
+		return JoinSettings{}, err
 	}
-	if v == nil || v.Items["join_token"] == "" {
-		return "", "", "", ErrNotFound
+	if v == nil || v.Items["jwt_key"] == "" && v.Items["join_token"] == "" {
+		return JoinSettings{}, ErrNotFound
 	}
-	return v.Items["join_token"], v.Items["pin"], v.Items["script"], nil
+	return JoinSettings{Key: v.Items["jwt_key"], Token: v.Items["join_token"], Pin: v.Items["pin"], Script: v.Items["script"]}, nil
 }

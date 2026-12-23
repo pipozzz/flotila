@@ -4659,10 +4659,10 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/cluster/upgrade/resume') { upgrade.state = 'running'; upgrade.steps.forEach((x) => { if (x.state === 'failed') x.state = 'pending' }); return upgrade }
   if (p === '/api/cluster/join') {
     const q = (v) => `'${v}'`
-    const args = ['--join 10.0.0.11', `--join-token ${q('5f0c2a7e-91b4-4c8e-a1d2-7b3e9f6c0d18')}`, `--pin ${q('sha256//q1V9w3dkKx0z7mE8n3pXcY4bT2aR6uLsHfJgN5oPiQk=')}`, `--intro-token ${q('eyJhbGciOiJSUzI1NiIsImtpZCI6Im…')}`, '--client']
+    const args = ['--join 10.0.0.11', `--join-token ${q('eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJmbG90aWxhLWpvaW4i….c2lnbmF0dXJl')}`, `--pin ${q('sha256//q1V9w3dkKx0z7mE8n3pXcY4bT2aR6uLsHfJgN5oPiQk=')}`, `--intro-token ${q('eyJhbGciOiJSUzI1NiIsImtpZCI6Im…')}`, '--client']
     if (body.pool && body.pool !== 'default') args.push(`--node-pool ${q(body.pool)}`)
     if (!body.edge) args.push('--no-edge')
-    return { command: `curl -fsSL 'https://flotila.dev/v0.4.0/bootstrap.sh' | sudo sh -s -- \\\n  ${args.join(' \\\n  ')}`, pool: body.pool || 'default', edge: !!body.edge, expires: new Date(Date.now() + 86400000).toISOString() }
+    return { command: `curl -fsSL 'https://flotila.dev/v0.4.0/bootstrap.sh' | sudo sh -s -- \\\n  ${args.join(' \\\n  ')}`, pool: body.pool || 'default', edge: !!body.edge, expires: new Date(Date.now() + 86400000).toISOString(), legacy_token: false }
   }
   if ((m = p.match(/^\/api\/cluster\/nodes\/([^/]+)(\/drain|\/eligibility)?$/))) {
     const i = cluster.nodes.findIndex((n) => n.id === decodeURIComponent(m[1]))

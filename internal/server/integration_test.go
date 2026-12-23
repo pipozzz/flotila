@@ -9183,6 +9183,25 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if cmd := fmt.Sprint(get(root.must(200, "POST", "/api/cluster/join", map[string]any{"edge": true}), "command")); strings.Contains(cmd, "--no-edge") || strings.Contains(cmd, "--node-pool") {
 			t.Fatalf("edge node in the default pool: %s", cmd)
 		}
+		if get(j, "legacy_token") != true {
+			t.Fatalf("the long-lived token is not flagged: %v", j)
+		}
+		// With a join key (bootstrap.sh v0.28.0+): a JWT for this command,
+		// never the key or the old token.
+		keyPEM, pub := joinKey(t)
+		if _, _, err := nc.Variables().Update(&api.Variable{Path: "flotila/cluster/join", Items: api.VariableItems{
+			"jwt_key": keyPEM, "pin": "sha256//x", "script": "https://example.com/bootstrap.sh"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		j = root.must(200, "POST", "/api/cluster/join", map[string]any{"pool": "batch"})
+		cmd = fmt.Sprint(get(j, "command"))
+		m := regexp.MustCompile(`--join-token '([^']+)'`).FindStringSubmatch(cmd)
+		if get(j, "legacy_token") != false || m == nil || strings.Contains(cmd, "00000000-1111") || strings.Contains(cmd, "PRIVATE") {
+			t.Fatalf("join command with a key: %v", j)
+		}
+		if c := checkJoinJWT(t, m[1], pub, time.Now()); c["sub"] != "join-command-batch" {
+			t.Fatalf("claims %v", c)
+		}
 	})
 
 	run("health checks", func(t *testing.T) {

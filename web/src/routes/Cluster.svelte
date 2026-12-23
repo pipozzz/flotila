@@ -319,6 +319,9 @@
         <div class="absolute right-1.5 top-1.5"><Copy text={join.command} label="Copy the join command" /></div>
       </div>
       <p class="mt-3 text-[12px] text-faint">It contains secrets that let a machine join the cluster: share it only with whoever sets up the machine.</p>
+      {#if join.legacy_token}
+        <p class="mt-3 flex items-start gap-1.5 rounded-md bg-warn/10 px-3 py-2 text-[12px] text-warn" role="note"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>Its join token never expires: the first node last ran an older bootstrap.sh. Run bootstrap.sh v0.28.0 or newer there again to switch to join tokens that expire with the command (it revokes the old one).</span></p>
+      {/if}
     {/if}
   {/snippet}
   {#snippet footer()}
