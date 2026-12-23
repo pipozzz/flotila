@@ -1597,7 +1597,17 @@ page that expand on click (`CompactBanner.svelte`); the template's "After
 the deploy" text with the form's values or a placeholder per missing
 value; Nomad words (allocation, job) replaced by "instance"/"platform
 service" with the Nomad term in a tooltip; `server/features.go`,
-`web/src/lib/nav.js`, docs/guide/ui.md).
+`web/src/lib/nav.js`, docs/guide/ui.md); first app
+right after the admin account (#605: setup steps in groups `start` (admin,
+`first_app`: done when an app the caller sees exists, the step creates its
+project, shows or sets the apps domain, then a template or New app) and
+`production` (backups, notifications, registry, apps_domain); PATCH takes
+the old `project` as `first_app`; `InstallRegistry.svelte` in the app
+form and the registry step: `PUT /api/registry` with
+`registry.<apps domain>` by default, `PUT /api/components/registry`, waits
+for health ok; the Overview checklist reads "Make it production-ready"
+after the first app; `server/setup.go`, `Setup.svelte`,
+`SetupChecklist.svelte`, docs/guide/getting-started.md#first-run-setup).
 
 What is planned next: the open GitHub issues.
 

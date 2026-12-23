@@ -118,6 +118,14 @@ func TestSetupSteps(t *testing.T) {
 	if !v.NoUsers || v.Done != 0 || v.Total != 6 || v.Complete || len(v.Steps) != 6 || v.Steps[0].ID != "admin" {
 		t.Fatalf("fresh: %+v", v)
 	}
+	// The admin account, then the first app; the rest make it production-ready.
+	var order []string
+	for _, st := range v.Steps {
+		order = append(order, st.ID+":"+st.Group)
+	}
+	if got := strings.Join(order, " "); got != "admin:start first_app:start backups:production notifications:production registry:production apps_domain:production" {
+		t.Fatalf("order: %s", got)
+	}
 	for id, st := range stepState(v) {
 		if st != "todo" {
 			t.Errorf("%s: %s", id, st)
@@ -160,7 +168,7 @@ func TestSetupSteps(t *testing.T) {
 		t.Errorf("project-limited admin: %d %s", w.Code, w.Body)
 	}
 
-	// Done from the cluster: a backup repository, a channel, a project.
+	// Done from the cluster: a backup repository, a channel, an app.
 	if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": "s3:https://key:secret@s3.example.com/backups", "RESTIC_PASSWORD": "pw"}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,29 +178,60 @@ func TestSetupSteps(t *testing.T) {
 	if err := s.store.PutProject(&app.Project{Name: "shop", Environments: []string{"production"}}); err != nil {
 		t.Fatal(err)
 	}
+	// A project alone is not the first app.
+	if st := stepState(decodeSetup(t, callAs(s.getSetup, rootID, "GET", "/api/setup", ""))); st["first_app"] != "todo" {
+		t.Fatalf("a project without apps: %v", st)
+	}
+	if err := s.store.PutVar("default", "flotila/apps/shop--production--web", map[string]string{"spec": "{}"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.store.PutAppsDomain(&app.AppsDomain{Domain: "apps.example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	w = callAs(s.getSetup, rootID, "GET", "/api/setup", "")
 	v = decodeSetup(t, w)
 	got := stepState(v)
-	if v.NoUsers || got["admin"] != "done" || got["backups"] != "done" || got["notifications"] != "done" || got["project"] != "done" || got["registry"] != "todo" || got["apps_domain"] != "done" || v.Done != 5 || v.Complete {
+	if v.NoUsers || got["admin"] != "done" || got["backups"] != "done" || got["notifications"] != "done" || got["first_app"] != "done" || got["registry"] != "todo" || got["apps_domain"] != "done" || v.Done != 5 || v.Complete {
 		t.Fatalf("after: %+v", v)
 	}
 	if strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), `"pw"`) {
 		t.Fatalf("a secret in the answer: %s", w.Body)
 	}
 
-	// A project-limited admin counts only its projects.
+	for _, st := range v.Steps {
+		if st.ID == "first_app" && st.Detail != "shop/production/web" {
+			t.Errorf("first app's detail: %q", st.Detail)
+		}
+	}
+	// A project-limited admin counts only its projects' apps.
 	limited := identity{Name: "x", Role: auth.Admin, Projects: []string{"blog"}, base: auth.Admin, baseIn: []string{"blog"}}
-	if st := stepState(decodeSetup(t, callAs(s.getSetup, limited, "GET", "/api/setup", ""))); st["project"] != "todo" {
-		t.Errorf("limited admin sees another project: %v", st)
+	if st := stepState(decodeSetup(t, callAs(s.getSetup, limited, "GET", "/api/setup", ""))); st["first_app"] != "todo" {
+		t.Errorf("limited admin sees another project's app: %v", st)
+	}
+	// "project", the step of earlier releases, still skips: as first_app.
+	w = callAs(s.patchSetup, limited, "PATCH", "/api/setup", `{"steps":{"project":"skipped"}}`)
+	if st := stepState(decodeSetup(t, w)); st["first_app"] != "skipped" || st["project"] != "" {
+		t.Errorf("alias: %v", st)
+	}
+	// A skip stored under the old ID counts, and taking it back clears it.
+	if _, err := s.store.UpdateSetup(func(st *store.Setup) error {
+		st.Skipped = map[string]store.SetupMark{"project": {By: "old"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v := decodeSetup(t, callAs(s.getSetup, limited, "GET", "/api/setup", "")); stepState(v)["first_app"] != "skipped" || v.Steps[1].Skipped.By != "old" {
+		t.Errorf("old skip: %+v", v.Steps[1])
+	}
+	w = callAs(s.patchSetup, limited, "PATCH", "/api/setup", `{"steps":{"first_app":"todo"}}`)
+	if st := stepState(decodeSetup(t, w)); st["first_app"] != "todo" {
+		t.Errorf("old skip taken back: %v", st)
 	}
 
 	// Skipping the registry completes the setup; taking it back reopens it.
 	w = callAs(s.patchSetup, rootID, "PATCH", "/api/setup", `{"steps":{"registry":"skipped"}}`)
 	v = decodeSetup(t, w)
-	if !v.Complete || v.Steps[3].State != "skipped" || v.Steps[3].Skipped == nil || v.Steps[3].Skipped.By != "root" {
+	if !v.Complete || v.Steps[4].State != "skipped" || v.Steps[4].Skipped == nil || v.Steps[4].Skipped.By != "root" {
 		t.Fatalf("skipped: %+v", v)
 	}
 	// A skipped step done later counts as done.

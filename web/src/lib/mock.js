@@ -3552,7 +3552,7 @@ function systemMock(method, p, body) {
   if (p === '/api/system') {
     const { read_only, ...rest } = sysState
     return structuredClone({ ...rest, apps_domain: appsDomainMock?.domain ?? '', ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }),
-      features: { ...rest.features, autoscaling: me.role === 'admin' && rest.features.autoscaling } })
+      features: { ...rest.features, autoscaling: me.role === 'admin' && rest.features.autoscaling, builds: !!(regMock.address || regMock.domain) } })
   }
   const b = body?.backup ?? fail(400, 'body: {"backup": "<name from GET /api/system>"}')
   if (!sysState.backups.includes(b)) fail(404, 'not found')
@@ -6990,6 +6990,8 @@ const compVars = {
   autoscaler: [{ name: 'autoscaler_image', type: 'string', default: 'hashicorp/nomad-autoscaler:0.6.0' }, { name: 'retention', type: 'string', default: '15d' }, { name: 'retention_size', type: 'string', default: '1GB' }, { name: 'prometheus_image', type: 'string', default: 'prom/prometheus:v3.16.0' }],
   snapshots: [{ name: 'schedule', type: 'string', default: '15 * * * *' }],
 }
+// ?fresh: bootstrap.sh ran with --no-registry (the app form and Setup install it in place).
+if (freshMock) delete compDefs.find((c) => c.key === 'registry').state
 const compValues = { registry: freshMock ? {} : { address: '10.0.0.11:5000' } }
 // As bootstrap.sh sets it up: the first node's private address (?fresh: none).
 const regMock = freshMock ? { domain: '', username: '', endpoint: '', region: '', bucket: '', access_key_set: false, secret_key_set: false }
@@ -7049,6 +7051,8 @@ export function componentsMock(method, p, body) {
     }
     compValues[k] = Object.fromEntries(vars.map((v) => [v.name, String(vals[v.name] ?? v.value)]))
     d.state ??= { type: 'service', image: vars[0]?.value ?? '', job_version: 0, desired: 1, running: 0, health: 'down' }
+    // A new install runs after a moment (Nomad pulls the image and places it).
+    if (!d.state.running) setTimeout(() => Object.assign(d.state, { running: 1, health: 'ok', nodes: ['node-1'] }), 2500)
     d.state.job_version++
     if (d.state.update) { d.state.image = d.state.update.variables?.[0]?.to ?? d.state.image; delete d.state.update }
     return { eval_id: 'e-mock', component: compView(d) }
@@ -7755,14 +7759,17 @@ function setupMock(method, p, body) {
     return { name: username, role: 'admin' }
   }
   const by = me.name
+  // "project" (a first project) of earlier releases became first_app.
+  const alias = (id) => (id === 'project' ? 'first_app' : id)
   if (method === 'PATCH') {
-    const ids = ['admin', 'backups', 'notifications', 'registry', 'project']
+    const ids = ['admin', 'first_app', 'backups', 'notifications', 'registry', 'apps_domain']
     if (!body?.steps && body?.dismissed === undefined) fail(422, 'nothing to change: {"steps": {"backups": "skipped"}} or {"dismissed": true}')
-    for (const [id, state] of Object.entries(body.steps ?? {})) {
-      if (!ids.includes(id)) fail(422, `steps: "${id}" is not a step (admin, backups, notifications, registry, project)`)
+    for (const [raw, state] of Object.entries(body.steps ?? {})) {
+      const id = alias(raw)
+      if (!ids.includes(id)) fail(422, `steps: "${raw}" is not a step (${ids.join(', ')})`)
       if (state === 'todo') delete setupRec.skipped[id]
       else if (state === 'skipped') setupRec.skipped[id] ??= { at: new Date().toISOString(), by }
-      else fail(422, `steps.${id}: "${state}" is not skipped or todo`)
+      else fail(422, `steps.${raw}: "${state}" is not skipped or todo`)
     }
     if (body.dismissed === false) setupRec.dismissed = null
     else if (body.dismissed) setupRec.dismissed ??= { at: new Date().toISOString(), by }
@@ -7770,17 +7777,17 @@ function setupMock(method, p, body) {
   const admins = users.filter((u) => u.role === 'admin' && !u.disabled).map((u) => u.name)
   const facts = {
     admin: [admins.length > 0, !admins.length ? 'no admin account yet' : admins.length === 1 ? `admin ${admins[0]}` : `${admins.length} admins`],
+    first_app: [apps.length > 0, !apps.length ? 'no app yet: a template or an image' : apps.length === 1 ? apps[0].id.replaceAll('--', '/') : `${apps.length} apps`],
     backups: [!!backupRepo.configured, backupRepo.configured ? backupRepo.repository : 'no repository: scheduled backups fail'],
     notifications: [channels.length > 0, channels.length ? channels.map((c) => c.name).sort().join(', ') : 'no channel: failures and alerts reach nobody'],
     registry: [!!(regMock.address || regMock.domain), regMock.address || regMock.domain || 'none: apps run images only (no git or local builds)'],
     apps_domain: [!!appsDomainMock, appsDomainMock ? '*.' + appsDomainMock.domain : 'none: every web app needs its own domain and DNS record'],
-    project: [projects.length > 0, projects.length ? `${projects.length} project${projects.length === 1 ? '' : 's'}` : 'no project yet'],
   }
-  const titles = { admin: 'Admin account', backups: 'Backup repository', notifications: 'Notification channel', registry: 'Build registry', apps_domain: 'Apps domain', project: 'First project' }
-  const steps = Object.entries(titles).map(([id, title]) => {
+  const titles = { admin: ['Admin account', 'start'], first_app: ['Deploy your first app', 'start'], backups: ['Backup repository', 'production'], notifications: ['Notification channel', 'production'], registry: ['Build registry', 'production'], apps_domain: ['Apps domain', 'production'] }
+  const steps = Object.entries(titles).map(([id, [title, group]]) => {
     const [done, detail] = facts[id]
     const skipped = setupRec.skipped[id]
-    return { id, title, state: done ? 'done' : skipped ? 'skipped' : 'todo', detail, ...(!done && skipped ? { skipped: { ...skipped } } : {}) }
+    return { id, title, group, state: done ? 'done' : skipped ? 'skipped' : 'todo', detail, ...(!done && skipped ? { skipped: { ...skipped } } : {}) }
   })
   const done = steps.filter((x) => x.state !== 'todo').length
   return { steps, done, total: steps.length, complete: done === steps.length, ...(setupRec.dismissed ? { dismissed: { ...setupRec.dismissed } } : {}), no_users: users.length === 0 }

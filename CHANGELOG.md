@@ -13,6 +13,7 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+- First run: after the admin account, Setup's main step is **Deploy your first app** (a template or an image, into a new project, with an address under the apps domain, which can be set in place); backups, notifications, the build registry and the apps domain follow as "Make it production-ready", also the Overview checklist's title once the app runs. The app form (and Setup's registry step) installs a missing build registry in place, with progress. `GET /api/setup` has the step `first_app` (done when an app exists) instead of `project` and a `group` per step; PATCH still accepts `project` (#605).
 - Project settings are split into sections (General & environments, Domains & certificates, Env & secrets, Deploy safety, Previews, Cost & usage, Notifications & reports, Integrations, Danger zone), each at its own address `#/p/<project>/settings/<section>`, with a rail on wide screens and a select on narrow ones; the old address opens General, the command palette finds each section and card by name, and links into settings land on the right card (#601).
 - Command palette: actions for the page you are on (an app's rollback, restart, redeploy, pause/resume, scale, env variable, URLs and tabs; a database's connection command, SQL console and backups; new apps and databases in an environment), `.` for those alone, jump keys `g o`/`g p`/`g l`/`g e`/`g s` and a `?` list of shortcuts (#604).
 - App page: the Overview starts with a summary (domains, instances per

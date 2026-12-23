@@ -54,16 +54,18 @@ POST   /api/cli-auth/{code}/approve  {"expires_in" (default 90d, at most the tok
                                  an API token named cli@<host> for the caller, sealed for the
                                  CLI; audited, event `cli_login`; 409 decided already
 POST   /api/cli-auth/{code}/deny the CLI's next poll gets 403
-GET    /api/setup                first-run setup (admin): {"steps":[{"id" (admin, backups,
-                                 notifications, registry, project),"title","state" (done: the
-                                 cluster has it; skipped; todo),"detail","skipped":{"at","by"}}],
+GET    /api/setup                first-run setup (admin): {"steps":[{"id" (admin, first_app,
+                                 backups, notifications, registry, apps_domain),"title","group"
+                                 (start: admin, first_app; production: the rest),"state" (done:
+                                 the cluster has it; skipped; todo),"detail","skipped":{"at","by"}}],
                                  "done" (done or skipped),"total","complete","dismissed":{"at",
                                  "by"},"no_users"}; done is read from the cluster every time,
                                  see [First-run setup](/guide/getting-started#first-run-setup)
 PATCH  /api/setup                {"steps":{"<id>":"skipped"|"todo"},"dismissed":bool} (admin):
                                  skip a step or take the skip back, hide or show the
                                  Overview's checklist; written check-and-set in flotila/setup
-                                 → the GET view; 422 unknown steps or states
+                                 → the GET view; 422 unknown steps or states; `project` (the
+                                 first-project step of earlier releases) is taken as first_app
 POST   /api/setup/admin          {"username","password"} (admin, usually the install token):
                                  a new admin account → 201 {"name","role"}; 409 when the name
                                  is taken (an existing account is never changed here), 422

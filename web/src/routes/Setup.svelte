@@ -1,9 +1,10 @@
 <script>
-  // First-run setup (admin): six steps from the install token to a
-  // working cluster. Whether a step is done comes from the cluster (GET
-  // /api/setup), so work done elsewhere counts; each step can be skipped
-  // and the skip taken back. The open step follows #/setup/<step>, else
-  // the first one still to do.
+  // First-run setup (admin): the admin account and a first app get a new
+  // cluster going; backups, notifications, the build registry and the apps
+  // domain make it production-ready. Whether a step is done comes from the
+  // cluster (GET /api/setup), so work done elsewhere counts; each step can
+  // be skipped and the skip taken back. The open step follows
+  // #/setup/<step>, else the first one still to do.
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
@@ -13,6 +14,7 @@
   import BackupRepository from '../components/BackupRepository.svelte'
   import RegistrySettings from '../components/RegistrySettings.svelte'
   import AppsDomain from '../components/AppsDomain.svelte'
+  import InstallRegistry from '../components/InstallRegistry.svelte'
   import TwoFactor from '../components/TwoFactor.svelte'
   import Passkeys from '../components/Passkeys.svelte'
   import { api } from '../lib/api.js'
@@ -21,7 +23,7 @@
   import { ago } from '../lib/format.js'
   import { nameError, segRe } from '../lib/forms.js'
   import { setup, loadSetup, patchSetup } from '../lib/setup.svelte.js'
-  import { loadSystem } from '../lib/system.svelte.js'
+  import { sys, loadSystem } from '../lib/system.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { tick } from 'svelte'
 
@@ -34,6 +36,10 @@
   })
   const st = $derived(setup.status)
   const steps = $derived(st?.steps ?? [])
+  const groups = $derived([
+    { id: 'start', title: 'Get started', sub: 'Your own account, then an app running on the cluster.' },
+    { id: 'production', title: 'Make it production-ready', sub: 'Backups, alerts, builds from git and addresses for every app. Best done before real users arrive; each can be skipped and done later.' },
+  ].map((g) => ({ ...g, steps: steps.filter((s) => (s.group ?? 'production') === g.id) })).filter((g) => g.steps.length))
   const current = $derived(step && steps.some((s) => s.id === step) ? step : steps.find((s) => s.state === 'todo')?.id ?? null)
   const exact = (t) => (t ? new Date(t).toLocaleString() : '')
   const pct = $derived(st ? Math.round((st.done / st.total) * 100) : 0)
@@ -44,7 +50,7 @@
     notifications: 'Where failed deploys, failed backups and alerts are sent, so problems do not wait for someone to look.',
     registry: 'Where images built from git repositories and local directories are pushed. Apps from ready-made images do not need it.',
     apps_domain: 'A domain of the cluster, such as apps.example.com: every web app without a domain of its own gets a name under it, with a certificate, and needs no DNS work. One wildcard DNS record points at the edge.',
-    project: 'Projects hold environments (production, staging) and the apps and databases in them.',
+    first_app: 'A ready-made app from a template (Ghost, Uptime Kuma, n8n and more, with their database) or any Docker image. Apps live in a project\'s environments (production, staging); flotila creates the project with it.',
   }
 
   function open(id) { go(href.setup(id === current ? '' : id)) }
@@ -153,25 +159,36 @@
   const loadReg = () => api.registrySettings().then((r) => { reg = r; regError = null }).catch((e) => (regError = e))
   $effect(() => { if (current === 'registry' && !reg) loadReg() })
 
-  // ---- 5. the first project ----
+  // ---- 2. the first app ----
+  // Into a new project (none exists yet) or one of the projects there are.
   let pr = $state({ name: '', envs: ['production'] })
+  let into = $state('') // "<project>/<env>" when projects exist
+  const targets = $derived(fleet.projects.flatMap((p) => p.environments.map((e) => ({ p: p.name, e }))))
+  $effect(() => { if (targets.length && !targets.some((t) => `${t.p}/${t.e}` === into)) into = `${targets[0].p}/${targets[0].e}` })
   let prTried = $state(false)
   let prBusy = $state('')
-  const prErrs = $derived({
+  const prErrs = $derived(targets.length ? {} : {
     ...(nameError(pr.name, 'Project name') ? { name: nameError(pr.name, 'Project name') } : fleet.projects.some((p) => p.name === pr.name) ? { name: 'This project exists.' } : {}),
     ...(!pr.envs.length ? { envs: 'At least one environment.' } : {}),
   })
-  async function createProject(withTemplate) {
+  const appsDomain = $derived(sys.info?.apps_domain ?? '')
+  let domainOpen = $state(false)
+  async function startApp(kind) {
     prTried = true
-    if (Object.keys(prErrs).length) return
-    prBusy = withTemplate ? 'template' : 'empty'
+    // A new project only once the list is known: a PUT of an existing one would change it.
+    if (Object.keys(prErrs).length || !fleet.loaded || fleet.error) return
+    prBusy = kind
     try {
-      await api.putProject(pr.name, { description: '', environments: pr.envs })
-      await refresh()
-      toast(`Project ${pr.name} created`)
-      loadSetup()
-      go(withTemplate ? href.fromTemplate(pr.name, pr.envs[0]) : href.env(pr.name, pr.envs[0]))
-    } catch (e) { toast(e.message, 'bad') } finally { prBusy = '' }
+      let p, e
+      if (targets.length) [p, e] = into.split('/')
+      else {
+        await api.putProject(pr.name, { description: '', environments: pr.envs })
+        await refresh()
+        toast(`Project ${pr.name} created`)
+        ;[p, e] = [pr.name, pr.envs[0]]
+      }
+      go(kind === 'template' ? href.fromTemplate(p, e) : href.newApp(p, e))
+    } catch (x) { toast(x.message, 'bad') } finally { prBusy = '' }
   }
 
   const stateIcon = { done: 'check', skipped: 'skip', todo: '' }
@@ -183,7 +200,7 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Setup</span>
   </nav>
   <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Set up flotila</h1>
-  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Five steps from a fresh install to a cluster that is safe to run apps on. Each can be skipped and done later; this page and the checklist on the overview remember where you are.</p>
+  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Your admin account and a first app running in a few minutes, then a short checklist that makes the cluster safe to rely on. Each step can be skipped and done later; this page and the checklist on the overview remember where you are.</p>
 
   {#if setup.error && !st}
     <p role="alert" class="mt-6 flex items-center gap-2 rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[13px] text-bad"><Icon name="alert" />{setup.error}</p>
@@ -202,17 +219,22 @@
         <span class="flex size-10 items-center justify-center rounded-full bg-ok/15 text-ok"><Icon name="check" class="size-5" /></span>
         <div class="min-w-0 flex-1">
           <p class="text-[15px] font-semibold">flotila is set up.</p>
-          <p class="text-[13px] text-muted">{steps.some((s) => s.state === 'skipped') ? 'Skipped steps stay here: open one to do it later.' : 'Everything on the list is in place.'} Next: deploy your first app.</p>
+          <p class="text-[13px] text-muted">{steps.some((s) => s.state === 'skipped') ? 'Skipped steps stay here: open one to do it later.' : 'Everything on the list is in place.'}</p>
         </div>
         <button type="button" class="btn-primary h-9" onclick={finish} disabled={dismissing}>{dismissing ? 'Closing…' : 'Go to the overview'}</button>
       </section>
     {/if}
 
-    <ol class="mt-6 space-y-3">
-      {#each steps as s, i (s.id)}
+    {#each groups as g (g.id)}
+    <section class="mt-8" aria-labelledby="h-grp-{g.id}">
+    <h2 id="h-grp-{g.id}" class="text-[16px] font-semibold tracking-tight">{g.title}</h2>
+    <p class="mt-0.5 max-w-2xl text-[13px] text-muted">{g.sub}</p>
+    <ol class="mt-3 space-y-3">
+      {#each g.steps as s (s.id)}
+        {@const i = steps.indexOf(s)}
         {@const isOpen = current === s.id}
         <li class="card overflow-hidden {isOpen ? 'border-line-strong shadow-pop' : ''}">
-          <h2>
+          <h3>
             <button type="button" class="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-surface-2/60" aria-expanded={isOpen} aria-controls="step-{s.id}" onclick={() => open(s.id)}>
               <span class="flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold {s.state === 'done' ? 'bg-ok/15 text-ok' : s.state === 'skipped' ? 'bg-surface-3 text-muted' : isOpen ? 'bg-accent text-accent-ink' : 'bg-surface-3 text-ink'}">
                 {#if stateIcon[s.state]}<Icon name={stateIcon[s.state]} class="size-4" />{:else}{i + 1}{/if}
@@ -224,7 +246,7 @@
               <span class="chip shrink-0 {s.state === 'done' ? '!text-ok' : ''}">{#if stateIcon[s.state]}<Icon name={stateIcon[s.state]} class="size-3" />{/if}{stateWord[s.state]}</span>
               <span class="text-faint transition-transform {isOpen ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
             </button>
-          </h2>
+          </h3>
           {#if isOpen}
             <div id="step-{s.id}" class="border-t border-line px-4 py-4 text-[13px]">
               <p class="max-w-2xl text-muted">{intro[s.id]}</p>
@@ -312,8 +334,11 @@
                     <dt class="text-faint">Managed registry</dt>
                     <dd>{#if reg.component?.installed}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />Installed</span>{:else}<span class="text-muted">Not installed</span>{/if}{reg.address || reg.domain ? ` · ${reg.address || reg.domain}` : ''}</dd>
                   </dl>
+                  {#if !reg.env_registry && (!reg.active || !reg.component?.installed)}
+                    <div class="mt-3 max-w-xl"><InstallRegistry onready={() => { loadReg(); loadSetup() }} /></div>
+                  {/if}
                   <div class="mt-3 flex flex-wrap gap-2">
-                    {#if !reg.env_registry}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => (regOpen = true)}><Icon name={reg.domain || reg.address ? 'settings' : 'plus'} class="size-3.5" />{reg.domain || reg.address ? 'Registry settings' : 'Set up the managed registry'}</button>{/if}
+                    {#if !reg.env_registry}<button type="button" class="{reg.component?.installed ? 'btn-primary' : 'btn-outline'} h-8 px-3 text-[12.5px]" onclick={() => (regOpen = true)}><Icon name="settings" class="size-3.5" />{reg.domain || reg.address ? 'Registry settings' : 'Storage and domain settings'}</button>{/if}
                     <a class="btn-outline h-8 px-3 text-[12.5px]" href={href.components()}>{(reg.domain || reg.address) && !reg.component?.installed ? 'Install it on Components' : 'Components'}</a>
                   </div>
                   <p class="mt-3 text-[12.5px] text-faint">bootstrap.sh installs the registry (zot) on the first node's private address unless told not to; a domain through the edge and an S3 bucket are optional. An external registry instead: <code>FLOTILA_REGISTRY</code> of the control plane (<a class="text-accent hover:underline" href="https://flotila.dev/guide/builds" target="_blank" rel="noreferrer">builds guide</a>).</p>
@@ -322,25 +347,48 @@
               {:else if s.id === 'apps_domain'}
                 <AppsDomain embedded onsaved={loadSetup} />
 
-              {:else if s.id === 'project'}
+              {:else if s.id === 'first_app'}
                 {#if s.state === 'done'}
                   <ul class="mt-3 flex flex-wrap gap-2">
-                    {#each fleet.projects as p (p.name)}<li><a class="chip hover:text-ink" href={href.env(p.name, p.environments[0])}>{p.name}</a></li>{/each}
+                    {#each fleet.apps.slice(0, 6) as a (a.id)}<li><a class="chip hover:text-ink" href={href.app(a.id)}><Icon name="box" class="size-3" />{a.project ? `${a.project}/${a.environment}/` : ''}{a.name}</a></li>{/each}
                   </ul>
-                  <p class="mt-3"><a class="text-accent hover:underline" href={href.templates()}>Deploy a template</a> or open a project's environment and add an app.</p>
+                  <p class="mt-3">Running. Next, make the cluster production-ready: backups, alerts, builds from git and app addresses.</p>
+                {:else if !fleet.loaded || fleet.error}
+                  <Skeleton kind="lines" rows={3} class="mt-3" />
                 {:else}
-                  <form class="mt-4 grid max-w-xl gap-4" onsubmit={(e) => { e.preventDefault(); createProject(false) }} novalidate>
-                    <Field label="Name" id="su-pn" error={prTried ? prErrs.name : ''} hint="Part of every app's address, e.g. shop.">
-                      <input id="su-pn" class="input mono" bind:value={pr.name} placeholder="shop" autocomplete="off" aria-invalid={prTried && !!prErrs.name} />
-                    </Field>
-                    <Field label="Environments" id="su-pe" error={prTried ? prErrs.envs : ''} hint="Enter or comma adds one, e.g. staging. The first opens by default.">
-                      <TagInput id="su-pe" bind:values={pr.envs} mono placeholder="staging" validate={(v) => (segRe.test(v) ? '' : 'Lowercase letters, digits and dashes.')} />
-                    </Field>
+                  <div class="mt-4 grid max-w-xl gap-4">
+                    {#if targets.length}
+                      <Field label="Into" id="su-into" hint="The project and environment the app runs in.">
+                        <select id="su-into" class="input mono" bind:value={into}>
+                          {#each targets as t (`${t.p}/${t.e}`)}<option value="{t.p}/{t.e}">{t.p}/{t.e}</option>{/each}
+                        </select>
+                      </Field>
+                    {:else}
+                      <Field label="Project" id="su-pn" error={prTried ? prErrs.name : ''} hint="A new project for it: part of every app's address, e.g. shop.">
+                        <input id="su-pn" class="input mono" bind:value={pr.name} placeholder="shop" autocomplete="off" aria-invalid={prTried && !!prErrs.name} />
+                      </Field>
+                      <Field label="Environments" id="su-pe" error={prTried ? prErrs.envs : ''} hint="Enter or comma adds one, e.g. staging. The app goes into the first.">
+                        <TagInput id="su-pe" bind:values={pr.envs} mono placeholder="staging" validate={(v) => (segRe.test(v) ? '' : 'Lowercase letters, digits and dashes.')} />
+                      </Field>
+                    {/if}
+                    {#if appsDomain}
+                      <p class="flex items-start gap-2 text-muted"><Icon name="globe" class="mt-0.5 size-4 shrink-0 text-ok" /><span>It gets an address under <span class="mono text-ink">*.{appsDomain}</span> as soon as it runs, with a certificate.</span></p>
+                    {:else}
+                      <div class="rounded-lg border border-line bg-surface-2/60 px-3 py-2">
+                        <p class="flex items-start gap-2 text-muted"><Icon name="globe" class="mt-0.5 size-4 shrink-0 text-faint" /><span>No apps domain yet: a web app needs a domain of its own and a DNS record. With one, every app gets an address at once.</span></p>
+                        {#if domainOpen}
+                          <AppsDomain embedded onsaved={() => { loadSetup(); domainOpen = false }} />
+                        {:else}
+                          <button type="button" class="btn-ghost mt-1 h-7 px-2 text-[12.5px]" onclick={() => (domainOpen = true)}><Icon name="plus" class="size-3.5" />Set the apps domain</button>
+                        {/if}
+                      </div>
+                    {/if}
                     <div class="flex flex-wrap gap-2">
-                      <button class="btn-primary h-9" disabled={!!prBusy}>{prBusy === 'empty' ? 'Creating…' : 'Create an empty project'}</button>
-                      <button type="button" class="btn-outline h-9" disabled={!!prBusy} onclick={() => createProject(true)}><Icon name="template" class="size-3.5" />{prBusy === 'template' ? 'Creating…' : 'Create it and pick a template'}</button>
+                      <button type="button" class="btn-primary h-9" disabled={!!prBusy} onclick={() => startApp('template')}><Icon name="template" class="size-3.5" />{prBusy === 'template' ? 'Creating…' : 'Pick a template'}</button>
+                      <button type="button" class="btn-outline h-9" disabled={!!prBusy} onclick={() => startApp('image')}><Icon name="box" class="size-3.5" />{prBusy === 'image' ? 'Creating…' : 'Deploy an image'}</button>
                     </div>
-                  </form>
+                  </div>
+                  <p class="mt-3 text-[12.5px] text-faint">From a git repository instead: the build registry (below) builds it on every push. From your laptop: <code class="mono">flotila init</code> with the command line.</p>
                 {/if}
               {/if}
 
@@ -362,6 +410,8 @@
         </li>
       {/each}
     </ol>
+    </section>
+    {/each}
 
     <section class="card mt-6 p-4 text-[13px]" aria-labelledby="h-cli">
       <h2 id="h-cli" class="flex items-center gap-2 text-[14px] font-semibold"><Icon name="terminal" class="size-4" />The command line</h2>

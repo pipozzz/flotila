@@ -21795,11 +21795,22 @@ envVarGroups:
 			}
 			return nil
 		}
+		// The first app comes right after the admin account; it is done
+		// when any app exists (a project alone is not enough).
+		if get(steps[1], "id") != "first_app" || get(steps[1], "group") != "start" || get(steps[2], "group") != "production" {
+			t.Fatalf("order: %v", steps)
+		}
 		root.must(200, "PUT", "/api/projects/itsetup", map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/itsetup", nil)
-		if st := state(root.must(200, "GET", "/api/setup", nil), "project"); st != "done" {
-			t.Fatalf("project step with a project: %v", st)
+		want := "done"
+		if apps, _ := root.must(200, "GET", "/api/apps", nil).([]any); len(apps) == 0 {
+			want = "todo"
 		}
+		if st := state(root.must(200, "GET", "/api/setup", nil), "first_app"); st != want {
+			t.Fatalf("first_app step: %v, want %s", st, want)
+		}
+		// "project", the step of earlier releases, is still taken (as first_app).
+		root.must(200, "PATCH", "/api/setup", map[string]any{"steps": map[string]any{"project": "todo"}})
 		v = root.must(200, "PATCH", "/api/setup", map[string]any{"steps": map[string]any{"notifications": "skipped"}, "dismissed": true})
 		if st := state(v, "notifications"); st != "skipped" && st != "done" || get(v, "dismissed", "by") != "root" {
 			t.Fatalf("skip + dismiss: %v", v)

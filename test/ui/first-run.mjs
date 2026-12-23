@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // The first 15 minutes of a new user, walked in headless Chrome: sign in
 // with the install token, the Setup page (admin account with two-factor
-// sign-in, backup repository, first project), an app from a template, a
-// domain, a postgres database linked to the app from its form, a redis
-// database added from the app form, one env variable changed inline,
-// a backup now and a
+// sign-in, then the first app: a project, the apps domain set inline, an
+// app from a template), a domain, the production checklist (backup
+// repository, the build registry installed inline), a postgres database
+// linked to the app from its form, a redis database added from the app
+// form, one env variable changed inline, a backup now and a
 // restore drill. Buttons and fields are found by their visible text and
 // labels, so the wording is checked too.
 //
@@ -414,6 +415,8 @@ try {
     await click('Sign in and set up')
     await see('Set up flotila')
     await see('0 of 6 done or skipped')
+    await see('Get started')
+    await see('Make it production-ready')
   })
 
   await step('Create the admin account', async () => {
@@ -447,49 +450,21 @@ try {
     await see('A code from your authenticator app is needed after your password.')
   })
 
-  await step('Set up the backup repository', async () => {
+  await step('Start the first app: a project and the apps domain', async () => {
     await click('Next step')
-    await see('Where database and volume backups')
-    await click('Set up the backup repository')
-    await see('Use storage at another provider than the servers')
-    await fill('Repository', process.env.FIRST_RUN_REPO || 's3:https://s3.example.com/flotila-backups')
-    await fill('S3 access key', process.env.FIRST_RUN_REPO_KEY || 'AKIAEXAMPLE')
-    await fill('S3 secret key', process.env.FIRST_RUN_REPO_SECRET || 'example-secret-key')
-    await click('Save and test')
-    await see('Store the repository password')
-    await click('I have stored the password')
-    await click('Done')
-    await noDialog()
-    await see(/^(Created and opened|Opened)\b/, 30000)
-  })
-
-  await step('Skip the notification channel and the registry', async () => {
-    await click('Next step')
-    await see('Where failed deploys, failed backups and alerts are sent')
-    await click('Skip for now')
-    await see('Where images built from git repositories')
-    await focusOn('Build registry')
-    await click('Skip for now')
-    await see('A domain of the cluster, such as apps.example.com')
-    await focusOn('Apps domain')
-  })
-
-  await step('Set the apps domain', async () => {
-    await fill('Apps domain', names.apps)
-    await click('Save')
-    await see(`Apps domain: ${names.apps}`)
-    await see(`*.${names.apps}`)
-    await click('Next step')
-    await see('Projects hold environments')
-    await focusOn('First project')
-  })
-
-  await step('Create the first project', async () => {
-    await fill('Name', names.project)
+    await see('A ready-made app from a template')
+    await focusOn('Deploy your first app')
+    await fill('Project', names.project)
     await see('production')
     await fill('Environments', 'staging')
     await key('Enter')
-    await click('Create it and pick a template')
+    await see('No apps domain yet')
+    await click('Set the apps domain')
+    await fill('Apps domain', names.apps)
+    await click('Save')
+    await see(`Apps domain: ${names.apps}`)
+    await see(`It gets an address under *.${names.apps}`)
+    await click('Pick a template')
     await see('New from template')
     await see(`Project ${names.project} created`)
   })
@@ -521,6 +496,55 @@ try {
     await see('Saved, deploying…')
     await see(`www.${names.app}.example.com`)
   })
+
+  await step('The production checklist on the overview', async () => {
+    await route('#/')
+    await see('Make it production-ready')
+    await click('Continue')
+    await see('Where database and volume backups')
+    await see(`${names.project}/production/${names.app}`)
+  })
+
+  await step('Set up the backup repository', async () => {
+    await click('Set up the backup repository')
+    await see('Use storage at another provider than the servers')
+    await fill('Repository', process.env.FIRST_RUN_REPO || 's3:https://s3.example.com/flotila-backups')
+    await fill('S3 access key', process.env.FIRST_RUN_REPO_KEY || 'AKIAEXAMPLE')
+    await fill('S3 secret key', process.env.FIRST_RUN_REPO_SECRET || 'example-secret-key')
+    await click('Save and test')
+    await see('Store the repository password')
+    await click('I have stored the password')
+    await click('Done')
+    await noDialog()
+    await see(/^(Created and opened|Opened)\b/, 30000)
+  })
+
+  await step('Skip the notification channel', async () => {
+    await click('Next step')
+    await see('Where failed deploys, failed backups and alerts are sent')
+    await click('Skip for now')
+    if (real) return // bootstrap.sh installed the registry: nothing left
+    await see('Where images built from git repositories')
+    await focusOn('Build registry')
+  })
+
+  await step('Install the build registry in place', async () => {
+    // A real node has bootstrap.sh's registry already: nothing left.
+    if (!real) await installRegistry()
+    await see('flotila is set up.')
+    await click('Go to the overview')
+    await gone('Make it production-ready')
+  })
+  async function installRegistry() {
+    await retry(async () => {
+      const v = await page(`document.getElementById('ir-domain')?.value`)
+      return v === `registry.${names.apps}` ? {} : { error: `the registry domain field holds ${q(v)}, not one under the apps domain` }
+    }, 'the registry domain')
+    await see('Under the apps domain: its DNS record covers it.')
+    await click('Install the build registry')
+    await see('Wait until it runs')
+    await see(`Build registry running at registry.${names.apps}`, 30000)
+  }
 
   await step('Create a postgres database with backups and drills, linked to the app', async () => {
     await click('production')
