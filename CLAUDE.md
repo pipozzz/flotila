@@ -1534,7 +1534,13 @@ SQL console, back up now; new app/database/template in an environment;
 one Modal that also asks for values; `.` opens the palette with that group
 alone, `g o|p|l|e|s` jump keys, `?` the list (`ShortcutHelp.svelte`), off
 while typing, with modifiers or under a dialog; `lib/shortcuts.js`,
-`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts).
+`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts); app page layout (#600: the Overview
+starts with `AppSummary.svelte` above the banners: domains, instances per
+service, the last deploy record from `GET /api/apps/{id}/deploys`, linked
+databases, env key count; then services, domains, databases, notes; the
+charts (performance, SLOs, history, custom metrics, right-sizing) in the
+`metrics` tab `#/apps/<id>/metrics`, `flotila open -metrics`;
+docs/guide/ui.md#the-app-page).
 
 What is planned next: the open GitHub issues.
 

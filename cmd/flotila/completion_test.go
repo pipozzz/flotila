@@ -365,7 +365,7 @@ func TestOpen(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if out != base+"/#/apps/shop--prod--web\n" || len(opened) != 3 {
+	if out != base+"/#/apps/shop--prod--web/metrics\n" || len(opened) != 3 {
 		t.Fatalf("print: %q (opened %d)", out, len(opened))
 	}
 	if err := cmdOpen([]string{"-site", "shop/prod/api"}); err == nil || !strings.Contains(err.Error(), "no domain") {

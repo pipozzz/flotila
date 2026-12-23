@@ -3716,6 +3716,18 @@ showing an empty page beats hiding one because Nomad was slow. Collapsed
 sections are a per-browser preference in localStorage, like recent palette
 items, not a server record.
 
+### The app page: a summary first, charts in their own tab
+The Overview used to open on charts and end with services, domains and
+databases about 6,000 px down. It now opens with a summary built only
+from what the page loads anyway (the app record, the fleet summary's
+running counts) plus the deploy list the Deploys tab reads, so no new
+route: the newest record (`current`) is the last deploy. The summary sits
+above the banners (approvals, canaries, failed deploys) because those can
+fill a phone's first screen on their own. The charts moved unchanged to a
+`metrics` tab, so they load only when asked for: an app page without a
+tab, or with one it no longer has, still opens the Overview, which keeps
+every old link working.
+
 ### OpenAPI description
 `GET /api/openapi.json` is generated from the route table itself rather
 than kept as a hand-written file next to it: `server.go` is embedded
