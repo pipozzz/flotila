@@ -5,3 +5,4 @@ internal/server/ui/dist/
 test/integration/.run/
 test/bootstrap/.state/
 /flotila
+test/ui/visual/out/

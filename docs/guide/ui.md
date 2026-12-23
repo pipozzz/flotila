@@ -107,6 +107,49 @@ plane that has no users yet, such as a node just set up with
 `bootstrap.sh --single-node`; `FIRST_RUN_REPO`, `FIRST_RUN_REPO_KEY` and
 `FIRST_RUN_REPO_SECRET` give it a backup repository to set up.
 
+### Visual regression
+
+`test/ui/visual.mjs` takes screenshots of the demo (`?mock`) and compares
+them pixel by pixel with the baselines committed in
+`test/ui/visual/baseline/`: the pages of the sidebar plus an app, a
+database, the app form and Setup on a fresh cluster (`?mock&fresh`), in
+light and dark at 1440 px and in light at 390 px (the main pages in dark
+too), 81 PNGs of about 7.7 MB at device scale 1.
+
+```sh
+(cd web && npm ci && npm run build)
+(cd web && npm run visual)                  # or: node test/ui/visual.mjs
+node test/ui/visual.mjs app database        # only these pages (--list names them)
+node test/ui/visual.mjs --theme dark --width 1440
+node test/ui/visual.mjs --update            # rewrite the baselines that changed
+```
+
+A shot fails when more than its threshold (0.1% of the pixels by
+default) differs by more than the per-channel tolerance (16 of 255,
+`--tolerance`); the run then exits 1. Diff images (changes in red over
+the faded baseline), the baseline and the new shot of every changed page
+go to `test/ui/visual/out/` (`--out`), with `index.html` to look through.
+A UI change that is meant to look different updates the baselines in the
+same pull request with `--update`; review the new PNGs like code.
+
+The shots are the same from run to run by construction: every shot has
+its own browser context, an injected script freezes `Date` at
+2026-12-01 10:00 UTC (time zone UTC, locale en-US), seeds `Math.random`,
+never fires `setInterval` or a `setTimeout` of a second or more (polling,
+the demo's progressions, toasts going away), switches off animations,
+transitions and the caret, and the shot waits until no short timer is
+pending, no request is in flight, the DOM stopped changing and the fonts
+are loaded. Chrome rasterizes on one thread without partial tiles. Text
+rendering still differs between Chrome builds and systems, so make and
+check baselines with the same browser: the reference is the
+`chromedp/headless-shell:160.0.8195.45` image through the wrapper in
+`test/ui/first-run.mjs`'s header (`CHROME=./chrome-docker`).
+
+CI does not run it yet. Wired up, it would be one job after the UI build
+in `.github/workflows/ci.yml`: build the UI, run `node test/ui/visual.mjs`
+with `CHROME` set to that wrapper (Docker is on GitHub's runners), and
+upload `test/ui/visual/out/` as an artifact when it fails.
+
 ## Concurrent edits
 
 Two people (or a person and a script) editing the same app, database or
