@@ -27,7 +27,7 @@
 </section>
 
 <Modal bind:open title="Delete {name}?">
-  <p>{trashed ? `It goes to the project's trash for ${trashDays} day${trashDays === 1 ? '' : 's'} (Project settings → Trash), then it is purged.` : 'This cannot be undone.'} To confirm, type <b class="mono text-ink">{name}</b>.</p>
+  <p>{trashed ? `It goes to the project's trash for ${trashDays} day${trashDays === 1 ? '' : 's'} (Project settings → Danger zone), then it is purged.` : 'This cannot be undone.'} To confirm, type <b class="mono text-ink">{name}</b>.</p>
   <input class="input mono mt-3" bind:value={typed} aria-label="Type the name to confirm" autocomplete="off" />
   {#if dataLabel}
     <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">

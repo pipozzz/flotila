@@ -1517,7 +1517,13 @@ where the connection starts (cross-node sources are masqueraded); `GET/PUT
 (endpoints, nodes, cross-project links, unknown jobs, nodes not enforcing),
 `network_isolation_changed`; Network isolation card on the Cluster page;
 `server/netiso.go`, `store/netiso.go`, `NetworkIsolation.svelte`,
-docs/guide/network-isolation.md).
+docs/guide/network-isolation.md); project settings
+in sections (`#/p/<project>/settings/<section>[/<card>]`: general, domains,
+env, safety, previews, cost, notify, integrations, danger; a rail, a select
+on narrow screens, the bare address opens General, every card in exactly one
+section of `web/src/lib/projectSettings.js`, which also gives the command
+palette an item per section and card; `routes/Project.svelte`,
+docs/guide/ui.md#project-settings).
 
 What is planned next: the open GitHub issues.
 

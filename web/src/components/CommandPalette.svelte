@@ -13,6 +13,7 @@
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { navSections, allowed, setUp } from '../lib/nav.js'
+  import { settingsPages } from '../lib/projectSettings.js'
 
   let { open = $bindable(false), onlogout } = $props()
   let q = $state('')
@@ -135,6 +136,8 @@
     out.push(
       ...fleet.projects.filter((p) => can.admin(p.name)).map((p) => nav('settings', `Project settings: ${p.name}`, href.project(p.name))),
       nav('key', 'Account and API tokens', href.account()),
+      // Sections and cards of project settings: found by typing only.
+      ...settingsPages(fleet.projects.filter((p) => can.admin(p.name)).map((p) => p.name)),
     )
     for (const p of fleet.projects)
       for (const e of p.environments)
@@ -182,7 +185,7 @@
     const query = q.trim().toLowerCase()
     let list
     if (!query) {
-      list = [...recent.map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create')]
+      list = [...recent.map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create' && p.group !== 'Project settings')]
     } else {
       const found = remote.q.toLowerCase() === query && !remote.failed ? remote.results : localEntities(query)
       const local = pages.map((it) => ({ it, s: score(it.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)

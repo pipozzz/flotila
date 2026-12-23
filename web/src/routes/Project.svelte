@@ -1,7 +1,9 @@
 <script>
-  // Project settings (admin): description, environments (add empty, copy,
-  // tear down, compare and promote), protected environments, deploy freezes, PR preview environments, delete
-  // the project.
+  // Project settings (admin) in sections (lib/projectSettings.js), each at
+  // its own URL #/p/<project>/settings/<section>: description and
+  // environments (add empty, copy, tear down, compare and promote), domains,
+  // env and secrets, deploy safety (approvals, freezes, policies...),
+  // previews, cost and usage, notifications, integrations, danger zone.
   import EmptyState from '../components/EmptyState.svelte'
   import { untrack } from 'svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
@@ -50,8 +52,20 @@
   import { href, go } from '../lib/router.svelte.js'
   import { nameError, domainRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { settingsSections, settingsSection, sectionOfCard } from '../lib/projectSettings.js'
 
-  let { project } = $props()
+  let { project, section = '', card = '' } = $props()
+  // The section shown: the route's, the one holding the route's card, or
+  // General (also for the old #/p/<project>/settings).
+  const sec = $derived(settingsSections.find((x) => x.id === section) ?? sectionOfCard(card) ?? settingsSection(''))
+  // A card in the route (#/p/<p>/settings/<section>/<card>) is scrolled to
+  // once the section shows.
+  $effect(() => {
+    const id = card
+    if (!id || !p || !sec) return
+    const t = setTimeout(() => document.getElementById('ps-' + id)?.scrollIntoView({ block: 'start' }), 50)
+    return () => clearTimeout(t)
+  })
   const p = $derived(fleet.projects.find((x) => x.name === project))
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
   const isPreview = (e) => /^pr-\d+$/.test(e) || e.startsWith('br-')
@@ -288,10 +302,10 @@
 {#if !p}
   <EmptyState icon="search" title="No project {project}" text="It does not exist, or you have no access to it: an admin can add you to it.">{#snippet action()}<a class="btn-outline" href={href.overview()}>All projects</a>{/snippet}</EmptyState>
 {:else}
-<div class="mx-auto max-w-4xl">
+<div class="mx-auto max-w-6xl">
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
-    <a href={href.env(project, p.environments[0])} class="hover:text-ink">{project}</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Settings</span>
+    <a href={href.env(project, p.environments[0])} class="hover:text-ink">{project}</a><Icon name="chevron" class="size-3 text-faint" /><a href={href.project(project)} class="hover:text-ink">Settings</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink" aria-current="page">{sec.title}</span>
   </nav>
   <div class="mt-3 flex items-center gap-3">
     <span class="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-info text-[18px] font-semibold text-accent-ink">{project[0].toUpperCase()}</span>
@@ -302,262 +316,334 @@
     <div class="ml-auto"><ExportCode {project} /></div>
   </div>
 
-  <form class="card mt-6 flex flex-wrap items-end gap-3 p-5" onsubmit={saveDesc}>
-    <div class="min-w-0 flex-1 basis-72">
-      <Field label="Description" id="pj-desc" optional hint="Shown on the overview. Up to 200 characters.">
-        <input id="pj-desc" class="input" bind:value={desc} maxlength="200" placeholder="What runs here?" />
-      </Field>
+  <div class="mt-6 grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <!-- Sections: a rail on wide screens, a select on narrow ones. -->
+    <div class="lg:hidden">
+      <label for="ps-section" class="label">Section</label>
+      <select id="ps-section" class="input mt-1" value={sec.id} onchange={(e) => go(href.project(project, e.currentTarget.value))}>
+        {#each settingsSections as x (x.id)}<option value={x.id}>{x.title}</option>{/each}
+      </select>
     </div>
-    <button class="btn-outline mb-[22px]" disabled={savingDesc || desc.trim() === (p.description ?? '')}>{savingDesc ? 'Saving…' : 'Save'}</button>
-  </form>
-
-  <!-- Environments -->
-  <section class="card mt-6 overflow-hidden" aria-labelledby="h-envs">
-    <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
-      <div class="mr-auto">
-        <h2 id="h-envs" class="text-[15px] font-semibold">Environments</h2>
-        <p class="text-[12.5px] text-muted">Each has its own apps, databases, variables and domains.</p>
-      </div>
-      <button type="button" class="btn-primary" onclick={() => openEnv(p.environments.find((e) => !isPreview(e)) ?? '')}><Icon name="plus" class="size-3.5" />Add environment</button>
-    </div>
-    <ul class="divide-y divide-line">
-      {#each p.environments as e (e)}
-        {@const why = cantDelete(e)}
-        <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
-          <span class="flex size-8 items-center justify-center rounded-lg {isPreview(e) ? 'bg-info/10 text-info' : 'bg-surface-2 text-muted'}"><Icon name={isPreview(e) ? 'branch' : 'layers'} class="size-4" /></span>
-          <a href={href.env(project, e)} class="mono min-w-0 flex-1 text-[14px] font-medium hover:text-accent">{e}
-            {#if isBranchPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info" title="Removed when the branch is deleted">branch {p.branch_previews?.[e]?.branch ?? 'preview'}</span>{:else if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
-            {#if schedOf(e)?.next}{@const x = schedOf(e)}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.state?.action === 'pause' ? 'bg-surface-2 text-muted' : 'bg-info/10 text-info'}" title="Environment schedule{x.state?.override ? ` (overridden by ${x.state.by})` : ''}">{x.state?.action === 'pause' ? 'paused' : 'on'} · {x.next.action === 'pause' ? 'pauses' : 'resumes'} {untilText(x.next.since)}</span>{/if}
-            {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
-            {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
-          </a>
-          <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.dbs?.[e] ?? 0, 'database')}</span>
-          <div class="flex items-center gap-1">
-            <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEnv(e)} title="Copy {e} into a new environment"><Icon name="copy" class="size-3.5" />Copy</button>
-            {#if !isPreview(e) && !why}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askExtend(e)} title={p.ephemeral?.[e] ? `Extend or keep ${e}` : `Remove ${e} automatically after a while`}><Icon name="clock" class="size-3.5" />{p.ephemeral?.[e] ? 'Extend' : 'Expire'}</button>{/if}
-            <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10 disabled:text-faint disabled:hover:bg-transparent" disabled={!!why} title={why || `Tear down ${e}`} onclick={() => askDelEnv(e)}>Tear down</button>
-          </div>
-        </li>
-      {/each}
-    </ul>
-  </section>
-
-  <EnvCompare {project} environments={p.environments.filter((e) => !isPreview(e))} />
-
-  <ReleasePipeline {p} environments={p.environments.filter((e) => !isPreview(e))} save={(pipeline, msg) => put({ pipeline }, msg)} />
-
-  <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
-
-  <ProjectDomains {project} />
-
-  {#if can.admin(project)}<Certificates {project} />{/if}
-
-  <ProjectRegistry {project} />
-
-  <GitOps {project} />
-
-  <SealedValues {project} />
-
-  <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
-
-  <SecretStores {project} />
-
-  <LogDrains {project} environments={p.environments.filter((e) => !isPreview(e))} />
-
-  <CITrust {project} />
-
-  <Badges {project} />
-
-  <ProjectUsage {project} />
-  <LiveUsage {project} />
-  <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
-  <ProjectCostReports {project} />
-  <ProjectDORA {project} />
-  <ProjectTraffic {project} />
-
-  <Rightsizing {project} />
-
-  <IdleApps {p} save={(idle_days, msg) => put({ idle_days }, msg)} />
-
-  <Webhooks {project} />
-
-  <!-- Protected environments -->
-  <form class="card mt-6 p-5" onsubmit={saveProt} novalidate aria-labelledby="h-prot">
-    <div class="flex items-start gap-4">
-      <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="check" class="size-5" /></span>
-      <div class="min-w-0 flex-1">
-        <h2 id="h-prot" class="text-[15px] font-semibold">Deploy approvals</h2>
-        <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly. Require two or three approvals for the two-person rule: different people each approve, and the last one applies the change.</p>
-      </div>
-    </div>
-    <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
-      {#each Object.keys(prot) as e (e)}
-        <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
-          <Toggle bind:checked={prot[e].on} id="prot-{e}" label="Protect {e}" />
-          <span class="mono min-w-24 text-[13.5px] font-medium">{e}</span>
-          {#if prot[e].on}
-            <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted">Approvals
-              <select class="input h-8 w-20 text-[12.5px]" bind:value={prot[e].required} aria-label="Approvals required in {e}">
-                {#each [1, 2, 3] as n (n)}<option value={n}>{n}</option>{/each}
-              </select>
-            </label>
-            <label class="flex items-center gap-2 text-[12.5px] text-muted">Approvers team
-              <input class="input mono h-8 w-44 text-[12.5px]" list="prot-teams" bind:value={prot[e].approvers} placeholder="admins only" aria-label="Approvers team of {e}" />
-            </label>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-    <datalist id="prot-teams">{#each teams as t (t)}<option value={t}></option>{/each}</datalist>
-    <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={protBusy || !protChanged}>{protBusy ? 'Saving…' : 'Save approvals'}</button></div>
-  </form>
-
-  <DeployFreezes {p} save={(freezes, msg) => put({ freezes }, msg)} />
-
-  <EnvSchedules {project} environments={p.environments.filter((e) => !isPreview(e))} protectedEnvs={(p.protected ?? []).map((x) => x.environment)} bind:schedules={envScheds} />
-
-  <ImageSignatures {p} save={(signatures, msg) => put({ signatures }, msg)} />
-
-  <Policies list={p.policies ?? []} envs={p.environments.filter((e) => !isPreview(e))} project={p.name} save={(policies, msg) => put({ policies }, msg)}
-    intro="Rules every app and database save in this project must pass, on top of the global ones on the System page: allowed registries, tagged or pinned images, a minimum of instances, verified deploys, size limits, backups. A deny policy refuses a save that breaks it; a warn policy lets it through and says so. flotila plan lists what a change would break." />
-  <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
-
-  <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
-
-  <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
-
-  <Trash {p} save={(trash_days, msg) => put({ trash_days }, msg)} />
-
-  <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
-
-  <StaleSecrets {p} save={(secrets, msg) => put({ secrets }, msg)} />
-
-  <!-- Previews -->
-  <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">
-    <div class="flex items-start gap-4">
-      <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
-      <div class="min-w-0 flex-1">
-        <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
-        <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes. Pushed branches matching the patterns below get <code class="mono">br-&lt;branch&gt;</code> the same way, torn down when the branch is deleted.</p>
-      </div>
-      <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
-    </div>
-    {#if pvOn}
-      <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_auto_auto]">
-        <Field label="Copy of" id="pv-from" hint="Databases start as set below; no backups.">
-          <select id="pv-from" class="input" bind:value={pvFrom}>
-            {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
-          </select>
-        </Field>
-        <Field label="Domain" id="pv-domain" error={pvTried ? pvErr : ''} hint="Apps get pr-<n>-<app>.{pvDomain || 'preview.example.com'}">
-          <input id="pv-domain" class="input mono" bind:value={pvDomain} placeholder="preview.example.com" aria-invalid={pvTried && !!pvErr} />
-        </Field>
-        <Field label="At most" id="pv-max" hint="Running at once.">
-          <Stepper id="pv-max" bind:value={pvMax} min={1} max={50} />
-        </Field>
-        <Field label="Sleep when idle" id="pv-sleep" hint="Web services of a preview scale to 0 after this long without requests; the next visit wakes them.">
-          <select id="pv-sleep" class="input" bind:value={pvSleep}>
-            {#each [['', 'Never'], ['15m', 'after 15 minutes'], ['30m', 'after 30 minutes'], ['1h', 'after 1 hour'], ['6h', 'after 6 hours'], ['24h', 'after 24 hours']] as [v, l] (v)}<option value={v}>{l}</option>{/each}
-          </select>
-        </Field>
-      </div>
-      <div class="mt-4 grid gap-4 sm:grid-cols-[1.4fr_auto]">
-        <Field label="Branch previews" id="pv-branches" error={pvTried ? pvBranchErr : ''} hint="Branch patterns, one per line: * stays within a segment, ** spans segments, ! excludes. Empty: only pull requests get previews.">
-          <textarea id="pv-branches" class="input mono min-h-[4.5rem]" rows="3" bind:value={pvBranches} placeholder={'feature/*\n!feature/wip-*'} aria-invalid={pvTried && !!pvBranchErr}></textarea>
-        </Field>
-        <Field label="Branches at most" id="pv-max-branches" hint="Branch previews at once.">
-          <Stepper id="pv-max-branches" bind:value={pvMaxBranches} min={1} max={50} />
-        </Field>
-      </div>
-      {#if pvDbs.length}
-        <fieldset class="mt-5">
-          <legend class="label">Data in the preview's databases</legend>
-          <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
-            {#each pvDbs as d (d.id)}
-              {@const row = pvRow(d.name)}
-              <li class="grid gap-3 px-4 py-3 sm:grid-cols-[10rem_12rem_1fr] sm:items-center">
-                <span class="mono text-[13.5px] font-medium">{d.name} <span class="font-sans text-[12px] font-normal text-faint">{d.kind}</span></span>
-                <select class="input h-9" bind:value={row.mode} aria-label="Data of {d.name} in previews">
-                  <option value="empty">Empty</option>
-                  <option value="backup" disabled={noBackup.includes(d.kind)}>Latest backup of {pvFrom}</option>
-                  <option value="seed">Seed command</option>
-                </select>
-                {#if row.mode === 'backup'}
-                  <label class="flex items-center gap-2 text-[12.5px] text-muted">No older than
-                    <input class="input mono h-9 w-24" bind:value={row.max_age} placeholder="7d" aria-label="Oldest backup used for {d.name}" />
-                    <span>{d.backup ? '' : `(${d.name} has no backup schedule)`}</span>
-                  </label>
-                {:else if row.mode === 'seed'}
-                  <div class="flex flex-wrap items-center gap-2">
-                    <select class="input h-9 w-36" bind:value={row.app} aria-label="App that runs the seed of {d.name}">
-                      <option value="">app…</option>
-                      {#each pvApps as a (a)}<option value={a}>{a}</option>{/each}
-                    </select>
-                    <input class="input mono h-9 min-w-48 flex-1" bind:value={row.command} placeholder="npm run seed" aria-label="Seed command for {d.name}" />
+    <nav aria-label="Settings sections" class="hidden lg:block">
+      <ul class="sticky top-20 space-y-0.5">
+        {#each settingsSections as x (x.id)}
+          {@const on = x.id === sec.id}
+          <li><a href={href.project(project, x.id)} aria-current={on ? 'page' : undefined}
+            class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] {on ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'} {x.id === 'danger' && !on ? 'hover:text-bad' : ''}">
+            <Icon name={x.icon} class="size-4 shrink-0 {on ? (x.id === 'danger' ? 'text-bad' : 'text-accent') : 'text-faint'}" />{x.title}</a></li>
+        {/each}
+      </ul>
+    </nav>
+    <div class="min-w-0 -mt-6">
+      {#if sec.id === 'general'}
+        <div id="ps-description" class="scroll-mt-16">
+          <form class="card mt-6 flex flex-wrap items-end gap-3 p-5" onsubmit={saveDesc}>
+            <div class="min-w-0 flex-1 basis-72">
+              <Field label="Description" id="pj-desc" optional hint="Shown on the overview. Up to 200 characters.">
+                <input id="pj-desc" class="input" bind:value={desc} maxlength="200" placeholder="What runs here?" />
+              </Field>
+            </div>
+            <button class="btn-outline mb-[22px]" disabled={savingDesc || desc.trim() === (p.description ?? '')}>{savingDesc ? 'Saving…' : 'Save'}</button>
+          </form>
+        </div>
+        <div id="ps-environments" class="scroll-mt-16">
+          <section class="card mt-6 overflow-hidden" aria-labelledby="h-envs">
+            <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
+              <div class="mr-auto">
+                <h2 id="h-envs" class="text-[15px] font-semibold">Environments</h2>
+                <p class="text-[12.5px] text-muted">Each has its own apps, databases, variables and domains.</p>
+              </div>
+              <button type="button" class="btn-primary" onclick={() => openEnv(p.environments.find((e) => !isPreview(e)) ?? '')}><Icon name="plus" class="size-3.5" />Add environment</button>
+            </div>
+            <ul class="divide-y divide-line">
+              {#each p.environments as e (e)}
+                {@const why = cantDelete(e)}
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+                  <span class="flex size-8 items-center justify-center rounded-lg {isPreview(e) ? 'bg-info/10 text-info' : 'bg-surface-2 text-muted'}"><Icon name={isPreview(e) ? 'branch' : 'layers'} class="size-4" /></span>
+                  <a href={href.env(project, e)} class="mono min-w-0 flex-1 text-[14px] font-medium hover:text-accent">{e}
+                    {#if isBranchPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info" title="Removed when the branch is deleted">branch {p.branch_previews?.[e]?.branch ?? 'preview'}</span>{:else if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
+                    {#if schedOf(e)?.next}{@const x = schedOf(e)}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.state?.action === 'pause' ? 'bg-surface-2 text-muted' : 'bg-info/10 text-info'}" title="Environment schedule{x.state?.override ? ` (overridden by ${x.state.by})` : ''}">{x.state?.action === 'pause' ? 'paused' : 'on'} · {x.next.action === 'pause' ? 'pauses' : 'resumes'} {untilText(x.next.since)}</span>{/if}
+                    {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
+                    {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
+                  </a>
+                  <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.dbs?.[e] ?? 0, 'database')}</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEnv(e)} title="Copy {e} into a new environment"><Icon name="copy" class="size-3.5" />Copy</button>
+                    {#if !isPreview(e) && !why}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askExtend(e)} title={p.ephemeral?.[e] ? `Extend or keep ${e}` : `Remove ${e} automatically after a while`}><Icon name="clock" class="size-3.5" />{p.ephemeral?.[e] ? 'Extend' : 'Expire'}</button>{/if}
+                    <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10 disabled:text-faint disabled:hover:bg-transparent" disabled={!!why} title={why || `Tear down ${e}`} onclick={() => askDelEnv(e)}>Tear down</button>
                   </div>
-                {:else}
-                  <span class="text-[12.5px] text-faint">Starts without data.</span>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          <p class="mt-2 text-[12.5px] text-muted">A backup is restored, or the seed runs as a one-off run of the preview's copy of the app (its image, env and links), once the preview's database is up. The database's page shows how it went.</p>
-          {#if pvTried && pvDataErr}<p role="alert" class="mt-1 text-[12.5px] text-bad">{pvDataErr}</p>{/if}
-        </fieldset>
-      {/if}
-      {#if pvVolApps.length}
-        <fieldset class="mt-5">
-          <legend class="label">Data in the preview's volumes</legend>
-          <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
-            {#each pvVolApps as a (a.id)}
-              {@const row = pvVolRow(a.name)}
-              {@const vsvc = a.services.filter((s) => s.volumes > 0)}
-              <li class="px-4 py-3">
-                <div class="grid gap-3 sm:grid-cols-[10rem_12rem_1fr] sm:items-center">
-                  <span class="mono text-[13.5px] font-medium">{a.name}</span>
-                  <select class="input h-9" value={row.on ? 'volumes' : 'empty'} onchange={(e) => (row.on = e.currentTarget.value === 'volumes')} aria-label="Volumes of {a.name} in previews">
-                    <option value="empty">Empty</option>
-                    <option value="volumes">Latest backup of {pvFrom}</option>
-                  </select>
-                  {#if row.on}
-                    <label class="flex items-center gap-2 text-[12.5px] text-muted">No older than
-                      <input class="input mono h-9 w-24" bind:value={row.max_age} placeholder="7d" aria-label="Oldest volume backup used for {a.name}" />
-                      {#if !pvSizes[a.name]}<button type="button" class="text-accent hover:underline" onclick={() => loadSizes(a)}>Show sizes</button>{/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
+        </div>
+        <div id="ps-compare" class="scroll-mt-16">
+          <EnvCompare {project} environments={p.environments.filter((e) => !isPreview(e))} />
+        </div>
+        <div id="ps-service-map" class="scroll-mt-16">
+          <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
+        </div>
+        <div id="ps-schedules" class="scroll-mt-16">
+          <EnvSchedules {project} environments={p.environments.filter((e) => !isPreview(e))} protectedEnvs={(p.protected ?? []).map((x) => x.environment)} bind:schedules={envScheds} />
+        </div>
+        <div id="ps-pinned-backups" class="scroll-mt-16">
+          <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
+        </div>
+      {:else if sec.id === 'domains'}
+        <div id="ps-domains" class="scroll-mt-16">
+          <ProjectDomains {project} />
+        </div>
+        <div id="ps-certificates" class="scroll-mt-16">
+          {#if can.admin(project)}<Certificates {project} />{/if}
+        </div>
+      {:else if sec.id === 'env'}
+        <div id="ps-env-groups" class="scroll-mt-16">
+          <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
+        </div>
+        <div id="ps-secret-stores" class="scroll-mt-16">
+          <SecretStores {project} />
+        </div>
+        <div id="ps-sealed" class="scroll-mt-16">
+          <SealedValues {project} />
+        </div>
+        <div id="ps-stale-secrets" class="scroll-mt-16">
+          <StaleSecrets {p} save={(secrets, msg) => put({ secrets }, msg)} />
+        </div>
+      {:else if sec.id === 'safety'}
+        <div id="ps-approvals" class="scroll-mt-16">
+          <form class="card mt-6 p-5" onsubmit={saveProt} novalidate aria-labelledby="h-prot">
+            <div class="flex items-start gap-4">
+              <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="check" class="size-5" /></span>
+              <div class="min-w-0 flex-1">
+                <h2 id="h-prot" class="text-[15px] font-semibold">Deploy approvals</h2>
+                <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly. Require two or three approvals for the two-person rule: different people each approve, and the last one applies the change.</p>
+              </div>
+            </div>
+            <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
+              {#each Object.keys(prot) as e (e)}
+                <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                  <Toggle bind:checked={prot[e].on} id="prot-{e}" label="Protect {e}" />
+                  <span class="mono min-w-24 text-[13.5px] font-medium">{e}</span>
+                  {#if prot[e].on}
+                    <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted">Approvals
+                      <select class="input h-8 w-20 text-[12.5px]" bind:value={prot[e].required} aria-label="Approvals required in {e}">
+                        {#each [1, 2, 3] as n (n)}<option value={n}>{n}</option>{/each}
+                      </select>
                     </label>
-                  {:else}
-                    <span class="text-[12.5px] text-faint">Volumes start empty.</span>
+                    <label class="flex items-center gap-2 text-[12.5px] text-muted">Approvers team
+                      <input class="input mono h-8 w-44 text-[12.5px]" list="prot-teams" bind:value={prot[e].approvers} placeholder="admins only" aria-label="Approvers team of {e}" />
+                    </label>
                   {/if}
-                </div>
-                {#if row.on}
-                  <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 sm:pl-[10.75rem]">
-                    {#each vsvc as s (s.name)}
-                      <label class="flex items-center gap-1.5 text-[12.5px]">
-                        <input type="checkbox" checked={!row.skip.includes(s.name)} onchange={(e) => (row.skip = e.currentTarget.checked ? row.skip.filter((x) => x !== s.name) : [...row.skip, s.name])} />
-                        <span class="mono">{s.name}</span>
-                        {#if pvSizes[a.name]}<span class="text-faint">{s.name in pvSizes[a.name] ? (pvSizes[a.name][s.name] ? bytes(pvSizes[a.name][s.name]) : 'size unknown') : 'no backup yet'}</span>{/if}
-                      </label>
+                </li>
+              {/each}
+            </ul>
+            <datalist id="prot-teams">{#each teams as t (t)}<option value={t}></option>{/each}</datalist>
+            <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={protBusy || !protChanged}>{protBusy ? 'Saving…' : 'Save approvals'}</button></div>
+          </form>
+        </div>
+        <div id="ps-freezes" class="scroll-mt-16">
+          <DeployFreezes {p} save={(freezes, msg) => put({ freezes }, msg)} />
+        </div>
+        <div id="ps-policies" class="scroll-mt-16">
+          <Policies list={p.policies ?? []} envs={p.environments.filter((e) => !isPreview(e))} project={p.name} save={(policies, msg) => put({ policies }, msg)}
+            intro="Rules every app and database save in this project must pass, on top of the global ones on the System page: allowed registries, tagged or pinned images, a minimum of instances, verified deploys, size limits, backups. A deny policy refuses a save that breaks it; a warn policy lets it through and says so. flotila plan lists what a change would break." />
+        </div>
+        <div id="ps-signatures" class="scroll-mt-16">
+          <ImageSignatures {p} save={(signatures, msg) => put({ signatures }, msg)} />
+        </div>
+        <div id="ps-pipeline" class="scroll-mt-16">
+          <ReleasePipeline {p} environments={p.environments.filter((e) => !isPreview(e))} save={(pipeline, msg) => put({ pipeline }, msg)} />
+        </div>
+        <div id="ps-access" class="scroll-mt-16">
+          <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
+        </div>
+        <div id="ps-terminal" class="scroll-mt-16">
+          <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
+        </div>
+      {:else if sec.id === 'previews'}
+        <div id="ps-previews" class="scroll-mt-16">
+          <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">
+            <div class="flex items-start gap-4">
+              <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
+              <div class="min-w-0 flex-1">
+                <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
+                <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes. Pushed branches matching the patterns below get <code class="mono">br-&lt;branch&gt;</code> the same way, torn down when the branch is deleted.</p>
+              </div>
+              <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
+            </div>
+            {#if pvOn}
+              <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_auto_auto]">
+                <Field label="Copy of" id="pv-from" hint="Databases start as set below; no backups.">
+                  <select id="pv-from" class="input" bind:value={pvFrom}>
+                    {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
+                  </select>
+                </Field>
+                <Field label="Domain" id="pv-domain" error={pvTried ? pvErr : ''} hint="Apps get pr-<n>-<app>.{pvDomain || 'preview.example.com'}">
+                  <input id="pv-domain" class="input mono" bind:value={pvDomain} placeholder="preview.example.com" aria-invalid={pvTried && !!pvErr} />
+                </Field>
+                <Field label="At most" id="pv-max" hint="Running at once.">
+                  <Stepper id="pv-max" bind:value={pvMax} min={1} max={50} />
+                </Field>
+                <Field label="Sleep when idle" id="pv-sleep" hint="Web services of a preview scale to 0 after this long without requests; the next visit wakes them.">
+                  <select id="pv-sleep" class="input" bind:value={pvSleep}>
+                    {#each [['', 'Never'], ['15m', 'after 15 minutes'], ['30m', 'after 30 minutes'], ['1h', 'after 1 hour'], ['6h', 'after 6 hours'], ['24h', 'after 24 hours']] as [v, l] (v)}<option value={v}>{l}</option>{/each}
+                  </select>
+                </Field>
+              </div>
+              <div class="mt-4 grid gap-4 sm:grid-cols-[1.4fr_auto]">
+                <Field label="Branch previews" id="pv-branches" error={pvTried ? pvBranchErr : ''} hint="Branch patterns, one per line: * stays within a segment, ** spans segments, ! excludes. Empty: only pull requests get previews.">
+                  <textarea id="pv-branches" class="input mono min-h-[4.5rem]" rows="3" bind:value={pvBranches} placeholder={'feature/*\n!feature/wip-*'} aria-invalid={pvTried && !!pvBranchErr}></textarea>
+                </Field>
+                <Field label="Branches at most" id="pv-max-branches" hint="Branch previews at once.">
+                  <Stepper id="pv-max-branches" bind:value={pvMaxBranches} min={1} max={50} />
+                </Field>
+              </div>
+              {#if pvDbs.length}
+                <fieldset class="mt-5">
+                  <legend class="label">Data in the preview's databases</legend>
+                  <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
+                    {#each pvDbs as d (d.id)}
+                      {@const row = pvRow(d.name)}
+                      <li class="grid gap-3 px-4 py-3 sm:grid-cols-[10rem_12rem_1fr] sm:items-center">
+                        <span class="mono text-[13.5px] font-medium">{d.name} <span class="font-sans text-[12px] font-normal text-faint">{d.kind}</span></span>
+                        <select class="input h-9" bind:value={row.mode} aria-label="Data of {d.name} in previews">
+                          <option value="empty">Empty</option>
+                          <option value="backup" disabled={noBackup.includes(d.kind)}>Latest backup of {pvFrom}</option>
+                          <option value="seed">Seed command</option>
+                        </select>
+                        {#if row.mode === 'backup'}
+                          <label class="flex items-center gap-2 text-[12.5px] text-muted">No older than
+                            <input class="input mono h-9 w-24" bind:value={row.max_age} placeholder="7d" aria-label="Oldest backup used for {d.name}" />
+                            <span>{d.backup ? '' : `(${d.name} has no backup schedule)`}</span>
+                          </label>
+                        {:else if row.mode === 'seed'}
+                          <div class="flex flex-wrap items-center gap-2">
+                            <select class="input h-9 w-36" bind:value={row.app} aria-label="App that runs the seed of {d.name}">
+                              <option value="">app…</option>
+                              {#each pvApps as a (a)}<option value={a}>{a}</option>{/each}
+                            </select>
+                            <input class="input mono h-9 min-w-48 flex-1" bind:value={row.command} placeholder="npm run seed" aria-label="Seed command for {d.name}" />
+                          </div>
+                        {:else}
+                          <span class="text-[12.5px] text-faint">Starts without data.</span>
+                        {/if}
+                      </li>
                     {/each}
-                  </div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          <p class="mt-2 text-[12.5px] text-muted">The preview's copy of the app starts its services with volumes only after each one's newest backup is restored into its volumes; unchecked services start empty. The app's page shows how it went.</p>
-        </fieldset>
+                  </ul>
+                  <p class="mt-2 text-[12.5px] text-muted">A backup is restored, or the seed runs as a one-off run of the preview's copy of the app (its image, env and links), once the preview's database is up. The database's page shows how it went.</p>
+                  {#if pvTried && pvDataErr}<p role="alert" class="mt-1 text-[12.5px] text-bad">{pvDataErr}</p>{/if}
+                </fieldset>
+              {/if}
+              {#if pvVolApps.length}
+                <fieldset class="mt-5">
+                  <legend class="label">Data in the preview's volumes</legend>
+                  <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
+                    {#each pvVolApps as a (a.id)}
+                      {@const row = pvVolRow(a.name)}
+                      {@const vsvc = a.services.filter((s) => s.volumes > 0)}
+                      <li class="px-4 py-3">
+                        <div class="grid gap-3 sm:grid-cols-[10rem_12rem_1fr] sm:items-center">
+                          <span class="mono text-[13.5px] font-medium">{a.name}</span>
+                          <select class="input h-9" value={row.on ? 'volumes' : 'empty'} onchange={(e) => (row.on = e.currentTarget.value === 'volumes')} aria-label="Volumes of {a.name} in previews">
+                            <option value="empty">Empty</option>
+                            <option value="volumes">Latest backup of {pvFrom}</option>
+                          </select>
+                          {#if row.on}
+                            <label class="flex items-center gap-2 text-[12.5px] text-muted">No older than
+                              <input class="input mono h-9 w-24" bind:value={row.max_age} placeholder="7d" aria-label="Oldest volume backup used for {a.name}" />
+                              {#if !pvSizes[a.name]}<button type="button" class="text-accent hover:underline" onclick={() => loadSizes(a)}>Show sizes</button>{/if}
+                            </label>
+                          {:else}
+                            <span class="text-[12.5px] text-faint">Volumes start empty.</span>
+                          {/if}
+                        </div>
+                        {#if row.on}
+                          <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 sm:pl-[10.75rem]">
+                            {#each vsvc as s (s.name)}
+                              <label class="flex items-center gap-1.5 text-[12.5px]">
+                                <input type="checkbox" checked={!row.skip.includes(s.name)} onchange={(e) => (row.skip = e.currentTarget.checked ? row.skip.filter((x) => x !== s.name) : [...row.skip, s.name])} />
+                                <span class="mono">{s.name}</span>
+                                {#if pvSizes[a.name]}<span class="text-faint">{s.name in pvSizes[a.name] ? (pvSizes[a.name][s.name] ? bytes(pvSizes[a.name][s.name]) : 'size unknown') : 'no backup yet'}</span>{/if}
+                              </label>
+                            {/each}
+                          </div>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  <p class="mt-2 text-[12.5px] text-muted">The preview's copy of the app starts its services with volumes only after each one's newest backup is restored into its volumes; unchecked services start empty. The app's page shows how it went.</p>
+                </fieldset>
+              {/if}
+              <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>
+              {#if previewEnvs.length}<p class="mt-2 text-[12.5px] text-muted">Running now: {#each previewEnvs as e, i (e)}<a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a>{#if p.branch_previews?.[e]}<span class="text-faint"> ({p.branch_previews[e].branch})</span>{/if}{i < previewEnvs.length - 1 ? ', ' : ''}{/each}</p>{/if}
+            {/if}
+            <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={pvBusy || !pvChanged}>{pvBusy ? 'Saving…' : 'Save previews'}</button></div>
+          </form>
+        </div>
+      {:else if sec.id === 'cost'}
+        <div id="ps-usage" class="scroll-mt-16">
+          <ProjectUsage {project} />
+        </div>
+        <div id="ps-live-usage" class="scroll-mt-16">
+          <LiveUsage {project} />
+        </div>
+        <div id="ps-costs" class="scroll-mt-16">
+          <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
+        </div>
+        <div id="ps-cost-reports" class="scroll-mt-16">
+          <ProjectCostReports {project} />
+        </div>
+        <div id="ps-rightsizing" class="scroll-mt-16">
+          <Rightsizing {project} />
+        </div>
+        <div id="ps-idle" class="scroll-mt-16">
+          <IdleApps {p} save={(idle_days, msg) => put({ idle_days }, msg)} />
+        </div>
+        <div id="ps-traffic" class="scroll-mt-16">
+          <ProjectTraffic {project} />
+        </div>
+        <div id="ps-dora" class="scroll-mt-16">
+          <ProjectDORA {project} />
+        </div>
+      {:else if sec.id === 'notify'}
+        <div id="ps-digest" class="scroll-mt-16">
+          <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
+        </div>
+        <div id="ps-webhooks" class="scroll-mt-16">
+          <Webhooks {project} />
+        </div>
+        <div id="ps-badges" class="scroll-mt-16">
+          <Badges {project} />
+        </div>
+      {:else if sec.id === 'integrations'}
+        <div id="ps-ci" class="scroll-mt-16">
+          <CITrust {project} />
+        </div>
+        <div id="ps-log-drains" class="scroll-mt-16">
+          <LogDrains {project} environments={p.environments.filter((e) => !isPreview(e))} />
+        </div>
+        <div id="ps-gitops" class="scroll-mt-16">
+          <GitOps {project} />
+        </div>
+        <div id="ps-registry" class="scroll-mt-16">
+          <ProjectRegistry {project} />
+        </div>
+      {:else if sec.id === 'danger'}
+        <div id="ps-trash" class="scroll-mt-16">
+          <Trash {p} save={(trash_days, msg) => put({ trash_days }, msg)} />
+        </div>
+        <div id="ps-delete" class="scroll-mt-16">
+          <section class="mt-6 rounded-xl border border-bad/30 p-5" aria-labelledby="h-pdel">
+            <h2 id="h-pdel" class="text-[14px] font-semibold text-bad">Delete project</h2>
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <p class="text-[13px] text-muted">{empty ? 'Deletes the project and its environments.' : 'Only an empty project can be deleted: tear down its environments first.'}</p>
+              <button type="button" class="btn-danger" disabled={!empty} onclick={() => { delPTyped = ''; delPOpen = true }}><Icon name="x" class="size-3.5" />Delete project</button>
+            </div>
+          </section>
+        </div>
       {/if}
-      <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>
-      {#if previewEnvs.length}<p class="mt-2 text-[12.5px] text-muted">Running now: {#each previewEnvs as e, i (e)}<a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a>{#if p.branch_previews?.[e]}<span class="text-faint"> ({p.branch_previews[e].branch})</span>{/if}{i < previewEnvs.length - 1 ? ', ' : ''}{/each}</p>{/if}
-    {/if}
-    <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={pvBusy || !pvChanged}>{pvBusy ? 'Saving…' : 'Save previews'}</button></div>
-  </form>
-
-  <section class="mt-6 rounded-xl border border-bad/30 p-5" aria-labelledby="h-pdel">
-    <h2 id="h-pdel" class="text-[14px] font-semibold text-bad">Danger zone</h2>
-    <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
-      <p class="text-[13px] text-muted">{empty ? 'Deletes the project and its environments.' : 'Only an empty project can be deleted: tear down its environments first.'}</p>
-      <button type="button" class="btn-danger" disabled={!empty} onclick={() => { delPTyped = ''; delPOpen = true }}><Icon name="x" class="size-3.5" />Delete project</button>
     </div>
-  </section>
+  </div>
 </div>
 
 <Modal bind:open={envOpen} wide title={copyResult ? `${copyResult.env} is ready` : 'Add environment'}>

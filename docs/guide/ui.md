@@ -59,6 +59,32 @@ many are left out. Approvals and Access also show up while something waits
 there. What your role may open is unchanged: the Admin section is for
 admins only.
 
+## Project settings
+
+A project's settings (the gear on an environment's page, for the project's
+admins) are split into sections, each with its own address
+`#/p/<project>/settings/<section>`: a list on the left on wide screens, a
+**Section** menu on narrow ones.
+
+| Section | Address | What is there |
+| --- | --- | --- |
+| General & environments | `general` | description, environments (add, copy, expire, tear down), compare and promote, service map, environment schedules, pinned backups |
+| Domains & certificates | `domains` | domain verification and DNS records, own certificates |
+| Env & secrets | `env` | env groups, secret stores, sealed values, stale secrets |
+| Deploy safety | `safety` | deploy approvals (protected environments), freezes, policies, image signatures, release pipeline, just-in-time access, terminal recording |
+| Previews | `previews` | pull request and branch previews |
+| Cost & usage | `cost` | quotas and usage, live usage, cost estimate and budget, monthly cost reports, right-sizing, idle apps, traffic, delivery performance (DORA) |
+| Notifications & reports | `notify` | digest, webhooks, status badges |
+| Integrations | `integrations` | CI trust rules, log drains, GitOps, build registry logins |
+| Danger zone | `danger` | trash, delete the project |
+
+The old address `#/p/<project>/settings` opens General, and an unknown
+section does too. A card has an address of its own below its section
+(`#/p/shop/settings/safety/freezes` opens Deploy safety at the freezes), so
+links from elsewhere (an app's env groups, a license policy, an
+environment's schedule) land on the card. The command palette finds every
+section and card by name: type "Freezes", "Budget" or "Webhooks".
+
 ## First run and the empty Overview
 
 While nobody has an account, the sign-in page opens on the install token;

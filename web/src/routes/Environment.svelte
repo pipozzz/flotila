@@ -151,7 +151,7 @@
         <a href={href.importCompose(projectName, env)} class="btn-outline"><Icon name="upload" class="size-3.5" />From docker-compose</a>
         <a href={href.importCompose(projectName, env, 'heroku')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Heroku</a>
         <a href={href.importCompose(projectName, env, 'render')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Render</a>
-        {#if can.admin(projectName)}<a href={href.project(projectName)} class="btn-outline"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
+        {#if can.admin(projectName)}<a href={href.project(projectName, 'general', 'environments')} class="btn-outline"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
       </div>
     </div>
   {:else if view === 'canvas'}
