@@ -205,9 +205,33 @@
   })
 
   $effect(() => { q; active = 0 })
+  // Focus back where it was on close (the opener), or on the heading of
+  // the page a result opened; never left on <body>.
+  let opener = null, openedAt = '', wasOpen = false
   $effect(() => {
-    if (open) { q = ''; recent = loadRecent(); queueMicrotask(() => input?.focus()) }
+    if (open) {
+      const a = document.activeElement
+      opener = a instanceof HTMLElement && a !== document.body ? a : null
+      openedAt = location.hash
+      wasOpen = true
+      q = ''; recent = loadRecent(); queueMicrotask(() => input?.focus())
+    } else if (wasOpen) { wasOpen = false; restoreFocus() }
   })
+  function restoreFocus() {
+    const o = opener, at = openedAt
+    opener = null
+    let tries = 0
+    const step = () => {
+      const a = document.activeElement
+      if (a && a !== document.body) return
+      if (location.hash === at && o?.isConnected) { o.focus({ preventScroll: true }); return }
+      const h = document.querySelector('main h1')
+      if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }) } else if (++tries < 20) setTimeout(step, 50)
+    }
+    setTimeout(step, 30)
+  }
+  // Only the field takes focus inside (results are picked with arrows).
+  const trap = (e) => { if (e.key === 'Tab') { e.preventDefault(); input?.focus() } }
   $effect(() => {
     listEl?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' })
   })
@@ -233,7 +257,7 @@
 {#if open}
   <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh] backdrop-blur-sm" role="presentation"
     onmousedown={(e) => e.target === e.currentTarget && (open = false)}>
-    <div class="animate-rise w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="animate-rise w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={trap}>
       <div class="flex items-center gap-3 border-b border-line px-4">
         <span class="text-faint"><Icon name="search" class="size-[18px]" /></span>
         <input bind:this={input} bind:value={q} onkeydown={key} placeholder="Search apps, databases, domains, projects, checks or actions…" maxlength="100"

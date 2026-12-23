@@ -1,0 +1,8 @@
+[
+  {
+    "rule": "role",
+    "page": "database",
+    "match": "Show credentials",
+    "reason": "A one-shot action, not a toggle: it loads the credentials once and is replaced by them (focus moves to their Reveal toggle, which has aria-pressed)."
+  }
+]

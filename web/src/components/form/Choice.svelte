@@ -19,7 +19,7 @@
       class="relative flex items-start gap-3 rounded-xl border p-3.5 text-left transition-[border-color,box-shadow,background]
         {on ? 'border-accent bg-accent/[.06] glow-ring' : 'border-line bg-surface hover:border-line-strong'} disabled:cursor-not-allowed disabled:opacity-60">
       {#if o.swatch}
-        <span class="mono flex size-9 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:linear-gradient(135deg,{o.swatch},color-mix(in oklab,{o.swatch} 60%,black))">{o.short}</span>
+        <span aria-hidden="true" class="mono flex size-9 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:linear-gradient(135deg,{o.swatch},color-mix(in oklab,{o.swatch} 60%,black))">{o.short}</span>
       {:else if o.icon}
         <span class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 {on ? 'text-accent' : 'text-muted'}"><Icon name={o.icon} class="size-[18px]" /></span>
       {/if}

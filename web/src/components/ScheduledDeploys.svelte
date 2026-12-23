@@ -95,7 +95,7 @@
 <section class="card p-5" aria-labelledby="sched-h">
   <div class="flex flex-wrap items-start gap-2">
     <h2 id="sched-h" class="mr-auto text-[14px] font-semibold">Scheduled deploys</h2>
-    {#if past.length}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => (showPast = !showPast)}>{showPast ? 'Hide' : 'Show'} past</button>{/if}
+    {#if past.length}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" aria-expanded={showPast} onclick={() => (showPast = !showPast)}>{showPast ? 'Hide' : 'Show'} past</button>{/if}
     {#if can.deploy(id)}<button type="button" class="btn-outline -mt-1 h-7 text-[12px]" onclick={schedule}><Icon name="clock" class="size-3.5" />Schedule</button>{/if}
   </div>
   <p class="mt-1 text-xs text-faint">A change or a redeploy at a time, sent as the person who scheduled it: approvals apply, and a freeze makes it wait.</p>

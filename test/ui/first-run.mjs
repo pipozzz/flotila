@@ -439,6 +439,9 @@ try {
     await see('they are not shown again')
     await click('I saved them')
     await noDialog()
+    // Keyboard users go on from the card, not from the top of the page.
+    await sleep(150)
+    if (!(await focused())) throw new Error('focus is on the page body after the dialog closed')
     await see('A code from your authenticator app is needed after your password.')
   })
 

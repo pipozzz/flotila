@@ -78,6 +78,20 @@
   }).filter(Boolean))
   const hx = $derived(at.length ? x(at[0].t) : null)
   const tipX = $derived(near ? near.x : hx)
+  // For screen readers: a summary of each series (latest, lowest, highest)
+  // and a table of up to 24 evenly spaced times, hidden from the eye.
+  const uid = $props.id()
+  const summary = $derived(chart.series.map((s) => {
+    if (!s.points.length) return `${s.name}: no data`
+    let lo = Infinity, hi = -Infinity
+    for (const p of s.points) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]) }
+    return `${s.name}: now ${fmtValue(s.points.at(-1)[1], chart.unit)}, lowest ${fmtValue(lo, chart.unit)}, highest ${fmtValue(hi, chart.unit)}`
+  }).join('; ') || 'No data.')
+  const rows = $derived.by(() => {
+    const ts = [...new Set(chart.series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b)
+    const pick = ts.length <= 24 ? ts : Array.from({ length: 24 }, (_, i) => ts[Math.round(i * (ts.length - 1) / 23)])
+    return pick.map((t) => ({ t, v: chart.series.map((s) => s.points.find((p) => p[0] === t)?.[1]) }))
+  })
   function markerLine(m) {
     const parts = []
     if (m.version != null) parts.push(`v${m.version}`)
@@ -89,7 +103,7 @@
 
 <div class="relative" bind:clientWidth={w}>
   <svg width={w} {height} class="block select-none" role="img" aria-label={groups.length ? `${chart.title} (${groups.reduce((n, g) => n + g.list.length, 0)} changes marked)` : chart.title}
-    onpointermove={move} onpointerleave={leave}>
+    aria-describedby="{uid}-sum" onpointermove={move} onpointerleave={leave}>
     {#each ticks as v, i (i)}
       <line x1={padL} x2={padL + plotW} y1={y(v)} y2={y(v)} stroke="var(--line)" stroke-width="1" />
       <text x={padL - 6} y={y(v) + 3.5} text-anchor="end" class="fill-faint text-[10px] tabular-nums">{fmtValue(v, chart.unit, true)}</text>
@@ -114,6 +128,16 @@
       {/each}
     {/if}
   </svg>
+  <p id="{uid}-sum" class="sr-only">{summary}</p>
+  <table class="sr-only">
+    <caption>{chart.title}: values over time</caption>
+    <thead><tr><th scope="col">Time</th>{#each chart.series as s (s.name)}<th scope="col">{s.name}</th>{/each}</tr></thead>
+    <tbody>
+      {#each rows as r (r.t)}
+        <tr><th scope="row">{fmtTime(r.t, 0)}</th>{#each r.v as v, i (i)}<td>{v == null ? 'no data' : fmtValue(v, chart.unit)}</td>{/each}</tr>
+      {/each}
+    </tbody>
+  </table>
   {#if at.length || near}
     <div class="pointer-events-none absolute top-1 z-10 min-w-32 max-w-72 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11.5px] shadow-lg"
       style={tipX > w / 2 ? `right:${w - tipX + 10}px` : `left:${tipX + 10}px`}>

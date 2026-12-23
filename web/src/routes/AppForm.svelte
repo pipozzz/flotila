@@ -2141,7 +2141,7 @@
             {#if l}
               <div class="flex flex-wrap items-center gap-3 rounded-xl border p-3 transition-colors {l.on ? 'border-accent/50 bg-accent/[.04]' : 'border-line'}">
                 <Toggle bind:checked={l.on} label="Link {d.name}" />
-                <span class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
+                <span aria-hidden="true" class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
                 <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium">{d.name}</span><span class="block text-[12px] text-faint">{k.label} {d.version}</span></span>
                 {#if l.on}
                   <label class="sr-only" for="dbenv-{d.id}">Variable for {d.name}</label>
