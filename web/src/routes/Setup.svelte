@@ -4,6 +4,8 @@
   // /api/setup), so work done elsewhere counts; each step can be skipped
   // and the skip taken back. The open step follows #/setup/<step>, else
   // the first one still to do.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
@@ -112,7 +114,7 @@
     { value: 'webhook', title: 'Webhook', hint: 'Any https URL; flotila POSTs JSON to it.' },
   ]
   let notify = $state(null) // { channels, events }
-  let notifyError = $state('')
+  let notifyError = $state(null)
   let ch = $state({ kind: 'slack', name: 'ops', url: '' })
   let chTried = $state(false)
   let chBusy = $state(false)
@@ -121,7 +123,7 @@
     ...(!/^[a-z][a-z0-9-]{0,30}$/.test(ch.name) ? { name: 'Lowercase letters, digits and dashes; starts with a letter.' } : notify?.channels?.some((c) => c.name === ch.name) ? { name: 'A channel with this name exists.' } : {}),
     ...(!/^https:\/\/\S+$/.test(ch.url.trim()) ? { url: 'An https:// URL.' } : {}),
   })
-  const loadNotify = () => api.notifications().then((d) => { notify = d; notifyError = '' }).catch((e) => (notifyError = e.message))
+  const loadNotify = () => api.notifications().then((d) => { notify = d; notifyError = null }).catch((e) => (notifyError = e))
   $effect(() => { if (current === 'notifications' && !notify) loadNotify() })
   async function addChannel(e) {
     e.preventDefault()
@@ -144,9 +146,9 @@
 
   // ---- 4. the build registry ----
   let reg = $state(null)
-  let regError = $state('')
+  let regError = $state(null)
   let regOpen = $state(false)
-  const loadReg = () => api.registrySettings().then((r) => { reg = r; regError = '' }).catch((e) => (regError = e.message))
+  const loadReg = () => api.registrySettings().then((r) => { reg = r; regError = null }).catch((e) => (regError = e))
   $effect(() => { if (current === 'registry' && !reg) loadReg() })
 
   // ---- 5. the first project ----
@@ -260,9 +262,9 @@
 
               {:else if s.id === 'notifications'}
                 {#if notifyError}
-                  <p role="alert" class="mt-3 text-bad">{notifyError}</p>
+                  <ErrorState error={notifyError} retry={loadNotify} what="the notification channels" compact class="mt-3" />
                 {:else if !notify}
-                  <div class="mt-3 h-24 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+                  <Skeleton kind="lines" rows={3} class="mt-3" />
                 {:else}
                   {#if notify.channels.length}
                     <ul class="mt-3 divide-y divide-line rounded-lg border border-line">
@@ -298,9 +300,9 @@
 
               {:else if s.id === 'registry'}
                 {#if regError}
-                  <p role="alert" class="mt-3 text-bad">{regError}</p>
+                  <ErrorState error={regError} retry={loadReg} what="the registry settings" compact class="mt-3" />
                 {:else if !reg}
-                  <div class="mt-3 h-16 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+                  <Skeleton kind="lines" rows={2} class="mt-3" />
                 {:else}
                   <dl class="mt-3 grid gap-x-6 gap-y-1.5 sm:grid-cols-[auto_1fr]">
                     <dt class="text-faint">Builds push to</dt>

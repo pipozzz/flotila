@@ -3,6 +3,8 @@
   // /api/me/oncall/calendar), a secret URL with their own shifts across
   // every schedule of their projects for calendar apps. The URL is shown
   // only when made; a new one stops the old one.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -12,13 +14,14 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let feed = $state(null) // {enabled, created}
-  let error = $state('')
+  let error = $state(null)
   let url = $state('') // only right after making it
   let busy = $state(false)
   let confirm = $state('') // '' | 'rotate' | 'remove'
   let confirmOpen = $state(false)
 
-  api.myCalendarFeed().then((f) => (feed = f)).catch((e) => { error = e.message; feed = { enabled: false } })
+  const load = () => api.myCalendarFeed().then((f) => { feed = f; error = null }).catch((e) => { error = e })
+  load()
 
   const full = (u) => (u.startsWith('/') ? location.origin + u : u)
   const webcal = $derived(url.replace(/^https?:\/\//, 'webcal://'))
@@ -30,7 +33,6 @@
       const r = await api.createMyCalendarFeed()
       feed = { enabled: true, created: r.created }
       url = full(r.url)
-      error = ''
       toast(confirm === 'rotate' ? 'New calendar URL made; the old one no longer works.' : 'Calendar URL made.')
     } catch (e) { toast(e.message, 'bad') } finally { busy = false; confirmOpen = false }
   }
@@ -49,9 +51,9 @@
 <section class="card mt-6 p-6" aria-labelledby="h-ocal">
   <h2 id="h-ocal" class="text-[15px] font-semibold">On-call calendar</h2>
   <p class="mt-1 text-[13px] text-muted">Your own shifts across every <a class="text-accent hover:underline" href={href.oncall()}>on-call schedule</a> of your projects, from last week to 90 days ahead, as a feed for Google Calendar, Apple Calendar or Outlook. They subscribe to the URL without signing in, so keep it to yourself.</p>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="your calendar feed" compact class="mt-3" />{/if}
   {#if !feed}
-    <div class="mt-4 h-10 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+    {#if !error}<Skeleton rows={1} h="h-10" kind="lines" class="mt-4" />{/if}
   {:else}
     {#if url}
       <div class="mt-4 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]">

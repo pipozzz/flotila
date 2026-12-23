@@ -1,6 +1,7 @@
 <script>
   // Uptime: HTTP/TCP checks run by the control plane, and public status
   // pages built from them.
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
@@ -84,12 +85,10 @@
     {#if checks === null}
       {#if error}<ErrorState {error} retry={load} what="the checks and status pages" class="mt-3" />{:else}<Skeleton rows={3} h="h-10" class="mt-3" />{/if}
     {:else if !checks.length}
-      <div class="card mt-3 flex flex-col items-center px-6 py-12 text-center">
-        <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="globe" class="size-5" /></span>
-        <h3 class="mt-4 text-[16px] font-semibold">No checks yet</h3>
-        <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: request <code class="mono">https://shop.example.com/health</code> every minute and expect a 2xx, open a connection to a database port, or expect a nightly job to ping a heartbeat URL.</p>
-        {#if can.deployAny()}<button type="button" class="btn-primary mt-5" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
-      </div>
+      <EmptyState icon="globe" title="No checks yet" doc="https://flotila.dev/guide/uptime#set-up-a-check" class="mt-3">
+        <p class="mt-1 max-w-md text-[13px] text-muted">For example: request <code class="mono">https://shop.example.com/health</code> every minute and expect a 2xx, open a connection to a database port, or expect a nightly job to ping a heartbeat URL.</p>
+        {#snippet action()}{#if can.deployAny()}<button type="button" class="btn-primary" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}{/snippet}
+      </EmptyState>
     {:else}
       <div class="card mt-3 overflow-x-auto">
         <table class="w-full min-w-[640px] text-[13px]">
@@ -150,7 +149,9 @@
         {/each}
       </ul>
     {:else if pages}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No status pages yet. A status page shows your users the state of the checks you pick{#if can.deployAny()}: start one with New status page{/if}.</p>
+      <EmptyState icon="globe" title="No status pages yet" text="A status page shows your users the state of the checks you pick, with incidents and scheduled maintenance." doc="https://flotila.dev/guide/uptime#status-pages" class="mt-3">
+        {#snippet action()}{#if can.deployAny()}<button type="button" class="btn-primary" onclick={newPage}><Icon name="plus" class="size-3.5" />New status page</button>{/if}{/snippet}
+      </EmptyState>
     {:else if !error}<Skeleton rows={1} class="mt-3" />
     {/if}
   </section>

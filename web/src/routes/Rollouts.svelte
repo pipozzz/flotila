@@ -1,6 +1,7 @@
 <script>
   // Rollouts: one change applied to many apps, batch by batch. Newest first;
   // refreshes every 3 s while one is running or paused.
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
@@ -44,12 +45,10 @@
   {#if list === null}
     {#if error}<ErrorState {error} retry={load} what="the rollouts" class="mt-6" />{:else}<Skeleton rows={3} class="mt-6" />{/if}
   {:else if !list.length}
-    <div class="card mt-6 flex flex-col items-center px-6 py-14 text-center">
-      <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="rollout" class="size-5" /></span>
-      <h2 class="mt-4 text-[16px] font-semibold">No rollouts yet</h2>
-      <p class="mt-1 max-w-md text-[13.5px] text-muted">Label apps in their settings (for example <code class="mono">template=ghost</code>), then roll a change out to all of them: a canary first, the rest in batches.</p>
-      {#if can.deployAny()}<a class="btn-primary mt-5" href={href.newRollout()}><Icon name="plus" class="size-3.5" />New rollout</a>{/if}
-    </div>
+    <EmptyState icon="rollout" title="No rollouts yet" doc="https://flotila.dev/guide/rollouts" class="mt-6">
+      <p class="mt-1 max-w-md text-[13px] text-muted">Label apps in their settings (for example <code class="mono">template=ghost</code>), then roll a change out to all of them: a canary first, the rest in batches.</p>
+      {#snippet action()}{#if can.deployAny()}<a class="btn-primary" href={href.newRollout()}><Icon name="plus" class="size-3.5" />New rollout</a>{/if}{/snippet}
+    </EmptyState>
   {:else}
     <ul class="card mt-6 divide-y divide-line overflow-hidden">
       {#each list as r (r.id)}

@@ -4,6 +4,8 @@
   // (GET .../insights/key) and, for the project's admin, a TTL, persist
   // and delete (POST .../insights/key). Keys travel as key_hex, so binary
   // names work; they are shown escaped and marked "binary".
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -18,7 +20,7 @@
   let loading = $state(false)
   let open = $state(false)
   let key = $state(null) // the preview
-  let keyErr = $state('')
+  let keyErr = $state(null)
   let ttlS = $state(3600)
   let busy = $state(false)
   let confirmDel = $state(false)
@@ -40,10 +42,10 @@
   }
   async function show(k) {
     key = { ...k, loading: true }
-    keyErr = ''
+    keyErr = null
     confirmDel = false
     open = true
-    try { key = await api.redisKey(id, page.db, k.key_hex) } catch (e) { keyErr = e.message }
+    try { key = await api.redisKey(id, page.db, k.key_hex) } catch (e) { keyErr = e }
   }
   async function act(action) {
     busy = true
@@ -115,9 +117,9 @@
   {#if key}
     <div class="mono break-all text-[13px] text-ink">{key.key}{#if key.binary}<span class="ml-1 rounded bg-surface-2 px-1 font-sans text-[10.5px] text-muted">binary</span>{/if}</div>
     {#if keyErr}
-      <div role="alert" class="mt-3 text-bad">{keyErr}</div>
+      <ErrorState error={keyErr} retry={() => show(key)} what="the key" compact class="mt-3" />
     {:else if key.loading}
-      <div class="mt-3 h-24 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
+      <Skeleton kind="lines" rows={4} class="mt-3" />
     {:else}
       <dl class="mt-3 grid grid-cols-2 gap-3 text-[12.5px] sm:grid-cols-4">
         <div><dt class="text-muted">Type</dt><dd class="text-ink">{key.type}</dd></div>

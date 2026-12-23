@@ -2,6 +2,8 @@
   // The caller's personal notifications (GET/PUT /api/me/notifications):
   // events of projects they see, sent to their email or contact methods,
   // held during quiet hours (alerts where they are on call go through).
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import { api } from '../lib/api.js'
@@ -20,7 +22,7 @@
   let view = $state(null)
   let subs = $state([])
   let quiet = $state({ on: false, from: '22:00', to: '07:00', time_zone: 'UTC' })
-  let error = $state('')
+  let error = $state(null)
   let saving = $state(false)
   let more = $state({})
 
@@ -30,7 +32,8 @@
     quiet = v.quiet ? { on: true, ...v.quiet, time_zone: v.quiet.time_zone || 'UTC' }
       : { on: false, from: '22:00', to: '07:00', time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }
   }
-  api.myNotifications().then(load).catch((e) => { error = e.message })
+  const fetchPrefs = () => api.myNotifications().then((v) => { load(v); error = null }).catch((e) => { error = e })
+  fetchPrefs()
 
   const vias = $derived(view ? [['email', 'My email'], ['contacts', 'All contact methods'],
     ...view.contacts.map((k, i) => [`contact-${i + 1}`, `Contact ${i + 1}: ${kindName[k] ?? k}`])] : [])
@@ -53,7 +56,8 @@
 <form class="card mt-6 p-6" onsubmit={save} novalidate aria-labelledby="h-notify">
   <h2 id="h-notify" class="text-[15px] font-semibold">Notifications</h2>
   <p class="mt-1 text-[13px] text-muted">Events you want to hear about yourself, besides the team's channels. Only projects you can see; approvals and access requests only when you may decide them.</p>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={fetchPrefs} what="your notification preferences" compact class="mt-3" />
+  {:else if !view}<Skeleton kind="lines" rows={4} class="mt-4" />{/if}
   {#if view}
     {#if !view.email}
       <p class="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] text-muted">"My email" reaches nobody yet: add an email contact method above (or sign in through SSO with an email address).</p>

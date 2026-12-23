@@ -1,4 +1,6 @@
 <script>
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import { untrack, tick } from 'svelte'
   // Create or edit an app: source, services, cron jobs, databases, env, backup.
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
@@ -30,7 +32,7 @@
   const editing = !!id
 
   let loading = $state(editing)
-  let loadError = $state('')
+  let loadError = $state(null)
   let saving = $state(false)
   let serverError = $state('')
   let tried = $state(false)
@@ -294,7 +296,7 @@
 
   let cas = $state({}) // the saved client_auth CAs' facts per service (GET client_cas)
   function loadApp() {
-    loading = true; loadError = ''
+    loading = true; loadError = null
     for (const k of Object.keys(links)) links[k] = { ...links[k], on: false, role: '', ro: { ...links[k].ro, on: false } } // a reload starts from the stored links
     api.app(id).then(({ app: a, env_keys, service_env_keys, etag: et, client_cas }) => {
       etag = et ?? ''
@@ -330,7 +332,7 @@
       srcOpen = { build: srcSet('build').length > 0, release: srcSet('release').length > 0 }
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
       loading = false
-    }).catch((e) => { loadError = e.message; loading = false })
+    }).catch((e) => { loadError = e; loading = false })
   }
   if (editing) loadApp()
 
@@ -971,9 +973,9 @@
 </script>
 
 {#if loadError}
-  <div role="alert" class="card border-bad/40 p-4 text-bad">{loadError}</div>
+  <ErrorState error={loadError} retry={loadApp} what="the app" />
 {:else if loading}
-  <div class="space-y-4" aria-busy="true"><div class="h-8 w-60 animate-pulse rounded-lg bg-surface-2"></div><div class="h-64 animate-pulse rounded-xl bg-surface-2"></div></div>
+  <Skeleton rows={4} h="h-14" />
 {:else}
 <form onsubmit={save} novalidate class="pb-24">
   <div class="animate-rise">

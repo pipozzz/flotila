@@ -1,6 +1,9 @@
 <script>
   // One watch: its apps from the last check (current image → newest tag),
   // check now, dry run (anyone), retry failed rollouts, edit, delete.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import { api } from '../lib/api.js'
@@ -15,12 +18,13 @@
 
   let w = $state(null)
   let error = $state('')
+  let loadError = $state(null)
   let dry = $state(null) // result of a dry run, shown instead of the stored check
   let busy = $state('') // 'check' | 'dry' | 'retry' | 'delete'
   let delOpen = $state(false)
 
   async function load() {
-    try { w = await api.watch(name); error = '' } catch (e) { error = e.status === 404 ? `There is no watch ${name}, or you cannot see it.` : e.message }
+    try { w = await api.watch(name); loadError = null } catch (e) { loadError = e }
   }
   load()
   $effect(() => {
@@ -57,10 +61,13 @@
     <a href={href.watches()} class="hover:text-ink">Watches</a><Icon name="chevron" class="size-3 text-faint" /><span aria-current="page" class="text-ink">{name}</span>
   </nav>
 
-  {#if error && !w}
-    <p role="alert" class="mt-6 text-bad">{error}</p>
+  {#if loadError && w}<ErrorState error={loadError} retry={load} what="the watch" compact class="mt-4" />{/if}
+  {#if loadError?.status === 404 && !w}
+    <EmptyState icon="search" title="No watch {name}" text="It may have been deleted or renamed, or you cannot see it." class="mt-6">{#snippet action()}<a class="btn-outline" href={href.watches()}>Watches</a>{/snippet}</EmptyState>
+  {:else if loadError && !w}
+    <ErrorState error={loadError} retry={load} what="the watch" class="mt-6" />
   {:else if !w}
-    <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
       <div class="min-w-0 flex-1">

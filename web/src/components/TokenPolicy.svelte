@@ -1,6 +1,8 @@
 <script>
   // API tokens across users (admin): the cluster's maximum lifetime for
   // new tokens, and tokens nobody used for a while, with revoke.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -14,16 +16,18 @@
   let saving = $state(false)
   let days = $state(30)
   let unused = $state(null)
-  let error = $state('')
+  let settingsError = $state(null)
+  let settingsLoaded = $state(false)
+  let error = $state(null)
   let revoke = $state(null)
   let confirmOpen = $state(false)
   let busy = $state(false)
 
   async function loadSettings() {
-    try { maxDays = (await api.tokenSettings()).max_days ?? 0; maxInput = maxDays ? String(maxDays) : '' } catch (e) { error = e.message }
+    try { maxDays = (await api.tokenSettings()).max_days ?? 0; maxInput = maxDays ? String(maxDays) : ''; settingsError = null; settingsLoaded = true } catch (e) { settingsError = e }
   }
   async function loadUnused() {
-    try { unused = await api.unusedTokens(days); error = '' } catch (e) { error = e.message; unused ??= [] }
+    try { unused = await api.unusedTokens(days); error = null } catch (e) { error = e }
   }
   loadSettings()
   $effect(() => { days; loadUnused() })
@@ -54,6 +58,9 @@
   <h2 id="h-token-policy" class="text-[18px] font-semibold tracking-tight">API tokens</h2>
   <p class="mt-1 text-[13px] text-muted">How long new tokens may live, and tokens nobody has used for a while.</p>
 
+  {#if settingsError}<ErrorState error={settingsError} retry={loadSettings} what="the token lifetime" compact class="mt-4" />
+  {:else if !settingsLoaded}<Skeleton rows={1} h="h-12" class="mt-4" />
+  {:else}
   <form class="card mt-4 flex flex-wrap items-end gap-3 px-5 py-4" onsubmit={saveMax} novalidate>
     <div class="min-w-0 flex-1 basis-64">
       <label class="block text-[13px] font-medium" for="tp-max">Maximum lifetime</label>
@@ -68,6 +75,7 @@
       {#if maxErr}<p id="tp-max-err" class="mt-1 text-[12px] text-bad">{maxErr}</p>{/if}
     </div>
   </form>
+  {/if}
 
   <div class="mt-6 flex flex-wrap items-end gap-3">
     <h3 class="min-w-0 flex-1 text-[14px] font-medium">Unused tokens</h3>
@@ -77,11 +85,11 @@
       </select>
     </label>
   </div>
-  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
-  <ul class="card mt-3 divide-y divide-line overflow-hidden" aria-label="Unused tokens" aria-busy={unused === null}>
-    {#if unused === null}
-      <li class="px-5 py-4 text-[13px] text-faint">Loading…</li>
-    {:else}
+  {#if error}<ErrorState {error} retry={loadUnused} what="the unused tokens" compact class="mt-3" />{/if}
+  {#if unused === null}
+    {#if !error}<Skeleton rows={2} h="h-10" label="Loading unused tokens" class="mt-3" />{/if}
+  {:else}
+    <ul class="card mt-3 divide-y divide-line overflow-hidden" aria-label="Unused tokens">
       {#each unused as t (t.user + '/' + t.id)}
         <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
           <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
@@ -95,8 +103,8 @@
       {:else}
         <li class="px-5 py-6 text-center text-[13px] text-faint">Every token was used in the last {days} days.</li>
       {/each}
-    {/if}
-  </ul>
+    </ul>
+  {/if}
   <p class="mt-2 text-[12px] text-faint">Use is recorded at most once an hour. Tokens made before flotila recorded it count from their creation.</p>
 </section>
 

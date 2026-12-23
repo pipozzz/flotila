@@ -2,6 +2,7 @@
   // Point-in-time recovery of a postgres database with backup.pitr: the
   // window the archive covers, and a restore into a new database of the
   // same environment (the running one is never touched).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import { api } from '../lib/api.js'
@@ -14,11 +15,11 @@
   let { id, name } = $props()
 
   let win = $state(null)
-  let winErr = $state('')
+  let winErr = $state(null)
   let loading = $state(false)
   async function load() {
-    loading = true; winErr = ''
-    try { win = await api.pitrWindow(id) } catch (e) { winErr = e.message } finally { loading = false }
+    loading = true; winErr = null
+    try { win = await api.pitrWindow(id) } catch (e) { winErr = e } finally { loading = false }
   }
   $effect(() => { if (can.deploy(id)) load() })
 
@@ -74,7 +75,7 @@
     {#if !can.deploy(id)}
       <p class="mt-4 text-[13px] text-faint">Only deployers and admins can see the recovery window.</p>
     {:else if winErr}
-      <p class="mt-4 text-[13px] text-bad">{winErr}</p>
+      <ErrorState error={winErr} retry={load} what="the recovery window" compact class="mt-4" />
     {:else if !win}
       <p class="mt-4 flex items-center gap-2 text-[13px] text-faint"><Icon name="rotate" class="size-3.5 animate-spin" />Asking the backup repository…</p>
     {:else if !win.from}

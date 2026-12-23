@@ -21,7 +21,7 @@
   let error = $state('')
   let sel = $state(null) // { schema, name } of the open table
   let table = $state(null)
-  let tableErr = $state('')
+  let tableErr = $state(null)
   let tableLoading = $state(false)
 
   const num = (n) => (n ?? 0).toLocaleString('en')
@@ -50,8 +50,8 @@
   async function open(s, name) {
     sel = { schema: s, name }
     tableLoading = true
-    tableErr = ''
-    try { table = await api.dbSchemaTable(id, s, name) } catch (e) { table = null; tableErr = e.message } finally { tableLoading = false }
+    tableErr = null
+    try { table = await api.dbSchemaTable(id, s, name) } catch (e) { table = null; tableErr = e } finally { tableLoading = false }
   }
   const isSel = (t) => sel?.schema === t.schema && sel?.name === t.name
   const qualified = (s, n) => (pg && (s !== 'public' || (list?.schemas?.length ?? 0) > 1) ? `${s}.${n}` : n)
@@ -128,7 +128,7 @@
         <button type="button" class="btn-ghost ml-auto h-7 px-2 text-[12px]" onclick={() => copy(qualified(sel.schema, sel.name))}><Icon name="copy" class="size-3" />Copy name</button>
       </div>
       {#if tableErr}
-        <div role="alert" class="px-5 py-4 text-[13px] text-bad">{tableErr}</div>
+        <ErrorState error={tableErr} retry={() => open(sel.schema, sel.name)} what="the table" compact class="m-3" />
       {:else if tableLoading || !table}
         <div class="m-5 h-40 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
       {:else}

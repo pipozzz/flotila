@@ -2,6 +2,8 @@
   // The cluster's build image retention: how many of the newest build
   // images each app keeps (unless its source.keep_images says), on or off,
   // what the last hourly run deleted, and Run now.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -13,14 +15,16 @@
   let keep = $state('')
   let on = $state(true)
   let error = $state('')
+  let loadError = $state(null)
   let busy = $state('')
 
   const take = (r) => { st = r; keep = r.keep_images ? String(r.keep_images) : ''; on = !r.off }
   $effect(() => {
     if (!open) return
-    st = null; error = ''
-    api.imageRetention().then(take).catch((e) => (error = e.message))
+    st = null; error = ''; loadError = null
+    load()
   })
+  const load = () => api.imageRetention().then((r) => { take(r); loadError = null }).catch((e) => (loadError = e))
   async function save() {
     busy = 'save'; error = ''
     try { take(await api.putImageRetention({ keep_images: +keep || 0, off: !on })); toast('Image retention saved'); open = false }
@@ -37,9 +41,10 @@
 </script>
 
 <Modal bind:open title="Build image retention">
-  {#if !st && !error}
-    <div class="h-24 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
-  {:else if st}
+  {#if loadError}<ErrorState error={loadError} retry={load} what="the retention settings" compact class="mb-3" />{/if}
+  {#if !st}
+    {#if !loadError}<Skeleton kind="lines" rows={4} />{/if}
+  {:else}
     <p>Every hour flotila deletes old build images from the build registry: per app it keeps the newest ones and every image still in use (the live image, deploys you can roll back to, running instances, previews, builds not deployed yet). The build cache stays; the registry frees the layers at its garbage collection.</p>
     <div class="mt-4 grid gap-3">
       <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" bind:checked={on} class="accent-accent" />Delete old images every hour</label>

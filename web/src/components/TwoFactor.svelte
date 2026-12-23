@@ -1,6 +1,7 @@
 <script>
   // Own two-factor sign-in: set up with an authenticator app, recovery codes,
   // turn off. Only for a password session (the API refuses tokens).
+  import ErrorState from './ErrorState.svelte'
   import qrcode from 'qrcode-generator'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -9,7 +10,8 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let status = $state(null) // {enabled, recovery_left, has_password}
-  async function load() { try { status = await api.totp() } catch (e) { toast(e.message, 'bad') } }
+  let loadError = $state(null)
+  async function load() { try { status = await api.totp(); loadError = null } catch (e) { loadError = e } }
   load()
 
   // step: 'scan' → 'codes'
@@ -84,7 +86,7 @@
         {#if status?.enabled}<span class="chip !text-[11px] text-ok"><Icon name="shield" class="size-3" />On</span>{/if}
       </h2>
       <p class="mt-1 text-[13px] text-muted">
-        {#if status === null}…
+        {#if status === null}{loadError ? '' : '…'}
         {:else if status.enabled}
           A code from your authenticator app is needed after your password.
           {status.recovery_left} recovery {status.recovery_left === 1 ? 'code' : 'codes'} left.
@@ -102,6 +104,7 @@
       </div>
     {/if}
   </div>
+  {#if loadError}<ErrorState error={loadError} retry={load} what="your two-factor settings" compact class="mt-3" />{/if}
   {#if status && !status.enabled && !status.has_password}
     <p class="mt-3 text-[12.5px] text-faint">Your account has no password (single sign-on or tokens only), so there is nothing to add a second factor to.</p>
   {/if}

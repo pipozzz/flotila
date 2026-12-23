@@ -4,6 +4,7 @@
   // that moves only after the sink accepted a batch. Credentials are
   // write-only: the form shows which are set and keeps them when left
   // empty. Shows lag, failures and lost events per sink.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import { onDestroy } from 'svelte'
   import Icon from './Icon.svelte'
@@ -210,7 +211,11 @@
         {/if}
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{data === null ? (loadError ? '' : 'Loading…') : 'No sinks. The event log stays in flotila (the newest 10,000 events); add a sink to keep a copy in your SIEM or a bucket.'}</li>
+      {#if data === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No sinks. The event log stays in flotila (the newest 10,000 events); add a sink to keep a copy in your SIEM or a bucket.</li>
+      {/if}
     {/each}
   </ul>
 </section>

@@ -2,6 +2,8 @@
   // New or edited autoscaling group: the pool, how its servers are made
   // (Hetzner Cloud servers or DigitalOcean droplets, by the cloud account's
   // provider), how many, and when to add or remove one.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -45,7 +47,7 @@
   let drain = $state(600)
   let extraArgs = $state('')
   let loading = $state(true)
-  let loadError = $state('')
+  let loadError = $state(null)
 
   // Cloud accounts, and what the chosen one's project offers.
   let clouds = $state([])
@@ -91,9 +93,11 @@
     if (!network) { const n = hopts.networks.filter(netOK); if (n.length === 1) network = n[0].id }
   })
 
-  const ready = loadClouds().catch((e) => { loadError = e.message })
-  if (editing) {
-    Promise.all([api.group(id), ready]).then(([g]) => {
+  function loadForm() {
+    loading = true; loadError = null
+    const ready = loadClouds().catch((e) => { loadError = e })
+    if (!editing) return ready.then(() => (loading = false))
+    return Promise.all([api.group(id), ready]).then(([g]) => {
       name = g.name; enabled = g.enabled; pool = g.node_pool; cloud = g.cloud ?? ''
       serverTypes = g.hetzner?.server_types ?? []; location = g.hetzner?.location ?? ''; image = g.hetzner?.image ?? ''
       network = g.hetzner?.network ?? ''; firewalls = g.hetzner?.firewalls ?? []; sshKeys = g.hetzner?.ssh_keys ?? []
@@ -105,8 +109,9 @@
       upCPU = g.scale_up_cpu; upMem = g.scale_up_memory; downCPU = g.scale_down_cpu; downMem = g.scale_down_memory
       cooldown = g.cooldown_seconds; drain = g.drain_deadline_seconds; extraArgs = g.bootstrap_args ?? ''
       loading = false
-    }).catch((e) => { loadError = e.message; loading = false })
-  } else ready.then(() => (loading = false))
+    }).catch((e) => { loadError = e; loading = false })
+  }
+  loadForm()
 
   $effect(() => { if (+max < +min) max = +min })
   $effect(() => { desired = Math.max(+min, Math.min(+desired, +max)) })
@@ -175,9 +180,9 @@
   <p class="mt-1 max-w-2xl text-muted">New servers join the cluster on their own: their user data runs <span class="mono">bootstrap.sh --join</span> as a client of the pool. The cluster must have been bootstrapped with TLS (bootstrap.sh v0.3.0 or newer on the first node).</p>
 
   {#if loading}
-    <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else if loadError}
-    <p role="alert" class="mt-6 text-bad">{loadError}</p>
+    <ErrorState error={loadError} retry={loadForm} what="the autoscaling group" class="mt-6" />
   {:else}
     {#if serverError}
       <div role="alert" class="mt-6 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad"><Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span>{serverError}</span></div>

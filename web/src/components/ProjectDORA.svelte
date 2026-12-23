@@ -3,17 +3,17 @@
   // time for changes (commit to running), change failure rate and time to
   // restore, each with the previous window as the trend, per environment
   // and per week.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
 
   let { project } = $props()
   let days = $state(30)
   let d = $state(null)
-  let error = $state('')
-  $effect(() => {
-    const p = project, n = days
-    api.projectDORA(p, n).then((r) => { d = r; error = '' }).catch((e) => (error = e.message))
-  })
+  let error = $state(null)
+  const load = () => api.projectDORA(project, days).then((r) => { d = r; error = null }).catch((e) => (error = e))
+  $effect(() => { project; days; load() })
 
   const dur = (s) => {
     if (!s) return '–'
@@ -55,7 +55,8 @@
       <option value={90}>90 days</option>
     </select>
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the delivery metrics" compact class="mt-3" />{/if}
+  {#if !d && !error}<Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-2 lg:grid-cols-4" class="mt-5" />{/if}
   {#if d}
     <dl class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {#each tiles as t (t.key)}

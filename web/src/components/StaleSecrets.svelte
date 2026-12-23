@@ -3,6 +3,7 @@
   // apps and env groups that match the patterns and have not changed for
   // max_age_days are listed here, marked on the app's env card, alerted
   // (secret_stale) and in the digest. Key names and ages only, never values.
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import TagInput from './form/TagInput.svelte'
   import { api } from '../lib/api.js'
@@ -17,15 +18,16 @@
   let patterns = $state([])
   let busy = $state(false)
   let rep = $state(null)
-  let err = $state('')
+  let err = $state(null)
   $effect(() => {
     on = !!p.secrets
     days = p.secrets?.max_age_days ?? 90
     patterns = [...(p.secrets?.patterns ?? [])]
   })
+  const load = () => api.staleSecrets(p.name).then((r) => { rep = r; err = null }).catch((x) => { err = x })
   $effect(() => {
     void p.secrets
-    api.staleSecrets(p.name).then((r) => { rep = r; err = '' }).catch((x) => { err = x.message; rep = null })
+    load()
   })
   const editable = $derived(can.admin(p.name))
   const patErr = (v) => (/^[A-Za-z0-9_*?]{1,64}$/.test(v) ? '' : 'letters, digits, _, * and ?')
@@ -72,7 +74,7 @@
     <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
   {/if}
 
-  {#if err}<p class="mt-3 text-[12.5px] text-bad">{err}</p>{/if}
+  {#if err}<ErrorState error={err} retry={load} what="the secret ages" compact class="mt-3" />{/if}
   {#if rep?.configured}
     <div class="mt-4 border-t border-line pt-3">
       <p class="text-[12.5px] {rep.stale ? 'text-warn' : 'text-muted'}">{rep.stale ? `${rep.stale} key${rep.stale === 1 ? '' : 's'} older than ${rep.max_age_days} days` : `No secret is older than ${rep.max_age_days} days.`}</p>

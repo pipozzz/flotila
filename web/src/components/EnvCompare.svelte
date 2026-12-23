@@ -4,6 +4,8 @@
   // the source's image, optionally the services' cpu and memory and the
   // env keys the target lacks. A promotion is a PATCH of each target app,
   // so approvals, freezes, policies and signatures apply.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Toggle from './form/Toggle.svelte'
@@ -15,7 +17,7 @@
   let from = $state('')
   let to = $state('')
   let c = $state(null)
-  let error = $state('')
+  let error = $state(null)
   let open = $state({})
   $effect(() => {
     if (from || environments.length < 2) return
@@ -23,9 +25,12 @@
     to = environments.includes('production') ? 'production' : environments.find((e) => e !== from)
   })
   async function load() {
-    if (!from || !to || from === to) { c = null; return }
-    try { c = await api.compareEnvs(project, from, to); error = '' } catch (x) { error = x.message; c = null }
+    if (!from || !to || from === to) { c = null; error = null; return }
+    const key = `${project}/${from}/${to}`
+    if (key !== loaded) c = null
+    try { c = await api.compareEnvs(project, from, to); error = null; loaded = key } catch (x) { error = x }
   }
+  let loaded = ''
   $effect(() => { project; from; to; load() })
   function swap() { [from, to] = [to, from] }
 
@@ -98,7 +103,8 @@
   {:else if from === to}
     <p class="mt-4 text-[13px] text-muted">Pick two different environments.</p>
   {/if}
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if error}<ErrorState {error} retry={load} what="the comparison" compact class="mt-3" />{/if}
+  {#if !c && !error && from && to && from !== to}<Skeleton kind="lines" rows={4} class="mt-4" />{/if}
   {#if c}
     <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-muted">
       <span>{c.summary.same} same</span><span>{c.summary.different} different</span>

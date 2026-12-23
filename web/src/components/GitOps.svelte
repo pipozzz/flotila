@@ -4,6 +4,7 @@
   // the commit read last, what differs (drift), recent runs and the
   // plans of open pull requests that change the file; Sync now for
   // deployers, the config for admins.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -153,7 +154,7 @@
   </div>
   {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if g === null && !loadError}
-    <p class="px-5 py-4 text-[13px] text-faint" aria-busy="true">Loading…</p>
+    <Skeleton kind="lines" rows={2} class="px-5 py-4" />
   {:else if g && g.status === 'off'}
     <p class="px-5 py-4 text-[13px] text-muted">The project is changed through the UI, the API and <span class="mono">flotila apply</span>. {admin ? 'Follow a file to manage it from a repository instead.' : 'An admin can make it follow a file in a repository.'}</p>
   {:else if g}

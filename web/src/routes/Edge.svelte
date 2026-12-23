@@ -28,7 +28,7 @@
       edge = await api.edge(); error = null
       form = { acme_email: edge.settings.acme_email, trusted_proxies: edge.settings.trusted_proxies, client_ip_headers: edge.settings.client_ip_headers, access_log: !!edge.settings.access_log }
     } catch (e) { error = e }
-    try { routes = await api.edgeRoutes() } catch (e) { error ||= e; routes ??= { routes: [], tcp: [] } }
+    try { routes = await api.edgeRoutes() } catch (e) { error ||= e }
   }
   async function loadCerts(refresh) {
     certsLoading = true
@@ -192,7 +192,7 @@
                 <td class="px-3 py-2.5 text-right text-[12.5px]">{#if r.kind === 'status'}<span class="text-faint">control plane</span>{:else}<span class={r.running < r.count ? 'text-warn' : 'text-muted'}>{r.running}/{r.count}</span>{/if}</td>
               </tr>
             {:else}
-              <tr><td colspan="4" class="px-5 py-6 text-center text-muted">{routes === null ? 'Loading…' : filter ? 'Nothing matches.' : 'No domains yet: add one to a web service of an app.'}</td></tr>
+              <tr><td colspan="4" class="px-5 py-6 text-center text-muted">{routes === null ? (error ? 'Routes not loaded.' : 'Loading…') : filter ? 'Nothing matches.' : 'No domains yet: add one to a web service of an app.'}</td></tr>
             {/each}
           </tbody>
         </table>

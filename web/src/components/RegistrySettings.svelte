@@ -3,6 +3,8 @@
   // bootstrap.sh, read-only here), its domain, where it keeps
   // images (S3 such as Cloudflare R2, or the node's disk) and a test of the
   // bucket. Keys are write-only: empty fields keep the stored ones.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -15,15 +17,17 @@
   let busy = $state(false)
   let testing = $state(false)
   let tested = $state('')
+  let loadError = $state(null)
 
   $effect(() => {
     if (!open) return
-    st = null; error = ''; tested = ''
-    api.registrySettings().then((r) => {
-      st = r
-      f = { domain: r.domain, s3: !!r.bucket, endpoint: r.endpoint, region: r.region, bucket: r.bucket, access_key: '', secret_key: '' }
-    }).catch((e) => (error = e.message))
+    st = null; error = ''; tested = ''; loadError = null
+    load()
   })
+  const load = () => api.registrySettings().then((r) => {
+    st = r; loadError = null
+    f = { domain: r.domain, s3: !!r.bucket, endpoint: r.endpoint, region: r.region, bucket: r.bucket, access_key: '', secret_key: '' }
+  }).catch((e) => (loadError = e))
 
   function body() {
     if (!f.s3) return { domain: f.domain, endpoint: '', region: '', bucket: '', access_key: '', secret_key: '' }
@@ -48,9 +52,10 @@
 </script>
 
 <Modal bind:open title="Build registry settings" wide>
-  {#if !st && !error}
-    <div class="h-32 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
-  {:else if st}
+  {#if loadError}<ErrorState error={loadError} retry={load} what="the registry settings" compact class="mb-3" />{/if}
+  {#if !st}
+    {#if !loadError}<Skeleton kind="lines" rows={5} />{/if}
+  {:else}
     {#if st.address}
       <p>flotila runs the registry (zot) on the private address <span class="mono">{st.address}</span> (set by bootstrap.sh): builds push there and every node's Docker pulls from it over the cluster's private network. Two generated logins: one pushes, a read-only one pulls.</p>
     {:else}

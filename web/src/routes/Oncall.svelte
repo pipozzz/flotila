@@ -2,6 +2,7 @@
   // On-call: open incidents (acknowledge, resolve), schedules with who is
   // on call and their next two weeks, escalation policies, and where
   // acknowledge links point, and inbound alert endpoints.
+  import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
@@ -209,7 +210,9 @@
     {#if !schedules}
       {#if !error}<Skeleton rows={1} h="h-16" class="mt-3" />{/if}
     {:else if !schedules.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No schedules yet. A schedule says who is on call when: people take turns, daily or weekly, with layers for nights or weekends.</p>
+      <EmptyState icon="calendar" title="No schedules yet" text="A schedule says who is on call when: people take turns, daily or weekly, with layers for nights or weekends." doc="https://flotila.dev/guide/notifications#on-call-and-escalation" class="mt-3">
+        {#snippet action()}{#if adminAny}<button type="button" class="btn-primary" onclick={() => { schedEdit = null; schedOpen = true }}><Icon name="plus" class="size-3.5" />New schedule</button>{/if}{/snippet}
+      </EmptyState>
     {:else}
       <div class="mt-3 grid gap-3">
         {#each schedules as sc (sc.id)}
@@ -279,7 +282,9 @@
     {#if !policies}
       {#if !error}<Skeleton rows={2} h="h-10" class="mt-3" />{/if}
     {:else if !policies.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">No policies yet. A policy says whom to page first and whom next when nobody acknowledges; pick it in an alert rule.</p>
+      <EmptyState icon="siren" title="No escalation policies yet" text="A policy says whom to page first and whom next when nobody acknowledges; pick it in an alert rule." doc="https://flotila.dev/guide/notifications#on-call-and-escalation" class="mt-3">
+        {#snippet action()}{#if adminAny}<button type="button" class="btn-primary" onclick={() => { polEdit = null; polOpen = true }}><Icon name="plus" class="size-3.5" />New policy</button>{/if}{/snippet}
+      </EmptyState>
     {:else}
       <ul class="card mt-3 divide-y divide-line">
         {#each policies as p (p.id)}

@@ -1,6 +1,7 @@
 <script>
   // "Export as code": the project as flotila.yaml (or JSON), to copy, download,
   // or carry on to the plan page. Secrets come back as null (= keep).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
@@ -12,16 +13,16 @@
   let open = $state(false)
   let format = $state('yaml')
   let text = $state('')
-  let error = $state('')
+  let error = $state(null)
   let loading = $state(false)
 
-  $effect(() => {
-    if (!open) return
+  const load = () => {
     const f = format
-    loading = true; error = ''
-    api.exportProject(project, f).then((t) => { if (format === f) text = f === 'json' ? pretty(t) : t })
-      .catch((e) => (error = e.message)).finally(() => (loading = false))
-  })
+    loading = true; error = null
+    return api.exportProject(project, f).then((t) => { if (format === f) text = f === 'json' ? pretty(t) : t })
+      .catch((e) => (error = e)).finally(() => (loading = false))
+  }
+  $effect(() => { if (open) load() })
   const pretty = (t) => { try { return JSON.stringify(JSON.parse(t), null, 2) + '\n' } catch { return t } }
   const file = $derived(format === 'json' ? 'flotila.json' : 'flotila.yaml')
   function download() {
@@ -53,7 +54,7 @@
     </div>
   </div>
   {#if error}
-    <p role="alert" class="mt-3 rounded-lg border border-bad/40 bg-bad/5 px-3 py-2 text-[13px] text-bad">{error}</p>
+    <ErrorState {error} retry={load} what="the export" compact class="mt-3" />
   {:else}
     <pre class="mono mt-3 max-h-[50vh] min-h-40 overflow-auto rounded-xl border border-line bg-surface-2 p-4 text-[12px] leading-relaxed text-ink {loading ? 'opacity-50' : ''}" aria-busy={loading}>{text}</pre>
   {/if}

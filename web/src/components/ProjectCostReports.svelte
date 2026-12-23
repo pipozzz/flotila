@@ -2,6 +2,8 @@
   // Monthly cost reports (project admins): last months' reserved and used
   // cost per environment and app, from hourly samples of the estimate,
   // with the budget; JSON view, CSV download, the running month now.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -12,30 +14,36 @@
   let months = $state([])
   let month = $state('')
   let r = $state(null)
-  let error = $state('')
+  let error = $state(null)
+  let listed = $state(false)
   let busy = $state(false)
   let all = $state(false)
 
+  const loadList = () => api.costReports(project).then((l) => {
+    months = l.projects.find((x) => x.project === project)?.months ?? []
+    month = months[0] ?? ''
+    if (!month) r = null
+    listed = true; error = null
+  }).catch((e) => (error = e))
+  const loadMonth = () => {
+    const m = month
+    r = null
+    error = null
+    return api.costReport(project, m).then((x) => { if (m === month) r = x }).catch((e) => (error = e))
+  }
   $effect(() => {
     project
     if (!can.admin(project)) return
-    api.costReports(project).then((l) => {
-      months = l.projects.find((x) => x.project === project)?.months ?? []
-      month = months[0] ?? ''
-      if (!month) r = null
-    }).catch((e) => (error = e.message))
+    loadList()
   })
   $effect(() => {
     if (!month) return
-    const m = month
-    r = null
-    error = ''
-    api.costReport(project, m).then((x) => { if (m === month) r = x }).catch((e) => (error = e.message))
+    loadMonth()
   })
 
   async function generate() {
     busy = true
-    try { r = await api.generateCostReport(project); month = ''; error = '' } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+    try { r = await api.generateCostReport(project); month = ''; error = null } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
   async function download() {
     try { await api.downloadCostReport(project, month) } catch (e) { toast(e.message, 'bad') }
@@ -70,8 +78,10 @@
       {#if r}<button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" onclick={download}><Icon name="download" class="size-3.5" />CSV</button>{/if}
     </div>
   </div>
-  {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
-  {#if !months.length && !r && !error}
+  {#if error}<ErrorState {error} retry={listed ? loadMonth : loadList} what={listed ? 'the report' : 'the cost reports'} compact class="mt-3" />{/if}
+  {#if !listed && !r}
+    {#if !error}<Skeleton rows={2} h="h-10" class="mt-4" />{/if}
+  {:else if !months.length && !r && !error}
     <p class="mt-4 rounded-lg border border-dashed border-line px-4 py-3 text-[13px] text-muted">No reports yet. With the cluster's prices set, the project's cost is sampled every hour; the first report shows up within the hour.</p>
   {:else if r}
     <div class="mt-4 flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -144,7 +154,7 @@
       <ul class="mt-3 grid gap-0.5 text-[12px] text-faint">{#each r.notes as n (n)}<li>{n}</li>{/each}</ul>
     {/if}
   {:else if !error}
-    <div class="mt-5 h-20 animate-pulse rounded-lg bg-surface-2"></div>
+    <Skeleton rows={2} h="h-10" class="mt-4" />
   {/if}
 </section>
 {/if}

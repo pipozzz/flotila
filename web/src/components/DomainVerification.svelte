@@ -3,6 +3,8 @@
   // domains a verified claim of their project covers (Project page →
   // Domains) or names under a free suffix; the domains in use when it is
   // turned on become grandfathered claims.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
@@ -11,12 +13,13 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let set = $state(null)
-  let loadError = $state('')
+  let loadError = $state(null)
   let require = $state(false)
   let suffixes = $state('')
   let saving = $state(false)
   function fill(s) { set = s; require = !!s.require; suffixes = (s.free_suffixes ?? []).join(' ') }
-  api.domainSettings().then(fill).catch((e) => (loadError = e.message))
+  const load = () => api.domainSettings().then((s) => { fill(s); loadError = null }).catch((e) => (loadError = e))
+  load()
 
   const list = $derived(suffixes.split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean))
   const re = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/
@@ -38,7 +41,8 @@
 <section class="mt-10" aria-labelledby="h-dver">
   <h2 id="h-dver" class="text-[18px] font-semibold tracking-tight">Domain verification</h2>
   <p class="mt-1 max-w-2xl text-[13px] text-muted">Make projects prove a domain with a TXT record (<span class="mono">_flotila-challenge.&lt;domain&gt;</span>) before their apps use it, so the edge never serves, or asks a certificate for, a name a project does not control. Each project lists its domains in its settings.</p>
-  {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
+  {#if loadError}<ErrorState error={loadError} retry={load} what="the domain settings" compact class="mt-4" />
+  {:else if !set}<Skeleton rows={2} h="h-12" class="mt-4" />{/if}
   {#if set}
     <form class="card mt-4 grid gap-4 p-5" onsubmit={save} novalidate>
       <div class="flex items-start gap-3">

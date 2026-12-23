@@ -281,7 +281,11 @@ Every page and card shows the same three states:
   [read-only](/guide/upgrading) that saving comes back in a moment, and
   other 503s (Nomad without a leader, a component not running) to try
   again shortly. A page for admins opened by someone else says which
-  role it takes instead of falling back to the overview.
+  role it takes instead of falling back to the overview, and a rollout,
+  watch, check, status page, incident or autoscaling group that does not
+  exist (404) says so with a link back to its list. Inside a card or a
+  dialog the error is one line with Retry, and a form whose settings did
+  not load is not shown, so saving cannot overwrite them with empty values.
 
 The demo can answer with errors and slowly, to see these states without
 breaking a cluster:

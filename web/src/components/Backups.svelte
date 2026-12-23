@@ -101,14 +101,14 @@
   let typed = $state('')
   let busy = $state(false)
   let mask = $state(false) // databases: run the source's masking rules after
-  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'dbs'; only = false; tables = null; tablesErr = ''; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
+  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'dbs'; only = false; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
 
   // ---- only these tables (postgres, mysql, mariadb) ----
   const tableKinds = ['postgres', 'mysql', 'mariadb']
   const byTable = $derived(o.kind === 'dbs' && tableKinds.includes(o.engine))
   let only = $state(false)
   let tables = $state(null) // the snapshot's tables
-  let tablesErr = $state('')
+  let tablesErr = $state(null)
   let tablesBusy = $state(false)
   let chosen = $state([])
   let tableQ = $state('')
@@ -116,8 +116,8 @@
   let replace = $state(false)
   async function loadTables() {
     if (tables || tablesBusy) return
-    tablesBusy = true; tablesErr = ''
-    try { tables = (await api.backupTables(o.id, pick.id, from, repo)).tables } catch (e) { tablesErr = e.message } finally { tablesBusy = false }
+    tablesBusy = true; tablesErr = null
+    try { tables = (await api.backupTables(o.id, pick.id, from, repo)).tables } catch (e) { tablesErr = e } finally { tablesBusy = false }
   }
   $effect(() => { if (only && pick) untrack(loadTables) })
   const shownTables = $derived((tables ?? []).filter((t) => !tableQ || t.toLowerCase().includes(tableQ.toLowerCase())))
@@ -279,7 +279,7 @@
             {#if tablesBusy}
               <p class="flex items-center gap-2 text-[13px] text-faint"><Icon name="rotate" class="size-3.5 animate-spin" />Reading the tables in this backup…</p>
             {:else if tablesErr}
-              <p class="text-[13px] text-bad">{tablesErr}</p>
+              <ErrorState error={tablesErr} retry={loadTables} what="the tables in this backup" compact />
             {:else if tables}
               <div class="flex items-center gap-2">
                 <label class="sr-only" for="rs-tq">Filter tables</label>

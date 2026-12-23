@@ -2,6 +2,7 @@
   // Env groups of a project: shared variables apps take by name (one secret,
   // many apps). A group is for every environment or for one; values are
   // write-only. Saving a group redeploys the apps whose env changed.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -111,7 +112,11 @@
         </div>
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{groups === null ? 'Loading…' : 'No env groups. Each app has its own variables.'}</li>
+      {#if groups === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No env groups. Each app has its own variables.</li>
+      {/if}
     {/each}
   </ul>
 </section>

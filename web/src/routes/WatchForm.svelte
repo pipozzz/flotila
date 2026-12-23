@@ -1,6 +1,8 @@
 <script>
   // New or edited image watch: which apps (label selector), which tags count
   // (policy), what then (notify or roll out at a pace), how often.
+  import ErrorState from '../components/ErrorState.svelte'
+  import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
@@ -29,10 +31,11 @@
   let backup = $state(true)
   let everyMin = $state(360)
   let loading = $state(editing)
-  let loadError = $state('')
+  let loadError = $state(null)
 
-  if (editing) {
-    api.watch(id).then((w) => {
+  function loadWatch() {
+    loading = true; loadError = null
+    return api.watch(id).then((w) => {
       name = w.name
       selLabels = labelsToTags(w.selector?.labels)
       selProject = w.selector?.project ?? ''
@@ -41,8 +44,9 @@
       firstBatch = w.rollout?.first_batch || 1; batchSize = w.rollout?.batch_size || 2
       waitSeconds = w.rollout?.wait_seconds ?? 300; backup = !!w.rollout?.backup
       loading = false
-    }).catch((e) => { loadError = e.message; loading = false })
+    }).catch((e) => { loadError = e; loading = false })
   }
+  if (editing) loadWatch()
 
   const envOptions = $derived([...new Set(fleet.projects.filter((p) => !selProject || p.name === selProject).flatMap((p) => p.environments))].sort())
   $effect(() => { if (selEnv && !envOptions.includes(selEnv)) selEnv = '' })
@@ -95,9 +99,9 @@
   {#if !can.deployAny()}
     <p class="mt-6 text-muted">Creating and changing watches needs the deployer role.</p>
   {:else if loading}
-    <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+    <Skeleton rows={3} class="mt-6" />
   {:else if loadError}
-    <p role="alert" class="mt-6 text-bad">{loadError}</p>
+    <ErrorState error={loadError} retry={loadWatch} what="the watch" class="mt-6" />
   {:else}
     {#if serverError}
       <div role="alert" class="mt-6 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad"><Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span>{serverError}</span></div>

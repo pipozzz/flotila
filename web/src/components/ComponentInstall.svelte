@@ -1,6 +1,8 @@
 <script>
   // Install or change a platform component from its job file: the job's
   // variables, a preview of what Nomad would change, then apply.
+  import ErrorState from './ErrorState.svelte'
+  import Skeleton from './Skeleton.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
@@ -13,15 +15,17 @@
   let plan = $state(null)
   let planning = $state(false)
   let applying = $state(false)
+  let loadError = $state(null)
 
   $effect(() => {
     if (!open || !key) return
-    form = null; plan = null; error = ''
-    api.componentInstall(key).then((f) => {
-      form = f
-      values = Object.fromEntries(f.variables.map((v) => [v.name, v.value]))
-    }).catch((e) => (error = e.message))
+    form = null; plan = null; error = ''; loadError = null
+    load()
   })
+  const load = () => api.componentInstall(key).then((f) => {
+    form = f; loadError = null
+    values = Object.fromEntries(f.variables.map((v) => [v.name, v.value]))
+  }).catch((e) => (loadError = e))
   // A change of a value makes the preview stale.
   $effect(() => { JSON.stringify(values); plan = null })
 
@@ -42,9 +46,10 @@
 </script>
 
 <Modal bind:open title={form ? `${form.installed ? 'Settings of' : 'Install'} ${form.title}` : 'Component'} wide>
-  {#if !form && !error}
-    <div class="h-32 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
-  {:else if form}
+  {#if loadError}<ErrorState error={loadError} retry={load} what="the component" compact class="mb-3" />{/if}
+  {#if !form}
+    {#if !loadError}<Skeleton kind="lines" rows={5} />{/if}
+  {:else}
     <p>From <code class="mono">{form.file}</code> of this flotila release, with these variables.</p>
     {#if form.updates?.length}
       <div class="mt-2 rounded-lg border border-info/30 bg-info/5 p-2.5 text-[12.5px]">

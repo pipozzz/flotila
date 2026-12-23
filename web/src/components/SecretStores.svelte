@@ -3,6 +3,7 @@
   // Infisical. Env values reference their secrets as
   // ${{secret:<store>:<path>#<key>}}; flotila fetches them before each
   // deploy (and every refresh_minutes). Credentials are write-only.
+  import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -135,7 +136,11 @@
         </div>
       </li>
     {:else}
-      <li class="px-5 py-8 text-center text-[13px] text-faint">{stores === null ? 'Loading…' : 'No secret stores. Env values are kept by flotila.'}</li>
+      {#if stores === null}
+        {#if !loadError}<li class="px-5 py-4"><Skeleton kind="lines" rows={2} /></li>{/if}
+      {:else}
+        <li class="px-5 py-8 text-center text-[13px] text-faint">No secret stores. Env values are kept by flotila.</li>
+      {/if}
     {/each}
   </ul>
 </section>

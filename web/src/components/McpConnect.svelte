@@ -1,6 +1,7 @@
 <script>
   // How to connect an AI agent to the MCP endpoint, and the tools this
   // user's role gets (asked from the endpoint itself).
+  import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Copy from './Copy.svelte'
   import { api } from '../lib/api.js'
@@ -10,8 +11,9 @@
   const json = JSON.stringify({ mcpServers: { flotila: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer <token>' } } } }, null, 2)
 
   let tools = $state(null)
-  let error = $state('')
-  api.mcpTools().then((t) => (tools = t)).catch((e) => { error = e.message; tools = [] })
+  let error = $state(null)
+  const load = () => api.mcpTools().then((t) => { tools = t; error = null }).catch((e) => { error = e })
+  load()
   let showJson = $state(false)
 </script>
 
@@ -25,7 +27,7 @@
   {#if showJson}
     <div class="mt-1.5 flex items-start gap-1"><pre class="mono min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-surface p-2 text-[11.5px]">{json}</pre><Copy text={json} label="Copy config" /></div>
   {/if}
-  {#if error}<p class="mt-2 text-bad">{error}</p>
+  {#if error}<ErrorState {error} retry={load} what="the tools for your role" compact class="mt-2" />
   {:else if tools?.length}
     <p class="mt-2 text-muted">Tools for your role:</p>
     <ul class="mt-1 flex flex-wrap gap-1">
