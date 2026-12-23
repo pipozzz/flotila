@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,7 +25,14 @@ func TestEdgeTickets(t *testing.T) {
 	if _, err := s.readTicket(v, "code", "a.example.com", now.Add(2*time.Minute)); err == nil {
 		t.Fatal("expired ticket accepted")
 	}
-	if _, err := s.readTicket(v[:len(v)-2]+"xx", "code", "a.example.com", now); err == nil {
+	// Change the signature's first character (the last ones of unpadded
+	// base64 may carry no bits, so replacing them can leave it unchanged).
+	i := strings.LastIndex(v, ".") + 1
+	c := byte('A')
+	if v[i] == c {
+		c = 'B'
+	}
+	if _, err := s.readTicket(v[:i]+string(c)+v[i+1:], "code", "a.example.com", now); err == nil {
 		t.Fatal("forged signature accepted")
 	}
 }
