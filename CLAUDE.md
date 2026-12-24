@@ -293,7 +293,7 @@ template registries (index.json at a URL or a GitHub repository at a ref,
 sha256 per file, optional ed25519 signature, cached in
 `flotila/template-cache/`, refs `registry:name`, a registry template
 replaces a built-in one of the same name; `templates/registry.go`,
-`server/templateregistries.go`, `flotila templates index|keygen`); `flotila.yaml`
+`server/templateregistries.go`, `flotila templates index|keygen`; `#/templates?deploy=<ref>` opens Use… for a template, linked from the official registry's website pipozzz.github.io/flotila-templates); `flotila.yaml`
 export/plan/apply (GitOps: a project follows the file in a repository
 of a GitHub/GitLab/Gitea connection or a URL, planned on push and every
 interval, applied in mode apply as `gitops:<project>`, drift reported,

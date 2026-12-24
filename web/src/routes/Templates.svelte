@@ -15,6 +15,10 @@
   import { toast } from '../lib/toast.svelte.js'
   import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf } from '../lib/templates.svelte.js'
 
+  // deploy: a template ref from the address (#/templates?deploy=official:ghost),
+  // as the registry's website links it: Use… opens for it once the list is in.
+  let { deploy = '' } = $props()
+
   loadTemplates(true)
   const builtinsAll = $derived((tpl.list ?? []).filter((t) => sourceLabel(t) === 'built-in'))
   const builtins = $derived(builtinsAll.filter((t) => !t.shadowed_by))
@@ -29,6 +33,33 @@
   let where = $state('')
   const targets = $derived(fleet.projects.flatMap((p) => p.environments.map((e) => `${p.name}/${e}`)))
   function openUse(t) { useOf = t; where = targets[0] ?? ''; useOpen = true }
+  // The ref as given, else a registry template of that name from a registry
+  // named otherwise; never a built-in or custom one for a registry ref.
+  function findRef(ref) {
+    const list = tpl.list ?? []
+    const exact = list.find((t) => refOf(t) === ref)
+    if (exact || !ref.includes(':')) return exact
+    const name = ref.slice(ref.indexOf(':') + 1)
+    return list.find((t) => t.name === name && !['built-in', 'custom'].includes(sourceLabel(t)))
+  }
+  let missing = $state('')
+  // A registry this cluster has but without that template: refresh it; the
+  // official one missing: add it.
+  const missingHint = $derived.by(() => {
+    const reg = missing.includes(':') ? missing.slice(0, missing.indexOf(':')) : ''
+    if (!reg) return ''
+    if ((tpl.list ?? []).some((t) => t.source === reg)) return can.admin() ? ` Refresh the registry ${reg} under Registries below: the template may be newer than its last refresh.` : ''
+    if (reg === 'official') return can.admin() ? ' Add the official registry under Registries below, then open the link again.' : ' An admin can add the official registry.'
+    return ''
+  })
+  let handled = ''
+  $effect(() => {
+    if (!deploy || !tpl.list || handled === deploy) return
+    handled = deploy
+    const t = findRef(deploy)
+    missing = t ? '' : deploy
+    if (t && can.deployAny()) openUse(t)
+  })
   function doUse() { const [p, e] = where.split('/'); useOpen = false; go(href.fromTemplate(p, e, refOf(useOf))) }
 
   // ---- view / edit ----
@@ -90,6 +121,11 @@
     </div>
     {#if can.admin()}<button type="button" class="btn-primary" onclick={() => openNew()}><Icon name="plus" class="size-3.5" />New template</button>{/if}
   </div>
+  {#if missing}
+    <div class="mt-4 rounded-xl border border-warn/40 bg-warn/10 p-4 text-[13px]" role="status">
+      <p>The template <span class="mono">{missing}</span> is not in this cluster.{missingHint}</p>
+    </div>
+  {/if}
   {#if tpl.error && tpl.list}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" compact class="mt-4" />{/if}
 
   {#if !tpl.list}

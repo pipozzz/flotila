@@ -429,7 +429,7 @@
         {:else if cur.name === 'setup' && can.admin()}
           <Setup step={cur.step} />
         {:else if cur.name === 'templates'}
-          <Templates />
+          <Templates deploy={cur.deploy} />
         {:else if cur.name === 'tplDeploy'}
           {#key cur.project + '/' + cur.env}<TemplateDeploy project={cur.project} env={cur.env} template={cur.template} />{/key}
         {:else if cur.name === 'rolloutForm' && can.deployAny()}
