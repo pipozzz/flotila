@@ -59,6 +59,13 @@ environments:
   [optimistic concurrency](/reference/api#optimistic-concurrency-and-idempotency-keys). It goes through the normal API (validation,
   roles, audit log) and stops at the first failure. Project changes and
   deleting databases need the admin role.
+- Apps are saved after the apps of their environment that their env or
+  config files [reference](/guide/env#references) (`${{api.URL}}`,
+  `${{api.HOSTPORT}}`) and after the app a `source.from_app` follows, so a
+  file (or a [template](/guide/templates)) can create apps that talk to
+  each other in one apply. Two apps that reference each other cannot be
+  created together: the first save fails on the reference to the missing
+  one.
 - `protected` lists the project's [protected environments](/guide/approvals)
   (left out: kept). A deployer's changes there are not applied: each
   waits for an approval, `flotila apply` lists them as `waits`, and
