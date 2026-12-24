@@ -24,6 +24,9 @@ test/bootstrap/fresh.sh              # alone: three servers as a new user builds
                                      # an uploaded site built and run on every node, edge, --rotate-token)
 test/bootstrap/hostbinds.sh          # alone: one node without Docker bind mounts: a volume backed up and
                                      # restored through its alias, volume usage, --host-binds (LOGS_MAX_DISK_MB=1000 on a small disk)
+test/bootstrap/upgrade-binds.sh      # alone: two servers on release FROM (0.31.0) with an app's volume backups,
+                                     # postgres, central logs and CrowdSec, upgraded node by node to the checkout
+                                     # (no bind mounts): groups, health check, alias backups, an old snapshot restored
 test/bootstrap/single.sh             # alone (not after up.sh): one node with only a public address:
                                      # preflight, single-node mode on flotila0, summary, restart, --private-ip
 ```
@@ -42,6 +45,21 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
 - Nomad CLI on a node: `docker exec -it bs1 bash -l` (sets `NOMAD_ADDR`
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
+
+## Results (2026-12-24, upgrading v0.31.0 to no bind mounts, `upgrade-binds.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+Two servers from v0.31.0's bootstrap.sh (`LOGS_MAX_DISK_MB=1000`), an app with `backup.kind: volumes` (busybox writing `/data/f`), postgres with backups, central logs and CrowdSec; then the checkout's bootstrap.sh on bs1, then on bs2 (#639).
+
+| Scenario | Result |
+|---|---|
+| v0.31.0 | binds on both nodes; log collector `collector` and CrowdSec `agent` on both; the backup binds the volume's host path; app and database snapshots |
+| bs1 re-run (15 s) | every replica on the checkout, bs1 without binds, bs2 still with; `host_binds` warn; bs1 runs `collector-docker-volume` + `agent-docker-volume`, bs2 still the bind groups |
+| bs2 re-run (4 s) | `host_binds` ok; both nodes on the `*-docker-volume` groups; CrowdSec healthy with 2 agents |
+| Apps | the app's and the database's allocations from before the upgrade still running; the row there |
+| Volume backup | re-rendered with the alias `flotila-vol-<id>`, no bind; a new snapshot at the same path `/data/files/data/f` (one path set for old and new), the old snapshot still listed; database backup runs |
+| Restore of the snapshot taken on v0.31.0 | succeeded, the file back to v1 |
+| Found and fixed | (1) CrowdSec's jobs were registered only by `PUT /api/crowdsec`, so the agents kept v0.31's bind-only group and failed once binds were off: they are now in the platform jobs' re-render (spec hash in their meta). (2) After bs2's re-run Nomad started the `*-docker-volume` groups there but left the old `collector` and `agent` allocations running (a node meta change does not stop allocations of a system job's group whose constraint no longer holds): two collectors storing every line twice. The re-render tick now stops such an allocation once the node runs its own group (stopped about 4 min after). (3) The alias of bs2's volume, created right after bs2's client restarted, was still `pending` after the 5 s `ensureAlias` waited: the run failed and the backup job kept its bind for the 30-minute retry, so the first backup after the upgrade failed. It now waits up to 30 s |
+| Notes | above 90% host disk Nomad removes finished allocations at once and the backup listing fails ("the allocation's files are gone"): run it with free space |
 
 ## Results (2026-12-23, security checks of v0.27, `security.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 

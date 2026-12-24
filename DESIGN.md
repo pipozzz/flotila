@@ -432,7 +432,17 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   same. Nodes not set up again keep bind mounts: volume jobs choose per
   node from the plugin attribute (the re-render loop runs again when the
   set of such nodes changes), system jobs have a group per mode chosen by
-  the node meta `flotila_docker_volume`.
+  the node meta `flotila_docker_volume`. CrowdSec's jobs are in the
+  re-render too (they were registered only by the setting's PUT, so an
+  upgraded cluster kept agents with only the bind group, #639). When a
+  node's meta flips, Nomad places the new group there but does not stop
+  the old group's allocation (constraints are checked again only for a
+  new job version), so two collectors would store every line twice: the
+  re-render tick stops an allocation of the other mode on a node that
+  already runs its own (`server/socketgroups.go`). A new alias right
+  after the node's client restarted stays pending for seconds, so
+  `ensureAlias` waits up to 30 s (else the backup stayed bound for the
+  30-minute retry and failed).
   An update is installing this release's file again: a component is
   behind when its job's images differ from those of the file parsed with
   its current values (parsing is cached per file and values, the page

@@ -300,7 +300,11 @@ Nodes set up by an older bootstrap.sh keep bind mounts until it runs
 there again: the jobs fall back to binding the paths on those nodes (the
 control plane reads the node's plugin, the jobs the node meta
 `flotila_docker_volume`), and the **Bind mounts of host paths** health
-check lists them.
+check lists them. When bootstrap.sh runs again on such a node, Nomad
+starts the log collector's and the CrowdSec agent's `*-docker-volume`
+group there, and the control plane stops the bind group's allocation on
+that node within five minutes, once the new one runs. The volume backups
+on the node are rendered again with its aliases.
 
 The old app backup kind `volume` (any host path, set by a global admin
 only) cannot work without bind mounts: run bootstrap.sh with

@@ -70,6 +70,9 @@ func (s *Server) systemVolumes() (map[string]*api.HostVolumeStub, error) {
 	return out, nil
 }
 
+// aliasReadyTries: how often ensureAlias reads a new alias (0.5 s apart).
+const aliasReadyTries = 60
+
 // ensureAlias makes the alias name on the node for source (a volume ID or
 // render.AliasAll) unless it exists, and returns its directory. existing:
 // systemVolumes, or nil to read them.
@@ -114,7 +117,10 @@ func (s *Server) ensureAlias(existing map[string]*api.HostVolumeStub, name, node
 		if hv.HostPath != "" && hv.State == api.HostVolumeStateReady {
 			return hv.HostPath, nil
 		}
-		if i == 10 {
+		// Up to 30 s: right after bootstrap.sh restarted a node's client
+		// (which is when the node gets the plugin and the re-render runs),
+		// a new alias stays pending for a while (#639).
+		if i == aliasReadyTries {
 			return "", fmt.Errorf("volume alias %s is not ready (%s)", name, hv.State)
 		}
 		time.Sleep(500 * time.Millisecond)

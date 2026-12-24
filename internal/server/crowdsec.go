@@ -280,9 +280,17 @@ func (s *Server) putCrowdSec(w http.ResponseWriter, r *http.Request) {
 	s.getCrowdSec(w, r)
 }
 
+// crowdsecJobs renders the Local API and agent jobs of the setting,
+// stamped with their spec hash: after an upgrade the re-render
+// (rerender.go) registers them again when this release renders them
+// otherwise (the agents' groups per node since #589, a new image).
+func crowdsecJobs(c *store.CrowdSec) []*api.Job {
+	o := render.CrowdSecOpts{Image: CrowdSecImage, Community: c.Community}
+	return []*api.Job{render.Stamp(render.CrowdSecLAPI(o)), render.Stamp(render.CrowdSecAgent(o))}
+}
+
 // applyCrowdSec makes the jobs and the edge match the setting.
 func (s *Server) applyCrowdSec(c *store.CrowdSec) error {
-	o := render.CrowdSecOpts{Image: CrowdSecImage, Community: c.Community}
 	if !c.Enabled {
 		// The edge drops the bouncer first, then the LAPI goes.
 		if err := s.store.SetEdgeVar(crowdsecEdgeItem, ""); err != nil {
@@ -305,7 +313,7 @@ func (s *Server) applyCrowdSec(c *store.CrowdSec) error {
 	if err := s.store.PutJobVar(render.SystemNamespace, render.CrowdSecAgentJob, map[string]string{"AGENT_PASSWORD": c.Password}); err != nil {
 		return fmt.Errorf("agent variable: %w", err)
 	}
-	for _, j := range []*api.Job{render.CrowdSecLAPI(o), render.CrowdSecAgent(o)} {
+	for _, j := range crowdsecJobs(c) {
 		if _, _, err := s.nomad.Jobs().Register(j, sysNS); err != nil {
 			return fmt.Errorf("run %s: %w", *j.ID, err)
 		}
