@@ -13,6 +13,53 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-24
+
+Apps that work together, made easier: a service can wait for another
+app's service before it starts, references are picked from a list
+instead of typed from memory, and templates can offer optional parts
+(Immich's machine learning is the first).
+
+### Breaking / action needed
+
+- None. The CrowdSec agent job is re-registered once after the upgrade
+  (platform jobs re-rendered) to get its new wait for the Local API.
+
+### Added
+
+- A service's `depends_on` may name a service of another app in the same
+  environment (`{app, service}`, or `"api.web"`; without a service the
+  app's first one with a port): the start waits until it is healthy in
+  Consul. Missing apps, services without a port and cycles across apps
+  are refused at save. An app whose env or files reference another app's
+  address waits for it while that app is still starting. Apply saves
+  apps after the ones they wait for; compose `depends_on` on a service
+  that became another app maps to it; explain names the apps to check;
+  the service form's "Start after" offers "Another app's service…";
+  Terraform `services.depends_on.app` (#649).
+- Insert reference: next to env values (app form, a service's env, the
+  Settings tab's inline edit, env groups) and config file contents, a
+  searchable list of what the environment offers (apps' env keys,
+  `URL`/`DOMAIN`, service addresses, databases' parts, secret stores)
+  inserts the reference at the cursor; references typed by hand that
+  would not resolve are flagged with the save's message. The list is
+  `GET /api/projects/{p}/references?environment=` (viewer, names only)
+  (#648).
+- Templates: a param's `options` (a select in the UI, the value checked),
+  `when: "${param}"` on apps and databases, and `{when, value, else}` env
+  values. The Immich template's `machine_learning` param adds the
+  `immich-machine-learning` app `<name>-ml` and points the server at it
+  through a service address (#651).
+- flotila.dev's home page opens with a short demo: from a folder to an
+  app on https in three commands, and what Easy, Powerful and Secure by
+  design mean here.
+
+### Fixed
+
+- The CrowdSec agent waits for the Local API (a prestart task over its
+  Consul service, and a start that waits for the address) instead of
+  failing its first start on a fresh install (#650).
+
 ## [0.33.0] - 2026-12-24
 
 Apps reach each other inside the cluster: `${{api.HOSTPORT}}` and friends
