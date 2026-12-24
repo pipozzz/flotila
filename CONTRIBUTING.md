@@ -17,6 +17,24 @@ go test ./...                             # unit tests (also runs the fuzz seeds
 test/integration/run.sh                   # API end to end on a dev Nomad + Consul
 ```
 
+## Template images
+
+The built-in templates (`internal/templates/builtin/*.yaml`) pin image
+tags. A test behind the `network` build tag resolves the manifest of every
+image they deploy (each app's, sidecar's and cron entry's image, and each
+database's image from its kind's default version) from its registry,
+without pulling layers, so `go test ./...` stays offline:
+
+```sh
+go test -tags network -run TestTemplateImages ./internal/templates/ -v
+```
+
+It fails for each image that does not resolve, naming the template and
+where the image is used; fix the template with the closest existing tag
+of the same version line. Tags more than one major version behind the
+newest tag of the same shape are only logged (`info:`). Run it after
+changing a template's image or a database kind's default version.
+
 ## Fuzzing
 
 The parsers of untrusted input have Go fuzz targets (`func FuzzX(f
