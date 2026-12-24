@@ -95,3 +95,41 @@ func TestDesiredGroup(t *testing.T) {
 		t.Fatal("groupID")
 	}
 }
+
+// A plain basic auth password (a template's param) plans like the save:
+// hashed, the same password keeping the current hash (#630).
+func TestDesiredAppBasicAuth(t *testing.T) {
+	entry := func(pw string) map[string]any {
+		var e map[string]any
+		remarshal(map[string]any{"image": "rss:1", "services": []any{map[string]any{"name": "web", "port": 80,
+			"domains": []any{"rss.example.com"}, "basic_auth": []any{map[string]any{"user": "ops", "password": pw}}}}}, &e)
+		return e
+	}
+	// A new app: refused before as "password not hashed".
+	body, want, err := desiredApp(entry("correct horse"), nil, "s--production--rss", "s", "production", "rss", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := want.Services[0].BasicAuth[0]; h.PasswordHash == "" || h.Password != "" {
+		t.Fatalf("not hashed: %+v", h)
+	}
+	if b := body["services"].([]any)[0].(map[string]any)["basic_auth"].([]any)[0].(map[string]any); b["password"] != "correct horse" {
+		t.Fatalf("body lost the password: %v", b)
+	}
+	cur := want
+	// The same password again: no change.
+	if _, w, err := desiredApp(entry("correct horse"), cur, cur.ID, "s", "production", "rss", nil, nil); err != nil {
+		t.Fatal(err)
+	} else if f := diff(canonApp(cur, ""), canonApp(w, "")); len(f) != 0 {
+		t.Fatalf("same password plans %v", f)
+	}
+	// Another one: a change.
+	if _, w, err := desiredApp(entry("another horse"), cur, cur.ID, "s", "production", "rss", nil, nil); err != nil {
+		t.Fatal(err)
+	} else if f := diff(canonApp(cur, ""), canonApp(w, "")); len(f) == 0 {
+		t.Fatal("new password plans no change")
+	}
+	if _, _, err := desiredApp(entry("short"), nil, "s--production--rss", "s", "production", "rss", nil, nil); err == nil {
+		t.Fatal("short password: no error")
+	}
+}

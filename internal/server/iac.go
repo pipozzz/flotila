@@ -1177,6 +1177,19 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 		}
 		_, _, l.Name = splitID(l.DB)
 	}
+	// Plain basic auth passwords (a template's params, a hand-written file)
+	// become hashes as the save will make them: the same password keeps the
+	// current hash, so an unchanged one plans no change. The body keeps the
+	// password; the save hashes it again against the same record.
+	for i := range a.Services {
+		var prev *app.Service
+		if cur != nil {
+			prev = cur.Service(a.Services[i].Name)
+		}
+		if err := a.Services[i].HashPasswords(prev); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := a.Validate(); err != nil {
 		return nil, nil, err
 	}
