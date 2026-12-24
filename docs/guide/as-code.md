@@ -213,6 +213,42 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   JSON `{"compose": "…", "files": {"path": "content"}}` (the UI's
   *Files the compose file references* card uploads them).
 
+## From a docker run command
+
+Many images document themselves as one `docker run` line. Paste it and get
+the same app a compose file with that service would give: the command
+becomes a one-service compose document and goes through the compose
+import above, so every rule there applies.
+
+```sh
+flotila import docker-run -project tools 'docker run -d --name kuma -p 3001:3001 -v uptime-kuma:/app/data louislam/uptime-kuma:1'
+flotila import docker-run -project tools -o flotila.yaml -- docker run -p 8080:80 nginx:1.27
+pbpaste | flotila import docker-run -project tools -    # the command on stdin
+```
+
+- Quotes, `\` line continuations and `#` comments are read like a shell
+  does; `sudo`, `docker container run`, `podman run` and `nerdctl run` are
+  accepted, and only the first command is read (what follows `;`, `&&` or
+  `|` is ignored with a warning).
+- Mapped: `-p`, `-e` (a bare `-e NAME` becomes a `${NAME}` placeholder),
+  `--env-file` (read from the working directory; in the UI, uploaded after
+  the conversion), `-v` and `--mount` (volumes, binds and tmpfs),
+  `--name` (the app's name, else the image's), `--restart`,
+  `--entrypoint`, `-u`, `-w`, `-m`/`--memory`, `--memory-reservation`,
+  `--cpus`, `--health-*`, `--no-healthcheck`, `--read-only`,
+  `--cap-drop`, `--security-opt no-new-privileges`, `--tmpfs`,
+  `--shm-size`, `--ulimit`, `--add-host`, `--init`, `-h`, `-l` (domain
+  labels of Traefik and Caddy), `--expose`, `--stop-signal`,
+  `--stop-timeout`, and the image's command after it.
+- Dropped with a warning: options that reach into the host or the daemon
+  (`--privileged`, `--cap-add`, `--device`, `--network`, `--pid`,
+  `--ipc`, `--gpus`, `--sysctl`, the Docker socket…) and anything flotila
+  has no equivalent for. Run-only options (`-d`, `-it`, `--rm`, `--pull`)
+  are dropped silently.
+
+In the UI it is the *docker run* tab of *Import*; the API is
+`POST /api/import/docker-run` ([API](/reference/api)).
+
 ## Terraform
 
 [terraform-provider-flotila](https://github.com/pipozzz/flotila/tree/main/terraform-provider-flotila) manages

@@ -934,6 +934,9 @@ POST   /api/import/heroku        {"procfile","app_json"} (either may be empty, n
 POST   /api/import/render        body: a render.yaml Blueprint; ?project=&environment=&repo=&branch=
                                  → {project, yaml, warnings} (changes nothing; project defaults to the
                                  Blueprint's first project)
+POST   /api/import/docker-run    body: a docker run command line, or JSON {command, files: {path: content}}
+                                 with its --env-file files; ?project=&environment= → the compose import's
+                                 answer {project, yaml, warnings, files} (changes nothing; viewer)
 POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status}],"errors":[{line,error}],
                                  "duplicates":[{key,lines}],"missing"} (changes nothing, never values);
                                  ?app=ID (&service=S: that service's own env) or

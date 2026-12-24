@@ -17,7 +17,7 @@
 //   #/dashboards/<project>[/<id>]  project dashboards (viewers read, deployers edit)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
-//   #/import[/<p>/<e>][?from=heroku|render]  docker-compose, Heroku or Render → flotila.yaml (then plan)
+//   #/import[/<p>/<e>][?from=docker-run|heroku|render]  docker-compose, docker run, Heroku or Render → flotila.yaml (then plan)
 //   #/watches[/new|/<n>[/edit]]  image watches
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
 //   #/oncall                          on-call schedules, escalation, incidents

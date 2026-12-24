@@ -294,6 +294,7 @@
       templates: [
         nav('code', 'Plan from file (flotila.yaml)', href.plan()),
         nav('upload', 'Import from docker-compose', href.importCompose()),
+        nav('upload', 'Import from a docker run command', href.importCompose('', '', 'docker-run')),
         nav('upload', 'Import from Heroku (Procfile, app.json)', href.importCompose('', '', 'heroku')),
         nav('upload', 'Import from Render (render.yaml)', href.importCompose('', '', 'render')),
       ],

@@ -52,6 +52,7 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/compose"
+	"github.com/pipozzz/flotila/internal/dockerrun"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/yamlx"
@@ -1434,6 +1435,57 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 		refs = []compose.FileRef{}
 	}
 	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": warnings, "files": refs})
+}
+
+// importDockerRun: POST /api/import/docker-run. The command line becomes a
+// one-service compose document converted like a compose import (#682).
+func (s *Server) importDockerRun(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	cmd := string(raw)
+	var files map[string][]byte
+	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) == "application/json" {
+		var body struct {
+			Command string            `json:"command"`
+			Files   map[string]string `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			httpErr(w, 400, err)
+			return
+		}
+		cmd = body.Command
+		files = map[string][]byte{}
+		for k, v := range body.Files {
+			if len(v) > compose.MaxRefBytes {
+				httpErr(w, 400, fmt.Errorf("file %s: at most %d KiB", k, compose.MaxRefBytes>>10))
+				return
+			}
+			files[k] = []byte(v)
+		}
+	}
+	res, err := dockerrun.Convert(cmd)
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	q := r.URL.Query()
+	doc, warnings, refs, err := compose.ConvertFiles(res.Compose, q.Get("project"), q.Get("environment"), files)
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	out, err := compose.YAML(doc)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if refs == nil {
+		refs = []compose.FileRef{}
+	}
+	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": append(append([]string{}, res.Warnings...), warnings...), "files": refs})
 }
 
 // orderApps puts each app change after the app changes it needs: the

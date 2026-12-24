@@ -358,7 +358,11 @@ loop redeploys on change; `internal/secretstore` with the fake
 `storetest`, `server/secretstores.go`);
 private registry credentials per host (copied to each task's own variable path);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
-into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);
+into a `flotila.yaml`; `docker run` import (#682: `internal/dockerrun`
+splits the command like a shell and writes a one-service compose document
+that `compose.ConvertFiles` converts, host-level flags dropped with
+warnings; `POST /api/import/docker-run`, `flotila import docker-run`, the
+import page's docker run tab, docs/guide/as-code.md#from-a-docker-run-command); release workflow (GHCR images, binaries on `v*` tags);
 placement per service and database (a service's `placement`: Nomad node
 pool required or preferred, spread over nodes or a meta key; one pool =
 the job's own, a mix = `all` with `${node.pool}` constraints; volumes on
@@ -1755,7 +1759,7 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`. Keep it
   green. `release.yml` publishes images and binaries on `v*` tags.
 - Fuzz targets (`func FuzzX` in `*_test.go` next to the parsers: yamlx,
-  dotenv, compose, tarsafe, paasimport, app (SPDX, cron, log regex), seal,
+  dotenv, compose, dockerrun, tarsafe, paasimport, app (SPDX, cron, log regex), seal,
   cosign, sigstore, server (templates, escapers, log filter, tar upload,
   Markdown)): seeds run in `go test ./...`; explore one at a time with
   `go test -run='^$' -fuzz='^FuzzX$' -fuzztime=60s ./internal/pkg`, then

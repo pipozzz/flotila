@@ -4,7 +4,8 @@ An app on Heroku or Render describes itself in a few files: Heroku's
 `Procfile` and `app.json`, Render's `render.yaml` Blueprint. flotila
 converts them into a [`flotila.yaml`](/guide/as-code) for one project
 environment, the way it converts a
-[docker-compose file](/guide/as-code#from-docker-compose). The conversion
+[docker-compose file](/guide/as-code#from-docker-compose) or a
+[docker run command](/guide/as-code#from-a-docker-run-command). The conversion
 is offline and changes nothing: read the warnings, edit the file, then
 `flotila plan` and `flotila apply` it.
 
