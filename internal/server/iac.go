@@ -1452,18 +1452,18 @@ func (s *Server) importDockerRun(w http.ResponseWriter, r *http.Request) {
 			Command string            `json:"command"`
 			Files   map[string]string `json:"files"`
 		}
-		if err := json.Unmarshal(raw, &body); err != nil {
-			httpErr(w, 400, err)
-			return
-		}
-		cmd = body.Command
-		files = map[string][]byte{}
-		for k, v := range body.Files {
-			if len(v) > compose.MaxRefBytes {
-				httpErr(w, 400, fmt.Errorf("file %s: at most %d KiB", k, compose.MaxRefBytes>>10))
-				return
+		// Like the compose import: a body that is not the JSON form is the
+		// command itself (some clients label text as JSON).
+		if json.Unmarshal(raw, &body) == nil && body.Command != "" {
+			cmd = body.Command
+			files = map[string][]byte{}
+			for k, v := range body.Files {
+				if len(v) > compose.MaxRefBytes {
+					httpErr(w, 400, fmt.Errorf("file %s: at most %d KiB", k, compose.MaxRefBytes>>10))
+					return
+				}
+				files[k] = []byte(v)
 			}
-			files[k] = []byte(v)
 		}
 	}
 	res, err := dockerrun.Convert(cmd)
