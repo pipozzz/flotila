@@ -62,7 +62,7 @@
   $effect(() => {
     if (!t || formFor === refOf(t)) return
     formFor = refOf(t)
-    values = Object.fromEntries((t.params ?? []).map((p) => [p.name, '']))
+    values = Object.fromEntries((t.params ?? []).map((p) => [p.name, p.options?.length ? (p.default || p.options[0]) : '']))
     name = taken.has(t.name) || taken.has(`${t.name}-db`) ? '' : t.name
     result = null; error = ''; nameTaken = ''; tried = false
   })
@@ -196,6 +196,10 @@
                 <button type="button" class="absolute right-1 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:text-ink"
                   aria-label={shown[p.name] ? 'Hide' : 'Show'} aria-pressed={!!shown[p.name]} onclick={() => (shown[p.name] = !shown[p.name])}><Icon name="eye" class="size-4" /></button>
               </div>
+            {:else if p.options?.length}
+              <select {id} class="input" bind:value={values[p.name]} aria-describedby={hint ? `${id}-hint` : undefined}>
+                {#each p.options as o (o)}<option value={o}>{o === 'true' ? 'Yes' : o === 'false' ? 'No' : o}</option>{/each}
+              </select>
             {:else}
               <input {id} class="input" bind:value={values[p.name]} autocomplete="off" spellcheck="false" placeholder={p.default ?? ''}
                 aria-invalid={tried && !!errs[p.name]} aria-describedby={tried && errs[p.name] ? `${id}-err` : hint ? `${id}-hint` : undefined} />

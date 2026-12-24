@@ -2043,10 +2043,13 @@ plain URLs. Paperless and Baserow answer only their public host (Django's
 `extensions: [vector]`; it creates the extension itself as the
 database's superuser. Immich prefers VectorChord, which no image flotila
 offers, but its server still accepts plain pgvector. Its machine learning
-server is left off rather than run as a sidecar: sidecar tasks get their
-own Docker network address, not the app's `localhost`, and apps have no
-private network, so the server would have no stable address to call. The
-notes say how to point it at one run elsewhere.
+server is not a sidecar: sidecar tasks get their own Docker network
+address, not the app's `localhost`, and apps have no private network.
+It is a second app, `<name>-ml`, created only when the `machine_learning`
+param says so (a param's `options` and an entry's `when`), and the server
+finds it through a service address reference. `when` drops whole entries
+and `{when, value, else}` env values after expansion, so a template stays
+one YAML document rather than gaining a template language.
 
 Template registries are read over plain HTTPS (a GitHub repository through
 raw.githubusercontent.com at a ref), not git: the control plane image has

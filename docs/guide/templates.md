@@ -35,7 +35,7 @@ release command, a cron job, metrics, traces, an SLO and canary deploys.
 | `nocodb` | `nocodb/nocodb:2026.12.0` | Sign up: the first account is the super admin. Bases in PostgreSQL (`DATABASE_URL`), attachments on a volume; mail needs `NC_SMTP_*`. |
 | `baserow` | `baserow/baserow:3.0.2` | Sign up: the first account is the instance admin. The all-in-one image without its embedded PostgreSQL and Redis (`DATABASE_URL`, `REDIS_URL` set); uploads on a volume; about 2 GB of memory and a few minutes for the first start. |
 | `docmost` | `docmost/docmost:0.98.2` | The first visitor creates the workspace and its owner. Attachments on a volume (`STORAGE_DRIVER=local`); mail needs `MAIL_DRIVER=smtp` and `SMTP_*`. |
-| `immich` | `ghcr.io/immich-app/immich-server:v4.0.1` | The first visitor creates the admin; then sign in from the phone app with the domain. The database uses the pgvector image (`extensions: [vector]`, `DB_VECTOR_EXTENSION=pgvector`; Immich creates the extension). Machine learning is off (see below). The library on a volume. |
+| `immich` | `ghcr.io/immich-app/immich-server:v4.0.1` | The first visitor creates the admin; then sign in from the phone app with the domain. The database uses the pgvector image (`extensions: [vector]`, `DB_VECTOR_EXTENSION=pgvector`; Immich creates the extension). Machine learning is optional (see below). The library on a volume. |
 | `actual-budget` | `actualbudget/actual-server:26.12.0` | Whoever opens it first sets the server password. Budgets are files on a volume: one instance. |
 
 Secrets (encryption keys, `SECRET_KEY`s) are generated at deploy when left
@@ -50,13 +50,14 @@ visitor becomes the admin should be opened right after the deploy. The `version`
 template's notes, shown after the deploy, say where to sign in.
 
 Immich's machine learning (smart search, face recognition) runs in its own
-image, `immich-machine-learning`, which the server calls over HTTP. The
-template leaves it off (`IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=false`):
-it needs much memory. To turn it on, deploy the image as an app with port
-3003 (say `immich-ml`) and set `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true`
-and <code v-pre>IMMICH_CONFIG_MACHINE_LEARNING_URLS=${{immich-ml.INTERNAL_URL}}</code> in the
-server's env: a [service address](/guide/env#references) inside the
-cluster.
+image, `immich-machine-learning`, which the server calls over HTTP. It needs
+about 3 GB of memory, so the template's `machine_learning` param (Yes/No,
+default No) decides: Yes adds the app `<name>-ml` (port 3003, the models
+cached on a volume) and sets `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true`
+and <code v-pre>IMMICH_CONFIG_MACHINE_LEARNING_URLS=${{&lt;name&gt;-ml.INTERNAL_URL}}</code>
+in the server's env: a [service address](/guide/env#references) inside the
+cluster. To turn it on later, deploy that image the same way and set the two
+keys.
 
 ```
 POST /api/templates/ghost/deploy
@@ -97,6 +98,27 @@ Apps that do not read a connection URL get its parts from a link:
 `databases: [{db: news-db, env_parts: {host: DB_HOST, port: DB_PORT,
 user: DB_USER, password: DB_PASSWORD, database: DB_NAME}}]` (also
 `hostport`), next to the URL in `env` (default `DATABASE_URL`).
+
+A param may list `options` (a select in the UI; the value must be one of
+them, the default the first unless `default` names another). An app or a
+database with `when: "${param}"` is created only when the filled value is
+true (`true`, `yes`, `on` or `1`), and an env value (an app's or a
+service's) may be `{when, value, else}`: `value` when true, `else` (or no
+key at all) when not:
+
+```yaml
+params:
+  - {name: worker, options: ["false", "true"], default: "false"}
+apps:
+  "${name}-worker":
+    when: "${worker}"
+    image: "example/worker:1"
+  "${name}":
+    image: "example/web:1"
+    env:
+      WORKER_URL: {when: "${worker}", value: "${{${name}-worker.INTERNAL_URL}}"}
+      QUEUE: {when: "${worker}", value: "redis", else: "inline"}
+```
 
 A template may carry a `version:` (quoted, e.g. `"1.2.0"`). Apps deployed
 from it then also get the label `template-version`.

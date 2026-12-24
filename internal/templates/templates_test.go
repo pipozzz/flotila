@@ -72,11 +72,32 @@ apps:
 // TestBuiltinValid: every built-in template, expanded with its defaults,
 // gives apps and databases that pass the same checks as a PUT.
 func TestBuiltinValid(t *testing.T) {
-	const proj, env = "p", "production"
 	for _, tp := range Builtin() {
-		dbs, apps, _, err := tp.Expand("x", map[string]string{"domain": "x.example.com"})
+		// Every option of a param with options, each on its own.
+		variants := []map[string]string{{"domain": "x.example.com"}}
+		for _, p := range tp.Params {
+			for _, o := range p.Options {
+				if o != p.Default {
+					variants = append(variants, map[string]string{"domain": "x.example.com", p.Name: o})
+				}
+			}
+		}
+		for _, values := range variants {
+			builtinValid(t, tp, values)
+		}
+		if !strings.Contains(tp.Notes, "${domain}") {
+			t.Errorf("%s: notes do not say where to sign in", tp.Name)
+		}
+	}
+}
+
+func builtinValid(t *testing.T, tp *Template, values map[string]string) {
+	t.Helper()
+	const proj, env = "p", "production"
+	{
+		dbs, apps, _, err := tp.Expand("x", values)
 		if err != nil {
-			t.Fatalf("%s: %v", tp.Name, err)
+			t.Fatalf("%s %v: %v", tp.Name, values, err)
 		}
 		for n, raw := range dbs {
 			b, _ := json.Marshal(raw)
@@ -122,9 +143,6 @@ func TestBuiltinValid(t *testing.T) {
 					t.Errorf("%s: service %s has no health path", tp.Name, sv.Name)
 				}
 			}
-		}
-		if !strings.Contains(tp.Notes, "${domain}") {
-			t.Errorf("%s: notes do not say where to sign in", tp.Name)
 		}
 	}
 }
@@ -294,5 +312,82 @@ func TestHelloMatchesExample(t *testing.T) {
 	}
 	if got, want := canon(dbs), canon(prod.Databases); got != want {
 		t.Errorf("template databases:\n%s\nflotila.yaml:\n%s", got, want)
+	}
+}
+
+func TestWhenAndOptions(t *testing.T) {
+	src := `name: w
+params:
+  - {name: domain, required: true}
+  - {name: extra, default: "false", options: ["false", "true"]}
+apps:
+  "${name}":
+    image: nginx:1.27
+    env:
+      ON: {when: "${extra}", value: "yes", else: "no"}
+      URL: {when: "${extra}", value: "${{${name}-x.INTERNAL_URL}}"}
+      PLAIN: p
+    services: [{name: web, port: 80, domains: ["${domain}"], env: {S: {when: "${extra}", value: "s"}}}]
+  "${name}-x":
+    when: "${extra}"
+    image: busybox:1.37
+databases:
+  "${name}-db": {kind: redis, when: "${extra}"}
+`
+	tp, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbs, apps, _, err := tp.Expand("a", map[string]string{"domain": "a.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := apps["a"]["env"].(map[string]any)
+	if len(apps) != 1 || len(dbs) != 0 || env["ON"] != "no" || env["URL"] != nil || env["PLAIN"] != "p" {
+		t.Fatalf("off: apps %v dbs %v", apps, dbs)
+	}
+	if sv := apps["a"]["services"].([]any)[0].(map[string]any); len(sv["env"].(map[string]any)) != 0 {
+		t.Fatalf("off: service env %v", sv["env"])
+	}
+	dbs, apps, _, err = tp.Expand("a", map[string]string{"domain": "a.example.com", "extra": "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env = apps["a"]["env"].(map[string]any)
+	if len(apps) != 2 || len(dbs) != 1 || env["ON"] != "yes" || env["URL"] != "${{a-x.INTERNAL_URL}}" || apps["a-x"]["when"] != nil {
+		t.Fatalf("on: apps %v dbs %v", apps, dbs)
+	}
+	if _, _, _, err := tp.Expand("a", map[string]string{"domain": "a.example.com", "extra": "maybe"}); err == nil || !strings.Contains(err.Error(), "one of false, true") {
+		t.Fatalf("bad option: %v", err)
+	}
+	for _, bad := range []string{
+		"name: b\nparams: [{name: p, default: x, options: [a, b]}]\napps: {a: {image: x}}",
+		"name: b\nparams: [{name: p, secret: true, options: [a]}]\napps: {a: {image: x}}",
+		"name: b\napps: {a: {image: x, when: \"false\"}}",
+	} {
+		if _, err := Parse([]byte(bad)); err == nil {
+			t.Errorf("parsed %q", bad)
+		}
+	}
+}
+
+func TestOptionsDefaultFirst(t *testing.T) {
+	tp, err := Parse([]byte(`name: o
+params:
+  - {name: mode, options: ["b", "a"]}
+apps:
+  "${name}":
+    image: nginx:1.27
+    env: {MODE: "${mode}"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, apps, _, err := tp.Expand("x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := apps["x"]["env"].(map[string]any)["MODE"]; got != "b" {
+		t.Fatalf("MODE = %q, want the first option", got)
 	}
 }
