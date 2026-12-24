@@ -12,6 +12,9 @@
   import { href } from '../lib/router.svelte.js'
   import { envKeyRe, parseEnv } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { loadRefs } from '../lib/refs.js'
+  import RefPicker from './RefPicker.svelte'
+  import RefWarn from './RefWarn.svelte'
 
   let { project, environments = [] } = $props()
 
@@ -28,6 +31,15 @@
 
   let open = $state(false)
   let ed = $state(null)
+  // References in values (#648): checked against the group's environment
+  // (a group for all environments: the picker lists the first one's).
+  let lastRow = $state(0)
+  let refs = $state(null)
+  $effect(() => {
+    const env = ed?.environment
+    refs = null
+    if (open && env) loadRefs(project, env).then((r) => { if (ed?.environment === env) refs = r }).catch(() => {})
+  })
   let tried = $state(false)
   let saving = $state(false)
   const errs = $derived.by(() => {
@@ -159,14 +171,16 @@
               {#each ed.rows as r, i}
                 <div class="grid grid-cols-[1fr_1.4fr_auto] gap-2">
                   <input class="input mono" bind:value={r.k} placeholder="KEY" aria-label="Variable name" onpaste={(e) => pasteEnv(e, i)} aria-invalid={tried && !!errs[`env${i}`]} />
-                  <input class="input mono" bind:value={r.v} placeholder="value" aria-label="Value of {r.k || 'variable'}" autocomplete="off" />
+                  <input id="egv-{i}" class="input mono" onfocus={() => (lastRow = i)} bind:value={r.v} placeholder="value" aria-label="Value of {r.k || 'variable'}" autocomplete="off" />
                   <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove variable" onclick={() => (ed.rows.length > 1 ? ed.rows.splice(i, 1) : (ed.rows[0] = { k: '', v: '' }))}><Icon name="x" /></button>
                   {#if tried && errs[`env${i}`]}<p class="col-span-3 -mt-1 text-[12px] text-bad">{errs[`env${i}`]}</p>{/if}
+                  {#if ed.environment && r.v?.includes('${{')}<div class="col-span-3 -mt-1"><RefWarn value={r.v} {refs} /></div>{/if}
                 </div>
               {/each}
             </div>
             <div class="mt-2 flex flex-wrap items-center gap-3">
               <button type="button" class="btn-ghost" onclick={() => ed.rows.push({ k: '', v: '' })}><Icon name="plus" class="size-3.5" />Variable</button>
+              {#if ed.environment || environments.length}<RefPicker {project} environment={ed.environment || environments[0]} target="egv-{lastRow}" oninsert={(v) => { if (ed.rows[lastRow]) ed.rows[lastRow].v = v }} />{/if}
               <span class="text-[12px] text-faint">Tip: paste a whole <code class="mono">.env</code> into a KEY field.</span>
             </div>
           {:else if ed.mode === 'clear'}

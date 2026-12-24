@@ -507,6 +507,7 @@ export const api = {
   projectRightsizing: (name, range = '7d') => req('GET', `/api/projects/${enc(name)}/rightsizing?range=${range}`),
   appRightsizing: (id, range = '7d') => req('GET', `/api/apps/${enc(id)}/rightsizing?range=${range}`),
   envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
+  references: (project, environment) => req('GET', `/api/projects/${enc(project)}/references?environment=${enc(environment)}`),
   // Environment schedules: pause and resume a whole environment on cron;
   // an override applies pause or resume now, until the next entry.
   envSchedules: (project) => req('GET', `/api/projects/${enc(project)}/env-schedules`),
