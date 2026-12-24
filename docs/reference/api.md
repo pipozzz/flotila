@@ -762,9 +762,17 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "delay" 0-5m (shutdown_delay: out of the edge before the
                                  signal)} on the app task; see
                                  [Concepts](/guide/concepts#graceful-shutdown)
+                                 "container":{"user" uid[:gid] or a name, never root,
+                                 "working_dir" absolute, "init":true, "hostname",
+                                 "shm_size_mb" 1-4096, "tmpfs":[{"path","size_mb" 1-4096,
+                                 default 64}] (at most 4), "ulimits":{"nofile"|"nproc"|
+                                 "memlock"|"core": "soft:hard"}, "extra_hosts":["name:ip"]
+                                 (at most 20, no loopback/link-local/metadata)} Docker
+                                 options of the app task (also on each sidecar); see
+                                 [Concepts](/guide/concepts#container-options)
                                  "sidecars":[{"name","image","command":[…],"lifecycle":
                                  "sidecar"|"init"|"post_stop","env":{…},"inherit_env":true,
-                                 "cpu","memory_mb"}] (at most 5 per service; names not app or
+                                 "cpu","memory_mb","container":{…}}] (at most 5 per service; names not app or
                                  depends-on, at most 20 characters; cpu 100 and memory_mb 128 by
                                  default; see [Sidecar and init tasks](/guide/sidecars))
                                  links: "databases":[{"db","env","env_parts","replica","pooled",

@@ -10,15 +10,16 @@ import (
 // sidecarModel: an extra task in a service's group (a sidecar, an init
 // task or a post_stop task).
 type sidecarModel struct {
-	Name       types.String `tfsdk:"name"`
-	Image      types.String `tfsdk:"image"`
-	Command    types.List   `tfsdk:"command"`
-	Entrypoint types.List   `tfsdk:"entrypoint"`
-	Lifecycle  types.String `tfsdk:"lifecycle"`
-	Env        types.Map    `tfsdk:"env"`
-	InheritEnv types.Bool   `tfsdk:"inherit_env"`
-	CPU        types.Int64  `tfsdk:"cpu"`
-	MemoryMB   types.Int64  `tfsdk:"memory_mb"`
+	Name       types.String    `tfsdk:"name"`
+	Image      types.String    `tfsdk:"image"`
+	Command    types.List      `tfsdk:"command"`
+	Entrypoint types.List      `tfsdk:"entrypoint"`
+	Lifecycle  types.String    `tfsdk:"lifecycle"`
+	Env        types.Map       `tfsdk:"env"`
+	InheritEnv types.Bool      `tfsdk:"inherit_env"`
+	CPU        types.Int64     `tfsdk:"cpu"`
+	MemoryMB   types.Int64     `tfsdk:"memory_mb"`
+	Container  *containerModel `tfsdk:"container"`
 }
 
 type apiSidecar struct {
@@ -31,6 +32,7 @@ type apiSidecar struct {
 	InheritEnv bool              `json:"inherit_env,omitempty"`
 	CPU        int64             `json:"cpu,omitempty"`
 	MemoryMB   int64             `json:"memory_mb,omitempty"`
+	Container  *apiContainer     `json:"container,omitempty"`
 }
 
 // The API's defaults of a sidecar (app.DefaultSidecarCPU/MemoryMB).
@@ -52,6 +54,7 @@ func sidecarsSchema() schema.Attribute {
 			"inherit_env": schema.BoolAttribute{Optional: true, Description: "Also give the task the service's env: the app's env, env groups and database links (an inherited value wins over env)."},
 			"cpu":         schema.Int64Attribute{Optional: true, Description: "MHz reserved (default 100)."},
 			"memory_mb":   schema.Int64Attribute{Optional: true, Description: "Memory reserved and its limit in MB (default 128)."},
+			"container":   containerSchema(),
 		}}}
 }
 
@@ -80,6 +83,11 @@ func sidecarsBody(ctx context.Context, scs []sidecarModel) []map[string]any {
 		if p := intPtr(sc.MemoryMB); p != nil {
 			m["memory_mb"] = *p
 		}
+		if sc.Container != nil {
+			if c := containerBody(ctx, sc.Container); len(c) > 0 {
+				m["container"] = c
+			}
+		}
 		out = append(out, m)
 	}
 	return out
@@ -97,7 +105,8 @@ func sidecarsState(as []apiSidecar, prior []sidecarModel) []sidecarModel {
 		}
 		m := sidecarModel{Name: types.StringValue(sc.Name), Image: types.StringValue(sc.Image), Command: listOf(sc.Command, p.Command), Entrypoint: listOf(sc.Entrypoint, p.Entrypoint),
 			Lifecycle: optString(sc.Lifecycle, p.Lifecycle), Env: mapOf(sc.Env, p.Env), InheritEnv: optBool(sc.InheritEnv, p.InheritEnv),
-			CPU: optDefault(sc.CPU, sidecarDefaultCPU, p.CPU), MemoryMB: optDefault(sc.MemoryMB, sidecarDefaultMemory, p.MemoryMB)}
+			CPU: optDefault(sc.CPU, sidecarDefaultCPU, p.CPU), MemoryMB: optDefault(sc.MemoryMB, sidecarDefaultMemory, p.MemoryMB),
+			Container: containerState(sc.Container, p.Container)}
 		if sc.Lifecycle == "" && p.Lifecycle.ValueString() == "sidecar" {
 			m.Lifecycle = p.Lifecycle // the API leaves the default out
 		}

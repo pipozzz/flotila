@@ -12,6 +12,8 @@
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import ScaleMetricFields from '../components/ScaleMetricFields.svelte'
+  import ContainerFields from '../components/ContainerFields.svelte'
+  import { containerState, containerBody, containerError } from '../lib/container.js'
   import FormGroup from '../components/form/FormGroup.svelte'
   import SettingSearch from '../components/form/SettingSearch.svelte'
   import { api } from '../lib/api.js'
@@ -246,7 +248,10 @@
     senv: { keys: [], mode: 'replace', text: '' },
     // Sidecar, init and post_stop tasks (sidecars); env as KEY=value lines.
     sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image, command: formatCommand(x.command), entrypoint: formatCommand(x.entrypoint), lifecycle: x.lifecycle || 'sidecar',
-      env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: !!x.inherit_env, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128 })),
+      env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: !!x.inherit_env, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128,
+      ctr: containerState(x.container) })),
+    // Docker options of the app task (container).
+    ctr: containerState(s.container),
     // A custom health check (health): type, timing, restarts.
     hc: { on: !!s.health, type: s.health ? (s.health.type || 'http') : (s.port || s.name === undefined ? 'http' : 'command'), path: s.health?.path ?? s.health_path ?? '/',
       headers: Object.entries(s.health?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'), host: s.health?.host ?? '',
@@ -491,6 +496,7 @@
       else if (s.gpu.on && s.gpu.vendor.trim() && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(s.gpu.vendor.trim().toLowerCase())) e[`s${i}.gpu`] = 'Vendor: letters, digits, - and _ (e.g. nvidia).'
       else if (s.gpu.on && (s.gpu.model.length > 100 || /["\\]/.test(s.gpu.model))) e[`s${i}.gpu`] = 'Model: up to 100 characters, no quotes or backslashes.'
       if (s.disk.on && !(Number.isInteger(+s.disk.mb) && +s.disk.mb >= 10 && +s.disk.mb <= 1048576)) e[`s${i}.disk`] = '10 MB to 1 TiB.'
+      if (containerError(s.ctr)) e[`s${i}.ctr`] = containerError(s.ctr)
       if (s.sd.on && s.sd.timeout.trim() && !(durSecs(s.sd.timeout) >= 1 && durSecs(s.sd.timeout) <= 1800)) e[`s${i}.sdt`] = 'A duration from 1s to 30m, like 30s.'
       if (s.sd.on && s.sd.delay.trim() && !(durSecs(s.sd.delay) >= 0 && durSecs(s.sd.delay) <= 300)) e[`s${i}.sdd`] = 'A duration from 0s to 5m, like 5s.'
       if (s.memmax.on && !(Number.isInteger(+s.memmax.mb) && +s.memmax.mb >= +s.memory_mb && +s.memmax.mb <= 65536)) e[`s${i}.memmax`] = 'At least the memory reserved, at most 65536 MB.'
@@ -625,6 +631,7 @@
         else if (!/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(x.image.trim())) e[`s${i}.sx${j}`] = 'An image like busybox:1.37 or ghcr.io/org/tool:1.2.'
         else if (parseEnv(x.env).some((r) => !envKeyRe.test(r.k))) e[`s${i}.sx${j}`] = 'Env: KEY=value lines; keys of letters, digits and _.'
         else if (!(+x.cpu >= 10) || !(+x.memory_mb >= 16)) e[`s${i}.sx${j}`] = 'At least 10 MHz and 16 MB.'
+        else if (containerError(x.ctr)) e[`s${i}.sx${j}`] = containerError(x.ctr)
         scNames.add(n)
       })
       if (s.sc.length > 5) e[`s${i}.scs`] = 'At most 5 tasks per service.'
@@ -714,6 +721,7 @@
       if (s.memmax.on && +s.memmax.mb > +s.memory_mb) o.memory_max_mb = +s.memmax.mb
       if (s.gpu.on) o.gpu = { count: +s.gpu.count, ...(s.gpu.vendor.trim() ? { vendor: s.gpu.vendor.trim().toLowerCase() } : {}), ...(s.gpu.model.trim() ? { model: s.gpu.model.trim() } : {}) }
       if (s.disk.on) o.disk_mb = +s.disk.mb
+      if (containerBody(s.ctr)) o.container = containerBody(s.ctr)
       if (s.sd.on) {
         const sd = Object.fromEntries([['timeout', s.sd.timeout.trim()], ['signal', s.sd.signal], ['delay', s.sd.delay.trim()]].filter(([, v]) => v))
         if (Object.keys(sd).length) o.shutdown = sd
@@ -818,7 +826,8 @@
       if (s.sc.length) o.sidecars = s.sc.map((x) => {
         const cmd = parseCommand(x.command), ep = parseCommand(x.entrypoint), env = Object.fromEntries(parseEnv(x.env).map((r) => [r.k, r.v]))
         return { name: x.name.trim(), image: x.image.trim(), ...(ep.length ? { entrypoint: ep } : {}), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
-          ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb }
+          ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
+          ...(containerBody(x.ctr) ? { container: containerBody(x.ctr) } : {}) }
       })
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
@@ -947,7 +956,7 @@
     { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
     { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
     { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
-    { key: 'runtime', title: 'Runtime', icon: 'cpu', when: () => true, sub: () => 'Memory burst, GPUs, ephemeral disk, service env, sidecar and init tasks' },
+    { key: 'runtime', title: 'Runtime', icon: 'cpu', when: () => true, sub: () => 'Memory burst, GPUs, ephemeral disk, container options, service env, sidecar and init tasks' },
     { key: 'files', title: 'Volumes and files', icon: 'layers', when: () => true, sub: () => 'Persistent volumes, config files' },
     { key: 'placement', title: 'Placement', icon: 'server', when: () => true, sub: () => 'Node pool, spreading instances' },
   ]
@@ -973,7 +982,7 @@
       add(page && !s.volumes.length && s.vf.on, 'verification'); add(Object.values(s.after).some(Boolean), 'start after'); add(s.sd.on, 'graceful shutdown')
     } else if (g === 'health') { add(s.hc.on, 'custom health check'); add(s.mx.on, 'metrics'); add(page && !s.volumes.length && s.slo.on, 'objectives') }
     else if (g === 'runtime') {
-      add(s.memmax.on, 'memory burst'); add(s.gpu.on, 'GPUs'); add(s.disk.on, 'ephemeral disk')
+      add(s.memmax.on, 'memory burst'); add(s.gpu.on, 'GPUs'); add(s.disk.on, 'ephemeral disk'); add(s.ctr.on, 'container options')
       add(s.senv.keys.length || (s.senv.mode === 'replace' && s.senv.text.trim()), 'service env'); add(s.sc.length, 'sidecar tasks')
     } else if (g === 'files') { add(s.volumes.length, 'volumes'); add(s.files.length, 'config files') }
     else if (g === 'placement') { add(s.pl.pool, 'node pool'); add(s.pl.spread, 'spreading') }
@@ -982,7 +991,7 @@
   // Error keys (s<i>.<key>) per group.
   const groupErrRe = {
     edge: /^(path|access|a\d+|rl|pages|hdr|h\d+|cors|lim|mtls|rules|rd\d+|rw\d+|sleep)$/, scaling: /^(auto|am|sc\d+)$/, deploy: /^(dep|vf|deps|sdd|sdt)$/,
-    health: /^(hc|mx|slo)$/, runtime: /^(memmax|gpu|disk|senv|sx\d+|scs)$/, files: /^(v\d+|f\d+|files)$/, placement: /^$/,
+    health: /^(hc|mx|slo)$/, runtime: /^(memmax|gpu|disk|ctr|senv|sx\d+|scs)$/, files: /^(v\d+|f\d+|files)$/, placement: /^$/,
   }
   const groupErr = (i, g) => Object.keys(errors).some((k) => k.startsWith(`s${i}.`) && groupErrRe[g].test(k.slice(`s${i}.`.length)))
   // FormGroup's props for a group of a service.
@@ -1048,6 +1057,7 @@
     ['Burst above the reserved memory', 'runtime', 'mmx', 'memory limit max oversubscription', () => true],
     ['GPUs', 'runtime', 'gpu', 'gpu nvidia cuda device', () => true],
     ['Ephemeral disk', 'runtime', 'disk', 'disk scratch space', () => true],
+    ['Container options', 'runtime', 'ctr', 'user uid gid working dir workdir init tini hostname shm shared memory tmpfs ulimit nofile memlock extra hosts', () => true],
     ['Service env', 'runtime', 'senv', 'environment variables per service', () => true],
     ['Sidecar and init tasks', 'runtime', 'scadd', 'sidecar init post stop task proxy', () => true],
     ['Persistent volumes', 'files', 'voladd', 'volume storage data disk', () => true],
@@ -2156,10 +2166,11 @@
                       {/if}
                       {#if err(`s${i}.senv`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.senv`)}</p>{/if}
                     </div>
+                    <ContainerFields bind:st={s.ctr} id="s{s.key}-ctr" error={err(`s${i}.ctr`)} />
                     <div class="sm:col-span-2">
                       <div class="mb-1.5 flex items-center justify-between">
                         <p class="text-[13px] font-medium">Sidecar and init tasks <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-scadd" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: false, cpu: 100, memory_mb: 128 })}><Icon name="plus" class="size-3" />Task</button>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-scadd" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: false, cpu: 100, memory_mb: 128, ctr: containerState() })}><Icon name="plus" class="size-3" />Task</button>
                       </div>
                       {#each s.sc as x, j (x.key)}
                         <div class="mb-2 rounded-lg border border-line p-2.5">
@@ -2182,6 +2193,7 @@
                           <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={x.env} spellcheck="false" aria-label="Env of {x.name || 'the task'}"
                             placeholder="KEY=value lines: the task's own env, stored in the app's spec (not secret)"></textarea>
                           <label class="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={x.inherit} class="accent-accent" />Also the service's env: the app's env, env groups and database links (secrets stay in Nomad variables)</label>
+                          <ContainerFields bind:st={x.ctr} id="s{s.key}-sx{x.key}-ctr" compact />
                           {#if err(`s${i}.sx${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.sx${j}`)}</p>{/if}
                         </div>
                       {:else}

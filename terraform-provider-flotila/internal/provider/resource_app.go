@@ -104,6 +104,7 @@ type serviceModel struct {
 	Sidecars     []sidecarModel    `tfsdk:"sidecars"`
 	ExtraPorts   []extraPortModel  `tfsdk:"extra_ports"`
 	Env          types.Map         `tfsdk:"env"`
+	Container    *containerModel   `tfsdk:"container"`
 }
 
 // fileModel: a config file written into the service's containers.
@@ -674,19 +675,20 @@ type apiApp struct {
 		Role     string            `json:"role,omitempty"`
 	} `json:"databases,omitempty"`
 	Services []struct {
-		Name       string       `json:"name"`
-		Command    []string     `json:"command,omitempty"`
-		Entrypoint []string     `json:"entrypoint,omitempty"`
-		Port       int64        `json:"port,omitempty"`
-		Domains    []string     `json:"domains,omitempty"`
-		Health     string       `json:"health_path,omitempty"`
-		Count      int64        `json:"count"`
-		CPU        int64        `json:"cpu,omitempty"`
-		MemoryMB   int64        `json:"memory_mb,omitempty"`
-		MemMaxMB   int64        `json:"memory_max_mb,omitempty"`
-		GPU        *apiGPU      `json:"gpu,omitempty"`
-		DiskMB     int64        `json:"disk_mb,omitempty"`
-		Shutdown   *apiShutdown `json:"shutdown,omitempty"`
+		Name       string        `json:"name"`
+		Command    []string      `json:"command,omitempty"`
+		Entrypoint []string      `json:"entrypoint,omitempty"`
+		Port       int64         `json:"port,omitempty"`
+		Domains    []string      `json:"domains,omitempty"`
+		Health     string        `json:"health_path,omitempty"`
+		Count      int64         `json:"count"`
+		CPU        int64         `json:"cpu,omitempty"`
+		MemoryMB   int64         `json:"memory_mb,omitempty"`
+		MemMaxMB   int64         `json:"memory_max_mb,omitempty"`
+		GPU        *apiGPU       `json:"gpu,omitempty"`
+		DiskMB     int64         `json:"disk_mb,omitempty"`
+		Shutdown   *apiShutdown  `json:"shutdown,omitempty"`
+		Container  *apiContainer `json:"container,omitempty"`
 		Volumes    []struct {
 			Name string `json:"name"`
 			Path string `json:"path"`
@@ -892,6 +894,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"client_auth": clientAuthSchema(),
 			"gpu":         gpuSchema(),
 			"shutdown":    shutdownSchema(),
+			"container":   containerSchema(),
 			"disk_mb":     schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
 			"redirects":   redirectsSchema(),
 			"rewrites":    rewritesSchema(),
@@ -1123,6 +1126,11 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.Shutdown != nil && !shutdownBodyEmpty(s.Shutdown) {
 			sm["shutdown"] = shutdownBody(s.Shutdown)
+		}
+		if s.Container != nil {
+			if c := containerBody(ctx, s.Container); len(c) > 0 {
+				sm["container"] = c
+			}
 		}
 		if s.Limits != nil {
 			sm["limits"] = limitsBody(s.Limits)
@@ -1362,6 +1370,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			DiskMB:       optInt(s.DiskMB, p.DiskMB),
 			GPU:          gpuState(s.GPU, p.GPU),
 			Shutdown:     shutdownState(s.Shutdown, p.Shutdown),
+			Container:    containerState(s.Container, p.Container),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
 			Path:         optString(s.Path, p.Path),
 			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),

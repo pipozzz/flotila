@@ -39,6 +39,8 @@ type Sidecar struct {
 	InheritEnv bool              `json:"inherit_env,omitempty"`
 	CPU        int               `json:"cpu,omitempty"`
 	MemoryMB   int               `json:"memory_mb,omitempty"`
+	// Container: the task's Docker options, like a service's (container.go).
+	Container *Container `json:"container,omitempty"`
 }
 
 // Sidecar lifecycles.
@@ -201,6 +203,7 @@ func (sv *Service) validateSidecars(pre, appID string) []error {
 				errs = append(errs, fmt.Errorf(p+"env %s: at most %d bytes, no NUL", k, sidecarEnvValueMaxBytes))
 			}
 		}
+		errs = append(errs, sc.Container.validate(p)...)
 		if sc.MemoryMB < 16 || sc.CPU < 10 {
 			errs = append(errs, errors.New(p+"memory_mb >= 16 and cpu >= 10"))
 		}

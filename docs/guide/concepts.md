@@ -402,6 +402,57 @@ in the app form; the service card shows the settings. Terraform:
 `stop_grace_period` (the timeout) and `stop_signal`, the
 [Render import](/guide/import) `maxShutdownDelaySeconds`.
 
+## Container options
+
+Some images expect more of Docker than an image and a command: a user to
+run as, a larger `/dev/shm` (headless browsers, Postgres-like tools), an
+init process, an in-memory directory, more open files (Elasticsearch-like
+services) or a name in `/etc/hosts`. A service's `container` sets them on
+the app task (a [sidecar](/guide/sidecars) takes the same block):
+
+```json
+{"services":[{"name":"worker","count":1,
+  "container":{"user":"1000:1000","working_dir":"/srv/app","init":true,
+    "hostname":"chrome","shm_size_mb":1024,
+    "tmpfs":[{"path":"/tmp/cache","size_mb":256}],
+    "ulimits":{"nofile":"65536:65536","memlock":"-1"},
+    "extra_hosts":["ledger.internal:10.20.0.15"]}}]}
+```
+
+| Field | Docker | Bounds |
+|-------|--------|--------|
+| `user` | the user the process runs as | `uid[:gid]` or a `user[:group]` of the image; never root (uid 0): an image that runs as root does so without it |
+| `working_dir` | replaces the image's `WORKDIR` | an absolute path |
+| `init` | `docker run --init`: tini as PID 1 reaps zombies and forwards signals | |
+| `hostname` | the container's hostname (default: its ID) | lowercase letters, digits, dashes and dots, at most 63 |
+| `shm_size_mb` | the size of `/dev/shm` (Docker's default 64 MB) | 1-4096 |
+| `tmpfs` | in-memory directories: `path` + `size_mb` (default 64) | at most 4; 1-4096 MB; not a system directory (`/proc`, `/sys`, `/dev`, `/etc`, `/usr` …), a volume's path or one holding a [config file](/guide/config-files) |
+| `ulimits` | resource limits: `nofile`, `nproc`, `memlock`, `core` as `"soft:hard"` or one number for both | nofile/nproc 1-1048576; memlock/core bytes up to 64 GiB or `-1`/`unlimited` |
+| `extra_hosts` | `/etc/hosts` entries `name:ip` (`name=ip` is read too) | at most 20; IP addresses only, never loopback, link-local, multicast or cloud metadata addresses |
+
+- What `/dev/shm` and the tmpfs directories hold is memory: it counts
+  against the task's memory limit (`memory_mb`, or `memory_max_mb`), so
+  raise that with them. Neither is counted in quotas or costs on its own.
+- Ulimits are stored as `soft:hard` (`"4096"` reads back as
+  `"4096:4096"`, `unlimited` as `-1`).
+- Only the service's own tasks get them: [cron jobs](/guide/cron), the
+  [release command](#release-command) and [one-off runs](#one-off-runs)
+  run with the image's defaults.
+- Privileged mode, capabilities, devices, sysctls, security options and
+  host mounts stay unavailable, whatever the spec says: tmpfs mounts are
+  memory inside the container and never reach the host
+  ([hardening](/guide/hardening)).
+
+The change shows in the [deploy diff](#deploy-history) and is exported
+with the app. In the UI: **Container options** under *Runtime* on each
+service in the app form, and on each sidecar task; the service card shows
+a chip. Terraform: `services.container` (and `services.sidecars.container`)
+of `flotila_app`. The [compose import](/guide/as-code#from-docker-compose)
+maps `user`, `working_dir`, `init`, `hostname`, `shm_size`, `tmpfs` (and
+volumes of type tmpfs), `ulimits` and `extra_hosts`; what flotila refuses
+(root, `host-gateway`, a loopback address, another ulimit) is dropped with
+a warning.
+
 ## Why a deploy failed
 
 When a deploy fails or does not get healthy, the app's page says why in

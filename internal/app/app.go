@@ -268,6 +268,9 @@ type Service struct {
 	// worker's QUEUE). Stored with the app's env, never in the record,
 	// write-only like it (svcenv.go).
 	Env map[string]string `json:"env,omitempty"`
+	// Container: Docker options of the app task: user, working directory,
+	// init, hostname, /dev/shm, tmpfs, ulimits, extra hosts (container.go).
+	Container *Container `json:"container,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP and UDP services: below
@@ -631,6 +634,7 @@ func (sv *Service) validate() []error {
 	}
 	errs = append(errs, sv.validateGPU(pre)...)
 	errs = append(errs, sv.validateShutdown(pre)...)
+	errs = append(errs, sv.validateContainer(pre)...)
 	errs = append(errs, sv.validateEdge(pre)...)
 	errs = append(errs, sv.validatePath(pre)...)
 	errs = append(errs, sv.validateSignIn(pre)...)
@@ -802,6 +806,10 @@ func (a *App) Defaults() {
 		sv.normalizePath()
 		sv.normalizeGPU()
 		sv.normalizeShutdown()
+		normalizeContainer(&sv.Container)
+		for j := range sv.Sidecars {
+			normalizeContainer(&sv.Sidecars[j].Container)
+		}
 		if sv.SignIn != nil {
 			sv.SignIn.normalize()
 		}

@@ -152,7 +152,12 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   fetches `http://localhost…/path` on the service's port is `health_path`,
   any other a `command` check; interval, timeout, retries → `failures`,
   start_period → `grace`), `stop_grace_period` / `stop_signal` →
-  [shutdown](/guide/concepts#graceful-shutdown) timeout and signal, Traefik `Host()` / caddy / `VIRTUAL_HOST` →
+  [shutdown](/guide/concepts#graceful-shutdown) timeout and signal, `user`,
+  `working_dir`, `init`, `hostname`, `shm_size`, `tmpfs` (also volumes of
+  type tmpfs), `ulimits` and `extra_hosts` →
+  [container options](/guide/concepts#container-options) (root,
+  `host-gateway` and what else flotila refuses dropped with a warning),
+  Traefik `Host()` / caddy / `VIRTUAL_HOST` →
   domains. `build:` with a git URL becomes `source`; a local one leaves
   `image: ""` and plan fails until you set it. Services with the same image
   and env become one app (web + worker); `restart: "no"` gets count 0.

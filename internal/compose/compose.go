@@ -901,8 +901,8 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 	c.serviceFiles(n, s, a)
 
 	// Other fields flotila has no equivalent for.
-	for _, k := range []string{"user", "working_dir", "cap_add", "cap_drop", "privileged", "devices", "extra_hosts", "dns", "sysctls",
-		"ulimits", "tmpfs", "shm_size", "security_opt", "network_mode", "pid", "ipc", "extends", "platform", "init", "hostname"} {
+	for _, k := range []string{"cap_add", "cap_drop", "privileged", "devices", "dns", "sysctls",
+		"security_opt", "network_mode", "pid", "ipc", "extends", "platform"} {
 		if s[k] != nil {
 			c.warn(n, "%s dropped: no flotila equivalent", k)
 		}
@@ -1039,6 +1039,7 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 	}
 
 	c.shutdown(n, &a.svc, s)
+	c.container(n, &a.svc, s)
 
 	// Replicas and resources.
 	if d, ok := s["deploy"].(map[string]any); ok {
@@ -1166,6 +1167,9 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 	var binds, anon []string
 	for _, raw := range asList(s["volumes"]) {
 		v := str(raw)
+		if m, ok := raw.(map[string]any); ok && str(m["type"]) == "tmpfs" {
+			continue // container.tmpfs (container.go)
+		}
 		if m, ok := raw.(map[string]any); ok {
 			b, _ := json.Marshal(m)
 			v = volString(string(b))

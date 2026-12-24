@@ -1644,6 +1644,16 @@ plans to the setting's old port or the lowest free one, templates saved from
 an app use it; Edge group of the service form, chips on the app page,
 Terraform `services.extra_ports`; `app/extraports.go`, `server/tcp.go`,
 `render/extraports_test.go`, docs/guide/edge.md#extra-ports);
+container options per service (#666: a service's or sidecar's `container`:
+`user` (never root), `working_dir`, `init`, `hostname`, `shm_size_mb`
+1-4096, `tmpfs` (<= 4, path + `size_mb`, a Docker tmpfs `mount`: the only
+mount hostaccess_test allows), `ulimits` nofile/nproc/memlock/core as
+`soft:hard`, `extra_hosts` `name:ip` (IPs only, no loopback/link-local/
+metadata); the app task's `User` + driver config, not cron/release/runs;
+compose maps them (tmpfs volumes too), Terraform `services.container`,
+`ContainerFields.svelte` under Runtime and per sidecar, chip;
+`app/container.go`, `render/container.go`, `compose/container.go`,
+`lib/container.js`, docs/guide/concepts.md#container-options);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

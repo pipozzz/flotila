@@ -81,6 +81,9 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 				}
 				switch {
 				case k == "network_mode" && ownTaskNetwork.MatchString(v.(string)):
+				case k == "mount" && tmpfsOnly(v):
+					// A service's container.tmpfs: memory in the container's
+					// own mount namespace, nothing of the host (app/container.go).
 				case k == "network_mode" && v == "host" && allow.hostNetwork && task.Name == "build":
 				case k == "security_opt" && allow.build && task.Name == "build" &&
 					slices.Equal(v.([]string), []string{"seccomp=unconfined", "apparmor=unconfined"}):
@@ -107,6 +110,20 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 	}
 }
 
+// tmpfsOnly: every mount is a tmpfs mount without a source.
+func tmpfsOnly(v any) bool {
+	ms, ok := v.([]map[string]any)
+	if !ok || len(ms) == 0 {
+		return false
+	}
+	for _, m := range ms {
+		if m["type"] != "tmpfs" || m["source"] != nil || m["bind_options"] != nil || m["volume_options"] != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func allowedVolume(allow map[string]string, source string) bool {
 	for k := range allow {
 		if source == k || strings.HasSuffix(k, "-") && strings.HasPrefix(source, k) {
@@ -125,10 +142,14 @@ func hostileApp() *app.App {
 		Cron:    []app.Cron{{Name: "nightly", Schedule: "0 3 * * *", Command: []string{"sh", "-c", "job"}}},
 		Services: []app.Service{
 			{Name: "web", Port: 8080, Count: 2, CPU: 100, MemoryMB: 128, Domains: []string{"shop.example.com"},
-				Volumes:  []app.Volume{{Name: "data", Path: "/var/run"}},
-				Files:    []app.File{{Path: "/var/run/docker.sock", Content: "x"}, {Path: "/etc/app.conf", Content: "y", Secret: true}},
-				Sidecars: []app.Sidecar{{Name: "proxy", Image: "acme/proxy:1", Command: []string{"proxy"}}, {Name: "setup", Image: "busybox", Lifecycle: "init"}},
-				Health:   "/healthz", GPU: &app.GPU{Count: 1, Vendor: "nvidia"}, DiskMB: 1000},
+				Volumes: []app.Volume{{Name: "data", Path: "/var/run"}},
+				Files:   []app.File{{Path: "/var/run/docker.sock", Content: "x"}, {Path: "/etc/app.conf", Content: "y", Secret: true}},
+				Sidecars: []app.Sidecar{{Name: "proxy", Image: "acme/proxy:1", Command: []string{"proxy"},
+					Container: &app.Container{Tmpfs: []app.Tmpfs{{Path: "/cache"}}}}, {Name: "setup", Image: "busybox", Lifecycle: "init"}},
+				Health: "/healthz", GPU: &app.GPU{Count: 1, Vendor: "nvidia"}, DiskMB: 1000,
+				Container: &app.Container{User: "1000:1000", WorkingDir: "/var/run", Init: true, Hostname: "web", ShmSizeMB: 4096,
+					Tmpfs: []app.Tmpfs{{Path: "/var/lib/docker", SizeMB: 4096}}, Ulimits: map[string]string{"memlock": "-1", "nofile": "1048576"},
+					ExtraHosts: []string{"docker:10.0.0.1"}}},
 			{Name: "worker", Count: 1, CPU: 100, MemoryMB: 128, Command: []string{"sh", "-c", "work"}},
 		},
 		Databases: []app.DBLink{{DB: "shop--prod--pg", Name: "pg", Kind: "postgres", Env: "DATABASE_URL"}},
@@ -281,6 +302,9 @@ func TestCheckHostAccessCatches(t *testing.T) {
 		"escape":       {"volumes": []string{"../../../../etc:/x"}},
 		"pid":          {"pid_mode": "host"},
 		"devices":      {"devices": []any{map[string]string{"host_path": "/dev/sda"}}},
+		"bind mount":   {"mount": []map[string]any{{"type": "bind", "source": "/", "target": "/host"}}},
+		"tmpfs+bind":   {"mount": []map[string]any{{"type": "tmpfs", "target": "/t"}, {"type": "volume", "source": "x", "target": "/v"}}},
+		"tmpfs source": {"mount": []map[string]any{{"type": "tmpfs", "source": "/", "target": "/t"}}},
 	} {
 		job := api.NewBatchJob("x", "x", "", 50)
 		tg := api.NewTaskGroup("g", 1)
