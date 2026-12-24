@@ -23255,6 +23255,72 @@ envVarGroups:
 		root.must(404, "GET", "/api/projects/itdr", nil)
 	})
 
+	run("import from Kubernetes", func(t *testing.T) {
+		// #683: manifests convert into a flotila.yaml that plans; nothing
+		// changes.
+		root.t = t
+		root.must(400, "POST", "/api/import/kubernetes?project=itk8s", "foo: 1\n")
+		manifests := `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: itk8s}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.37
+          args: ["httpd", "-f", "-p", "8080"]
+          ports: [{containerPort: 8080}]
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: db, key: url}}
+          readinessProbe: {httpGet: {path: /, port: 8080}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: db, namespace: itk8s}
+stringData: {url: "postgres://app:pw@postgres.itk8s.svc.cluster.local:5432/app"}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres, namespace: itk8s}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - {name: postgres, image: "postgres:16", env: [{name: POSTGRES_USER, value: app}, {name: POSTGRES_PASSWORD, value: pw}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: itk8s}
+spec: {selector: {app: postgres}, ports: [{port: 5432}]}
+`
+		out := root.must(200, "POST", "/api/import/kubernetes?environment=prod", manifests)
+		yml := fmt.Sprint(get(out, "yaml"))
+		if get(out, "project") != "itk8s" {
+			t.Fatalf("project: %v", get(out, "project"))
+		}
+		for _, want := range []string{"converted from Kubernetes manifests", "image: busybox:1.37", "kind: postgres", "db: postgres", "path: /"} {
+			if !strings.Contains(yml, want) {
+				t.Fatalf("kubernetes: no %q in\n%s\n%v", want, yml, get(out, "warnings"))
+			}
+		}
+		if strings.Contains(yml, "DATABASE_URL: postgres://") {
+			t.Fatalf("the URL is no link:\n%s", yml)
+		}
+		if pl := root.must(200, "POST", "/api/plan", yml); !strings.Contains(fmt.Sprint(pl), "itk8s--prod--web") {
+			t.Fatalf("kubernetes plan: %v", pl)
+		}
+		if code, _ := root.call("GET", "/api/apps/itk8s--prod--web", nil); code == 200 {
+			t.Fatal("the import created the app")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -1,6 +1,6 @@
 <script>
-  // Import from docker-compose, Heroku (Procfile + app.json) or a Render
-  // Blueprint (render.yaml): paste or upload the files, pick the project
+  // Import from docker-compose, Heroku (Procfile + app.json), a Render
+  // Blueprint (render.yaml) or Kubernetes manifests: paste or upload the files, pick the project
   // and environment, convert (server side, changes nothing), read the
   // warnings, edit the resulting flotila.yaml, then plan and apply it.
   import { untrack } from 'svelte'
@@ -20,6 +20,7 @@
     { id: 'docker-run', label: 'docker run', title: 'Import from docker run' },
     { id: 'heroku', label: 'Heroku', title: 'Import from Heroku' },
     { id: 'render', label: 'Render', title: 'Import from Render' },
+    { id: 'kubernetes', label: 'Kubernetes', title: 'Import from Kubernetes' },
   ]
   const from = untrack(() => (SOURCES.some((x) => x.id === f0) ? f0 : 'compose'))
   const source = SOURCES.find((x) => x.id === from)
@@ -27,7 +28,7 @@
   // The pasted files survive a reload (per source).
   const stored = (k) => { try { return sessionStorage.getItem(k) ?? '' } catch { return '' } }
   const keep = (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k) } catch {} }
-  const KEY = { compose: 'flotila-compose-file', 'docker-run': 'flotila-docker-run', heroku: 'flotila-heroku-procfile', render: 'flotila-render-file' }[from]
+  const KEY = { compose: 'flotila-compose-file', 'docker-run': 'flotila-docker-run', heroku: 'flotila-heroku-procfile', render: 'flotila-render-file', kubernetes: 'flotila-k8s-file' }[from]
   let src = $state(stored(KEY)) // compose file, Procfile or render.yaml
   let appJson = $state(from === 'heroku' ? stored('flotila-heroku-appjson') : '')
   $effect(() => keep(KEY, src))
@@ -49,10 +50,11 @@
 
   const proj = $derived(fleet.projects.find((p) => p.name === project))
   const errs = $derived({
-    // Heroku and Render name the project themselves (app.json, projects:).
+    // Heroku, Render and Kubernetes name the project themselves (app.json,
+    // projects:, the manifests' namespace).
     ...(from === 'compose' || from === 'docker-run' || project ? (nameError(project, 'Project') ? { project: nameError(project, 'Project') } : {}) : {}),
     ...(nameError(env, 'Environment') ? { env: nameError(env, 'Environment') } : {}),
-    ...(repo && !/^https:\/\/[^\s/]+\/\S+$/.test(repo) ? { repo: 'An https:// URL of the repository.' } : {}),
+    ...(repo && from !== 'kubernetes' && !/^https:\/\/[^\s/]+\/\S+$/.test(repo) ? { repo: 'An https:// URL of the repository.' } : {}),
   })
   const filled = $derived(!!(src.trim() || appJson.trim()))
   const key = $derived(JSON.stringify([src, appJson, project, env, repo, refFiles]))
@@ -129,19 +131,77 @@ databases:
   - name: shop-db
     postgresMajorVersion: "16"
 `,
+    kubernetes: `apiVersion: apps/v1
+kind: Deployment
+metadata: { name: shop, namespace: shop }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: shop } }
+  template:
+    metadata: { labels: { app: shop } }
+    spec:
+      containers:
+        - name: shop
+          image: ghcr.io/acme/shop:1.4.2
+          ports: [{ containerPort: 3000 }]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: shop, key: DATABASE_URL } }
+          readinessProbe: { httpGet: { path: /healthz, port: 3000 } }
+          resources: { requests: { cpu: 250m, memory: 512Mi } }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: shop, namespace: shop }
+stringData: { DATABASE_URL: "postgres://shop:secret@postgres:5432/shop" }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres, namespace: shop }
+spec:
+  serviceName: postgres
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17
+          env:
+            - { name: POSTGRES_USER, value: shop }
+            - { name: POSTGRES_PASSWORD, value: secret }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: shop, namespace: shop }
+spec: { selector: { app: shop }, ports: [{ port: 80, targetPort: 3000 }] }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: shop, namespace: shop }
+spec:
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: shop, port: { number: 80 } } }
+`,
   }
   const placeholderText = {
     compose: 'services:\n  web:\n    image: ghcr.io/you/app:1.0\n    ports: ["3000:3000"]\n    environment:\n      DATABASE_URL: postgres://app:secret@db:5432/app\n  db:\n    image: postgres:17',
     'docker-run': 'docker run -d -p 8080:80 -v data:/data -e KEY=value ghcr.io/you/app:1.0',
     heroku: 'web: npm start\nworker: node worker.js\nrelease: npm run migrate',
     render: 'services:\n  - type: web\n    name: api\n    runtime: docker\n    repo: https://github.com/you/app\n    envVars:\n      - key: DATABASE_URL\n        fromDatabase: { name: db, property: connectionString }\ndatabases:\n  - name: db',
+    kubernetes: 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: shop\nspec:\n  template:\n    spec:\n      containers:\n        - name: web\n          image: ghcr.io/you/app:1.0\n---\n# Services, Ingresses, ConfigMaps, Secrets, CronJobs…',
   }[from]
-  const fileName = { compose: 'compose.yaml / docker-compose.yml', 'docker-run': 'a docker run command', heroku: 'Procfile', render: 'render.yaml' }[from]
+  const fileName = { compose: 'compose.yaml / docker-compose.yml', 'docker-run': 'a docker run command', heroku: 'Procfile', render: 'render.yaml', kubernetes: 'manifests (helm template output too)' }[from]
 
   async function convert(e) {
     e?.preventDefault()
     tried = true
-    if (!filled) { error = { compose: 'Paste or upload a docker-compose file first.', 'docker-run': 'Paste a docker run command first.', heroku: 'Paste or upload a Procfile, an app.json or both first.', render: 'Paste or upload a render.yaml first.' }[from]; return }
+    if (!filled) { error = { compose: 'Paste or upload a docker-compose file first.', 'docker-run': 'Paste a docker run command first.', heroku: 'Paste or upload a Procfile, an app.json or both first.', render: 'Paste or upload a render.yaml first.', kubernetes: 'Paste or upload Kubernetes manifests first.' }[from]; return }
     if (Object.keys(errs).length) return
     busy = true; error = ''
     try {
@@ -149,6 +209,7 @@ databases:
       const r = from === 'heroku' ? await api.importHeroku(src, appJson, project, env, repo)
         : from === 'render' ? await api.importRender(src, project, env, repo)
         : from === 'docker-run' ? await api.importDockerRun(src, project, env, refFiles)
+        : from === 'kubernetes' ? await api.importKubernetes(src, project, env)
         : await api.importCompose(src, project, env, refFiles)
       if (!project && r.project) { project = r.project; result = { ...r, key } } else result = { ...r, key: k }
       yaml = r.yaml
@@ -161,6 +222,8 @@ databases:
     e.currentTarget.value = ''
     if (!files.length) return
     if (files.some((f) => f.size > 4 << 20)) { error = 'That file is over 4 MiB.'; return }
+    // Kubernetes: several manifest files become one stream of documents.
+    if (from === 'kubernetes') { src = (await Promise.all(files.map((f) => f.text()))).join('\n---\n'); error = ''; return }
     for (const f of files) {
       if (from === 'heroku' && /\.json$/i.test(f.name)) appJson = await f.text()
       else src = await f.text()
@@ -200,7 +263,8 @@ databases:
     go(href.plan())
   }
   // "web: something" → service and message.
-  const split = (w) => { const m = w.match(/^([a-z0-9_.-]+): (.*)$/i); return m ? [m[1], m[2]] : ['', w] }
+  // Kubernetes names objects as Kind/name (and a container of a workload).
+  const split = (w) => { const m = w.match(/^([a-z0-9_./-]+(?: (?:init )?container [a-z0-9_.-]+| \(pod\))?): (.*)$/i); return m ? [m[1], m[2]] : ['', w] }
 </script>
 
 <div class="mx-auto max-w-5xl pb-10">
@@ -212,6 +276,8 @@ databases:
   <h1 class="mt-3 text-[26px] font-semibold tracking-tight">{source.title}</h1>
   {#if from === 'heroku'}
     <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a Heroku app's <span class="mono">Procfile</span> and <span class="mono">app.json</span> into a <span class="mono">flotila.yaml</span> for one environment: one app built from the repository with Railpack, a service per process type (<span class="mono">release</span> becomes the release command), Heroku Postgres and Redis add-ons linked databases. Nothing changes until you plan and apply the result.</p>
+  {:else if from === 'kubernetes'}
+    <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts Kubernetes manifests (for a Helm chart, the output of <span class="mono">helm template</span>) into a <span class="mono">flotila.yaml</span> for one environment: Deployments and StatefulSets become apps (or databases, for PostgreSQL, MySQL, Redis… images), Services and Ingresses their ports and domains, ConfigMaps and Secrets env and config files, CronJobs cron entries, a migration Job the release command. Nothing changes until you plan and apply the result.</p>
   {:else if from === 'render'}
     <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a Render Blueprint (<span class="mono">render.yaml</span>) into a <span class="mono">flotila.yaml</span> for one environment: each service an app, cron jobs cron entries, Postgres and Key Value databases linked to the apps, env groups env groups. Nothing changes until you plan and apply the result.</p>
   {:else if from === 'docker-run'}
@@ -232,7 +298,7 @@ databases:
 
   <form class="card mt-6 overflow-hidden" onsubmit={convert} novalidate>
     <div class="grid gap-4 border-b border-line px-4 py-4 sm:grid-cols-2">
-      <Field label="Project" id="ic-project" error={tried ? errs.project : ''} hint={project && !proj && !errs.project ? 'A new project: applying it needs an admin.' : !project && (from === 'heroku' || from === 'render') ? (from === 'heroku' ? "Empty: app.json's name." : "Empty: the Blueprint's project.") : ''}>
+      <Field label="Project" id="ic-project" error={tried ? errs.project : ''} hint={project && !proj && !errs.project ? 'A new project: applying it needs an admin.' : !project && from !== 'compose' && from !== 'docker-run' ? (from === 'heroku' ? "Empty: app.json's name." : from === 'kubernetes' ? "Empty: the manifests' namespace." : "Empty: the Blueprint's project.") : ''}>
         <input id="ic-project" class="input mono" bind:value={project} list="ic-projects" autocomplete="off" spellcheck="false" placeholder="shop" aria-invalid={tried && !!errs.project} />
         <datalist id="ic-projects">{#each fleet.projects as p (p.name)}<option value={p.name}></option>{/each}</datalist>
       </Field>
@@ -249,9 +315,11 @@ databases:
       {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-      <label class="btn-ghost h-8 cursor-pointer text-[12.5px]"><Icon name="upload" class="size-3.5" />{from === 'heroku' ? 'Upload files' : 'Upload file'}
+      <label class="btn-ghost h-8 cursor-pointer text-[12.5px]"><Icon name="upload" class="size-3.5" />{from === 'heroku' || from === 'kubernetes' ? 'Upload files' : 'Upload file'}
         {#if from === 'heroku'}
           <input type="file" multiple class="sr-only" onchange={upload} />
+        {:else if from === 'kubernetes'}
+          <input type="file" multiple accept=".yaml,.yml,.json,application/yaml,text/yaml,application/json" class="sr-only" onchange={upload} />
         {:else}
           <input type="file" accept={from === 'docker-run' ? '.sh,.txt,text/plain' : '.yaml,.yml,application/yaml,text/yaml'} class="sr-only" onchange={upload} />
         {/if}</label>
@@ -273,12 +341,12 @@ databases:
         </div>
       </div>
     {:else}
-      <label class="sr-only" for="ic-src">{from === 'render' ? 'render.yaml' : from === 'docker-run' ? 'docker run command' : 'docker-compose file'}</label>
+      <label class="sr-only" for="ic-src">{from === 'render' ? 'render.yaml' : from === 'docker-run' ? 'docker run command' : from === 'kubernetes' ? 'Kubernetes manifests' : 'docker-compose file'}</label>
       <textarea id="ic-src" bind:value={src} spellcheck="false" autocomplete="off" placeholder={placeholderText}
         class="mono block h-[36vh] min-h-48 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
     {/if}
     <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
-      <p class="text-[12.5px] text-faint">{from === 'docker-run' ? 'Files given with --env-file can be uploaded once it is converted. Line continuations and quotes are read like a shell does.' : from === 'compose' ? 'Files next to the compose file (env_file, configs and secrets with file:) can be uploaded once it is converted; build contexts are not read.' : 'Generated secrets are generated here, so the result holds them; values asked at setup become ${NAME} placeholders.'}</p>
+      <p class="text-[12.5px] text-faint">{from === 'docker-run' ? 'Files given with --env-file can be uploaded once it is converted. Line continuations and quotes are read like a shell does.' : from === 'compose' ? 'Files next to the compose file (env_file, configs and secrets with file:) can be uploaded once it is converted; build contexts are not read.' : from === 'kubernetes' ? 'Secret values end up in the flotila.yaml (the API hides them once applied): keep the file private.' : 'Generated secrets are generated here, so the result holds them; values asked at setup become ${NAME} placeholders.'}</p>
       <button class="btn-primary ml-auto" disabled={busy || !filled}><Icon name="code" class="size-3.5" />{busy ? 'Converting…' : result && !stale ? 'Convert again' : 'Convert'}</button>
     </div>
   </form>

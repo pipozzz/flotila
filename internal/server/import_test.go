@@ -12,6 +12,7 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/compose"
+	"github.com/pipozzz/flotila/internal/k8simport"
 	"github.com/pipozzz/flotila/internal/paasimport"
 	"github.com/pipozzz/flotila/internal/yamlx"
 )
@@ -129,7 +130,7 @@ func TestImportComposeHandlerFiles(t *testing.T) {
 	}
 }
 
-// Heroku and Render conversions must pass what plan checks too.
+// Heroku, Render and Kubernetes conversions must pass what plan checks too.
 func TestPaasImportPlans(t *testing.T) {
 	read := func(f string) []byte {
 		b, err := os.ReadFile("../paasimport/testdata/" + f)
@@ -152,6 +153,11 @@ func TestPaasImportPlans(t *testing.T) {
 		"render-projects": func() (*app.ProjectFile, []string, error) {
 			return paasimport.Render(read("render-projects.yaml"), paasimport.Options{Project: "imp", Environment: "production"})
 		},
+	}
+	for _, f := range []string{"web", "postgres", "cronjob", "migrate"} {
+		convs["k8s-"+f] = func() (*app.ProjectFile, []string, error) {
+			return k8simport.Convert(read("../../k8simport/testdata/"+f+".yaml"), k8simport.Options{Project: "imp"})
+		}
 	}
 	for name, conv := range convs {
 		t.Run(name, func(t *testing.T) {
@@ -240,6 +246,22 @@ func TestImportPaasHandlers(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	s.importRender(rec, httptest.NewRequest("POST", "/api/import/render", strings.NewReader("services: []\n")))
+	if rec.Code != 400 {
+		t.Fatalf("no project: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	s.importKubernetes(rec, httptest.NewRequest("POST", "/api/import/kubernetes?environment=staging", strings.NewReader(
+		"kind: Deployment\nmetadata: {name: web, namespace: shop}\nspec: {template: {spec: {containers: [{name: web, image: nginx:1.27}]}}}\n")))
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	if out.Project != "shop" || !strings.Contains(out.YAML, "converted from Kubernetes manifests") || !strings.Contains(out.YAML, "  staging:") ||
+		!strings.Contains(out.YAML, "image: nginx:1.27") || out.Warnings == nil {
+		t.Fatalf("unexpected: %+v", out)
+	}
+	rec = httptest.NewRecorder()
+	s.importKubernetes(rec, httptest.NewRequest("POST", "/api/import/kubernetes", strings.NewReader("kind: Deployment\nmetadata: {name: web}\n")))
 	if rec.Code != 400 {
 		t.Fatalf("no project: %d", rec.Code)
 	}

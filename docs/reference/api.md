@@ -937,6 +937,10 @@ POST   /api/import/render        body: a render.yaml Blueprint; ?project=&enviro
 POST   /api/import/docker-run    body: a docker run command line, or JSON {command, files: {path: content}}
                                  with its --env-file files; ?project=&environment= → the compose import's
                                  answer {project, yaml, warnings, files} (changes nothing; viewer)
+POST   /api/import/kubernetes    body: Kubernetes manifests (YAML documents or JSON, Lists unpacked, 4 MiB,
+                                 1000 objects); ?project=&environment= → {project, yaml, warnings}
+                                 (changes nothing; project defaults to the manifests' one namespace);
+                                 see [Importing from Kubernetes](/guide/import#kubernetes)
 POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status}],"errors":[{line,error}],
                                  "duplicates":[{key,lines}],"missing"} (changes nothing, never values);
                                  ?app=ID (&service=S: that service's own env) or

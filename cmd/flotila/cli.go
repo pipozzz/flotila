@@ -1,7 +1,7 @@
 package main
 
 // Client commands: flotila export | plan | apply, against FLOTILA_URL, and
-// flotila import compose (offline; heroku and render in paasimport.go). The developer commands are in devcli.go.
+// flotila import compose (offline; heroku, render and kubernetes in paasimport.go). The developer commands are in devcli.go.
 
 import (
 	"bufio"
@@ -42,6 +42,9 @@ const cliUsage = `usage:
                                                convert DIR's Procfile and app.json
   flotila import render [render.yaml] [-project P] [-env E] [-repo URL] [-o flotila.yaml]
                                                convert a Render Blueprint
+  flotila import kubernetes [-f FILE|DIR|-]... [-project P] [-env E] [-o flotila.yaml]
+                                               convert Kubernetes manifests (helm
+                                               template output too; - is stdin)
   flotila templates index [-dir .] [-key FILE]  write index.json (and index.json.sig
                                                with -key) for a template registry
   flotila templates keygen [-o FILE]            new signing key; prints the public key

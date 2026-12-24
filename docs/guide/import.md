@@ -1,8 +1,8 @@
-# Importing from Heroku and Render
+# Importing from Heroku, Render and Kubernetes
 
 An app on Heroku or Render describes itself in a few files: Heroku's
-`Procfile` and `app.json`, Render's `render.yaml` Blueprint. flotila
-converts them into a [`flotila.yaml`](/guide/as-code) for one project
+`Procfile` and `app.json`, Render's `render.yaml` Blueprint; on Kubernetes,
+its manifests ([below](#kubernetes)). flotila converts them into a [`flotila.yaml`](/guide/as-code) for one project
 environment, the way it converts a
 [docker-compose file](/guide/as-code#from-docker-compose) or a
 [docker run command](/guide/as-code#from-a-docker-run-command). The conversion
@@ -12,15 +12,17 @@ is offline and changes nothing: read the warnings, edit the file, then
 ```sh
 flotila import heroku . -project shop -env production -o flotila.yaml
 flotila import render render.yaml -project shop -o flotila.yaml
+flotila import kubernetes -f k8s/ -o flotila.yaml
 flotila plan            # then apply
 ```
 
 In the UI, *Import* on an environment (or the command palette) has a tab
 for each: paste or upload the files, convert, edit the result and continue
-to the plan. The API is `POST /api/import/heroku` and
-`POST /api/import/render` ([API](/reference/api)).
+to the plan. The API is `POST /api/import/heroku`,
+`POST /api/import/render` and `POST /api/import/kubernetes`
+([API](/reference/api)).
 
-Common to both:
+Common to Heroku and Render:
 
 - **Code** is built from git: the repository the files name, else
   `-repo` (the CLI's default is the directory's `origin` remote and
@@ -154,3 +156,112 @@ project.
   with automatic failover. `databaseName` and `user` are not kept: links
   give apps the URL.
 - `region`, `previews`, `autoDeploy` and the like are warnings or ignored.
+
+## Kubernetes
+
+`flotila import kubernetes -f FILE` reads Kubernetes manifests: YAML
+documents separated by `---` (or JSON; `List` objects are unpacked), from
+files, a directory's `.yaml`/`.yml`/`.json` files (`-f` repeats) or stdin
+(`-f -`). Helm charts are not read: render them first.
+
+```sh
+helm template shop ./chart -f values.prod.yaml | flotila import kubernetes -f - -o flotila.yaml
+```
+
+The project defaults to the manifests' namespace (when they name one other
+than `default`); several namespaces become one environment. The import goes
+through the [docker-compose importer](/guide/as-code#from-docker-compose),
+so its rules apply: well-known database images become databases, env values
+pointing at them become links, workloads with the same image and env become
+one app with several services.
+
+- **Workloads**: a `Deployment`, `StatefulSet`, `ReplicaSet` or bare `Pod`
+  becomes an app service named after the `Service` that selects it (the
+  host name the others use), else after itself; `replicas` is the count. A
+  `DaemonSet` runs a count of instances, not one per node (a warning;
+  [placement](/guide/placement) spreads them). A workload whose main
+  container runs `postgres`, `mysql`, `mariadb`, `mongo`, `redis`,
+  `valkey`, `clickhouse`, `rabbitmq` … becomes a flotila database of that
+  kind: its other containers, init containers and data are not taken over.
+- **The main container** is the one a Service routes to, else the one named
+  like the workload, else the first. `command` becomes the
+  [entrypoint](/guide/concepts#entrypoint-and-command), `args` the command.
+  `resources.requests` are the reservation (CPU in MHz, memory in MB),
+  `limits.memory` above the request `memory_max_mb`
+  ([memory oversubscription](/guide/concepts)). `workingDir` and
+  `securityContext.runAsUser`/`runAsGroup` (the container's, else the
+  pod's) are [container options](/guide/concepts#container-options); the
+  user also owns the service's volumes. `terminationGracePeriodSeconds` is
+  the [shutdown](/guide/concepts#graceful-shutdown) timeout.
+- **Other containers** become [sidecar tasks](/guide/sidecars) (no image
+  when they run the app's image; their own env, ports and volume mounts
+  dropped with a warning). **Init containers** become init tasks; one with
+  `restartPolicy: Always` (a native sidecar) a sidecar task.
+- **Probes**: the readiness probe (else the liveness probe) is the service's
+  [health check](/guide/concepts): `httpGet` (path, `Host` and other
+  headers), `tcpSocket`, `exec` as a command check, `grpc`; `periodSeconds`
+  and `timeoutSeconds` its interval and timeout. A liveness probe's
+  `failureThreshold` restarts an instance after that many failures, its
+  `initialDelaySeconds` (or a startup probe's whole window) is the grace.
+  The check runs on the service's port.
+- **Services and Ingresses**: the port a Service's `targetPort` (or an
+  Ingress backend) names is the service's port, other container ports
+  [extra ports](/guide/edge#extra-ports). An Ingress rule's `host` is a
+  domain; a path prefix other than `/` is the service's
+  [path](/guide/edge) (`rewrite-target: /` strips it); regular expression
+  paths are dropped. `tls` is not needed: the edge gets certificates
+  itself. Other annotations are listed in a warning (the service's edge
+  settings cover rate limits, IP allow lists, basic auth, headers, CORS and
+  body limits). `LoadBalancer` and `NodePort` Services: a TCP port at the
+  edge is `tcp_port: auto`.
+- **ConfigMaps and Secrets**: `envFrom` and `valueFrom` fill the env
+  (`$(VAR)` references to earlier variables are expanded); `fieldRef`
+  values are dropped (flotila sets `NOMAD_*` variables). Mounted as a volume,
+  each key (or `items`, or the one `subPath`) becomes a
+  [config file](/guide/config-files) with its `defaultMode`; a Secret's file
+  is a secret file. Secret values are decoded and **written into the
+  converted file**: keep it private. Host names of Services
+  (`postgres.shop.svc.cluster.local`, `postgres-0.postgres…`) in env values
+  are recognized, so a URL to a database becomes a link.
+- **Volumes**: a `persistentVolumeClaim` or a StatefulSet's
+  `volumeClaimTemplates` is a [volume](/guide/volumes) (size and storage
+  class are not kept; it starts empty, not seeded from the image); `emptyDir`
+  with `medium: Memory` a tmpfs (`sizeLimit` its size); other `emptyDir`,
+  `hostPath` and projected volumes are dropped with a warning.
+- **CronJobs** become [cron entries](/guide/cron) of the app running the
+  same image (`schedule` with `@hourly`-style macros and `CRON_TZ=`,
+  `timeZone`, `suspend`; the entry runs with the app's env, so a CronJob's
+  differing env is a warning), else of an app of its own whose service runs
+  no instance (count 0). **Jobs** that look like migrations (`migrate`,
+  `alembic`, `flyway` … in the name or command) become the
+  [release command](/guide/concepts) of the app with the same image and
+  env; other Jobs are one-off tasks to run with `flotila run`.
+- Not converted, with a warning: `HorizontalPodAutoscaler` (set
+  [autoscale](/guide/app-autoscaling)), `nodeSelector`/`affinity`/
+  `tolerations` ([placement](/guide/placement)), `imagePullSecrets`
+  (registry credentials in flotila), RBAC, `NetworkPolicy`
+  ([network isolation](/guide/network-isolation)), lifecycle hooks,
+  `privileged`, `capabilities.add` and host namespaces (flotila gives apps
+  no host access).
+- A container's `readOnlyRootFilesystem`, `capabilities.drop` and
+  `allowPrivilegeEscalation` become its [hardening](/guide/concepts#hardening)
+  options `read_only`, `cap_drop` and `no_new_privileges`.
+
+```yaml
+# Deployment shop (ghcr.io/acme/shop:1.4.2, port 3000, envFrom a ConfigMap,
+# readinessProbe httpGet /up, requests 250m / 512Mi), Service shop → 3000,
+# Ingress shop.example.com → shop, Deployment redis (redis:7.4) + Service redis
+project: shop
+environments:
+  production:
+    apps:
+      shop:
+        image: ghcr.io/acme/shop:1.4.2
+        env: {RAILS_ENV: production}
+        databases: [{db: redis}]          # REDIS_URL pointed at redis.shop.svc
+        services:
+          - {name: web, port: 3000, cpu: 250, memory_mb: 512,
+             domains: [shop.example.com], health: {path: /up, interval: 5s, timeout: 2s}}
+    databases:
+      redis: {kind: redis, version: "7.4"}
+```

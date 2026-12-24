@@ -102,6 +102,7 @@
     { label: 'docker run command', icon: 'upload', href: href.importCompose(projectName, env, 'docker-run') },
     { label: 'Heroku app', icon: 'upload', href: href.importCompose(projectName, env, 'heroku') },
     { label: 'render.yaml', icon: 'upload', href: href.importCompose(projectName, env, 'render') },
+    { label: 'Kubernetes manifests', icon: 'upload', href: href.importCompose(projectName, env, 'kubernetes') },
     can.admin(projectName) && { label: '.env file into an env group', icon: 'key', href: href.project(projectName, 'env', 'env-groups') },
   ])
 

@@ -70,7 +70,7 @@ export default defineConfig({
           { text: 'Sidecar and init tasks', link: '/guide/sidecars' },
           { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'Templates', link: '/guide/templates' },
-          { text: 'Import from Heroku and Render', link: '/guide/import' },
+          { text: 'Import from Heroku, Render, Kubernetes', link: '/guide/import' },
           { text: 'Pull request previews', link: '/guide/previews' },
           { text: 'Rollouts and image watches', link: '/guide/rollouts' },
           { text: 'Compare, promote and clone', link: '/guide/promote' },

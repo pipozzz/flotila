@@ -338,7 +338,7 @@ func (s *Server) restoreSystem(w http.ResponseWriter, r *http.Request) {
 // of read-only) pass while the data must not change.
 func readOnlyAllowed(r *http.Request) bool {
 	switch r.URL.Path {
-	case "/api/plan", "/api/system/restore", "/api/logout", "/api/import/compose", "/api/import/heroku", "/api/import/render", "/api/import/dotenv", "/api/seal":
+	case "/api/plan", "/api/system/restore", "/api/logout", "/api/import/compose", "/api/import/heroku", "/api/import/render", "/api/import/kubernetes", "/api/import/dotenv", "/api/seal":
 		return true
 	}
 	return r.URL.Query().Get("dry_run") == "true"

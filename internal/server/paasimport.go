@@ -1,7 +1,8 @@
 package server
 
 // Imports from other platforms (internal/paasimport): Heroku's Procfile
-// and app.json, Render's render.yaml. Pure conversions like the compose
+// and app.json, Render's render.yaml; Kubernetes manifests
+// (internal/k8simport). Pure conversions like the compose
 // import: nothing changes until the file is planned and applied.
 
 import (
@@ -10,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/k8simport"
 	"github.com/pipozzz/flotila/internal/paasimport"
 )
 
@@ -64,4 +66,22 @@ func (s *Server) importRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeImport(w, doc, warnings, "a Render Blueprint")
+}
+
+// importKubernetes: POST /api/import/kubernetes?project=&environment=
+// with Kubernetes manifests (YAML documents or JSON) as the body →
+// {project, yaml, warnings}.
+func (s *Server) importKubernetes(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	q := r.URL.Query()
+	doc, warnings, err := k8simport.Convert(raw, k8simport.Options{Project: q.Get("project"), Environment: q.Get("environment")})
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	writeImport(w, doc, warnings, k8simport.From)
 }

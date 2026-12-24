@@ -52,7 +52,39 @@ func ConvertFiles(data []byte, project, environment string, files map[string][]b
 	if err := dec.Decode(&doc); err != nil || doc == nil {
 		return nil, nil, nil, errors.New("parse: not a compose file (a map with services)")
 	}
-	c := &conv{vars: map[string]bool{}, files: cleanFiles(files)}
+	return convertDoc(doc, project, environment, files, Hooks{})
+}
+
+// Hooks let another importer build on this one (internal/k8simport): it
+// writes a compose document, converts it with ConvertDoc and finishes
+// what compose has no words for through these.
+type Hooks struct {
+	// Service adjusts the app service the compose service became, after
+	// its own conversion and before services are grouped into apps.
+	Service func(compose string, sv *app.Service)
+	// App adjusts an app's flotila.yaml entry (the fields of its PUT
+	// body); services are the compose services in it, in order.
+	App func(name string, services []string, entry map[string]any)
+}
+
+// ConvertDoc converts a parsed compose document (JSON numbers as
+// json.Number; strings are interpolated, so a literal $ is written $$).
+// It changes doc.
+func ConvertDoc(doc map[string]any, project, environment string, h Hooks) (*app.ProjectFile, []string, error) {
+	f, warnings, _, err := convertDoc(doc, project, environment, nil, h)
+	return f, warnings, err
+}
+
+// DatabaseKind tells whether an image is one flotila runs as a database
+// or service kind (postgres, redis, …) and which.
+func DatabaseKind(image string) (string, bool) {
+	repo, _ := imageRef(image)
+	info, ok := dbKind(repo)
+	return info.kind, ok
+}
+
+func convertDoc(doc map[string]any, project, environment string, files map[string][]byte, h Hooks) (*app.ProjectFile, []string, []FileRef, error) {
+	c := &conv{vars: map[string]bool{}, files: cleanFiles(files), hooks: h}
 	doc = c.interpAll(doc).(map[string]any)
 	if project == "" {
 		project = Name(str(doc["name"]))
@@ -105,6 +137,7 @@ type conv struct {
 	refs       []FileRef           // the local files referenced
 	defs       map[string]*fileDef // top-level configs and secrets
 	release    map[string][]string // app → release command (oneshot.go)
+	hooks      Hooks
 }
 
 func (c *conv) warn(svc, f string, a ...any) {
@@ -619,7 +652,11 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 			c.warn(n, "not a service definition: skipped")
 			continue
 		}
-		apps = append(apps, c.appService(n, s, dbs))
+		a := c.appService(n, s, dbs)
+		if c.hooks.Service != nil {
+			c.hooks.Service(n, &a.svc)
+		}
+		apps = append(apps, a)
 	}
 	apps, oneshots := c.splitOneshots(apps)
 	groups := c.releases(c.group(apps))
@@ -643,7 +680,15 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 
 	c.shareVolumes(groups)
 	for _, g := range groups {
-		out.Apps[g[0].app] = c.appEntry(g)
+		e := c.appEntry(g)
+		if c.hooks.App != nil {
+			var ns []string
+			for _, a := range g {
+				ns = append(ns, a.compose)
+			}
+			c.hooks.App(g[0].app, ns, e)
+		}
+		out.Apps[g[0].app] = e
 	}
 	if len(out.Databases) == 0 {
 		out.Databases = nil

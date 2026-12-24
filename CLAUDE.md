@@ -102,6 +102,7 @@ cmd/flotila/          main.go (server), cli.go (flotila export|plan|apply),
 internal/app          App, Service, Database, DBLink models, Normalize/Defaults/Validate
 internal/auth         users, roles, passwords, sessions, tokens, TOTP
 internal/compose      docker-compose -> flotila.yaml converter
+internal/k8simport    Kubernetes manifests -> a compose document -> flotila.yaml
 internal/store        Nomad Variables persistence (apps, dbs, projects, users, tokens,
                       notify, rollouts, watches, templates, schema + backups)
 internal/render       App/Database -> Nomad job specs (service, db, backup, build, restore)
@@ -1083,7 +1084,15 @@ render.yaml → an app per service, crons joined to the app of the same
 code, Postgres/Key Value databases, `fromDatabase` links, `envVarGroups`,
 disks, plans as resources; `POST /api/import/heroku|render`, `flotila
 import heroku|render`, tabs on the import page `#/import?from=`;
-`server/paasimport.go`, `cmd/flotila/paasimport.go`, docs/guide/import.md);
+`server/paasimport.go`, `cmd/flotila/paasimport.go`, docs/guide/import.md;
+Kubernetes manifests (#683): `internal/k8simport` writes a compose
+document (workloads named after their Service, env from ConfigMaps/
+Secrets with `$(VAR)` and `*.svc.cluster.local` names rewritten, mounted
+keys as configs/secrets, claims as nocopy volumes, init containers as
+one-shots, migration Jobs as restart "no") and converts it with
+`compose.ConvertDoc`; `compose.Hooks` add probes, sidecars, Ingress
+paths and CronJobs; `POST /api/import/kubernetes`, `flotila import
+kubernetes -f FILE|DIR|-`, tab `#/import?from=kubernetes`);
 GPUs and ephemeral disk per service (a service's `gpu` `{count 1-8, vendor,
 model}` as the app task's `device "<vendor>/gpu"` (or `gpu`) with a
 `${device.model}` regexp constraint, `disk_mb` as the group's
@@ -1759,7 +1768,7 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`. Keep it
   green. `release.yml` publishes images and binaries on `v*` tags.
 - Fuzz targets (`func FuzzX` in `*_test.go` next to the parsers: yamlx,
-  dotenv, compose, dockerrun, tarsafe, paasimport, app (SPDX, cron, log regex), seal,
+  dotenv, compose, dockerrun, tarsafe, paasimport, k8simport, app (SPDX, cron, log regex), seal,
   cosign, sigstore, server (templates, escapers, log filter, tar upload,
   Markdown)): seeds run in `go test ./...`; explore one at a time with
   `go test -run='^$' -fuzz='^FuzzX$' -fuzztime=60s ./internal/pkg`, then

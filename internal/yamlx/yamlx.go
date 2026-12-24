@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,35 @@ func ToJSON(b []byte) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(clean(v))
+}
+
+// ToJSONAll converts a stream of YAML 1.2 documents (separated by ---)
+// to JSON, one per document; empty documents are skipped. At most max
+// documents are read (an error past it).
+func ToJSONAll(b []byte, max int) ([][]byte, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	var out [][]byte
+	for i := 1; ; i++ {
+		var v any
+		err := dec.Decode(&v)
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("document %d: %w", i, err)
+		}
+		if v == nil {
+			continue
+		}
+		if len(out) >= max {
+			return nil, fmt.Errorf("more than %d documents", max)
+		}
+		js, err := json.Marshal(clean(v))
+		if err != nil {
+			return nil, fmt.Errorf("document %d: %w", i, err)
+		}
+		out = append(out, js)
+	}
 }
 
 func clean(v any) any {

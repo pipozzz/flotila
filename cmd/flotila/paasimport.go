@@ -1,22 +1,25 @@
 package main
 
-// flotila import heroku | render: Heroku's Procfile + app.json and
-// Render's render.yaml into a flotila.yaml (internal/paasimport). Offline,
-// like flotila import compose.
+// flotila import heroku | render | kubernetes: Heroku's Procfile +
+// app.json and Render's render.yaml (internal/paasimport), Kubernetes
+// manifests (internal/k8simport) into a flotila.yaml. Offline, like
+// flotila import compose.
 
 import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/k8simport"
 	"github.com/pipozzz/flotila/internal/paasimport"
 )
 
-// importCmd: flotila import compose|docker-run|heroku|render.
+// importCmd: flotila import compose|docker-run|heroku|render|kubernetes.
 func importCmd(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -26,6 +29,8 @@ func importCmd(args []string) error {
 			return importRender(args[1:])
 		case "docker-run":
 			return importDockerRun(args[1:])
+		case "kubernetes", "k8s":
+			return importKubernetes(args[1:])
 		}
 	}
 	return importCompose(args)
@@ -119,6 +124,82 @@ func importRender(args []string) error {
 		return fmt.Errorf("%s: %w", file, err)
 	}
 	return writeConverted(doc, warnings, "a Render Blueprint", *out)
+}
+
+// fileList is a repeatable -f flag.
+type fileList []string
+
+func (f *fileList) String() string     { return strings.Join(*f, ",") }
+func (f *fileList) Set(v string) error { *f = append(*f, v); return nil }
+
+// importKubernetes: flotila import kubernetes [-f FILE|DIR|-]... [FILE...]:
+// the manifests of the files (a directory: its .yaml, .yml and .json
+// files; - reads stdin, e.g. helm template … | flotila import kubernetes -f -).
+func importKubernetes(args []string) error {
+	first, args := positional(args)
+	fs := flag.NewFlagSet("import kubernetes", flag.ContinueOnError)
+	var files fileList
+	fs.Var(&files, "f", "manifest file, directory or - for stdin (repeatable)")
+	project := fs.String("project", "", "flotila project (default: the manifests' namespace)")
+	env := fs.String("env", "production", "environment")
+	out := fs.String("o", "", "output file (default stdout)")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if first != "" {
+		files = append([]string{first}, files...)
+	}
+	files = append(files, fs.Args()...)
+	if len(files) == 0 {
+		return errors.New("name the manifests: flotila import kubernetes -f manifests.yaml (a directory, or - for stdin)")
+	}
+	var data []byte
+	for _, f := range files {
+		b, err := readManifests(f)
+		if err != nil {
+			return err
+		}
+		data = append(append(data, "\n---\n"...), b...)
+	}
+	doc, warnings, err := k8simport.Convert(data, k8simport.Options{Project: *project, Environment: *env})
+	if err != nil {
+		return err
+	}
+	return writeConverted(doc, warnings, k8simport.From, *out)
+}
+
+// readManifests reads a file, a directory's manifest files or stdin (-).
+func readManifests(p string) ([]byte, error) {
+	if p == "-" {
+		return io.ReadAll(io.LimitReader(os.Stdin, 4<<20+1))
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir() {
+		return os.ReadFile(p)
+	}
+	ents, err := os.ReadDir(p)
+	if err != nil {
+		return nil, err
+	}
+	var out []byte
+	for _, e := range ents {
+		switch filepath.Ext(e.Name()) {
+		case ".yaml", ".yml", ".json":
+			b, err := os.ReadFile(filepath.Join(p, e.Name()))
+			if err != nil {
+				return nil, err
+			}
+			out = append(append(out, "\n---\n"...), b...)
+		}
+	}
+	if out == nil {
+		return nil, fmt.Errorf("%s: no .yaml, .yml or .json files", p)
+	}
+	return out, nil
 }
 
 // firstOf returns the first non-empty string.
