@@ -99,6 +99,36 @@ func TestImportComposeHandler(t *testing.T) {
 	}
 }
 
+// The JSON body carries the files a compose file references.
+func TestImportComposeHandlerFiles(t *testing.T) {
+	s := &Server{}
+	compose := "services:\n  web:\n    image: nginx:1.27\n    env_file: .env\n    configs: [site]\nconfigs:\n  site:\n    file: ./site.conf\n"
+	post := func(body any) (int, map[string]any) {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest("POST", "/api/import/compose?project=blog", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.importCompose(rec, req)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	code, out := post(map[string]any{"compose": compose, "files": map[string]string{".env": "A=1\n", "site.conf": "listen 80;\n"}})
+	if code != 200 || !strings.Contains(out["yaml"].(string), "A: \"1\"") || !strings.Contains(out["yaml"].(string), "path: /site") {
+		t.Fatalf("%d %v", code, out)
+	}
+	if fs, _ := json.Marshal(out["files"]); !strings.Contains(string(fs), `"kind":"config","path":"site.conf","provided":true,"required":true,"services":["web"]`) {
+		t.Fatalf("files %s", fs)
+	}
+	if code, out := post(map[string]any{"compose": compose, "files": map[string]string{".env": strings.Repeat("x", 65<<10)}}); code != 400 {
+		t.Fatalf("too large: %d %v", code, out)
+	}
+	// A compose file sent as JSON with application/json stays a compose file.
+	if code, out := post(map[string]any{"services": map[string]any{"web": map[string]any{"image": "nginx:1.27"}}}); code != 200 {
+		t.Fatalf("JSON compose: %d %v", code, out)
+	}
+}
+
 // Heroku and Render conversions must pass what plan checks too.
 func TestPaasImportPlans(t *testing.T) {
 	read := func(f string) []byte {

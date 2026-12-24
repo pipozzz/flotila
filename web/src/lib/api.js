@@ -556,7 +556,9 @@ export const api = {
   plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
   // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
-  importCompose: (src, project, env) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`, src, { text: true }),
+  // files: {path: text} of the local files the compose file references (env_file, configs, secrets).
+  importCompose: (src, project, env, files) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`,
+    files && Object.keys(files).length ? { compose: src, files } : src, { text: !(files && Object.keys(files).length) }),
   // Heroku's Procfile + app.json → { project, yaml, warnings }. Changes nothing.
   importHeroku: (procfile, appJson, project, env, repo = '') => req('POST', `/api/import/heroku?project=${enc(project)}&environment=${enc(env)}&repo=${enc(repo)}`, { procfile, app_json: appJson }),
   // A Render Blueprint (render.yaml) → { project, yaml, warnings }. Changes nothing.

@@ -1384,7 +1384,11 @@ func (s *Server) internalProject(r *http.Request, name string, body any) string 
 }
 
 // importCompose: POST /api/import/compose?project=P&environment=E with a
-// docker-compose file as the body → {"yaml": flotila.yaml, "warnings": [...]}.
+// docker-compose file as the body → {"yaml": flotila.yaml, "warnings": [...],
+// "files": [...]}. With Content-Type application/json the body is
+// {"compose": the file, "files": {path: content}}: the local files it
+// references (configs, secrets, env_file), as the UI uploads them; "files"
+// in the answer lists the references and which were given.
 // A pure conversion: nothing changes until the file is planned and applied.
 func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
@@ -1392,8 +1396,26 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
+	var files map[string][]byte
+	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) == "application/json" {
+		var body struct {
+			Compose *string           `json:"compose"`
+			Files   map[string]string `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &body); err == nil && body.Compose != nil {
+			raw = []byte(*body.Compose)
+			files = map[string][]byte{}
+			for k, v := range body.Files {
+				if len(v) > compose.MaxRefBytes {
+					httpErr(w, 400, fmt.Errorf("file %s: at most %d KiB", k, compose.MaxRefBytes>>10))
+					return
+				}
+				files[k] = []byte(v)
+			}
+		}
+	}
 	q := r.URL.Query()
-	doc, warnings, err := compose.Convert(raw, q.Get("project"), q.Get("environment"))
+	doc, warnings, refs, err := compose.ConvertFiles(raw, q.Get("project"), q.Get("environment"), files)
 	if err != nil {
 		httpErr(w, 400, err)
 		return
@@ -1406,7 +1428,10 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 	if warnings == nil {
 		warnings = []string{}
 	}
-	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": warnings})
+	if refs == nil {
+		refs = []compose.FileRef{}
+	}
+	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": warnings, "files": refs})
 }
 
 // orderApps puts each app change after the app changes it needs: the

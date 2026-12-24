@@ -22767,6 +22767,41 @@ envVarGroups:
 		}
 	})
 
+	run("import compose files", func(t *testing.T) {
+		root.t = t
+		const id = proj + "--production--cfgfiles"
+		root.call("DELETE", "/api/apps/"+id, nil)
+		compose := "services:\n  cfgfiles:\n    image: traefik/whoami:v1.10\n    ports: [\"8000:80\"]\n    env_file: .env\n" +
+			"    configs: [{source: app, target: /etc/app.conf, mode: 0440}]\n    secrets: [token]\n" +
+			"configs:\n  app:\n    file: ./app.conf\nsecrets:\n  token:\n    file: ./token.txt\n"
+		// Without the files: references listed, warnings, no files.
+		out := root.must(200, "POST", "/api/import/compose?project="+proj+"&environment=production", compose)
+		if fs := fmt.Sprint(get(out, "files")); !strings.Contains(fs, "app.conf") || !strings.Contains(fs, "token.txt") || !strings.Contains(fs, "provided:false") {
+			t.Fatalf("files %s", fs)
+		}
+		out = root.must(200, "POST", "/api/import/compose?project="+proj+"&environment=production", map[string]any{
+			"compose": compose,
+			"files":   map[string]string{".env": "WHOAMI_NAME=it\n", "./app.conf": "port = 80\n", "token.txt": "s3cret"},
+		})
+		yml := fmt.Sprint(get(out, "yaml"))
+		if !strings.Contains(yml, "WHOAMI_NAME: it") || !strings.Contains(yml, "/run/secrets/token") || !strings.Contains(yml, "/etc/app.conf") {
+			t.Fatalf("yaml %s", yml)
+		}
+		pl := root.must(200, "POST", "/api/plan", yml)
+		root.must(200, "POST", "/api/apply?plan="+fmt.Sprint(get(pl, "plan_id")), yml)
+		rec := root.must(200, "GET", "/api/apps/"+id, nil)
+		b, _ := json.Marshal(get(rec, "app", "services"))
+		if !strings.Contains(string(b), `"path":"/etc/app.conf"`) || !strings.Contains(string(b), `"mode":"0440"`) ||
+			!strings.Contains(string(b), `"path":"/run/secrets/token"`) || strings.Contains(string(b), "s3cret") {
+			t.Fatalf("services %s", b)
+		}
+		if !strings.Contains(fmt.Sprint(get(rec, "env_keys")), "WHOAMI_NAME") {
+			t.Fatalf("env_keys %v", get(rec, "env_keys"))
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
