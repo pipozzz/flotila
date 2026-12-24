@@ -23120,6 +23120,69 @@ envVarGroups:
 		}
 	})
 
+	run("policy container hardening", func(t *testing.T) {
+		// #677: a global policy's container rules: non_root reads the
+		// image's user from its registry (an in-process one with stored
+		// credentials); a root image is refused, an unreadable one only
+		// warns, container.user passes; cap_drop_all is checked on the spec.
+		root.t = t
+		reg := regtest.New()
+		defer reg.Close()
+		reg.User, reg.Pass = "itpol", "itpolpass"
+		root.must(200, "PUT", "/api/registries/"+reg.Host(), map[string]any{"username": "itpol", "password": "itpolpass"})
+		defer root.call("DELETE", "/api/registries/"+reg.Host(), nil)
+		push := func(repo, user string) string {
+			cfg := fmt.Appendf(nil, `{"os":"linux","architecture":"amd64","config":{"User":%q}}`, user)
+			d := reg.PutBlob(cfg)
+			reg.PutImage(repo, "1", fmt.Appendf(nil, `{"schemaVersion":2,"config":{"digest":%q,"size":%d},"layers":[{"size":100}]}`, d, len(cfg)))
+			return reg.Host() + "/" + repo + ":1"
+		}
+		rootImg, userImg := push("acme/rooty", ""), push("acme/usery", "1000")
+		const p = "itpolh"
+		id := p + "--prod--box"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		old := root.must(200, "GET", "/api/policies", nil)
+		defer root.call("PUT", "/api/policies", map[string]any{"policies": get(old, "policies")})
+		root.must(422, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "hard", "container": map[string]any{}}}})
+		root.must(200, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "hard", "projects": []string{p},
+			"container": map[string]any{"non_root": true, "cap_drop_all": true}}}})
+		spec := func(image string, ctr map[string]any) map[string]any {
+			sv := map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 64}
+			if ctr != nil {
+				sv["container"] = ctr
+			}
+			return map[string]any{"image": image, "services": []any{sv}}
+		}
+		body := root.must(422, "PUT", "/api/apps/"+id, spec(rootImg, map[string]any{"cap_drop": []string{"ALL"}}))
+		if m := fmt.Sprint(body); !strings.Contains(m, "hard: service worker: image "+rootImg+" runs as root") {
+			t.Fatalf("root image: %s", m)
+		}
+		body = root.must(422, "PUT", "/api/apps/"+id, spec(userImg, nil))
+		if m := fmt.Sprint(body); !strings.Contains(m, `set container.cap_drop to ["ALL"]`) || strings.Contains(m, "runs as root") {
+			t.Fatalf("cap_drop: %s", m)
+		}
+		// The image's user passes; an image the registry does not have only warns.
+		out := root.must(200, "PUT", "/api/apps/"+id, spec(reg.Host()+"/acme/missing:1", map[string]any{"cap_drop": []string{"ALL"}}))
+		if w := fmt.Sprint(get(out, "warnings")); !strings.Contains(w, "its user is unknown") {
+			t.Fatalf("unknown image: %v", out)
+		}
+		out = root.must(200, "PUT", "/api/apps/"+id, spec(userImg, map[string]any{"cap_drop": []string{"ALL"}}))
+		if get(out, "warnings") != nil {
+			t.Fatalf("user image: %v", out)
+		}
+		// container.user passes without reading the image; the violations
+		// list shows what breaks a rule added later.
+		root.must(200, "PUT", "/api/apps/"+id, spec(rootImg, map[string]any{"cap_drop": []string{"ALL"}, "user": "1000:1000"}))
+		root.must(200, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "hard", "mode": "warn", "projects": []string{p},
+			"container": map[string]any{"read_only": true}}}})
+		v := root.must(200, "GET", "/api/projects/"+p+"/policies/violations", nil)
+		if w := fmt.Sprint(get(v, "findings", 0, "warn")); get(v, "findings", 0, "id") != id || !strings.Contains(w, "service worker: set container.read_only") {
+			t.Fatalf("violations: %v", v)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -33,6 +33,7 @@ There are two lists:
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
 | `licenses` | `allow` and/or `deny` lists of SPDX license identifiers for the packages in an app's image, from its [SBOM](/guide/scanning#licenses); see [Licenses](#licenses) |
 | `node_pools` | the [node pools](/guide/placement) the project's services, one-off jobs and databases may run in: names or globs (`*`, `?`), `{project}` for the project's name; see [Node pools](#node-pools) |
+| `container` | [container hardening](/guide/concepts#hardening) of every service and sidecar: `non_root`, `read_only`, `no_new_privileges`, `cap_drop_all`; see [Container hardening](#container-hardening) |
 
 A policy needs at least one rule. Apps and databases are checked as they
 would be deployed, with defaults filled in (a service without `memory_mb`
@@ -97,6 +98,48 @@ and no other project can place anything in `shop`'s pool; `ml` gets the
 - **[Autoscaling groups](/guide/autoscaling)** serve a pool for whoever
   may use it: to reserve an autoscaled pool for one project, name it in
   that project's allowed pools only.
+
+## Container hardening
+
+A policy's `container` asks every service and every sidecar for the
+[hardening options](/guide/concepts#hardening) of its container:
+
+| Rule | Passes when |
+|---|---|
+| `non_root` | `container.user` is set (never root), or the image's own user is not root |
+| `read_only` | `container.read_only` is on |
+| `no_new_privileges` | `container.no_new_privileges` is on (new services get it by default) |
+| `cap_drop_all` | `container.cap_drop` is `["ALL"]` |
+
+```yaml
+# global policies: hardened containers in production, everywhere but legacy
+policies:
+  - name: hardened
+    projects: ["!legacy"]
+    environments: [production]
+    container: {non_root: true, no_new_privileges: true, cap_drop_all: true}
+  - name: read-only
+    mode: warn
+    container: {read_only: true}
+```
+
+`non_root` reads the image's config from its registry (with the
+[registry credentials](/guide/registries) flotila has,
+the same read as [What the image says](/guide/concepts#what-the-image-says))
+when a container has no `container.user`: an image without a `USER`, or
+with `USER root` or `0`, runs as root. The read is cached (5 minutes per
+tag, a day per digest). An image that cannot be read (the registry is down,
+no credentials, not pushed yet) is only a warning, also under a deny rule:
+a save is refused only for an image known to run as root. A git app is
+checked once it has a build, when the build deploys. The fix for an image
+that runs as root is a user it works with in `container.user`
+(`"1000:1000"`, `"node"`).
+
+Messages name the service (and sidecar) and what to set:
+
+```
+422 policy: hardened: service web: image nginx:1.27 runs as root; set container.user to a non-root user (uid:gid); hardened: service worker: set container.cap_drop to ["ALL"]
+```
 
 ## Licenses
 

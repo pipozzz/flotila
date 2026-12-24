@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -160,13 +161,15 @@ func (s *Server) queueLicenseScan(image string) {
 }
 
 // planAppViolations: what a plan shows for an app change, license rules
-// for a new image included (an SBOM that cannot be read is left out: the
+// for a new image and non_root rules included (an SBOM that cannot be read is left out: the
 // apply checks again).
 func (s *Server) planAppViolations(ps []app.Policy, want, cur *app.App) app.Violations {
 	v := appViolations(ps, want)
 	if lic, _, err := s.checkLicenses(ps, want, cur); err == nil {
 		v.Deny, v.Warn = append(v.Deny, lic.Deny...), append(v.Warn, lic.Warn...)
 	}
+	nr := s.checkNonRoot(context.Background(), ps, want)
+	v.Deny, v.Warn = append(v.Deny, nr.Deny...), append(v.Warn, nr.Warn...)
 	return v
 }
 

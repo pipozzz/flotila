@@ -180,11 +180,13 @@ func (s *Server) prepareBuild(ctx context.Context, a *app.App, image string) err
 	if err != nil {
 		return err
 	}
+	nr := s.checkNonRoot(ctx, ps, &cand)
+	lic.Deny, lic.Warn = append(lic.Deny, nr.Deny...), append(lic.Warn, nr.Warn...)
 	if err := lic.Error(); err != nil {
 		return err
 	}
 	for _, m := range lic.Warn {
-		slog.Warn("build: license policy", "app", a.ID, "image", image, "warning", m)
+		slog.Warn("build: policy", "app", a.ID, "image", image, "warning", m)
 	}
 	a.Signature = cand.Signature
 	return nil

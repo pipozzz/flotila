@@ -1214,6 +1214,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viol.Deny, viol.Warn = append(viol.Deny, lic.Deny...), append(viol.Warn, lic.Warn...)
+	nr := s.checkNonRoot(r.Context(), ps, &a)
+	viol.Deny, viol.Warn = append(viol.Deny, nr.Deny...), append(viol.Warn, nr.Warn...)
 	if a.Backup != nil && a.Backup.Schedule != "" {
 		if m := s.backupRepoWarning(); m != "" {
 			viol.Warn = append(viol.Warn, m)

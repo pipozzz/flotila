@@ -79,20 +79,35 @@ type apiFreeze struct {
 }
 
 type policyModel struct {
-	Name         types.String         `tfsdk:"name"`
-	Environments types.List           `tfsdk:"environments"`
-	Mode         types.String         `tfsdk:"mode"`
-	Registries   types.List           `tfsdk:"registries"`
-	NoLatest     types.Bool           `tfsdk:"no_latest"`
-	Digest       types.Bool           `tfsdk:"digest"`
-	MinInstances types.Int64          `tfsdk:"min_instances"`
-	Verify       types.Bool           `tfsdk:"verify"`
-	MaxCPU       types.Int64          `tfsdk:"max_cpu"`
-	MaxMemoryMB  types.Int64          `tfsdk:"max_memory_mb"`
-	MaxMemMaxMB  types.Int64          `tfsdk:"max_memory_max_mb"`
-	Backups      types.Bool           `tfsdk:"backups"`
-	Licenses     *policyLicensesModel `tfsdk:"licenses"`
-	NodePools    types.List           `tfsdk:"node_pools"`
+	Name         types.String          `tfsdk:"name"`
+	Environments types.List            `tfsdk:"environments"`
+	Mode         types.String          `tfsdk:"mode"`
+	Registries   types.List            `tfsdk:"registries"`
+	NoLatest     types.Bool            `tfsdk:"no_latest"`
+	Digest       types.Bool            `tfsdk:"digest"`
+	MinInstances types.Int64           `tfsdk:"min_instances"`
+	Verify       types.Bool            `tfsdk:"verify"`
+	MaxCPU       types.Int64           `tfsdk:"max_cpu"`
+	MaxMemoryMB  types.Int64           `tfsdk:"max_memory_mb"`
+	MaxMemMaxMB  types.Int64           `tfsdk:"max_memory_max_mb"`
+	Backups      types.Bool            `tfsdk:"backups"`
+	Licenses     *policyLicensesModel  `tfsdk:"licenses"`
+	NodePools    types.List            `tfsdk:"node_pools"`
+	Container    *policyContainerModel `tfsdk:"container"`
+}
+
+type policyContainerModel struct {
+	NonRoot         types.Bool `tfsdk:"non_root"`
+	ReadOnly        types.Bool `tfsdk:"read_only"`
+	NoNewPrivileges types.Bool `tfsdk:"no_new_privileges"`
+	CapDropAll      types.Bool `tfsdk:"cap_drop_all"`
+}
+
+type apiPolicyContainer struct {
+	NonRoot         bool `json:"non_root,omitempty"`
+	ReadOnly        bool `json:"read_only,omitempty"`
+	NoNewPrivileges bool `json:"no_new_privileges,omitempty"`
+	CapDropAll      bool `json:"cap_drop_all,omitempty"`
 }
 
 type policyLicensesModel struct {
@@ -108,20 +123,21 @@ type apiPolicyLicenses struct {
 }
 
 type apiPolicy struct {
-	Name         string             `json:"name"`
-	Environments []string           `json:"environments,omitempty"`
-	Mode         string             `json:"mode,omitempty"`
-	Registries   []string           `json:"registries,omitempty"`
-	NoLatest     bool               `json:"no_latest,omitempty"`
-	Digest       bool               `json:"digest,omitempty"`
-	MinInstances int64              `json:"min_instances,omitempty"`
-	Verify       bool               `json:"verify,omitempty"`
-	MaxCPU       int64              `json:"max_cpu,omitempty"`
-	MaxMemoryMB  int64              `json:"max_memory_mb,omitempty"`
-	MaxMemMaxMB  int64              `json:"max_memory_max_mb,omitempty"`
-	Backups      bool               `json:"backups,omitempty"`
-	Licenses     *apiPolicyLicenses `json:"licenses,omitempty"`
-	NodePools    []string           `json:"node_pools,omitempty"`
+	Name         string              `json:"name"`
+	Environments []string            `json:"environments,omitempty"`
+	Mode         string              `json:"mode,omitempty"`
+	Registries   []string            `json:"registries,omitempty"`
+	NoLatest     bool                `json:"no_latest,omitempty"`
+	Digest       bool                `json:"digest,omitempty"`
+	MinInstances int64               `json:"min_instances,omitempty"`
+	Verify       bool                `json:"verify,omitempty"`
+	MaxCPU       int64               `json:"max_cpu,omitempty"`
+	MaxMemoryMB  int64               `json:"max_memory_mb,omitempty"`
+	MaxMemMaxMB  int64               `json:"max_memory_max_mb,omitempty"`
+	Backups      bool                `json:"backups,omitempty"`
+	Licenses     *apiPolicyLicenses  `json:"licenses,omitempty"`
+	NodePools    []string            `json:"node_pools,omitempty"`
+	Container    *apiPolicyContainer `json:"container,omitempty"`
 }
 
 // optBool: false from the API is null unless the prior value was set.
@@ -398,6 +414,14 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 							"deny":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "These SPDX identifiers never pass (unknown too when listed)."},
 							"missing": schema.StringAttribute{Optional: true, Description: "An image without an SBOM yet: warn (default), deny (images flotila builds only warn) or allow."},
 						}},
+					"container": schema.SingleNestedAttribute{Optional: true,
+						Description: "Container hardening every service and sidecar must have.",
+						Attributes: map[string]schema.Attribute{
+							"non_root":          schema.BoolAttribute{Optional: true, Description: "Not as root: container.user is set, or the image's user (read from its registry) is not root. An image that cannot be read only warns."},
+							"read_only":         schema.BoolAttribute{Optional: true, Description: "container.read_only is set."},
+							"no_new_privileges": schema.BoolAttribute{Optional: true, Description: "container.no_new_privileges is set."},
+							"cap_drop_all":      schema.BoolAttribute{Optional: true, Description: "container.cap_drop is [\"ALL\"]."},
+						}},
 				}}},
 			"signatures": schema.SingleNestedAttribute{Optional: true,
 				Description: "Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -549,6 +573,10 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 				NodePools: strList(ctx, p.NodePools)})
 			if l := p.Licenses; l != nil {
 				ps[len(ps)-1].Licenses = &apiPolicyLicenses{Allow: strList(ctx, l.Allow), Deny: strList(ctx, l.Deny), Missing: l.Missing.ValueString()}
+			}
+			if c := p.Container; c != nil {
+				ps[len(ps)-1].Container = &apiPolicyContainer{NonRoot: c.NonRoot.ValueBool(), ReadOnly: c.ReadOnly.ValueBool(),
+					NoNewPrivileges: c.NoNewPrivileges.ValueBool(), CapDropAll: c.CapDropAll.ValueBool()}
 			}
 		}
 		b["policies"] = ps
@@ -795,6 +823,14 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 					lm.Deny = listOf(l.Deny, pl.Deny)
 				}
 				ps[len(ps)-1].Licenses = lm
+			}
+			if c := po.Container; c != nil {
+				pc := policyContainerModel{NonRoot: types.BoolNull(), ReadOnly: types.BoolNull(), NoNewPrivileges: types.BoolNull(), CapDropAll: types.BoolNull()}
+				if prior.Container != nil {
+					pc = *prior.Container
+				}
+				ps[len(ps)-1].Container = &policyContainerModel{NonRoot: optBool(c.NonRoot, pc.NonRoot), ReadOnly: optBool(c.ReadOnly, pc.ReadOnly),
+					NoNewPrivileges: optBool(c.NoNewPrivileges, pc.NoNewPrivileges), CapDropAll: optBool(c.CapDropAll, pc.CapDropAll)}
 			}
 		}
 		m.Policies = ps

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -86,5 +87,42 @@ func TestEvaluate(t *testing.T) {
 	}
 	if v.Error() == nil || Evaluate(nil, "x", nil).Error() != nil {
 		t.Fatal("Error")
+	}
+}
+
+func TestContainerPolicy(t *testing.T) {
+	p := Policy{Name: "hard", Container: &ContainerPolicy{ReadOnly: true, NoNewPrivileges: true, CapDropAll: true}}
+	if err := p.Validate(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Policy{Name: "none", Container: &ContainerPolicy{}}).Validate(nil); err == nil {
+		t.Fatal("an empty container rule is no rule")
+	}
+	yes := true
+	a := &App{Name: "web", Image: "x:1", Services: []Service{
+		{Name: "web", Container: &Container{ReadOnly: true, CapDrop: []string{"ALL"}, NoNewPrivileges: &yes},
+			Sidecars: []Sidecar{{Name: "log", Container: &Container{ReadOnly: true}}}},
+		{Name: "worker", Container: &Container{CapDrop: []string{"NET_RAW"}}},
+	}}
+	got := p.CheckApp(a)
+	want := []string{
+		"service web: sidecar log: set container.no_new_privileges",
+		`service web: sidecar log: set container.cap_drop to ["ALL"]`,
+		"service worker: set container.read_only (a read-only root filesystem)",
+		"service worker: set container.no_new_privileges",
+		`service worker: set container.cap_drop to ["ALL"]`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+	ts := NonRootTargets(&App{Image: "x:1", Services: []Service{{Name: "web", Container: &Container{User: "1000"},
+		Sidecars: []Sidecar{{Name: "a"}, {Name: "b", Image: "y:1"}}}}})
+	if len(ts) != 2 || ts[0].Image != "x:1" || ts[0].Where != "service web: sidecar a: " || ts[1].Image != "y:1" {
+		t.Fatalf("%+v", ts)
+	}
+	for u, root := range map[string]bool{"": true, "root": true, "0": true, "0:0": true, "root:wheel": true, "1000": false, "node": false, "1000:0": false} {
+		if RootUser(u) != root {
+			t.Fatalf("%q", u)
+		}
 	}
 }

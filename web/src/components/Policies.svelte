@@ -23,7 +23,7 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '' }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
   }
 
   // Node pools for the picker under the field (GET /api/pools).
@@ -63,10 +63,18 @@
     const badp = split(f.projects).find((x) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(x.replace(/^!/, '')))
     if (badp) e.projects = `${badp}: a project name, or !name to leave it out.`
     const lic = la.length || ld.length || f.lic_missing === 'deny'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic || split(f.node_pools).length
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic || split(f.node_pools).length || CONTAINER.some(([k]) => f['c_' + k])
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
+
+  // CONTAINER: the container hardening rules (key, title, explanation, phrase).
+  const CONTAINER = [
+    ['non_root', 'Not as root', 'container.user set, or the image\'s user is not root (read from its registry; an unreadable image only warns)', 'not as root'],
+    ['read_only', 'Read-only root filesystem', 'container.read_only', 'read-only root'],
+    ['no_new_privileges', 'No new privileges', 'container.no_new_privileges', 'no new privileges'],
+    ['cap_drop_all', 'All capabilities dropped', 'container.cap_drop: ALL', 'capabilities dropped'],
+  ]
 
   function toPolicy() {
     const p = { name: f.name }
@@ -79,6 +87,8 @@
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
     const np = split(f.node_pools)
     if (np.length) p.node_pools = np
+    const ct = CONTAINER.filter(([k]) => f['c_' + k])
+    if (ct.length) p.container = Object.fromEntries(ct.map(([k]) => [k, true]))
     const pr = envs ? [] : split(f.projects)
     if (pr.length) p.projects = pr
     const la = splitLicenses(f.lic_allow), ld = splitLicenses(f.lic_deny)
@@ -96,7 +106,8 @@
     f = { ...blank(), ...p, mode: p.mode || 'deny', envs: [...(p.environments ?? [])], envText: (p.environments ?? []).join(', '), registries: (p.registries ?? []).join(', '),
       min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '', max_memory_max_mb: p.max_memory_max_mb || '',
       lic_allow: (p.licenses?.allow ?? []).join(', '), lic_deny: (p.licenses?.deny ?? []).join(', '), lic_missing: p.licenses?.missing || 'warn',
-      node_pools: (p.node_pools ?? []).join(', '), projects: (p.projects ?? []).join(', ') }
+      node_pools: (p.node_pools ?? []).join(', '), projects: (p.projects ?? []).join(', '),
+      ...Object.fromEntries(CONTAINER.map(([k]) => ['c_' + k, !!p.container?.[k]])) }
     editing = i
     open = true
     tried = false
@@ -136,6 +147,7 @@
     if (p.licenses?.allow?.length) r.push(`licenses only ${p.licenses.allow.length > 4 ? `${p.licenses.allow.slice(0, 4).join(', ')} +${p.licenses.allow.length - 4}` : p.licenses.allow.join(', ')}`)
     if (p.licenses?.deny?.length) r.push(`no ${p.licenses.deny.length > 4 ? `${p.licenses.deny.slice(0, 4).join(', ')} +${p.licenses.deny.length - 4}` : p.licenses.deny.join(', ')}`)
     if (p.licenses?.missing === 'deny') r.push('an SBOM')
+    for (const [k, , , short] of CONTAINER) if (p.container?.[k]) r.push(short)
     return r.join(' · ')
   }
 
@@ -276,6 +288,17 @@
               <option value="allow">Say nothing</option>
             </select>
           </Field>
+        </fieldset>
+        <fieldset class="grid gap-3 rounded-lg border border-line p-3">
+          <legend class="px-1 text-[12.5px] font-medium">Container hardening <span class="font-normal text-muted">· every service and sidecar</span></legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            {#each CONTAINER as [k, t, sub] (k)}
+              <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
+                <Toggle bind:checked={f['c_' + k]} id="pol-c-{k}-{project}" label={t} />
+                <span class="text-[13px]"><span class="font-medium">{t}</span><span class="block text-[12px] text-muted">{sub}</span></span>
+              </div>
+            {/each}
+          </div>
         </fieldset>
         {#if tried && err.rules}<p role="alert" class="text-[12.5px] text-bad">{err.rules}</p>{/if}
       </fieldset>

@@ -483,11 +483,13 @@ GET    /api/policies             {"policies":[…]}: the global policies, for ev
                                  (or the "projects" a policy names; "!name" leaves one out)
 PUT    /api/policies             {"policies":[…]}: replace them (admin); rules include
                                  "node_pools": ["default","{project}","gpu-*"], see
-                                 [node pools](/guide/policies#node-pools)
+                                 [node pools](/guide/policies#node-pools), and "container":
+                                 {"non_root","read_only","no_new_privileges","cap_drop_all"},
+                                 see [container hardening](/guide/policies#container-hardening)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
                                  "database","id","environment","deny":[…],"warn":[…]}]}: what
                                  breaks the policies now (refused or warned on its next save;
-                                 license rules: on its next image)
+                                 license rules: on its next image; non_root reads the images)
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} or
                                  {"verified":false,"error"}: what a deploy would find
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} (or

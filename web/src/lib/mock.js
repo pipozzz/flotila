@@ -3549,6 +3549,11 @@ function systemMock(method, p, body) {
           if (po.max_memory_max_mb && Math.max(sv.memory_max_mb ?? 0, sv.memory_mb) > po.max_memory_max_mb) out.push(`${po.name}: service ${sv.name}: may use ${Math.max(sv.memory_max_mb ?? 0, sv.memory_mb)} MB memory (memory_max_mb), at most ${po.max_memory_max_mb}`)
           if (po.verify && a.domains?.length && sv.port && !sv.verify) out.push(`${po.name}: service ${sv.name}: set verify (deploy verification)`)
           if (po.node_pools) for (const pool of mockPools(sv.placement)) if (!mockPoolOK(po.node_pools, pool)) out.push(`${po.name}: service ${sv.name}: runs in node pool ${pool}, allowed: ${po.node_pools.join(', ')}`)
+          const c = sv.container ?? {}
+          if (po.container?.read_only && !c.read_only) out.push(`${po.name}: service ${sv.name}: set container.read_only (a read-only root filesystem)`)
+          if (po.container?.no_new_privileges && !c.no_new_privileges) out.push(`${po.name}: service ${sv.name}: set container.no_new_privileges`)
+          if (po.container?.cap_drop_all && !(c.cap_drop ?? []).includes('ALL')) out.push(`${po.name}: service ${sv.name}: set container.cap_drop to ["ALL"]`)
+          if (po.container?.non_root && !c.user && a.image) out.push(`${po.name}: service ${sv.name}: image ${a.image} runs as root; set container.user to a non-root user (uid:gid)`)
         }
         if (po.no_latest && !a.source && /:latest$|^[^:]+$/.test(a.image ?? '')) out.push(`${po.name}: image ${a.image}: give a version tag, not latest`)
       }
@@ -7167,7 +7172,7 @@ function mockCheckPolicies(ps, envs) {
     }
     if (po.projects?.length && envs) fail(422, `policy ${po.name}: projects: only in global policies (a project's own cover that project)`)
     for (const x of po.node_pools ?? []) if (!/^[a-zA-Z0-9_*?-]*$/.test(x.replaceAll('{project}', '')) || !x) fail(422, `policy ${po.name}: node_pools "${x}": a pool name or glob of letters, digits, -, _, * and ?, or {project}`)
-    if (!(po.node_pools?.length || po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups || po.licenses)) fail(422, `policy ${po.name}: no rules`)
+    if (!(po.node_pools?.length || po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups || po.licenses || Object.values(po.container ?? {}).some(Boolean))) fail(422, `policy ${po.name}: no rules`)
   }
 }
 
