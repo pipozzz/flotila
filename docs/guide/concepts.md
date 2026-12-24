@@ -470,10 +470,47 @@ the app task (a [sidecar](/guide/sidecars) takes the same block):
 - Only the service's own tasks get them: [cron jobs](/guide/cron), the
   [release command](#release-command) and [one-off runs](#one-off-runs)
   run with the image's defaults.
-- Privileged mode, capabilities, devices, sysctls, security options and
-  host mounts stay unavailable, whatever the spec says: tmpfs mounts are
-  memory inside the container and never reach the host
+- Privileged mode, added capabilities, devices, sysctls, other security
+  options and host mounts stay unavailable, whatever the spec says: tmpfs
+  mounts are memory inside the container and never reach the host
   ([hardening](/guide/hardening)).
+
+### Hardening
+
+Three more fields take away what a process does not need, so a hole in
+the app gets an attacker less:
+
+```json
+{"services":[{"name":"web","port":8080,
+  "container":{"read_only":true,"cap_drop":["ALL"],"no_new_privileges":true,
+    "tmpfs":[{"path":"/run","size_mb":8}]}}]}
+```
+
+| Field | Docker | Notes |
+|-------|--------|-------|
+| `read_only` | `readonly_rootfs`: the image's files cannot be changed | volumes, [config files](/guide/config-files), `tmpfs` mounts and Nomad's `/alloc`, `/local`, `/secrets` stay writable; `/tmp` gets a 64 MB tmpfs unless the container has a `tmpfs` at `/tmp` or a volume or config file is at or under it |
+| `cap_drop` | `cap_drop`: Linux capabilities taken from the process | `ALL`, or names of Docker's default set: `AUDIT_WRITE`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `MKNOD`, `NET_BIND_SERVICE`, `NET_RAW`, `SETFCAP`, `SETGID`, `SETPCAP`, `SETUID`, `SYS_CHROOT` (case and a `CAP_` prefix are ignored; `ALL` alone is kept). Adding capabilities is not possible |
+| `no_new_privileges` | `security_opt = ["no-new-privileges"]`: setuid binaries (`sudo`, `su`) and file capabilities cannot raise privileges | **on by default for services created from this release on** (see below) |
+
+- **The default of `no_new_privileges`.** A service the app does not have
+  yet gets `true` when the request leaves it out; a request that leaves it
+  out for a service the app already has keeps the stored value. Apps saved
+  before the option existed have none stored and keep running without it,
+  so an upgrade redeploys nothing; set it to `true` on them by hand. Set
+  `false` to turn it off for a new service (an image that needs `sudo` or
+  `su` at run time). Sidecars get it only when set. Starting as root and
+  dropping to a user (`gosu`, `su-exec`, Apache, nginx) keeps working.
+- **Test after turning `read_only` on**: an image that writes into its own
+  directories (caches, PID files under `/run` or `/var/run`, uploads)
+  fails until those paths are a volume or a `tmpfs`. Logs to stdout are
+  not affected.
+- **`cap_drop: ["ALL"]`** suits an app that runs as a user (or does not
+  need root's powers): one that starts as root and changes file owners,
+  binds a port below 1024 or switches users needs `CHOWN`, `SETUID`,
+  `SETGID` or `NET_BIND_SERVICE` kept, so drop single capabilities instead.
+- The service card shows **hardened** (all three, every capability
+  dropped) or **read-only**. In the form: *Hardening* inside **Container
+  options**.
 
 The change shows in the [deploy diff](#deploy-history) and is exported
 with the app. In the UI: **Container options** under *Runtime* on each
@@ -481,9 +518,10 @@ service in the app form, and on each sidecar task; the service card shows
 a chip. Terraform: `services.container` (and `services.sidecars.container`)
 of `flotila_app`. The [compose import](/guide/as-code#from-docker-compose)
 maps `user`, `working_dir`, `init`, `hostname`, `shm_size`, `tmpfs` (and
-volumes of type tmpfs), `ulimits` and `extra_hosts`; what flotila refuses
-(root, `host-gateway`, a loopback address, another ulimit) is dropped with
-a warning.
+volumes of type tmpfs), `ulimits`, `extra_hosts`, `read_only`, `cap_drop`
+and `security_opt: [no-new-privileges:true]` (or `:false`); what flotila
+refuses (root, `host-gateway`, a loopback address, another ulimit or
+capability, other security options, `cap_add`) is dropped with a warning.
 
 ## Why a deploy failed
 

@@ -908,8 +908,8 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 	c.serviceFiles(n, s, a)
 
 	// Other fields flotila has no equivalent for.
-	for _, k := range []string{"cap_add", "cap_drop", "privileged", "devices", "dns", "sysctls",
-		"security_opt", "network_mode", "pid", "ipc", "extends", "platform"} {
+	for _, k := range []string{"cap_add", "privileged", "devices", "dns", "sysctls",
+		"network_mode", "pid", "ipc", "extends", "platform"} {
 		if s[k] != nil {
 			c.warn(n, "%s dropped: no flotila equivalent", k)
 		}

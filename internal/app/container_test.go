@@ -42,6 +42,10 @@ func TestContainerValidate(t *testing.T) {
 		{"hosts metadata", &Container{ExtraHosts: []string{"md:169.254.169.254"}}, "metadata"},
 		{"hosts metadata v6", &Container{ExtraHosts: []string{"md:fd00:ec2::254"}}, "metadata"},
 		{"hosts twice", &Container{ExtraHosts: []string{"a:10.0.0.1", "a:10.0.0.2"}}, "twice"},
+		{"hardened", &Container{ReadOnly: true, CapDrop: []string{"all"}, NoNewPrivileges: new(true)}, ""},
+		{"cap names", &Container{CapDrop: []string{"net_raw", "CAP_SYS_CHROOT", "MKNOD"}}, ""},
+		{"cap unknown", &Container{CapDrop: []string{"SYS_ADMIN"}}, "cap_drop \"SYS_ADMIN\""},
+		{"cap junk", &Container{CapDrop: []string{"a b"}}, "cap_drop"},
 	} {
 		a := App{ID: MakeID("shop", "prod", "web"), Name: "web", Project: "shop", Environment: "prod", Image: "x",
 			Services: []Service{{Name: "web", Count: 1, Container: c.c, Volumes: []Volume{{Name: "data", Path: "/data"}}}}}
@@ -73,11 +77,81 @@ func TestContainerNormalize(t *testing.T) {
 	}
 }
 
+func TestContainerHardeningNormalize(t *testing.T) {
+	c, err := CheckContainer(&Container{CapDrop: []string{" net_raw ", "CAP_NET_RAW", "mknod"}})
+	if err != nil || !reflect.DeepEqual(c.CapDrop, []string{"NET_RAW", "MKNOD"}) {
+		t.Fatalf("%v %v", c, err)
+	}
+	if c, _ = CheckContainer(&Container{CapDrop: []string{"NET_RAW", "all"}}); !reflect.DeepEqual(c.CapDrop, []string{"ALL"}) {
+		t.Fatalf("ALL %v", c.CapDrop)
+	}
+	// An explicit false is kept (not empty): the service opted out.
+	if c, _ = CheckContainer(&Container{NoNewPrivileges: new(false)}); c == nil || c.NNP() {
+		t.Fatalf("false %v", c)
+	}
+	if !(&Container{ReadOnly: true, CapDrop: []string{"ALL"}, NoNewPrivileges: new(true)}).Hardened() || (&Container{ReadOnly: true}).Hardened() {
+		t.Fatal("Hardened")
+	}
+	ro := &Container{ReadOnly: true}
+	for _, c := range []struct {
+		sv   Service
+		want bool
+	}{
+		{Service{Container: ro}, true},
+		{Service{Container: &Container{}}, false},
+		{Service{Container: &Container{ReadOnly: true, Tmpfs: []Tmpfs{{Path: "/tmp", SizeMB: 8}}}}, false},
+		{Service{Container: ro, Volumes: []Volume{{Name: "t", Path: "/tmp"}}}, false},
+		{Service{Container: ro, Files: []File{{Path: "/tmp/app.conf"}}}, false},
+		{Service{Container: ro, Files: []File{{Path: "/tmpx/app.conf"}}}, true},
+	} {
+		if got := c.sv.TmpForReadOnly(); got != c.want {
+			t.Errorf("%+v: %v", c.sv, got)
+		}
+	}
+}
+
 func TestSidecarContainerValidate(t *testing.T) {
 	a := App{ID: MakeID("shop", "prod", "web"), Name: "web", Project: "shop", Environment: "prod", Image: "x",
 		Services: []Service{{Name: "web", Count: 1, Sidecars: []Sidecar{{Name: "side", Image: "busybox", Container: &Container{User: "root"}}}}}}
 	a.Defaults()
 	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "sidecar side: container: user") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestDefaultNoNewPrivileges(t *testing.T) {
+	old := &App{Services: []Service{
+		{Name: "legacy"}, // stored before the option: stays off
+		{Name: "on", Container: &Container{NoNewPrivileges: new(true)}},
+		{Name: "off", Container: &Container{User: "1000", NoNewPrivileges: new(false)}},
+	}}
+	a := &App{Services: []Service{
+		{Name: "legacy"}, {Name: "on"}, {Name: "off", Container: &Container{Init: true}},
+		{Name: "new"}, {Name: "new-off", Container: &Container{NoNewPrivileges: new(false)}},
+	}}
+	a.DefaultNoNewPrivileges(old)
+	got := map[string]string{}
+	for _, sv := range a.Services {
+		switch {
+		case sv.Container == nil:
+			got[sv.Name] = "nil"
+		case sv.Container.NoNewPrivileges == nil:
+			got[sv.Name] = "unset"
+		default:
+			got[sv.Name] = map[bool]string{true: "true", false: "false"}[*sv.Container.NoNewPrivileges]
+		}
+	}
+	want := map[string]string{"legacy": "nil", "on": "true", "off": "false", "new": "true", "new-off": "false"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+	if !a.Services[2].Container.Init {
+		t.Fatal("other options lost")
+	}
+	// A new app: every service on.
+	b := &App{Services: []Service{{Name: "web"}}}
+	b.DefaultNoNewPrivileges(nil)
+	if !b.Services[0].Container.NNP() {
+		t.Fatal("new app")
 	}
 }

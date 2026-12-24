@@ -228,7 +228,8 @@
   const metricBody = (m) => m.kind === 'off' ? {} : { metric: { target: +m.target, ...(m.kind === 'queue' ? { queue: { database: m.database, name: m.queue.trim() } } : {
     query: { metric: m.metric.trim(), func: m.func, ...(m.func === 'histogram_quantile' ? { quantile: +m.quantile } : {}), ...(+m.window ? { window_seconds: +m.window } : {}),
       ...(m.service ? { service: m.service } : {}), ...(m.labels.trim() ? { labels: metricLabels(m.labels) } : {}) } }) } }
-  const svc = (s = {}) => ({
+  // stored: a service of the saved app (else new: no_new_privileges on).
+  const svc = (s = {}, stored = false) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? ((s.volumes ?? []).length ? 1 : 2), domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command), entrypoint: formatCommand(s.entrypoint),
@@ -284,7 +285,7 @@
       env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: x.inherit_env ?? !x.image, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128,
       ctr: containerState(x.container) })),
     // Docker options of the app task (container).
-    ctr: containerState(s.container),
+    ctr: containerState(s.container, !stored),
     // A custom health check (health): type, timing, restarts.
     hc: { on: !!s.health, type: s.health ? (s.health.type || 'http') : (s.port || s.name === undefined ? 'http' : 'command'), path: s.health?.path ?? s.health_path ?? '/',
       headers: Object.entries(s.health?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'), host: s.health?.host ?? '',
@@ -408,7 +409,7 @@
       if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => {
         const keys = service_env_keys?.[s.name] ?? []
-        return withGroups({ ...svc(s), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } })
+        return withGroups({ ...svc(s, true), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } })
       })
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)

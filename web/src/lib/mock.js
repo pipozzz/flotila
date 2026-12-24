@@ -255,6 +255,7 @@ function putApp(id, b) {
       if (u === 'root' || /^0+$/.test(u)) fail(422, `service ${sv.name}: container: user: not root (an image that runs as root does so without user)`)
       if ((c.tmpfs ?? []).length > 4) fail(422, `service ${sv.name}: container: tmpfs: at most 4`)
       for (const h of c.extra_hosts ?? []) if (!/^[^:=]+[:=][0-9a-f.:]+$/i.test(h)) fail(422, `service ${sv.name}: container: extra_hosts "${h}": name:ip with an IP address (names are not resolved)`)
+      for (const k of c.cap_drop ?? []) if (!['ALL', 'AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'NET_RAW', 'SETFCAP', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_CHROOT'].includes(String(k).toUpperCase().replace(/^CAP_/, ''))) fail(422, `service ${sv.name}: container: cap_drop "${k}": ALL or one of Docker's default capabilities`)
       if (c.ulimits) c.ulimits = Object.fromEntries(Object.entries(c.ulimits).map(([k, v]) => [k, String(v).includes(':') ? v : `${v}:${v}`]))
       if (c.extra_hosts) c.extra_hosts = c.extra_hosts.map((h) => h.replace('=', ':'))
     }
@@ -1614,9 +1615,10 @@ function appDetail(id) {
         ] } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { gpu: { count: 1, vendor: 'nvidia', model: 'L4' }, disk_mb: 8192 } : {}),
-        // Container options: the api renders PDFs with headless Chrome (a bigger /dev/shm, init, uid 1000).
+        // Container options: the api renders PDFs with headless Chrome (a bigger /dev/shm, init, uid 1000), hardened.
         ...(s.id === 'shop--production--api' && v.port ? { container: { user: '1000:1000', init: true, shm_size_mb: 1024,
-          tmpfs: [{ path: '/tmp/chrome', size_mb: 256 }], ulimits: { nofile: '65536:65536' }, extra_hosts: ['ledger.internal:10.20.0.15'] } } : {}),
+          tmpfs: [{ path: '/tmp/chrome', size_mb: 256 }], ulimits: { nofile: '65536:65536' }, extra_hosts: ['ledger.internal:10.20.0.15'],
+          read_only: true, cap_drop: ['ALL'], no_new_privileges: true } } : {}),
         // Graceful shutdown: nginx drains on SIGQUIT, the worker finishes its job.
         ...(s.id === 'shop--production--web' ? { shutdown: v.name === 'worker' ? { timeout: '2m' } : { delay: '5s', signal: 'SIGQUIT', timeout: '30s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),

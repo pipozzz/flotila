@@ -23047,6 +23047,79 @@ envVarGroups:
 		dep.must(403, "GET", "/api/images/inspect?project=other&image="+url.QueryEscape(img), nil)
 	})
 
+	run("container hardening", func(t *testing.T) {
+		// #676: read_only, cap_drop and no_new_privileges reach the running
+		// container: a write to / fails, /tmp (an automatic tmpfs) works,
+		// no capabilities, NoNewPrivs set; no_new_privileges defaults to on
+		// for a new service and is kept when a PUT leaves it out.
+		root.t = t
+		const p = "ithard"
+		id := p + "--prod--box"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		spec := func(ctr map[string]any) map[string]any {
+			sv := map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 64,
+				"command": []string{"sh", "-c", `while true; do echo "root=$(touch /probe 2>/dev/null && echo rw || echo ro)` +
+					` tmp=$(touch /tmp/probe 2>/dev/null && echo ok || echo fail) nnp=$(awk '/^NoNewPrivs/{print $2}' /proc/self/status)` +
+					` capeff=$(awk '/^CapEff/{print $2}' /proc/self/status)"; sleep 3; done`}}
+			if ctr != nil {
+				sv["container"] = ctr
+			}
+			return map[string]any{"image": "busybox:1.37", "services": []any{sv}}
+		}
+		nnp := func() any {
+			return get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0, "container", "no_new_privileges")
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"cap_drop": []string{"SYS_ADMIN"}}))
+		root.must(200, "PUT", "/api/apps/"+id, spec(map[string]any{"read_only": true, "cap_drop": []string{"all"}}))
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(v, "app", "services", 0, "container", "cap_drop", 0) != "ALL" || get(v, "app", "services", 0, "container", "no_new_privileges") != true {
+			t.Fatalf("container: %v", get(v, "app", "services", 0, "container"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := job.TaskGroups[0].Tasks[0].Config
+		if cfg["readonly_rootfs"] != true || fmt.Sprint(cfg["cap_drop"]) != "[ALL]" || fmt.Sprint(cfg["security_opt"]) != "[no-new-privileges]" || cfg["mount"] == nil {
+			t.Fatalf("task config %v", cfg)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		want := regexp.MustCompile(`root=ro tmp=ok nnp=1 capeff=0000000000000000`)
+		var last any
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			found := false
+			stubs, _, _ := nc.Jobs().Allocations(id, false, nil)
+			for _, al := range stubs {
+				if al.ClientStatus != "running" {
+					continue
+				}
+				_, body := root.call("GET", "/api/apps/"+id+"/logs?alloc="+al.ID[:8], nil)
+				if last = body; want.MatchString(fmt.Sprint(body)) {
+					found = true
+				}
+			}
+			if found {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no instance with the hardening: %v", last)
+			}
+		}
+		// A PUT without the container keeps no_new_privileges; an explicit
+		// false turns it off and is kept the same way.
+		root.must(200, "PUT", "/api/apps/"+id, spec(nil))
+		if got := nnp(); got != true {
+			t.Fatalf("no_new_privileges after a PUT without it: %v", got)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec(map[string]any{"no_new_privileges": false}))
+		root.must(200, "PUT", "/api/apps/"+id, spec(map[string]any{"init": true}))
+		if got := nnp(); got != false {
+			t.Fatalf("no_new_privileges after an explicit false: %v", got)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

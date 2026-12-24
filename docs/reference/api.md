@@ -775,8 +775,14 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "shm_size_mb" 1-4096, "tmpfs":[{"path","size_mb" 1-4096,
                                  default 64}] (at most 4), "ulimits":{"nofile"|"nproc"|
                                  "memlock"|"core": "soft:hard"}, "extra_hosts":["name:ip"]
-                                 (at most 20, no loopback/link-local/metadata)} Docker
-                                 options of the app task (also on each sidecar); see
+                                 (at most 20, no loopback/link-local/metadata),
+                                 "read_only":true (readonly_rootfs; /tmp a 64 MB tmpfs unless
+                                 a tmpfs, volume or config file is there), "cap_drop":["ALL"|
+                                 Docker default capability names], "no_new_privileges":
+                                 true|false (security_opt no-new-privileges; left out: true
+                                 for a new service, the stored value for an existing one;
+                                 sidecars only when set)} Docker options of the app task
+                                 (also on each sidecar); see
                                  [Concepts](/guide/concepts#container-options)
                                  "sidecars":[{"name","image" (empty: the app's image),"command":[…],"lifecycle":
                                  "sidecar"|"init"|"post_stop","env":{…},"inherit_env" (default:

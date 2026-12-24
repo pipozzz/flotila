@@ -16,9 +16,11 @@ import (
 // (Service.Container, Sidecar.Container, JSON "container") that images
 // often expect: the user, the working directory, an init process, the
 // hostname, /dev/shm's size, tmpfs mounts, resource limits (ulimits) and
-// extra /etc/hosts entries. None of them reaches the host: privileged
-// mode, capabilities, devices, sysctls and security options stay refused
-// (render/hostaccess_test.go). Rendered by render/container.go.
+// extra /etc/hosts entries, and hardening: a read-only root filesystem,
+// dropped capabilities and no-new-privileges. None of them reaches the
+// host: privileged mode, added capabilities, devices, sysctls and other
+// security options stay refused (render/hostaccess_test.go). Rendered by
+// render/container.go.
 type Container struct {
 	// User runs the task's process as uid[:gid] or a user[:group] of the
 	// image ("1000:1000", "node"); never root (uid 0): an image that runs
@@ -43,6 +45,24 @@ type Container struct {
 	// ExtraHosts: /etc/hosts entries "name:ip" (at most 20; IP addresses
 	// only, never loopback, link-local or cloud metadata addresses).
 	ExtraHosts []string `json:"extra_hosts,omitempty"`
+	// ReadOnly mounts the root filesystem read-only (Docker's
+	// readonly_rootfs). Volumes, config files, tmpfs mounts and /alloc,
+	// /local, /secrets stay writable; /tmp gets a tmpfs of DefaultTmpfsMB
+	// unless the container has one there or a volume or config file is
+	// at or under /tmp (TmpForReadOnly).
+	ReadOnly bool `json:"read_only,omitempty"`
+	// CapDrop: Linux capabilities taken from the process (Docker's
+	// cap_drop), names from CapNames without CAP_ or ALL alone. Adding
+	// capabilities is not possible.
+	CapDrop []string `json:"cap_drop,omitempty"`
+	// NoNewPrivileges stops the process from gaining privileges through
+	// setuid binaries or file capabilities (Docker's security_opt
+	// "no-new-privileges"). nil means false: records stored before it
+	// existed keep running as they did. putApp sets it to true for a
+	// service's app task when the service is new and the request leaves
+	// it out, and keeps the stored value of an existing service when the
+	// request leaves it out (server/hardening defaults).
+	NoNewPrivileges *bool `json:"no_new_privileges,omitempty"`
 }
 
 // Tmpfs is an in-memory directory in the container.
@@ -63,6 +83,11 @@ const (
 	maxContainerField = 255
 )
 
+// CapNames are the capabilities cap_drop may name: Docker's default set
+// (dropping one outside it changes nothing), or ALL.
+var CapNames = []string{"AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "MKNOD",
+	"NET_BIND_SERVICE", "NET_RAW", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT"}
+
 // UlimitNames are the resource limits a container may set.
 var UlimitNames = []string{"nofile", "nproc", "memlock", "core"}
 
@@ -79,7 +104,40 @@ var (
 // Empty reports whether no option is set.
 func (c *Container) Empty() bool {
 	return c == nil || c.User == "" && c.WorkingDir == "" && !c.Init && c.Hostname == "" && c.ShmSizeMB == 0 &&
-		len(c.Tmpfs) == 0 && len(c.Ulimits) == 0 && len(c.ExtraHosts) == 0
+		len(c.Tmpfs) == 0 && len(c.Ulimits) == 0 && len(c.ExtraHosts) == 0 && !c.ReadOnly && len(c.CapDrop) == 0 &&
+		c.NoNewPrivileges == nil
+}
+
+// NNP reports whether no-new-privileges is on (nil = off).
+func (c *Container) NNP() bool { return c != nil && c.NoNewPrivileges != nil && *c.NoNewPrivileges }
+
+// Hardened reports whether every hardening option is on: a read-only
+// root filesystem, all capabilities dropped and no-new-privileges.
+func (c *Container) Hardened() bool {
+	return c != nil && c.ReadOnly && slices.Equal(c.CapDrop, []string{"ALL"}) && c.NNP()
+}
+
+// TmpForReadOnly reports whether a read-only container gets the
+// automatic tmpfs at /tmp: not when it has a tmpfs there itself, nor when
+// one of paths (volumes, config files) is /tmp or below it.
+func (c *Container) TmpForReadOnly(paths ...string) bool {
+	if c == nil || !c.ReadOnly || slices.ContainsFunc(c.Tmpfs, func(t Tmpfs) bool { return t.Path == "/tmp" }) {
+		return false
+	}
+	return !slices.ContainsFunc(paths, func(p string) bool { return p == "/tmp" || strings.HasPrefix(p, "/tmp/") })
+}
+
+// TmpForReadOnly is the container's TmpForReadOnly with the service's
+// volumes and config files.
+func (sv *Service) TmpForReadOnly() bool {
+	var paths []string
+	for _, v := range sv.Volumes {
+		paths = append(paths, v.Path)
+	}
+	for _, f := range sv.Files {
+		paths = append(paths, f.Path)
+	}
+	return sv.Container.TmpForReadOnly(paths...)
 }
 
 // normalize trims the fields, cleans paths, writes ulimits as soft:hard
@@ -128,6 +186,18 @@ func normalizeContainer(cp **Container) {
 		}
 		c.ExtraHosts[i] = strings.ToLower(strings.TrimSpace(name)) + ":" + ip
 	}
+	var caps []string
+	for _, k := range c.CapDrop {
+		k = strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(k)), "CAP_")
+		if k == "ALL" {
+			caps = []string{"ALL"}
+			break
+		}
+		if k != "" && !slices.Contains(caps, k) {
+			caps = append(caps, k)
+		}
+	}
+	c.CapDrop = caps
 	if len(c.Tmpfs) == 0 {
 		c.Tmpfs = nil
 	}
@@ -252,6 +322,11 @@ func (c *Container) validate(pre string) []error {
 		}
 		names[name] = true
 	}
+	for _, k := range c.CapDrop {
+		if k != "ALL" && !slices.Contains(CapNames, k) {
+			bad("cap_drop %q: ALL or one of %s", k, strings.Join(CapNames, ", "))
+		}
+	}
 	return errs
 }
 
@@ -281,4 +356,35 @@ func CheckContainer(c *Container) (*Container, error) {
 		return c, errs[0]
 	}
 	return c, nil
+}
+
+// DefaultNoNewPrivileges fills each service's container.no_new_privileges
+// that a request left out: the stored service's value (old's service of
+// the same name; nil stays nil, so apps saved before the option existed
+// keep running as they did), or true for a service old does not have.
+// putApp and plans call it; sidecars keep what they say (default off).
+func (a *App) DefaultNoNewPrivileges(old *App) {
+	for i := range a.Services {
+		sv := &a.Services[i]
+		if sv.Container != nil && sv.Container.NoNewPrivileges != nil {
+			continue
+		}
+		var v *bool
+		var prev *Service
+		if old != nil {
+			prev = old.Service(sv.Name)
+		}
+		switch {
+		case prev == nil:
+			v = new(true)
+		case prev.Container != nil && prev.Container.NoNewPrivileges != nil:
+			v = new(*prev.Container.NoNewPrivileges)
+		default:
+			continue
+		}
+		if sv.Container == nil {
+			sv.Container = &Container{}
+		}
+		sv.Container.NoNewPrivileges = v
+	}
 }

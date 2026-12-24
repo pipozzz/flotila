@@ -1671,7 +1671,13 @@ metadata); the app task's `User` + driver config, not cron/release/runs;
 compose maps them (tmpfs volumes too), Terraform `services.container`,
 `ContainerFields.svelte` under Runtime and per sidecar, chip;
 `app/container.go`, `render/container.go`, `compose/container.go`,
-`lib/container.js`, docs/guide/concepts.md#container-options);
+`lib/container.js`, docs/guide/concepts.md#container-options; hardening
+(#676): `read_only` (readonly_rootfs + an automatic /tmp tmpfs,
+`TmpForReadOnly`), `cap_drop` (`app.CapNames` or ALL), `no_new_privileges`
+(`*bool`, nil = off: putApp/plans fill an omitted value with true for a new
+service, else the stored one, `App.DefaultNoNewPrivileges`; sidecars only
+when set; hostaccess allows `security_opt` only as `["no-new-privileges"]`),
+compose `read_only`/`cap_drop`/`security_opt`, chips hardened/read-only);
 image inspection (#681: `GET /api/images/inspect?image=&project=`
 (deployer; build registry images only for a deployer of the repository's
 `<project>--` prefix, `canInspect`): `registry.Client.Inspect` reads the
