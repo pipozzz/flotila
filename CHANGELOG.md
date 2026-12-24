@@ -13,6 +13,55 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-24
+
+Apps reach each other inside the cluster: `${{api.HOSTPORT}}` and friends
+give an app another app's service address, rendered on the node from
+Consul, also inside a longer value and in config files. Plus fixes found
+by upgrading a running v0.31 cluster to v0.32's nodes without bind mounts.
+
+### Breaking / action needed
+
+- Coming from v0.31 or older and not yet upgraded: run bootstrap.sh
+  again on every node as v0.32.0 says. This release finishes that
+  switch-over without manual steps: the CrowdSec jobs are re-rendered,
+  and a node's leftover log collector or CrowdSec agent of the old mode
+  is stopped once the new one runs there (#639).
+- Compose imports now map a URL of another service (`http://api:3000/v1`)
+  to its service address (`http://${{api.web.HOSTPORT}}/v1`) instead of
+  its public domain; the Render import maps `fromService` `host`/`port`/
+  `hostport` the same way (#634).
+
+### Added
+
+- Service addresses in env references: `${{api.HOSTPORT}}`, `HOST`,
+  `PORT` and `INTERNAL_URL` (`http://host:port`) of an app's first service
+  with a port, or `${{api.worker.HOSTPORT}}` of a named one. Rendered on
+  the node from the Consul catalog (the first healthy instance; a move
+  restarts the referencing tasks, spread over 30 s), they may sit inside a
+  longer value (`http://${{api.HOSTPORT}}/v1`, up to 4) and in config
+  files (an nginx `upstream`); the text around them stays in the service's
+  own variable, the job names only the service. An app's own env key of
+  the same name still wins for `${{api.KEY}}` (#634).
+- A check that every built-in template's images still resolve in their
+  registries (`go test -tags network -run TestTemplateImages
+  ./internal/templates/`) (#640).
+- `test/bootstrap/upgrade-binds.sh` upgrades a running v0.31.0 cluster
+  node by node and checks apps, backups, restores, logs and CrowdSec
+  (#639).
+
+### Fixed
+
+- CrowdSec's jobs are platform jobs of the re-render after an upgrade, so
+  their agents get the Docker socket volume group (#639).
+- A node set up again by bootstrap.sh no longer keeps the log collector
+  or CrowdSec agent of its old mode next to the new one (every log line
+  was stored twice) (#639).
+- The first volume backup after a node's re-run waits for its volume alias
+  (up to 30 s) instead of keeping a bind mount for 30 minutes (#639).
+- `test/bootstrap/crowdsec.sh` scans only once the agent reads the edge's
+  log (#637).
+
 ## [0.32.0] - 2026-12-24
 
 Closing two paths from the control plane to the whole cluster: nodes no
@@ -919,7 +968,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/pipozzz/flotila/releases/tag/v0.33.0
 [0.32.0]: https://github.com/pipozzz/flotila/releases/tag/v0.32.0
 [0.31.0]: https://github.com/pipozzz/flotila/releases/tag/v0.31.0
 [0.30.0]: https://github.com/pipozzz/flotila/releases/tag/v0.30.0
