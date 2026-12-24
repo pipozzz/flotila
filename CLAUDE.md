@@ -1690,6 +1690,14 @@ with Apply (fills only defaults, volumes with `seed`), `flotila image
 inspect`, MCP `inspect_image`; `registry/inspect.go`,
 `server/imageinspect.go`, `cmd/flotila/image.go`,
 docs/guide/concepts.md#what-the-image-says);
+container hardening policies (#677: a guardrail policy's `container`
+`non_root`/`read_only`/`no_new_privileges`/`cap_drop_all` for every
+service and sidecar; `non_root` passes with `container.user`, else reads
+the image's user through `inspectImage`'s cache in putApp, plans, a build's
+deploy and the violations list; an unreadable image only warns, a deny
+refuses only a known root image; `app.NonRootTargets`, `app.RootUser`,
+`server/policyimages.go`, policy form's Container hardening, Terraform
+`policies.container`, docs/guide/policies.md#container-hardening);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

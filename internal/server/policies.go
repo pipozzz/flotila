@@ -39,11 +39,17 @@ func appViolations(ps []app.Policy, a *app.App) app.Violations {
 	if len(ps) == 0 {
 		return app.Violations{}
 	}
+	c := asDeployed(a)
+	return app.Evaluate(ps, a.Environment, c.CheckPolicy)
+}
+
+// asDeployed is a copy of a with defaults.
+func asDeployed(a *app.App) *app.App {
 	var c app.App
 	b, _ := json.Marshal(a)
 	json.Unmarshal(b, &c)
 	c.Defaults()
-	return app.Evaluate(ps, a.Environment, c.CheckPolicy)
+	return &c
 }
 
 func dbViolations(ps []app.Policy, d *app.Database) app.Violations {
@@ -108,7 +114,8 @@ type policyFinding struct {
 
 // policyViolations: GET /api/projects/{project}/policies/violations: what
 // the project's apps and databases break now (a policy added after they
-// were saved, or saved before it existed), license rules included.
+// were saved, or saved before it existed), license and non_root rules
+// included.
 func (s *Server) policyViolations(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	if _, err := s.store.GetProject(project); errors.Is(err, store.ErrNotFound) {
@@ -129,6 +136,8 @@ func (s *Server) policyViolations(w http.ResponseWriter, r *http.Request) {
 	sboms := s.newSBOMCache()
 	for _, a := range apps {
 		v := appViolations(ps, a)
+		nr := s.checkNonRoot(r.Context(), ps, a)
+		v.Deny, v.Warn = append(v.Deny, nr.Deny...), append(v.Warn, nr.Warn...)
 		if a.Image != "" && len(licensePolicies(ps, a.Environment)) > 0 {
 			sb, err := sboms.get(a.Image)
 			if err != nil {

@@ -56,7 +56,32 @@ type Policy struct {
 	// pool, where everything without a placement runs: list it to allow
 	// that.
 	NodePools []string `json:"node_pools,omitempty"`
+	// Container: hardening rules for every service's app task and sidecar.
+	Container *ContainerPolicy `json:"container,omitempty"`
 }
+
+// ContainerPolicy: container hardening a policy asks of each service and
+// sidecar (Container's options).
+type ContainerPolicy struct {
+	// NonRoot: the process does not run as root: container.user is set
+	// (never root), or the image's config names a user other than root.
+	// The image is read from its registry (server/policyimages.go); an
+	// image that cannot be read only warns.
+	NonRoot bool `json:"non_root,omitempty"`
+	// ReadOnly: container.read_only.
+	ReadOnly bool `json:"read_only,omitempty"`
+	// NoNewPrivileges: container.no_new_privileges.
+	NoNewPrivileges bool `json:"no_new_privileges,omitempty"`
+	// CapDropAll: container.cap_drop is ["ALL"].
+	CapDropAll bool `json:"cap_drop_all,omitempty"`
+}
+
+func (c *ContainerPolicy) empty() bool {
+	return c == nil || !c.NonRoot && !c.ReadOnly && !c.NoNewPrivileges && !c.CapDropAll
+}
+
+// NonRoot: the policy has the non_root rule.
+func (p *Policy) NonRoot() bool { return p.Container != nil && p.Container.NonRoot }
 
 const (
 	PolicyDeny = "deny"
@@ -190,7 +215,7 @@ func (p *Policy) validate(envs []string, global bool) error {
 			errs = append(errs, err)
 		}
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)
@@ -240,7 +265,9 @@ func (p *Policy) CheckApp(a *App) []string {
 	}
 	for _, sv := range a.Services {
 		pre := "service " + sv.Name + ": "
+		out = append(out, p.checkContainer(pre, sv.Container)...)
 		for _, sc := range sv.Sidecars {
+			out = append(out, p.checkContainer(pre+"sidecar "+sc.Name+": ", sc.Container)...)
 			if sc.Image == "" {
 				continue // the app's image, checked above
 			}
@@ -286,6 +313,65 @@ func (p *Policy) CheckApp(a *App) []string {
 		}
 	}
 	return out
+}
+
+// checkContainer: the container rules that need no image (non_root is
+// checked with the image's config, NonRootTargets).
+func (p *Policy) checkContainer(pre string, c *Container) []string {
+	cp := p.Container
+	if cp == nil {
+		return nil
+	}
+	var out []string
+	if cp.ReadOnly && (c == nil || !c.ReadOnly) {
+		out = append(out, pre+"set container.read_only (a read-only root filesystem)")
+	}
+	if cp.NoNewPrivileges && !c.NNP() {
+		out = append(out, pre+"set container.no_new_privileges")
+	}
+	if cp.CapDropAll && (c == nil || !slices.ContainsFunc(c.CapDrop, func(k string) bool { return strings.EqualFold(k, "ALL") })) {
+		out = append(out, pre+`set container.cap_drop to ["ALL"]`)
+	}
+	return out
+}
+
+// NonRootTarget is one container a non_root rule looks at: the services'
+// app tasks and the sidecars, each with its image ("" for an app that has
+// none yet) and its container.user.
+type NonRootTarget struct {
+	Where string // "service web: " or "service web: sidecar log: "
+	Image string
+	User  string
+}
+
+// NonRootTargets lists a's containers that need their image's user to
+// pass a non_root rule: those without a container.user.
+func NonRootTargets(a *App) []NonRootTarget {
+	var out []NonRootTarget
+	for _, sv := range a.Services {
+		pre := "service " + sv.Name + ": "
+		if sv.Container == nil || sv.Container.User == "" {
+			out = append(out, NonRootTarget{Where: pre, Image: a.Image})
+		}
+		for _, sc := range sv.Sidecars {
+			if sc.Container != nil && sc.Container.User != "" {
+				continue
+			}
+			img := sc.Image
+			if img == "" {
+				img = a.Image
+			}
+			out = append(out, NonRootTarget{Where: pre + "sidecar " + sc.Name + ": ", Image: img})
+		}
+	}
+	return out
+}
+
+// RootUser: an image config's User means root ("" is Docker's default,
+// root; "0", "root", "0:…", "root:…").
+func RootUser(user string) bool {
+	u, _, _ := strings.Cut(strings.TrimSpace(user), ":")
+	return u == "" || u == "root" || u == "0"
 }
 
 // checkImage: the registries, digest and latest rules for one image.

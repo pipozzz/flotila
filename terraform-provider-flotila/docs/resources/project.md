@@ -169,6 +169,7 @@ Required:
 Optional:
 
 - `backups` (Boolean) Databases and services with volumes have a backup schedule.
+- `container` (Attributes) Container hardening every service and sidecar must have. (see [below for nested schema](#nestedatt--policies--container))
 - `digest` (Boolean) Images are pinned by digest.
 - `environments` (List of String) Environments it applies to; omitted: all.
 - `licenses` (Attributes) License rules for the packages in an app's image, from its SBOM (image scanning); checked when the image is new to the app. (see [below for nested schema](#nestedatt--policies--licenses))
@@ -181,6 +182,17 @@ Optional:
 - `node_pools` (List of String) Node pools the project's services, one-off jobs and databases may run in: names or globs with * and ?, {project} for the project's name. default is the pool of everything without a placement; list it to allow that.
 - `registries` (List of String) An app's image starts with one of these prefixes, e.g. ghcr.io/acme/ (built images are not checked).
 - `verify` (Boolean) Services with domains verify their deploys.
+
+<a id="nestedatt--policies--container"></a>
+### Nested Schema for `policies.container`
+
+Optional:
+
+- `cap_drop_all` (Boolean) container.cap_drop is ["ALL"].
+- `no_new_privileges` (Boolean) container.no_new_privileges is set.
+- `non_root` (Boolean) Not as root: container.user is set, or the image's user (read from its registry) is not root. An image that cannot be read only warns.
+- `read_only` (Boolean) container.read_only is set.
+
 
 <a id="nestedatt--policies--licenses"></a>
 ### Nested Schema for `policies.licenses`
