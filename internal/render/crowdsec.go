@@ -103,6 +103,13 @@ func crowdsecAgentGroup(o CrowdSecOpts, viaVolume bool) *api.TaskGroup {
 	}
 	t.SetConfig("volumes", binds)
 	t.Env = map[string]string{"DISABLE_LOCAL_API": "true", "AGENT_USERNAME": "flotila", "COLLECTIONS": CrowdSecCollections}
+	// Never start the agent without the Local API's address: it would
+	// dial 0.0.0.0:8080 and exit 1. While the LAPI is gone from Consul
+	// (it moves), the template renders no URL and restarts the task; the
+	// wrapper then waits until the URL is back (the template restarts it
+	// again with the new env) instead of failing.
+	t.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	t.SetConfig("args", []string{crowdsecAgentStart})
 	t.Templates = []*api.Template{
 		{EmbeddedTmpl: ptr(ownVar(CrowdSecAgentJob) + `{{ range service "` + CrowdSecService + `" }}LOCAL_API_URL=http://{{ .Address }}:{{ .Port }}
 {{ end }}`), DestPath: ptr("secrets/agent.env"), Envvars: ptr(true), ChangeMode: ptr("restart")},
@@ -114,6 +121,55 @@ labels:
   type: caddy
 `), DestPath: ptr("local/acquis.yaml")},
 	}
-	tg.Tasks = []*api.Task{t}
+	tg.Tasks = []*api.Task{t, crowdsecWaitTask()}
 	return tg
+}
+
+// CrowdSecWaitTask is the agent's prestart task waiting for the Local API.
+const CrowdSecWaitTask = "wait-lapi"
+
+// crowdsecAgentStart is the agent's command: the image's entrypoint
+// (/docker_start.sh) once secrets/agent.env has LOCAL_API_URL.
+const crowdsecAgentStart = `n=0
+until grep -q '^LOCAL_API_URL=http' /secrets/agent.env 2>/dev/null; do
+  [ $((n % 15)) -eq 0 ] && echo "flotila: waiting for the CrowdSec Local API in Consul"
+  n=$((n+1))
+  sleep 2
+done
+LOCAL_API_URL=$(sed -n 's/^LOCAL_API_URL=//p' /secrets/agent.env | head -1)
+export LOCAL_API_URL
+exec /bin/bash /docker_start.sh
+`
+
+// crowdsecWaitTask holds the agent until the Local API is healthy in
+// Consul (#650), so a fresh install or a new edge node starts the agent
+// once, with the address, instead of failing its first start. It watches
+// a template over the service like depends-on does and gives up after
+// 10 minutes (Nomad restarts the group then).
+func crowdsecWaitTask() *api.Task {
+	t := api.NewTask(CrowdSecWaitTask, "docker").
+		SetConfig("image", dependsImage).
+		SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: false})
+	t.Templates = []*api.Template{{
+		EmbeddedTmpl: ptr(`{{ range service "` + CrowdSecService + `" }}{{ .Address }}:{{ .Port }}
+{{ end }}`),
+		DestPath:   ptr("local/lapi"),
+		ChangeMode: ptr("noop"),
+	}}
+	t.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	t.SetConfig("args", []string{`end=$(($(date +%s)+600)); n=0
+until [ -s /local/lapi ]; do
+  if [ "$(date +%s)" -ge "$end" ]; then
+    echo "flotila: gave up waiting for the CrowdSec Local API after 600s" >&2
+    exit 1
+  fi
+  [ $((n % 6)) -eq 0 ] && echo "flotila: waiting for the CrowdSec Local API in Consul"
+  n=$((n+1))
+  sleep 5
+done
+echo "flotila: the CrowdSec Local API is up at $(head -1 /local/lapi)"
+`})
+	t.Resources = &api.Resources{CPU: ptr(20), MemoryMB: ptr(32)}
+	consulReader(t)
+	return t
 }

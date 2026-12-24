@@ -42,6 +42,23 @@ func TestCrowdSecJobs(t *testing.T) {
 		!strings.Contains(*tk.Templates[1].EmbeddedTmpl, "^/?caddy-") || tk.Env["DISABLE_LOCAL_API"] != "true" {
 		t.Fatalf("agent: %+v", tk)
 	}
+	// Both groups wait for the Local API (#650): a prestart task over the
+	// LAPI's Consul service, and the agent never starts without the URL.
+	for _, g := range a.TaskGroups {
+		if len(g.Tasks) != 2 {
+			t.Fatalf("%s: tasks %d", *g.Name, len(g.Tasks))
+		}
+		w, ag := g.Tasks[1], g.Tasks[0]
+		if w.Name != render.CrowdSecWaitTask || w.Lifecycle == nil || w.Lifecycle.Hook != "prestart" || w.Lifecycle.Sidecar ||
+			w.Consul == nil || !strings.Contains(*w.Templates[0].EmbeddedTmpl, `service "flotila-crowdsec"`) ||
+			!strings.Contains(w.Config["args"].([]string)[0], "/local/lapi") {
+			t.Fatalf("%s: wait task %+v", *g.Name, w)
+		}
+		if args := ag.Config["args"].([]string)[0]; !strings.Contains(args, "grep -q '^LOCAL_API_URL=http' /secrets/agent.env") ||
+			!strings.Contains(args, "exec /bin/bash /docker_start.sh") || *ag.Templates[0].DestPath != "secrets/agent.env" {
+			t.Fatalf("%s: agent command %q", *g.Name, args)
+		}
+	}
 	// Two groups: the socket through the host volume flotila-docker where
 	// bootstrap.sh made it, a bind mount on the other nodes.
 	vg, bg := a.TaskGroups[0], a.TaskGroups[1]
