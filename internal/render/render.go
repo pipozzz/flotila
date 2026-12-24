@@ -321,8 +321,8 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		tg.Volumes = map[string]*api.VolumeRequest{}
 		for _, v := range sv.Volumes {
 			tg.Volumes[v.Name] = &api.VolumeRequest{
-				Name: v.Name, Type: "host", Source: a.VolumeName(sv.Name, v.Name),
-				AccessMode: "single-node-single-writer", AttachmentMode: "file-system",
+				Name: v.Name, Type: "host", Source: a.VolumeSource(sv.Name, v),
+				AccessMode: volumeAccessMode(a, sv.Name, v), AttachmentMode: "file-system",
 			}
 			task.VolumeMounts = append(task.VolumeMounts, &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)})
 		}

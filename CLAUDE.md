@@ -1649,6 +1649,16 @@ plans to the setting's old port or the lowest free one, templates saved from
 an app use it; Edge group of the service form, chips on the app page,
 Terraform `services.extra_ports`; `app/extraports.go`, `server/tcp.go`,
 `render/extraports_test.go`, docs/guide/edge.md#extra-ports);
+shared volumes (#672: a service's volume `from` another service of the app
+mounts that service's volume of the same name at its own path; both groups
+claim the one host volume `single-node-multi-writer` (new volumes get both
+modes, older ones are updated by `ensureMultiWriter`), same pool, no chains,
+no uid; the owner keeps backups, restores (holding the sharers via
+`RestoringService`), volume usage, quotas and costs (`OwnVolumes`); compose
+maps a volume of several services of one app to it; Terraform
+`services.volumes.from`, "Shared from" in the service form;
+`app/sharedvolumes.go`, `render/sharedvolumes.go`, `server/sharedvolumes.go`,
+`compose/sharedvolumes.go`, docs/guide/concepts.md#shared-volumes);
 container options per service (#666: a service's or sidecar's `container`:
 `user` (never root), `working_dir`, `init`, `hostname`, `shm_size_mb`
 1-4096, `tmpfs` (<= 4, path + `size_mb`, a Docker tmpfs `mount`: the only

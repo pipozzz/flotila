@@ -638,6 +638,43 @@ volumes:
 In the UI: **Fill from the image when empty** under each volume in the app
 form; flotila.yaml and Terraform (`services.volumes.seed`) carry it.
 
+### Shared volumes
+
+Two services of one app can share a volume: the web service writes
+uploads, a worker processes them. The second service names the owner in
+`from` and mounts the owner's volume of the same name, at a path of its own:
+
+```yaml
+services:
+  - name: web
+    port: 8080
+    volumes: [{name: uploads, path: /app/uploads, uid: 1000}]
+  - name: worker
+    command: [./worker]
+    volumes: [{name: uploads, path: /srv/uploads, from: web}]
+```
+
+Both services' groups claim the one Nomad host volume (in the
+`single-node-multi-writer` access mode, so Nomad lets both mount it), so
+they run on the volume's node; each still runs one instance, and both
+must be in the same node pool. The volume stays the owner's: its `uid`
+applies (the sharing service sets none), backups (`backup.kind: volumes`)
+and restores are the owner's (a restore stops the services sharing it
+too, and an [environment copy](#ephemeral-environments) with data mode
+`volumes` holds them until the owner's volume is filled), and
+[volume usage](/guide/volumes), quotas and costs count it once. The owner
+must have the volume itself: no chains (a service cannot share a volume
+it shares from another one), and volumes are never shared between apps.
+
+Why `from` on the volume and not a list of shared volumes on the app: a
+service's mounts stay in one place in its definition, and the owner keeps
+everything a volume has, so nothing else in the app (backups, restores,
+copies) needs to know about the sharing. In the UI: the volume row's
+**Shared from** in the app form; the app page shows the volume as
+*shared from web*. Volumes made before this release are given the
+multi-writer mode the first time a service shares them (the owner's
+instance is replaced once by that deploy).
+
 ### Volume backups
 
 `"backup":{"kind":"volumes","schedule":"0 3 * * *","keep_daily":14}` backs

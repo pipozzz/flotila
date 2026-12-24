@@ -204,7 +204,7 @@
     disk: { on: !!s.disk_mb, mb: s.disk_mb || 1024 },
     // Graceful shutdown (shutdown): empty fields keep Nomad's defaults.
     sd: { on: !!s.shutdown, timeout: s.shutdown?.timeout ?? '', signal: s.shutdown?.signal ?? '', delay: s.shutdown?.delay ?? '' },
-    volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
+    volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '', from: v.from ?? '' })), open: true,
     grp: { edge: false, scaling: false, deploy: false, health: false, runtime: false, files: false, placement: false }, // folded groups open (svcGroups)
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
@@ -284,6 +284,9 @@
     const walk = (s) => next(s).some((o) => o === start || (!seen.has(o) && (seen.add(o), walk(o))))
     return walk(start)
   }
+  // Other services of the app with volumes of their own: what a volume can
+  // be shared from (one volume, both services on its node).
+  const sharable = (s) => services.filter((o) => o !== s && o.name).map((o) => ({ name: o.name, vols: o.volumes.filter((v) => !v.from && v.name).map((v) => v.name) })).filter((o) => o.vols.length)
   const latencyBounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
   const strategies = [
     { key: 'rolling', label: 'Rolling', help: 'One new instance at a time; each one takes over once healthy.' },
@@ -604,6 +607,11 @@
       s.volumes.forEach((v, j) => {
         if (!volNameRe.test(v.name)) e[`s${i}.v${j}`] = 'Volume name: lowercase letters, digits, dashes.'
         else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
+        else if (v.from) {
+          const o = services.find((x) => x !== s && x.name === v.from)
+          if (!o) e[`s${i}.v${j}`] = `No service ${v.from} in this app.`
+          else if (!o.volumes.some((x) => x.name === v.name && !x.from)) e[`s${i}.v${j}`] = `Service ${v.from} has no volume ${v.name} of its own: share one it has.`
+        }
       })
       const filePaths = new Set()
       let fileBytes = 0
@@ -829,7 +837,7 @@
           ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
           ...(containerBody(x.ctr) ? { container: containerBody(x.ctr) } : {}) }
       })
-      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}) }))
+      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(v.from ? { from: v.from } : { ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}) }) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
@@ -2206,17 +2214,30 @@
                     <div class="sm:col-span-2">
                       <div class="mb-1.5 flex items-center justify-between">
                         <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-voladd" onclick={() => { s.volumes.push({ name: '', path: '', uid: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-voladd" onclick={() => { s.volumes.push({ name: '', path: '', uid: '', from: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
                       </div>
                       {#each s.volumes as v, j}
                         <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_80px_auto] items-start gap-2">
                           <input class="input mono" bind:value={v.name} placeholder="uploads" aria-label="Volume name" aria-invalid={!!err(`s${i}.v${j}`)} />
                           <input class="input mono" bind:value={v.path} placeholder="/app/uploads" aria-label="Path in the container" />
-                          <input class="input mono" type="number" min="0" bind:value={v.uid} placeholder="uid" aria-label="Owner UID" title="UID owning the directory (for images running as non-root)" />
+                          <input class="input mono" type="number" min="0" bind:value={v.uid} placeholder="uid" aria-label="Owner UID" title={v.from ? `The owner's (${v.from}) uid applies` : 'UID owning the directory (for images running as non-root)'} disabled={!!v.from} />
                           <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove volume" onclick={() => s.volumes.splice(j, 1)}><Icon name="x" /></button>
+                          {#if !v.from}
                           <label class="col-span-4 -mt-1 flex items-center gap-2 text-[12.5px] text-muted" title="Like a Docker named volume: copies what the image has at this path into the volume whenever the volume is empty when an instance starts. The image needs sh and cp.">
                             <input type="checkbox" bind:checked={v.seed} /> Fill from the image when empty
                           </label>
+                          {/if}
+                          {#if sharable(s).length || v.from}
+                            <label class="col-span-4 -mt-1 flex items-center gap-2 text-[12px] text-muted">
+                              <span>Shared from</span>
+                              <select class="input h-7 w-auto py-0 text-[12px]" bind:value={v.from} onchange={() => { if (v.from) { v.uid = ''; const o = sharable(s).find((x) => x.name === v.from); if (o && !o.vols.includes(v.name)) v.name = o.vols[0] } }} aria-label="Shared from another service">
+                                <option value="">no one: this service's own volume</option>
+                                {#each sharable(s) as o}<option value={o.name}>service {o.name}</option>{/each}
+                                {#if v.from && !sharable(s).some((o) => o.name === v.from)}<option value={v.from}>service {v.from}</option>{/if}
+                              </select>
+                              {#if v.from}<span class="text-faint">mounts {v.from}'s volume {v.name}; both run on its node</span>{/if}
+                            </label>
+                          {/if}
                           {#if err(`s${i}.v${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.v${j}`)}</p>{/if}
                         </div>
                       {:else}

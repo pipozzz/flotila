@@ -105,7 +105,7 @@ func reservedNow(a *app.App, running map[string]int) (u app.Usage, n int) {
 		u.CPU += k * sv.GroupCPU() // with its sidecars
 		u.MemoryMB += k * sv.GroupMemoryMB()
 		u.GPUs += k * sv.GPUs()
-		u.Volumes += len(sv.Volumes)
+		u.Volumes += len(sv.OwnVolumes())
 	}
 	return u, n
 }

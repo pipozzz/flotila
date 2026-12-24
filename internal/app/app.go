@@ -541,6 +541,10 @@ type Volume struct {
 	// empty when an instance starts, as Docker does for a named volume
 	// (render.SeedTask).
 	Seed bool `json:"seed,omitempty"`
+	// From: another service of the app whose volume of the same name this
+	// service mounts (at its own Path) instead of a volume of its own
+	// (sharedvolumes.go).
+	From string `json:"from,omitempty"`
 }
 
 // VolumeName is the dynamic host volume behind a service volume. "." cannot
@@ -783,7 +787,10 @@ type VolumeRestore struct {
 
 // Restoring reports whether the service waits for a volume restore.
 func (a *App) RestoringService(svc string) bool {
-	return a.Restoring != nil && a.Restoring.Service == svc || slices.Contains(a.Filling, svc)
+	if a.Restoring != nil && (a.Restoring.Service == svc || a.borrowsFrom(svc, a.Restoring.Service)) {
+		return true // also a service sharing a volume of the one restored
+	}
+	return slices.ContainsFunc(a.Filling, func(o string) bool { return o == svc || a.borrowsFrom(svc, o) })
 }
 
 // HasVolumes reports whether any service has a volume.
@@ -1014,6 +1021,7 @@ func (a *App) Validate() error {
 	errs = append(errs, a.validateRoutes()...)
 	errs = append(errs, a.validateClientAuthDomains()...)
 	errs = append(errs, a.validateDepends()...)
+	errs = append(errs, a.validateSharedVolumes()...)
 	errs = append(errs, a.validateScaleMetrics()...)
 	if len(a.Cron) > 20 {
 		errs = append(errs, errors.New("cron: at most 20 entries"))
