@@ -1,0 +1,330 @@
+# warnings:
+# - ${LANGFUSE_AI_GATEWAY_SERVICE_KEY:+http://langfuse-web:3000} (a value only when LANGFUSE_AI_GATEWAY_SERVICE_KEY is set) became empty
+# - clickhouse: data in langfuse_clickhouse_data, langfuse_clickhouse_logs is not migrated: the flotila clickhouse starts empty (export the tables (SELECT … FORMAT Native) and insert them into the new database)
+# - clickhouse: ports not published: flotila databases are reachable only from linked apps
+# - minio: flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)
+# - minio: command dropped: flotila configures the database itself
+# - minio: data in langfuse_minio_data is not migrated: the flotila s3 starts empty (copy the objects over, e.g. rclone sync from the old store to the new bucket)
+# - minio: ports not published: flotila databases are reachable only from linked apps
+# - postgres: environment PGTZ dropped: flotila sets up the database (user "app", database "postgres", its own password)
+# - postgres: data in langfuse_postgres_data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - postgres: ports not published: flotila databases are reachable only from linked apps
+# - redis: command dropped: flotila configures the database itself
+# - redis: data in langfuse_redis_data is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: ports not published: flotila databases are reachable only from linked apps
+# - langfuse-ai-gateway: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - langfuse-ai-gateway: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - langfuse-web: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - langfuse-web: CLICKHOUSE_MIGRATION_URL: flotila links clickhouse as http://…, the compose value used clickhouse://
+# - langfuse-web: LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID and LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID both hold the user of minio: only LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID is linked, LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID is removed
+# - langfuse-web: LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY and LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY both hold the password of minio: only LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY is linked, LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY is removed
+# - langfuse-web: LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID and LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID both hold the user of minio: only LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID is linked, LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID is removed
+# - langfuse-web: LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY and LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY both hold the password of minio: only LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY is linked, LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY is removed
+# - langfuse-web: LANGFUSE_S3_BATCH_EXPORT_BUCKET="langfuse" became "minio": flotila's minio service has one bucket, named like the service
+# - langfuse-worker: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - langfuse-worker: CLICKHOUSE_MIGRATION_URL: flotila links clickhouse as http://…, the compose value used clickhouse://
+# - langfuse-worker: LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID and LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID both hold the user of minio: only LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID is linked, LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID is removed
+# - langfuse-worker: LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY and LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY both hold the password of minio: only LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY is linked, LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY is removed
+# - langfuse-worker: LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID and LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID both hold the user of minio: only LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID is linked, LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID is removed
+# - langfuse-worker: LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY and LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY both hold the password of minio: only LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY is linked, LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY is removed
+# - langfuse-worker: LANGFUSE_S3_BATCH_EXPORT_BUCKET="langfuse" became "minio": flotila's minio service has one bucket, named like the service
+# - langfuse-web: LANGFUSE_AI_GATEWAY_PUBLIC_URL="http://localhost:3031" points at localhost: set it to the app's public URL (https://<domain>)
+# - langfuse-web: LANGFUSE_S3_BATCH_EXPORT_EXTERNAL_ENDPOINT="http://localhost:9090" points at localhost: set it to the app's public URL (https://<domain>)
+# - langfuse-web: LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT="http://localhost:9090" points at localhost: set it to the app's public URL (https://<domain>)
+# - langfuse-web: NEXTAUTH_URL="http://localhost:3000" points at localhost: set it to the app's public URL (https://<domain>)
+# - langfuse-worker: LANGFUSE_S3_BATCH_EXPORT_EXTERNAL_ENDPOINT="http://localhost:9090" points at localhost: set it to the app's public URL (https://<domain>)
+# - langfuse-worker: NEXTAUTH_URL="http://localhost:3000" points at localhost: set it to the app's public URL (https://<domain>)
+# flotila project langfuse, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      langfuse-ai-gateway:
+        databases:
+          - db: redis
+            env: LANGFUSE_AI_GATEWAY_REDIS_URL
+            env_parts:
+              password: LANGFUSE_AI_GATEWAY_REDIS_AUTH
+        env:
+          LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL: "true"
+          LANGFUSE_AI_GATEWAY_ALLOW_MISSING_SERVICE_KEY: "true"
+          LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS: "30"
+          LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS: 0.0.0.0:3031
+          LANGFUSE_AI_GATEWAY_SERVICE_KEY: ""
+          LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS: "20"
+          LANGFUSE_AI_GATEWAY_WEB_URL: ""
+          LANGFUSE_LOG_LEVEL: info
+        image: docker.langfuse.com/langfuse/ai-gateway:4
+        services:
+          - depends_on:
+              - app: langfuse-web
+                condition: started
+                service: web
+            health:
+              failures: 3
+              grace: 5s
+              interval: 10s
+              timeout: 5s
+            health_path: /health
+            name: web
+            port: 3031
+            shutdown:
+              timeout: 1m
+      langfuse-web:
+        databases:
+          - db: clickhouse
+            env: CLICKHOUSE_MIGRATION_URL
+            env_parts:
+              database: CLICKHOUSE_CLUSTER_NAME
+              password: CLICKHOUSE_PASSWORD
+              user: CLICKHOUSE_USER
+          - db: minio
+            env: LANGFUSE_S3_BATCH_EXPORT_ENDPOINT
+          - db: postgres
+          - db: redis
+            env_parts:
+              host: REDIS_HOST
+              password: REDIS_AUTH
+              port: REDIS_PORT
+          - db: clickhouse
+            env: CLICKHOUSE_URL
+          - db: minio
+            env: LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT
+          - db: minio
+            env: LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT
+        env:
+          AWS_ACCESS_KEY_ID: ""
+          AWS_PROFILE: ""
+          AWS_SECRET_ACCESS_KEY: ""
+          AWS_SESSION_TOKEN: ""
+          CLICKHOUSE_CLUSTER_ENABLED: "false"
+          EMAIL_FROM_ADDRESS: ""
+          ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+          LANGFUSE_AI_API_KEY: ""
+          LANGFUSE_AI_AWS_BEDROCK_REGION: ""
+          LANGFUSE_AI_BASE_URL: ""
+          LANGFUSE_AI_EXTRA_HEADERS: ""
+          LANGFUSE_AI_FEATURES_AWS_PROFILE: ""
+          LANGFUSE_AI_GATEWAY_DEPLOYED: ""
+          LANGFUSE_AI_GATEWAY_ENABLED: ""
+          LANGFUSE_AI_GATEWAY_JWT_KEY_ID: ""
+          LANGFUSE_AI_GATEWAY_JWT_PREVIOUS_KEY_ID: ""
+          LANGFUSE_AI_GATEWAY_JWT_PREVIOUS_PUBLIC_KEY: ""
+          LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY: ""
+          LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST: ""
+          LANGFUSE_AI_GATEWAY_PUBLIC_URL: http://localhost:3031
+          LANGFUSE_AI_GATEWAY_SERVICE_KEY: ""
+          LANGFUSE_AI_GATEWAY_SERVICE_KEY_PREVIOUS: ""
+          LANGFUSE_AI_MODEL: ""
+          LANGFUSE_AI_PROVIDER: ""
+          LANGFUSE_AI_SMALL_MODEL: ""
+          LANGFUSE_AI_USE_RESPONSES_API: ""
+          LANGFUSE_AI_VERTEX_LOCATION: ""
+          LANGFUSE_BLOB_STORAGE_ENDPOINT_ALLOWED_HOSTS: ""
+          LANGFUSE_BULLMQ_SKIP_REDIS_VERSION_CHECK: "false"
+          LANGFUSE_CODE_EVAL_DISPATCHER: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_CONNECT_TIMEOUT_MS: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_ENDPOINT: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_HEADERS: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_LANGUAGES: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_MAX_ATTEMPTS: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_SIGNING_SECRET: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_TIMEOUT_MS: ""
+          LANGFUSE_DISABLE_SIGNUP_ONBOARDING: ""
+          LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+          LANGFUSE_EVALUATOR_MEDIA_INLINE_MAX_BYTES: ""
+          LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: ""
+          LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_ALLOWED_HOSTS: ""
+          LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS: ""
+          LANGFUSE_INGESTION_QUEUE_DELAY_MS: ""
+          LANGFUSE_INIT_ORG_ID: ""
+          LANGFUSE_INIT_ORG_NAME: ""
+          LANGFUSE_INIT_PROJECT_ID: ""
+          LANGFUSE_INIT_PROJECT_NAME: ""
+          LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ""
+          LANGFUSE_INIT_PROJECT_SECRET_KEY: ""
+          LANGFUSE_INIT_USER_EMAIL: ""
+          LANGFUSE_INIT_USER_NAME: ""
+          LANGFUSE_INIT_USER_PASSWORD: ""
+          LANGFUSE_IN_APP_AGENT_AWS_PROFILE: ""
+          LANGFUSE_IN_APP_AGENT_ENABLED: ""
+          LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_ORG: ""
+          LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_USER: ""
+          LANGFUSE_IN_APP_AGENT_RUN_QUEUE_PROCESSING_CONCURRENCY: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_EGRESS_NETWORK_CONNECTOR_ARN: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_EXECUTION_ROLE_ARN: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_IMAGE_IDENTIFIER: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_REGION: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_PROVIDER: ""
+          LANGFUSE_JSON_BAD_UNICODE_ESCAPE: ""
+          LANGFUSE_LLM_CONNECTION_ALLOWED_HOSTS: ""
+          LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST: ""
+          LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: ""
+          LANGFUSE_LLM_CONNECTION_WHITELISTED_IP_SEGMENTS: ""
+          LANGFUSE_MARKDOWN_RENDER_CHARACTER_LIMIT: ""
+          LANGFUSE_MCP_ALLOWED_HOSTS: ""
+          LANGFUSE_MCP_BASE_URL: ""
+          LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED: "false"
+          LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES: "2097152"
+          LANGFUSE_OCI_AUTH_TYPE: workload_identity
+          LANGFUSE_OUTBOUND_BLOCKED_IP_SEGMENTS: ""
+          LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+          LANGFUSE_S3_BATCH_EXPORT_EXTERNAL_ENDPOINT: http://localhost:9090
+          LANGFUSE_S3_BATCH_EXPORT_FORCE_PATH_STYLE: "true"
+          LANGFUSE_S3_BATCH_EXPORT_PREFIX: exports/
+          LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+          LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+          LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+          LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+          LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+          LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:9090
+          LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+          LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+          LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+          LANGFUSE_S3_MEDIA_UPLOAD_REQUEST_TIMEOUT_MS: "30000"
+          LANGFUSE_S3_SOCKET_IDLE_TIMEOUT_MS: "2000"
+          LANGFUSE_SKILL_MAX_BYTES: ""
+          LANGFUSE_SKILL_MAX_FILES: ""
+          LANGFUSE_TRUSTED_PROXY_COUNT: ""
+          LANGFUSE_USE_AZURE_BLOB: "false"
+          LANGFUSE_USE_OCI_NATIVE_OBJECT_STORAGE: "false"
+          LANGFUSE_WEBHOOK_ALLOWED_HOSTS: ""
+          NEXTAUTH_SECRET: mysecret
+          NEXTAUTH_URL: http://localhost:3000
+          REDIS_TLS_CA: /certs/ca.crt
+          REDIS_TLS_CERT: /certs/redis.crt
+          REDIS_TLS_ENABLED: "false"
+          REDIS_TLS_KEY: /certs/redis.key
+          SALT: mysalt
+          SMTP_CONNECTION_URL: ""
+          TELEMETRY_ENABLED: "true"
+        image: docker.langfuse.com/langfuse/langfuse:4
+        services:
+          - depends_on:
+              - database: clickhouse
+              - database: minio
+              - database: postgres
+              - database: redis
+            name: web
+            port: 3000
+      langfuse-worker:
+        databases:
+          - db: clickhouse
+            env: CLICKHOUSE_MIGRATION_URL
+            env_parts:
+              database: CLICKHOUSE_CLUSTER_NAME
+              password: CLICKHOUSE_PASSWORD
+              user: CLICKHOUSE_USER
+          - db: minio
+            env: LANGFUSE_S3_BATCH_EXPORT_ENDPOINT
+          - db: postgres
+          - db: redis
+            env_parts:
+              host: REDIS_HOST
+              password: REDIS_AUTH
+              port: REDIS_PORT
+          - db: clickhouse
+            env: CLICKHOUSE_URL
+          - db: minio
+            env: LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT
+          - db: minio
+            env: LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT
+        env:
+          AWS_ACCESS_KEY_ID: ""
+          AWS_PROFILE: ""
+          AWS_SECRET_ACCESS_KEY: ""
+          AWS_SESSION_TOKEN: ""
+          CLICKHOUSE_CLUSTER_ENABLED: "false"
+          EMAIL_FROM_ADDRESS: ""
+          ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+          LANGFUSE_AI_API_KEY: ""
+          LANGFUSE_AI_AWS_BEDROCK_REGION: ""
+          LANGFUSE_AI_BASE_URL: ""
+          LANGFUSE_AI_EXTRA_HEADERS: ""
+          LANGFUSE_AI_FEATURES_AWS_PROFILE: ""
+          LANGFUSE_AI_MODEL: ""
+          LANGFUSE_AI_PROVIDER: ""
+          LANGFUSE_AI_SMALL_MODEL: ""
+          LANGFUSE_AI_USE_RESPONSES_API: ""
+          LANGFUSE_AI_VERTEX_LOCATION: ""
+          LANGFUSE_BLOB_STORAGE_ENDPOINT_ALLOWED_HOSTS: ""
+          LANGFUSE_BULLMQ_SKIP_REDIS_VERSION_CHECK: "false"
+          LANGFUSE_CODE_EVAL_DISPATCHER: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_CONNECT_TIMEOUT_MS: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_ENDPOINT: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_HEADERS: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_LANGUAGES: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_MAX_ATTEMPTS: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_SIGNING_SECRET: ""
+          LANGFUSE_CODE_EVAL_EXTERNAL_TIMEOUT_MS: ""
+          LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+          LANGFUSE_EVALUATOR_MEDIA_INLINE_MAX_BYTES: ""
+          LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: ""
+          LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_ALLOWED_HOSTS: ""
+          LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS: ""
+          LANGFUSE_INGESTION_QUEUE_DELAY_MS: ""
+          LANGFUSE_IN_APP_AGENT_AWS_PROFILE: ""
+          LANGFUSE_IN_APP_AGENT_ENABLED: ""
+          LANGFUSE_IN_APP_AGENT_RUN_QUEUE_PROCESSING_CONCURRENCY: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_EGRESS_NETWORK_CONNECTOR_ARN: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_EXECUTION_ROLE_ARN: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_IMAGE_IDENTIFIER: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_AWS_LAMBDA_MICROVM_REGION: ""
+          LANGFUSE_IN_APP_AGENT_SANDBOX_PROVIDER: ""
+          LANGFUSE_JSON_BAD_UNICODE_ESCAPE: ""
+          LANGFUSE_LLM_CONNECTION_ALLOWED_HOSTS: ""
+          LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST: ""
+          LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: ""
+          LANGFUSE_LLM_CONNECTION_WHITELISTED_IP_SEGMENTS: ""
+          LANGFUSE_MCP_BASE_URL: ""
+          LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED: "false"
+          LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES: "2097152"
+          LANGFUSE_OCI_AUTH_TYPE: workload_identity
+          LANGFUSE_OUTBOUND_BLOCKED_IP_SEGMENTS: ""
+          LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
+          LANGFUSE_S3_BATCH_EXPORT_EXTERNAL_ENDPOINT: http://localhost:9090
+          LANGFUSE_S3_BATCH_EXPORT_FORCE_PATH_STYLE: "true"
+          LANGFUSE_S3_BATCH_EXPORT_PREFIX: exports/
+          LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+          LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+          LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+          LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+          LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+          LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+          LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+          LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+          LANGFUSE_S3_MEDIA_UPLOAD_REQUEST_TIMEOUT_MS: "30000"
+          LANGFUSE_S3_SOCKET_IDLE_TIMEOUT_MS: "2000"
+          LANGFUSE_USE_AZURE_BLOB: "false"
+          LANGFUSE_USE_OCI_NATIVE_OBJECT_STORAGE: "false"
+          LANGFUSE_WEBHOOK_ALLOWED_HOSTS: ""
+          NEXTAUTH_URL: http://localhost:3000
+          REDIS_TLS_CA: /certs/ca.crt
+          REDIS_TLS_CERT: /certs/redis.crt
+          REDIS_TLS_ENABLED: "false"
+          REDIS_TLS_KEY: /certs/redis.key
+          SALT: mysalt
+          SMTP_CONNECTION_URL: ""
+          TELEMETRY_ENABLED: "true"
+        image: docker.langfuse.com/langfuse/langfuse-worker:4
+        services:
+          - depends_on:
+              - database: clickhouse
+              - database: minio
+              - database: postgres
+              - database: redis
+            name: web
+            port: 3030
+    databases:
+      clickhouse:
+        kind: clickhouse
+        version: 26.3.62.3
+      minio:
+        kind: s3
+      postgres:
+        kind: postgres
+        version: "17"
+      redis:
+        kind: redis
+        version: "7"
+project: langfuse

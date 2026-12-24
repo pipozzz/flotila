@@ -1,0 +1,50 @@
+# warnings:
+# - app: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - cron: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - db: env_file .db.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - db: data in firefly_iii_db is not migrated: the flotila mariadb starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - app: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - app: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - app: depends on db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# flotila project firefly, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      app:
+        databases:
+          - db: db
+        image: fireflyiii/core:latest
+        services:
+          - container:
+              hostname: app
+            depends_on:
+              - condition: started
+                database: db
+            name: web
+            port: 8080
+            shutdown:
+              signal: SIGINT
+            volumes:
+              - name: firefly-iii-upload
+                path: /var/www/html/storage/upload
+                seed: true
+      cron:
+        image: alpine
+        services:
+          - command:
+              - sh
+              - -c
+              - apk add tzdata && (ln -s /usr/share/zoneinfo/$TZ /etc/localtime || true) && echo "0 3 * * * wget -qO- http://app:8080/api/v1/cron/$STATIC_CRON_TOKEN;echo" | crontab - && exec crond -f -L /dev/stdout
+            container:
+              init: true
+            depends_on:
+              - app: app
+                condition: started
+                service: web
+            name: cron
+    databases:
+      db:
+        kind: mariadb
+        version: lts
+project: firefly

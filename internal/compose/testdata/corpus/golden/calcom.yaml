@@ -1,0 +1,101 @@
+# warnings:
+# - calcom: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - calcom-api: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - database: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - studio: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - database: data in database-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: data in redis-data is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: ports not published: flotila databases are reachable only from linked apps
+# - calcom: build: . dropped: flotila deploys the image calcom.docker.scarf.sh/calcom/cal.com, so push it to a registry the cluster can pull from (or set source: {repo: https://…} to build from git)
+# - calcom: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - calcom: DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DATABASE_HOST}/${POSTGRES_DB}" became the link to database, the file's only postgres: flotila sets the whole URL
+# - calcom-api: build: ./calcom cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - calcom-api: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - calcom-api: DATABASE_READ_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DATABASE_HOST}/${POSTGRES_DB}" became the link to database, the file's only postgres: flotila sets the whole URL
+# - calcom-api: DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DATABASE_HOST}/${POSTGRES_DB}" became the link to database, the file's only postgres: flotila sets the whole URL
+# - calcom-api: DATABASE_WRITE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DATABASE_HOST}/${POSTGRES_DB}" became the link to database, the file's only postgres: flotila sets the whole URL
+# - calcom-api: REDIS_URL (left to the host) became the link to redis: flotila sets it
+# - studio: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - studio: DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DATABASE_HOST}/${POSTGRES_DB}" became the link to database, the file's only postgres: flotila sets the whole URL
+# - calcom, studio share the image and env: one app calcom with services web, studio
+# - placeholders ${API_KEY_PREFIX}, ${API_URL}, ${AXIOM_DATASET}, ${AXIOM_TOKEN}, ${CALCOM_LICENSE_KEY}, ${CALCOM_TELEMETRY_DISABLED}, ${CALENDSO_ENCRYPTION_KEY}, ${CSP_POLICY}, ${DATABASE_HOST}, ${DATABASE_URL}, ${DOCS_URL}, ${GET_LICENSE_KEY_URL}, ${JWT_SECRET}, ${LOGGER_BRIDGE_LOG_LEVEL}, ${LOG_LEVEL}, ${NEXTAUTH_SECRET}, ${NEXT_PUBLIC_API_V2_URL}, ${NEXT_PUBLIC_LICENSE_CONSENT}, ${NEXT_PUBLIC_SINGLE_ORG_SLUG}, ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}, ${NEXT_PUBLIC_WEBAPP_URL}, ${NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL}, ${NEXT_PUBLIC_WEBSITE_TERMS_URL}, ${NODE_ENV}, ${ORGANIZATIONS_ENABLED}, ${POSTGRES_DB}, ${POSTGRES_PASSWORD}, ${POSTGRES_USER}, ${REDIS_URL}, ${STRIPE_API_KEY}, ${STRIPE_PRICE_ID_ENTERPRISE}, ${STRIPE_PRICE_ID_ENTERPRISE_OVERAGE}, ${STRIPE_PRICE_ID_ESSENTIALS}, ${STRIPE_PRICE_ID_ESSENTIALS_OVERAGE}, ${STRIPE_PRICE_ID_STARTER}, ${STRIPE_PRICE_ID_STARTER_OVERAGE}, ${STRIPE_TEAM_MONTHLY_PRICE_ID}, ${STRIPE_WEBHOOK_SECRET}, ${VAPID_PRIVATE_KEY}, ${WEB_APP_URL}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project calcom, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      calcom:
+        databases:
+          - db: database
+        env:
+          DATABASE_DIRECT_URL: ${DATABASE_URL}
+        image: calcom.docker.scarf.sh/calcom/cal.com
+        services:
+          - depends_on:
+              - condition: started
+                database: database
+            name: web
+            port: 3000
+          - command:
+              - npx
+              - prisma
+              - studio
+            depends_on:
+              - condition: started
+                database: database
+            name: studio
+            port: 5555
+      calcom-api:
+        databases:
+          - db: database
+            env: DATABASE_READ_URL
+          - db: redis
+          - db: database
+            env: DATABASE_URL
+          - db: database
+            env: DATABASE_WRITE_URL
+        env:
+          API_KEY_PREFIX: ${API_KEY_PREFIX}
+          API_PORT: "80"
+          API_URL: ${API_URL}
+          AXIOM_DATASET: ${AXIOM_DATASET}
+          AXIOM_TOKEN: ${AXIOM_TOKEN}
+          CALCOM_LICENSE_KEY: ${CALCOM_LICENSE_KEY}
+          DATABASE_DIRECT_URL: ${DATABASE_URL}
+          DOCS_URL: ${DOCS_URL}
+          GET_LICENSE_KEY_URL: ${GET_LICENSE_KEY_URL}
+          IS_E2E: "false"
+          IS_TEAM_BILLING_ENABLED: "false"
+          JWT_SECRET: ${JWT_SECRET}
+          LOGGER_BRIDGE_LOG_LEVEL: ${LOGGER_BRIDGE_LOG_LEVEL}
+          LOG_LEVEL: ${LOG_LEVEL}
+          NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}
+          NODE_ENV: ${NODE_ENV}
+          REWRITE_API_V2_PREFIX: "true"
+          STRIPE_API_KEY: ${STRIPE_API_KEY}
+          STRIPE_PRICE_ID_ENTERPRISE: ${STRIPE_PRICE_ID_ENTERPRISE}
+          STRIPE_PRICE_ID_ENTERPRISE_OVERAGE: ${STRIPE_PRICE_ID_ENTERPRISE_OVERAGE}
+          STRIPE_PRICE_ID_ESSENTIALS: ${STRIPE_PRICE_ID_ESSENTIALS}
+          STRIPE_PRICE_ID_ESSENTIALS_OVERAGE: ${STRIPE_PRICE_ID_ESSENTIALS_OVERAGE}
+          STRIPE_PRICE_ID_STARTER: ${STRIPE_PRICE_ID_STARTER}
+          STRIPE_PRICE_ID_STARTER_OVERAGE: ${STRIPE_PRICE_ID_STARTER_OVERAGE}
+          STRIPE_TEAM_MONTHLY_PRICE_ID: ${STRIPE_TEAM_MONTHLY_PRICE_ID}
+          STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+          VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+          WEB_APP_URL: ${WEB_APP_URL}
+        image: ""
+        services:
+          - depends_on:
+              - condition: started
+                database: database
+              - condition: started
+                database: redis
+            name: web
+            port: 80
+    databases:
+      database:
+        kind: postgres
+      redis:
+        kind: redis
+project: calcom

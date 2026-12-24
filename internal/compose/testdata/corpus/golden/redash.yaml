@@ -1,0 +1,105 @@
+# warnings:
+# - scheduler: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - server: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - worker: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - postgres: command dropped: flotila configures the database itself
+# - postgres: environment POSTGRES_HOST_AUTH_METHOD dropped: flotila sets up the database (user "app", database "postgres", its own password)
+# - postgres: ports not published: flotila databases are reachable only from linked apps
+# - email: flotila routes one HTTP port per service: 1080 is used; 1025 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - email: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - scheduler: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - scheduler: bind mount .:/app dropped: files from the host do not exist in flotila (bake them into the image)
+# - server: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - server: flotila routes one HTTP port per service: 5000 is used; 5678 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - server: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - server: bind mount .:/app dropped: files from the host do not exist in flotila (bake them into the image)
+# - worker: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - worker: bind mount .:/app dropped: files from the host do not exist in flotila (bake them into the image)
+# - server, worker share the image and env: one app server with services web, worker
+# - scheduler: REDASH_HOST="http://localhost:5001" points at localhost: set it to the app's public URL (https://<domain>)
+# - scheduler: REDASH_MAIL_SERVER pointed at email on the compose network: it now takes the address of email's service web (${{email.web.HOST}}), resolved on the node
+# - server: REDASH_HOST="http://localhost:5001" points at localhost: set it to the app's public URL (https://<domain>)
+# - server: REDASH_MAIL_SERVER pointed at email on the compose network: it now takes the address of email's service web (${{email.web.HOST}}), resolved on the node
+# - worker: REDASH_HOST="http://localhost:5001" points at localhost: set it to the app's public URL (https://<domain>)
+# - worker: REDASH_MAIL_SERVER pointed at email on the compose network: it now takes the address of email's service web (${{email.web.HOST}}), resolved on the node
+# flotila project redash, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      email:
+        image: maildev/maildev
+        services:
+          - extra_ports:
+              - name: port-1025
+                port: 1025
+            name: web
+            port: 1080
+      scheduler:
+        databases:
+          - db: postgres
+            env: REDASH_DATABASE_URL
+          - db: redis
+            env: REDASH_REDIS_URL
+        env:
+          REDASH_ENFORCE_CSRF: "true"
+          REDASH_GUNICORN_TIMEOUT: "60"
+          REDASH_HOST: http://localhost:5001
+          REDASH_LOG_LEVEL: INFO
+          REDASH_MAIL_DEFAULT_SENDER: redash@example.com
+          REDASH_MAIL_PORT: "1025"
+          REDASH_MAIL_SERVER: ${{email.web.HOST}}
+          REDASH_RATELIMIT_ENABLED: "false"
+        image: ""
+        services:
+          - command:
+              - dev_scheduler
+            depends_on:
+              - app: server
+                condition: started
+                service: web
+            name: scheduler
+      server:
+        databases:
+          - db: postgres
+            env: REDASH_DATABASE_URL
+          - db: redis
+            env: REDASH_REDIS_URL
+        env:
+          PYTHONUNBUFFERED: "0"
+          REDASH_ENFORCE_CSRF: "true"
+          REDASH_GUNICORN_TIMEOUT: "60"
+          REDASH_HOST: http://localhost:5001
+          REDASH_LOG_LEVEL: INFO
+          REDASH_MAIL_DEFAULT_SENDER: redash@example.com
+          REDASH_MAIL_PORT: "1025"
+          REDASH_MAIL_SERVER: ${{email.web.HOST}}
+          REDASH_RATELIMIT_ENABLED: "false"
+        image: ""
+        services:
+          - command:
+              - dev_server
+            depends_on:
+              - condition: started
+                database: postgres
+              - condition: started
+                database: redis
+            extra_ports:
+              - name: port-5678
+                port: 5678
+            name: web
+            port: 5000
+          - command:
+              - dev_worker
+            depends_on:
+              - condition: started
+                service: web
+            name: worker
+    databases:
+      postgres:
+        kind: postgres
+        version: 18-alpine
+      redis:
+        kind: redis
+        version: 7-alpine
+project: redash

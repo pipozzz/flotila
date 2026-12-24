@@ -1,0 +1,26 @@
+# warnings:
+# - db: command dropped: flotila configures the database itself
+# - db: data in db_data is not migrated: the flotila mariadb starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - wordpress: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# flotila project awesome-wordpress, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      wordpress:
+        databases:
+          - db: db
+            env_parts:
+              database: WORDPRESS_DB_NAME
+              hostport: WORDPRESS_DB_HOST
+              password: WORDPRESS_DB_PASSWORD
+              user: WORDPRESS_DB_USER
+        image: wordpress:latest
+        services:
+          - name: web
+            port: 80
+    databases:
+      db:
+        kind: mariadb
+        version: "11.8"
+project: awesome-wordpress

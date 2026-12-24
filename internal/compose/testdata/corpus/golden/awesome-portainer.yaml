@@ -1,0 +1,22 @@
+# warnings:
+# - portainer: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - portainer: the Docker socket is not available in flotila: dropped
+# - portainer: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project awesome-portainer, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      portainer:
+        image: portainer/portainer-ce:alpine
+        services:
+          - command:
+              - -H
+              - unix:///var/run/docker.sock
+            name: web
+            port: 9000
+            volumes:
+              - name: portainer-data
+                path: /data
+                seed: true
+project: awesome-portainer

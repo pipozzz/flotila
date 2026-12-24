@@ -1,0 +1,30 @@
+# warnings:
+# - backend: build: backend cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - backend: traefik rule "Path(`/`)": only Host() is converted (flotila routes whole domains)
+# - backend: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - frontend: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - frontend: the Docker socket is not available in flotila: dropped
+# flotila project awesome-traefik, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      backend:
+        image: ""
+        services:
+          - name: web
+            port: 80
+      frontend:
+        image: traefik:v3.7
+        services:
+          - command:
+              - --providers.docker
+              - --entrypoints.web.address=:80
+              - --providers.docker.exposedbydefault=false
+            depends_on:
+              - app: backend
+                condition: started
+                service: web
+            name: web
+            port: 80
+project: awesome-traefik

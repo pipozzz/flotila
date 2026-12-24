@@ -1,0 +1,46 @@
+# warnings:
+# - dnscrypt-proxy: port 5054:5054/udp: flotila routes HTTP only (udp dropped)
+# - dnscrypt-proxy: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - dnscrypt-proxy: bind mount ./dnscrypt-proxy/dnscrypt-proxy.toml:/config/dnscrypt-proxy.toml:ro dropped: files from the host do not exist in flotila (bake them into the image)
+# - pihole: cap_add dropped: no flotila equivalent
+# - pihole: port 53:53/udp: flotila routes HTTP only (udp dropped)
+# - pihole: port 67:67/udp: flotila routes HTTP only (udp dropped)
+# - pihole: flotila routes one HTTP port per service: 80 is used; 53, 443 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - pihole: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - pihole: bind mounts /etc/pihole/ became empty flotila volumes: copy the data in yourself
+# - pihole: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - placeholders ${PIHOLE_NETWORK_DOMAIN}, ${PIHOLE_PW}, ${PIHOLE_REVERSE_DNS}, ${PIHOLE_ROUTER_IP}, ${TIMEZONE}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project awesome-pihole, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      dnscrypt-proxy:
+        image: klutchell/dnscrypt-proxy:latest
+        services:
+          - name: web
+            port: 5054
+      pihole:
+        env:
+          FTLCONF_dns_listeningMode: all
+          FTLCONF_dns_revServers: true,${PIHOLE_REVERSE_DNS},${PIHOLE_ROUTER_IP},${PIHOLE_NETWORK_DOMAIN}
+          FTLCONF_dns_upstreams: 172.20.0.2#5054
+          FTLCONF_webserver_api_password: ${PIHOLE_PW}
+          TZ: ${TIMEZONE}
+        image: pihole/pihole:latest
+        services:
+          - depends_on:
+              - app: dnscrypt-proxy
+                condition: started
+                service: web
+            extra_ports:
+              - name: port-53
+                port: 53
+              - name: port-443
+                port: 443
+            name: web
+            port: 80
+            volumes:
+              - name: pihole
+                path: /etc/pihole
+project: awesome-pihole

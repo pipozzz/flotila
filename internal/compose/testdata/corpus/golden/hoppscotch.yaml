@@ -1,0 +1,156 @@
+# warnings:
+# - hoppscotch-aio: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-aio-no-db: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-app: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-backend: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-migrate: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-old-app: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-old-backend: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-old-sh-admin: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-sh-admin: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - hoppscotch-db: ports not published: flotila databases are reachable only from linked apps
+# - hoppscotch-aio: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-aio: profiles [default] ignored: the service is converted
+# - hoppscotch-aio: flotila routes one HTTP port per service: 3000 is used; 3100, 3170, 3200, 80 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - hoppscotch-aio: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-aio: depends on hoppscotch-db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - hoppscotch-aio-no-db: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-aio-no-db: profiles [default-no-db] ignored: the service is converted
+# - hoppscotch-aio-no-db: flotila routes one HTTP port per service: 3000 is used; 3100, 3170, 3200, 80 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - hoppscotch-aio-no-db: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-app: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-app: profiles [app] ignored: the service is converted
+# - hoppscotch-app: flotila routes one HTTP port per service: 80 is used; 3000, 3200 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - hoppscotch-app: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-backend: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-backend: profiles [backend just-backend app admin] ignored: the service is converted
+# - hoppscotch-backend: flotila routes one HTTP port per service: 80 is used; 3170 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - hoppscotch-backend: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-backend: anonymous volumes /usr/src/app/node_modules/ dropped
+# - hoppscotch-backend: DATABASE_URL: URL options ?connect_timeout=300 are lost (flotila sets the whole URL); add them in the app if needed
+# - hoppscotch-migrate: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-migrate: profiles [default just-backend backend app admin] ignored: the service is converted
+# - hoppscotch-migrate: depends on hoppscotch-db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - hoppscotch-old-app: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-old-app: profiles [deprecated] ignored: the service is converted
+# - hoppscotch-old-app: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-old-backend: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-old-backend: profiles [deprecated] ignored: the service is converted
+# - hoppscotch-old-backend: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-old-backend: anonymous volumes /usr/src/app/node_modules/ dropped
+# - hoppscotch-old-backend: DATABASE_URL: URL options ?connect_timeout=300 are lost (flotila sets the whole URL); add them in the app if needed
+# - hoppscotch-old-sh-admin: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-old-sh-admin: profiles [deprecated] ignored: the service is converted
+# - hoppscotch-old-sh-admin: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-sh-admin: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - hoppscotch-sh-admin: profiles [admin] ignored: the service is converted
+# - hoppscotch-sh-admin: flotila routes one HTTP port per service: 80 is used; 3100 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - hoppscotch-sh-admin: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - hoppscotch-aio, hoppscotch-migrate share the image and env: one app hoppscotch-aio with services web, hoppscotch-migrate
+# - hoppscotch-aio-no-db, hoppscotch-app, hoppscotch-old-app, hoppscotch-old-sh-admin, hoppscotch-sh-admin share the image and env: one app hoppscotch-aio-no-db with services web, hoppscotch-app, hoppscotch-old-app, hoppscotch-old-sh-admin, hoppscotch-sh-admin
+# flotila project hoppscotch, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      hoppscotch-aio:
+        databases:
+          - db: hoppscotch-db
+        image: ""
+        services:
+          - depends_on:
+              - database: hoppscotch-db
+            extra_ports:
+              - name: port-3100
+                port: 3100
+              - name: port-3170
+                port: 3170
+              - name: port-3200
+                port: 3200
+              - name: port-80
+                port: 80
+            name: web
+            port: 3000
+          - command:
+              - sh
+              - -c
+              - pnpm exec prisma migrate deploy
+            depends_on:
+              - database: hoppscotch-db
+            name: hoppscotch-migrate
+      hoppscotch-aio-no-db:
+        image: ""
+        services:
+          - extra_ports:
+              - name: port-3100
+                port: 3100
+              - name: port-3170
+                port: 3170
+              - name: port-3200
+                port: 3200
+              - name: port-80
+                port: 80
+            name: web
+            port: 3000
+          - depends_on:
+              - app: hoppscotch-backend
+                condition: started
+                service: web
+            extra_ports:
+              - name: port-3000
+                port: 3000
+              - name: port-3200
+                port: 3200
+            name: hoppscotch-app
+            port: 80
+          - depends_on:
+              - app: hoppscotch-old-backend
+                condition: started
+                service: web
+            name: hoppscotch-old-app
+            port: 8080
+          - depends_on:
+              - app: hoppscotch-old-backend
+                condition: started
+                service: web
+            name: hoppscotch-old-sh-admin
+            port: 8080
+          - depends_on:
+              - app: hoppscotch-backend
+                condition: started
+                service: web
+            extra_ports:
+              - name: port-3100
+                port: 3100
+            name: hoppscotch-sh-admin
+            port: 80
+      hoppscotch-backend:
+        databases:
+          - db: hoppscotch-db
+        env:
+          PORT: "8080"
+        image: ""
+        services:
+          - depends_on:
+              - database: hoppscotch-db
+            extra_ports:
+              - name: port-3170
+                port: 3170
+            name: web
+            port: 80
+      hoppscotch-old-backend:
+        databases:
+          - db: hoppscotch-db
+        env:
+          PORT: "3000"
+        image: ""
+        services:
+          - depends_on:
+              - database: hoppscotch-db
+            name: web
+            port: 3000
+    databases:
+      hoppscotch-db:
+        kind: postgres
+        version: "15"
+project: hoppscotch

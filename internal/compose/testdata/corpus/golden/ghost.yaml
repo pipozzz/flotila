@@ -1,0 +1,39 @@
+# warnings:
+# - db: data in db is not migrated: the flotila mysql starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - ghost: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - ghost: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - ghost: database__connection__password was the root password; it is now the password of the app user "app"
+# - ghost: database__connection__user was the mysql superuser root; flotila gives the app the user "app"
+# - ghost: database__connection__database="ghost" became the name of the database db ("db")
+# - ghost: database__connection__host: the database's port is not fixed in flotila (not 3306), so the link also sets database__connection__port; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - ghost: url="http://localhost:8080" points at localhost: set it to the app's public URL (https://<domain>)
+# flotila project ghost, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      ghost:
+        databases:
+          - db: db
+            env_parts:
+              database: database__connection__database
+              host: database__connection__host
+              password: database__connection__password
+              port: database__connection__port
+              user: database__connection__user
+        env:
+          database__client: mysql
+          url: http://localhost:8080
+        image: ghost:6-alpine
+        services:
+          - name: web
+            port: 2368
+            volumes:
+              - name: ghost
+                path: /var/lib/ghost/content
+                seed: true
+    databases:
+      db:
+        kind: mysql
+        version: "8.0"
+project: ghost

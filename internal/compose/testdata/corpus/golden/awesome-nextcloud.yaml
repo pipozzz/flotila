@@ -1,0 +1,43 @@
+# warnings:
+# - db: command dropped: flotila configures the database itself
+# - db: data in db_data is not migrated: the flotila mariadb starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - nc: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - nc: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - nc: MYSQL_PASSWORD was the root password; it is now the password of the app user "app"
+# - nc: MYSQL_HOST: the database's port is not fixed in flotila (not 3306), so the link also sets MYSQL_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - nc: REDIS_HOST: the database's port is not fixed in flotila (not 6379), so the link also sets REDIS_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - nc: flotila's redis needs a password: the app gets it from REDIS_URL or from env_parts.password, not from the host/port it used
+# flotila project awesome-nextcloud, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      nc:
+        databases:
+          - db: db
+            env_parts:
+              database: MYSQL_DATABASE
+              host: MYSQL_HOST
+              password: MYSQL_PASSWORD
+              port: MYSQL_PORT
+              user: MYSQL_USER
+          - db: redis
+            env_parts:
+              host: REDIS_HOST
+              port: REDIS_PORT
+        image: nextcloud:apache
+        services:
+          - name: web
+            port: 80
+            volumes:
+              - name: nc-data
+                path: /var/www/html
+                seed: true
+    databases:
+      db:
+        kind: mariadb
+        version: "11.8"
+      redis:
+        kind: redis
+        version: alpine
+project: awesome-nextcloud

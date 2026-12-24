@@ -1,0 +1,73 @@
+# warnings:
+# - postgresql: image postgres:${POSTGRESQL_VERSION}: version "${POSTGRESQL_VERSION}" does not apply to flotila's postgres image; it uses its default (17-alpine)
+# - postgresql: ports not published: flotila databases are reachable only from linked apps
+# - temporal: the image name has a placeholder (temporalio/auto-setup:${TEMPORAL_VERSION})
+# - temporal: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - temporal: bind mounts ./dynamicconfig became empty flotila volumes: copy the data in yourself
+# - temporal: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - temporal: POSTGRES_SEEDS="postgresql" mentions the database postgresql but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - temporal-admin-tools: the image name has a placeholder (temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION})
+# - temporal-ui: the image name has a placeholder (temporalio/ui:${TEMPORAL_UI_VERSION})
+# - temporal-ui: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - temporal: TEMPORAL_ADDRESS pointed at temporal on the compose network: it now takes the address of temporal's service web (${{temporal.web.HOSTPORT}}), resolved on the node
+# - temporal: TEMPORAL_CLI_ADDRESS pointed at temporal on the compose network: it now takes the address of temporal's service web (${{temporal.web.HOSTPORT}}), resolved on the node
+# - temporal-admin-tools: TEMPORAL_ADDRESS pointed at temporal on the compose network: it now takes the address of temporal's service web (${{temporal.web.HOSTPORT}}), resolved on the node
+# - temporal-admin-tools: TEMPORAL_CLI_ADDRESS pointed at temporal on the compose network: it now takes the address of temporal's service web (${{temporal.web.HOSTPORT}}), resolved on the node
+# - temporal-ui: TEMPORAL_ADDRESS pointed at temporal on the compose network: it now takes the address of temporal's service web (${{temporal.web.HOSTPORT}}), resolved on the node
+# - temporal-ui: TEMPORAL_CORS_ORIGINS="http://localhost:3000" points at localhost: set it to the app's public URL (https://<domain>)
+# - placeholders ${POSTGRESQL_VERSION}, ${TEMPORAL_ADMINTOOLS_VERSION}, ${TEMPORAL_UI_VERSION}, ${TEMPORAL_VERSION}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project temporal, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      temporal:
+        databases:
+          - db: postgresql
+            env_parts:
+              password: POSTGRES_PWD
+              user: POSTGRES_USER
+        env:
+          DB: postgres12
+          DB_PORT: "5432"
+          DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+          POSTGRES_SEEDS: postgresql
+          TEMPORAL_ADDRESS: ${{temporal.web.HOSTPORT}}
+          TEMPORAL_CLI_ADDRESS: ${{temporal.web.HOSTPORT}}
+        image: temporalio/auto-setup:${TEMPORAL_VERSION}
+        services:
+          - depends_on:
+              - condition: started
+                database: postgresql
+            name: web
+            port: 7233
+            volumes:
+              - name: dynamicconfig
+                path: /etc/temporal/config/dynamicconfig
+      temporal-admin-tools:
+        env:
+          TEMPORAL_ADDRESS: ${{temporal.web.HOSTPORT}}
+          TEMPORAL_CLI_ADDRESS: ${{temporal.web.HOSTPORT}}
+        image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION}
+        services:
+          - depends_on:
+              - app: temporal
+                condition: started
+                service: web
+            name: temporal-admin-tools
+      temporal-ui:
+        env:
+          TEMPORAL_ADDRESS: ${{temporal.web.HOSTPORT}}
+          TEMPORAL_CORS_ORIGINS: http://localhost:3000
+        image: temporalio/ui:${TEMPORAL_UI_VERSION}
+        services:
+          - depends_on:
+              - app: temporal
+                condition: started
+                service: web
+            name: web
+            port: 8080
+    databases:
+      postgresql:
+        kind: postgres
+project: temporal

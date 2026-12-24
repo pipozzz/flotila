@@ -73,7 +73,7 @@ var hostLevel = map[string]string{
 
 // Split splits a command line like a POSIX shell would for these needs:
 // single and double quotes, backslash escapes, backslash-newline
-// continuations; it stops at an unquoted ;, &&, || or | (the rest is
+// continuations, `#comment` inline comments; it stops at an unquoted ;, &&, || or | (the rest is
 // another command) and reports it.
 func Split(s string) (words []string, rest bool, err error) {
 	var cur strings.Builder
@@ -125,6 +125,15 @@ func Split(s string) (words []string, rest bool, err error) {
 				return nil, false, errors.New("unterminated double quote")
 			}
 			in = true
+		case c == '`' && !in && strings.HasPrefix(s[i+1:], "#"):
+			// `#optional`: a comment in a command substitution, which
+			// READMEs use to mark optional flags inline. It expands to
+			// nothing.
+			j := strings.IndexByte(s[i+1:], '`')
+			if j < 0 {
+				return nil, false, errors.New("unterminated backquote")
+			}
+			i += j + 1
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
 			flush()
 		case c == '#' && !in:

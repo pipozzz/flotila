@@ -1,0 +1,134 @@
+# warnings:
+# - penpot-postgres: environment POSTGRES_INITDB_ARGS dropped: flotila sets up the database (user "app", database "penpot-postgres", its own password)
+# - penpot-postgres: data in penpot_postgres_v15 is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - penpot-valkey: environment VALKEY_EXTRA_FLAGS dropped: flotila sets up the database (user "app", database "penpot-valkey", its own password)
+# - penpot-backend: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - penpot-frontend: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - penpot-frontend: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - penpot-mailpit: flotila routes one HTTP port per service: 8025 is used; 1025 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - penpot-mailpit: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - penpot-admin-console: PENPOT_INTERNAL_URI pointed at penpot-frontend on the compose network: it now takes the address of penpot-frontend's service web (http://${{penpot-frontend.web.HOSTPORT}}), resolved on the node
+# - penpot-admin-console: PENPOT_PUBLIC_URI="http://localhost:9001" points at localhost: set it to the app's public URL (https://<domain>)
+# - penpot-backend: PENPOT_ADMIN_CONSOLE_URI="http://penpot-admin-console:3000" points at the service penpot-admin-console, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - penpot-backend: PENPOT_PUBLIC_URI="http://localhost:9001" points at localhost: set it to the app's public URL (https://<domain>)
+# - penpot-backend: PENPOT_SMTP_HOST pointed at penpot-mailpit on the compose network: it now takes the address of penpot-mailpit's service web (${{penpot-mailpit.web.HOST}}), resolved on the node
+# - penpot-exporter: PENPOT_INTERNAL_URI pointed at penpot-frontend on the compose network: it now takes the address of penpot-frontend's service web (http://${{penpot-frontend.web.HOSTPORT}}), resolved on the node
+# - penpot-exporter: PENPOT_PUBLIC_URI="http://localhost:9001" points at localhost: set it to the app's public URL (https://<domain>)
+# - penpot-frontend: PENPOT_ADMIN_CONSOLE_URI="http://penpot-admin-console:3000" points at the service penpot-admin-console, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - penpot-frontend: PENPOT_PUBLIC_URI="http://localhost:9001" points at localhost: set it to the app's public URL (https://<domain>)
+# - penpot-frontend: depends on penpot-backend, which has no port (nothing registers it to wait for): dropped
+# - penpot-frontend: depends on penpot-admin-console, which has no port (nothing registers it to wait for): dropped
+# - penpot-frontend: depends on penpot-mcp, which has no port (nothing registers it to wait for): dropped
+# - penpot-frontend: depends on penpot-exporter, which has no port (nothing registers it to wait for): dropped
+# - volume penpot_assets is mounted by the apps penpot-backend, penpot-frontend: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - placeholders ${PENPOT_SMTP_PASSWORD}, ${PENPOT_SMTP_USERNAME}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project penpot, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      penpot-admin-console:
+        databases:
+          - db: penpot-postgres
+            env: PENPOT_DATABASE_URI
+            env_parts:
+              password: PENPOT_DATABASE_PASSWORD
+              user: PENPOT_DATABASE_USERNAME
+        env:
+          PENPOT_INTERNAL_URI: http://${{penpot-frontend.web.HOSTPORT}}
+          PENPOT_PUBLIC_URI: http://localhost:9001
+          PENPOT_SECRET_KEY: change-this-insecure-key
+        image: penpotapp/admin-console:2.18
+        services:
+          - depends_on:
+              - database: penpot-postgres
+            name: penpot-admin-console
+      penpot-backend:
+        databases:
+          - db: penpot-postgres
+            env: PENPOT_DATABASE_URI
+            env_parts:
+              password: PENPOT_DATABASE_PASSWORD
+              user: PENPOT_DATABASE_USERNAME
+          - db: penpot-valkey
+            env: PENPOT_REDIS_URI
+        env:
+          PENPOT_ADMIN_CONSOLE_URI: http://penpot-admin-console:3000
+          PENPOT_FLAGS: disable-email-verification enable-smtp enable-prepl-server disable-secure-session-cookies enable-mcp
+          PENPOT_HTTP_SERVER_MAX_BODY_SIZE: "367001600"
+          PENPOT_HTTP_SERVER_MAX_MULTIPART_BODY_SIZE: "367001600"
+          PENPOT_OBJECTS_STORAGE_BACKEND: fs
+          PENPOT_OBJECTS_STORAGE_FS_DIRECTORY: /opt/data/assets
+          PENPOT_PUBLIC_URI: http://localhost:9001
+          PENPOT_SECRET_KEY: change-this-insecure-key
+          PENPOT_SMTP_DEFAULT_FROM: no-reply@example.com
+          PENPOT_SMTP_DEFAULT_REPLY_TO: no-reply@example.com
+          PENPOT_SMTP_HOST: ${{penpot-mailpit.web.HOST}}
+          PENPOT_SMTP_PASSWORD: ${PENPOT_SMTP_PASSWORD}
+          PENPOT_SMTP_PORT: "1025"
+          PENPOT_SMTP_SSL: "false"
+          PENPOT_SMTP_TLS: "false"
+          PENPOT_SMTP_USERNAME: ${PENPOT_SMTP_USERNAME}
+          PENPOT_TELEMETRY_ENABLED: "true"
+          PENPOT_TELEMETRY_REFERER: compose
+          PENPOT_TRUSTED_ORIGINS: ""
+        image: penpotapp/backend:2.18
+        services:
+          - depends_on:
+              - database: penpot-postgres
+              - database: penpot-valkey
+            name: penpot-backend
+            volumes:
+              - name: penpot-assets
+                path: /opt/data/assets
+                seed: true
+      penpot-exporter:
+        databases:
+          - db: penpot-valkey
+            env: PENPOT_REDIS_URI
+        env:
+          PENPOT_FLAGS: disable-email-verification enable-smtp enable-prepl-server disable-secure-session-cookies enable-mcp
+          PENPOT_INTERNAL_URI: http://${{penpot-frontend.web.HOSTPORT}}
+          PENPOT_PUBLIC_URI: http://localhost:9001
+          PENPOT_SECRET_KEY: change-this-insecure-key
+        image: penpotapp/exporter:2.18
+        services:
+          - depends_on:
+              - database: penpot-valkey
+            name: penpot-exporter
+      penpot-frontend:
+        env:
+          PENPOT_ADMIN_CONSOLE_URI: http://penpot-admin-console:3000
+          PENPOT_FLAGS: disable-email-verification enable-smtp enable-prepl-server disable-secure-session-cookies enable-mcp
+          PENPOT_HTTP_SERVER_MAX_BODY_SIZE: "367001600"
+          PENPOT_HTTP_SERVER_MAX_MULTIPART_BODY_SIZE: "367001600"
+          PENPOT_PUBLIC_URI: http://localhost:9001
+          PENPOT_TRUSTED_ORIGINS: ""
+        image: penpotapp/frontend:2.18
+        services:
+          - name: web
+            port: 8080
+            volumes:
+              - name: penpot-assets
+                path: /opt/data/assets
+                seed: true
+      penpot-mailpit:
+        image: axllent/mailpit:v1
+        services:
+          - extra_ports:
+              - name: port-1025
+                port: 1025
+            name: web
+            port: 8025
+      penpot-mcp:
+        image: penpotapp/mcp:2.18
+        services:
+          - name: penpot-mcp
+    databases:
+      penpot-postgres:
+        kind: postgres
+        version: "15"
+      penpot-valkey:
+        kind: valkey
+        version: "8.1"
+project: penpot

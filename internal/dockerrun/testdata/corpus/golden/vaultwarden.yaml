@@ -1,0 +1,20 @@
+# warnings:
+# - vaultwarden: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - vaultwarden: bind mounts /vw-data/ became empty flotila volumes: copy the data in yourself
+# - vaultwarden: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project vaultwarden, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      vaultwarden:
+        env:
+          DOMAIN: https://vw.domain.tld
+        image: vaultwarden/server:latest
+        services:
+          - name: web
+            port: 80
+            volumes:
+              - name: vw-data
+                path: /data
+project: vaultwarden

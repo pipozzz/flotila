@@ -116,8 +116,9 @@ func TestConvert(t *testing.T) {
 			"apps.site.source.ref":                    "v2",
 			"apps.site.source.context":                "web",
 			"databases.db.kind":                       "postgres",
-			"databases.db.version":                    nil,
-		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "Docker socket", "PostGIS",
+			"databases.db.version":                    "16", // postgis/postgis:16-3.4
+			"databases.db.extensions.0":               "postgis",
+		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "Docker socket", "postgres 16 with the postgis extension",
 			"bind mount .:/code dropped", "bind mounts ./media became empty", "POSTGRES_PASSWORD_FILE"}},
 
 		{file: "memory.yml", want: map[string]any{

@@ -1,0 +1,69 @@
+# warnings:
+# - elasticsearch: flotila routes one HTTP port per service: 9200 is used; 9300 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - elasticsearch: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - elasticsearch: healthcheck timeout 10s: flotila's must be shorter than the interval, 5s is used
+# - elasticsearch: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - kibana: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - logstash: port 5000:5000/udp: flotila routes HTTP only (udp dropped)
+# - logstash: flotila routes one HTTP port per service: 5000 is used; 5044, 9600 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - logstash: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - logstash: bind mount ./logstash/pipeline/logstash-nginx.config:/usr/share/logstash/pipeline/logstash-nginx.config dropped: files from the host do not exist in flotila (bake them into the image)
+# - logstash: bind mount ./logstash/nginx.log:/home/nginx.log dropped: files from the host do not exist in flotila (bake them into the image)
+# - logstash: discovery.seed_hosts pointed at logstash on the compose network: it now takes the address of logstash's service web (${{logstash.web.HOST}}), resolved on the node
+# flotila project awesome-elk, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      elasticsearch:
+        env:
+          ES_JAVA_OPTS: -Xms512m -Xmx512m
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+        image: elasticsearch:9.5.5
+        services:
+          - extra_ports:
+              - name: port-9300
+                port: 9300
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - curl --silent --fail localhost:9200/_cluster/health || exit 1
+              failures: 3
+              interval: 10s
+              timeout: 5s
+              type: command
+            name: web
+            port: 9200
+      kibana:
+        image: kibana:9.5.5
+        services:
+          - depends_on:
+              - app: elasticsearch
+                condition: started
+                service: web
+            name: web
+            port: 5601
+      logstash:
+        env:
+          LS_JAVA_OPTS: -Xms512m -Xmx512m
+          discovery.seed_hosts: ${{logstash.web.HOST}}
+        image: logstash:9.5.5
+        services:
+          - command:
+              - logstash
+              - -f
+              - /usr/share/logstash/pipeline/logstash-nginx.config
+            depends_on:
+              - app: elasticsearch
+                condition: started
+                service: web
+            extra_ports:
+              - name: port-5044
+                port: 5044
+              - name: port-9600
+                port: 9600
+            name: web
+            port: 5000
+project: awesome-elk

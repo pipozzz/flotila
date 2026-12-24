@@ -1,0 +1,32 @@
+# warnings:
+# - rocketchat: labels container_tag, prometheus.io/port, prometheus.io/scrape dropped (flotila labels select apps for rollouts; add some if you want)
+# - rocketchat: flotila routes one HTTP port per service: 3000 is used; 9458 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - rocketchat: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - rocketchat: ROOT_URL="http://localhost" points at localhost: set it to the app's public URL (https://<domain>)
+# flotila project rocketchat, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      rocketchat:
+        env:
+          DEPLOY_METHOD: docker
+          DEPLOY_PLATFORM: compose
+          INSTANCE_IP: ""
+          LICENSE_DEBUG: "true"
+          MONGO_URL: mongodb://mongodb:27017/rocketchat?replicaSet=rs0
+          OVERWRITE_SETTING_Prometheus_Enabled: "true"
+          OVERWRITE_SETTING_Prometheus_Port: "9458"
+          PORT: "3000"
+          REG_TOKEN: ""
+          ROCKETCHAT_LICENSE: ""
+          ROOT_URL: http://localhost
+          TRANSPORTER: monolith+nats://nats:4222
+        image: registry.rocket.chat/rocketchat/rocket.chat:8.0.1
+        services:
+          - extra_ports:
+              - name: port-9458
+                port: 9458
+            name: web
+            port: 3000
+project: rocketchat

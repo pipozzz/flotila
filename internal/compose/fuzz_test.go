@@ -12,6 +12,8 @@ import (
 // converted one renders as a flotila.yaml that reads back.
 func FuzzConvert(f *testing.F) {
 	files, _ := filepath.Glob("testdata/*.yml")
+	corpus, _ := filepath.Glob("testdata/corpus/*.yml") // real-world files (TestCorpus)
+	files = append(files, corpus...)
 	for _, p := range files {
 		if b, err := os.ReadFile(p); err == nil {
 			f.Add(b)

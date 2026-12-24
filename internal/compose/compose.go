@@ -2,7 +2,8 @@
 // one project environment, best effort: whatever has no flotila equivalent
 // is dropped with a warning.
 //
-//   - postgres/postgis, mysql/mariadb, mongo, redis/valkey and clickhouse
+//   - postgres (also pgvector, PostGIS and TimescaleDB images, as the
+//     extension), mysql/mariadb, mongo, redis/valkey and clickhouse
 //     services become databases, and minio/garage, meilisearch, nats,
 //     rabbitmq, qdrant and redpanda services become flotila's services of those kinds; env values of the apps that point at them (URLs, host,
 //     host:port, the user/password/database the database service set)
@@ -389,6 +390,7 @@ type dbInfo struct {
 	kind     string
 	official bool // the image flotila runs, so its tag can be kept
 	note     string
+	ext      string // a postgres extension image (app.ExtensionImages)
 }
 
 // dbKind tells whether an image is a database flotila runs itself.
@@ -396,40 +398,63 @@ func dbKind(repo string) (dbInfo, bool) {
 	base := repo[strings.LastIndex(repo, "/")+1:]
 	switch base {
 	case "postgres", "postgresql":
-		return dbInfo{"postgres", repo == "postgres", ""}, true
+		return dbInfo{"postgres", repo == "postgres", "", ""}, true
 	case "postgis":
-		return dbInfo{"postgres", false, "flotila runs the plain postgres image: PostGIS is not available"}, true
+		return dbInfo{"postgres", false, "", "postgis"}, true
+	case "pgvector":
+		return dbInfo{"postgres", false, "", "vector"}, true
+	case "timescaledb", "timescaledb-ha":
+		return dbInfo{"postgres", false, "", "timescaledb"}, true
 	case "mysql":
-		return dbInfo{"mysql", repo == "mysql", ""}, true
+		return dbInfo{"mysql", repo == "mysql", "", ""}, true
 	case "mariadb":
-		return dbInfo{"mariadb", repo == "mariadb", ""}, true
+		return dbInfo{"mariadb", repo == "mariadb", "", ""}, true
 	case "mongo", "mongodb":
-		return dbInfo{"mongodb", repo == "mongo", ""}, true
+		return dbInfo{"mongodb", repo == "mongo", "", ""}, true
 	case "redis":
-		return dbInfo{"redis", repo == "redis", ""}, true
+		return dbInfo{"redis", repo == "redis", "", ""}, true
 	case "valkey":
-		return dbInfo{"valkey", repo == "valkey/valkey", ""}, true
+		return dbInfo{"valkey", repo == "valkey/valkey", "", ""}, true
 	case "clickhouse-server":
-		return dbInfo{"clickhouse", repo == "clickhouse/clickhouse-server", ""}, true
+		return dbInfo{"clickhouse", repo == "clickhouse/clickhouse-server", "", ""}, true
 	case "meilisearch":
-		return dbInfo{"meilisearch", repo == "getmeili/meilisearch", ""}, true
+		return dbInfo{"meilisearch", repo == "getmeili/meilisearch", "", ""}, true
 	case "nats":
-		return dbInfo{"nats", repo == "nats", ""}, true
+		return dbInfo{"nats", repo == "nats", "", ""}, true
 	case "rabbitmq":
-		return dbInfo{"rabbitmq", repo == "rabbitmq", ""}, true
+		return dbInfo{"rabbitmq", repo == "rabbitmq", "", ""}, true
 	case "qdrant":
-		return dbInfo{"qdrant", repo == "qdrant/qdrant", ""}, true
+		return dbInfo{"qdrant", repo == "qdrant/qdrant", "", ""}, true
 	case "redpanda":
-		return dbInfo{"redpanda", repo == "redpandadata/redpanda", ""}, true
+		return dbInfo{"redpanda", repo == "redpandadata/redpanda", "", ""}, true
 	case "garage":
-		return dbInfo{"s3", repo == "dxflrs/garage", ""}, true
+		return dbInfo{"s3", repo == "dxflrs/garage", "", ""}, true
 	case "minio":
-		return dbInfo{"s3", false, "flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)"}, true
+		return dbInfo{"s3", false, "flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)", ""}, true
 	}
 	return dbInfo{}, false
 }
 
+// officialRepo is the repository of the image flotila runs for a kind.
+func officialRepo(kind string) string {
+	repo, _ := imageRef(app.Kinds[kind].Image)
+	return repo
+}
+
 var tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+var pgMajorRe = regexp.MustCompile(`(?:^|-)pg(\d+)`)
+
+// extMajor reads the Postgres major from an extension image's tag:
+// pgvector's pg16 or 0.8.0-pg14, TimescaleDB's latest-pg16 or
+// pg16.4-ts2.17, PostGIS's 16-3.4; 0 when it does not say.
+func extMajor(tag string) int {
+	if m := pgMajorRe.FindStringSubmatch(tag); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	return app.PostgresMajor(tag)
+}
 
 // ---- conversion ----
 
@@ -568,9 +593,21 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 			c.warn(n, "%s", info.note)
 		}
 		switch {
+		case info.ext != "":
+			x := app.ExtensionImages[info.ext]
+			entry["extensions"] = []string{info.ext}
+			m := extMajor(tag)
+			if m >= x.MinMajor && m <= x.MaxMajor {
+				entry["version"] = strconv.Itoa(m)
+				c.warn(n, "image %s: flotila's postgres %d with the %s extension (extensions: [%s])", str(s["image"]), m, info.ext, info.ext)
+			} else {
+				c.warn(n, "image %s: flotila's postgres with the %s extension (extensions: [%s]) at its default version %s; the tag does not name a Postgres major from %d to %d", str(s["image"]), info.ext, info.ext, app.Kinds["postgres"].Version, x.MinMajor, x.MaxMajor)
+			}
 		case tag == "" || tag == "latest":
 		case info.official && tagRe.MatchString(tag) && !hasPlaceholder(tag) && (info.kind != "rabbitmq" || strings.Contains(tag, "management")):
 			entry["version"] = tag
+		case !info.official && info.note == "" && repo != officialRepo(info.kind):
+			c.warn(n, "image %s is not the image flotila runs: the %s database uses %s:%s, without what this image adds (extensions, plugins, init scripts)", str(s["image"]), info.kind, app.Kinds[info.kind].Image, app.Kinds[info.kind].Version)
 		default:
 			c.warn(n, "image %s: version %q does not apply to flotila's %s image; it uses its default (%s)", str(s["image"]), tag, app.Kinds[info.kind].Image, app.Kinds[info.kind].Version)
 		}
@@ -608,6 +645,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		var vols []string
 		for _, v := range strList(s["volumes"]) {
 			if src, dst, ok := strings.Cut(volString(v), ":"); ok {
+				dst, _, _ = strings.Cut(dst, ":") // options: ro, z, Z
 				if strings.Contains(dst, "docker-entrypoint-initdb.d") {
 					c.warn(n, "init scripts in %s do not run: create the schema from the app or restore a dump", dst)
 					continue
@@ -1217,6 +1255,24 @@ func gitSource(ctx string) *app.GitSource {
 	return &app.GitSource{Repo: repo, Ref: ref, Context: sub}
 }
 
+// hostOnly: a bind mount of the host's own system files, which a flotila
+// volume cannot stand for (an empty directory over /etc/localtime breaks
+// the container).
+func hostOnly(src string) bool {
+	src = strings.TrimRight(src, "/")
+	switch src {
+	case "/etc/localtime", "/etc/timezone", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/machine-id",
+		"/var/lib/dbus/machine-id", "/etc/passwd", "/etc/group":
+		return true
+	}
+	for _, p := range []string{"/proc", "/sys", "/dev", "/run", "/var/run", "/lib/modules", "/usr/share/zoneinfo"} {
+		if src == p || strings.HasPrefix(src, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 var volNameRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
@@ -1233,6 +1289,9 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 		src, rest, hasSrc := strings.Cut(v, ":")
 		dst, opts, _ := strings.Cut(rest, ":")
 		nocopy := slices.Contains(strings.Split(opts, ","), "nocopy")
+		if len(dst) > 1 {
+			dst = strings.TrimRight(dst, "/") // /app/data/ is /app/data
+		}
 		if m, ok := raw.(map[string]any); ok {
 			if vo, ok := m["volume"].(map[string]any); ok && vo["nocopy"] == true {
 				nocopy = true
@@ -1246,11 +1305,16 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 			c.warn(n, "volume %s: target %q is not a plain absolute path: dropped", v, dst)
 			continue
 		}
-		bind := strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "~")
+		// A source with a placeholder is a host path set per machine.
+		bind := strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "~") || hasPlaceholder(src)
 		name := src
 		if bind {
 			if src == "/var/run/docker.sock" || src == "/run/docker.sock" {
 				c.warn(n, "the Docker socket is not available in flotila: dropped")
+				continue
+			}
+			if hostOnly(src) {
+				c.warn(n, "bind mount %s dropped: a file of the host (the node's own; set TZ for the time zone)", v)
 				continue
 			}
 			base := src[strings.LastIndex(strings.TrimRight(src, "/"), "/")+1:]
@@ -1305,8 +1369,8 @@ func partHint(key, db string) (part string, dbish bool) {
 	dbish = has("DB", "DATABASE", "SCHEMA", "PG", "POSTGRES", "MYSQL", "MARIA", "SQL", "REDIS", "CACHE") ||
 		(db != "" && has(strings.ToUpper(strings.ReplaceAll(db, "-", "_"))))
 	switch {
-	case has("CLIENT", "TYPE", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "SSL", "POOL", "TIMEOUT", "PREFIX"):
-	case has("PASS", "PWD", "SECRET", "MASTER_KEY"):
+	case typeKey(k):
+	case has("PASS", "PWD", "SECRET", "MASTER_KEY") || strings.HasSuffix(k, "_AUTH"):
 		part = "password"
 	case has("ACCESS_KEY", "KEY_ID"):
 		part = "user"
@@ -1320,6 +1384,66 @@ func partHint(key, db string) (part string, dbish bool) {
 		part = "database"
 	}
 	return part, dbish
+}
+
+// typeKey: the env name holds a setting about the connection (its driver,
+// pool, SSL), not one of its parts.
+func typeKey(key string) bool {
+	k := strings.ToUpper(key)
+	return slices.ContainsFunc([]string{"CLIENT", "TYPE", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "SSL", "POOL", "TIMEOUT", "PREFIX"},
+		func(w string) bool { return strings.Contains(k, w) })
+}
+
+// schemeKinds are the kinds a connection URL's scheme points at.
+var schemeKinds = map[string][]string{
+	"postgres": {"postgres"}, "postgresql": {"postgres"},
+	"mysql": {"mysql", "mariadb"}, "mysql2": {"mysql", "mariadb"}, "mariadb": {"mysql", "mariadb"},
+	"mongodb": {"mongodb"}, "mongodb+srv": {"mongodb"},
+	"redis": {"redis", "valkey"}, "rediss": {"redis", "valkey"}, "valkey": {"redis", "valkey"},
+	"amqp": {"rabbitmq"}, "amqps": {"rabbitmq"}, "nats": {"nats"},
+}
+
+// placeholderDB finds the database an env value means without naming its
+// host: a connection URL whose host is a placeholder
+// (postgresql://${USER}:${PW}@${DB_HOST}/${DB}) when the file has one
+// database of the scheme's kind, or the kind's own variable left to the
+// host (REDIS_URL: ${REDIS_URL}, or empty) when the app depends on the one
+// database of that kind.
+func placeholderDB(k, v string, a *appSvc, dbs map[string]*dbSvc, order []string) *dbSvc {
+	one := func(ok func(d *dbSvc) bool) *dbSvc {
+		var hit *dbSvc
+		for _, dn := range order {
+			if ok(dbs[dn]) {
+				if hit != nil {
+					return nil
+				}
+				hit = dbs[dn]
+			}
+		}
+		return hit
+	}
+	if scheme, rest, ok := strings.Cut(v, "://"); ok {
+		kinds := schemeKinds[strings.ToLower(scheme)]
+		hostport := rest
+		if i := strings.LastIndex(hostport, "@"); i >= 0 {
+			hostport = hostport[i+1:]
+		}
+		if i := strings.IndexAny(hostport, "/?"); i >= 0 {
+			hostport = hostport[:i]
+		}
+		if len(kinds) == 0 || !hasPlaceholder(hostport) {
+			return nil
+		}
+		return one(func(d *dbSvc) bool { return slices.Contains(kinds, d.kind) })
+	}
+	if v != "" && v != "${"+k+"}" {
+		return nil
+	}
+	d := one(func(d *dbSvc) bool { return app.Kinds[d.kind].EnvVar == k })
+	if d == nil || !slices.Contains(a.deps, d.compose) {
+		return nil
+	}
+	return d
 }
 
 // dbLinks turns env values pointing at database services into links and
@@ -1391,9 +1515,28 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 				break
 			}
 		}
+		if _, left := a.env[k]; !left {
+			continue
+		}
+		if d := placeholderDB(k, v, a, dbs, order); d != nil {
+			l := link(d)
+			if l.Env == "" {
+				l.Env = k
+			} else {
+				extra = append(extra, app.DBLink{DB: d.name, Env: k})
+			}
+			hasURL[d.name] = true
+			delete(a.env, k)
+			if v == "" || !strings.Contains(v, "://") {
+				c.warn(n, "%s (left to the host) became the link to %s: flotila sets it", k, d.compose)
+			} else {
+				c.warn(n, "%s=%q became the link to %s, the file's only %s: flotila sets the whole URL", k, v, d.compose, d.kind)
+			}
+		}
 	}
 	// Ports, names, users, passwords: by the env name's meaning and the value
 	// the database service set.
+	var unnamed []string // database names nobody created (below)
 	for _, k := range keys {
 		v, ok := a.env[k]
 		if !ok || v == "" {
@@ -1416,25 +1559,16 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 			}
 		}
 		if len(hits) == 0 && !isFile {
-			// A database name the database service did not create (the app
-			// creates it as root): the one SQL database the app links.
-			var sql []*dbSvc
-			for _, dn := range order {
-				if d := dbs[dn]; links[d.name] != nil && sqlKinds[d.kind] {
-					sql = append(sql, d)
-				}
-			}
-			if hint, dbish := partHint(key, ""); hint == "database" && dbish && len(sql) == 1 && links[sql[0].name].EnvParts["database"] == "" {
-				c.warn(n, "%s=%q became the name of the database %s (%q)", k, v, sql[0].name, sql[0].name)
-				setPart(sql[0], "database", key)
-				delete(a.env, k)
+			if hint, dbish := partHint(key, ""); hint == "database" && dbish && nameKey(key) && dbNameRe.MatchString(v) && !notDBNameRe.MatchString(v) && dbs[v] == nil {
+				unnamed = append(unnamed, k)
 				continue
 			}
 		}
 		if len(hits) == 0 {
+			hint, _ := partHint(key, "")
 			for _, dn := range order {
 				for _, p := range []string{"password", "user"} {
-					if slices.Contains(dbs[dn].creds()[p], v) {
+					if slices.Contains(dbs[dn].creds()[p], v) && hint == "" && !typeKey(key) {
 						c.warn(n, "%s has the value of %s's %s, but its name does not say so: kept as is (if it is, link it with env_parts.%s)", k, dn, p, p)
 					}
 				}
@@ -1456,6 +1590,22 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 		}
 		setPart(d, part, key)
 		delete(a.env, k)
+	}
+	// A database name the database service did not create (the app creates
+	// it as root): the one SQL database the app links, if no other variable
+	// named it.
+	var sql []*dbSvc
+	for _, dn := range order {
+		if d := dbs[dn]; links[d.name] != nil && sqlKinds[d.kind] {
+			sql = append(sql, d)
+		}
+	}
+	for _, k := range unnamed {
+		if len(sql) == 1 && links[sql[0].name].EnvParts["database"] == "" {
+			c.warn(n, "%s=%q became the name of the database %s (%q)", k, a.env[k], sql[0].name, sql[0].name)
+			setPart(sql[0], "database", k)
+			delete(a.env, k)
+		}
 	}
 	// A flotila database listens on a dynamic port: a host without a port
 	// is not enough. Images known to read host:port get it in the same
@@ -1528,7 +1678,11 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 		case l.Env == def:
 			l.Env = ""
 		case l.Env == "" && taken[def]:
-			l.Env = strings.ToUpper(strings.ReplaceAll(d.name, "-", "_")) + "_URL"
+			base := strings.ToUpper(strings.ReplaceAll(d.name, "-", "_"))
+			l.Env = base + "_URL"
+			for i := 2; taken[l.Env]; i++ { // a database named "database": DATABASE_URL is taken
+				l.Env = base + "_" + strconv.Itoa(i) + "_URL"
+			}
 			taken[l.Env] = true
 		case l.Env == "":
 			taken[def] = true
@@ -1570,6 +1724,27 @@ func kafkaBroker(v, dn string) bool {
 	}
 	n, err := strconv.Atoi(port)
 	return err == nil && n > 0 && n < 65536
+}
+
+// dbNameRe is a value that can be a database's name; notDBName are values
+// of switches and drivers that name databases by their kind (KONG_DATABASE:
+// postgres, DISABLE_DB_MIGRATIONS: true).
+var (
+	dbNameRe    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	notDBNameRe = regexp.MustCompile(`(?i)^(true|false|yes|no|on|off|none|enabled|disabled|\d+|(postgres(ql)?|pg|mysql|mariadb|mongo(db)?|sqlite|clickhouse|redis)\d*)$`)
+)
+
+// nameKey: the env name says it holds a database's name (POSTGRES_DB,
+// DB_NAME, database__connection__database), not some other setting of
+// the database (DB_CONN_MAX_IDLE_TIME, PGRST_DB_ANON_ROLE).
+func nameKey(key string) bool {
+	k := strings.ToUpper(key)
+	parts := strings.FieldsFunc(k, func(r rune) bool { return r == '_' })
+	if len(parts) == 0 {
+		return false
+	}
+	last := parts[len(parts)-1]
+	return last == "DB" || last == "DATABASE" || last == "DBNAME" || strings.Contains(k, "DB_NAME") || strings.Contains(k, "DATABASE_NAME")
 }
 
 // hostportKeys are env variables of well-known images that take host:port.

@@ -1,0 +1,454 @@
+# warnings:
+# - db: image supabase/postgres:17.6.1.136 is not the image flotila runs: the postgres database uses postgres:17-alpine, without what this image adds (extensions, plugins, init scripts)
+# - db: command dropped: flotila configures the database itself
+# - db: environment JWT_EXP, PGDATABASE, PGPASSWORD, PGPORT, POSTGRES_HOST, POSTGRES_PORT dropped: flotila sets up the database (user "app", database "db", its own password)
+# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-realtime.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/init-scripts/99-roles.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/init-scripts/99-jwt.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/migrations/97-_supabase.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-logs.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-pooler.sql do not run: create the schema from the app or restore a dump
+# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-privileges.sql do not run: create the schema from the app or restore a dump
+# - db: data in ./volumes/db/data, db-config is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - api-gw: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - api-gw: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - api-gw: bind mount ./volumes/api/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro dropped: files from the host do not exist in flotila (bake them into the image)
+# - api-gw: bind mount ./volumes/api/envoy/cds.yaml:/etc/envoy/cds.yaml:ro dropped: files from the host do not exist in flotila (bake them into the image)
+# - api-gw: bind mount ./volumes/api/envoy/lds.template.yaml:/etc/envoy/lds.template.yaml:ro dropped: files from the host do not exist in flotila (bake them into the image)
+# - api-gw: bind mount ./volumes/api/envoy/docker-entrypoint.sh:/docker-entrypoint.sh:ro dropped: files from the host do not exist in flotila (bake them into the image)
+# - auth: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - auth: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - auth: GOTRUE_DB_DATABASE_URL="postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
+# - functions: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - functions: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - functions: bind mounts ./volumes/functions became empty flotila volumes: copy the data in yourself
+# - functions: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - functions: SUPABASE_DB_URL="postgresql://postgres:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
+# - imgproxy: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - imgproxy: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - imgproxy: bind mounts ./volumes/storage became empty flotila volumes: copy the data in yourself
+# - imgproxy: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - meta: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - meta: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - meta: PG_META_DB_USER was the postgres superuser postgres; flotila gives the app the user "app"
+# - realtime: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - realtime: bind mount ./volumes/realtime/docker-entrypoint.sh:/docker-entrypoint.sh:ro,z dropped: files from the host do not exist in flotila (bake them into the image)
+# - rest: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - rest: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - rest: PGRST_DB_URI="postgres://authenticator:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
+# - storage: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - storage: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - storage: bind mounts ./volumes/storage became empty flotila volumes: copy the data in yourself
+# - storage: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - storage: DATABASE_URL="postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
+# - studio: healthcheck timeout 10s: flotila's must be shorter than the interval, 2.5s is used
+# - studio: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - studio: bind mounts ./volumes/snippets, ./volumes/functions became empty flotila volumes: copy the data in yourself
+# - studio: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - studio: POSTGRES_USER_READ_WRITE was the postgres superuser postgres; flotila gives the app the user "app"
+# - supavisor: flotila routes one HTTP port per service: 6543 is used; 5432 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - supavisor: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - supavisor: healthcheck: an instance is restarted after 10 failed checks in a row (Docker only marks it unhealthy)
+# - supavisor: bind mount ./volumes/pooler/pooler.exs:/etc/pooler/pooler.exs:ro,z dropped: files from the host do not exist in flotila (bake them into the image)
+# - functions: SUPABASE_URL pointed at api-gw on the compose network: it now takes the address of api-gw's service web (http://${{api-gw.web.HOSTPORT}}), resolved on the node
+# - storage: IMGPROXY_URL="http://imgproxy:5001" points at the service imgproxy, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - studio: STUDIO_PG_META_URL="http://meta:8080" points at the service meta, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - studio: SUPABASE_URL pointed at api-gw on the compose network: it now takes the address of api-gw's service web (http://${{api-gw.web.HOSTPORT}}), resolved on the node
+# - storage: depends on imgproxy, which has no port (nothing registers it to wait for): dropped
+# - volume ./volumes/functions is mounted by the apps functions, studio: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - volume ./volumes/storage is mounted by the apps imgproxy, storage: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - placeholders ${ADDITIONAL_REDIRECT_URLS}, ${ANON_KEY}, ${API_EXTERNAL_URL}, ${DASHBOARD_PASSWORD}, ${DASHBOARD_USERNAME}, ${DISABLE_SIGNUP}, ${ENABLE_ANONYMOUS_USERS}, ${ENABLE_EMAIL_AUTOCONFIRM}, ${ENABLE_EMAIL_SIGNUP}, ${ENABLE_PHONE_AUTOCONFIRM}, ${ENABLE_PHONE_SIGNUP}, ${FUNCTIONS_VERIFY_JWT}, ${GLOBAL_S3_BUCKET}, ${IMGPROXY_AUTO_WEBP}, ${JWT_EXPIRY}, ${JWT_SECRET}, ${MAILER_URLPATHS_CONFIRMATION}, ${MAILER_URLPATHS_EMAIL_CHANGE}, ${MAILER_URLPATHS_INVITE}, ${MAILER_URLPATHS_RECOVERY}, ${OPENAI_API_KEY}, ${PGRST_DB_SCHEMAS}, ${PG_META_CRYPTO_KEY}, ${POOLER_DB_POOL_SIZE}, ${POOLER_DEFAULT_POOL_SIZE}, ${POOLER_MAX_CLIENT_CONN}, ${POOLER_PROXY_PORT_TRANSACTION}, ${POOLER_TENANT_ID}, ${POSTGRES_DB}, ${POSTGRES_HOST}, ${POSTGRES_PASSWORD}, ${POSTGRES_PORT}, ${REGION}, ${S3_PROTOCOL_ACCESS_KEY_ID}, ${S3_PROTOCOL_ACCESS_KEY_SECRET}, ${SECRET_KEY_BASE}, ${SERVICE_ROLE_KEY}, ${SITE_URL}, ${SMTP_ADMIN_EMAIL}, ${SMTP_HOST}, ${SMTP_PASS}, ${SMTP_PORT}, ${SMTP_SENDER_NAME}, ${SMTP_USER}, ${STORAGE_TENANT_ID}, ${STUDIO_DEFAULT_ORGANIZATION}, ${STUDIO_DEFAULT_PROJECT}, ${SUPABASE_PUBLIC_URL}, ${SUPABASE_PUBLISHABLE_KEY}, ${SUPABASE_SECRET_KEY}, ${VAULT_ENC_KEY}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project supabase, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      api-gw:
+        env:
+          ANON_KEY: ${ANON_KEY}
+          ANON_KEY_ASYMMETRIC: ""
+          DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD}
+          DASHBOARD_USERNAME: ${DASHBOARD_USERNAME}
+          SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+          SERVICE_ROLE_KEY_ASYMMETRIC: ""
+          SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+          SUPABASE_PUBLISHABLE_KEY: ""
+          SUPABASE_SECRET_KEY: ""
+        image: envoyproxy/envoy:v1.39.6
+        services:
+          - entrypoint:
+              - /bin/sh
+              - /docker-entrypoint.sh
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'
+              failures: 3
+              interval: 10s
+              timeout: 5s
+              type: command
+            name: web
+            port: 8000
+      auth:
+        databases:
+          - db: db
+            env: GOTRUE_DB_DATABASE_URL
+        env:
+          API_EXTERNAL_URL: ${API_EXTERNAL_URL}
+          GOTRUE_API_HOST: 0.0.0.0
+          GOTRUE_API_PORT: "9999"
+          GOTRUE_DB_CONN_MAX_IDLE_TIME: 1s
+          GOTRUE_DB_DRIVER: postgres
+          GOTRUE_DB_MAX_IDLE_POOL_SIZE: "10"
+          GOTRUE_DB_MAX_POOL_SIZE: "10"
+          GOTRUE_DISABLE_SIGNUP: ${DISABLE_SIGNUP}
+          GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: ${ENABLE_ANONYMOUS_USERS}
+          GOTRUE_EXTERNAL_EMAIL_ENABLED: ${ENABLE_EMAIL_SIGNUP}
+          GOTRUE_EXTERNAL_PHONE_ENABLED: ${ENABLE_PHONE_SIGNUP}
+          GOTRUE_JWT_ADMIN_ROLES: service_role
+          GOTRUE_JWT_AUD: authenticated
+          GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+          GOTRUE_JWT_EXP: ${JWT_EXPIRY}
+          GOTRUE_JWT_ISSUER: ${API_EXTERNAL_URL}
+          GOTRUE_JWT_SECRET: ${JWT_SECRET}
+          GOTRUE_MAILER_AUTOCONFIRM: ${ENABLE_EMAIL_AUTOCONFIRM}
+          GOTRUE_MAILER_URLPATHS_CONFIRMATION: ${MAILER_URLPATHS_CONFIRMATION}
+          GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: ${MAILER_URLPATHS_EMAIL_CHANGE}
+          GOTRUE_MAILER_URLPATHS_INVITE: ${MAILER_URLPATHS_INVITE}
+          GOTRUE_MAILER_URLPATHS_RECOVERY: ${MAILER_URLPATHS_RECOVERY}
+          GOTRUE_SITE_URL: ${SITE_URL}
+          GOTRUE_SMS_AUTOCONFIRM: ${ENABLE_PHONE_AUTOCONFIRM}
+          GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL}
+          GOTRUE_SMTP_HOST: ${SMTP_HOST}
+          GOTRUE_SMTP_PASS: ${SMTP_PASS}
+          GOTRUE_SMTP_PORT: ${SMTP_PORT}
+          GOTRUE_SMTP_SENDER_NAME: ${SMTP_SENDER_NAME}
+          GOTRUE_SMTP_USER: ${SMTP_USER}
+          GOTRUE_URI_ALLOW_LIST: ${ADDITIONAL_REDIRECT_URLS}
+        image: supabase/gotrue:v2.200.0
+        services:
+          - depends_on:
+              - database: db
+            health:
+              command:
+                - wget
+                - --no-verbose
+                - --tries=1
+                - --spider
+                - http://localhost:9999/health
+              failures: 3
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: auth
+      functions:
+        databases:
+          - db: db
+            env: SUPABASE_DB_URL
+        env:
+          JWT_SECRET: ${JWT_SECRET}
+          SUPABASE_ANON_KEY: ${ANON_KEY}
+          SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+          SUPABASE_PUBLISHABLE_KEYS: '{"default":""}'
+          SUPABASE_SECRET_KEYS: '{"default":""}'
+          SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+          SUPABASE_URL: http://${{api-gw.web.HOSTPORT}}
+          VERIFY_JWT: ${FUNCTIONS_VERIFY_JWT}
+        image: supabase/edge-runtime:v1.82.0
+        services:
+          - command:
+              - start
+              - --user-worker-request-idle-timeout
+              - "150000"
+              - --event-worker
+              - /home/deno/functions/main/events
+              - --main-service
+              - /home/deno/functions/main
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'
+              failures: 3
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            memory_mb: 2048
+            name: functions
+            volumes:
+              - name: functions
+                path: /home/deno/functions
+              - name: deno-cache
+                path: /root/.cache/deno
+                seed: true
+      imgproxy:
+        env:
+          IMGPROXY_AUTO_WEBP: ${IMGPROXY_AUTO_WEBP}
+          IMGPROXY_BIND: :5001
+          IMGPROXY_FORMAT_QUALITY: jpeg=80,avif=62,webp=80
+          IMGPROXY_JPEG_PROGRESSIVE: "true"
+          IMGPROXY_LOCAL_FILESYSTEM_ROOT: /
+          IMGPROXY_MAX_ANIMATION_FRAMES: "150"
+          IMGPROXY_MAX_SRC_FILE_SIZE: "52428800"
+          IMGPROXY_MAX_SRC_RESOLUTION: "16.8"
+          IMGPROXY_USE_ETAG: "false"
+        image: ghcr.io/imgproxy/imgproxy:v4.0.25
+        services:
+          - health:
+              command:
+                - imgproxy
+                - health
+              failures: 3
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: imgproxy
+            volumes:
+              - name: storage
+                path: /var/lib/storage
+      meta:
+        databases:
+          - db: db
+            env_parts:
+              database: PG_META_DB_NAME
+              password: PG_META_DB_PASSWORD
+              user: PG_META_DB_USER
+        env:
+          CRYPTO_KEY: ${PG_META_CRYPTO_KEY}
+          PG_META_DB_HOST: ${POSTGRES_HOST}
+          PG_META_DB_PORT: ${POSTGRES_PORT}
+          PG_META_PORT: "8080"
+        image: supabase/postgres-meta:v1.1.1
+        services:
+          - container:
+              init: true
+            depends_on:
+              - database: db
+            health:
+              command:
+                - node
+                - -e
+                - fetch('http://localhost:8080/health').then((r) => {if (r.status !== 200) throw new Error(r.status)})
+              failures: 3
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: meta
+      realtime:
+        databases:
+          - db: db
+            env_parts:
+              database: DB_NAME
+              password: DB_PASSWORD
+        env:
+          API_JWT_SECRET: ${JWT_SECRET}
+          APP_NAME: realtime
+          CLUSTER_STRATEGIES: ""
+          DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
+          DB_ENC_KEY: supabaserealtime
+          DB_HOST: ${POSTGRES_HOST}
+          DB_PORT: ${POSTGRES_PORT}
+          DB_USER: supabase_admin
+          DISABLE_HEALTHCHECK_LOGGING: "true"
+          ERL_AFLAGS: -proto_dist inet_tcp
+          GEN_RPC_SOCKET_IP: 127.0.0.1
+          METRICS_JWT_SECRET: ${JWT_SECRET}
+          PORT: "4000"
+          RELEASE_COOKIE: ""
+          RLIMIT_NOFILE: "10000"
+          RUN_JANITOR: "true"
+          SECRET_KEY_BASE: ${SECRET_KEY_BASE}
+          SEED_SELF_HOST: "true"
+        image: supabase/realtime:v2.190.20
+        services:
+          - command:
+              - /app/bin/server
+            depends_on:
+              - database: db
+            entrypoint:
+              - /bin/sh
+              - /docker-entrypoint.sh
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - 'curl -sSfL --head -o /dev/null -H "Authorization: Bearer ${ANON_KEY}" http://localhost:4000/api/tenants/realtime-dev/health'
+              failures: 3
+              grace: 10s
+              interval: 30s
+              timeout: 5s
+              type: command
+            name: realtime
+      rest:
+        databases:
+          - db: db
+            env: PGRST_DB_URI
+        env:
+          PGRST_ADMIN_SERVER_HOST: localhost
+          PGRST_ADMIN_SERVER_PORT: "3001"
+          PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY}
+          PGRST_DB_ANON_ROLE: anon
+          PGRST_DB_EXTRA_SEARCH_PATH: public
+          PGRST_DB_MAX_ROWS: "1000"
+          PGRST_DB_SCHEMAS: ${PGRST_DB_SCHEMAS}
+          PGRST_JWT_SECRET: ${JWT_SECRET}
+        image: postgrest/postgrest:v14.18
+        services:
+          - command:
+              - postgrest
+            depends_on:
+              - database: db
+            health:
+              command:
+                - postgrest
+                - --ready
+              failures: 3
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: rest
+      storage:
+        databases:
+          - db: db
+        env:
+          ANON_KEY: ${ANON_KEY}
+          AUTH_JWT_SECRET: ${JWT_SECRET}
+          ENABLE_IMAGE_TRANSFORMATION: "true"
+          FILE_SIZE_LIMIT: "52428800"
+          FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+          GLOBAL_S3_BUCKET: ${GLOBAL_S3_BUCKET}
+          IMGPROXY_URL: http://imgproxy:5001
+          REGION: ${REGION}
+          REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+          S3_PROTOCOL_ACCESS_KEY_ID: ${S3_PROTOCOL_ACCESS_KEY_ID}
+          S3_PROTOCOL_ACCESS_KEY_SECRET: ${S3_PROTOCOL_ACCESS_KEY_SECRET}
+          SERVICE_KEY: ${SERVICE_ROLE_KEY}
+          STORAGE_BACKEND: file
+          STORAGE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+          TENANT_ID: ${STORAGE_TENANT_ID}
+          UPLOAD_SIGNED_URL_EXPIRATION_TIME: "7200"
+        image: supabase/storage-api:v1.112.8
+        services:
+          - depends_on:
+              - database: db
+            health:
+              command:
+                - wget
+                - --no-verbose
+                - --tries=1
+                - --spider
+                - http://storage:5000/status
+              failures: 3
+              grace: 10s
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: storage
+            volumes:
+              - name: storage
+                path: /var/lib/storage
+      studio:
+        databases:
+          - db: db
+            env_parts:
+              database: POSTGRES_DB
+              password: POSTGRES_PASSWORD
+              user: POSTGRES_USER_READ_WRITE
+        env:
+          AUTH_JWT_SECRET: ${JWT_SECRET}
+          DEFAULT_ORGANIZATION_NAME: ${STUDIO_DEFAULT_ORGANIZATION}
+          DEFAULT_PROJECT_NAME: ${STUDIO_DEFAULT_PROJECT}
+          EDGE_FUNCTIONS_MANAGEMENT_FOLDER: /app/edge-functions
+          ENABLED_FEATURES_LOGS_ALL: "false"
+          HOSTNAME: 0.0.0.0
+          OPENAI_API_KEY: ${OPENAI_API_KEY}
+          PGRST_DB_EXTRA_SEARCH_PATH: public
+          PGRST_DB_MAX_ROWS: "1000"
+          PGRST_DB_SCHEMAS: ${PGRST_DB_SCHEMAS}
+          PG_META_CRYPTO_KEY: ${PG_META_CRYPTO_KEY}
+          POSTGRES_HOST: ${POSTGRES_HOST}
+          POSTGRES_PORT: ${POSTGRES_PORT}
+          SNIPPETS_MANAGEMENT_FOLDER: /app/snippets
+          STUDIO_PG_META_URL: http://meta:8080
+          SUPABASE_ANON_KEY: ${ANON_KEY}
+          SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+          SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}
+          SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+          SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY}
+          SUPABASE_URL: http://${{api-gw.web.HOSTPORT}}
+        image: supabase/studio:2026.12.21-sha-0ceff90
+        services:
+          - container:
+              init: true
+            health:
+              command:
+                - node
+                - -e
+                - fetch('http://localhost:3000/api/platform/profile').then((r) => {if (r.status !== 200) throw new Error(r.status)})
+              failures: 3
+              grace: 20s
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: studio
+            volumes:
+              - name: snippets
+                path: /app/snippets
+              - name: functions
+                path: /app/edge-functions
+      supavisor:
+        databases:
+          - db: db
+            env: DB_URL
+            env_parts:
+              database: POSTGRES_DB
+              password: POSTGRES_PASSWORD
+        env:
+          API_JWT_SECRET: ${JWT_SECRET}
+          CLUSTER_POSTGRES: "true"
+          DATABASE_URL: ecto://supabase_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/_supabase
+          DB_POOL_SIZE: ${POOLER_DB_POOL_SIZE}
+          ERL_AFLAGS: -proto_dist inet_tcp
+          METRICS_JWT_SECRET: ${JWT_SECRET}
+          POOLER_DEFAULT_POOL_SIZE: ${POOLER_DEFAULT_POOL_SIZE}
+          POOLER_MAX_CLIENT_CONN: ${POOLER_MAX_CLIENT_CONN}
+          POOLER_POOL_MODE: transaction
+          POOLER_TENANT_ID: ${POOLER_TENANT_ID}
+          PORT: "4000"
+          POSTGRES_HOST: ${POSTGRES_HOST}
+          POSTGRES_PORT: ${POSTGRES_PORT}
+          REGION: local
+          SECRET_KEY_BASE: ${SECRET_KEY_BASE}
+          VAULT_ENC_KEY: ${VAULT_ENC_KEY}
+        image: supabase/supavisor:2.10.6
+        services:
+          - command:
+              - /bin/sh
+              - -c
+              - /app/bin/migrate && /app/bin/supavisor eval "$(cat /etc/pooler/pooler.exs)" && /app/bin/server
+            depends_on:
+              - database: db
+            extra_ports:
+              - name: port-5432
+                port: 5432
+            health:
+              command:
+                - curl
+                - -sSfL
+                - --head
+                - -o
+                - /dev/null
+                - http://127.0.0.1:4000/api/health
+              failures: 10
+              grace: 30s
+              interval: 10s
+              timeout: 5s
+              type: command
+            name: web
+            port: 6543
+    databases:
+      db:
+        kind: postgres
+project: supabase

@@ -1,0 +1,49 @@
+# warnings:
+# - postgres: image postgres:${POSTGRES_IMAGE_TAG}: version "${POSTGRES_IMAGE_TAG}" does not apply to flotila's postgres image; it uses its default (17-alpine)
+# - postgres: data in ${POSTGRES_DATA_PATH} is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - mattermost: the image name has a placeholder (mattermost/${MATTERMOST_IMAGE}:${MATTERMOST_IMAGE_TAG})
+# - mattermost: bind mounts ${MATTERMOST_CONFIG_PATH}, ${MATTERMOST_DATA_PATH}, ${MATTERMOST_LOGS_PATH}, ${MATTERMOST_PLUGINS_PATH}, ${MATTERMOST_CLIENT_PLUGINS_PATH} became empty flotila volumes: copy the data in yourself
+# - mattermost: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - mattermost: depends on postgres, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - placeholders ${MATTERMOST_CLIENT_PLUGINS_PATH}, ${MATTERMOST_CONFIG_PATH}, ${MATTERMOST_CONTAINER_READONLY}, ${MATTERMOST_DATA_PATH}, ${MATTERMOST_IMAGE}, ${MATTERMOST_IMAGE_TAG}, ${MATTERMOST_LOGS_PATH}, ${MATTERMOST_PLUGINS_PATH}, ${MM_SERVICESETTINGS_SITEURL}, ${MM_SQLSETTINGS_DATASOURCE}, ${MM_SQLSETTINGS_DRIVERNAME}, ${POSTGRES_DATA_PATH}, ${POSTGRES_DB}, ${POSTGRES_IMAGE_TAG}, ${POSTGRES_PASSWORD}, ${POSTGRES_USER}, ${RESTART_POLICY}, ${TZ}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project mattermost, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      mattermost:
+        databases:
+          - db: postgres
+        env:
+          MM_SERVICESETTINGS_SITEURL: ${MM_SERVICESETTINGS_SITEURL}
+          MM_SQLSETTINGS_DATASOURCE: ${MM_SQLSETTINGS_DATASOURCE}
+          MM_SQLSETTINGS_DRIVERNAME: ${MM_SQLSETTINGS_DRIVERNAME}
+          TZ: ${TZ}
+        image: mattermost/${MATTERMOST_IMAGE}:${MATTERMOST_IMAGE_TAG}
+        services:
+          - container:
+              no_new_privileges: true
+              tmpfs:
+                - path: /tmp
+                  size_mb: 64
+            depends_on:
+              - condition: started
+                database: postgres
+            memory_mb: 4096
+            name: mattermost
+            volumes:
+              - name: mattermost-config-path
+                path: /mattermost/config
+              - name: mattermost-data-path
+                path: /mattermost/data
+              - name: mattermost-logs-path
+                path: /mattermost/logs
+              - name: mattermost-plugins-path
+                path: /mattermost/plugins
+              - name: mattermost-client-plugins-path
+                path: /mattermost/client/plugins
+    databases:
+      postgres:
+        kind: postgres
+        memory_mb: 16384
+project: mattermost

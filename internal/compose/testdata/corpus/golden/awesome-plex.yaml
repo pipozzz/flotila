@@ -1,0 +1,20 @@
+# warnings:
+# - plex: network_mode dropped: no flotila equivalent
+# - plex: bind mounts ${PLEX_MEDIA_PATH} became empty flotila volumes: copy the data in yourself
+# - plex: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - placeholders ${PLEX_MEDIA_PATH}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project awesome-plex, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      plex:
+        env:
+          VERSION: docker
+        image: linuxserver/plex
+        services:
+          - name: plex
+            volumes:
+              - name: plex-media-path
+                path: /media
+project: awesome-plex
