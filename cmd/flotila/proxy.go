@@ -53,6 +53,7 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 	member := fs.Int("member", -1, "a database member (0: the first; default the primary)")
 	mgmt := fs.Bool("management", false, "a rabbitmq service's management UI and API (local port 15672)")
 	grpc := fs.Bool("grpc", false, "a qdrant service's gRPC API (local port 6334)")
+	native := fs.Bool("native", false, "a clickhouse service's native TCP protocol (local port 9000)")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -103,6 +104,9 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 		} else if *grpc {
 			q.Set("grpc", "true")
 			def = 6334
+		} else if *native {
+			q.Set("native", "true")
+			def = 9000
 		} else if p, ok := proxyPorts[db.Kind]; ok {
 			def = p
 		}

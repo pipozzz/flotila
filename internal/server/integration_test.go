@@ -5179,6 +5179,19 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			}
 			return err
 		})
+		// The native protocol's port (#658): ClickHouse answers an HTTP
+		// request there with a pointer to the HTTP port, which only the
+		// server itself (not Docker's port proxy) would.
+		if nu := fmt.Sprint(get(ch, "native_url")); !strings.HasPrefix(nu, "clickhouse://app:") || !strings.HasSuffix(nu, "/olap_db") {
+			t.Fatalf("clickhouse native_url %q", nu)
+		}
+		retry("clickhouse native port", func() error {
+			_, body, err := httpGet("http://" + fmt.Sprint(get(ch, "native_address")) + "/")
+			if err == nil && !strings.Contains(body, "clickhouse-client") {
+				err = fmt.Errorf("native port answered %q", body)
+			}
+			return err
+		})
 
 		// Meilisearch: the master key is required.
 		ms := creds["search"]

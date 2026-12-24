@@ -876,7 +876,7 @@ func (a *App) Validate() error {
 		}
 		names := []string{l.Env}
 		for part, n := range l.EnvParts {
-			if !slices.Contains(LinkParts, part) {
+			if !slices.Contains(LinkParts, part) && !slices.Contains(KindParts["clickhouse"], part) {
 				errs = append(errs, fmt.Errorf("database %q: env_parts: unknown part %q (%s)", l.DB, part, strings.Join(LinkParts, ", ")))
 			}
 			names = append(names, n)

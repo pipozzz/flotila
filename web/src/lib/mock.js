@@ -6017,6 +6017,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (d.kind === 'meilisearch') return { master_key: 'demo-not-a-secret', address, url: `http://${address}` }
     if (d.kind === 'nats') return { user: 'app', password: 'demo-not-a-secret', address, url: `nats://app:demo-not-a-secret@${address}` }
     if (d.kind === 'rabbitmq') return { user: 'app', password: 'demo-not-a-secret', vhost: d.name, address, url: `amqp://app:demo-not-a-secret@${address}/${d.name}`, management_url: 'http://app:demo-not-a-secret@10.0.0.12:25672' }
+    if (d.kind === 'clickhouse') return { user: 'app', password: 'demo-not-a-secret', database: d.name.replaceAll('-', '_'), address, url: `http://app:demo-not-a-secret@${address}/${d.name.replaceAll('-', '_')}`, native_address: '10.0.0.12:29000', native_url: `clickhouse://app:demo-not-a-secret@10.0.0.12:29000/${d.name.replaceAll('-', '_')}` }
     if (d.kind === 'qdrant') return { api_key: 'demo-not-a-secret', address, url: `http://${address}`, grpc_url: 'http://10.0.0.12:26334' }
     if (d.kind === 'redpanda') return { user: 'app', password: 'demo-not-a-secret', sasl_mechanism: 'SCRAM-SHA-256', address, brokers: address }
     if (d.kind === 'libsql') return { token: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.e30.demo-not-a-secret', address, url: `http://${address}` }

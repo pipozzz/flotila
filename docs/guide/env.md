@@ -95,6 +95,7 @@ A value may contain `${{name.KEY}}`: `name` is an app or a database of the
 | `${{api.DOMAIN}}` | the first domain of `api` |
 | `${{db.URL}}`, `${{db.DATABASE_URL}}` | the connection URL of the database `db` (the kind's variable name works too: `REDIS_URL`, `MONGODB_URL`, `LIBSQL_URL`) |
 | `${{db.HOST}}`, `PORT`, `HOSTPORT`, `USER`, `PASSWORD`, `DATABASE` | parts of the connection |
+| `${{olap.NATIVE_URL}}`, `NATIVE_HOSTPORT` | a ClickHouse service's native TCP protocol (`clickhouse://`, port 9000 inside) |
 | `${{api.HOSTPORT}}`, `HOST`, `PORT`, `INTERNAL_URL` | the address of `api`'s first service with a port, inside the cluster (`INTERNAL_URL` is `http://host:port`) |
 | `${{api.worker.HOSTPORT}}` | the same of the service `worker` of `api` |
 

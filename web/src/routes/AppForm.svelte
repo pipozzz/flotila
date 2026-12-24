@@ -311,6 +311,8 @@
   const linkParts = [
     { k: 'host', hint: 'DB_HOST' }, { k: 'port', hint: 'DB_PORT' }, { k: 'hostport', hint: 'DB_HOSTPORT' },
     { k: 'user', hint: 'DB_USER' }, { k: 'password', hint: 'DB_PASSWORD' }, { k: 'database', hint: 'DB_NAME' },
+    // ClickHouse's native TCP protocol (its own service, port 9000 inside).
+    { k: 'native_hostport', hint: 'CLICKHOUSE_NATIVE_HOSTPORT', kinds: ['clickhouse'] },
   ]
   const noParts = () => Object.fromEntries(linkParts.map((p) => [p.k, '']))
   // DATABASE_URL → DATABASE_REPLICA_URL: the read-only link's default name.
@@ -2321,7 +2323,7 @@
                     <div id="dbparts-{d.id}" class="basis-full border-t border-line pt-3">
                       <p class="text-[12.5px] text-muted">For apps that do not read a URL: put parts of the connection into their own variables, next to <span class="mono">{l.env || 'the URL'}</span>. Leave empty what the app does not need.</p>
                       <div class="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-                        {#each linkParts as p (p.k)}
+                        {#each linkParts.filter((p) => !p.kinds || p.kinds.includes(d.kind)) as p (p.k)}
                           {@const eid = `dbpart-${d.id}-${p.k}`}
                           {@const e = err(`link.${d.id}.${p.k}`)}
                           <div>

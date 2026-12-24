@@ -83,6 +83,7 @@ export const credFields = [
   { key: 'master_key', label: 'Master key', secret: true },
   { key: 'api_key', label: 'API key', secret: true },
   { key: 'grpc_url', label: 'gRPC URL' },
+  { key: 'native_address', label: 'Native address' },
   { key: 'brokers', label: 'Brokers' },
   { key: 'sasl_mechanism', label: 'SASL mechanism' },
   { key: 'secret_access_key', label: 'Secret key', secret: true },

@@ -279,6 +279,35 @@ var DBRefParts = map[string]string{
 	"USER": "user", "PASSWORD": "password", "DATABASE": "database",
 }
 
+// KindRefParts are the reference keys only some kinds have (KindParts).
+var KindRefParts = map[string]map[string]string{
+	"clickhouse": {"NATIVE_URL": "native_url", "NATIVE_HOSTPORT": "native_hostport"},
+}
+
+// DBRefPart is the part a reference key names for a database of the kind
+// (ok false: no such key; the kind's link variable is the URL).
+func DBRefPart(kind, key string) (string, bool) {
+	if p, ok := DBRefParts[key]; ok {
+		return p, true
+	}
+	if p, ok := KindRefParts[kind][key]; ok {
+		return p, true
+	}
+	return "", key != "" && key == Kinds[kind].EnvVar
+}
+
+// DBRefKeys are the keys a reference to a database of the kind may use,
+// sorted, then the kind's link variable.
+func DBRefKeys(kind string) []string {
+	keys := slices.Sorted(maps.Keys(DBRefParts))
+	keys = append(keys, slices.Sorted(maps.Keys(KindRefParts[kind]))...)
+	slices.Sort(keys)
+	if ev := Kinds[kind].EnvVar; ev != "" && !slices.Contains(keys, ev) {
+		keys = append(keys, ev)
+	}
+	return keys
+}
+
 // AddrRefKeys are the keys of a reference to an app's service address,
 // each with the part it renders: ${{api.HOSTPORT}} (the first service
 // with a port), ${{api.worker.INTERNAL_URL}} (a named one). An env key of

@@ -162,10 +162,9 @@ func (s *Server) newEnvResolver(a *app.App) *envResolver {
 // dbRefLink turns KEY=${{db.PART}} into a link of the database.
 func dbRefLink(d *app.Database, key string, ref app.EnvRef) (app.DBLink, error) {
 	l := app.DBLink{DB: d.ID, Name: d.Name, Kind: d.Kind}
-	part, ok := app.DBRefParts[ref.Key]
-	if !ok && ref.Key != app.Kinds[d.Kind].EnvVar {
-		keys := append(slices.Sorted(maps.Keys(app.DBRefParts)), app.Kinds[d.Kind].EnvVar)
-		return l, fmt.Errorf("env %s: database %q has no %s (it has %s)", key, ref.Name, ref.Key, strings.Join(keys, ", "))
+	part, ok := app.DBRefPart(d.Kind, ref.Key)
+	if !ok {
+		return l, fmt.Errorf("env %s: database %q has no %s (it has %s)", key, ref.Name, ref.Key, strings.Join(app.DBRefKeys(d.Kind), ", "))
 	}
 	if part == "" {
 		l.Env = key
