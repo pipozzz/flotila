@@ -24,17 +24,7 @@ func (s *Server) startingLinks(a *app.App) []string {
 
 // dbStarting reports whether job id is registered, not stopped and has
 // no healthy running allocation yet.
-func (s *Server) dbStarting(id string) bool {
-	job, _, err := s.nomad.Jobs().Info(id, nil)
-	if err != nil || job == nil || (job.Stop != nil && *job.Stop) {
-		return false
-	}
-	allocs, _, err := s.nomad.Jobs().Allocations(id, false, nil)
-	if err != nil {
-		return false
-	}
-	return !anyHealthy(allocs)
-}
+func (s *Server) dbStarting(id string) bool { return s.jobStarting(id) != nil }
 
 // anyHealthy: a running allocation whose deployment health is known good
 // (or that is not part of a deployment).

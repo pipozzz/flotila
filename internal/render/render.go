@@ -340,7 +340,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 	}
 	tg.Tasks = sidecarTasks(a, &sv, task)
-	if len(a.StartDependencies(&sv)) > 0 {
+	if len(startDependencies(a, &sv)) > 0 {
 		// The waiter may take the whole start timeout, and the service
 		// still needs its own after it.
 		wait := startTimeout(a, &sv)

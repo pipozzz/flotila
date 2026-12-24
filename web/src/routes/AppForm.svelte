@@ -219,8 +219,9 @@
       auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
     vf: { on: !!s.verify, path: s.verify?.path ?? '/', status: s.verify?.status ?? '', body: s.verify?.body ?? '',
       for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
-    // depends_on: "service:web" / "database:main" -> condition
-    after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : `service:${d.service}`, d.condition || 'healthy'])),
+    // depends_on: "service:web" / "database:main" / "app:api.web" (another
+    // app's service; "app:api" for its first service with a port) -> condition
+    after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : d.app ? `app:${d.app}${d.service ? '.' + d.service : ''}` : `service:${d.service}`, d.condition || 'healthy'])),
     // Config files; a stored secret's content is never returned (hash only).
     files: (s.files ?? []).map((f) => ({ key: ++seq, path: f.path, content: f.content ?? '', mode: f.mode ?? '', secret: !!f.secret,
       stored: f.secret ? (f.content_sha256 ?? '') : '' })),
@@ -240,11 +241,20 @@
       latOn: !!s.slo?.latency, pct: s.slo?.latency?.percentile ?? 95, ms: s.slo?.latency?.ms ?? 500 },
   })
   // What a service can start after: other services with a port (they
-  // register in Consul) and the linked databases, by name.
+  // register in Consul), services with a port of the environment's other
+  // apps, and the linked databases, by name.
   const dbShort = (id) => id.split('--').pop()
+  const envApps = $derived(fleet.apps.filter((a) => a.project === where.project && a.environment === where.environment && a.id !== id && a.name !== name.trim())
+    .toSorted((a, b) => a.name.localeCompare(b.name)))
+  // Other apps' services are picked from a list (an environment may have
+  // many); the chosen ones show as chips. A stored wait the list does not
+  // show (an app's first service: "app:api", an app not loaded) is kept.
+  const appServices = $derived(envApps.flatMap((a) => (a.services ?? []).filter((v) => v.port).map((v) => `${a.name}.${v.name}`)))
+  const appOptions = (s) => appServices.filter((n) => !(`app:${n}` in s.after))
   const depTargets = (s) => [
     ...services.filter((o) => o !== s && o.web && o.name).map((o) => ({ key: `service:${o.name}`, kind: 'service', name: o.name })),
     ...Object.entries(links).filter(([, l]) => l.on || l.ro?.on).map(([db]) => ({ key: `database:${dbShort(db)}`, kind: 'database', name: dbShort(db) })),
+    ...Object.keys(s.after).filter((k) => k.startsWith('app:')).map((k) => ({ key: k, kind: 'app', name: k.slice(4) })),
   ]
   // A service that, following "start after", comes back to itself.
   const dependsCycle = (start) => {
@@ -701,7 +711,12 @@
       const valid = new Set(depTargets(s).map((t) => t.key))
       const deps = Object.entries(s.after).filter(([k, c]) => c && valid.has(k)).map(([k, c]) => {
         const [kind, n] = k.split(':')
-        return { [kind]: n, ...(c === 'started' ? { condition: 'started' } : {}) }
+        const cond = c === 'started' ? { condition: 'started' } : {}
+        if (kind === 'app') {
+          const [a, v] = n.split('.')
+          return { app: a, ...(v ? { service: v } : {}), ...cond }
+        }
+        return { [kind]: n, ...cond }
       })
       if (deps.length) o.depends_on = deps
       if (s.pl.pool || s.pl.spread) o.placement = { ...(s.pl.pool ? { pool: s.pl.pool } : {}), ...(s.pl.pool && s.pl.prefer ? { prefer: true } : {}), ...(s.pl.spread ? { spread: s.pl.spread } : {}) }
@@ -987,7 +1002,7 @@
     ['Start timeout', 'deploy', 'st', 'deadline first deploy', (s) => s.web && !s.tcp],
     ['Deploy strategy', 'deploy', 'strat', 'canary blue-green rolling new versions promote', (s) => !s.volumes.length],
     ['Verify after deploy', 'deploy', 'vf', 'verification rollback check', (s) => s.web && !s.tcp && !s.volumes.length],
-    ['Start after', 'deploy', 'after', 'depends on start order wait', (s) => depTargets(s).length || Object.keys(s.after).length],
+    ['Start after', 'deploy', 'after', 'depends on start order wait', (s) => depTargets(s).length || Object.keys(s.after).length || appOptions(s).length],
     ['Graceful shutdown', 'deploy', 'sd', 'kill signal sigterm sigquit stop timeout delay drain', () => true],
     ['Custom health check', 'health', 'hc', 'health check http tcp grpc command restart', () => true],
     ['Prometheus metrics', 'health', 'mx', 'metrics scrape exporter', () => true],
@@ -1836,18 +1851,19 @@
                         {/if}
                       </div>
                     {/if}
-                    {#if depTargets(s).length || Object.keys(s.after).length}
+                    {#if depTargets(s).length || Object.keys(s.after).length || appOptions(s).length}
                       {@const targets = depTargets(s)}
+                      {@const more = appOptions(s)}
                       <div id="s{s.key}-after" tabindex="-1" class="sm:col-span-2">
                         <p class="mb-1 text-[13px] font-medium">Start after <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                        <p class="mb-2 text-[12px] text-muted">Each instance waits for these before it starts, up to the start timeout. Only services with a port register to be waited for.</p>
+                        <p class="mb-2 text-[12px] text-muted">Each instance waits for these before it starts, up to the start timeout: this app's services, other apps' services of this environment (<span class="mono">app.service</span>) and linked databases. Only services with a port register to be waited for.</p>
                         <div class="flex flex-wrap gap-2">
                           {#each targets as t (t.key)}
                             {@const on = !!s.after[t.key]}
                             <div class="flex h-9 items-center rounded-lg border {on ? 'border-accent bg-accent/10' : 'border-line'}">
                               <button type="button" aria-pressed={on} onclick={() => { if (on) delete s.after[t.key]; else s.after[t.key] = 'healthy' }}
                                 class="inline-flex h-full items-center gap-1.5 px-3 text-[12.5px] font-medium {on ? 'text-accent' : 'text-muted hover:text-ink'}">
-                                <Icon name={t.kind === 'database' ? 'db' : 'globe'} class="size-3.5" /><span class="mono">{t.name}</span>
+                                <Icon name={t.kind === 'database' ? 'db' : t.kind === 'app' ? 'box' : 'globe'} class="size-3.5" /><span class="mono">{t.name}</span>
                               </button>
                               {#if on}
                                 <select class="mr-1 h-7 rounded-md border-0 bg-transparent pr-6 text-[12px] text-ink" bind:value={s.after[t.key]} aria-label="Wait until {t.name} is">
@@ -1856,8 +1872,15 @@
                               {/if}
                             </div>
                           {:else}
-                            <p class="text-[12px] text-faint">Nothing to wait for: link a database or add a web service.</p>
+                            {#if !more.length}<p class="text-[12px] text-faint">Nothing to wait for: link a database or add a web service.</p>{/if}
                           {/each}
+                          {#if more.length}
+                            <select class="input h-9 w-auto max-w-full text-[12.5px]" aria-label="Wait for a service of another app"
+                              value="" onchange={(e) => { if (e.currentTarget.value) s.after[`app:${e.currentTarget.value}`] = 'healthy'; e.currentTarget.value = '' }}>
+                              <option value="">Another app's service…</option>
+                              {#each more as n (n)}<option value={n}>{n}</option>{/each}
+                            </select>
+                          {/if}
                         </div>
                         {#if err(`s${i}.deps`)}<p class="mt-1.5 text-[12px] text-bad" role="alert">{err(`s${i}.deps`)}</p>{/if}
                       </div>

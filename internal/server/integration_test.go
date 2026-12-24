@@ -22541,6 +22541,81 @@ envVarGroups:
 		}
 	})
 
+	run("depends on other apps", func(t *testing.T) {
+		// #649: depends_on names another app's service; the depends-on task
+		// watches that app's Consul service, cycles across apps are refused,
+		// and an app referencing a starting app's address waits for it.
+		root.t = t
+		const p = "itdepapps"
+		apiID, front, back, ref := p+"--prod--api", p+"--prod--front", p+"--prod--back", p+"--prod--ref"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+apiID+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+back+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+front+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+ref+"?purge=true", nil)
+		web := func(deps ...any) map[string]any {
+			sv := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32}
+			if len(deps) > 0 {
+				sv["depends_on"] = deps
+			}
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{sv}}
+		}
+		root.must(422, "PUT", "/api/apps/"+front, web(map[string]any{"app": "api"})) // no app api yet
+		root.must(200, "PUT", "/api/apps/"+apiID, web())
+		root.must(200, "PUT", "/api/apps/"+front, web(map[string]any{"service": "api.web", "condition": "started"}))
+		a := root.must(200, "GET", "/api/apps/"+front, nil)
+		if get(a, "app", "services", 0, "depends_on", 0, "app") != "api" || get(a, "app", "services", 0, "depends_on", 0, "service") != "web" {
+			t.Fatalf("depends_on not normalized: %v", get(a, "app", "services", 0, "depends_on"))
+		}
+		root.must(422, "PUT", "/api/apps/"+apiID, web(map[string]any{"app": "front"})) // a cycle
+		waiter := func(id string) *api.Task {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tk := range job.TaskGroups[0].Tasks {
+				if tk.Name == render.DependsTask {
+					return tk
+				}
+			}
+			return nil
+		}
+		w := waiter(front)
+		if w == nil || len(w.Templates) != 1 || !strings.Contains(*w.Templates[0].EmbeddedTmpl, `service "`+apiID+`-web|any"`) {
+			t.Fatalf("front's waiter: %+v", w)
+		}
+		// The waiter renders api's Consul service on the node and ends.
+		waitHealthy(t, root, "apps", front, 0)
+		stubs, _, _ := nc.Jobs().Allocations(front, false, nil)
+		ok := false
+		for _, al := range stubs {
+			if ts := al.TaskStates[render.DependsTask]; al.ClientStatus == "running" && ts != nil && ts.State == "dead" && !ts.Failed {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Fatalf("no instance whose depends-on task finished: %+v", stubs)
+		}
+
+		// An address reference waits only while the target is starting:
+		// ref is saved right after back, then redeployed once back is healthy.
+		spec := map[string]any{"image": "busybox:1.37", "env": map[string]string{"BACK": "${{back.HOSTPORT}}"},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", "while true; do sleep 30; done"}}}}
+		root.must(200, "PUT", "/api/apps/"+back, web())
+		root.must(200, "PUT", "/api/apps/"+ref, spec)
+		if w := waiter(ref); w == nil || len(w.Templates) != 1 || !strings.Contains(*w.Templates[0].EmbeddedTmpl, `service "`+back+`-web"`) {
+			t.Fatalf("ref's waiter while back starts: %+v", w)
+		}
+		waitHealthy(t, root, "apps", back, 0)
+		waitHealthy(t, root, "apps", ref, 0)
+		root.must(200, "PATCH", "/api/apps/"+ref, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		if w := waiter(ref); w != nil {
+			t.Fatalf("ref waits for a healthy api: %+v", w)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

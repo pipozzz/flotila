@@ -878,7 +878,8 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 
 	// Followers (source.from_app) after the apps whose builds they deploy,
 	// and apps after the apps their env and files reference (${{api.URL}},
-	// ${{api.HOSTPORT}}): a save checks that the referenced app exists.
+	// ${{api.HOSTPORT}}) or wait for (depends_on): a save checks that the
+	// referenced app exists.
 	orderApps(pl.Changes[appStart:])
 
 	// Notes the file names, after the apps and databases they belong to.
@@ -1429,6 +1430,11 @@ func orderApps(cs []change) {
 				}
 			}
 		}
+		for _, name := range dependsApps(c.body) {
+			if j, ok := at[c.env+"/"+name]; ok {
+				dep[j] = true
+			}
+		}
 		walkStrings(c.body, func(v string) {
 			for _, ref := range app.EnvRefs(v) {
 				if j, ok := at[c.env+"/"+ref.Name]; ok {
@@ -1467,6 +1473,27 @@ func orderApps(cs []change) {
 		sorted[k] = cs[i]
 	}
 	copy(cs, sorted)
+}
+
+// dependsApps are the other apps an app body's services name in
+// depends_on ({app: api} or service "api.web").
+func dependsApps(body any) []string {
+	var out []string
+	b, _ := body.(map[string]any)
+	svcs, _ := b["services"].([]any)
+	for _, sv := range svcs {
+		m, _ := sv.(map[string]any)
+		deps, _ := m["depends_on"].([]any)
+		for _, d := range deps {
+			dm, _ := d.(map[string]any)
+			if n, _ := dm["app"].(string); n != "" {
+				out = append(out, n)
+			} else if svc, _ := dm["service"].(string); strings.Contains(svc, ".") {
+				out = append(out, svc[:strings.Index(svc, ".")])
+			}
+		}
+	}
+	return out
 }
 
 // walkStrings calls f with every string in a decoded JSON value.

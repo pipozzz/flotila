@@ -1065,9 +1065,8 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 }
 
 // dependsOn turns depends_on into the service's start order: databases
-// (linked by dbLinks) and services of the same app with a port. flotila
-// orders only within an app: other apps are reached through their
-// domains and start on their own.
+// (linked by dbLinks), services of the same app with a port and services
+// of the other apps the file became ({app, service}, #649).
 func (c *conv) dependsOn(a *appSvc, dbs map[string]*dbSvc, byCompose map[string]*appSvc) {
 	for _, dep := range a.deps {
 		cond := a.depCond[dep]
@@ -1085,10 +1084,10 @@ func (c *conv) dependsOn(a *appSvc, dbs map[string]*dbSvc, byCompose map[string]
 		switch {
 		case t == nil:
 			c.warn(a.compose, "depends on %s, which is not converted: dropped", dep)
-		case t.app != a.app:
-			c.warn(a.compose, "depends on %s, which became the app %s: flotila orders the services of one app only, so it starts on its own", dep, t.app)
 		case t.svc.Port == 0:
 			c.warn(a.compose, "depends on %s, which has no port (nothing registers it to wait for): dropped", dep)
+		case t.app != a.app:
+			a.svc.DependsOn = append(a.svc.DependsOn, app.Dependency{App: t.app, Service: t.svc.Name, Condition: cond})
 		default:
 			a.svc.DependsOn = append(a.svc.DependsOn, app.Dependency{Service: t.svc.Name, Condition: cond})
 		}

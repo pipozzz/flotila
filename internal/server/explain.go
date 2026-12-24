@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -308,6 +309,15 @@ func crashFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 				e.Kind = "depends_on"
 				e.Reason = fmt.Sprintf("service %s gave up waiting for its depends_on", al.TaskGroup)
 				e.Hint = "a service or database it waits for did not come up (healthy) within the service's start_timeout: the log lines below name it; check that one first"
+				waits, apps := dependsWaits(job, al.TaskGroup)
+				if len(waits) > 0 {
+					e.Reason += " (" + strings.Join(waits, ", ") + ")"
+				}
+				if len(apps) > 0 {
+					e.Hint = fmt.Sprintf("it waits for %s %s of this environment: check %s first (its deploy and health); "+
+						"a service or database it waits for did not come up within the service's start_timeout, the log lines below name it",
+						plural(len(apps), "app"), strings.Join(apps, ", "), strings.Join(apps, ", "))
+				}
 				return true
 			}
 			how := fmt.Sprintf("exited with code %d", ev.ExitCode)
@@ -622,4 +632,50 @@ func (s *Server) failedReason(d *api.Deployment) string {
 	explainCache.Store(d.ID, out)
 	time.AfterFunc(time.Hour, func() { explainCache.Delete(d.ID) })
 	return out
+}
+
+// dependsWaitRe is a line of the depends-on task's script: what it waits
+// for (render/depends.go).
+var dependsWaitRe = regexp.MustCompile(`(?m)^wait_for /local/depends/\d+ '([^'(]+) \(`)
+
+// dependsWaits lists what group's depends-on task waits for ("service web
+// of app api", "database pg") and the other apps among them.
+func dependsWaits(job *api.Job, group string) (waits, apps []string) {
+	for _, tg := range job.TaskGroups {
+		if tg.Name == nil || *tg.Name != group {
+			continue
+		}
+		for _, t := range tg.Tasks {
+			if t.Name != render.DependsTask {
+				continue
+			}
+			var args []string
+			switch v := t.Config["args"].(type) {
+			case []string:
+				args = v
+			case []any: // read back from Nomad
+				for _, x := range v {
+					if s, ok := x.(string); ok {
+						args = append(args, s)
+					}
+				}
+			}
+			for _, a := range args {
+				for _, m := range dependsWaitRe.FindAllStringSubmatch(a, -1) {
+					w := m[1]
+					waits = append(waits, w)
+					name := ""
+					if n, ok := strings.CutPrefix(w, "app "); ok {
+						name = n
+					} else if i := strings.LastIndex(w, " of app "); i >= 0 {
+						name = w[i+len(" of app "):]
+					}
+					if name != "" && !slices.Contains(apps, name) {
+						apps = append(apps, name)
+					}
+				}
+			}
+		}
+	}
+	return waits, apps
 }

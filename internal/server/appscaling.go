@@ -68,6 +68,7 @@ func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 		return nil, err
 	}
 	a.WaitLinks = s.startingLinks(a)
+	s.resolveAppDepends(a)
 	for range 5 {
 		job := render.AppJob(a)
 		scaled := false

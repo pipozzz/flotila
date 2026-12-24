@@ -297,7 +297,7 @@ func (r *envResolver) addrRef(ref app.EnvRef) (app.AddrRef, bool, error) {
 			return app.AddrRef{}, false, fmt.Errorf("%s: app %q has no service with a port", ref, ref.Name)
 		}
 	}
-	return app.AddrRef{Service: t.ConsulName(sv.Name), Part: part}, true, nil
+	return app.AddrRef{Service: t.ConsulName(sv.Name), Part: part, App: ref.Name, Svc: sv.Name}, true, nil
 }
 
 // addrEnv splits v at its service address references (nil when it has

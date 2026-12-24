@@ -75,7 +75,12 @@ type App struct {
 	// each deploy). Every service waits for them like a depends_on, so the
 	// link's template does not render before the database registers.
 	WaitLinks []string `json:"-"`
-	Backup    *Backup  `json:"backup,omitempty"`
+	// WaitApps: services of other apps of the environment whose address
+	// the app's env references (${{api.HOSTPORT}}) and whose job is still
+	// starting when the app deploys (set by the control plane, Consul
+	// filled). A service referencing one waits for it like a depends_on.
+	WaitApps []Dependency `json:"-"`
+	Backup   *Backup      `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every service.
 	Databases []DBLink  `json:"databases,omitempty"`
 	Services  []Service `json:"services"`
@@ -240,8 +245,8 @@ type Service struct {
 	SLO *SLO `json:"slo,omitempty"`
 	// SignIn: only flotila users get through the edge (signin.go).
 	SignIn *SignIn `json:"sign_in,omitempty"`
-	// DependsOn: services and linked databases the service waits for
-	// before it starts (depends.go, render/depends.go).
+	// DependsOn: services, other apps' services and linked databases the
+	// service waits for before it starts (depends.go, render/depends.go).
 	DependsOn []Dependency `json:"depends_on,omitempty"`
 	// Metrics: a Prometheus endpoint the cluster's Prometheus scrapes
 	// (metrics.go).
@@ -466,6 +471,7 @@ func (a *App) Normalize() {
 			Count: count, CPU: a.CPU, MemoryMB: a.MemoryMB, Volumes: a.Volumes}}
 	}
 	a.Port, a.Domains, a.Count, a.CPU, a.MemoryMB, a.Health, a.Volumes = 0, nil, 0, 0, 0, "", nil
+	a.normalizeDepends()
 }
 
 // CronEntry returns the named cron entry.
