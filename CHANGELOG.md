@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-24
+
+Closing two paths from the control plane to the whole cluster: nodes no
+longer let jobs bind-mount host paths (flotila's own jobs reach volumes
+and the Docker socket through Nomad host volumes, without stopping
+anything), and Raft snapshots are encrypted to a key the operator keeps
+outside the cluster. Both need bootstrap.sh run again.
+
 ### Breaking / action needed
 
 - **Run bootstrap.sh again on every node** (same flags). It turns off bind
@@ -911,7 +919,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/pipozzz/flotila/releases/tag/v0.32.0
 [0.31.0]: https://github.com/pipozzz/flotila/releases/tag/v0.31.0
 [0.30.0]: https://github.com/pipozzz/flotila/releases/tag/v0.30.0
 [0.29.0]: https://github.com/pipozzz/flotila/releases/tag/v0.29.0
