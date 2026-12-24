@@ -123,9 +123,13 @@ func setEntrypoint(t *api.Task, e []string) {
 	}
 }
 
-// AppJob renders the app's service job: one task group per service.
+// AppJob renders the app's service job: one task group per service (a
+// global app's: a system job, global.go).
 func AppJob(a *app.App) *api.Job {
 	job := api.NewServiceJob(a.ID, a.ID, "", 50)
+	if a.Global() {
+		job = api.NewSystemJob(a.ID, a.ID, "", 50)
+	}
 	job.Datacenters = []string{"*"}
 	// The env variable's modify index makes an env change a new job version, so
 	// it rolls out as a canary deployment instead of restarting every instance
@@ -158,6 +162,9 @@ func AppJob(a *app.App) *api.Job {
 		tg := serviceGroup(a, sv)
 		if c := archConstraint(a); c != nil {
 			tg.Constraints = append(tg.Constraints, c)
+		}
+		if sv.Global() {
+			globalGroup(a, &sv, tg)
 		}
 		job.TaskGroups = append(job.TaskGroups, tg)
 		ps = append(ps, sv.Placement)

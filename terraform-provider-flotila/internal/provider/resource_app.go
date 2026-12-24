@@ -84,6 +84,7 @@ type serviceModel struct {
 	Maintenance  *maintenanceModel `tfsdk:"maintenance"`
 	ErrorPages   types.Map         `tfsdk:"error_pages"`
 	SleepAfter   types.String      `tfsdk:"sleep_after"`
+	Mode         types.String      `tfsdk:"mode"`
 	StartTimeout types.String      `tfsdk:"start_timeout"`
 	Schedule     []scheduleModel   `tfsdk:"schedule"`
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
@@ -707,6 +708,7 @@ type apiApp struct {
 		TCPPort      int64    `json:"tcp_port,omitempty"`
 		UDPPort      int64    `json:"udp_port,omitempty"`
 		SleepAfter   string   `json:"sleep_after,omitempty"`
+		Mode         string   `json:"mode,omitempty"`
 		Path         string   `json:"path,omitempty"`
 		StripPrefix  bool     `json:"strip_prefix,omitempty"`
 		StartTimeout string   `json:"start_timeout,omitempty"`
@@ -827,6 +829,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"count":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
 			"redirect_from": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains that redirect (308) to the first domain."},
 			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed)."},
+			"mode":          schema.StringAttribute{Optional: true, Description: "replicated (default: count instances spread over nodes) or global: one instance on every eligible node of the service's pool (a Nomad system job; log shippers, node exporters). Every service of an app has the same mode. A global service takes no count above 1, autoscale, schedule, sleep_after, canary or blue_green, verify, volumes, placement prefer or spread; it gets no host access."},
 			"sleep_after":   schema.StringAttribute{Optional: true, Description: "Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains."},
 			"start_timeout": schema.StringAttribute{Optional: true, Description: "How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m)."},
 			"schedule": schema.ListNestedAttribute{Optional: true,
@@ -1085,6 +1088,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(s.SleepAfter); p != nil && *p != "" {
 			sm["sleep_after"] = *p
+		}
+		if p := strPtr(s.Mode); p != nil && *p != "" {
+			sm["mode"] = *p
 		}
 		if p := strPtr(s.Path); p != nil && *p != "" {
 			sm["path"] = *p
@@ -1373,7 +1379,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Entrypoint: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
+			p = serviceModel{Command: types.ListNull(types.StringType), Entrypoint: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Mode: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Entrypoint: listOf(s.Entrypoint, p.Entrypoint), Port: optInt(s.Port, p.Port),
@@ -1385,6 +1391,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			Shutdown:     shutdownState(s.Shutdown, p.Shutdown),
 			Container:    containerState(s.Container, p.Container),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
+			Mode:         modeState(s.Mode, p.Mode),
 			Path:         optString(s.Path, p.Path),
 			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),
 			StartTimeout: optString(s.StartTimeout, p.StartTimeout),
@@ -1593,4 +1600,12 @@ func (r *appResource) Delete(ctx context.Context, req resource.DeleteRequest, re
 
 func (r *appResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}
+
+// modeState: the API stores the default mode (replicated) as empty.
+func modeState(v string, prior types.String) types.String {
+	if v == "" && prior.ValueString() == "replicated" {
+		return prior
+	}
+	return optString(v, prior)
 }

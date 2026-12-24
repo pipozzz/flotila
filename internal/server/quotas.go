@@ -32,6 +32,7 @@ func (s *Server) projectUsage(project, skip string) (total app.Usage, perEnv map
 		}
 		if a, err := s.store.Get(id); err == nil && a.Project == project {
 			a.Defaults()
+			s.setGlobalNodes(a)
 			u := app.AppUsage(a)
 			total, perEnv[a.Environment] = total.Add(u), perEnv[a.Environment].Add(u)
 		}
@@ -128,8 +129,10 @@ func (s *Server) appQuota(a, old *app.App) error {
 	if old != nil {
 		o := *old
 		o.Defaults()
+		s.setGlobalNodes(&o)
 		before = app.AppUsage(&o)
 	}
+	s.setGlobalNodes(a)
 	return s.checkQuota(a.Project, a.ID, before, app.AppUsage(a))
 }
 

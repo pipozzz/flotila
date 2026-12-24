@@ -2577,6 +2577,36 @@ written before the job, so a domain is never missing from both. Events
 `app_sleep`/`app_wake` are derived from the records' timestamps like the
 other record-backed events, so no extra writes happen.
 
+### Global services
+
+A service's `mode: global` runs one instance on every eligible node.
+Nomad has this as the `system` job type, and a job's type belongs to the
+job, not to a group, so a global service cannot be a group of the app's
+service job. Two ways out: a second job per app for its global services
+(`<id>--global`), or the app's one job becoming a system job. The second
+won: every part of flotila that reads an app's job by its ID (status,
+logs, exec, files, explain, deploy history, the deployment endpoint,
+pause, trash, delete, rollouts, usage, costs) keeps working unchanged,
+and the job's own variable paths (`nomad/jobs/<id>/<svc>`) stay where
+env, links, files and pull credentials already are; a second job would
+need its own copies of all of them and a lookup in each of those places.
+The price is that an app's services run either all global or all
+replicated (422 otherwise): a per-node agent next to a web service is an
+app of its own, which is also how operators think of one.
+
+The group is rendered like any service's, then loses what a system job
+has not (count, spreads, affinities, scaling, canaries, auto-revert); so
+count, autoscale, schedule, sleep_after, canary/blue-green, verify,
+placement prefer/spread are refused, and volumes too (one host volume
+per node is out of scope). A pause cannot set a count to 0: the groups
+get a constraint on a node ID no node has (`render.NowhereNode`), which
+stops every instance while the job stays registered. Switching an app
+between the modes changes the job's type, which Nomad refuses in place:
+`registerApp` purges the old job first. Quotas and the desired counts in
+the app list and live usage count one instance per ready node of the
+service's pool (the cached node list). A global service gets no host
+access: it is an ordinary container on every node, not a node agent.
+
 ### Pausing apps
 
 A pause is a flag on the record (`App.Paused`, platform-owned and kept

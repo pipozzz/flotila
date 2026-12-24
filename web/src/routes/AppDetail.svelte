@@ -552,6 +552,7 @@
                 <div class="flex flex-wrap items-center gap-3 px-5 py-4">
                   <h3 class="text-[15px] font-semibold">{s.name}</h3>
                   <span class="chip mono">{s.port ? ':' + s.port : 'worker'}</span>
+                  {#if s.mode === 'global'}<span class="chip" title="One instance on every eligible node of its pool{live ? `: ${live.running} running on ${live.count} ${live.count === 1 ? 'node' : 'nodes'}` : ''}"><Icon name="server" class="size-3" />every node{live ? ` · ${live.running}/${live.count}` : ''}</span>{/if}
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB</span>{/if}
                   {#if s.gpu}<span class="chip" title="GPUs per instance">{s.gpu.count}× {s.gpu.vendor ? `${s.gpu.vendor} ` : ''}GPU{s.gpu.model ? ` · ${s.gpu.model}` : ''}</span>{/if}
                   {#if s.disk_mb}<span class="chip" title="Ephemeral disk per instance">disk {s.disk_mb} MB</span>{/if}

@@ -180,6 +180,59 @@ In the UI: the service's **GPUs** and **Ephemeral disk** switches under
 Memory. Terraform: `services.gpu` and `services.disk_mb` of `flotila_app`,
 `quota.gpus` of `flotila_project`.
 
+## Global services
+
+A service's `mode` is `replicated` (the default: `count` instances,
+spread over nodes) or `global`: one instance on every eligible node, for
+log shippers, node exporters, per-node caches or proxies.
+
+```json
+{"services":[{"name":"shipper","mode":"global","command":["run","/etc/alloy"],
+  "cpu":100,"memory_mb":128,"placement":{"pool":"edge"}}]}
+```
+
+- A global app's job is a Nomad **system job** under the app's ID (a job
+  is either a service or a system job), so every service of an app has the
+  same mode: a save that mixes them is refused with 422. Put a per-node
+  agent in an app of its own next to the web app; they can still
+  [reference each other](/guide/env).
+- Eligible nodes are the ready nodes of the service's
+  [node pool](/guide/placement) (`placement.pool`, the default pool without
+  one) and of the image's architectures. A node that joins gets an
+  instance; a drained or removed one loses it.
+- Refused with `mode: global` (422, naming the field): `count` above 1,
+  `autoscale`, `schedule`, `sleep_after` (the count is the number of
+  nodes), `deploy.strategy` canary or blue-green and `verify` (a global
+  service rolls node by node, one at a time, without canaries or an
+  automatic rollback), `volumes` (one host volume per node is not
+  supported), `placement.prefer` and `placement.spread`.
+- Allowed as for any service: env, links, config files, sidecars, health
+  checks, metrics, depends_on, `domains`, `tcp_port`/`udp_port` and
+  extra ports. With a domain or an edge port the edge balances over every
+  node's instance.
+- Switching an app between replicated and global replaces its job: the
+  old instances stop before the new ones start.
+- [Pausing](/guide/pausing) a global app keeps its job registered with a
+  constraint no node meets, so its instances stop on every node; a resume
+  removes it.
+- Status, logs, the terminal, live usage and the app list count one
+  instance per eligible node (the app page shows "every node · running /
+  nodes"); [quotas](#quotas-and-usage) count CPU, memory and GPUs once per
+  node of the pool, so a project quota also bounds a global service on a
+  growing cluster.
+- **No host access.** A global service is not a node agent: it runs in
+  its own network namespace like any other service, with no host network,
+  host paths, privileged mode or added capabilities. An agent that must
+  read the host (its logs, `/proc`, the Docker socket) is a platform job
+  installed by the cluster's operator, not an app.
+- A [docker-compose import](/guide/as-code) maps `deploy.mode: global`
+  to `mode: global` (a service with volumes stays replicated, with a
+  warning).
+
+In the UI: the service's **Run on every node** switch under Instances,
+and the "every node" chip on the app page. Terraform: `services.mode` of
+`flotila_app`.
+
 ## Quotas and usage
 
 An admin can limit what a project's apps and databases reserve in Nomad

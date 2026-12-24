@@ -23321,6 +23321,105 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("global service", func(t *testing.T) {
+		// #692: a service with mode global runs one instance on every
+		// eligible node (one here) as a Nomad system job under the app's
+		// ID; a switch from replicated replaces the job; a pause stops
+		// the instance with the job kept; deleting the app removes it.
+		root.t = t
+		const p = "itglobal"
+		id := p + "--prod--agent"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		spec := func(mode string, count int) map[string]any {
+			sv := map[string]any{"name": "shipper", "count": count, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", `while true; do echo "shipping from $GREETING"; sleep 5; done`}}
+			if mode != "" {
+				sv["mode"] = mode
+			}
+			return map[string]any{"image": "busybox:1.37", "env": map[string]any{"GREETING": "every-node"}, "services": []any{sv}}
+		}
+		jobType := func() string {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *job.Type
+		}
+		running := func(want int) []any {
+			var st []any
+			for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+				st, _ = root.must(200, "GET", "/api/apps/"+id+"/status", nil).([]any)
+				n := 0
+				for i := range st {
+					if get(st, i, "status") == "running" {
+						n++
+					}
+				}
+				if n == want {
+					return st
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("want %d running instances: %v", want, st)
+				}
+			}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec("", 1))
+		if jt := jobType(); jt != "service" {
+			t.Fatalf("replicated app: job type %s", jt)
+		}
+		running(1)
+		// Refused combinations: a count above 1, mixed modes.
+		root.must(422, "PUT", "/api/apps/"+id, spec("global", 2))
+		mixed := spec("global", 1)
+		mixed["services"] = append(mixed["services"].([]any), map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32})
+		root.must(422, "PUT", "/api/apps/"+id, mixed)
+
+		root.must(200, "PUT", "/api/apps/"+id, spec("global", 0))
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(v, "app", "services", 0, "mode") != "global" || get(v, "app", "services", 0, "count") != float64(1) {
+			t.Fatalf("stored: %v", get(v, "app", "services", 0))
+		}
+		if jt := jobType(); jt != "system" {
+			t.Fatalf("global app: job type %s", jt)
+		}
+		st := running(1)
+		alloc := fmt.Sprint(get(st, 0, "id"))
+		for i := range st {
+			if get(st, i, "status") == "running" {
+				alloc = fmt.Sprint(get(st, i, "id"))
+			}
+		}
+		root.logsContaining("/api/apps/"+id+"/logs?alloc="+alloc, "shipping from every-node")
+		var list []any
+		list, _ = root.must(200, "GET", "/api/apps", nil).([]any)
+		for i := range list {
+			if get(list, i, "id") == id && (get(list, i, "services", 0, "global") != true || get(list, i, "services", 0, "count") != float64(1)) {
+				t.Fatalf("app list: %v", get(list, i))
+			}
+		}
+		// Paused: the system job stays, no node is eligible.
+		root.must(200, "POST", "/api/apps/"+id+"/pause", nil)
+		running(0)
+		if jt := jobType(); jt != "system" {
+			t.Fatalf("paused global app: job type %s", jt)
+		}
+		root.must(200, "POST", "/api/apps/"+id+"/resume", nil)
+		running(1)
+
+		// Deleting it (into the project's trash) removes the system job.
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+			if _, _, err := nc.Jobs().Info(id, nil); err != nil && strings.Contains(err.Error(), "404") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the system job is still registered after the delete")
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

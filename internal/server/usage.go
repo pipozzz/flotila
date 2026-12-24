@@ -151,6 +151,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 				st = "awaiting build"
 			}
 		}
+		s.setGlobalNodes(a)
 		live := map[string]int{}
 		if st != "missing" && slices.ContainsFunc(a.Services, func(sv app.Service) bool { return sv.Autoscale != nil }) {
 			if job, _, err := s.nomad.Jobs().Info(a.ID, store.Stale); err == nil {

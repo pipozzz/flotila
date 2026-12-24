@@ -248,6 +248,8 @@
     xp: (s.extra_ports ?? []).map((p) => ({ key: ++seq, name: p.name ?? '', port: p.port ?? '', tcp: p.tcp_port ?? '', udp: p.udp_port ?? '' })),
     pl: { pool: s.placement?.pool ?? '', prefer: !!s.placement?.prefer, spread: s.placement?.spread ?? '' },
     sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
+    // mode global (app/global.go): one instance on every eligible node.
+    global: s.mode === 'global',
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
     pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
     sso: { on: !!s.sign_in, teams: s.sign_in?.teams ?? [], users: s.sign_in?.users ?? [] },
@@ -478,6 +480,7 @@
       if (site.dir.includes('..')) e.siteDir = 'A directory inside the repository.'
     }
     if (!services.length) e.services = 'An app needs at least one service.'
+    else if (services.some((s) => s.global) && !services.every((s) => s.global)) e.services = 'Run every service of the app on every node, or none: put a per-node service in an app of its own.'
     const seen = new Set()
     services.forEach((s, i) => {
       const n = nameError(s.name, 'Service name')
@@ -529,6 +532,11 @@
         if (s.xp.length > 10) e[`s${i}.xps`] = 'At most 10 extra ports.'
       }
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (s.global) {
+        const no = [s.auto && 'autoscaling', s.sched.length && 'scheduled scaling', s.web && s.sleep.on && 'sleeping', s.dep.strategy !== 'rolling' && s.dep.strategy.replace('_', '-'),
+          s.web && !s.tcp && s.vf.on && 'verification', s.volumes.length && 'volumes', s.pl.pool && s.pl.prefer && 'a preferred pool', s.pl.spread && 'spread'].filter(Boolean)
+        if (no.length) e[`s${i}.count`] = `A service on every node cannot use ${no.join(', ')}.`
+      }
       if (s.gpu.on && !(Number.isInteger(+s.gpu.count) && +s.gpu.count >= 1 && +s.gpu.count <= 8)) e[`s${i}.gpu`] = '1 to 8 GPUs per instance.'
       else if (s.gpu.on && s.gpu.vendor.trim() && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(s.gpu.vendor.trim().toLowerCase())) e[`s${i}.gpu`] = 'Vendor: letters, digits, - and _ (e.g. nvidia).'
       else if (s.gpu.on && (s.gpu.model.length > 100 || /["\\]/.test(s.gpu.model))) e[`s${i}.gpu`] = 'Model: up to 100 characters, no quotes or backslashes.'
@@ -759,7 +767,7 @@
       else if (src.token) b.source.token = src.token
     }
     b.services = services.map((s) => {
-      const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
+      const o = { name: s.name, count: s.global ? 1 : +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb, ...(s.global ? { mode: 'global' } : {}) }
       if (s.memmax.on && +s.memmax.mb > +s.memory_mb) o.memory_max_mb = +s.memmax.mb
       if (s.gpu.on) o.gpu = { count: +s.gpu.count, ...(s.gpu.vendor.trim() ? { vendor: s.gpu.vendor.trim().toLowerCase() } : {}), ...(s.gpu.model.trim() ? { model: s.gpu.model.trim() } : {}) }
       if (s.disk.on) o.disk_mb = +s.disk.mb
@@ -1408,7 +1416,7 @@
                   <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.tcp && s.web ? 'terminal' : s.web ? 'globe' : 'cpu'} /></span>
                   <span class="min-w-0">
                     <span class="block truncate text-[14.5px] font-semibold">{s.name || 'new service'}</span>
-                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `${[portSet(s.tcp_port) ? `TCP :${s.tcp_port}` : '', portSet(s.udp_port) ? `UDP :${s.udp_port}` : ''].filter(Boolean).join(' + ')} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.gpu.on ? ` · ${s.gpu.count} GPU` : ''}{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
+                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `${[portSet(s.tcp_port) ? `TCP :${s.tcp_port}` : '', portSet(s.udp_port) ? `UDP :${s.udp_port}` : ''].filter(Boolean).join(' + ')} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.global ? 'every node' : `${s.count}×`} · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.gpu.on ? ` · ${s.gpu.count} GPU` : ''}{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
                   </span>
                   {#if tried && Object.keys(errors).some((k) => k.startsWith(`s${i}.`))}<span class="ml-1 size-1.5 rounded-full bg-bad"></span>{/if}
                   <span class="ml-auto text-faint transition-transform {s.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
@@ -1449,8 +1457,9 @@
                       </Field>
                     </div>
                   {/if}
-                  <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
-                    <Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />
+                  <Field label="Instances" id={s.global ? `s${s.key}-global` : `s${s.key}-count`} error={err(`s${i}.count`)} hint={s.global ? 'One on every eligible node of its pool (log shippers, node exporters). No host access: it runs like any other service.' : s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
+                    {#if !s.global}<Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />{/if}
+                    <label class="mt-1.5 flex items-center gap-2 text-[13px]"><input type="checkbox" id="s{s.key}-global" bind:checked={s.global} /> Run on every node</label>
                   </Field>
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Size</p>

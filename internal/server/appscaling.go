@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -62,10 +63,14 @@ func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 			return nil, err
 		}
 	}
-	if _, _, err := s.nomad.Jobs().Info(a.ID, nil); isNotFound(err) {
+	if cur, _, err := s.nomad.Jobs().Info(a.ID, nil); isNotFound(err) {
 		a.FirstVersion = true
 	} else if err != nil {
 		return nil, err
+	} else if purged, err := s.switchJobType(a, cur); err != nil {
+		return nil, fmt.Errorf("switching the app's job to %s: %w", jobTypeOf(a), err)
+	} else if purged {
+		a.FirstVersion = true // replicated <-> global (global.go)
 	}
 	a.WaitLinks = s.startingLinks(a)
 	s.resolveAppDepends(a)
