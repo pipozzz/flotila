@@ -570,6 +570,8 @@ export const api = {
   importHeroku: (procfile, appJson, project, env, repo = '') => req('POST', `/api/import/heroku?project=${enc(project)}&environment=${enc(env)}&repo=${enc(repo)}`, { procfile, app_json: appJson }),
   // A Render Blueprint (render.yaml) → { project, yaml, warnings }. Changes nothing.
   importRender: (src, project, env, repo = '') => req('POST', `/api/import/render?project=${enc(project)}&environment=${enc(env)}&repo=${enc(repo)}`, src, { text: true }),
+  // Kubernetes manifests (YAML documents) → { project, yaml, warnings }. Changes nothing.
+  importKubernetes: (src, project, env) => req('POST', `/api/import/kubernetes?project=${enc(project)}&environment=${enc(env)}`, src, { text: true }),
 
   // Cloud accounts (admin): provider API tokens autoscaling groups use.
   clouds: () => req('GET', '/api/clouds'),

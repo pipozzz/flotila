@@ -110,6 +110,7 @@ var completions = map[string]*compSpec{
 		"docker-run": {flags: "project=project env=env o=file"},
 		"heroku":     {flags: "project=project env=env repo= branch= o=file", args: []string{"dir"}},
 		"render":     {flags: "f=file project=project env=env repo= branch= o=file", args: []string{"file"}},
+		"kubernetes": {flags: "f=file project=project env=env o=file", args: []string{"file"}},
 	}},
 	"templates": {subs: map[string]*compSpec{
 		"index":  {flags: "dir=dir key=file"},

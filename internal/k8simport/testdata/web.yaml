@@ -1,0 +1,260 @@
+# A web app: Deployment + Service + Ingress + ConfigMap + Secret, a worker
+# on the same image and env, an HPA.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-config
+  namespace: shop
+data:
+  RAILS_ENV: production
+  LOG_LEVEL: info
+  REDIS_URL: redis://redis.shop.svc.cluster.local:6379/0
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-conf
+  namespace: shop
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location / { proxy_pass http://127.0.0.1:3000; }
+      set $upstream "${HOST}";
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-files
+  namespace: shop
+data:
+  settings.yml: |
+    host: ${HOST}
+    cache: $(CACHE_PREFIX)
+  unused.txt: not mounted
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shop-secrets
+  namespace: shop
+type: Opaque
+data:
+  SECRET_KEY_BASE: c3VwZXItc2VjcmV0LWtleS1iYXNl # super-secret-key-base
+stringData:
+  STRIPE_API_KEY: sk_test_123
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shop-tls
+  namespace: shop
+type: kubernetes.io/tls
+stringData:
+  tls.crt: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+  tls.key: "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-web
+  namespace: shop
+  labels: {app.kubernetes.io/name: shop, app.kubernetes.io/component: web}
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: shop, tier: web}
+  template:
+    metadata:
+      labels: {app: shop, tier: web}
+    spec:
+      serviceAccountName: shop
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      nodeSelector:
+        pool: web
+      containers:
+        - name: shop
+          image: ghcr.io/acme/shop:1.4.2
+          args: ["bundle", "exec", "puma", "-C", "config/puma.rb"]
+          ports:
+            - {name: http, containerPort: 3000}
+            - {name: metrics, containerPort: 9394}
+          envFrom:
+            - configMapRef: {name: shop-config}
+          env:
+            - name: SECRET_KEY_BASE
+              valueFrom:
+                secretKeyRef: {name: shop-secrets, key: SECRET_KEY_BASE}
+            - name: STRIPE_API_KEY
+              valueFrom:
+                secretKeyRef: {name: shop-secrets, key: STRIPE_API_KEY}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: {fieldPath: metadata.name}
+            - name: CACHE_PREFIX
+              value: "$(RAILS_ENV)-cache"
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /up, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: {path: /up, port: http}
+            initialDelaySeconds: 20
+            failureThreshold: 5
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /app/tmp}
+            - {name: cache, mountPath: /app/cache}
+            - {name: files, mountPath: /app/config/settings.yml, subPath: settings.yml}
+            - {name: tls, mountPath: /etc/shop/tls, readOnly: true}
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - {name: nginx-conf, mountPath: /etc/nginx/conf.d}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: cache
+          emptyDir: {}
+        - name: nginx-conf
+          configMap: {name: nginx-conf}
+        - name: files
+          configMap: {name: shop-files, defaultMode: 0440}
+        - name: tls
+          secret:
+            secretName: shop-tls
+            items: [{key: tls.crt, path: cert.pem}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-worker
+  namespace: shop
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: shop, tier: worker}
+  template:
+    metadata:
+      labels: {app: shop, tier: worker}
+    spec:
+      containers:
+        - name: worker
+          image: ghcr.io/acme/shop:1.4.2
+          args: ["bundle", "exec", "sidekiq"]
+          envFrom:
+            - configMapRef: {name: shop-config}
+          env:
+            - name: SECRET_KEY_BASE
+              valueFrom:
+                secretKeyRef: {name: shop-secrets, key: SECRET_KEY_BASE}
+            - name: STRIPE_API_KEY
+              valueFrom:
+                secretKeyRef: {name: shop-secrets, key: STRIPE_API_KEY}
+            - name: CACHE_PREFIX
+              value: "$(RAILS_ENV)-cache"
+          livenessProbe:
+            exec:
+              command: ["pgrep", "-f", "sidekiq"]
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 500m, memory: 768Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: shop
+spec:
+  selector: {app: shop, tier: web}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+  namespace: shop
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: 20m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [shop.example.com, www.shop.example.com]
+      secretName: shop-tls
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shop
+                port: {name: http}
+    - host: www.shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shop
+                port: {number: 80}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: shop
+spec:
+  selector:
+    matchLabels: {app: redis}
+  template:
+    metadata:
+      labels: {app: redis}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7.4
+          ports: [{containerPort: 6379}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: shop
+spec:
+  selector: {app: redis}
+  ports: [{port: 6379}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shop-web
+  namespace: shop
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: shop-web}
+  minReplicas: 3
+  maxReplicas: 10

@@ -811,11 +811,15 @@ on stderr):
 flotila import compose -f docker-compose.yml -project shop -o flotila.yaml
 flotila import heroku . -env production -o flotila.yaml   # Procfile + app.json
 flotila import render render.yaml -project shop -o flotila.yaml
+flotila import kubernetes -f k8s/ -f extra.yaml -o flotila.yaml
+helm template shop ./chart | flotila import kubernetes -f - -project shop
 ```
 
 `heroku` and `render` take `-repo URL` and `-branch B` for code the files
-do not name (default: the directory's git remote and branch); see
-[Importing from Heroku and Render](/guide/import).
+do not name (default: the directory's git remote and branch);
+`kubernetes` reads files, directories or stdin (`-f -`) and names the
+project after the manifests' namespace unless `-project` does; see
+[Importing from Heroku, Render and Kubernetes](/guide/import).
 
 ## Snapshot keys
 

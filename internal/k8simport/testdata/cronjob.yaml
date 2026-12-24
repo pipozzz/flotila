@@ -1,0 +1,71 @@
+# CronJobs: one on the app's image (a cron entry of that app), one on
+# another image (an app of its own).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blog
+  namespace: blog
+spec:
+  selector:
+    matchLabels: {app: blog}
+  template:
+    metadata:
+      labels: {app: blog}
+    spec:
+      containers:
+        - name: blog
+          image: ghcr.io/acme/blog:3.1.0
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: APP_ENV, value: production}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: blog-sitemap
+  namespace: blog
+spec:
+  schedule: "CRON_TZ=Europe/Bratislava 30 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: sitemap
+              image: ghcr.io/acme/blog:3.1.0
+              command: ["./bin/blog"]
+              args: ["sitemap", "--ping"]
+              env:
+                - {name: APP_ENV, value: production}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: uptime-report
+  namespace: blog
+spec:
+  schedule: "@hourly"
+  suspend: true
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: report
+              image: curlimages/curl:8.10.1
+              command: ["sh", "-c", "curl -fsS http://blog.blog.svc.cluster.local:8080/healthz"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: blog
+  namespace: blog
+spec:
+  type: LoadBalancer
+  selector: {app: blog}
+  ports: [{port: 80, targetPort: 8080}]

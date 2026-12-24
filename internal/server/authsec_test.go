@@ -312,7 +312,7 @@ func TestSensitiveRouteRoles(t *testing.T) {
 	// and routes whose handler checks the role per object.
 	viewerWrites := map[string]bool{
 		"POST /api/plan": true, "POST /api/seal": true, "POST /api/import/compose": true, "POST /api/import/docker-run": true, "POST /api/import/heroku": true,
-		"POST /api/import/render": true, "POST /api/import/dotenv": true, "POST /api/projects/{project}/signatures/verify": true,
+		"POST /api/import/render": true, "POST /api/import/kubernetes": true, "POST /api/import/dotenv": true, "POST /api/projects/{project}/signatures/verify": true,
 		"POST /api/apps/{name}/template": true, "POST /api/projects/{project}/log-exclusions/preview": true,
 		"PUT /api/me/password": true, "PUT /api/me/contacts": true, "POST /api/me/contacts/test": true, "PUT /api/me/notifications": true,
 		"POST /api/me/oncall/calendar": true, "DELETE /api/me/oncall/calendar": true, "POST /api/me/tokens": true,

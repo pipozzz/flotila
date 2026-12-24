@@ -254,6 +254,12 @@ func (c *conv) taskName(w *appSvc, n string) string {
 // migrationRe tells a migration step by its name or command.
 var migrationRe = regexp.MustCompile(`(?i)migrat|db:(prepare|setup)|alembic|flyway|liquibase|goose|dbmate|schema:update`)
 
+// MigrationLike tells a migration step by its name or command line.
+func MigrationLike(s string) bool { return migrationRe.MatchString(s) }
+
+// SecretKey tells an env name that looks like it holds a secret.
+func SecretKey(k string) bool { return secretKeyRe.MatchString(k) }
+
 // releases turns restart: "no" services nobody waits for into their app's
 // release command, or leaves them as services with count 0.
 func (c *conv) releases(groups [][]*appSvc) [][]*appSvc {

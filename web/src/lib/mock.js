@@ -3636,7 +3636,7 @@ function systemMock(method, p, body) {
 // Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
 function readOnlyGate(method, p, url, body) {
   if (!sysState.read_only || method === 'GET') return
-  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/docker-run', '/api/import/heroku', '/api/import/render', '/api/import/dotenv', '/api/seal'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/docker-run', '/api/import/heroku', '/api/import/render', '/api/import/kubernetes', '/api/import/dotenv', '/api/seal'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState
@@ -3748,6 +3748,29 @@ function importRenderMock(src, url) {
   }
   const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
   return { project, yaml: `# flotila project ${project}, converted from a Render Blueprint: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
+}
+
+// Kubernetes import: Deployments and StatefulSets by name and image;
+// postgres/mysql/redis images databases. Simplified: the server reads
+// Services, Ingresses, ConfigMaps, Secrets, probes and the rest.
+function importKubernetesMock(src, url) {
+  if (typeof src !== 'string' || !/^kind:/m.test(src)) fail(400, 'no Kubernetes objects (kind, metadata.name) found')
+  const ns = src.match(/namespace:\s*["']?([a-z0-9-]+)/)?.[1]
+  const project = url.searchParams.get('project') || (ns && ns !== 'default' ? ns : '')
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(project)) fail(400, project ? `project name "${project}": lowercase letters, digits and single dashes, at most 30 characters` : 'project: give one (the manifests have no namespace to name it after)')
+  const env = url.searchParams.get('environment') || 'production'
+  const apps = {}, databases = {}, warnings = ['demo: a simplified conversion; the real one also converts Services, Ingresses, ConfigMaps, Secrets, probes, sidecars and CronJobs']
+  for (const doc of src.split(/^---\s*$/m)) {
+    const kind = doc.match(/^kind:\s*(\w+)/m)?.[1]
+    const name = doc.match(/name:\s*["']?([a-z0-9-]+)/)?.[1]
+    const image = doc.match(/image:\s*["']?([^\s"']+)/)?.[1]
+    if (!['Deployment', 'StatefulSet', 'DaemonSet'].includes(kind) || !name || !image) continue
+    const db = { postgres: 'postgres', mysql: 'mysql', mariadb: 'mariadb', redis: 'redis', mongo: 'mongodb' }[image.split('/').pop().split(':')[0]]
+    if (db) { databases[name] = { kind: db }; warnings.push(`${name}: data is not migrated: the flotila ${db} starts empty`); continue }
+    apps[name] = { image, services: [{ name: 'web', port: Number(doc.match(/containerPort:\s*(\d+)/)?.[1] ?? 0) || undefined }] }
+  }
+  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  return { project, yaml: `# flotila project ${project}, converted from Kubernetes manifests: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
 }
 
 // One-off runs: a non-interactive one succeeds a few seconds after it starts.
@@ -5272,6 +5295,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/import/heroku') return importHerokuMock(body, url)
   if (p === '/api/import/render') return importRenderMock(body, url)
+  if (p === '/api/import/kubernetes') return importKubernetesMock(body, url)
   if (p === '/api/import/dotenv') return dotenvPreviewMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/template-registries')) return templateRegistriesMock(method, p, body)

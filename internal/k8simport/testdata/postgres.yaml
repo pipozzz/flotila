@@ -1,0 +1,136 @@
+# A StatefulSet postgres with a headless Service and an API that reaches
+# it by its DNS name with the password from the same Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg
+  namespace: billing
+stringData:
+  POSTGRES_USER: billing
+  POSTGRES_PASSWORD: hunter2-billing
+  POSTGRES_DB: billing
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: billing
+spec:
+  clusterIP: None
+  selector: {app: postgres}
+  ports: [{name: pg, port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: billing
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      initContainers:
+        - name: fix-perms
+          image: busybox:1.36
+          command: ["sh", "-c", "chown -R 999:999 /var/lib/postgresql/data"]
+      containers:
+        - name: postgres
+          image: postgres:16.4
+          envFrom:
+            - secretRef: {name: pg}
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports: [{name: pg, containerPort: 5432}]
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+        - name: exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 20Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing-api
+  namespace: billing
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: billing-api}
+  template:
+    metadata:
+      labels: {app: billing-api}
+    spec:
+      containers:
+        - name: api
+          image: registry.example.com/billing/api:2.0.1
+          ports: [{containerPort: 8000}]
+          env:
+            - name: DB_HOST
+              value: postgres.billing.svc.cluster.local
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef: {name: pg, key: POSTGRES_DB}
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: {name: pg, key: POSTGRES_USER}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: pg, key: POSTGRES_PASSWORD}
+          readinessProbe:
+            tcpSocket: {port: 8000}
+          volumeMounts:
+            - {name: uploads, mountPath: /srv/uploads}
+      volumes:
+        - name: uploads
+          persistentVolumeClaim: {claimName: billing-uploads}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: billing-uploads
+  namespace: billing
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 5Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: billing-api
+  namespace: billing
+spec:
+  selector: {app: billing-api}
+  ports: [{port: 80, targetPort: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: billing
+  namespace: billing
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+    - host: example.com
+      http:
+        paths:
+          - path: /billing
+            pathType: Prefix
+            backend:
+              service: {name: billing-api, port: {number: 80}}

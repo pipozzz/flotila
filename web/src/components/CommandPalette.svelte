@@ -297,6 +297,7 @@
         nav('upload', 'Import from a docker run command', href.importCompose('', '', 'docker-run')),
         nav('upload', 'Import from Heroku (Procfile, app.json)', href.importCompose('', '', 'heroku')),
         nav('upload', 'Import from Render (render.yaml)', href.importCompose('', '', 'render')),
+        nav('upload', 'Import from Kubernetes (manifests, helm template)', href.importCompose('', '', 'kubernetes')),
       ],
     }
     const out = [nav('grid', 'Fleet overview', href.overview())]
