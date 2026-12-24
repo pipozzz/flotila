@@ -842,6 +842,66 @@ services:
 
 Edge nodes behind a cloud firewall need the UDP range opened there too.
 
+### Automatic edge ports
+
+A fixed port collides when the same app is deployed twice (a template, a
+second environment). `tcp_port: auto` and `udp_port: auto` ask the save
+for the lowest free port of the range instead; the app's record keeps the
+number it got, and saving `auto` again keeps it (unless another app has
+taken it meanwhile). A plan of `flotila.yaml` shows the port the save
+would give. In the app form, type `auto` into a public port field.
+
+```yaml
+services:
+  - name: mqtt
+    port: 1883
+    tcp_port: auto      # 10000-10999, picked at save
+```
+
+Templates saved from an app turn its edge ports into `auto`.
+
+### Extra ports
+
+An app that listens on more than one port in one process (a web UI and
+SMTP, a web page and an RTMP ingest, an app and its admin listener) keeps
+one `port` for HTTP and lists the others as the service's `extra_ports`:
+
+```yaml
+services:
+  - name: web
+    port: 8025                  # HTTP, domains, the health check
+    domains: [mail.example.com]
+    extra_ports:
+      - name: smtp              # inside the cluster only
+        port: 1025
+      - name: rtmp
+        port: 1935
+        tcp_port: auto          # also on every edge node (TCP)
+```
+
+<div v-pre>
+
+- Each extra port is a Consul service of its own,
+  `<app id>-<service>--<name>`: other apps reach it with the
+  [service address references](/guide/env#references)
+  `${{mail.web--smtp.HOSTPORT}}` (and `HOST`, `PORT`, `INTERNAL_URL`).
+- `tcp_port` / `udp_port` publish it at the edge like a TCP or UDP
+  service: the same range, and one port belongs to one service or extra
+  port in the cluster. The service's `allow_ips` applies to them.
+- No domain and no health check of their own: the service's check covers
+  the task. The edge forwards to every running instance.
+- Names: lowercase letters, digits and single dashes, at most 20
+  characters, unique in the service; at most 10 extra ports; a port is
+  neither the service's `port` nor another extra port's. The service needs
+  a `port`.
+- A repository config file (`source.config_path`) may list extra ports but
+  not their `tcp_port`/`udp_port`, which belong to the environment.
+- The app page shows them as chips, the Edge page lists published ones as
+  `<service>--<name>`; clones and environment copies get the lowest free
+  edge ports. The app form has them under the service's **Edge** group.
+
+</div>
+
 ## In front of the edge
 
 What sits between your users and the edge nodes: a CDN or a load balancer, and the DNS records that point at the nodes.

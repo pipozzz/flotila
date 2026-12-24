@@ -236,13 +236,12 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 		for j, dom := range sv.RedirectFrom {
 			sv.RedirectFrom[j] = domainParam(dom, "Redirect to "+sv.Name+" from")
 		}
-		if sv.TCPPort != 0 {
-			d.Notes = append(d.Notes, fmt.Sprintf("service %s: tcp_port %d is unique in the cluster: left out", sv.Name, sv.TCPPort))
-			sv.TCPPort = 0
-		}
-		if sv.UDPPort != 0 {
-			d.Notes = append(d.Notes, fmt.Sprintf("service %s: udp_port %d is unique in the cluster: left out", sv.Name, sv.UDPPort))
-			sv.UDPPort = 0
+		// Edge ports are unique in the cluster: each deploy takes a free one.
+		for _, slot := range sv.EdgePortSlots() {
+			if *slot.Port > 0 {
+				d.Notes = append(d.Notes, fmt.Sprintf("service %s: %s %d is unique in the cluster: auto", sv.Name, slot.Field(), *slot.Port))
+				*slot.Port = app.AutoPort
+			}
 		}
 		if len(sv.BasicAuth) > 0 {
 			d.Notes = append(d.Notes, "service "+sv.Name+": basic_auth (password hashes) left out")

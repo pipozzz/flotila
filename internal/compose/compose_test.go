@@ -443,3 +443,32 @@ func TestAppRefsInternal(t *testing.T) {
 		}
 	}
 }
+
+func TestExtraPorts(t *testing.T) {
+	src := `services:
+  mail:
+    image: axllent/mailpit:v1.21
+    ports: ["8025:8025", "1025:1025", "9229:9229"]
+  app:
+    image: ghcr.io/acme/app:1.0
+    environment:
+      SMTP: "mail:1025"
+`
+	pf, warns, err := Convert([]byte(src), "p", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(pf.Environments["production"].Apps["mail"]["services"])
+	if !strings.Contains(string(b), `"extra_ports":[{"name":"port-1025","port":1025}]`) {
+		t.Errorf("services %s", b)
+	}
+	if env := pf.Environments["production"].Apps["app"]["env"].(map[string]any); env["SMTP"] != "${{mail.web--port-1025.HOSTPORT}}" {
+		t.Errorf("SMTP = %v", env["SMTP"])
+	}
+	all := strings.Join(warns, "\n")
+	for _, w := range []string{"1025 added as extra_ports", "9229 dropped"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("no warning %q in\n%s", w, all)
+		}
+	}
+}

@@ -24,7 +24,7 @@ type refApp struct {
 	Name     string       `json:"name"`
 	EnvKeys  []string     `json:"env_keys"` // its own and its groups'
 	Keys     []string     `json:"keys"`     // built-in: URL, DOMAIN when it has a domain
-	Services []refService `json:"services"` // with a port: ${{app.svc.HOSTPORT}}
+	Services []refService `json:"services"` // with a port: ${{app.svc.HOSTPORT}}; extra ports as svc--name
 }
 
 type refDB struct {
@@ -112,6 +112,9 @@ func (s *Server) references(project, env string) (*referencesView, error) {
 			if sv.Port > 0 {
 				ra.Services = append(ra.Services, refService{Name: sv.Name, Port: sv.Port, Default: first})
 				first = false
+				for _, ep := range sv.ExtraPorts {
+					ra.Services = append(ra.Services, refService{Name: sv.Name + app.Sep + ep.Name, Port: ep.Port})
+				}
 			}
 		}
 		v.Apps = append(v.Apps, ra)

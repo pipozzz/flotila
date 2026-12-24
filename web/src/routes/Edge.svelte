@@ -203,7 +203,7 @@
           <p class="text-[12.5px] font-medium">TCP and UDP ports <span class="font-normal text-muted">(on every edge node)</span></p>
           <ul class="mt-1.5 grid gap-1 text-[12.5px]">
             {#each routes.tcp as t (`${t.protocol}:${t.port}:${t.app}`)}
-              <li><span class="mr-1 rounded bg-surface-3 px-1 text-[10.5px] font-semibold uppercase text-muted">{t.protocol ?? 'tcp'}</span><span class="mono font-medium">:{t.port}</span> → <a class="mono hover:text-accent" href={href.app(t.app)}>{short(t.app)}</a> <span class="text-faint">· {t.service}:{t.target_port}{t.allow_ips ? ` · ${t.allow_ips} IP rules` : ''}</span> <span class={t.running < t.count ? 'text-warn' : 'text-muted'}>{t.running}/{t.count}</span></li>
+              <li><span class="mr-1 rounded bg-surface-3 px-1 text-[10.5px] font-semibold uppercase text-muted">{t.protocol ?? 'tcp'}</span><span class="mono font-medium">:{t.port}</span> → <a class="mono hover:text-accent" href={href.app(t.app)}>{short(t.app)}</a> <span class="text-faint">· {t.service}{t.extra_port ? `--${t.extra_port}` : ''}:{t.target_port}{t.allow_ips ? ` · ${t.allow_ips} IP rules` : ''}</span> <span class={t.running < t.count ? 'text-warn' : 'text-muted'}>{t.running}/{t.count}</span></li>
             {/each}
           </ul>
         </div>

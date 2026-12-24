@@ -655,7 +655,8 @@ GET    /api/projects/{project}/pipeline  the release pipeline → {"project","pi
 GET    /api/projects/{project}/references?environment=e  what a value in that environment
                                  may reference, names only (viewer): {"apps":[{name,env_keys,keys
                                  (URL, DOMAIN),services:[{name,port,default}]}],"databases":[{name,
-                                 kind,keys}],"secret_stores":[{name,kind}],"address_keys"}; see
+                                 kind,keys}],"secret_stores":[{name,kind}],"address_keys"}; extra
+                                 ports are services named <service>--<name>; see
                                  [References](/guide/env#references)
 GET    /api/projects/{project}/env-groups  env groups: project, environment (none = every
                                  environment), name, description, env_keys, apps taking it
@@ -816,6 +817,13 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  per port whether TCP or UDP: 409 if taken, 422 when it equals
                                  the service's tcp_port; no health check unless "health" is
                                  set), "allow_ips"; see [Edge](/guide/edge#udp-services)
+                                 "tcp_port"/"udp_port":"auto" takes the lowest free port at save
+                                 (kept on later saves); see [Edge](/guide/edge#automatic-edge-ports)
+                                 a service with a port: "extra_ports":[{"name":"smtp","port":1025,
+                                 "tcp_port":10025|"auto","udp_port"}] (at most 10; Consul service
+                                 <app id>-<service>--<name>, ${{app.<service>--<name>.HOSTPORT}};
+                                 no domain or check; edge ports as above); see
+                                 [Edge](/guide/edge#extra-ports)
                                  every service: "start_timeout":"5m" (1m-30m, default 3m; at least
                                  10m on the app's first deploy), "deploy":{"strategy":"rolling"|"canary"|
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};

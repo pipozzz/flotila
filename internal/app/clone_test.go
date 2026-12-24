@@ -59,7 +59,7 @@ func TestDropSecretFiles(t *testing.T) {
 
 func TestEdgePorts(t *testing.T) {
 	sv := Service{TCPPort: 10053, UDPPort: 10054}
-	if got := sv.EdgePorts(); !sv.Layer4() || !slices.Equal(got, []EdgePort{{"tcp", 10053}, {"udp", 10054}}) || got[1].Field() != "udp_port" {
+	if got := sv.EdgePorts(); !sv.Layer4() || !slices.Equal(got, []EdgePort{{"tcp", 10053, "", 0}, {"udp", 10054, "", 0}}) || got[1].Field() != "udp_port" {
 		t.Fatalf("edge ports %v", got)
 	}
 	var web Service

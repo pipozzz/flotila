@@ -89,6 +89,7 @@ Optional:
 - `domains` (List of String)
 - `env` (Map of String, Sensitive) The service's own environment variables, over the app's env and env groups for this service only (e.g. a worker's QUEUE). Values may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}. flotila never returns values: a refresh detects added or removed keys, not changed values.
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
+- `extra_ports` (Attributes List) More ports the service listens on next to port (at most 10): each is reachable inside the cluster by ${{app.<service>--<name>.HOSTPORT}} and optionally published at the edge as TCP or UDP. No domain or health check of their own (docs: Extra ports). (see [below for nested schema](#nestedatt--services--extra_ports))
 - `files` (Attributes List) Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files). (see [below for nested schema](#nestedatt--services--files))
 - `gpu` (Attributes) GPUs each instance asks Nomad for (docs: Concepts, GPUs and ephemeral disk), from a node whose device plugin advertises them; saving is refused while no ready node has enough. (see [below for nested schema](#nestedatt--services--gpu))
 - `headers` (Attributes) Response headers the edge sets or removes on the service's responses (docs: Edge, Response headers). Needs domains; at most 20 set and removed together. (see [below for nested schema](#nestedatt--services--headers))
@@ -226,6 +227,20 @@ Optional:
 - `condition` (String) healthy (default: an instance passes its checks) or started (an instance is registered).
 - `database` (String) A linked database, by its name in the environment (not the full ID).
 - `service` (String) A service of this app, or of app; set service, app or database.
+
+
+<a id="nestedatt--services--extra_ports"></a>
+### Nested Schema for `services.extra_ports`
+
+Required:
+
+- `name` (String) The port's name: lowercase letters, digits and single dashes, at most 20 characters, unique in the service.
+- `port` (Number) The port in the container (1-65535, not the service's port).
+
+Optional:
+
+- `tcp_port` (Number) Publish it as plain TCP on every edge node at this port (10000-10999, unique in the cluster).
+- `udp_port` (Number) Publish it as UDP on every edge node at this port (10000-10999, unique in the cluster).
 
 
 <a id="nestedatt--services--files"></a>

@@ -263,7 +263,8 @@ func (s *Server) cloneApp(w http.ResponseWriter, r *http.Request) {
 	})...)
 	var tcpUsed map[int]string
 	for i := range c.Services {
-		for _, p := range []*int{&c.Services[i].TCPPort, &c.Services[i].UDPPort} {
+		for _, slot := range c.Services[i].EdgePortSlots() {
+			p := slot.Port
 			if *p == 0 {
 				continue
 			}
@@ -273,10 +274,12 @@ func (s *Server) cloneApp(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if *p, err = freeTCPPort(tcpUsed, newID); err != nil {
+			n, err := freeTCPPort(tcpUsed, newID)
+			if err != nil {
 				httpErr(w, 409, err)
 				return
 			}
+			*p = app.EdgePortNum(n)
 		}
 	}
 	if c.Builds() && c.Source.GitHub == "" && c.Source.Git == "" {

@@ -248,6 +248,7 @@ type tcpRoute struct {
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
 	Service     string `json:"service"`
+	Extra       string `json:"extra_port,omitempty"` // the extra port it publishes
 	Target      int    `json:"target_port"`
 	AllowIPs    int    `json:"allow_ips,omitempty"`
 	Running     int    `json:"running"`
@@ -285,11 +286,11 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 			}
 		}
 		for _, sv := range a.Services {
+			for _, p := range sv.EdgePorts() {
+				tcp = append(tcp, tcpRoute{Port: p.Port, Protocol: p.Proto, App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
+					Extra: p.Extra, Target: p.Target, AllowIPs: len(sv.AllowIPs), Running: running[sv.Name], Count: sv.Count})
+			}
 			if sv.Layer4() {
-				for _, p := range sv.EdgePorts() {
-					tcp = append(tcp, tcpRoute{Port: p.Port, Protocol: p.Proto, App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
-						Target: sv.Port, AllowIPs: len(sv.AllowIPs), Running: running[sv.Name], Count: sv.Count})
-				}
 				continue
 			}
 			for _, d := range sv.Domains {

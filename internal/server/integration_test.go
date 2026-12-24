@@ -22643,6 +22643,87 @@ envVarGroups:
 		}
 	})
 
+	run("extra ports", func(t *testing.T) {
+		// #659: a service's extra_ports: each its own Consul service named
+		// <app>-<svc>--<name>, referenced as ${{app.svc--name.HOSTPORT}},
+		// optionally at the edge with tcp_port "auto" picked at save.
+		root.t = t
+		const p = "itxp"
+		api, other, front := p+"--prod--api", p+"--prod--other", p+"--prod--front"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{front, other, api} {
+			defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		}
+		body := func(extra ...any) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web", "port": 80,
+				"count": 1, "cpu": 50, "memory_mb": 32, "extra_ports": extra}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+api, body(map[string]any{"name": "same", "port": 80}))
+		root.must(422, "PUT", "/api/apps/"+api, body(map[string]any{"name": "Bad_Name", "port": 81}))
+		root.must(422, "PUT", "/api/apps/"+api, body(map[string]any{"name": "a", "port": 81, "tcp_port": 80}))
+		alt := map[string]any{"name": "alt", "port": 8080, "tcp_port": "auto"}
+		smtp := map[string]any{"name": "smtp", "port": 1025}
+		root.must(200, "PUT", "/api/apps/"+api, body(alt, smtp))
+		v := root.must(200, "GET", "/api/apps/"+api, nil)
+		port, _ := get(v, "app", "services", 0, "extra_ports", 0, "tcp_port").(float64)
+		if port < app.TCPPortMin || port > app.TCPPortMax || get(v, "app", "services", 0, "extra_ports", 1, "tcp_port") != nil {
+			t.Fatalf("auto port: %v", get(v, "app", "services", 0, "extra_ports"))
+		}
+		// "auto" again keeps it; another app cannot take it.
+		root.must(200, "PUT", "/api/apps/"+api, body(alt, smtp))
+		if v := root.must(200, "GET", "/api/apps/"+api, nil); get(v, "app", "services", 0, "extra_ports", 0, "tcp_port") != port {
+			t.Fatalf("auto port moved: %v", get(v, "app", "services", 0, "extra_ports"))
+		}
+		root.must(409, "PUT", "/api/apps/"+other, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web",
+			"port": 80, "tcp_port": int(port), "count": 1, "cpu": 50, "memory_mb": 32}}})
+		root.must(200, "PUT", "/api/apps/"+other, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web",
+			"port": 80, "tcp_port": "auto", "count": 1, "cpu": 50, "memory_mb": 32}}})
+		ov := root.must(200, "GET", "/api/apps/"+other, nil)
+		if op := get(ov, "app", "services", 0, "tcp_port"); op == port || op == nil {
+			t.Fatalf("the other app's auto port: %v (api has %v)", op, port)
+		}
+		job, _, err := nc.Jobs().Info(api, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg := job.TaskGroups[0]
+		if len(tg.Services) != 3 || len(tg.Networks[0].DynamicPorts) != 3 {
+			t.Fatalf("services %d ports %+v", len(tg.Services), tg.Networks[0].DynamicPorts)
+		}
+		xs := tg.Services[1]
+		if xs.Name != api+"-web--alt" || xs.PortLabel != "x_alt" || len(xs.Checks) != 0 || !slices.Contains(xs.Tags, fmt.Sprintf("flotila.tcp=%d", int(port))) {
+			t.Fatalf("extra port service %+v", xs)
+		}
+		if ys := tg.Services[2]; ys.Name != api+"-web--smtp" || slices.Contains(ys.Tags, render.Tag) {
+			t.Fatalf("internal extra port %+v", ys)
+		}
+		worker := func(env map[string]string) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "env": env, "services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", "sleep 3600"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+front, worker(map[string]string{"SMTP": "${{api.web--nope.HOSTPORT}}"}))
+		root.must(200, "PUT", "/api/apps/"+front, worker(map[string]string{"SMTP": "smtp://${{api.web--smtp.HOSTPORT}}"}))
+		fj, _, err := nc.Jobs().Info(front, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tmpl string
+		for _, tp := range fj.TaskGroups[0].Tasks[len(fj.TaskGroups[0].Tasks)-1].Templates {
+			if *tp.DestPath == "secrets/addrs.env" {
+				tmpl = *tp.EmbeddedTmpl
+			}
+		}
+		if !strings.Contains(tmpl, `service "`+api+`-web--smtp"`) {
+			t.Fatalf("template %q", tmpl)
+		}
+		_, refs := root.call("GET", "/api/projects/"+p+"/references?environment=prod", nil)
+		if rb, _ := json.Marshal(refs); !strings.Contains(string(rb), `{"name":"web--smtp","port":1025}`) {
+			t.Fatalf("references %s", rb)
+		}
+		waitHealthy(t, root, "apps", api, 0)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -22699,7 +22780,7 @@ var itMove = map[string]int{
 	"valkey": 3, "qdrant": 3, "redis key browser": 3,
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
-	"apps domain": 2,
+	"apps domain": 2, "extra ports": 2,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.

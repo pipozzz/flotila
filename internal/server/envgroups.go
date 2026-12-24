@@ -248,8 +248,9 @@ func (r *envResolver) db(name string) (*app.Database, error) {
 
 // addrRef resolves ref when it is a reference to an app's service
 // address (app.AddrRefKeys): ${{api.HOSTPORT}} for the app's first
-// service with a port, unless the app has an env key of that name, or
-// ${{api.worker.HOSTPORT}} for a named service.
+// service with a port, unless the app has an env key of that name,
+// ${{api.worker.HOSTPORT}} for a named service, or
+// ${{api.web--smtp.HOSTPORT}} for an extra port of one.
 func (r *envResolver) addrRef(ref app.EnvRef) (app.AddrRef, bool, error) {
 	part, isKey := app.AddrRefKeys[ref.Key]
 	if ref.Service == "" && !isKey {
@@ -278,6 +279,16 @@ func (r *envResolver) addrRef(ref app.EnvRef) (app.AddrRef, bool, error) {
 		return app.AddrRef{}, false, fmt.Errorf("%s: a service's address has %s", ref, strings.Join(slices.Sorted(maps.Keys(app.AddrRefKeys)), ", "))
 	}
 	var sv *app.Service
+	if svc, extra := app.SplitExtraRef(ref.Service); extra != "" {
+		// ${{api.web--smtp.HOSTPORT}}: an extra port of a service.
+		if sv = t.Service(svc); sv == nil {
+			return app.AddrRef{}, false, fmt.Errorf("%s: app %q has no service %q", ref, ref.Name, svc)
+		}
+		if sv.ExtraPort(extra) == nil {
+			return app.AddrRef{}, false, fmt.Errorf("%s: service %s of app %q has no extra port %q", ref, svc, ref.Name, extra)
+		}
+		return app.AddrRef{Service: t.ExtraConsulName(svc, extra), Part: part, App: ref.Name, Svc: svc}, true, nil
+	}
 	if ref.Service != "" {
 		if sv = t.Service(ref.Service); sv == nil {
 			return app.AddrRef{}, false, fmt.Errorf("%s: app %q has no service %q", ref, ref.Name, ref.Service)

@@ -176,8 +176,14 @@
   const referrerPolicies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url']
   const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
   // A TCP / UDP service's public ports: an empty number input is off.
+  // "auto" asks the save for a free port of the range (templates use it).
   const portSet = (p) => p !== null && p !== undefined && p !== ''
-  const edgePorts = (x) => [x.tcp_port, x.udp_port].filter(portSet).map(Number)
+  const isAutoPort = (p) => String(p).trim().toLowerCase() === 'auto'
+  const edgePortOk = (p) => isAutoPort(p) || (/^\d+$/.test(String(p).trim()) && +p >= 10000 && +p <= 10999)
+  const edgePortBody = (p) => isAutoPort(p) ? 'auto' : +p
+  const fixedPorts = (ps) => ps.filter((p) => portSet(p) && !isAutoPort(p)).map(Number)
+  const edgePorts = (x) => fixedPorts([x.tcp ? x.tcp_port : null, x.tcp ? x.udp_port : null, ...(x.xp ?? []).flatMap((p) => [p.tcp, p.udp])])
+  const xpNameRe = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
   // autoscale.metric as form state (ScaleMetricFields) and back.
   const metricState = (m) => ({ kind: m?.queue ? 'queue' : m?.query ? 'query' : 'off', target: m?.target ?? 10,
     metric: m?.query?.metric ?? '', func: m?.query?.func ?? 'avg', quantile: m?.query?.quantile ?? 0.95, window: m?.query?.window_seconds ?? 0,
@@ -201,7 +207,9 @@
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
     rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
-    tcp: !!(s.tcp_port || s.udp_port), tcp_port: s.tcp_port ?? (s.udp_port ? null : 10000), udp_port: s.udp_port ?? null,
+    tcp: !!(s.tcp_port || s.udp_port), tcp_port: s.tcp_port ?? (s.udp_port ? null : 'auto'), udp_port: s.udp_port ?? null,
+    // Extra ports (extra_ports): name, container port, optional public TCP/UDP ports.
+    xp: (s.extra_ports ?? []).map((p) => ({ key: ++seq, name: p.name ?? '', port: p.port ?? '', tcp: p.tcp_port ?? '', udp: p.udp_port ?? '' })),
     pl: { pool: s.placement?.pool ?? '', prefer: !!s.placement?.prefer, spread: s.placement?.spread ?? '' },
     sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
@@ -454,15 +462,29 @@
       else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
       if (s.web && !s.tcp && s.slo.on && !s.slo.availOn && !s.slo.latOn) e[`s${i}.slo`] = 'Pick availability, latency or both.'
       else if (s.web && !s.tcp && s.slo.on && !(s.domains ?? []).length) e[`s${i}.slo`] = 'Objectives are measured at the edge: give the service a domain.'
+      // TCP and UDP ports share one range: a port belongs to one service.
+      const taken = (p) => !isAutoPort(p) && services.some((x, k) => k < i && x.web && edgePorts(x).includes(+p))
       if (s.web && s.tcp) {
-        // TCP and UDP ports share one range: a port belongs to one service.
-        const taken = (p) => services.some((x, k) => k < i && x.web && x.tcp && edgePorts(x).includes(+p))
         if (!portSet(s.tcp_port) && !portSet(s.udp_port)) e[`s${i}.tcp`] = 'Give a TCP port, a UDP port or both.'
-        else if (portSet(s.tcp_port) && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
+        else if (portSet(s.tcp_port) && !edgePortOk(s.tcp_port)) e[`s${i}.tcp`] = 'Public port 10000–10999, or auto.'
         else if (portSet(s.tcp_port) && taken(s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
-        if (portSet(s.udp_port) && !(s.udp_port >= 10000 && s.udp_port <= 10999)) e[`s${i}.udp`] = 'Public port 10000–10999.'
-        else if (portSet(s.udp_port) && +s.udp_port === +s.tcp_port && portSet(s.tcp_port)) e[`s${i}.udp`] = 'TCP and UDP need different public ports.'
+        if (portSet(s.udp_port) && !edgePortOk(s.udp_port)) e[`s${i}.udp`] = 'Public port 10000–10999, or auto.'
+        else if (portSet(s.udp_port) && !isAutoPort(s.udp_port) && +s.udp_port === +s.tcp_port && portSet(s.tcp_port)) e[`s${i}.udp`] = 'TCP and UDP need different public ports.'
         else if (portSet(s.udp_port) && taken(s.udp_port)) e[`s${i}.udp`] = 'Another service uses this port.'
+      }
+      if (s.web) {
+        const own = s.tcp ? fixedPorts([s.tcp_port, s.udp_port]) : []
+        s.xp.forEach((p, j) => {
+          const k = `s${i}.xp${j}`
+          if (!xpNameRe.test(p.name) || p.name.length > 20) e[k] = 'Name: lowercase letters, digits and single dashes, at most 20 characters.'
+          else if (s.xp.some((q, m) => m < j && q.name === p.name)) e[k] = 'Another extra port has this name.'
+          else if (!(Number.isInteger(+p.port) && +p.port >= 1 && +p.port <= 65535) || p.port === '') e[k] = 'Port: 1–65535.'
+          else if (+p.port === +s.port || s.xp.some((q, m) => m < j && +q.port === +p.port)) e[k] = 'The service or another extra port listens there.'
+          else if ([p.tcp, p.udp].some((x) => portSet(x) && !edgePortOk(x))) e[k] = 'Public ports: 10000–10999, or auto.'
+          else if (portSet(p.tcp) && portSet(p.udp) && !isAutoPort(p.tcp) && +p.tcp === +p.udp) e[k] = 'TCP and UDP need different public ports.'
+          else if ([p.tcp, p.udp].some((x) => portSet(x) && !isAutoPort(x) && (taken(x) || own.includes(+x) || s.xp.some((q, m) => m < j && fixedPorts([q.tcp, q.udp]).includes(+x))))) e[k] = 'Another service or port uses this public port.'
+        })
+        if (s.xp.length > 10) e[`s${i}.xps`] = 'At most 10 extra ports.'
       }
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
       if (s.gpu.on && !(Number.isInteger(+s.gpu.count) && +s.gpu.count >= 1 && +s.gpu.count <= 8)) e[`s${i}.gpu`] = '1 to 8 GPUs per instance.'
@@ -730,10 +752,12 @@
       })
       if (deps.length) o.depends_on = deps
       if (s.pl.pool || s.pl.spread) o.placement = { ...(s.pl.pool ? { pool: s.pl.pool } : {}), ...(s.pl.pool && s.pl.prefer ? { prefer: true } : {}), ...(s.pl.spread ? { spread: s.pl.spread } : {}) }
+      if (s.web && s.xp.length) o.extra_ports = s.xp.map((p) => ({ name: p.name, port: +p.port,
+        ...(portSet(p.tcp) ? { tcp_port: edgePortBody(p.tcp) } : {}), ...(portSet(p.udp) ? { udp_port: edgePortBody(p.udp) } : {}) }))
       if (s.web && s.tcp) {
         o.port = +s.port
-        if (portSet(s.tcp_port)) o.tcp_port = +s.tcp_port
-        if (portSet(s.udp_port)) o.udp_port = +s.udp_port
+        if (portSet(s.tcp_port)) o.tcp_port = edgePortBody(s.tcp_port)
+        if (portSet(s.udp_port)) o.udp_port = edgePortBody(s.udp_port)
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
       } else if (s.web) {
         o.port = +s.port; o.health_path = s.health_path || '/'
@@ -916,7 +940,7 @@
   // named like the guide's chapters. A group opens by itself when the
   // stored app sets something in it.
   const svcGroups = [
-    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'IP allowlist' : 'Path, access, headers, CORS, limits, client certificates, redirects, maintenance, sleeping' },
+    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'Extra ports, IP allowlist' : 'Extra ports, path, access, headers, CORS, limits, client certificates, redirects, maintenance, sleeping' },
     { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
     { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
     { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
@@ -931,6 +955,7 @@
     const add = (on, l) => { if (on) out.push(l) }
     const page = s.web && !s.tcp
     if (g === 'edge') {
+      add(s.web && s.xp.length, 'extra ports')
       if (s.web && s.tcp) add(s.allow_ips.length, 'IP allowlist')
       else if (s.web) {
         add(s.path.trim() && s.path.trim() !== '/', 'path'); add(s.redirect_from.length, 'redirect from'); add(s.allow_ips.length, 'IP allowlist')
@@ -1338,11 +1363,11 @@
                   </div>
                   {#if s.web && s.tcp}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)} hint="Where the service listens."><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
-                    <Field label="Public TCP port" id="s{s.key}-tcp" error={err(`s${i}.tcp`)} optional hint="Every edge node forwards it here, plain TCP. 10000–10999, one service per port in the cluster.">
-                      <input id="s{s.key}-tcp" class="input mono" type="number" min="10000" max="10999" bind:value={s.tcp_port} placeholder="none" aria-invalid={!!err(`s${i}.tcp`)} />
+                    <Field label="Public TCP port" id="s{s.key}-tcp" error={err(`s${i}.tcp`)} optional hint="Every edge node forwards it here, plain TCP. 10000–10999, one service per port in the cluster; auto takes a free one at save.">
+                      <input id="s{s.key}-tcp" class="input mono" inputmode="numeric" bind:value={s.tcp_port} placeholder="none" aria-invalid={!!err(`s${i}.tcp`)} />
                     </Field>
-                    <Field label="Public UDP port" id="s{s.key}-udp" error={err(`s${i}.udp`)} optional hint="UDP datagrams (DNS, game servers, WireGuard) from every edge node; not the TCP port's number.">
-                      <input id="s{s.key}-udp" class="input mono" type="number" min="10000" max="10999" bind:value={s.udp_port} placeholder="none" aria-invalid={!!err(`s${i}.udp`)} />
+                    <Field label="Public UDP port" id="s{s.key}-udp" error={err(`s${i}.udp`)} optional hint="UDP datagrams (DNS, game servers, WireGuard) from every edge node; not the TCP port's number. auto takes a free one.">
+                      <input id="s{s.key}-udp" class="input mono" inputmode="numeric" bind:value={s.udp_port} placeholder="none" aria-invalid={!!err(`s${i}.udp`)} />
                     </Field>
                   {:else if s.web}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
@@ -1376,6 +1401,25 @@
                     <p class="label">More settings</p>
                     {#if s.web}
                     <FormGroup {...gp(s, i, 'edge')} bind:open={s.grp.edge}>
+                      <div class="sm:col-span-2">
+                        <div class="mb-1.5 flex items-center justify-between">
+                          <p class="text-[13px] font-medium">Extra ports <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                          <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-xpadd" onclick={() => s.xp.push({ key: ++seq, name: '', port: '', tcp: '', udp: '' })}><Icon name="plus" class="size-3" />Port</button>
+                        </div>
+                        {#each s.xp as p, j (p.key)}
+                          <div class="mb-2 grid grid-cols-[minmax(0,1fr)_90px_90px_90px_auto] items-start gap-2">
+                            <input class="input mono" bind:value={p.name} maxlength="20" placeholder="smtp" aria-label="Extra port name" aria-invalid={!!err(`s${i}.xp${j}`)} autocomplete="off" />
+                            <input class="input mono" type="number" min="1" max="65535" bind:value={p.port} placeholder="1025" aria-label="Port in the container" title="Where the app listens" />
+                            <input class="input mono" inputmode="numeric" bind:value={p.tcp} placeholder="TCP" aria-label="Public TCP port of {p.name || 'the extra port'}" title="Public TCP port at the edge: 10000–10999 or auto (empty = inside the cluster only)" />
+                            <input class="input mono" inputmode="numeric" bind:value={p.udp} placeholder="UDP" aria-label="Public UDP port of {p.name || 'the extra port'}" title="Public UDP port at the edge: 10000–10999 or auto (empty = none)" />
+                            <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove extra port" onclick={() => s.xp.splice(j, 1)}><Icon name="x" /></button>
+                            {#if err(`s${i}.xp${j}`)}<p class="col-span-5 -mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.xp${j}`)}</p>{/if}
+                          </div>
+                        {:else}
+                          <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">One port only. An app that also listens elsewhere (SMTP next to a web UI, an RTMP ingest) gets an extra port: other apps reach it as <span class="mono">{'${{'}app.{s.name || 'web'}--name.HOSTPORT{'}}'}</span>, and a public TCP or UDP port publishes it at the edge.</p>
+                        {/each}
+                        {#if err(`s${i}.xps`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.xps`)}</p>{/if}
+                      </div>
                       {#if s.tcp}
                           <div class="sm:col-span-2">
                             <Field label="Allow only from" id="s{s.key}-tips" optional hint="IP addresses or CIDR ranges; the edge closes other connections. Empty = everyone.">

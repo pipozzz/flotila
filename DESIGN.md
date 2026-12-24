@@ -581,6 +581,30 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   changes on the nodes: the edge runs on the host network, Nomad's
   Docker driver publishes a task's ports for both TCP and UDP, and
   bootstrap.sh opens the range for UDP as well.
+- **Extra ports** (a service's `extra_ports`, #659): more ports of the
+  same app task, for images that listen on two ports in one process
+  (Mailpit's SMTP, Owncast's RTMP). Running the image twice as two
+  services would split state and double the memory; giving a service a
+  list of ports instead of one would touch every HTTP feature that means
+  "the port". So `port` stays the HTTP port (domains, health check, edge
+  features) and each extra port is a dynamic port of the group (label
+  `x_<name>`, Nomad labels take no dashes) with its own Consul service
+  `<app id>-<svc>--<name>` and no check: Consul then counts its instances
+  as passing while the task runs, and the service's own check is what
+  restarts or fails a deploy. `--` cannot occur in a service name, so the
+  name never meets another service's, and the reference syntax needed no
+  change: `${{app.svc--name.HOSTPORT}}` is the service segment
+  `svc--name`, split by the resolver. An extra port with a `tcp_port` or
+  `udp_port` gets the edge's tags on its own Consul service, so the
+  layer4 block needed no change; its ports join the one uniqueness map
+  through `Service.EdgePorts`.
+- **`tcp_port: auto`**: a template cannot know a free port, and a fixed one
+  collides on its second deploy. `app.EdgePortNum` reads `"auto"` as -1;
+  putApp (and plans, like `domains: [auto]`) replaces it before Validate
+  with the port the same setting (service, extra port, protocol) had in
+  the stored record, else the lowest free one. The record never keeps
+  `auto`, so the edge, exports and Terraform see numbers only. Two saves
+  racing for one port still meet `checkTCPPorts`' 409, as with fixed ports.
 - **DNS-01, any provider** (settings in Nomad variable `nomad/jobs/flotila-edge`):
   - `ACME_DNS` – default provider for all sites, e.g. `cloudflare {env.CF_API_TOKEN}`
   - `DNS_ZONES` – per-zone override, one `zone=provider config` per line;
@@ -2080,8 +2104,9 @@ settings becomes a param `x` whose default is `${x}` for the same reason.
 Linked databases are renamed after the instance (`shop-db` of `shop` is
 `${name}-db`, depends_on follows) and domains are required params with no
 default, since the current ones are taken. What names this app's place or
-holds secrets (tcp_port, basic_auth, env groups, a backup source) is left
-out with a note rather than copied into something another project deploys.
+holds secrets (basic_auth, env groups, a backup source) is left
+out with a note rather than copied into something another project deploys;
+edge ports become `auto`, so each deploy takes a free one.
 
 ### Projects as code
 Plan compares a canonical form of each app and database (defaults filled,
