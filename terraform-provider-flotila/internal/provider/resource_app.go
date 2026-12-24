@@ -101,6 +101,7 @@ type serviceModel struct {
 	Files        []fileModel       `tfsdk:"files"`
 	Health       *healthModel      `tfsdk:"health"`
 	Sidecars     []sidecarModel    `tfsdk:"sidecars"`
+	ExtraPorts   []extraPortModel  `tfsdk:"extra_ports"`
 	Env          types.Map         `tfsdk:"env"`
 }
 
@@ -715,6 +716,7 @@ type apiApp struct {
 		Metrics    *apiMetrics    `json:"metrics,omitempty"`
 		Files      []apiFile      `json:"files,omitempty"`
 		Sidecars   []apiSidecar   `json:"sidecars,omitempty"`
+		ExtraPorts []apiExtraPort `json:"extra_ports,omitempty"`
 		Check      *apiHealth     `json:"health,omitempty"`
 		WAF        *apiWAF        `json:"waf,omitempty"`
 		Headers    *apiHeaders    `json:"headers,omitempty"`
@@ -836,7 +838,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
 				}}},
-			"sidecars": sidecarsSchema(),
+			"sidecars":    sidecarsSchema(),
+			"extra_ports": extraPortsSchema(),
 			"env": schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
 				Description: "The service's own environment variables, over the app's env and env groups for this service only (e.g. a worker's QUEUE). Values may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}. flotila never returns values: a refresh detects added or removed keys, not changed values."},
 			"files": schema.ListNestedAttribute{Optional: true,
@@ -1154,6 +1157,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if len(s.Sidecars) > 0 {
 			sm["sidecars"] = sidecarsBody(ctx, s.Sidecars)
 		}
+		if len(s.ExtraPorts) > 0 {
+			sm["extra_ports"] = extraPortsBody(s.ExtraPorts)
+		}
 		var vols []any
 		for _, v := range s.Volumes {
 			vm := map[string]any{"name": v.Name.ValueString(), "path": v.Path.ValueString()}
@@ -1407,6 +1413,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm.Files = filesState(s.Files, p.Files)
 		sm.Sidecars = sidecarsState(s.Sidecars, p.Sidecars)
+		sm.ExtraPorts = extraPortsState(s.ExtraPorts, p.ExtraPorts)
 		// Env: keys from the API, values from the prior state.
 		priorEnv := strMap(ctx, p.Env)
 		senv := map[string]string{}

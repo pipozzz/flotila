@@ -161,9 +161,12 @@ What the template gets:
   Then a plain input's default is the app's current value; secret inputs
   never carry one. A saved template is readable by every user, so only
   include values that may be shared.
-- Left out, with a note: env groups (they belong to the project), a
-  `tcp_port` or `udp_port` (unique in the cluster), `basic_auth` (password hashes), a
-  backup of kind `postgres`/`volume` (its source), maintenance mode.
+- Left out, with a note: env groups (they belong to the project),
+  `basic_auth` (password hashes), a backup of kind `postgres`/`volume`
+  (its source), maintenance mode.
+- Edge ports (`tcp_port`, `udp_port`, those of extra ports) become
+  [`auto`](/guide/edge#automatic-edge-ports), with a note: each deploy of
+  the template takes a free port.
 
 Deploying the template gives an equivalent app under the new name.
 

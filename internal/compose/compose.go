@@ -801,6 +801,10 @@ func volString(v string) string {
 var nonHTTP = map[int]bool{22: true, 25: true, 53: true, 443: true, 465: true, 587: true, 993: true, 995: true,
 	1883: true, 3306: true, 5432: true, 6379: true, 9229: true, 11211: true, 27017: true, 5672: true}
 
+// debugPorts are debuggers' ports (node --inspect, JDWP, delve): not
+// kept as extra ports.
+var debugPorts = map[int]bool{9229: true, 5005: true, 2345: true}
+
 // containerPort reads a port entry: "8080:80", "127.0.0.1:8080:80/tcp",
 // "80", {target: 80}. 0 when it is not one TCP port.
 func containerPort(v any) (int, string) {
@@ -979,7 +983,26 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 	case a.svc.Port == 0 && len(ports) > 0:
 		c.warn(n, "ports %s are not HTTP: flotila only routes HTTP to domains, so this service runs without a port (a worker)", strings.Join(dropped, ", "))
 	case len(dropped) > 0:
-		c.warn(n, "flotila routes one HTTP port per service: %d is used, %s dropped", a.svc.Port, strings.Join(dropped, ", "))
+		// The others become extra ports, reachable inside the cluster by
+		// ${{<app>.<service>--port-<n>.HOSTPORT}} and at the edge with a
+		// tcp_port; debuggers' ports are dropped.
+		var kept, gone []string
+		for _, p := range ports {
+			switch {
+			case p == a.svc.Port:
+			case debugPorts[p] || len(a.svc.ExtraPorts) >= app.MaxExtraPorts:
+				gone = append(gone, strconv.Itoa(p))
+			default:
+				a.svc.ExtraPorts = append(a.svc.ExtraPorts, app.ExtraPort{Name: "port-" + strconv.Itoa(p), Port: p})
+				kept = append(kept, strconv.Itoa(p))
+			}
+		}
+		if len(kept) > 0 {
+			c.warn(n, "flotila routes one HTTP port per service: %d is used; %s added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)", a.svc.Port, strings.Join(kept, ", "))
+		}
+		if len(gone) > 0 {
+			c.warn(n, "flotila routes one HTTP port per service: %d is used, %s dropped", a.svc.Port, strings.Join(gone, ", "))
+		}
 	}
 	if a.svc.Port == 0 && len(a.svc.Domains) > 0 {
 		c.warn(n, "domains %s dropped: no HTTP port found (set port)", strings.Join(a.svc.Domains, ", "))
@@ -1522,24 +1545,29 @@ func (c *conv) appRefs(a *appSvc, key, v string, byCompose map[string]*appSvc) s
 			c.warn(a.compose, "%s=%q points at the service %s, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}", key, v, other)
 			return v
 		}
-		ref := func(k string) string { return "${{" + t.app + "." + t.svc.Name + "." + k + "}}" }
-		checkPort := func(p string) {
+		ref := func(svc, k string) string { return "${{" + t.app + "." + svc + "." + k + "}}" }
+		// svcFor is the service (or service--extra port) behind port p.
+		svcFor := func(p string) string {
 			if p != "" && p != strconv.Itoa(t.svc.Port) {
+				for _, ep := range t.svc.ExtraPorts {
+					if strconv.Itoa(ep.Port) == p {
+						return t.svc.Name + app.Sep + ep.Name
+					}
+				}
 				c.warn(a.compose, "%s: port %s of %s is not its service port %d: flotila gives a service one port", key, p, other, t.svc.Port)
 			}
+			return t.svc.Name
 		}
 		var nv string
 		switch {
 		case bareHost:
-			nv = ref("HOST")
+			nv = ref(t.svc.Name, "HOST")
 		case hostPort != nil:
-			checkPort(hostPort[1])
-			nv = ref("HOSTPORT")
+			nv = ref(svcFor(hostPort[1]), "HOSTPORT")
 		default:
 			nv = urlRe.ReplaceAllStringFunc(v, func(m string) string {
 				sm := urlRe.FindStringSubmatch(m)
-				checkPort(sm[2])
-				return "//" + ref("HOSTPORT") + sm[3]
+				return "//" + ref(svcFor(sm[2]), "HOSTPORT") + sm[3]
 			})
 		}
 		c.warn(a.compose, "%s pointed at %s on the compose network: it now takes the address of %s's service %s (%s), resolved on the node", key, other, t.app, t.svc.Name, nv)

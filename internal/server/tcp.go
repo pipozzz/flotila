@@ -66,3 +66,49 @@ func freeTCPPort(used map[int]string, owner string) (int, error) {
 	}
 	return 0, errNoTCPPort
 }
+
+// resolveAutoPorts replaces "auto" edge ports (tcp_port, udp_port, an
+// extra port's) with the port the same setting had in old, or else the
+// lowest free one of the range (putApp before Validate, and plans).
+func (s *Server) resolveAutoPorts(a, old *app.App) error {
+	if !a.HasAutoPort() {
+		return nil
+	}
+	used, err := s.tcpPorts(a.ID)
+	if err != nil {
+		return err
+	}
+	return assignAutoPorts(a, old, used)
+}
+
+// assignAutoPorts gives a's "auto" edge ports their port, used being the
+// ports of the other apps (marked as it goes).
+func assignAutoPorts(a, old *app.App, used map[int]string) error {
+	// The app's own fixed ports are taken too.
+	for _, sv := range a.Services {
+		for _, p := range sv.EdgePorts() {
+			used[p.Port] = a.ID
+		}
+	}
+	for i := range a.Services {
+		sv := &a.Services[i]
+		for _, slot := range sv.EdgePortSlots() {
+			if *slot.Port != app.AutoPort {
+				continue
+			}
+			if p := app.OldEdgePort(old, sv.Name, slot); p > 0 {
+				if _, taken := used[p]; !taken {
+					used[p] = a.ID
+					*slot.Port = app.EdgePortNum(p)
+					continue
+				}
+			}
+			p, err := freeTCPPort(used, a.ID)
+			if err != nil {
+				return err
+			}
+			*slot.Port = app.EdgePortNum(p)
+		}
+	}
+	return nil
+}

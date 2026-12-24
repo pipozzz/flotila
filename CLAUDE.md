@@ -1626,6 +1626,20 @@ form and the registry step: `PUT /api/registry` with
 for health ok; the Overview checklist reads "Make it production-ready"
 after the first app; `server/setup.go`, `Setup.svelte`,
 `SetupChecklist.svelte`, docs/guide/getting-started.md#first-run-setup);
+extra ports per service (#659: a service's `extra_ports`
+`[{name, port, tcp_port?, udp_port?}]`, the service needs a `port`; each a
+dynamic port `x_<name>` and a Consul service `<app id>-<svc>--<name>` without
+a check (tag `flotila.extra=<name>`, the edge's tags + the service's
+`allow_ips` only with an edge port), referenced as
+`${{app.svc--name.HOSTPORT}}` (`app.SplitExtraRef`), listed as `svc--name`
+by the references API; edge ports in `EdgePorts` (one uniqueness map), the
+Edge page's `extra_port`; repo config may not set their edge ports; compose
+import turns other ports into `port-<n>` extra ports; `tcp_port`/`udp_port`
+`"auto"` (`app.EdgePortNum`, -1) resolved by `resolveAutoPorts` in putApp and
+plans to the setting's old port or the lowest free one, templates saved from
+an app use it; Edge group of the service form, chips on the app page,
+Terraform `services.extra_ports`; `app/extraports.go`, `server/tcp.go`,
+`render/extraports_test.go`, docs/guide/edge.md#extra-ports);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

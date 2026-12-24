@@ -40,6 +40,9 @@ const (
 	TCPTag = "flotila.tcp="
 	// UDPTag: "flotila.udp=<port>", a UDP service the edge listens for.
 	UDPTag = "flotila.udp="
+	// ExtraTag: "flotila.extra=<name>", the Consul service of an extra
+	// port of an app's service (app.ExtraPort).
+	ExtraTag = "flotila.extra="
 	// CanaryTag marks the new instances of a canary or blue-green service
 	// while they wait for promotion (Nomad's canary_tags); the edge gives
 	// them the service's canary weight (meta flotila_weight, or the edge
@@ -219,7 +222,12 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 
 	if sv.Port > 0 {
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "http", To: sv.Port}}}}
-		task.SetConfig("ports", []string{"http"})
+		labels := []string{"http"}
+		for _, ep := range sv.ExtraPorts {
+			tg.Networks[0].DynamicPorts = append(tg.Networks[0].DynamicPorts, api.Port{Label: ExtraPortLabel(ep.Name), To: ep.Port})
+			labels = append(labels, ExtraPortLabel(ep.Name))
+		}
+		task.SetConfig("ports", labels)
 		tags := []string{Tag}
 		for _, d := range sv.Domains {
 			tags = append(tags, DomainTag+d)
@@ -237,12 +245,12 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			Timeout:  3 * time.Second,
 		}
 		if sv.TCPPort > 0 {
-			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort))
+			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort.Int()))
 			check = api.ServiceCheck{Type: "tcp", Interval: CheckInterval, Timeout: 3 * time.Second}
 		}
 		checks := []api.ServiceCheck{check}
 		if sv.UDPPort > 0 {
-			tags = append(tags, UDPTag+strconv.Itoa(sv.UDPPort))
+			tags = append(tags, UDPTag+strconv.Itoa(sv.UDPPort.Int()))
 			if sv.TCPPort == 0 {
 				// Nomad and Consul cannot check UDP: without a check of its
 				// own, an instance counts as healthy while it runs.
@@ -272,6 +280,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			Tags:     tags,
 			Checks:   checks,
 		}}
+		tg.Services = append(tg.Services, extraPortServices(a, &sv)...)
 	} else if sv.Check != nil {
 		// A worker with a command check: a Consul service without a port
 		// or the edge's tag carries the script check.
@@ -1006,4 +1015,40 @@ func OTelEnv(a *app.App, service string) map[string]string {
 		"OTEL_RESOURCE_ATTRIBUTES": fmt.Sprintf("flotila.project=%s,flotila.environment=%s,flotila.app=%s,flotila.service=%s,deployment.environment.name=%s",
 			a.Project, a.Environment, a.Name, service, a.Environment),
 	}
+}
+
+// ExtraPortLabel is the Nomad port label of an extra port (labels take
+// letters, digits and underscores; names never hold "_", so it is unique).
+func ExtraPortLabel(name string) string {
+	return "x_" + strings.ReplaceAll(name, "-", "_")
+}
+
+// extraPortServices are the Consul services of the service's extra ports
+// (app.ExtraPort): no check of their own (the service's covers the task),
+// the edge's tags only for a port published at the edge, with the
+// service's allow_ips.
+func extraPortServices(a *app.App, sv *app.Service) []*api.Service {
+	var out []*api.Service
+	for _, ep := range sv.ExtraPorts {
+		s := &api.Service{
+			Name:      a.ExtraConsulName(sv.Name, ep.Name),
+			PortLabel: ExtraPortLabel(ep.Name),
+			Provider:  "consul",
+			Tags:      []string{ExtraTag + ep.Name},
+		}
+		if ep.TCPPort > 0 || ep.UDPPort > 0 {
+			s.Tags = append(s.Tags, Tag)
+			if ep.TCPPort > 0 {
+				s.Tags = append(s.Tags, TCPTag+strconv.Itoa(ep.TCPPort.Int()))
+			}
+			if ep.UDPPort > 0 {
+				s.Tags = append(s.Tags, UDPTag+strconv.Itoa(ep.UDPPort.Int()))
+			}
+			if len(sv.AllowIPs) > 0 {
+				s.Meta = map[string]string{"flotila_allow": strings.Join(sv.AllowIPs, " ")}
+			}
+		}
+		out = append(out, s)
+	}
+	return out
 }

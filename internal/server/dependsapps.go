@@ -209,6 +209,9 @@ func (s *Server) resolveAppDepends(a *app.App) {
 	own := map[string]bool{}
 	for _, sv := range a.Services {
 		own[a.ConsulName(sv.Name)] = true
+		for _, ep := range sv.ExtraPorts {
+			own[a.ExtraConsulName(sv.Name, ep.Name)] = true
+		}
 	}
 	starting := map[string]*api.Job{} // app name -> its job while starting
 	for _, r := range refs {

@@ -108,6 +108,17 @@ func ApplyRepoConfig(a *App, raw []byte) (*App, *RepoConfigState, error) {
 			if _, ok := in["env"]; ok {
 				return nil, nil, fmt.Errorf("service %s: env may hold secrets; set a service's env in flotila, not in the repository", name)
 			}
+			if raw, ok := in["extra_ports"]; ok {
+				var eps []map[string]json.RawMessage
+				json.Unmarshal(raw, &eps)
+				for _, ep := range eps {
+					for _, f := range []string{"tcp_port", "udp_port"} {
+						if _, ok := ep[f]; ok {
+							return nil, nil, fmt.Errorf("service %s: extra_ports: %s belongs to the environment; set it in flotila, not in the repository", name, f)
+						}
+					}
+				}
+			}
 			j := slices.IndexFunc(out.Services, func(sv Service) bool { return sv.Name == name })
 			base := map[string]json.RawMessage{}
 			if j >= 0 {
@@ -131,6 +142,12 @@ func ApplyRepoConfig(a *App, raw []byte) (*App, *RepoConfigState, error) {
 				return nil, nil, fmt.Errorf("service %s: %v", name, err)
 			}
 			if j >= 0 {
+				// Edge ports of extra ports stay as flotila has them.
+				for k := range sv.ExtraPorts {
+					if prev := out.Services[j].ExtraPort(sv.ExtraPorts[k].Name); prev != nil {
+						sv.ExtraPorts[k].TCPPort, sv.ExtraPorts[k].UDPPort = prev.TCPPort, prev.UDPPort
+					}
+				}
 				out.Services[j] = sv
 			} else {
 				out.Services = append(out.Services, sv)

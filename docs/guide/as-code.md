@@ -139,7 +139,9 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   `MEILI_MASTER_KEY` next to `MEILI_HOST` or `MEILI_URL`) leave `env` too.
 - Other services become apps: image, command (a string is split into words;
   one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
-  port, `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
+  port (its other ports become [extra ports](/guide/edge#extra-ports)
+  `port-<n>`, which other services' `host:port` values then reference;
+  debugger ports 9229, 5005 and 2345 are dropped), `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
   memory_mb (MiB; a smaller `reservations.memory` or `mem_reservation`
   becomes memory_mb and the limit
   [memory_max_mb](/guide/concepts#memory-above-the-reservation), with a

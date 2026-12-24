@@ -98,6 +98,7 @@ A value may contain `${{name.KEY}}`: `name` is an app or a database of the
 | `${{olap.NATIVE_URL}}`, `NATIVE_HOSTPORT` | a ClickHouse service's native TCP protocol (`clickhouse://`, port 9000 inside) |
 | `${{api.HOSTPORT}}`, `HOST`, `PORT`, `INTERNAL_URL` | the address of `api`'s first service with a port, inside the cluster (`INTERNAL_URL` is `http://host:port`) |
 | `${{api.worker.HOSTPORT}}` | the same of the service `worker` of `api` |
+| `${{api.web--smtp.HOSTPORT}}` | the same of the [extra port](/guide/edge#extra-ports) `smtp` of `api`'s service `web` |
 
 ```json
 {"env": {

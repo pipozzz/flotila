@@ -33,7 +33,10 @@ export function refEntries(refs, { self = '', where = 'env' } = {}) {
       }
     }
     for (const s of a.services ?? []) {
-      for (const k of refs.address_keys ?? []) out.push({ group, ref: ref(a.name, k, s.name), label: `${s.name}.${k}`, note: `address of service ${s.name} (port ${s.port}), rendered on the node` })
+      // Extra ports come as "<service>--<port name>" (app.ExtraPort).
+      const [sv, xp] = s.name.split('--')
+      const what = xp ? `extra port ${xp} of service ${sv}` : `service ${s.name}`
+      for (const k of refs.address_keys ?? []) out.push({ group, ref: ref(a.name, k, s.name), label: `${s.name}.${k}`, note: `address of ${what} (port ${s.port}), rendered on the node` })
     }
   }
   for (const d of refs.databases ?? []) {

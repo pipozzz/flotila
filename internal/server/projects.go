@@ -879,7 +879,8 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		for i := range c.Services {
 			// A TCP or UDP service gets its own ports, as web services get
 			// their own domains.
-			for _, p := range []*int{&c.Services[i].TCPPort, &c.Services[i].UDPPort} {
+			for _, slot := range c.Services[i].EdgePortSlots() {
+				p := slot.Port
 				if *p == 0 {
 					continue
 				}
@@ -888,9 +889,11 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 						return nil, 502, err
 					}
 				}
-				if *p, err = freeTCPPort(tcpUsed, newID(a.Name)); err != nil {
+				n, err := freeTCPPort(tcpUsed, newID(a.Name))
+				if err != nil {
 					return nil, 409, err
 				}
+				*p = app.EdgePortNum(n)
 			}
 		}
 		c.Databases = nil

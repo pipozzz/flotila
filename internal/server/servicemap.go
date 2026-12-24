@@ -158,7 +158,7 @@ func (s *Server) buildServiceMap(ctx context.Context, id identity, p *app.Projec
 		n := mapNode{ID: a.ID, Kind: "app", Name: a.Name, Environment: a.Environment, Detail: a.Image}
 		want, have := 0, 0
 		for _, sv := range a.Services {
-			ms := mapService{Name: sv.Name, Domains: sv.Domains, TCPPort: sv.TCPPort, UDPPort: sv.UDPPort, Count: sv.Count, Running: running[sv.Name],
+			ms := mapService{Name: sv.Name, Domains: sv.Domains, TCPPort: sv.TCPPort.Int(), UDPPort: sv.UDPPort.Int(), Count: sv.Count, Running: running[sv.Name],
 				Internal: len(sv.Domains) == 0 && !sv.Layer4()}
 			n.Services = append(n.Services, ms)
 			want += sv.Count

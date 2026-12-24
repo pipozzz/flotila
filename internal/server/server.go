@@ -1164,6 +1164,14 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.resolveAutoPorts(&a, old); err != nil {
+		code := 502
+		if errors.Is(err, errNoTCPPort) {
+			code = 409
+		}
+		httpErr(w, code, err)
+		return
+	}
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)
 		return

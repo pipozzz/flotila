@@ -26,9 +26,10 @@ func addrApp(name string, env map[string]string, svcs ...app.Service) *app.App {
 
 func TestResolveAddrRefs(t *testing.T) {
 	api := addrApp("api", map[string]string{"PORT": "8080", "TOKEN": "t0k"},
-		app.Service{Name: "worker"}, app.Service{Name: "web", Port: 8080}, app.Service{Name: "grpc", Port: 9090})
+		app.Service{Name: "worker"}, app.Service{Name: "web", Port: 8080, ExtraPorts: []app.ExtraPort{{Name: "smtp", Port: 1025}}}, app.Service{Name: "grpc", Port: 9090})
 	top := addrApp("front", map[string]string{
 		"API":      "http://${{api.HOSTPORT}}/v1?t=${{api.TOKEN}}",
+		"SMTP":     "${{api.web--smtp.HOST}}:${{ api.web--smtp.PORT }}",
 		"GRPC":     "${{api.grpc.HOSTPORT}}",
 		"API_PORT": "${{api.PORT}}", // the app's env wins over the address
 		"PLAIN":    "x",
@@ -40,6 +41,9 @@ func TestResolveAddrRefs(t *testing.T) {
 	}
 	if len(links) != 0 || env["PLAIN"] != "x" || env["API_PORT"] != "8080" || env["API"] != "" || env["GRPC"] != "" {
 		t.Fatalf("env %v links %v", env, links)
+	}
+	if m := addrs["SMTP"]; m == nil || len(m.Refs) != 2 || m.Refs[0] != (app.AddrRef{Service: "s--production--api-web--smtp", Part: "host", App: "api", Svc: "web"}) || m.Refs[1].Part != "port" {
+		t.Fatalf("SMTP %+v", m)
 	}
 	a := addrs["API"]
 	if a == nil || len(a.Refs) != 1 || a.Refs[0] != (app.AddrRef{Service: "s--production--api-web", Part: "hostport", App: "api", Svc: "web"}) ||
@@ -64,6 +68,8 @@ func TestResolveAddrRefErrors(t *testing.T) {
 	for v, want := range map[string]string{
 		"${{api.worker.HOST}}": "has no port",
 		"${{api.nope.HOST}}":   `has no service "nope"`,
+		"${{api.web--x.HOST}}": `has no extra port "x"`,
+		"${{api.no--x.HOST}}":  `has no service "no"`,
 		"${{api.web.URL}}":     "a service's address has HOST, HOSTPORT, INTERNAL_URL, PORT",
 		"${{bg.HOSTPORT}}":     "has no service with a port",
 		"${{gone.web.HOST}}":   `no app "gone"`,

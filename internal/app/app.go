@@ -200,13 +200,17 @@ type Service struct {
 	ErrorPages  map[string]string `json:"error_pages,omitempty"`
 	// TCPPort publishes Port as plain TCP on every edge node instead of
 	// HTTP (SSH, MQTT, a database): TCPPortMin-TCPPortMax, unique in the
-	// cluster. allow_ips applies; domains and basic auth do not.
-	TCPPort int `json:"tcp_port,omitempty"`
+	// cluster. allow_ips applies; domains and basic auth do not. "auto"
+	// takes a free port of the range at save (extraports.go).
+	TCPPort EdgePortNum `json:"tcp_port,omitempty"`
 	// UDPPort publishes Port as UDP on every edge node (game servers, DNS,
 	// WireGuard): the same range, unique in the cluster and never a port
 	// a TCP service holds. allow_ips applies; domains and basic auth do
 	// not. Without a health check of its own the service has none.
-	UDPPort int `json:"udp_port,omitempty"`
+	UDPPort EdgePortNum `json:"udp_port,omitempty"`
+	// ExtraPorts: more ports the app task listens on, each its own Consul
+	// service, optionally at the edge (extraports.go).
+	ExtraPorts []ExtraPort `json:"extra_ports,omitempty"`
 	// Deploy: rolling (default), canary or blue_green (deploy.go).
 	Deploy *DeployStrategy `json:"deploy,omitempty"`
 	// SleepAfter (a service with domains): scale it to 0 after this long
@@ -552,8 +556,8 @@ func (sv *Service) validate() []error {
 	}
 	if sv.TCPPort != 0 {
 		switch {
-		case sv.TCPPort < TCPPortMin || sv.TCPPort > TCPPortMax:
-			errs = append(errs, fmt.Errorf(pre+"tcp_port must be %d-%d", TCPPortMin, TCPPortMax))
+		case validEdgePort(pre, "tcp_port", sv.TCPPort) != nil:
+			errs = append(errs, validEdgePort(pre, "tcp_port", sv.TCPPort))
 		case sv.Port == 0:
 			errs = append(errs, errors.New(pre+"tcp_port needs a port"))
 		case len(sv.Domains) > 0 || len(sv.BasicAuth) > 0 || len(sv.RedirectFrom) > 0:
@@ -564,11 +568,11 @@ func (sv *Service) validate() []error {
 	}
 	if sv.UDPPort != 0 {
 		switch {
-		case sv.UDPPort < TCPPortMin || sv.UDPPort > TCPPortMax:
-			errs = append(errs, fmt.Errorf(pre+"udp_port must be %d-%d", TCPPortMin, TCPPortMax))
+		case validEdgePort(pre, "udp_port", sv.UDPPort) != nil:
+			errs = append(errs, validEdgePort(pre, "udp_port", sv.UDPPort))
 		case sv.Port == 0:
 			errs = append(errs, errors.New(pre+"udp_port needs a port"))
-		case sv.UDPPort == sv.TCPPort:
+		case sv.UDPPort > 0 && sv.UDPPort == sv.TCPPort:
 			errs = append(errs, errors.New(pre+"udp_port and tcp_port must differ"))
 		case len(sv.Domains) > 0 || len(sv.BasicAuth) > 0 || len(sv.RedirectFrom) > 0:
 			errs = append(errs, errors.New(pre+"a UDP service has no domains, basic_auth or redirect_from"))
@@ -576,6 +580,7 @@ func (sv *Service) validate() []error {
 			errs = append(errs, errors.New(pre+"requests_per_second needs domains"))
 		}
 	}
+	errs = append(errs, sv.validateExtraPorts(pre)...)
 	errs = append(errs, sv.validateHealth(pre)...)
 	if sv.Count < 0 || sv.Count > 100 {
 		errs = append(errs, errors.New(pre+"count must be 0-100"))
