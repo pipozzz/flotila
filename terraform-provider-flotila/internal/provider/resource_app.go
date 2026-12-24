@@ -55,6 +55,7 @@ type volumeModel struct {
 	Path types.String `tfsdk:"path"`
 	UID  types.Int64  `tfsdk:"uid"`
 	Seed types.Bool   `tfsdk:"seed"`
+	From types.String `tfsdk:"from"`
 }
 
 type serviceModel struct {
@@ -695,6 +696,7 @@ type apiApp struct {
 			Path string `json:"path"`
 			UID  int64  `json:"uid,omitempty"`
 			Seed bool   `json:"seed,omitempty"`
+			From string `json:"from,omitempty"`
 		} `json:"volumes,omitempty"`
 		BasicAuth []struct {
 			User string `json:"user"`
@@ -968,6 +970,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				"path": schema.StringAttribute{Required: true},
 				"uid":  schema.Int64Attribute{Optional: true, Description: "Owner of the directory, for images running as non-root."},
 				"seed": schema.BoolAttribute{Optional: true, Description: "Fill the volume with the image's files at its path whenever it is empty when an instance starts (as Docker does for a named volume). The image needs sh and cp."},
+				"from": schema.StringAttribute{Optional: true, Description: "Another service of the app whose volume of the same name this service mounts (at its own path) instead of a volume of its own. " +
+					"Both services run on the volume's node; the owner keeps backups and volume usage."},
 			}}},
 		}}}
 	resp.Schema = schema.Schema{Description: "An app: one Nomad job with one task group per service.", Attributes: attrs}
@@ -1185,6 +1189,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 			}
 			if v.Seed.ValueBool() {
 				vm["seed"] = true
+			}
+			if f := v.From.ValueString(); f != "" {
+				vm["from"] = f
 			}
 			vols = append(vols, vm)
 		}
@@ -1443,9 +1450,9 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm.Env = mapOf(senv, p.Env)
 		for j, v := range s.Volumes {
-			uid, seed := types.Int64Null(), types.BoolNull()
+			uid, seed, from := types.Int64Null(), types.BoolNull(), types.StringNull()
 			if j < len(p.Volumes) {
-				uid, seed = optInt(v.UID, p.Volumes[j].UID), optBool(v.Seed, p.Volumes[j].Seed)
+				uid, seed, from = optInt(v.UID, p.Volumes[j].UID), optBool(v.Seed, p.Volumes[j].Seed), optString(v.From, p.Volumes[j].From)
 			} else {
 				if v.UID != 0 {
 					uid = types.Int64Value(v.UID)
@@ -1453,8 +1460,11 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 				if v.Seed {
 					seed = types.BoolValue(true)
 				}
+				if v.From != "" {
+					from = types.StringValue(v.From)
+				}
 			}
-			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid, Seed: seed})
+			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid, Seed: seed, From: from})
 		}
 		if len(sm.Volumes) == 0 && p.Volumes != nil {
 			sm.Volumes = []volumeModel{}

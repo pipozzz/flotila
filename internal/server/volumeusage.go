@@ -428,7 +428,7 @@ func (s *Server) getAppVolumes(w http.ResponseWriter, r *http.Request) {
 	}
 	var names []string
 	for _, sv := range a.Services {
-		for _, v := range sv.Volumes {
+		for _, v := range sv.OwnVolumes() { // a shared one is listed with its owner
 			names = append(names, a.VolumeName(sv.Name, v.Name))
 		}
 	}

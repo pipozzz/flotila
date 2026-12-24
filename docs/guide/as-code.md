@@ -148,7 +148,11 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   becomes memory_mb and the limit
   [memory_max_mb](/guide/concepts#memory-above-the-reservation), with a
   warning that it needs Nomad's memory oversubscription), volumes (named ones are
-  [filled from the image](/guide/concepts#filling-a-volume-from-the-image) like Docker does, unless `nocopy`; bind mounts become empty volumes), the
+  [filled from the image](/guide/concepts#filling-a-volume-from-the-image) like Docker does, unless `nocopy`; bind mounts become empty volumes; a
+  volume several services of one app mount becomes one volume owned by the
+  first of them, the web service first, and [shared](/guide/concepts#shared-volumes)
+  by the others, with a warning; services that became different apps each
+  get their own empty volume, also with a warning), the
   healthcheck ([health check](/guide/concepts#health-checks): a test that
   fetches `http://localhost…/path` on the service's port is `health_path`,
   any other a `command` check; interval, timeout, retries → `failures`,

@@ -24,7 +24,7 @@ func (s *Server) volumeLocs(a *app.App) ([]render.VolumeLoc, error) {
 	var out []render.VolumeLoc
 	var aliases map[string]*api.HostVolumeStub // read once, when needed
 	for _, sv := range a.Services {
-		for _, v := range sv.Volumes {
+		for _, v := range sv.OwnVolumes() { // a shared one is backed up with its owner
 			name := a.VolumeName(sv.Name, v.Name)
 			stub, err := s.findVolume(name)
 			if err != nil {
@@ -63,8 +63,8 @@ func (s *Server) volumeLocs(a *app.App) ([]render.VolumeLoc, error) {
 // gone, and finishVolumeRestore starts the service again.
 func (s *Server) restoreVolumes(w http.ResponseWriter, r *http.Request, a *app.App, body restoreReq) {
 	sv := a.Service(body.Service)
-	if sv == nil || len(sv.Volumes) == 0 {
-		httpErr(w, 422, errors.New(`service: the service whose volumes the snapshot holds (snapshots list it as "service")`))
+	if sv == nil || len(sv.OwnVolumes()) == 0 {
+		httpErr(w, 422, errors.New(`service: the service whose volumes the snapshot holds (snapshots list it as "service"; a shared volume is its owner's)`))
 		return
 	}
 	if a.Restoring != nil {

@@ -501,7 +501,8 @@ type appSvc struct {
 	restart  string
 	deps     []string // depends_on
 	depCond  map[string]string
-	app      string // flotila app name, after grouping
+	app      string            // flotila app name, after grouping
+	vols     map[string]string // compose volume source → flotila volume name (sharedvolumes.go)
 }
 
 func (c *conv) convert(services map[string]any) app.EnvironmentFile {
@@ -635,6 +636,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		c.dependsOn(a, dbs, byCompose)
 	}
 
+	c.shareVolumes(groups)
 	for _, g := range groups {
 		out.Apps[g[0].app] = c.appEntry(g)
 	}
@@ -1219,6 +1221,12 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 		// Docker fills an empty named volume from the image (unless
 		// nocopy); a bind mount shows the host's directory instead.
 		a.svc.Volumes = append(a.svc.Volumes, app.Volume{Name: name, Path: dst, Seed: !bind && !nocopy})
+		if a.vols == nil {
+			a.vols = map[string]string{}
+		}
+		if _, ok := a.vols[src]; !ok {
+			a.vols[src] = name
+		}
 	}
 	if len(binds) > 0 {
 		c.warn(n, "bind mounts %s became empty flotila volumes: copy the data in yourself", strings.Join(binds, ", "))

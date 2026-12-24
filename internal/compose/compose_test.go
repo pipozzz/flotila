@@ -561,3 +561,35 @@ volumes: {plugins: {}, cache: {}, themes: {}}
 		}
 	}
 }
+
+func TestSharedVolumes(t *testing.T) {
+	src := `services:
+  web:
+    image: ghcr.io/acme/cms:1.0
+    ports: ["8080:8080"]
+    volumes: ["uploads:/app/uploads"]
+  worker:
+    image: ghcr.io/acme/cms:1.0
+    command: ["worker"]
+    volumes: ["uploads:/srv/files"]
+  other:
+    image: ghcr.io/acme/other:1.0
+    volumes: ["uploads:/x"]
+volumes:
+  uploads: {}
+`
+	pf, warns, err := Convert([]byte(src), "p", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(pf.Environments["production"].Apps["web"]["services"])
+	if !strings.Contains(string(b), `"volumes":[{"from":"web","name":"uploads","path":"/srv/files"}]`) {
+		t.Errorf("services %s", b)
+	}
+	all := strings.Join(warns, "\n")
+	for _, w := range []string{"worker: volume uploads: shared from service web of app web", "volume uploads is mounted by the apps other, web"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("no warning %q in\n%s", w, all)
+		}
+	}
+}

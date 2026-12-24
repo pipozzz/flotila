@@ -63,7 +63,7 @@ func AppUsage(a *App) Usage {
 	u := Usage{Apps: 1}
 	for _, s := range a.Services {
 		if a.IsPaused() { // a paused app reserves only its volumes
-			u.Volumes += len(s.Volumes)
+			u.Volumes += len(s.OwnVolumes())
 			continue
 		}
 		n := s.Count
@@ -79,7 +79,7 @@ func AppUsage(a *App) Usage {
 		u.CPU += n * s.GroupCPU() // with its sidecars (sidecars.go)
 		u.MemoryMB += n * s.GroupMemoryMB()
 		u.GPUs += n * s.GPUs()
-		u.Volumes += len(s.Volumes)
+		u.Volumes += len(s.OwnVolumes())
 	}
 	return u
 }

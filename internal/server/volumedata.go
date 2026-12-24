@@ -46,7 +46,7 @@ func (s *Server) queueVolumeData(p *app.Project, data []app.PreviewData, from, e
 			rec.Status, rec.Reason = "failed", fmt.Sprintf("app %s has no volume backups (backup kind volumes)", d.App)
 		default:
 			for _, sv := range src.Services {
-				if len(sv.Volumes) == 0 {
+				if len(sv.OwnVolumes()) == 0 { // shared ones fill with their owner
 					continue
 				}
 				if slices.Contains(d.SkipServices, sv.Name) {

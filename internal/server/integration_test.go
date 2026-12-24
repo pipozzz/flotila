@@ -22902,6 +22902,66 @@ envVarGroups:
 		}
 	})
 
+	run("shared volumes", func(t *testing.T) {
+		// #672: a service mounts another service's volume (from): both
+		// groups claim the one host volume, a file one writes the other
+		// reads; the volume is listed and counted once.
+		root.t = t
+		const p = "itshv"
+		id := p + "--prod--box"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true&purge_data=true", nil)
+		spec := func(reader map[string]any) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{
+				map[string]any{"name": "writer", "count": 1, "cpu": 50, "memory_mb": 32,
+					"command": []string{"sh", "-c", "echo shared-$(hostname) > /data/hello; exec sleep 3600"},
+					"volumes": []any{map[string]any{"name": "data", "path": "/data"}}},
+				map[string]any{"name": "reader", "count": 1, "cpu": 50, "memory_mb": 32,
+					"command": []string{"sh", "-c", "exec sleep 3600"}, "volumes": []any{reader}},
+			}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"name": "other", "path": "/srv/data", "from": "writer"}))
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"name": "data", "path": "/srv/data", "from": "nobody"}))
+		root.must(200, "PUT", "/api/apps/"+id, spec(map[string]any{"name": "data", "path": "/srv/data", "from": "writer"}))
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(v, "app", "services", 1, "volumes", 0, "from") != "writer" {
+			t.Fatalf("from not stored: %v", get(v, "app", "services", 1, "volumes"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sources []string
+		for _, tg := range job.TaskGroups {
+			for _, vr := range tg.Volumes {
+				if vr.AccessMode != "single-node-multi-writer" {
+					t.Fatalf("group %s claims %s in mode %s", *tg.Name, vr.Source, vr.AccessMode)
+				}
+				sources = append(sources, vr.Source)
+			}
+		}
+		if len(sources) != 2 || sources[0] != sources[1] {
+			t.Fatalf("both groups must claim one volume: %v", sources)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		written := groupExec(t, nc, id, "writer", "app", "cat", "/data/hello")
+		if !strings.HasPrefix(written, "shared-") {
+			t.Fatalf("writer wrote %q", written)
+		}
+		if got := groupExec(t, nc, id, "reader", "app", "cat", "/srv/data/hello"); got != written {
+			t.Fatalf("reader read %q, the writer wrote %q", got, written)
+		}
+		groupExec(t, nc, id, "reader", "app", "sh", "-c", "echo back > /srv/data/reply")
+		if got := groupExec(t, nc, id, "writer", "app", "cat", "/data/reply"); got != "back" {
+			t.Fatalf("writer read %q", got)
+		}
+		a, _ := s.store.Get(id)
+		if u := app.AppUsage(a); u.Volumes != 1 {
+			t.Fatalf("usage counts %d volumes, want 1", u.Volumes)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

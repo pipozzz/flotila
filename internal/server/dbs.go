@@ -556,11 +556,10 @@ func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 		NodeID:     node,
 		Parameters: params,
 		PluginID:   "mkdir",
-		RequestedCapabilities: []*api.HostVolumeCapability{{
-			AttachmentMode: api.HostVolumeAttachmentModeFilesystem,
-			AccessMode:     api.HostVolumeAccessModeSingleNodeSingleWriter,
-		}},
-		Constraints: []*api.Constraint{{LTarget: "${attr.driver.docker}", Operand: "is_set"}},
+		// Both modes: a volume services of an app share (#672) is claimed
+		// with the multi-writer mode, the others with the single writer.
+		RequestedCapabilities: volumeCapabilities(),
+		Constraints:           []*api.Constraint{{LTarget: "${attr.driver.docker}", Operand: "is_set"}},
 	}}, nil)
 	if err != nil {
 		return "", err
@@ -582,7 +581,7 @@ func (s *Server) ensureAppVolumes(a *app.App) error {
 func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
 	node := ""
 	for _, v := range sv.Volumes { // an existing volume decides the node
-		if hv, err := s.findVolume(a.VolumeName(sv.Name, v.Name)); err != nil {
+		if hv, err := s.findVolume(a.VolumeSource(sv.Name, v)); err != nil {
 			return err
 		} else if hv != nil {
 			node = hv.NodeID
@@ -595,9 +594,14 @@ func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
 		}
 	}
 	for _, v := range sv.Volumes {
-		n, err := s.ensureVol(a.VolumeName(sv.Name, v.Name), node, v.UID)
+		n, err := s.ensureVol(a.VolumeSource(sv.Name, v), node, sharedVolumeUID(a, sv.Name, v))
 		if err != nil {
 			return fmt.Errorf("volume %s: %w", v.Name, err)
+		}
+		if a.VolumeShared(sv.Name, v) {
+			if err := s.ensureMultiWriter(a.VolumeSource(sv.Name, v)); err != nil {
+				return fmt.Errorf("volume %s: %w", v.Name, err)
+			}
 		}
 		if node != "" && n != node {
 			return fmt.Errorf("volume %s lives on another node than the service's other volumes; delete the app with its data and re-create it", v.Name)
