@@ -13,6 +13,41 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-24
+
+Volumes and one-shot tasks work the way Docker users expect: an empty
+volume starts with what the image has at its path, services of one app can
+share a volume, and setup steps run as init tasks in the app's own image.
+
+### Breaking / action needed
+
+- None. `flotila import compose` changes what it makes from some files, so
+  review a re-run import's flotila.yaml before applying it:
+  - named volumes get `seed: true`, except `nocopy` ones;
+  - a named volume that several services of one app use is shared
+    (`from`) instead of copied;
+  - a service others wait for with `service_completed_successfully`
+    becomes an init task of each service that waits for it;
+  - a `restart: "no"` service that looks like a migration becomes the
+    app's release command.
+- `flotila-seed` is now a reserved task name for sidecars.
+
+### Added
+
+- A volume's `seed`: when the volume is empty as an instance starts, a
+  prestart task `flotila-seed` in the app's image copies what the image has
+  at the volume's path into it, like a Docker named volume. The image
+  needs `sh` and `cp`. Available as a form checkbox and Terraform
+  `volumes.seed` (#673).
+- Shared volumes: a service's volume with `from: <service>` mounts that
+  service's volume of the same name at its own path. Both groups claim the
+  one host volume in `single-node-multi-writer` mode and run on its node.
+  Available in the form's volume rows and Terraform `volumes.from` (#672).
+- Sidecar, init and post_stop tasks without an `image` run the app's image
+  (the verified digest when signatures pin it), pulled with the app's
+  registry credentials. `inherit_env` defaults to true for them. Use them
+  for migrations or setup that each instance needs before it starts (#674).
+
 ## [0.36.0] - 2026-12-24
 
 Images run the way their compose files expect: a service can replace the
