@@ -209,6 +209,12 @@ limits who reaches the admin UI.
   bundle carries it). Anyone on the private network who has a login can
   read or push, so keep that network to the cluster's machines (or use
   WireGuard). A public `--private-ip` gets no registry.
+- Docker tasks cannot bind-mount host paths (the Docker plugin's
+  `volumes.enabled = false`); flotila's own jobs use Nomad host volumes
+  ([Bind mounts](/guide/hardening#bind-mounts)). `--host-binds` turns bind
+  mounts on for the old app backup kind `volume` (a host path), kept for
+  later runs; `--no-host-binds` turns them off again. Nodes set up by an
+  older bootstrap.sh keep them until it runs there again.
 - Nomad and Consul versions are pinned in bootstrap.sh and the packages are
   held: upgrade deliberately, one server at a time.
 - Backups: give the first node a restic repository, at another provider
@@ -312,16 +318,31 @@ bootstrap.sh sets these; on your own cluster add them to every client:
 
 ```hcl
 client {
-  meta { flotila_edge = "true" }   # only on edge nodes (Caddy on 80/443)
+  meta {
+    flotila_edge          = "true"   # only on edge nodes (Caddy on 80/443)
+    flotila_docker_volume = "true"   # with the host volume flotila-docker below
+  }
   # room for the OS, Docker, Nomad and Consul (bootstrap.sh: see What it needs)
   reserved {
     cpu    = 500
     memory = 768
   }
+  # the Docker socket for the log collector and CrowdSec, hard-linked:
+  # ln -f /run/docker.sock /run/flotila-docker/docker.sock (again after
+  # Docker's socket is recreated; bootstrap.sh's flotila-docker-link.service)
+  host_volume "flotila-docker" {
+    path      = "/run/flotila-docker"
+    read_only = true
+  }
+  # the flotila-alias plugin (copy it from bootstrap.sh) for volume
+  # backups, restores and volume usage
+  host_volume_plugin_dir = "/opt/nomad/data/host_volume_plugins"
 }
 plugin "docker" {
   config {
-    volumes { enabled = true }            # volume backups, the log collector
+    # off: flotila's jobs use the host volumes above; on only for the old
+    # app backup kind "volume", or while the client lacks them
+    volumes { enabled = false }
     # central logs: which job, group and task a container's output belongs to
     extra_labels = ["job_name", "task_group_name", "task_name", "namespace", "node_name"]
   }

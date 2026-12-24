@@ -21,6 +21,13 @@ done
 
 IFACE_LINE=
 [ -z "${FLOTILA_IT_IFACE:-}" ] || IFACE_LINE="network_interface = \"$FLOTILA_IT_IFACE\""
+# The flotila-alias host volume plugin, as bootstrap.sh installs it: volume
+# backups, restores and volume usage claim aliases instead of binding host
+# paths (render/volumealias.go).
+mkdir -p "$RUN/hvplugins"
+sed -n "/^cat >\"\$tmp\" <<'PLUGIN'$/,/^PLUGIN$/p" "$(dirname "$0")/../../deploy/bootstrap.sh" | sed '1d;$d' >"$RUN/hvplugins/flotila-alias"
+chmod 0755 "$RUN/hvplugins/flotila-alias"
+grep -q DHV_OPERATION "$RUN/hvplugins/flotila-alias" || { echo "up.sh: no flotila-alias plugin in bootstrap.sh" >&2; exit 1; }
 cat >"$RUN/nomad.hcl" <<HCL
 data_dir  = "$RUN/nomad"
 bind_addr = "127.0.0.1"
@@ -34,6 +41,7 @@ consul {
 }
 client {
   host_volumes_dir = "$RUN/volumes"
+  host_volume_plugin_dir = "$RUN/hvplugins"
   # Allocations get 127.0.0.1, which one container cannot reach in another;
   # FLOTILA_IT_IFACE=docker0 gives them the bridge's address instead (the
   # Postgres replicas and the restic drills need that).

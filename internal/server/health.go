@@ -144,6 +144,7 @@ func (s *Server) runHealthChecks(parent context.Context) *healthReport {
 		func() []healthCheck { return []healthCheck{s.checkRegistry(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkToken(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkTwoFactor()} },
+		func() []healthCheck { return []healthCheck{s.checkHostBinds()} },
 		func() []healthCheck { return []healthCheck{s.checkSchema()} },
 	}
 	results := make([][]healthCheck, len(groups))

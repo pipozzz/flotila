@@ -27,6 +27,8 @@ The [security model](/reference/security-model) says what these protect against.
 8. Turn on [network isolation](/guide/network-isolation) between projects
    (audit first, then enforce), and give projects that must not share a
    kernel their own [node pools](/guide/placement).
+9. Keep [bind mounts of host paths](#bind-mounts) off: re-run bootstrap.sh
+   on nodes set up before it turned them off.
 
 ## The root token
 
@@ -269,6 +271,43 @@ What the guard does not cover:
   is not;
 - `HTTP_PROXY`/`HTTPS_PROXY` are not used for guarded requests (a proxy
   would hide the address); give the control plane direct outbound access.
+
+## Bind mounts
+
+Nomad's Docker driver can let a task bind-mount any path of its node
+(`/etc`, `/var/lib/docker`), which is root on the node for whoever may
+register jobs. bootstrap.sh turns that off (`plugin "docker"` →
+`volumes.enabled = false`); tasks still bind files of their own
+directory (config files, templates). flotila's own jobs reach what they
+need through Nomad host volumes instead, which the control plane's ACL
+policy names one by one:
+
+| Job | Host volume | Access |
+|---|---|---|
+| Volume backups, restores | `flotila-vol-<volume ID>`: an alias of the service volume (plugin `flotila-alias`) | read-only; read-write for a restore while the service is stopped |
+| Volume usage | `flotila-volumes-<node ID>`: an alias of the node's volumes directory | read-only |
+| Log collector, CrowdSec agents | `flotila-docker`: the Docker socket, hard-linked into `/run/flotila-docker` | read-only mount (the socket still controls Docker) |
+
+The `flotila-alias` plugin (in Nomad's `host_volume_plugin_dir`) makes a
+dynamic host volume whose directory is another volume's or the volumes
+directory itself; it creates and deletes nothing, and refuses any other
+path. The aliases live in `flotila-system`, so the services keep their own
+volumes' single-writer claims. The control plane makes them when it renders
+a backup and removes those of deleted volumes with the hourly volume usage
+run.
+
+Nodes set up by an older bootstrap.sh keep bind mounts until it runs
+there again: the jobs fall back to binding the paths on those nodes (the
+control plane reads the node's plugin, the jobs the node meta
+`flotila_docker_volume`), and the **Bind mounts of host paths** health
+check lists them.
+
+The old app backup kind `volume` (any host path, set by a global admin
+only) cannot work without bind mounts: run bootstrap.sh with
+`--host-binds` on the node with the path (kept for later runs;
+`--no-host-binds` turns them off again), or move the app to kind
+`volumes`. Saving a new one is refused while no node allows bind mounts,
+and the health check fails while one exists without such a node.
 
 ## Also worth doing
 

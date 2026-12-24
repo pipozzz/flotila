@@ -14,18 +14,21 @@ import (
 const ServiceTag = "flotila-svc="
 
 // VolumeLoc is where a service volume lives: its node and the directory
-// the mkdir plugin made for it (the host volume's host path).
+// the mkdir plugin made for it (the host volume's host path). Alias names
+// its alias in the system namespace (AliasVolumeName) when the node has
+// the flotila-alias plugin; without one the host path is bind-mounted.
 type VolumeLoc struct {
 	Service, Volume string
 	NodeID          string
 	HostPath        string
+	Alias           string
 }
 
 // VolumeBackupJob renders the periodic backup of an app's service volumes
 // (backup kind volumes): one task group per service, on the node its
-// volumes are on, with the volumes' host paths bind-mounted read-only (the
-// running service holds the Nomad volume claim; the Docker driver needs
-// volumes.enabled). Each group backs up /data/<service> as one snapshot
+// volumes are on, with each volume's alias claimed read-only (the running
+// service holds the volume's own claim), or its host path bind-mounted
+// read-only on a node without the alias plugin. Each group backs up /data/<service> as one snapshot
 // tagged with the app, the service and the node. The data is copied while
 // the service runs: files are as they were when restic read them.
 func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
@@ -48,10 +51,6 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		tg.RestartPolicy = base.tg.RestartPolicy
 		tg.ReschedulePolicy = base.tg.ReschedulePolicy
 		tg.Constraints = []*api.Constraint{{LTarget: "${node.unique.id}", Operand: "=", RTarget: vols[0].NodeID}}
-		var binds []string
-		for _, l := range vols {
-			binds = append(binds, l.HostPath+":/data/"+svc+"/"+l.Volume+":ro")
-		}
 		tags := fmt.Sprintf(`--tag %s --tag %s%s`, a.ID, ServiceTag, svc)
 		// Groups run at the same time: the first run's init may race
 		// (retried), prunes wait for each other's lock.
@@ -61,8 +60,19 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		t := api.NewTask("restic", "docker").
 			SetConfig("image", resticImage).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{script}).
-			SetConfig("volumes", binds)
+			SetConfig("args", []string{script})
+		var binds []string
+		for _, l := range vols {
+			dir := "/data/" + svc + "/" + l.Volume
+			if l.Alias != "" {
+				aliasMount(tg, t, "vol-"+l.Volume, l.Alias, dir, true)
+			} else {
+				binds = append(binds, l.HostPath+":"+dir+":ro")
+			}
+		}
+		if len(binds) > 0 {
+			t.SetConfig("volumes", binds)
+		}
 		t.Env = map[string]string{"NODE": "${node.unique.name}"}
 		// No variable of its own (no SOURCE): only the repository's.
 		t.Templates = []*api.Template{{EmbeddedTmpl: ptr(repoCreds + optVar(id)), DestPath: ptr("secrets/backup.env"), Envvars: ptr(true)}}
@@ -74,9 +84,10 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 }
 
 // VolumeRestoreJob restores a service's volumes from a snapshot of kind
-// volumes, on their node with their host paths bind-mounted (the volumes
-// live in the default namespace, this job in flotila-system, so it cannot
-// claim them; the control plane stops the service first). Each volume in
+// volumes, on their node with their aliases claimed read-write (the
+// volumes live in the default namespace, this job in flotila-system, so it
+// cannot claim them; the control plane stops the service first), or their
+// host paths bind-mounted on a node without the alias plugin. Each volume in
 // the snapshot is restored with --delete (it ends up exactly as backed
 // up); a volume the snapshot lacks is left alone.
 func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []VolumeLoc) *api.Job {
@@ -87,13 +98,18 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		"flotila.service": svc,
 	})
 	var steps, binds []string
+	var mounts []VolumeLoc
 	for _, l := range locs {
 		if l.Service != svc {
 			continue
 		}
 		tg.Constraints = []*api.Constraint{{LTarget: "${node.unique.id}", Operand: "=", RTarget: l.NodeID}}
 		dir := "/data/" + svc + "/" + l.Volume
-		binds = append(binds, l.HostPath+":"+dir)
+		if l.Alias != "" {
+			mounts = append(mounts, l)
+		} else {
+			binds = append(binds, l.HostPath+":"+dir)
+		}
 		steps = append(steps, fmt.Sprintf(`if restic ls --json %[1]s %[2]s | grep -q '"path":"%[2]s"'; then echo "flotila: restoring volume %[3]s"; restic restore %[1]s:%[2]s --target %[2]s --delete; else echo "flotila: volume %[3]s is not in the snapshot, left as it is"; fi`,
 			snapshot, dir, l.Volume))
 	}
@@ -102,7 +118,12 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		strings.Join(steps, "; ") + `; echo 'flotila: restore finished'`
 	t := resticTask("restore", "", repoCreds+optVar(id))
 	t.SetConfig("args", []string{"set -e; " + script})
-	t.SetConfig("volumes", binds)
+	if len(binds) > 0 {
+		t.SetConfig("volumes", binds)
+	}
+	for _, l := range mounts {
+		aliasMount(tg, t, "vol-"+l.Volume, l.Alias, "/data/"+svc+"/"+l.Volume, false)
+	}
 	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
 	tg.Tasks = []*api.Task{t}
 	return job

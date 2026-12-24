@@ -78,6 +78,11 @@ Any node:
   --public-ip IP         this edge node's public IPv4 for edge DNS (default:
                          the source address of the default route, if public)
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
+  --host-binds | --no-host-binds  let Docker tasks bind-mount host paths
+                         (default: no; kept for later runs). Only the old
+                         app backup kind "volume" (a host path) needs it:
+                         flotila's own jobs reach volumes and the Docker
+                         socket through Nomad host volumes
   --registry-address IP:PORT  the build registry's private address Docker
                          pulls from over plain HTTP (default: the first
                          node's; joining nodes get it with the join bundle)
@@ -184,7 +189,7 @@ value() {
 }
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
-O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
+O_NOEDGE='' O_BINDS='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
 O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW='' O_APPS_DOMAIN=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 O_SNAPKEY='' O_SNAPRCPT=''
@@ -216,6 +221,8 @@ while [ $# -gt 0 ]; do
 	--client) O_ROLE=client ;;
 	--no-edge) O_NOEDGE=1 ;;
 	--edge) O_NOEDGE=0 ;;
+	--host-binds) O_BINDS=true ;;
+	--no-host-binds) O_BINDS=false ;;
 	--allow-public) O_PUBLIC=1 ;;
 	--public-ip) value O_PUBLIC_IP "$a" "$@"; shift ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
@@ -333,7 +340,7 @@ check --backup-region "$O_BREGION" '[a-z0-9-]{1,64}'
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
 TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP=''
-SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK='' P_REGISTRY='' REGISTRY_ADDR=''
+SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK='' P_REGISTRY='' REGISTRY_ADDR='' HOST_BINDS=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -352,7 +359,7 @@ save_state() {
 	mkdir -p "$ETC"
 	{
 		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP \
-			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK P_REGISTRY REGISTRY_ADDR; do
+			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK P_REGISTRY REGISTRY_ADDR HOST_BINDS; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -897,6 +904,8 @@ if [ -n "$O_KEYS" ]; then
 	CONSUL_KEY=${O_KEYS#*:}
 fi
 case $O_NOEDGE in 1) EDGE=false ;; 0) EDGE=true ;; *) [ -n "$EDGE" ] || EDGE=true ;; esac
+[ -z "$O_BINDS" ] || HOST_BINDS=$O_BINDS
+[ -n "$HOST_BINDS" ] || HOST_BINDS=false
 [ -z "$O_DOMAIN" ] || DOMAIN=$O_DOMAIN
 [ -z "$O_EMAIL" ] || EMAIL=$O_EMAIL
 [ -z "$O_CPU" ] || CPU=$O_CPU
@@ -1558,6 +1567,80 @@ consul_changed=$tls_consul_changed
 install_file "$tmp" /etc/consul.d/consul.hcl 0640 root:consul && consul_changed=1
 rm -f /etc/consul.d/consul.hcl.dpkg-dist
 
+# --- host volumes for flotila's own jobs ---------------------------------------
+# Docker tasks cannot bind-mount host paths (unless --host-binds): what
+# flotila's jobs need from the host comes through Nomad host volumes.
+# flotila-alias: a dynamic host volume plugin whose volume is another
+# volume's directory (parameter source: its volume ID, a directory the
+# mkdir plugin made) or the volumes directory itself (source "all"), so
+# volume backups, restores and volume usage in flotila-system reach the
+# services' volumes. It creates and deletes nothing.
+HV_PLUGINS=$NOMAD_DATA/host_volume_plugins
+DOCKER_LINK_DIR=/run/flotila-docker
+hostvol_changed=''
+mkdir -p "$HV_PLUGINS"
+tmp=$(mktemp)
+cat >"$tmp" <<'PLUGIN'
+#!/bin/sh
+# flotila-alias (bootstrap.sh): a volume that is another volume's directory.
+set -eu
+case "${DHV_OPERATION:-}" in
+fingerprint) echo '{"version":"1.0.0"}' ;;
+create)
+	src=$(printf '%s' "${DHV_PARAMETERS:-}" | sed -n 's/^{"source":"\([a-z0-9-]*\)"}$/\1/p')
+	dir=${DHV_VOLUMES_DIR:?}
+	case $src in
+	all) ;;
+	????????-????-????-????-????????????) dir=$dir/$src ;;
+	*)
+		echo "flotila-alias: parameter source must be a volume ID or all" >&2
+		exit 1
+		;;
+	esac
+	if [ ! -d "$dir" ] || [ -L "$dir" ]; then
+		echo "flotila-alias: no volume directory $dir" >&2
+		exit 1
+	fi
+	printf '{"path":"%s","bytes":0}\n' "$dir"
+	;;
+delete) ;;
+*)
+	echo "flotila-alias: unknown operation" >&2
+	exit 1
+	;;
+esac
+PLUGIN
+install_file "$tmp" "$HV_PLUGINS/flotila-alias" 0755 root:root && hostvol_changed=1
+# flotila-docker: the Docker socket, hard-linked into a directory of its
+# own (a host volume is a directory), again whenever Docker's socket or
+# daemon starts (a new socket is a new file). $$ is systemd's escaped $.
+mkdir -p "$DOCKER_LINK_DIR"
+chmod 0700 "$DOCKER_LINK_DIR"
+tmp=$(mktemp)
+cat >"$tmp" <<EOF
+[Unit]
+Description=flotila: the Docker socket for the host volume flotila-docker
+After=docker.socket docker.service
+PartOf=docker.socket docker.service
+Before=nomad.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'mkdir -p -m 0700 $DOCKER_LINK_DIR; i=0; while [ ! -S /run/docker.sock ] && [ \$\$i -lt 30 ]; do sleep 1; i=\$\$((i+1)); done; ln -f /run/docker.sock $DOCKER_LINK_DIR/docker.sock'
+ExecStop=/bin/rm -f $DOCKER_LINK_DIR/docker.sock
+
+[Install]
+WantedBy=docker.socket docker.service
+EOF
+if install_file "$tmp" /etc/systemd/system/flotila-docker-link.service 0644; then
+	systemctl daemon-reload
+	systemctl reenable -q flotila-docker-link.service
+	hostvol_changed=1
+fi
+systemctl restart flotila-docker-link.service ||
+	warn "flotila-docker-link.service failed: the log collector and CrowdSec agents cannot read Docker here (host volume flotila-docker)"
+
 # --- Nomad -------------------------------------------------------------------
 tmp=$(mktemp)
 {
@@ -1633,6 +1716,8 @@ client {
   # check warns at 85%.
   gc_disk_usage_threshold  = 90
   gc_inode_usage_threshold = 90
+  # flotila-alias (above)
+  host_volume_plugin_dir = "$HV_PLUGINS"
 EOF
 	# shellcheck disable=SC2046
 	[ "$ROLE" = server ] || cat <<EOF
@@ -1650,20 +1735,33 @@ EOF
   }
 EOF
 	[ -z "$NODE_POOL" ] || echo "  node_pool = \"$NODE_POOL\""
+	echo '  meta {'
+	# the host volume flotila-docker below (the log collector and CrowdSec
+	# pick it over a bind mount of the socket where it is set)
+	echo '    flotila_docker_volume = "true"'
 	if [ "$EDGE" = true ]; then
-		echo '  meta {'
 		echo '    flotila_edge = "true"'
 		[ -z "$PUBLIC_IP" ] || echo "    flotila_public_ip = \"$PUBLIC_IP\""
-		echo '  }'
 	fi
-	cat <<'EOF'
+	echo '  }'
+	cat <<EOF
+  # The Docker socket for flotila's log collector and CrowdSec agents,
+  # read-only (a hard link kept by flotila-docker-link.service).
+  host_volume "flotila-docker" {
+    path      = "$DOCKER_LINK_DIR"
+    read_only = true
+  }
 }
 
 plugin "docker" {
   config {
-    # host-path volume backups; the log collector reads the Docker socket
+    # Bind mounts of host paths: off unless --host-binds (the old app
+    # backup kind "volume"). Relative paths (the task's own directory)
+    # always work; flotila's jobs reach service volumes through the
+    # flotila-alias host volume plugin and the socket through the host
+    # volume flotila-docker.
     volumes {
-      enabled = true
+      enabled = $HOST_BINDS
     }
     # central logs: the collector tags each line with its job, group and task
     extra_labels = ["job_name", "task_group_name", "task_name", "namespace", "node_name"]
@@ -1703,6 +1801,7 @@ EOF
 	fi
 } >"$tmp"
 nomad_changed=$tls_nomad_changed
+[ -z "$hostvol_changed" ] || nomad_changed=1
 install_file "$tmp" /etc/nomad.d/nomad.hcl 0600 root:root && nomad_changed=1
 
 mkdir -p /etc/systemd/system/nomad.service.d
@@ -1711,8 +1810,8 @@ net=''
 [ "$SINGLE" != 1 ] || net=' flotila-net.service'
 cat >"$tmp" <<EOF
 [Unit]
-Wants=consul.service docker.service$net
-After=consul.service docker.service$net
+Wants=consul.service docker.service flotila-docker-link.service$net
+After=consul.service docker.service flotila-docker-link.service$net
 EOF
 install_file "$tmp" /etc/systemd/system/nomad.service.d/flotila.conf 0644 && { systemctl daemon-reload; nomad_changed=1; }
 # Consul binds the dummy address too: after it exists.

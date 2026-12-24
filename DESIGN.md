@@ -412,9 +412,27 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
 - **Rendered jobs never reach the host from user input**: a unit test
   walks every job kind with a hostile app and every database kind and
   refuses privileged mode, capabilities, devices, host namespaces,
-  security options and absolute bind mounts outside a short allow list
-  with reasons. The old app backup kind `volume` (a host path) is the one
-  user-shaped bind: only a global admin sets or changes its path.
+  security options, absolute bind mounts and platform host volumes outside
+  a short allow list with reasons. The old app backup kind `volume` (a
+  host path) is the one user-shaped bind: only a global admin sets or
+  changes its path.
+- **No bind mounts on the nodes** (#589): bootstrap.sh sets the Docker
+  plugin's `volumes.enabled = false` unless `--host-binds`, so a stolen
+  job-registering token cannot mount `/`. What the platform needs comes as
+  Nomad host volumes the control plane's ACL policy names: aliases made by
+  the `flotila-alias` dynamic host volume plugin (a volume whose directory
+  is another volume's, or the volumes directory: no copy, no claim on the
+  service's volume, which keeps its single-writer claim; volumes cannot be
+  shared across namespaces and their capabilities cannot change while
+  claimed, so claiming the service volume itself was out), and the static
+  `flotila-docker` with the Docker socket hard-linked into a directory (a
+  host volume is a directory; a oneshot unit tied to docker.socket links it
+  again). Snapshot paths stay `/data/<service>/<volume>` (the alias is
+  mounted there), so old snapshots restore and retention groups stay the
+  same. Nodes not set up again keep bind mounts: volume jobs choose per
+  node from the plugin attribute (the re-render loop runs again when the
+  set of such nodes changes), system jobs have a group per mode chosen by
+  the node meta `flotila_docker_volume`.
   An update is installing this release's file again: a component is
   behind when its job's images differ from those of the file parsed with
   its current values (parsing is cached per file and values, the page
@@ -1068,15 +1086,17 @@ data, so only the project's admins get them.
 - `backup.kind: volumes` backs up the services' dynamic host volumes. The
   volumes live in the `default` namespace and the running service holds
   their single-writer claim, so the backup job (in `flotila-system`) cannot
-  claim them: it bind-mounts their host paths read-only (Docker
-  `volumes.enabled`, as the older host path backups) with a constraint to
-  the volumes' node, both read from Nomad's host volume API when the app is
-  saved. One task group per service, one snapshot each (tag
+  claim them: it claims an alias of each (`flotila-vol-<volume ID>`, plugin
+  `flotila-alias`, read-only) mounted at the same path, or on a node
+  without the plugin bind-mounts the host path read-only, with a
+  constraint to the volumes' node, read from Nomad's host volume API when
+  the app is saved. One task group per service, one snapshot each (tag
   `flotila-svc=<service>`); groups run at once, so the first run's
   `restic init` may race and prunes use `--retry-lock`.
 - Restore: `App.Restoring` renders the service at count 0 (kept across
   saves like the schedule state), the handler waits for its allocations to
-  stop, then a restore job writes into the bind-mounted host paths. The
+  stop, then a restore job writes into the volumes through their aliases
+  (read-write; or the bind-mounted host paths on an older node). The
   build reconcile loop ends the restore when the job is terminal (or none
   started within an hour, or after 6 hours) and registers the app again.
   The data is read while the service runs (crash-consistent at best);

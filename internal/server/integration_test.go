@@ -7303,9 +7303,18 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if err != nil || len(locs) != 1 {
 			t.Fatalf("locs %v %v", locs, err)
 		}
+		// up.sh installs the flotila-alias plugin: the job claims the
+		// volume's alias read-only at the snapshot path, no bind mount.
 		if len(bj.TaskGroups) != 1 || *bj.TaskGroups[0].Name != "files" || bj.TaskGroups[0].Constraints[0].RTarget != locs[0].NodeID ||
-			fmt.Sprint(bj.TaskGroups[0].Tasks[0].Config["volumes"]) != "["+locs[0].HostPath+":/data/files/data:ro]" {
-			t.Fatalf("backup job: %+v", bj.TaskGroups[0])
+			!strings.HasPrefix(locs[0].Alias, "flotila-vol-") || bj.TaskGroups[0].Volumes["vol-data"] == nil ||
+			bj.TaskGroups[0].Volumes["vol-data"].Source != locs[0].Alias || bj.TaskGroups[0].Tasks[0].Config["volumes"] != nil ||
+			*bj.TaskGroups[0].Tasks[0].VolumeMounts[0].Destination != "/data/files/data" {
+			t.Fatalf("backup job: %+v (locs %+v)", bj.TaskGroups[0], locs)
+		}
+		if hv, _, err := nc.HostVolumes().List(&api.HostVolumeListRequest{}, sysq); err != nil || !slices.ContainsFunc(hv, func(v *api.HostVolumeStub) bool {
+			return v.Name == locs[0].Alias && v.PluginID == render.AliasPlugin
+		}) {
+			t.Fatalf("alias volume: %v %v", hv, err)
 		}
 		snap := "deadbeef"
 		file := filepath.Join(locs[0].HostPath, "f")
@@ -9274,7 +9283,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatalf("check: %v", c)
 			}
 		}
-		for _, id := range []string{"raft", "versions", "nodes", "disk", "clock", "edge", "certificates", "backups", "drills", "components", "registry", "token", "two_factor", "schema"} {
+		for _, id := range []string{"raft", "versions", "nodes", "disk", "clock", "edge", "certificates", "backups", "drills", "components", "registry", "token", "two_factor", "host_binds", "schema"} {
 			if byID[id] == nil {
 				t.Fatalf("no check %s: %v", id, rep)
 			}

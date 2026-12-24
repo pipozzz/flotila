@@ -41,4 +41,18 @@ func TestCrowdSecJobs(t *testing.T) {
 		!strings.Contains(*tk.Templates[1].EmbeddedTmpl, "^/?caddy-") || tk.Env["DISABLE_LOCAL_API"] != "true" {
 		t.Fatalf("agent: %+v", tk)
 	}
+	// Two groups: the socket through the host volume flotila-docker where
+	// bootstrap.sh made it, a bind mount on the other nodes.
+	vg, bg := a.TaskGroups[0], a.TaskGroups[1]
+	vt, bt := vg.Tasks[0], bg.Tasks[0]
+	if *vg.Name != "agent-docker-volume" || vg.Constraints[0].Operand != "=" || vg.Volumes["docker"].Source != render.DockerVolume ||
+		!strings.Contains(*vt.Templates[1].EmbeddedTmpl, "docker_host: unix:///run/flotila-docker/docker.sock") ||
+		strings.Contains(strings.Join(vt.Config["volumes"].([]string), " "), "docker.sock") {
+		t.Fatalf("volume group: %+v %+v", vg, vt.Config)
+	}
+	if *bg.Name != "agent" || bg.Constraints[0].Operand != "is_not_set" || len(bg.Volumes) != 0 ||
+		bt.Config["volumes"].([]string)[0] != "/var/run/docker.sock:/var/run/docker.sock:ro" ||
+		!strings.Contains(*bt.Templates[1].EmbeddedTmpl, "docker_host: unix:///var/run/docker.sock") {
+		t.Fatalf("bind group: %+v %+v", bg, bt.Config)
+	}
 }

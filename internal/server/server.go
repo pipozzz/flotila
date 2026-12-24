@@ -29,9 +29,10 @@ import (
 var uiFS embed.FS
 
 type Server struct {
-	nomad *api.Client
-	store *store.Store
-	token string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
+	aliasNodes nodeAliasCache // nodes with the flotila-alias plugin (volumealias.go)
+	nomad      *api.Client
+	store      *store.Store
+	token      string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
 	// dev: FLOTILA_DEV=true; without a token and users, requests are an
 	// admin (never in production: main.go refuses to start without a token).
 	dev   bool
@@ -1041,6 +1042,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := hostPathBackupAllowed(who(r), &a, old); err != nil {
 		httpErr(w, 403, err)
+		return
+	}
+	if err := s.hostPathBackupPlaceable(&a, old); err != nil {
+		httpErr(w, 422, err)
 		return
 	}
 	if err := s.checkProject(r, a.Project); err != nil {
