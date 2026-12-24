@@ -770,20 +770,30 @@
  {
   "name": "immich",
   "title": "Immich",
-  "description": "Photo and video backup from your phone (timeline, albums, sharing, map) with a PostgreSQL database with pgvector backed up daily, Redis and the library on a volume. Machine learning is off.",
-  "notes": "Open https://${domain} right away: the first visitor creates the admin account. Then install the Immich app on your phone and sign in with https://${domain}. Machine learning (smart search, faces) is off: run the immich-machine-learning image where this app can reach it, then set IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true and IMMICH_CONFIG_MACHINE_LEARNING_URLS to its URL in the app's env. The photos are on the library volume: back them up with volume backups (backup.kind: volumes).",
+  "description": "Photo and video backup from your phone (timeline, albums, sharing, map) with a PostgreSQL database with pgvector backed up daily, Redis and the library on a volume. Machine learning (smart search, faces) as an optional second app.",
+  "notes": "Open https://${domain} right away: the first visitor creates the admin account. Then install the Immich app on your phone and sign in with https://${domain}. Machine learning (smart search, faces) runs in the app ${name}-ml when you chose it: its first start downloads the models into its cache volume. The photos are on the library volume: back them up with volume backups (backup.kind: volumes).",
   "params": [
    {
-    "name": "domain",
-    "title": "Domain",
     "description": "Public domain, e.g. photos.example.com",
-    "required": true
+    "name": "domain",
+    "required": true,
+    "title": "Domain"
    },
    {
+    "default": "v4.0.1",
+    "description": "Tag of the ghcr.io/immich-app/immich-server and immich-machine-learning images",
     "name": "version",
-    "title": "Version",
-    "description": "Tag of the ghcr.io/immich-app/immich-server image",
-    "default": "v4.0.1"
+    "title": "Version"
+   },
+   {
+    "default": "false",
+    "description": "Smart search and face recognition in a second app (about 3 GB of memory)",
+    "name": "machine_learning",
+    "options": [
+     "false",
+     "true"
+    ],
+    "title": "Machine learning"
    }
   ],
   "databases": {
@@ -818,7 +828,15 @@
     ],
     "env": {
      "DB_VECTOR_EXTENSION": "pgvector",
-     "IMMICH_CONFIG_MACHINE_LEARNING_ENABLED": "false"
+     "IMMICH_CONFIG_MACHINE_LEARNING_ENABLED": {
+      "else": "false",
+      "value": "true",
+      "when": "${machine_learning}"
+     },
+     "IMMICH_CONFIG_MACHINE_LEARNING_URLS": {
+      "value": "${{${name}-ml.INTERNAL_URL}}",
+      "when": "${machine_learning}"
+     }
     },
     "image": "ghcr.io/immich-app/immich-server:${version}",
     "labels": {
@@ -850,6 +868,28 @@
       ]
      }
     ]
+   },
+   "${name}-ml": {
+    "image": "ghcr.io/immich-app/immich-machine-learning:${version}",
+    "labels": {
+     "template": "immich"
+    },
+    "services": [
+     {
+      "health_path": "/ping",
+      "memory_mb": 3072,
+      "name": "web",
+      "port": 3003,
+      "start_timeout": "15m",
+      "volumes": [
+       {
+        "name": "cache",
+        "path": "/cache"
+       }
+      ]
+     }
+    ],
+    "when": "${machine_learning}"
    }
   },
   "builtin": true
@@ -913,7 +953,7 @@
     "release": [
      "/bin/sh",
      "-c",
-     "./listmonk --install --idempotent --yes --config '' \u0026\u0026 ./listmonk --upgrade --yes --config ''"
+     "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config ''"
     ],
     "services": [
      {
@@ -1021,7 +1061,7 @@
   "name": "metabase",
   "title": "Metabase",
   "description": "Business intelligence dashboards and questions over your databases, with a PostgreSQL application database backed up daily.",
-  "notes": "Open https://${domain} right away and finish the setup wizard: the first visitor creates the admin account. Then add the databases to query under Admin settings \u003e Databases. Metabase is a JVM app: it needs about 1.5 GB of memory and a few minutes for the first start.",
+  "notes": "Open https://${domain} right away and finish the setup wizard: the first visitor creates the admin account. Then add the databases to query under Admin settings > Databases. Metabase is a JVM app: it needs about 1.5 GB of memory and a few minutes for the first start.",
   "params": [
    {
     "name": "domain",
@@ -1633,7 +1673,7 @@
     "release": [
      "/bin/sh",
      "-c",
-     "/entrypoint.sh db createdb \u0026\u0026 /entrypoint.sh db migrate"
+     "/entrypoint.sh db createdb && /entrypoint.sh db migrate"
     ],
     "services": [
      {

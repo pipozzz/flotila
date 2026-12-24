@@ -1,11 +1,12 @@
 name: immich
 title: Immich
 version: "1.0.0"
-description: Photo and video backup from your phone (timeline, albums, sharing, map) with a PostgreSQL database with pgvector backed up daily, Redis and the library on a volume. Machine learning is off.
-notes: "Open https://${domain} right away: the first visitor creates the admin account. Then install the Immich app on your phone and sign in with https://${domain}. Machine learning (smart search, faces) is off: run the immich-machine-learning image where this app can reach it, then set IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true and IMMICH_CONFIG_MACHINE_LEARNING_URLS to its URL in the app's env. The photos are on the library volume: back them up with volume backups (backup.kind: volumes)."
+description: Photo and video backup from your phone (timeline, albums, sharing, map) with a PostgreSQL database with pgvector backed up daily, Redis and the library on a volume. Machine learning (smart search, faces) as an optional second app.
+notes: "Open https://${domain} right away: the first visitor creates the admin account. Then install the Immich app on your phone and sign in with https://${domain}. Machine learning (smart search, faces) runs in the app ${name}-ml when you chose it: its first start downloads the models into its cache volume. The photos are on the library volume: back them up with volume backups (backup.kind: volumes)."
 params:
   - {name: domain, title: Domain, description: "Public domain, e.g. photos.example.com", required: true}
-  - {name: version, title: Version, description: "Tag of the ghcr.io/immich-app/immich-server image", default: "v4.0.1"}
+  - {name: version, title: Version, description: "Tag of the ghcr.io/immich-app/immich-server and immich-machine-learning images", default: "v4.0.1"}
+  - {name: machine_learning, title: Machine learning, description: "Smart search and face recognition in a second app (about 3 GB of memory)", default: "false", options: ["false", "true"]}
 databases:
   "${name}-db":
     kind: postgres
@@ -22,9 +23,9 @@ apps:
     # Immich migrates the database itself when it starts.
     env:
       DB_VECTOR_EXTENSION: pgvector
-      # Apps have no private network between them, so the machine learning
-      # server cannot run as a second app or worker the server reaches.
-      IMMICH_CONFIG_MACHINE_LEARNING_ENABLED: "false"
+      # The machine learning app, reached at its address in the cluster.
+      IMMICH_CONFIG_MACHINE_LEARNING_ENABLED: {when: "${machine_learning}", value: "true", else: "false"}
+      IMMICH_CONFIG_MACHINE_LEARNING_URLS: {when: "${machine_learning}", value: "${{${name}-ml.INTERNAL_URL}}"}
     databases:
       - db: "${name}-db"
         env: DB_URL
@@ -43,3 +44,14 @@ apps:
         memory_mb: 2048      # thumbnails and video transcoding
         start_timeout: 10m   # the first start migrates the database
         volumes: [{name: library, path: /data}]
+  "${name}-ml":
+    when: "${machine_learning}"
+    image: "ghcr.io/immich-app/immich-machine-learning:${version}"
+    labels: {template: immich}
+    services:
+      - name: web
+        port: 3003
+        health_path: /ping
+        memory_mb: 3072      # the models in memory
+        start_timeout: 15m   # the first start downloads the models
+        volumes: [{name: cache, path: /cache}]

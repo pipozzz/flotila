@@ -32,27 +32,48 @@ type templateImage struct {
 // defaults for its kind and version.
 func templateImages(t *testing.T) []templateImage {
 	var out []templateImage
+	seen := map[string]bool{}
 	for _, tp := range Builtin() {
-		dbs, apps, _, err := tp.Expand("x", map[string]string{"domain": "x.example.com"})
-		if err != nil {
-			t.Fatalf("%s: %v", tp.Name, err)
-		}
-		for n, raw := range apps {
-			walkImages(raw, "app "+n, func(where, image string) {
-				out = append(out, templateImage{tp.Name, where, image})
-			})
-		}
-		for n, raw := range dbs {
-			b, _ := json.Marshal(raw)
-			var d app.Database
-			if err := json.Unmarshal(b, &d); err != nil {
-				t.Fatalf("%s: database %s: %v", tp.Name, n, err)
+		// The defaults and every option of a param with options.
+		variants := []map[string]string{{"domain": "x.example.com"}}
+		for _, p := range tp.Params {
+			for _, o := range p.Options {
+				if o != p.Default {
+					variants = append(variants, map[string]string{"domain": "x.example.com", p.Name: o})
+				}
 			}
-			d.Normalize()
-			d.Defaults()
-			out = append(out, templateImage{tp.Name, "database " + n + " (" + d.Kind + ")", d.Image()})
+		}
+		for _, values := range variants {
+			dbs, apps, _, err := tp.Expand("x", values)
+			if err != nil {
+				t.Fatalf("%s: %v", tp.Name, err)
+			}
+			for n, raw := range apps {
+				walkImages(raw, "app "+n, func(where, image string) {
+					out = append(out, templateImage{tp.Name, where, image})
+				})
+			}
+			for n, raw := range dbs {
+				b, _ := json.Marshal(raw)
+				var d app.Database
+				if err := json.Unmarshal(b, &d); err != nil {
+					t.Fatalf("%s: database %s: %v", tp.Name, n, err)
+				}
+				d.Normalize()
+				d.Defaults()
+				out = append(out, templateImage{tp.Name, "database " + n + " (" + d.Kind + ")", d.Image()})
+			}
 		}
 	}
+	// A variant repeats the default's images: each once per template.
+	uniq := out[:0]
+	for _, im := range out {
+		if k := im.Template + "\x00" + im.Where + "\x00" + im.Image; !seen[k] {
+			seen[k] = true
+			uniq = append(uniq, im)
+		}
+	}
+	out = uniq
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Template != out[j].Template {
 			return out[i].Template < out[j].Template

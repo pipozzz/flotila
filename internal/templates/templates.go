@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/yamlx"
@@ -55,6 +56,18 @@ type Param struct {
 	// Length of a generated secret in hex characters (default 64), for
 	// apps that need a key of an exact length (Laravel's 32-character APP_KEY).
 	Length int `json:"length,omitempty"`
+	// Options: the only values the param takes (a select in the UI), e.g.
+	// "false"/"true" for a switch that `when` reads.
+	Options []string `json:"options,omitempty"`
+}
+
+// truthy is how `when` reads a filled value.
+func truthy(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "true", "yes", "on", "1":
+		return true
+	}
+	return false
 }
 
 var (
@@ -106,6 +119,9 @@ func Parse(b []byte) (*Template, error) {
 		if known[p.Name] {
 			return nil, fmt.Errorf("param %q twice", p.Name)
 		}
+		if len(p.Options) > 0 && (p.Secret || (p.Default != "" && !slices.Contains(p.Options, p.Default)) || slices.Contains(p.Options, "")) {
+			return nil, fmt.Errorf("param %q: options are non-empty values of a non-secret param, the default one of them", p.Name)
+		}
 		known[p.Name] = true
 	}
 	var unknown []string
@@ -125,6 +141,9 @@ func Parse(b []byte) (*Template, error) {
 	sample := map[string]string{}
 	for _, p := range t.Params {
 		sample[p.Name] = "x"
+		if len(p.Options) > 0 {
+			sample[p.Name] = p.Options[0]
+		}
 	}
 	if _, _, _, err := t.Expand("sample", sample); err != nil {
 		return nil, err
@@ -168,6 +187,8 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 		case v != "":
 		case p.Default != "":
 			v = p.Default
+		case len(p.Options) > 0:
+			v = p.Options[0]
 		case p.Secret:
 			n := p.Length
 			if n == 0 {
@@ -178,6 +199,9 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 			v = hex.EncodeToString(b)[:n]
 		case p.Required:
 			return nil, nil, "", fmt.Errorf("param %s is required", p.Name)
+		}
+		if len(p.Options) > 0 && v != "" && !slices.Contains(p.Options, v) {
+			return nil, nil, "", fmt.Errorf("param %s: one of %s", p.Name, strings.Join(p.Options, ", "))
 		}
 		vals[p.Name] = v
 	}
@@ -194,6 +218,29 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 	doc = walk(doc, fill)
 	b, _ = json.Marshal(doc)
 	json.Unmarshal(b, &raw)
+	// `when` keeps an app or a database only for a truthy filled value; an
+	// env value {when, value, else} becomes value, else or nothing.
+	for n, a := range raw.A {
+		if !keepWhen(a) {
+			delete(raw.A, n)
+			continue
+		}
+		condEnv(a["env"])
+		svcs, _ := a["services"].([]any)
+		for _, sv := range svcs {
+			if m, ok := sv.(map[string]any); ok {
+				condEnv(m["env"])
+			}
+		}
+	}
+	for n, d := range raw.D {
+		if !keepWhen(d) {
+			delete(raw.D, n)
+		}
+	}
+	if len(raw.A) == 0 {
+		return nil, nil, "", errors.New("no app left after the when conditions")
+	}
 	for n, a := range raw.A {
 		if err := app.ValidSegment("app", n); err != nil {
 			return nil, nil, "", err
@@ -219,6 +266,37 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 		}
 	}
 	return raw.D, raw.A, fill(t.Notes), nil
+}
+
+// keepWhen reads and removes an entry's `when`.
+func keepWhen(m map[string]any) bool {
+	w, ok := m["when"]
+	if !ok {
+		return true
+	}
+	delete(m, "when")
+	s, _ := w.(string)
+	return truthy(s)
+}
+
+// condEnv resolves the {when, value, else} values of an env map.
+func condEnv(v any) {
+	env, _ := v.(map[string]any)
+	for k, val := range env {
+		m, ok := val.(map[string]any)
+		if !ok {
+			continue
+		}
+		w, _ := m["when"].(string)
+		switch e, hasElse := m["else"]; {
+		case truthy(w):
+			env[k] = m["value"]
+		case hasElse:
+			env[k] = e
+		default:
+			delete(env, k)
+		}
+	}
 }
 
 // walk replaces every string (map keys too).
