@@ -13,6 +13,47 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-25
+
+Security by design: services can run with a read-only root filesystem, no
+capabilities and no privilege escalation; admins can require that through
+guardrail policies, and every app shows how hardened it is.
+
+### Breaking / action needed
+
+- New services get `container.no_new_privileges: true` unless the save sets
+  it to `false`. Existing services keep what they had (nothing is
+  redeployed by the upgrade). An image that needs setuid binaries (`sudo`,
+  `su`, `ping` on some bases) in a new service needs
+  `no_new_privileges: false`.
+- `flotila import compose` now converts `read_only`, `cap_drop` and
+  `security_opt: no-new-privileges` where it used to drop them.
+
+### Added
+
+- A service's and sidecar's `container.read_only` (read-only root
+  filesystem, an automatic 64 MB tmpfs at `/tmp` unless one is set),
+  `cap_drop` (`ALL` or Docker's default capabilities; adding capabilities
+  stays impossible) and `no_new_privileges`. They appear in the form's
+  Hardening section, as chips, in Terraform and in compose (#676).
+- Guardrail policies' `container` rules `non_root`, `read_only`,
+  `no_new_privileges` and `cap_drop_all`, as deny or warn, for every
+  service and sidecar. `non_root` passes with `container.user` or reads the
+  image's user from its registry. An unreadable image only warns. They
+  appear in the policy form and in Terraform `policies.container` (#677).
+- A security checklist per app: `GET /api/apps/{id}/security` gives a
+  score and grade covering non-root, read-only root, no-new-privileges,
+  capabilities, secrets in plain config files, HTTPS headers, a pinned or
+  signed image and scan findings. One-click fixes are sent as ordinary
+  PATCHes. `GET /api/projects/{p}/security` ranks a project's apps. The
+  checklist is on the Security tab, with a Security score card in project
+  settings, `flotila security [-fix]` and the MCP tool `app_security`
+  (#678).
+- Image inspection: the app form reads an image's config from its registry
+  and offers to apply its port, volumes (filled from the image) and health
+  check path. Available as `GET /api/images/inspect`, `flotila image
+  inspect` and the MCP tool `inspect_image` (#681).
+
 ## [0.37.0] - 2026-12-24
 
 Volumes and one-shot tasks work the way Docker users expect: an empty
