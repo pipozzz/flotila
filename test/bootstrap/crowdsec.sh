@@ -31,11 +31,18 @@ wait_for() { # DESCRIPTION SECONDS EXPRESSION
   done
   echo "FAIL: $what" >&2
   api GET /api/crowdsec | jq . >&2
+  agent metrics show acquisition parsers scenarios >&2 2>&1 || true
   exit 1
 }
 edge() { # IP PATH: a request to the edge on bs1 as client IP, prints the status
   docker exec bs1 curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: $1" "http://10.88.0.11$2" || true
 }
+
+agent() { # cscli ARGS... in bs1's agent
+  docker exec bs1 sh -c 'a=$(docker ps -q --filter label=com.hashicorp.nomad.job_name=flotila-crowdsec-agent | head -1)
+    [ -n "$a" ] && docker exec "$a" cscli "$@"' sh "$@"
+}
+reads() { agent metrics show acquisition -o json 2>/dev/null | jq '[.acquisition // {} | to_entries[] | select(.key | test("caddy")) | .value.reads // 0] | add // 0'; }
 
 echo "==> the edge trusts the bs network as proxies"
 vars=$(nomad_on var get -out json nomad/jobs/flotila-edge 2>/dev/null | jq -c '.Items // {}' || echo '{}')
@@ -48,7 +55,12 @@ wait_for "Local API healthy" 300 '[ "$(api GET /api/crowdsec | jq -r .healthy)" 
 nodes=$(api GET /api/crowdsec | jq .edge_nodes)
 wait_for "agents running on $nodes edge nodes" 300 '[ "$(api GET /api/crowdsec | jq .agents)" = "$nodes" ]'
 wait_for "the edge has the bouncer" 180 'docker exec bs1 sh -c "cat /opt/nomad/data/alloc/*/caddy/local/Caddyfile 2>/dev/null || cat /var/lib/nomad/alloc/*/caddy/local/Caddyfile" | grep -q "order crowdsec first"'
-sleep 20 # the agents connect to the edge containers' logs
+# The agent reads only lines written after it connected to the edge's
+# container logs, and its first start usually fails (the Local API is not in
+# Consul yet) and is restarted by Nomad about 16 s later, while the API
+# already counts it running. So: a harmless request (/healthz from another
+# address) until bs1's agent has read lines from the edge.
+wait_for "bs1's agent reads the edge's logs" 180 'edge 192.0.2.10 /healthz >/dev/null; [ "$(reads)" -gt 0 ]'
 
 echo "==> 203.0.113.50 scans the edge"
 before=$(edge 203.0.113.50 /)

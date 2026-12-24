@@ -392,3 +392,4 @@ installs the latest release), an app with a secret and a domain.
 | Block 198.51.100.0/24 by hand | 198.51.100.9 gets 403 within 15 s |
 | Turn off | the edge drops the bouncer (20 s), both jobs purged |
 | Before the fix: the bare HTTP port answered unknown paths with an empty 200 | scans there looked harmless; now 404 |
+| 2026-12-24, one node (#637): no ban after the scan, 1 run in 4 on main | the agent's first start fails (no Local API in Consul yet, `LOCAL_API_URL` empty) and Nomad restarts it about 16 s later, while the API already counts it running; the agent reads only lines written after it connects, so the scan was missed in whole or part. A test bug: the script now sends `/healthz` requests until bs1's agent has read lines from the edge (5-25 s), then scans; 5 runs in a row banned at once |
