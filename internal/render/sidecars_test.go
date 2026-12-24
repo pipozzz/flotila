@@ -17,7 +17,7 @@ func TestAppJobSidecars(t *testing.T) {
 				{Name: "proxy", Image: "envoyproxy/envoy:v1.31", CPU: 100, MemoryMB: 128, Env: map[string]string{"LEVEL": "${info}"}},
 				{Name: "flush", Image: "busybox:1.37", Lifecycle: app.LifecyclePostStop, CPU: 20, MemoryMB: 32},
 				{Name: "migrate", Image: "ghcr.io/org/migrate:2", Lifecycle: app.LifecycleInit, CPU: 50, MemoryMB: 64,
-					Command: []string{"sh", "-c", "echo ${DATABASE_URL} >/alloc/x"}, InheritEnv: true},
+					Command: []string{"sh", "-c", "echo ${DATABASE_URL} >/alloc/x"}, InheritEnv: ptr(true)},
 			}}}}
 	tg := AppJob(a).TaskGroups[0]
 	var names []string

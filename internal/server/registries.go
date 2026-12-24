@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,13 +136,13 @@ type pullCopy struct{ path, image string }
 
 // pullAuthCopies are the credential copies an app's tasks read: the app
 // image's for its services, cron entries and release command, and each
-// sidecar's own image's (sidecars.go).
+// sidecar's image's (its own or the app's, sidecars.go).
 func pullAuthCopies(a *app.App) []pullCopy {
 	var ps []pullCopy
 	for _, sv := range a.Services {
 		ps = append(ps, pullCopy{render.PullAuthPath(a.ID, sv.Name), a.Image})
 		for _, sc := range sv.Sidecars {
-			ps = append(ps, pullCopy{render.PullAuthTaskPath(a.ID, sv.Name, sc.Name), sc.Image})
+			ps = append(ps, pullCopy{render.PullAuthTaskPath(a.ID, sv.Name, sc.Name), cmp.Or(sc.Image, a.Image)})
 		}
 		if len(sv.SeedVolumes()) > 0 {
 			ps = append(ps, pullCopy{render.PullAuthTaskPath(a.ID, sv.Name, app.SeedTask), a.Image})

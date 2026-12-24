@@ -19,8 +19,11 @@ type Sidecar struct {
 	// Name is the task's name in the group: lowercase letters, digits and
 	// single dashes, at most 20 characters; not "app" (the main task) or
 	// "depends-on" (the depends_on waiter) or "flotila-seed" (fills volumes).
-	Name  string `json:"name"`
-	Image string `json:"image"`
+	Name string `json:"name"`
+	// Image is the task's image; empty: the app's image (App.ImageRef:
+	// the verified digest when signatures pin it), pulled with the same
+	// registry credentials as the app task (#674).
+	Image string `json:"image,omitempty"`
 	// Command replaces the image's CMD (the entrypoint stays), like a
 	// service's command. Empty: the image's own.
 	Command []string `json:"command,omitempty"`
@@ -34,9 +37,10 @@ type Sidecar struct {
 	// Env is the task's own env, stored in the app record like the rest of
 	// the spec (not a secret). With InheritEnv the task also gets the
 	// service's env (the app's env, env groups and database links); a key
-	// set in both takes the inherited value.
+	// set in both takes the inherited value. Unset: true for a task in the
+	// app's image (no Image), false otherwise (InheritsEnv).
 	Env        map[string]string `json:"env,omitempty"`
-	InheritEnv bool              `json:"inherit_env,omitempty"`
+	InheritEnv *bool             `json:"inherit_env,omitempty"`
 	CPU        int               `json:"cpu,omitempty"`
 	MemoryMB   int               `json:"memory_mb,omitempty"`
 	// Container: the task's Docker options, like a service's (container.go).
@@ -79,6 +83,26 @@ func (sc *Sidecar) LifecycleOf() string {
 		return LifecycleSidecar
 	}
 	return sc.Lifecycle
+}
+
+// InheritsEnv reports whether the task gets the service's env: inherit_env
+// when set, else whether it runs the app's image.
+func (sc *Sidecar) InheritsEnv() bool {
+	if sc.InheritEnv != nil {
+		return *sc.InheritEnv
+	}
+	return sc.Image == ""
+}
+
+// AppImage reports whether the task runs the app's image (no own image).
+func (sc *Sidecar) AppImage() bool { return sc.Image == "" }
+
+// SidecarImage is the image the sidecar runs: its own, or the app's.
+func (a *App) SidecarImage(sc *Sidecar) string {
+	if sc.Image == "" {
+		return a.ImageRef()
+	}
+	return sc.Image
 }
 
 // Sidecar returns the service's sidecar of that name.
@@ -174,8 +198,8 @@ func (sv *Service) validateSidecars(pre, appID string) []error {
 			errs = append(errs, errors.New(p+"the app's ID, the service's and the sidecar's names are too long together: shorten one"))
 		}
 		seen[sc.Name] = true
-		if !imageRefRe.MatchString(sc.Image) {
-			errs = append(errs, errors.New(p+"image: a reference like busybox:1.37 or ghcr.io/org/tool:1.2"))
+		if sc.Image != "" && !imageRefRe.MatchString(sc.Image) {
+			errs = append(errs, errors.New(p+"image: a reference like busybox:1.37 or ghcr.io/org/tool:1.2, or empty for the app's image"))
 		}
 		if !slices.Contains(Lifecycles, sc.LifecycleOf()) {
 			errs = append(errs, fmt.Errorf(p+"lifecycle must be one of %s", strings.Join(Lifecycles, ", ")))

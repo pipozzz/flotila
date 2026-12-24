@@ -241,6 +241,9 @@ func (p *Policy) CheckApp(a *App) []string {
 	for _, sv := range a.Services {
 		pre := "service " + sv.Name + ": "
 		for _, sc := range sv.Sidecars {
+			if sc.Image == "" {
+				continue // the app's image, checked above
+			}
 			out = append(out, p.checkImage(pre+"sidecar "+sc.Name+": ", sc.Image)...)
 		}
 		if p.MinInstances > 0 && sv.Port > 0 {

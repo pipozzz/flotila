@@ -70,7 +70,8 @@ func TestConvert(t *testing.T) {
 		}, warn: []string{"was the mysql superuser root", "was the root password", `url="http://localhost:8080" points at localhost`, "ghost: no domain"}},
 
 		{file: "node.yml", project: "", want: map[string]any{
-			// web, worker and migrate share image and env: one app.
+			// web, worker and migrate share image and env: one app;
+			// migrate (restart: no) is its release command (#674).
 			"apps.web.image":                          "ghcr.io/acme/shop:1.4.2",
 			"apps.web.services.0.name":                "web",
 			"apps.web.services.0.command.0":           "node",
@@ -80,14 +81,13 @@ func TestConvert(t *testing.T) {
 			"apps.web.services.0.memory_mb":           512.0,
 			"apps.web.services.0.health_path":         "/healthz",
 			"apps.web.services.0.domains.1":           "www.shop.example.com",
-			"apps.web.services.1.name":                "migrate",
-			"apps.web.services.1.command.0":           "sh",
-			"apps.web.services.1.command.2":           "npm run migrate && echo done",
-			"apps.web.services.1.count":               0.0,
-			"apps.web.services.2.name":                "worker",
-			"apps.web.services.2.command.3":           "default",
-			"apps.web.services.2.port":                nil,
-			"apps.web.services.2.memory_mb":           256.0,
+			"apps.web.release.0":                      "sh",
+			"apps.web.release.2":                      "npm run migrate && echo done",
+			"apps.web.services.1.name":                "worker",
+			"apps.web.services.1.command.3":           "default",
+			"apps.web.services.1.port":                nil,
+			"apps.web.services.1.memory_mb":           256.0,
+			"apps.web.services.2":                     nil,
 			"apps.web.databases.0.db":                 "cache",
 			"apps.web.databases.0.env":                nil, // REDIS_URL is the default
 			"apps.web.databases.1.db":                 "postgres",
@@ -102,7 +102,7 @@ func TestConvert(t *testing.T) {
 			"databases.cache.kind":                    "valkey",
 			"databases.cache.version":                 "8",
 		}, warn: []string{"?sslmode=disable are lost", "init scripts", "3000 is used, 9229 dropped",
-			"one app web with services web, migrate, worker", "count 0", "${PG_PASSWORD}, ${SESSION_SECRET}", "now takes the address of api's service web (http://${{api.web.HOSTPORT}}/v1)"}},
+			"one app web with services web, worker", "runs as the release command of web", "${PG_PASSWORD}, ${SESSION_SECRET}", "now takes the address of api's service web (http://${{api.web.HOSTPORT}}/v1)"}},
 
 		{file: "build.yml", want: map[string]any{
 			"apps.app.image":                          "",
@@ -201,7 +201,41 @@ func TestConvert(t *testing.T) {
 			"apps.web.services.1.depends_on.2.condition":    "started",
 			"apps.mailer.services.0.depends_on.0.database":  "cache",
 			"apps.mailer.services.0.depends_on.0.condition": "started",
-		}, warn: []string{"waits for migrate to finish"}},
+		}, warn: []string{"waits for migrate to finish, which is not a converted service"}},
+
+		{file: "oneshot.yml", want: map[string]any{
+			"apps.web.services.0.name": "web",
+			// migrate: the app's image, inherits the env and links, adds its own key.
+			"apps.web.services.0.sidecars.0.name":                "fetch-assets",
+			"apps.web.services.0.sidecars.0.image":               "curlimages/curl:8.11.1",
+			"apps.web.services.0.sidecars.0.lifecycle":           "init",
+			"apps.web.services.0.sidecars.0.env.API_TOKEN":       "abc",
+			"apps.web.services.0.sidecars.0.inherit_env":         nil, // its own image: not inherited
+			"apps.web.services.0.sidecars.0.cpu":                 100.0,
+			"apps.web.services.0.sidecars.1.name":                "migrate",
+			"apps.web.services.0.sidecars.1.image":               nil,
+			"apps.web.services.0.sidecars.1.command.0":           "bin/migrate",
+			"apps.web.services.0.sidecars.1.env.MIGRATE_VERBOSE": "1",
+			"apps.web.services.0.sidecars.1.env.MODE":            nil,
+			"apps.web.services.0.sidecars.1.inherit_env":         nil, // the app's image: inherited
+			// prepare waits through migrate; MODE differs: only its own env.
+			"apps.web.services.0.sidecars.2.name":         "prepare",
+			"apps.web.services.0.sidecars.2.image":        nil,
+			"apps.web.services.0.sidecars.2.entrypoint.0": "/bin/sh",
+			"apps.web.services.0.sidecars.2.inherit_env":  false,
+			"apps.web.services.0.sidecars.2.env.MODE":     "setup",
+			"apps.web.services.0.depends_on.0.database":   "db",
+			"apps.web.services.0.depends_on.1":            nil,
+			// cleanup shares the app but is no migration: count 0.
+			"apps.web.services.1.name":  "cleanup",
+			"apps.web.services.1.count": 0.0,
+			"apps.web.release":          nil,
+			"apps.migrate":              nil,
+			"apps.prepare":              nil,
+			"apps.fetch-assets":         nil,
+		}, warn: []string{"migrate: runs as init task migrate of web (in the app's image)", "fetch-assets: runs as init task fetch-assets of web (in its image)",
+			"init task env API_TOKEN is stored in the app's spec", "env MODE differs from web's", "web: init tasks fetch-assets, migrate, prepare run at the same time",
+			"migrate: waits for db: init tasks start with", "cleanup: restart: no (a one-off task?)", "does not look like a migration"}},
 
 		{file: "health.yml", want: map[string]any{
 			"apps.web.services.0.health_path":         "/up",

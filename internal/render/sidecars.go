@@ -7,9 +7,10 @@ import (
 
 // sidecarTasks are the tasks of a service's group: its init tasks, its
 // sidecars, the app task and its post_stop tasks (app/sidecars.go). Each
-// sidecar is a Nomad task with a lifecycle hook; it runs its own image,
-// pulled with its own registry's credentials from its own task path
-// (PullAuthTaskPath, copied by the control plane like the app task's),
+// sidecar is a Nomad task with a lifecycle hook; it runs its own image or
+// the app's (App.SidecarImage), pulled with that registry's credentials
+// from its own task path (PullAuthTaskPath, copied by the control plane
+// like the app task's),
 // and with inherit_env renders the same env and link templates as the
 // app task: they read the job's and the group's variables, which every
 // task of the group may read.
@@ -28,7 +29,7 @@ func sidecarTasks(a *app.App, sv *app.Service, main *api.Task) []*api.Task {
 }
 
 func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
-	t := api.NewTask(sc.Name, "docker").SetConfig("image", sc.Image)
+	t := api.NewTask(sc.Name, "docker").SetConfig("image", a.SidecarImage(sc))
 	setEntrypoint(t, sc.Entrypoint)
 	if len(sc.Command) > 0 {
 		t.SetConfig("command", literal(sc.Command[0]))
@@ -52,7 +53,7 @@ func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 			t.Env[k] = literal(v)
 		}
 	}
-	if sc.InheritEnv {
+	if sc.InheritsEnv() {
 		if et := appEnvTemplate(a, sv.Name); et != nil {
 			t.Templates = append(t.Templates, et)
 		}
