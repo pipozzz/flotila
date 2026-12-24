@@ -1,5 +1,6 @@
 # Container options: user, working_dir, init, hostname, shm_size, tmpfs
 # (short syntax and volumes of type tmpfs), ulimits and extra_hosts;
+# hardening (read_only, cap_drop, security_opt no-new-privileges);
 # what flotila refuses is dropped with a warning.
 services:
   browser:
@@ -27,9 +28,18 @@ services:
       - "db.internal:10.0.0.5"
       - "gw=host-gateway"
       - "local:127.0.0.1"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
   rooted:
     image: ghcr.io/acme/tool:1
     user: root
+    cap_drop: [net_raw, SYS_ADMIN]
+    security_opt:
+      - no-new-privileges:false
+      - seccomp:unconfined
     shm_size: 8g
     extra_hosts:
       api.internal: 10.0.0.9

@@ -4018,6 +4018,26 @@ metadata addresses, the same addresses the outbound guard refuses. The
 options apply to the service's own tasks, not to cron, release or run
 jobs, which keep the image's defaults like they keep its entrypoint.
 
+Hardening (#676) only ever takes away: `read_only` (readonly_rootfs),
+`cap_drop` (an allow list of Docker's default capabilities, or ALL) and
+`no_new_privileges` (`security_opt = ["no-new-privileges"]`). The audit
+allows `security_opt` only with exactly that one value and never
+`cap_add`; `cap_drop` and `readonly_rootfs` are not host keys at all. A
+read-only root gets an automatic 64 MB tmpfs at `/tmp` (many runtimes
+write temp files there), skipped when the container has its own tmpfs
+there or a volume or config file sits at or under `/tmp`, so it never
+hides one. `no_new_privileges` is the one secure default: a `*bool`
+where nil means off, so stored records and their rendered jobs stay as
+they are (no migration, no redeploy on upgrade), and putApp (and plans,
+so apply does not flip-flop) fills a value the request left out: true
+for a service the stored app does not have, the stored value for one it
+has. A Normalize rule could not tell a new service from an old record,
+and setting it at create time only would let every later PUT that omits
+the field (an apply of a file without it, a form without the block)
+turn it off again. Terraform leaves an unset value null in the state, so
+the server's default is not drift. Sidecars get it only when set: they
+are often third-party agents with their own needs.
+
 ### Postgres extensions per database
 A database's `pg_extensions` is a second field next to `extensions`
 rather than more names in it: `extensions` picks the image (and is

@@ -1162,6 +1162,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// container.no_new_privileges: on for new services, kept when left out.
+	a.DefaultNoNewPrivileges(old)
 	if err := s.resolveAutoDomains(&a, old); err != nil {
 		httpErr(w, 422, err)
 		return

@@ -159,9 +159,11 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   start_period → `grace`), `stop_grace_period` / `stop_signal` →
   [shutdown](/guide/concepts#graceful-shutdown) timeout and signal, `user`,
   `working_dir`, `init`, `hostname`, `shm_size`, `tmpfs` (also volumes of
-  type tmpfs), `ulimits` and `extra_hosts` →
+  type tmpfs), `ulimits`, `extra_hosts`, `read_only`, `cap_drop` and
+  `security_opt: [no-new-privileges:true]` →
   [container options](/guide/concepts#container-options) (root,
-  `host-gateway` and what else flotila refuses dropped with a warning),
+  `host-gateway`, `cap_add`, other security options and what else flotila
+  refuses dropped with a warning),
   Traefik `Host()` / caddy / `VIRTUAL_HOST` →
   domains. `build:` with a git URL becomes `source`; a local one leaves
   `image: ""` and plan fails until you set it. Services with the same image

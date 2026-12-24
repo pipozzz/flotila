@@ -36,3 +36,32 @@ func TestContainerStateKeepsSpelling(t *testing.T) {
 		t.Fatal("empty block")
 	}
 }
+
+func TestContainerStateHardening(t *testing.T) {
+	yes, no := true, false
+	// Only the server's default for a new service: no block in the state.
+	if containerState(&apiContainer{NoNewPriv: &yes}, nil) != nil {
+		t.Fatal("default block")
+	}
+	prior := &containerModel{User: types.StringNull(), Ulimits: types.MapNull(types.StringType), ExtraHosts: types.ListNull(types.StringType),
+		ReadOnly: types.BoolValue(true), CapDrop: types.ListValueMust(types.StringType, []attr.Value{types.StringValue("cap_net_raw")}),
+		NoNewPriv: types.BoolNull()}
+	body := containerBody(context.Background(), prior)
+	if body["read_only"] != true || body["no_new_privileges"] != nil {
+		t.Fatalf("body %v", body)
+	}
+	got := containerState(&apiContainer{ReadOnly: true, CapDrop: []string{"NET_RAW"}, NoNewPriv: &yes}, prior)
+	if !got.CapDrop.Equal(prior.CapDrop) || !got.NoNewPriv.IsNull() || !got.ReadOnly.ValueBool() {
+		t.Fatalf("state %+v", got)
+	}
+	prior.NoNewPriv = types.BoolValue(false)
+	if containerBody(context.Background(), prior)["no_new_privileges"] != false {
+		t.Fatal("explicit false not sent")
+	}
+	if got := containerState(&apiContainer{ReadOnly: true, CapDrop: []string{"NET_RAW"}, NoNewPriv: &no}, prior); got.NoNewPriv.ValueBool() {
+		t.Fatal("false")
+	}
+	if got := containerState(&apiContainer{ReadOnly: true, CapDrop: []string{"NET_RAW"}, NoNewPriv: &yes}, prior); !got.NoNewPriv.ValueBool() {
+		t.Fatal("drift to true hidden")
+	}
+}

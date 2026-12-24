@@ -52,3 +52,44 @@ func TestAppJobContainer(t *testing.T) {
 		}
 	}
 }
+
+func TestAppJobContainerHardening(t *testing.T) {
+	yes := true
+	a := &app.App{ID: "shop--prod--api", Project: "shop", Environment: "prod", Name: "api", Image: "nginx",
+		Services: []app.Service{
+			{Name: "web", Port: 8080, Count: 1, CPU: 100, MemoryMB: 64,
+				Container: &app.Container{ReadOnly: true, CapDrop: []string{"ALL"}, NoNewPrivileges: &yes, Tmpfs: []app.Tmpfs{{Path: "/run", SizeMB: 8}}},
+				Sidecars:  []app.Sidecar{{Name: "proxy", Image: "envoy", Container: &app.Container{ReadOnly: true, Tmpfs: []app.Tmpfs{{Path: "/tmp", SizeMB: 16}}}}}},
+			// A volume at /tmp: no automatic tmpfs over it.
+			{Name: "worker", Count: 1, CPU: 100, MemoryMB: 64, Volumes: []app.Volume{{Name: "scratch", Path: "/tmp"}},
+				Container: &app.Container{ReadOnly: true, NoNewPrivileges: new(bool)}},
+		}}
+	job := AppJob(a)
+	tmpfs := func(p string, mb int64) map[string]any {
+		return map[string]any{"type": "tmpfs", "target": p, "readonly": false, "tmpfs_options": map[string]any{"size": mb << 20}}
+	}
+	for _, task := range job.TaskGroups[0].Tasks {
+		cfg := task.Config
+		switch task.Name {
+		case "app":
+			if cfg["readonly_rootfs"] != true || !reflect.DeepEqual(cfg["cap_drop"], []string{"ALL"}) ||
+				!reflect.DeepEqual(cfg["security_opt"], []string{"no-new-privileges"}) {
+				t.Fatalf("app task %v", cfg)
+			}
+			if want := []map[string]any{tmpfs("/run", 8), tmpfs("/tmp", 64)}; !reflect.DeepEqual(cfg["mount"], want) {
+				t.Fatalf("mount %v", cfg["mount"])
+			}
+		case "proxy":
+			if cfg["readonly_rootfs"] != true || cfg["security_opt"] != nil || cfg["cap_drop"] != nil {
+				t.Fatalf("sidecar %v", cfg)
+			}
+			if want := []map[string]any{tmpfs("/tmp", 16)}; !reflect.DeepEqual(cfg["mount"], want) {
+				t.Fatalf("sidecar mount %v", cfg["mount"])
+			}
+		}
+	}
+	w := job.TaskGroups[1].Tasks[0].Config
+	if w["readonly_rootfs"] != true || w["mount"] != nil || w["security_opt"] != nil {
+		t.Fatalf("worker %v", w)
+	}
+}

@@ -29,6 +29,8 @@ The [security model](/reference/security-model) says what these protect against.
    kernel their own [node pools](/guide/placement).
 9. Keep [bind mounts of host paths](#bind-mounts) off: re-run bootstrap.sh
    on nodes set up before it turned them off.
+10. [Harden the apps' containers](#app-containers): a read-only root
+    filesystem, dropped capabilities and no-new-privileges.
 
 ## The root token
 
@@ -312,6 +314,26 @@ only) cannot work without bind mounts: run bootstrap.sh with
 `--no-host-binds` turns them off again), or move the app to kind
 `volumes`. Saving a new one is refused while no node allows bind mounts,
 and the health check fails while one exists without such a node.
+
+## App containers
+
+What an app can do once someone breaks into it depends on its container.
+A service's `container` block takes three hardening fields
+([details](/guide/concepts#hardening)):
+
+- `read_only: true`: the image's files cannot be changed (no planted
+  binaries); volumes, config files, tmpfs mounts and `/tmp` stay writable.
+- `cap_drop: ["ALL"]` (or single capabilities such as `NET_RAW`): no raw
+  sockets, no changing file owners, no switching users. Capabilities
+  cannot be added in flotila at all.
+- `no_new_privileges: true`: setuid binaries cannot raise privileges.
+  **On by default** for services created from this release on; apps saved
+  before keep what they had (nothing), so set it on them by hand.
+
+The service card shows *hardened* when all three are on with every
+capability dropped. Turn `read_only` on in a test environment first: an
+image that writes into its own directories needs a volume or a `tmpfs`
+there.
 
 ## Also worth doing
 

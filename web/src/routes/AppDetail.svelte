@@ -52,7 +52,7 @@
   import AppSummary from '../components/AppSummary.svelte'
   import ActionMenu from '../components/ActionMenu.svelte'
   import EnvEdit from '../components/EnvEdit.svelte'
-  import { containerSummary } from '../lib/container.js'
+  import { containerSummary, hardeningLabel, hardeningSummary } from '../lib/container.js'
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
@@ -553,7 +553,8 @@
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB</span>{/if}
                   {#if s.gpu}<span class="chip" title="GPUs per instance">{s.gpu.count}× {s.gpu.vendor ? `${s.gpu.vendor} ` : ''}GPU{s.gpu.model ? ` · ${s.gpu.model}` : ''}</span>{/if}
                   {#if s.disk_mb}<span class="chip" title="Ephemeral disk per instance">disk {s.disk_mb} MB</span>{/if}
-                  {#if s.container}<span class="chip" title="Container options: {containerSummary(s.container)}"><Icon name="box" class="size-3" />{containerSummary(s.container).split(' · ').slice(0, 2).join(' · ')}</span>{/if}
+                  {#if hardeningLabel(s.container)}<span class="chip" title="Hardening: {hardeningSummary(s.container)}"><Icon name="shield" class="size-3" />{hardeningLabel(s.container)}</span>{/if}
+                  {#if containerSummary(s.container)}<span class="chip" title="Container options: {containerSummary(s.container)}"><Icon name="box" class="size-3" />{containerSummary(s.container).split(' · ').slice(0, 2).join(' · ')}</span>{/if}
                   {#if s.shutdown}<span class="chip" title="Graceful shutdown: out of the edge, {s.shutdown.delay ? `wait ${s.shutdown.delay}, ` : ''}{s.shutdown.signal || 'SIGTERM'}, killed after {s.shutdown.timeout || '5s'}"><Icon name="clock" class="size-3" />stop {[s.shutdown.delay ? `+${s.shutdown.delay}` : '', s.shutdown.signal && s.shutdown.signal !== 'SIGTERM' ? s.shutdown.signal : '', s.shutdown.timeout || ''].filter(Boolean).join(' · ') || 'default'}</span>{/if}
                   {#if s.client_auth}
                     {@const cs = detail?.client_cas?.[s.name] ?? []}

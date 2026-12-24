@@ -3,6 +3,7 @@ package compose
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -10,9 +11,12 @@ import (
 
 // container converts the Docker options a service's container block has
 // (app/container.go): user, working_dir, init, hostname, shm_size,
-// tmpfs (also volumes of type tmpfs), ulimits and extra_hosts. An option
-// flotila refuses (root, a loopback host, an unknown ulimit) is dropped
-// with a warning; sizes are clamped to flotila's bounds.
+// tmpfs (also volumes of type tmpfs), ulimits and extra_hosts, and the
+// hardening options read_only, cap_drop and security_opt
+// no-new-privileges[:true|false] (other security options dropped with a
+// warning). An option flotila refuses (root, a loopback host, an unknown
+// ulimit or capability) is dropped with a warning; sizes are clamped to
+// flotila's bounds.
 func (c *conv) container(n string, sv *app.Service, s map[string]any) {
 	ct := &app.Container{}
 	try := func(key string, set func(*app.Container)) {
@@ -112,6 +116,39 @@ func (c *conv) container(n string, sv *app.Service, s map[string]any) {
 			continue
 		}
 		try("extra_hosts "+h, func(x *app.Container) { x.ExtraHosts = append(x.ExtraHosts, h) })
+	}
+	if b, ok := s["read_only"].(bool); ok && b {
+		ct.ReadOnly = true
+	}
+	var caps []string
+	switch x := s["cap_drop"].(type) {
+	case string:
+		caps = []string{x}
+	case []any:
+		caps = strList(x)
+	}
+	for _, k := range caps {
+		try("cap_drop "+k, func(x *app.Container) { x.CapDrop = append(x.CapDrop, k) })
+	}
+	var opts []string
+	switch x := s["security_opt"].(type) {
+	case string:
+		opts = []string{x}
+	case []any:
+		opts = strList(x)
+	}
+	for _, o := range opts {
+		k, v, _ := strings.Cut(strings.TrimSpace(o), ":")
+		if k == "no-new-privileges" {
+			if v == "" {
+				v = "true"
+			}
+			if b, err := strconv.ParseBool(v); err == nil {
+				ct.NoNewPrivileges = &b
+				continue
+			}
+		}
+		c.warn(n, "security_opt %s dropped: no flotila equivalent (only no-new-privileges)", o)
 	}
 	if ct, _ = app.CheckContainer(ct); ct != nil {
 		sv.Container = ct

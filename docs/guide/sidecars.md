@@ -78,9 +78,10 @@ PUT /api/apps/shop--production--api
 - `cpu` (MHz, default 100) and `memory_mb` (default 128, also its limit):
   at least 10 MHz and 16 MB.
 - `container`: the task's Docker options (user, working directory, init,
-  `/dev/shm`, tmpfs, ulimits, extra hosts), like a service's
+  `/dev/shm`, tmpfs, ulimits, extra hosts, hardening), like a service's
   [container options](/guide/concepts#container-options); a service's own
-  `container` applies to the app task only.
+  `container` applies to the app task only, and a sidecar runs with
+  `no_new_privileges` only when its own block sets it.
 
 At most **5** tasks per service.
 

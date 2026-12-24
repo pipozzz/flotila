@@ -2,13 +2,20 @@
 // form: the form state, the body sent, a quick check and a summary for chips.
 
 export const ulimitNames = ['nofile', 'nproc', 'memlock', 'core']
+// cap_drop: ALL or Docker's default capabilities (app.CapNames).
+export const capNames = ['AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'NET_RAW', 'SETFCAP', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_CHROOT']
 const userRe = /^([0-9]{1,10}|[a-z_][a-z0-9_.-]{0,31})(:([0-9]{1,10}|[a-z_][a-z0-9_.-]{0,31}))?$/
 const pathRe = /^(\/[A-Za-z0-9._-]+)+$/
 const hostRe = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
 const reservedTmpfs = ['/proc', '/sys', '/dev', '/dev/shm', '/etc', '/alloc', '/local', '/secrets', '/usr', '/bin', '/sbin', '/lib']
 
-export function containerState(c) {
+// fresh: a service the app does not have yet; no_new_privileges defaults
+// to on for it (the API's default too), else the stored value (unset = off).
+export function containerState(c, fresh = false) {
+  const nnpSet = c?.no_new_privileges !== undefined || fresh
   return {
+    read_only: !!c?.read_only, caps: (c?.cap_drop ?? []).join(' '),
+    nnp: c?.no_new_privileges ?? fresh, nnpSet,
     on: !!c, user: c?.user ?? '', working_dir: c?.working_dir ?? '', init: !!c?.init, hostname: c?.hostname ?? '',
     shm: c?.shm_size_mb ?? '', tmpfs: (c?.tmpfs ?? []).map((t) => ({ path: t.path, size_mb: t.size_mb ?? 64 })),
     ulimits: Object.entries(c?.ulimits ?? {}).map(([name, value]) => ({ name, value })),
@@ -16,6 +23,10 @@ export function containerState(c) {
   }
 }
 
+const capList = (st) => {
+  const l = [...new Set(st.caps.split(/[\s,]+/).map((c) => c.trim().toUpperCase().replace(/^CAP_/, '')).filter(Boolean))]
+  return l.includes('ALL') ? ['ALL'] : l
+}
 const hostLines = (st) => st.hosts.split('\n').map((l) => l.trim()).filter(Boolean)
 
 // The body's container (undefined when off or empty).
@@ -33,6 +44,11 @@ export function containerBody(st) {
   if (ul.length) o.ulimits = Object.fromEntries(ul.map((u) => [u.name, String(u.value).trim()]))
   const hosts = hostLines(st)
   if (hosts.length) o.extra_hosts = hosts
+  if (st.read_only) o.read_only = true
+  const caps = capList(st)
+  if (caps.length) o.cap_drop = caps
+  if (st.nnp) o.no_new_privileges = true
+  else if (st.nnpSet) o.no_new_privileges = false
   return Object.keys(o).length ? o : undefined
 }
 
@@ -67,6 +83,7 @@ export function containerError(st) {
     if (!ok(s) || !ok(hd)) return `Ulimit ${u.name}: ${bytes ? 'bytes up to 64 GiB, or -1 (unlimited)' : `1-${2 ** 20}`}, as soft:hard or one number.`
     if (hd !== -1 && (s === -1 || s > hd)) return `Ulimit ${u.name}: the soft limit is above the hard one.`
   }
+  for (const c of capList(st)) if (c !== 'ALL' && !capNames.includes(c)) return `Drop capability ${c}: ALL or one of ${capNames.join(', ')}.`
   const hosts = hostLines(st)
   if (hosts.length > 20) return 'At most 20 extra hosts.'
   for (const l of hosts) {
@@ -79,7 +96,25 @@ export function containerError(st) {
   return ''
 }
 
-// A short summary for a chip: "uid 1000 · init · shm 1 GB".
+// The hardening chip's text: "hardened" (read-only, ALL dropped,
+// no-new-privileges), "read-only", or '' (app.Container.Hardened).
+export function hardeningLabel(c) {
+  if (!c?.read_only) return ''
+  return c.cap_drop?.length === 1 && c.cap_drop[0] === 'ALL' && c.no_new_privileges ? 'hardened' : 'read-only'
+}
+
+// The hardening options in words, for the chip's title.
+export function hardeningSummary(c) {
+  if (!c) return ''
+  const out = []
+  if (c.read_only) out.push('read-only root filesystem')
+  if (c.cap_drop?.length) out.push(`drops ${c.cap_drop.join(', ')}`)
+  if (c.no_new_privileges) out.push('no-new-privileges')
+  return out.join(' · ')
+}
+
+// A short summary for a chip: "uid 1000 · init · shm 1 GB" (without the
+// hardening options: hardeningLabel).
 export function containerSummary(c) {
   if (!c) return ''
   const out = []

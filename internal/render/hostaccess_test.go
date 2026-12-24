@@ -18,7 +18,10 @@ import (
 // user puts in an app or database. The platform's own needs are listed
 // below with their reasons; a new one must be added here on purpose.
 
-// hostKeys are Docker driver options that reach the host.
+// hostKeys are Docker driver options that reach the host. cap_drop and
+// readonly_rootfs are not among them: they only take from the container
+// (a service's container.cap_drop, container.read_only); cap_add stays a
+// host key with no exception, a user's spec never adds a capability.
 var hostKeys = []string{"privileged", "cap_add", "devices", "pid_mode", "ipc_mode", "userns_mode", "uts_mode",
 	"cgroupns", "sysctl", "runtime", "mount", "mounts", "volume_driver", "security_opt", "network_mode", "isolation"}
 
@@ -84,6 +87,10 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 				case k == "mount" && tmpfsOnly(v):
 					// A service's container.tmpfs: memory in the container's
 					// own mount namespace, nothing of the host (app/container.go).
+				case k == "security_opt" && slices.Equal(v.([]string), []string{"no-new-privileges"}):
+					// A service's container.no_new_privileges: the process
+					// can only lose privileges (no setuid gains); exactly this
+					// value, never seccomp/apparmor/label options.
 				case k == "network_mode" && v == "host" && allow.hostNetwork && task.Name == "build":
 				case k == "security_opt" && allow.build && task.Name == "build" &&
 					slices.Equal(v.([]string), []string{"seccomp=unconfined", "apparmor=unconfined"}):
@@ -145,11 +152,11 @@ func hostileApp() *app.App {
 				Volumes: []app.Volume{{Name: "data", Path: "/var/run"}},
 				Files:   []app.File{{Path: "/var/run/docker.sock", Content: "x"}, {Path: "/etc/app.conf", Content: "y", Secret: true}},
 				Sidecars: []app.Sidecar{{Name: "proxy", Image: "acme/proxy:1", Command: []string{"proxy"},
-					Container: &app.Container{Tmpfs: []app.Tmpfs{{Path: "/cache"}}}}, {Name: "setup", Image: "busybox", Lifecycle: "init"}},
+					Container: &app.Container{Tmpfs: []app.Tmpfs{{Path: "/cache"}}, ReadOnly: true, CapDrop: []string{"NET_RAW"}, NoNewPrivileges: ptr(true)}}, {Name: "setup", Image: "busybox", Lifecycle: "init"}},
 				Health: "/healthz", GPU: &app.GPU{Count: 1, Vendor: "nvidia"}, DiskMB: 1000,
 				Container: &app.Container{User: "1000:1000", WorkingDir: "/var/run", Init: true, Hostname: "web", ShmSizeMB: 4096,
 					Tmpfs: []app.Tmpfs{{Path: "/var/lib/docker", SizeMB: 4096}}, Ulimits: map[string]string{"memlock": "-1", "nofile": "1048576"},
-					ExtraHosts: []string{"docker:10.0.0.1"}}},
+					ExtraHosts: []string{"docker:10.0.0.1"}, ReadOnly: true, CapDrop: []string{"ALL"}, NoNewPrivileges: ptr(true)}},
 			{Name: "worker", Count: 1, CPU: 100, MemoryMB: 128, Command: []string{"sh", "-c", "work"}},
 		},
 		Databases: []app.DBLink{{DB: "shop--prod--pg", Name: "pg", Kind: "postgres", Env: "DATABASE_URL"}},
@@ -305,6 +312,8 @@ func TestCheckHostAccessCatches(t *testing.T) {
 		"bind mount":   {"mount": []map[string]any{{"type": "bind", "source": "/", "target": "/host"}}},
 		"tmpfs+bind":   {"mount": []map[string]any{{"type": "tmpfs", "target": "/t"}, {"type": "volume", "source": "x", "target": "/v"}}},
 		"tmpfs source": {"mount": []map[string]any{{"type": "tmpfs", "source": "/", "target": "/t"}}},
+		"seccomp":      {"security_opt": []string{"seccomp=unconfined"}},
+		"nnp+apparmor": {"security_opt": []string{"no-new-privileges", "apparmor=unconfined"}},
 	} {
 		job := api.NewBatchJob("x", "x", "", 50)
 		tg := api.NewTaskGroup("g", 1)

@@ -849,6 +849,8 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			if err := s.resolveAutoDomains(want, cur); err != nil {
 				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
 			}
+			// container.no_new_privileges plans as the save fills it.
+			want.DefaultNoNewPrivileges(cur)
 			// tcp_port: auto plans as the port it keeps or would get.
 			if err := s.resolveAutoPorts(want, cur); err != nil {
 				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)

@@ -4,7 +4,7 @@
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
   import Icon from './Icon.svelte'
-  import { ulimitNames } from '../lib/container.js'
+  import { ulimitNames, capNames } from '../lib/container.js'
   let { st = $bindable(), id, error = '', compact = false } = $props()
 </script>
 
@@ -13,7 +13,7 @@
     <Toggle {id} bind:checked={st.on} label="Container options" />
     <div class="min-w-0">
       <label for={id} class="text-[13px] font-medium">Container options</label>
-      {#if !compact}<p class="mt-0.5 text-[12px] text-muted">What the image expects of Docker: the user and working directory, an init process, /dev/shm, in-memory directories, resource limits and /etc/hosts entries. Privileged mode, capabilities and devices are not available.</p>{/if}
+      {#if !compact}<p class="mt-0.5 text-[12px] text-muted">What the image expects of Docker: the user and working directory, an init process, /dev/shm, in-memory directories, resource limits, /etc/hosts entries and hardening. Privileged mode, added capabilities and devices are not available.</p>{/if}
     </div>
   </div>
   {#if st.on}
@@ -64,6 +64,22 @@
         </div>
       {/each}
     </div>
+    <fieldset class="mt-3 rounded-md border border-line p-3">
+      <legend class="px-1 text-[13px] font-medium"><Icon name="shield" class="mr-1 inline size-3.5" />Hardening</legend>
+      <p class="text-[12px] text-muted">Take away what the process does not need, so a hole in the app gets less. Test after turning these on: an image that writes outside its volumes, or runs sudo or ping, may stop working.</p>
+      <div class="mt-2 grid gap-2">
+        <label class="flex items-start gap-1.5 text-[12.5px]"><input id="{id}-ro" type="checkbox" bind:checked={st.read_only} class="mt-0.5 accent-accent" /><span><span class="font-medium">Read-only root filesystem.</span> <span class="text-muted">Volumes, config files, tmpfs mounts and /alloc, /local, /secrets stay writable; /tmp gets a 64 MB tmpfs unless a tmpfs, volume or config file is there.</span></span></label>
+        <label class="flex items-start gap-1.5 text-[12.5px]"><input id="{id}-nnp" type="checkbox" bind:checked={st.nnp} onchange={() => (st.nnpSet = true)} class="mt-0.5 accent-accent" /><span><span class="font-medium">No new privileges.</span> <span class="text-muted">Setuid binaries (sudo, su) cannot raise privileges. On by default for new services.</span></span></label>
+        <label class="flex items-start gap-1.5 text-[12.5px]"><input id="{id}-capall" type="checkbox" checked={st.caps.trim().toUpperCase() === 'ALL'} onchange={(e) => (st.caps = e.currentTarget.checked ? 'ALL' : '')} class="mt-0.5 accent-accent" /><span><span class="font-medium">Drop all Linux capabilities.</span> <span class="text-muted">An app that runs as root then cannot change file owners, bind ports below 1024 or send raw packets.</span></span></label>
+      </div>
+      {#if st.caps.trim().toUpperCase() !== 'ALL'}
+        <div class="mt-2">
+          <Field label="Drop capabilities" id="{id}-caps" optional hint="Names separated by spaces, of {capNames.join(', ')}.">
+            <input id="{id}-caps" class="input mono" bind:value={st.caps} placeholder="NET_RAW MKNOD" autocomplete="off" spellcheck="false" />
+          </Field>
+        </div>
+      {/if}
+    </fieldset>
     <div class="mt-3">
       <Field label="Extra hosts" id="{id}-hosts" optional hint="/etc/hosts entries, one name:ip per line (IP addresses only, at most 20).">
         <textarea id="{id}-hosts" class="input mono min-h-14 py-2 text-[12px]" rows="2" bind:value={st.hosts} spellcheck="false" placeholder="db.internal:10.0.0.5"></textarea>
