@@ -165,13 +165,24 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   Traefik `Host()` / caddy / `VIRTUAL_HOST` →
   domains. `build:` with a git URL becomes `source`; a local one leaves
   `image: ""` and plan fails until you set it. Services with the same image
-  and env become one app (web + worker); `restart: "no"` gets count 0.
+  and env become one app (web + worker).
 - `depends_on` becomes the service's [start order](/guide/concepts#start-order):
   a database, a service of the same app with a port, or a service with a
   port that became another app (`app` + `service`). The list form and
   `condition: service_started` wait until it has started,
-  `service_healthy` until it is healthy;
-  `service_completed_successfully` is a warning.
+  `service_healthy` until it is healthy.
+- One-shot services: a service others wait for with
+  `condition: service_completed_successfully` (a migration, a setup step)
+  becomes an [init task](/guide/sidecars) of each waiting service, with its
+  command, entrypoint, resources and container options; in the waiting
+  app's image it runs the app's image (no `image`) and gets the app's env
+  and database links plus its own other keys. A step with a key the app
+  sets to another value gets only its own env (a warning says so). Steps
+  that wait for each other become init tasks of the same service that run
+  at the same time. A `restart: "no"` service nobody waits for becomes the
+  app's [release command](/guide/concepts#release-command) when it shares the app's image,
+  env and links and looks like a migration (its name or command); else it
+  is a service with count 0 and a warning says why.
 - A URL of another service (`http://api:3000/v1`, `api:3000`, `api`)
   becomes its [service address](/guide/env#references)
   (<code v-pre>http://${{api.web.HOSTPORT}}/v1</code>), resolved on the node, so the

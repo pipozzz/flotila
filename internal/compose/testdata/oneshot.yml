@@ -1,0 +1,50 @@
+# One-shot services (#674): setup steps others wait for become init tasks,
+# restart: "no" steps the release command or count 0.
+services:
+  web:
+    image: ghcr.io/acme/shop:1.0
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://shop:pw@db:5432/shop
+      MODE: web
+    depends_on:
+      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      fetch-assets: {condition: service_completed_successfully}
+  migrate:
+    image: ghcr.io/acme/shop:1.0
+    command: ["bin/migrate", "up"]
+    environment:
+      DATABASE_URL: postgres://shop:pw@db:5432/shop
+      MIGRATE_VERBOSE: "1"
+    depends_on:
+      db: {condition: service_healthy}
+      prepare: {condition: service_completed_successfully}
+  prepare:
+    image: ghcr.io/acme/shop:1.0
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["echo ready"]
+    environment:
+      DATABASE_URL: postgres://shop:pw@db:5432/shop
+      MODE: setup
+  fetch-assets:
+    image: curlimages/curl:8.11.1
+    command: curl -fsSo /tmp/a https://example.com/a
+    environment:
+      API_TOKEN: abc
+    deploy:
+      resources:
+        limits: {cpus: "0.1", memory: 64M}
+  cleanup:
+    image: ghcr.io/acme/shop:1.0
+    command: bin/cleanup
+    restart: "no"
+    environment:
+      DATABASE_URL: postgres://shop:pw@db:5432/shop
+      MODE: web
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: pw
+      POSTGRES_DB: shop

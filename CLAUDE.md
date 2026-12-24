@@ -845,6 +845,9 @@ docs/guide/promote.md); sidecar and init tasks (a service's `sidecars`:
 name (not `app`/`depends-on`), image, command, lifecycle `sidecar`/`init`/
 `post_stop` as Nomad prestart/poststop hooks in the service's group, own
 `env` + `inherit_env` (the app task's env and link templates), cpu/memory;
+no `image` = the app's (`App.SidecarImage`, `inherit_env` then defaults to
+true, #674; compose one-shot services become init tasks or the release
+command, `compose/oneshot.go`);
 pull credentials per task at `PullAuthTaskPath`, `pullAuthCopies`; quotas
 and costs by `GroupCPU`/`GroupMemoryMB` (Nomad's sizing), policies check
 their images; `?task=` on logs/exec/files, status `tasks` per instance,

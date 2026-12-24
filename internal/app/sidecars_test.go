@@ -18,13 +18,13 @@ func TestSidecarValidate(t *testing.T) {
 		want string
 	}{
 		{"ok", []Sidecar{{Name: "proxy", Image: "envoyproxy/envoy:v1.31"}, {Name: "migrate", Image: "busybox:1.37", Lifecycle: "init", Command: []string{"sh", "-c", "echo hi"}},
-			{Name: "flush", Image: "ghcr.io/org/tool@sha256:abc", Lifecycle: "post_stop", Env: map[string]string{"MODE": "x", "lower_ok": "y"}, InheritEnv: true}}, ""},
+			{Name: "flush", Image: "ghcr.io/org/tool@sha256:abc", Lifecycle: "post_stop", Env: map[string]string{"MODE": "x", "lower_ok": "y"}, InheritEnv: new(true)}}, ""},
 		{"main task", []Sidecar{{Name: "app", Image: "x"}}, "reserved"},
 		{"waiter", []Sidecar{{Name: "depends-on", Image: "x"}}, "reserved"},
 		{"twice", []Sidecar{{Name: "p", Image: "x"}, {Name: "p", Image: "y"}}, "twice"},
 		{"name", []Sidecar{{Name: "Proxy", Image: "x"}}, "lowercase"},
 		{"long name", []Sidecar{{Name: "abcdefghijklmnopqrstu", Image: "x"}}, "at most 20"},
-		{"no image", []Sidecar{{Name: "p"}}, "image"},
+		{"no image: the app's", []Sidecar{{Name: "p", Lifecycle: "init"}, {Name: "q"}, {Name: "r", Lifecycle: "post_stop"}}, ""},
 		{"bad image", []Sidecar{{Name: "p", Image: "two words"}}, "image"},
 		{"lifecycle", []Sidecar{{Name: "p", Image: "x", Lifecycle: "poststart"}}, "lifecycle"},
 		{"env name", []Sidecar{{Name: "p", Image: "x", Env: map[string]string{"1X": "y"}}}, "invalid env name"},

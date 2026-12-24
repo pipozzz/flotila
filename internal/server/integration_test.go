@@ -22962,6 +22962,57 @@ envVarGroups:
 		}
 	})
 
+	run("init task in the app's image", func(t *testing.T) {
+		// #674: an init task without an image runs the app's image with
+		// the app's env (inherit_env defaults to true): it writes the file
+		// the app's health check needs. The compose import turns a service
+		// others wait for to finish into such an init task.
+		root.t = t
+		const p = "itoneshot"
+		id := p + "--prod--site"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]any{"GREETING": "from-the-app-env"},
+			"services": []any{map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "health_path": "/seed.txt",
+				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/alloc/data"},
+				"sidecars": []any{map[string]any{"name": "migrate", "lifecycle": "init", "cpu": 20, "memory_mb": 32,
+					"command": []string{"sh", "-c", `echo "$GREETING" | tee /alloc/data/seed.txt`}}}}}})
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(v, "app", "services", 0, "sidecars", 0, "image") != nil || get(v, "app", "services", 0, "sidecars", 0, "inherit_env") != nil {
+			t.Fatalf("sidecar stored: %v", get(v, "app", "services", 0, "sidecars", 0))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts := job.TaskGroups[0].Tasks
+		if len(ts) != 2 || ts[0].Name != "migrate" || ts[0].Config["image"] != "busybox:1.37" || len(ts[0].Templates) < 2 {
+			t.Fatalf("tasks %+v", ts)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		var alloc string
+		for deadline := time.Now().Add(time.Minute); alloc == ""; time.Sleep(time.Second) {
+			st, _ := root.must(200, "GET", "/api/apps/"+id+"/status", nil).([]any)
+			for i := range st {
+				if get(st, i, "status") == "running" && get(st, i, "tasks", "migrate") == "dead" {
+					alloc = fmt.Sprint(get(st, i, "id"))
+				}
+			}
+			if alloc == "" && time.Now().After(deadline) {
+				t.Fatalf("no instance after the init task: %v", st)
+			}
+		}
+		root.logsContaining("/api/apps/"+id+"/logs?alloc="+alloc+"&task=migrate", "from-the-app-env")
+
+		compose := "services:\n  web:\n    image: ghcr.io/acme/shop:1.0\n    ports: [\"3000:3000\"]\n    depends_on:\n      migrate: {condition: service_completed_successfully}\n" +
+			"  migrate:\n    image: ghcr.io/acme/shop:1.0\n    command: bin/migrate\n"
+		out := root.must(200, "POST", "/api/import/compose?project="+p+"&environment=prod", compose)
+		if yml := fmt.Sprint(get(out, "yaml")); !strings.Contains(yml, "lifecycle: init") || !strings.Contains(yml, "name: migrate") || strings.Contains(yml, "apps:\n      migrate:") {
+			t.Fatalf("compose import: %s %v", yml, get(out, "warnings"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -247,8 +247,8 @@
     // so an edited service keeps its keys unless replaced or removed.
     senv: { keys: [], mode: 'replace', text: '' },
     // Sidecar, init and post_stop tasks (sidecars); env as KEY=value lines.
-    sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image, command: formatCommand(x.command), entrypoint: formatCommand(x.entrypoint), lifecycle: x.lifecycle || 'sidecar',
-      env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: !!x.inherit_env, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128,
+    sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image ?? '', command: formatCommand(x.command), entrypoint: formatCommand(x.entrypoint), lifecycle: x.lifecycle || 'sidecar',
+      env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: x.inherit_env ?? !x.image, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128,
       ctr: containerState(x.container) })),
     // Docker options of the app task (container).
     ctr: containerState(s.container),
@@ -636,7 +636,7 @@
         if (!segRe.test(n) || n.length > 20) e[`s${i}.sx${j}`] = 'Name: lowercase letters, digits and dashes, at most 20 characters.'
         else if (n === 'app' || n === 'depends-on') e[`s${i}.sx${j}`] = `“${n}” is reserved: pick another name.`
         else if (scNames.has(n)) e[`s${i}.sx${j}`] = 'Another task of this service has this name.'
-        else if (!/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(x.image.trim())) e[`s${i}.sx${j}`] = 'An image like busybox:1.37 or ghcr.io/org/tool:1.2.'
+        else if (x.image.trim() && !/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(x.image.trim())) e[`s${i}.sx${j}`] = 'An image like busybox:1.37 or ghcr.io/org/tool:1.2, or empty for the app\'s image.'
         else if (parseEnv(x.env).some((r) => !envKeyRe.test(r.k))) e[`s${i}.sx${j}`] = 'Env: KEY=value lines; keys of letters, digits and _.'
         else if (!(+x.cpu >= 10) || !(+x.memory_mb >= 16)) e[`s${i}.sx${j}`] = 'At least 10 MHz and 16 MB.'
         else if (containerError(x.ctr)) e[`s${i}.sx${j}`] = containerError(x.ctr)
@@ -833,8 +833,10 @@
       else if (s.senv.mode === 'replace') o.env = Object.fromEntries(parseEnv(s.senv.text).map((r) => [r.k, r.v]))
       if (s.sc.length) o.sidecars = s.sc.map((x) => {
         const cmd = parseCommand(x.command), ep = parseCommand(x.entrypoint), env = Object.fromEntries(parseEnv(x.env).map((r) => [r.k, r.v]))
-        return { name: x.name.trim(), image: x.image.trim(), ...(ep.length ? { entrypoint: ep } : {}), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
-          ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
+        const img = x.image.trim()
+        // No image: the app's; inherit_env defaults to true then (#674).
+        return { name: x.name.trim(), ...(img ? { image: img } : {}), ...(ep.length ? { entrypoint: ep } : {}), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
+          ...(Object.keys(env).length ? { env } : {}), ...(x.inherit !== !img ? { inherit_env: x.inherit } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
           ...(containerBody(x.ctr) ? { container: containerBody(x.ctr) } : {}) }
       })
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(v.from ? { from: v.from } : { ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}) }) }))
@@ -2178,13 +2180,13 @@
                     <div class="sm:col-span-2">
                       <div class="mb-1.5 flex items-center justify-between">
                         <p class="text-[13px] font-medium">Sidecar and init tasks <span class="text-[11.5px] font-normal text-faint">optional</span></p>
-                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-scadd" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: false, cpu: 100, memory_mb: 128, ctr: containerState() })}><Icon name="plus" class="size-3" />Task</button>
+                        <button type="button" class="btn-ghost h-7 text-[12px]" id="s{s.key}-scadd" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: true, cpu: 100, memory_mb: 128, ctr: containerState() })}><Icon name="plus" class="size-3" />Task</button>
                       </div>
                       {#each s.sc as x, j (x.key)}
                         <div class="mb-2 rounded-lg border border-line p-2.5">
                           <div class="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_auto] items-center gap-2">
                             <input class="input mono" bind:value={x.name} placeholder="proxy" aria-label="Task name" aria-invalid={!!err(`s${i}.sx${j}`)} autocomplete="off" />
-                            <input class="input mono" bind:value={x.image} placeholder="busybox:1.37" aria-label="Image of {x.name || 'the task'}" autocomplete="off" />
+                            <input class="input mono" bind:value={x.image} placeholder="the app's image" title="Empty: the app's image (its env too, unless unchecked below)" aria-label="Image of {x.name || 'the task'}" autocomplete="off" />
                             <select class="input" bind:value={x.lifecycle} aria-label="Lifecycle of {x.name || 'the task'}">
                               <option value="sidecar">sidecar: runs next to the app</option>
                               <option value="init">init: runs before, must exit 0</option>
@@ -2205,7 +2207,7 @@
                           {#if err(`s${i}.sx${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.sx${j}`)}</p>{/if}
                         </div>
                       {:else}
-                        <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No extra tasks: a proxy, a log shipper or an exporter can run next to the app, and an init task can prepare /alloc before it starts. They share localhost and /alloc with the app.</p>
+                        <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No extra tasks: a proxy, a log shipper or an exporter can run next to the app, and an init task (in the app's image when no image is given, e.g. migrations) can prepare /alloc before it starts. They share localhost and /alloc with the app.</p>
                       {/each}
                       {#if err(`s${i}.scs`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.scs`)}</p>{/if}
                     </div>

@@ -445,7 +445,6 @@ Optional:
 
 Required:
 
-- `image` (String) The task's image (pulled with its registry's credentials).
 - `name` (String) The task's name: lowercase letters, digits and dashes, at most 20 characters; not app or depends-on.
 
 Optional:
@@ -455,7 +454,8 @@ Optional:
 - `cpu` (Number) MHz reserved (default 100).
 - `entrypoint` (List of String) Replaces the image's ENTRYPOINT (and drops its CMD), e.g. ["sh", "-c"].
 - `env` (Map of String) The task's own env, stored in the app's spec (not secret).
-- `inherit_env` (Boolean) Also give the task the service's env: the app's env, env groups and database links (an inherited value wins over env).
+- `image` (String) The task's image (pulled with its registry's credentials). Unset: the app's image, e.g. for migrations as an init task.
+- `inherit_env` (Boolean) Also give the task the service's env: the app's env, env groups and database links (an inherited value wins over env). Unset: true for a task in the app's image (no image), else false.
 - `lifecycle` (String) sidecar (default), init or post_stop.
 - `memory_mb` (Number) Memory reserved and its limit in MB (default 128).
 

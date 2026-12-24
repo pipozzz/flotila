@@ -770,8 +770,9 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  (at most 20, no loopback/link-local/metadata)} Docker
                                  options of the app task (also on each sidecar); see
                                  [Concepts](/guide/concepts#container-options)
-                                 "sidecars":[{"name","image","command":[…],"lifecycle":
-                                 "sidecar"|"init"|"post_stop","env":{…},"inherit_env":true,
+                                 "sidecars":[{"name","image" (empty: the app's image),"command":[…],"lifecycle":
+                                 "sidecar"|"init"|"post_stop","env":{…},"inherit_env" (default:
+                                 true without an image, else false),
                                  "cpu","memory_mb","container":{…}}] (at most 5 per service; names not app or
                                  depends-on, at most 20 characters; cpu 100 and memory_mb 128 by
                                  default; see [Sidecar and init tasks](/guide/sidecars))

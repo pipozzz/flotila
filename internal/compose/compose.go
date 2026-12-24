@@ -104,6 +104,7 @@ type conv struct {
 	files      map[string][]byte   // referenced local files given by the caller
 	refs       []FileRef           // the local files referenced
 	defs       map[string]*fileDef // top-level configs and secrets
+	release    map[string][]string // app → release command (oneshot.go)
 }
 
 func (c *conv) warn(svc, f string, a ...any) {
@@ -501,6 +502,7 @@ type appSvc struct {
 	restart  string
 	deps     []string // depends_on
 	depCond  map[string]string
+	awaits   []string          // depends_on with service_completed_successfully (oneshot.go)
 	app      string            // flotila app name, after grouping
 	vols     map[string]string // compose volume source → flotila volume name (sharedvolumes.go)
 }
@@ -619,14 +621,16 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		}
 		apps = append(apps, c.appService(n, s, dbs))
 	}
-	groups := c.group(apps)
+	apps, oneshots := c.splitOneshots(apps)
+	groups := c.releases(c.group(apps))
+	apps = slices.Concat(groups...)
 
 	// References between apps: flotila has no private network, only domains.
 	byCompose := map[string]*appSvc{}
 	for _, a := range apps {
 		byCompose[a.compose] = a
 	}
-	for _, a := range apps {
+	for _, a := range slices.Concat(apps, oneshots) {
 		for _, k := range slices.Sorted(maps.Keys(a.env)) {
 			a.env[k] = c.appRefs(a, k, a.env[k], byCompose)
 		}
@@ -635,6 +639,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 	for _, a := range apps {
 		c.dependsOn(a, dbs, byCompose)
 	}
+	c.attachInits(apps, oneshots)
 
 	c.shareVolumes(groups)
 	for _, g := range groups {
@@ -1088,7 +1093,7 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 			m, _ := dep[k].(map[string]any)
 			switch cond := str(m["condition"]); cond {
 			case "service_completed_successfully":
-				c.warn(n, "waits for %s to finish: flotila has no one-shot tasks; run that step in this service's command", k)
+				a.awaits = append(a.awaits, k) // an init task (oneshot.go)
 			case "service_healthy":
 				a.depCond[k] = app.DependHealthy
 			case "", "service_started":
@@ -1101,8 +1106,7 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 	}
 	switch {
 	case a.restart == "no":
-		a.svc.Count, a.countSet = 0, true
-		c.warn(n, "restart: no (a one-off task?): flotila restarts services that exit, so it gets count 0 (not running); run that step from the app's start command instead")
+		a.svc.Count, a.countSet = 0, true // or the release command (oneshot.go)
 	case strings.HasPrefix(a.restart, "on-failure"):
 		c.warn(n, "restart: %s: flotila restarts a service whenever it exits", a.restart)
 	}
@@ -1118,7 +1122,7 @@ func (c *conv) dependsOn(a *appSvc, dbs map[string]*dbSvc, byCompose map[string]
 	for _, dep := range a.deps {
 		cond := a.depCond[dep]
 		if cond == "" {
-			continue // service_completed_successfully: warned
+			continue // service_completed_successfully: an init task (oneshot.go)
 		}
 		if cond == app.DependHealthy {
 			cond = "" // the default
@@ -1683,7 +1687,7 @@ func svcNames(g []*appSvc) []string {
 // appEntry is the flotila.yaml entry of one app: the fields of its PUT body.
 func (c *conv) appEntry(g []*appSvc) map[string]any {
 	a := g[0]
-	x := app.App{Image: a.image, Source: a.source, Env: a.env, Databases: a.links}
+	x := app.App{Image: a.image, Source: a.source, Env: a.env, Databases: a.links, Release: c.release[a.app]}
 	for _, s := range g {
 		x.Services = append(x.Services, s.svc)
 	}
