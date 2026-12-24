@@ -135,6 +135,7 @@ func (s *Server) runHealthChecks(parent context.Context) *healthReport {
 		func() []healthCheck { return s.checkEdge(ctx) },
 		func() []healthCheck { return []healthCheck{s.checkAppsDomainHealth(ctx)} },
 		func() []healthCheck { return s.checkBackups(ctx) },
+		func() []healthCheck { return []healthCheck{s.checkSnapshots()} },
 		func() []healthCheck { return []healthCheck{s.checkDrills()} },
 		func() []healthCheck { return []healthCheck{s.checkVolumes()} },
 		func() []healthCheck { return []healthCheck{s.checkWraparound()} },
@@ -716,6 +717,52 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	}
 	c.Items = slices.Concat(repos, failed, stale, none)
 	return []healthCheck{c}
+}
+
+// checkSnapshots: the Raft snapshot job (installed by bootstrap.sh in
+// flotila-ops) runs and encrypts its snapshots: they hold Nomad's ACL
+// tokens, and the backup repository's password alone, which the control
+// plane holds, opens a plain one.
+func (s *Server) checkSnapshots() healthCheck {
+	const id, cat, title = "snapshots", "security", "Raft snapshots"
+	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/disaster-recovery#the-snapshot-key"}
+	j, ns, err := s.snapshotJob()
+	primary, perr := s.repoConfig(render.RepoPrimary)
+	switch {
+	case isNotFound(err) && perr == nil && primary.repository == "":
+		c.Finding = "no backup repository: no snapshots to take"
+		return c
+	case isNotFound(err):
+		c.Status = "warn"
+		c.Finding = "the Raft snapshot job is not installed: flotila's own state is not backed up"
+		c.Hint = "run bootstrap.sh again on the first server: it installs the job and makes the key its snapshots are encrypted to"
+		return c
+	case err != nil:
+		return unknownCheck(id, cat, title, err)
+	}
+	if j.Stop != nil && *j.Stop {
+		c.Status = "warn"
+		c.Finding = "the Raft snapshot job is stopped"
+		c.Hint = "run bootstrap.sh again on the first server"
+		return c
+	}
+	enc, rcpt := snapshotEncryption(j)
+	if enc != "age" || ns != render.OpsNamespace {
+		c.Status = "warn"
+		c.Finding = "Raft snapshots are stored unencrypted: they hold Nomad's ACL tokens, and the backup repository's password (which the control plane holds) opens them"
+		c.Hint = "run bootstrap.sh of this release again on the first server: it encrypts them to a new key pair and prints the private key once (or --snapshot-recipient age1... for your own key)"
+		return c
+	}
+	c.Finding = "encrypted to " + shortRecipient(rcpt)
+	return c
+}
+
+// shortRecipient: an age public key shortened for a finding.
+func shortRecipient(r string) string {
+	if len(r) <= 20 {
+		return r
+	}
+	return r[:12] + "…" + r[len(r)-6:]
 }
 
 // dailyOrMore: a schedule that runs at least once a day (so 48 h without

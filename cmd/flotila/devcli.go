@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job

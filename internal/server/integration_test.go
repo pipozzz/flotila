@@ -8172,8 +8172,37 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		sn = root.must(200, "GET", "/api/components/snapshots", nil)
 		if get(sn, "health") != "periodic" || get(sn, "namespace") != render.OpsNamespace || get(sn, "warning") != nil ||
-			get(sn, "periodic") != "0 */6 * * *" || get(sn, "next_run") == nil || get(sn, "installer") != "bootstrap.sh" {
+			get(sn, "periodic") != "0 */6 * * *" || get(sn, "next_run") == nil || get(sn, "installer") != "bootstrap.sh" || get(sn, "encryption") != "none" {
 			t.Fatalf("snapshots: %v", sn)
+		}
+		// Encryption (#590): from the job's meta; the health check warns
+		// while snapshots are stored unencrypted.
+		snapCheck := func() any {
+			rep := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
+			for _, c := range get(rep, "checks").([]any) {
+				if get(c, "id") == "snapshots" {
+					return c
+				}
+			}
+			t.Fatalf("no snapshots check: %v", rep)
+			return nil
+		}
+		if c := snapCheck(); get(c, "status") != "warn" || !strings.Contains(fmt.Sprint(get(c, "finding")), "unencrypted") {
+			t.Fatalf("unencrypted snapshots: %v", c)
+		}
+		const rcpt = "age1dw66462s4w38frynmdcyxd8dlk08zkpvf9dy9pspjrjxyvytdyds2n8jkg"
+		snap.Meta = map[string]string{"flotila": "snapshot", "flotila.encryption": "age", "flotila.recipient": rcpt}
+		if _, _, err := nc.Jobs().Register(snap, opsWr); err != nil {
+			t.Fatal(err)
+		}
+		if sn = root.must(200, "GET", "/api/components/snapshots", nil); get(sn, "encryption") != "age" || get(sn, "recipient") != rcpt {
+			t.Fatalf("encrypted snapshots: %v", sn)
+		}
+		if c := snapCheck(); get(c, "status") != "ok" || !strings.Contains(fmt.Sprint(get(c, "finding")), "encrypted to age1") {
+			t.Fatalf("encrypted snapshots: %v", c)
+		}
+		if v := root.must(200, "GET", "/api/backups/repository", nil); get(v, "snapshots_encrypted") != true {
+			t.Fatalf("repository view: %v", v)
 		}
 		if lg := root.must(200, "GET", "/api/components/logs", nil); get(lg, "installed") != false || get(lg, "health") != "missing" {
 			t.Fatalf("logs: %v", lg)

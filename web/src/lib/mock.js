@@ -1892,7 +1892,7 @@ function backupRepoView() {
     backupRepo.fresh = false
   }
   const { fresh, ...v } = backupRepo
-  return structuredClone({ ...v, snapshots: v.configured && !noBackupsDemo, backups: dbs.filter((d) => d.backup).length + (apps.length ? 1 : 0) })
+  return structuredClone({ ...v, snapshots: v.configured && !noBackupsDemo, snapshots_encrypted: v.configured && !noBackupsDemo, backups: dbs.filter((d) => d.backup).length + (apps.length ? 1 : 0) })
 }
 function backupRepoMock(method, p, body) {
   if (me.role !== 'admin') fail(403, 'forbidden')
@@ -4673,6 +4673,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       { id: 'apps_domain', category: 'edge', title: 'Apps domain', status: 'ok', finding: '*.apps.example.com resolves to 203.0.113.11, 203.0.113.12 (the edge)', docs: '/guide/domains#the-apps-domain' },
       { id: 'certificates', category: 'edge', title: 'Certificates', status: 'fail', finding: '1 of 9 certificates need attention', items: ['analytics.example.com: missing (no such host)'], hint: "check the domain's DNS points at the edge; the Edge page shows the ACME error", docs: '/guide/edge' },
       { id: 'backups', category: 'data', title: 'Backups', status: 'warn', finding: '1 database(s) without backups', items: ['shop--staging--cache'], hint: 'set backup.schedule on each database that holds data you need', docs: '/guide/database-backups#backup-retention-and-a-second-repository' },
+      { id: 'snapshots', category: 'security', title: 'Raft snapshots', status: 'ok', finding: 'encrypted to age1dw66462s…n8jkg', docs: '/guide/disaster-recovery#the-snapshot-key' },
       { id: 'drills', category: 'data', title: 'Restore drills', status: 'ok', finding: '1 database(s) drilled, the last drills passed', docs: '/guide/database-backups#restore-drills' },
       { id: 'components', category: 'platform', title: 'Components', status: 'warn', finding: 'older than this release: Central logs', items: ['Central logs'], hint: 'update them on the Components page (a plan shows what changes)', docs: '/guide/components' },
       { id: 'registry', category: 'platform', title: 'Build registry', status: 'ok', finding: 'registry.example.com answers (401)', docs: '/guide/builds' },
@@ -6969,7 +6970,7 @@ const compDefs = [
     state: { type: 'service', image: 'grafana/pyroscope:2.5.1', job_version: 1, desired: 1, running: 1, nodes: ['node-2'], health: 'ok' } },
   { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
   { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-ops', installer: 'bootstrap.sh', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to the backup repository with restic. bootstrap.sh installs it in flotila-ops, out of flotila\'s reach.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
-    state: { type: 'batch', image: 'restic/restic:0.17.3', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
+    state: { type: 'batch', image: 'restic/restic:0.17.3', encryption: 'age', recipient: 'age1dw66462s4w38frynmdcyxd8dlk08zkpvf9dy9pspjrjxyvytdyds2n8jkg', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
   { key: 'crowdsec', title: 'CrowdSec', job: 'flotila-crowdsec', namespace: 'flotila-system', managed_on: 'edge', description: 'Local API and agents on the edge nodes; the edge blocks the IPs it decides on.', needed_for: ['blocking attackers at the edge'], docs: '/guide/edge#crowdsec', state: null },
 ]
 function compView(d) {

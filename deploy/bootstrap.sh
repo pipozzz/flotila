@@ -89,6 +89,9 @@ Disaster recovery (a new first node, same flags as the lost cluster's):
   --restore FILE|latest  load a Nomad snapshot (the hourly backup) into the
                          new cluster: every app, database record, secret and
                          setting; "latest" fetches it from RESTIC_REPOSITORY
+  --snapshot-key FILE    the snapshot key (age identity) the first run wrote:
+                         decrypts an encrypted snapshot (older, unencrypted
+                         ones restore without it)
 On a server:
   --join-command         print a join command with a fresh token and exit
                          (with --node-pool NAME: for a client of that pool)
@@ -116,6 +119,12 @@ one nothing is backed up; it can also be set later in the UI (System page).
   AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION in the environment (sudo env ...
   sh -s --). Kept in /etc/flotila/backup.env (copy it off the cluster: a
   restore needs it); a repository changed in the UI wins on later runs.
+  Raft snapshots are encrypted to a key pair made on the first run with
+  backups (the private key is written once to /etc/flotila/snapshot-key-*.txt:
+  move it off the cluster, a restore needs it); later runs keep it.
+  --snapshot-recipient KEY      encrypt to your own age public key (age1...)
+                         instead; "new" makes a new pair (rotation: older
+                         snapshots still need the older key)
 Smaller servers (first node; kept for later runs): CENTRAL_LOGS=false and
   APP_AUTOSCALING=false leave out the logs store (640 MB of memory) and the
   autoscaler with its Prometheus (448 MB); LOGS_MAX_DISK_MB (default 8000)
@@ -148,6 +157,26 @@ no_backups_box() {
 BOX
 }
 
+# snapshot_key_box FILE: the summary's message for a new snapshot key.
+snapshot_key_box() {
+	cat <<BOX
++----------------------------------------------------------------------+
+|                 !!  SAVE THE SNAPSHOT KEY NOW  !!                    |
+|                                                                      |
+|  Raft snapshots (all of flotila's state) are encrypted to a new key. |
+|  Without its private half no snapshot can be restored. It is shown   |
+|  once here and written to (root only):                               |
+BOX
+	printf '|    %-66s|\n' "$1"
+	cat <<'BOX'
+|  Copy it to a password manager or another safe place OUTSIDE this   |
+|  cluster, then delete the file on this node. A restore takes it:     |
+|  bootstrap.sh --restore latest --snapshot-key FILE                   |
++----------------------------------------------------------------------+
+BOX
+	sed 's/^/    /' "$1"
+}
+
 # value VAR FLAG ARG: checks that ARG exists and is not another flag
 value() {
 	case ${3:-} in "" | --*) die "$2 needs a value" ;; esac
@@ -158,6 +187,7 @@ O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_IN
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
 O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW='' O_APPS_DOMAIN=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
+O_SNAPKEY='' O_SNAPRCPT=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -204,6 +234,8 @@ while [ $# -gt 0 ]; do
 	--backup-access-key) value O_BKEY "$a" "$@"; shift ;;
 	--backup-secret-key-file) value O_BSECRETFILE "$a" "$@"; shift ;;
 	--backup-region) value O_BREGION "$a" "$@"; shift ;;
+	--snapshot-key) value O_SNAPKEY "$a" "$@"; shift ;;
+	--snapshot-recipient) value O_SNAPRCPT "$a" "$@"; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; die "unknown flag: $a" ;;
 	esac
@@ -233,6 +265,10 @@ check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
 check --cpu-total-compute "$O_CPU" '[0-9]+'
 check --node-pool "$O_POOL" '[A-Za-z0-9_-]{1,128}'
 check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
+check --snapshot-key "$O_SNAPKEY" '/[A-Za-z0-9._/-]+'
+# age X25519 public keys: bech32 (no 1, b, i, o after the prefix).
+AGE_RECIPIENT='age1[02-9ac-hj-np-z]{58}'
+check --snapshot-recipient "$O_SNAPRCPT" "$AGE_RECIPIENT|new"
 # --admin-allow: off, private, or up to 20 real IPv4/IPv6 addresses or CIDR
 # ranges (a malformed one would break the edge's Caddyfile; /0 is everyone).
 valid_admin_allow() {
@@ -830,6 +866,9 @@ fi
 [ -z "$O_POOL" ] || NODE_POOL=$O_POOL
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
 [ "$MODE" = init ] || [ -z "$O_RESTORE" ] || die "--restore runs on the first node of a new cluster"
+[ -n "$O_RESTORE" ] || [ -z "$O_SNAPKEY" ] || die "--snapshot-key goes with --restore"
+[ -z "$O_SNAPKEY" ] || [ -r "$O_SNAPKEY" ] || die "--snapshot-key: cannot read $O_SNAPKEY"
+[ "$MODE" = init ] || [ -z "$O_SNAPRCPT" ] || die "--snapshot-recipient goes on the first node"
 [ "$MODE" = init ] || [ -z "$O_REG" ] || die "--registry and --no-registry go on the first node"
 [ "$MODE" = init ] || [ -z "$O_BREPO$O_BPWFILE$O_BKEY$O_BSECRETFILE$O_BREGION" ] || die "--backup-* flags go on the first node"
 [ "$MODE" = init ] || [ -z "$O_ADMIN_ALLOW" ] || die "--admin-allow goes on the first node"
@@ -920,7 +959,7 @@ for p in ca-certificates curl jq iproute2 openssl iptables; do dpkg -s "$p" >/de
 # 350 MHz on edge nodes (edge.nomad.hcl, caddy + probe), autoscaler with
 # Prometheus 384 + 64 MB / 300 MHz, central logs 512 MB / 300 MHz plus the
 # collector 128 MB / 100 MHz on every node, the hourly Raft snapshot
-# 256 + 512 MB / 400 MHz while it runs (with backups), tracing 512 + 128 MB,
+# 256 + 64 + 512 MB / 500 MHz while it runs (with backups), tracing 512 + 128 MB,
 # profiling 768 MB (opt-in), the build registry 384 MB / 300 MHz (zot,
 # registry.nomad.hcl; --no-registry leaves it out). Disk: the logs store's
 # sticky ephemeral disk (LOGS_MAX_DISK_MB + 500), the metrics history
@@ -936,7 +975,7 @@ platform_mem() { # MB the platform jobs reserve on this node
 		m=256
 		! logs_on || m=$((m + 512))
 		! autoscaling_on || m=$((m + 448))
-		! backups_on || m=$((m + 768))
+		! backups_on || m=$((m + 832))
 		! registry_on || m=$((m + 384))
 		[ "${TRACING:-}" != true ] || m=$((m + 640))
 		[ "${PROFILING:-}" != true ] || m=$((m + 768))
@@ -951,7 +990,7 @@ platform_cpu() { # MHz
 		c=400
 		! logs_on || c=$((c + 300))
 		! autoscaling_on || c=$((c + 300))
-		! backups_on || c=$((c + 400))
+		! backups_on || c=$((c + 500))
 		! registry_on || c=$((c + 300))
 	fi
 	[ "$EDGE" != true ] || c=$((c + 350))
@@ -2326,6 +2365,22 @@ if [ -n "$O_RESTORE" ]; then
 			restic/restic:0.17.3 dump --host flotila --tag nomad-snapshot latest /alloc/data/nomad.snap >"$snap") ||
 			die "could not fetch the snapshot"
 	fi
+	# Encrypted to the snapshot key (age): decrypted with the identity by the
+	# flotila binary of this release's image. Older snapshots are plain.
+	if [ "$(head -c 21 "$snap" | tr -cd 'a-z0-9./-')" = age-encryption.org/v1 ]; then
+		[ -n "$O_SNAPKEY" ] || die "--restore: the snapshot is encrypted: give its key with --snapshot-key FILE (the age identity the first run wrote to $ETC/snapshot-key-*.txt)"
+		log "decrypting the snapshot"
+		plain=$ETC/restore.plain.snap
+		(umask 077; docker run --rm -i --network none --user 0 -v "$O_SNAPKEY:/snapshot-key:ro" --entrypoint /flotila "$IMAGE" \
+			snapshot decrypt -i /snapshot-key <"$snap" >"$plain") || {
+			rm -f "$plain"
+			die "could not decrypt the snapshot with $O_SNAPKEY (the key of the snapshot's time? after a rotation older snapshots need the older key)"
+		}
+		[ "$snap" = "$O_RESTORE" ] || rm -f "$snap"
+		snap=$plain
+	elif [ -n "$O_SNAPKEY" ]; then
+		log "the snapshot is not encrypted (taken before snapshot encryption): --snapshot-key is not needed"
+	fi
 	nomad operator snapshot inspect "$snap" >/dev/null || die "--restore: not a Nomad snapshot: $snap"
 	log "restoring the Nomad snapshot"
 	nomad operator snapshot restore "$snap" >/dev/null || die "snapshot restore failed"
@@ -2453,6 +2508,44 @@ else
 	backups=''
 fi
 export SNAPSHOTS
+
+# Raft snapshot encryption: a snapshot holds Nomad's ACL tokens and the
+# control plane holds the backup repository's password, so the snapshot job
+# encrypts each one to an age public key (in the job, which the control
+# plane cannot change). Which key: --snapshot-recipient, else the installed
+# job's (re-runs and a restored cluster keep it), else a new pair whose
+# private half is written here once, for the operator to move off.
+SNAPSHOT_RECIPIENT='' snapkey=''
+if [ -n "$backups" ] && grep -q SNAPSHOT_RECIPIENT "$SRC/deploy/install.sh"; then
+	cur_rcpt=$(nomad job inspect -namespace flotila-ops -t '{{ index .Meta "flotila.recipient" }}' flotila-snapshot 2>/dev/null) || cur_rcpt=''
+	printf '%s\n' "$cur_rcpt" | grep -Eqx "$AGE_RECIPIENT" || cur_rcpt=''
+	case $O_SNAPRCPT in
+	new) ;;
+	'') SNAPSHOT_RECIPIENT=$cur_rcpt ;;
+	*) SNAPSHOT_RECIPIENT=$O_SNAPRCPT ;;
+	esac
+	if [ -z "$SNAPSHOT_RECIPIENT" ]; then
+		snapkey=$ETC/snapshot-key-$(date -u +%Y%m%dT%H%M%SZ).txt
+		log "making the key pair Raft snapshots are encrypted to"
+		(umask 077; docker run --rm --network none --entrypoint /flotila "$IMAGE" snapshot keygen >"$snapkey.tmp") || {
+			rm -f "$snapkey.tmp"
+			die "could not make the snapshot key with $IMAGE"
+		}
+		mv "$snapkey.tmp" "$snapkey"
+		SNAPSHOT_RECIPIENT=$(sed -n 's/^# public key: //p' "$snapkey")
+		printf '%s\n' "$SNAPSHOT_RECIPIENT" | grep -Eqx "$AGE_RECIPIENT" || die "the snapshot key in $snapkey has no age public key"
+	fi
+	if [ -n "$cur_rcpt" ] && [ "$cur_rcpt" != "$SNAPSHOT_RECIPIENT" ]; then
+		log "Raft snapshots: encrypted to $SNAPSHOT_RECIPIENT from now on (snapshots taken before need the earlier key)"
+	fi
+elif [ -n "$O_SNAPRCPT" ]; then
+	if [ -z "$backups" ]; then
+		warn "--snapshot-recipient: no backup repository, so no Raft snapshots to encrypt"
+	else
+		warn "--snapshot-recipient: this release's install.sh does not encrypt Raft snapshots"
+	fi
+fi
+export SNAPSHOT_RECIPIENT
 
 acme_ca=''
 [ "$ACME_STAGING" != true ] || acme_ca=$ACME_STAGING_CA
@@ -2582,6 +2675,16 @@ fi
 [ -n "$todo" ] || echo "  nothing: backups, builds and alerts are configured"
 [ -z "$backups" ] || echo "  (backups: $(printf '%s' "$backups" | sed 's#://[^/]*@#://***@#'))"
 [ -z "$generated" ] || echo "  A new backup repository password was generated: copy $ETC/backup.env off this cluster (a restore needs it)."
+[ -z "$SNAPSHOT_RECIPIENT" ] || echo "  (Raft snapshots encrypted to $SNAPSHOT_RECIPIENT)"
+if [ -n "$snapkey" ]; then
+	echo
+	snapshot_key_box "$snapkey"
+else
+	for f in "$ETC"/snapshot-key-*.txt; do
+		[ -f "$f" ] || continue
+		echo "  The snapshot key $f is still on this node: keep a copy outside the cluster, then delete it here."
+	done
+fi
 if [ -n "${restored:-}" ]; then
 	echo
 	echo "Restored from the snapshot. Database (and app volume) data lived on the old"

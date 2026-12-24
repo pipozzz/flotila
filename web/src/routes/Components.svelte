@@ -112,6 +112,10 @@
               {/if}
               {#if c.update}<dt class="text-muted">This release</dt><dd class="mono text-[12px]">{#each c.update.images as l, i (i)}<span class="block truncate" title={l}>{l}</span>{/each}</dd>{/if}
               {#if c.submitted}<dt class="text-muted">Changed</dt><dd class="text-faint">{ago(c.submitted)}</dd>{/if}
+              {#if c.key === 'snapshots' && c.encryption}
+                <dt class="text-muted">Encryption</dt>
+                <dd>{#if c.encryption === 'age'}<span class="inline-flex items-center gap-1 text-ok"><Icon name="lock" class="size-3" />encrypted</span> <span class="text-faint">· to</span> <span class="mono text-[12px]" title="The age public key; only its private key (kept outside the cluster) opens the snapshots">{c.recipient.slice(0, 12)}…{c.recipient.slice(-6)}</span>{:else}<span class="inline-flex items-center gap-1 text-warn"><Icon name="alert" class="size-3" />not encrypted</span> <span class="text-faint">· the snapshots hold Nomad's ACL tokens: run <code class="mono">bootstrap.sh</code> of this release again on the first server, it encrypts them to a key only you keep</span>{/if}</dd>
+              {/if}
               {#if c.key === 'registry' && reg?.project_users}{@const pu = reg.project_users}
                 <dt class="text-muted">Project logins</dt>
                 <dd>{#if pu.enabled}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />on</span> <span class="text-faint">· {pu.projects} {pu.projects === 1 ? 'project' : 'projects'}, each limited to its own images</span>{:else}<span class="inline-flex items-center gap-1 text-warn" title={pu.reason}><Icon name="alert" class="size-3" />off</span> <span class="text-faint">· {pu.reason}</span>{/if}</dd>

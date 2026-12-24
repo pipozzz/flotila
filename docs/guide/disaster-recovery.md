@@ -26,6 +26,8 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
 (a password manager):
 
 - `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and the S3 keys;
+- the [snapshot key](#the-snapshot-key) (`/etc/flotila/snapshot-key-*.txt`
+  on the first node, until you move it): without it no snapshot opens;
 - the first node's bootstrap flags (`--domain`, `--email`, `--version`);
 - DNS access for the admin and app domains.
 
@@ -38,12 +40,17 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
    ```sh
    curl -fsSL https://flotila.dev/bootstrap.sh |
      sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
-     sh -s -- --domain admin.example.com --email ops@example.com --restore latest
+     sh -s -- --domain admin.example.com --email ops@example.com \
+     --restore latest --snapshot-key /root/snapshot-key.txt
    ```
+
+   `--snapshot-key` is the [snapshot key](#the-snapshot-key) you kept,
+   copied to the new node (delete it there afterwards). A snapshot taken
+   before snapshot encryption restores without it.
 
    An older snapshot: `restic snapshots --tag nomad-snapshot`, then
    `restic dump <id> /alloc/data/nomad.snap > /root/nomad.snap` and
-   `--restore /root/nomad.snap`.
+   `--restore /root/nomad.snap` (with the key of that snapshot's time).
 
    After loading the snapshot, bootstrap.sh resets the Nomad ACL bootstrap
    (the snapshot brings the old cluster's tokens; the new management token
@@ -114,8 +121,45 @@ nomad var get -namespace flotila-system nomad/jobs/flotila-snapshot   # gone aft
 ```
 
 The snapshots themselves hold Nomad's whole state, including its ACL
-tokens: keep the backup repository's password as safe as the management
-token.
+tokens, so the job encrypts each one before restic stores it: see below.
+
+## The snapshot key
+
+The backup repository's password alone does not open a snapshot: the
+control plane holds that password (it runs the database backups), and a
+snapshot has Nomad's ACL tokens in it. So each snapshot is also encrypted
+with [age](https://age-encryption.org) to a public key (the *recipient*),
+and only the matching private key (the *identity*, the snapshot key) opens
+it. That key is yours to keep outside the cluster.
+
+- **Made once.** The first run of `bootstrap.sh` with a backup repository
+  makes the key pair. The public half goes into the snapshot job (the
+  control plane can read it, not change it); the private half is printed
+  once in the summary and written, readable by root only, to
+  `/etc/flotila/snapshot-key-<time>.txt`. Copy it to a password manager or
+  another safe place, then delete the file on the node (bootstrap.sh
+  reminds you on every run while it is still there).
+- **Kept.** Later runs of `bootstrap.sh` and `install.sh`, and a cluster
+  restored from a snapshot, keep the job's recipient: the same key opens
+  the new cluster's snapshots.
+- **Your own key.** `--snapshot-recipient age1…` encrypts to a key you made
+  elsewhere (an X25519 key from `age-keygen`; plugin recipients are not
+  supported), so the private half never touches the cluster.
+- **A new key.** `--snapshot-recipient new` makes a new pair (or give
+  another `age1…`). Snapshots taken before still need the old key: keep it
+  until they have aged out (48 hours of hourly ones, 30 daily ones).
+- **Without bootstrap.sh**: `install.sh` takes `SNAPSHOT_RECIPIENT=age1…`.
+
+The file is the standard age format, so the `age` tool opens a snapshot as
+well: `restic dump latest /alloc/data/nomad.snap | age -d -i key.txt >
+nomad.snap` (flotila's image does the same:
+`docker run --rm -i -v $PWD/key.txt:/key:ro --user 0 --entrypoint /flotila
+ghcr.io/pipozzz/flotila:<version> snapshot decrypt -i /key`).
+
+Clusters installed before snapshot encryption keep storing plain
+snapshots until `bootstrap.sh` of this release runs again on the first
+node; until then the Components page shows the job as *not encrypted* and
+the health check `snapshots` warns.
 
 ## Practice it
 

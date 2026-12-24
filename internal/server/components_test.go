@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/deploy"
 	"github.com/pipozzz/flotila/internal/render"
 )
@@ -67,6 +68,34 @@ func TestSnapshotComponent(t *testing.T) {
 	}
 	if w := legacyComponentWarning(c); !strings.Contains(w, "bootstrap.sh") || !strings.Contains(w, render.OpsNamespace) {
 		t.Errorf("warning %q", w)
+	}
+	// Encryption (#590): the meta snapshotEncryption reads.
+	for _, want := range []string{`"flotila.encryption" = var.recipient != "" ? "age" : "none"`, `"flotila.recipient"  = var.recipient`, `SNAPSHOT_RECIPIENT = var.recipient`, "snapshot encrypt -r"} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("snapshot.nomad.hcl lacks %s", want)
+		}
+	}
+}
+
+func TestSnapshotEncryption(t *testing.T) {
+	rcpt := "age1dw66462s4w38frynmdcyxd8dlk08zkpvf9dy9pspjrjxyvytdyds2n8jkg"
+	for _, tc := range []struct {
+		meta      map[string]string
+		enc, rcpt string
+	}{
+		{nil, "none", ""},
+		{map[string]string{"flotila": "snapshot"}, "none", ""},
+		{map[string]string{"flotila.encryption": "none", "flotila.recipient": ""}, "none", ""},
+		{map[string]string{"flotila.encryption": "age", "flotila.recipient": ""}, "none", ""},
+		{map[string]string{"flotila.encryption": "age", "flotila.recipient": rcpt}, "age", rcpt},
+	} {
+		enc, r := snapshotEncryption(&api.Job{Meta: tc.meta})
+		if enc != tc.enc || r != tc.rcpt {
+			t.Errorf("%v: %s %s", tc.meta, enc, r)
+		}
+	}
+	if got := shortRecipient(rcpt); got != "age1dw66462s…ds2n8jkg"[:len("age1dw66462s…")]+rcpt[len(rcpt)-6:] {
+		t.Errorf("short %q", got)
 	}
 }
 
