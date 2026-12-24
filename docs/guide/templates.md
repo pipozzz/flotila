@@ -50,13 +50,13 @@ visitor becomes the admin should be opened right after the deploy. The `version`
 template's notes, shown after the deploy, say where to sign in.
 
 Immich's machine learning (smart search, face recognition) runs in its own
-image, `immich-machine-learning`, which the server calls over HTTP. Apps
-have no private network between them, so the template cannot add it as a
-second app or worker the server reaches: it sets
-`IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=false`. To turn it on, run the
-machine learning image where the server can reach it (another host, a
-GPU machine) and set `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true` and
-`IMMICH_CONFIG_MACHINE_LEARNING_URLS=http://…:3003` in the app's env.
+image, `immich-machine-learning`, which the server calls over HTTP. The
+template leaves it off (`IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=false`):
+it needs much memory. To turn it on, deploy the image as an app with port
+3003 (say `immich-ml`) and set `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true`
+and <code v-pre>IMMICH_CONFIG_MACHINE_LEARNING_URLS=${{immich-ml.INTERNAL_URL}}</code> in the
+server's env: a [service address](/guide/env#references) inside the
+cluster.
 
 ```
 POST /api/templates/ghost/deploy

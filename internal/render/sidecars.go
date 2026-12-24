@@ -58,6 +58,7 @@ func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 			t.Templates = append(t.Templates, linksTemplate(a, links, LinkPath(a.ID, sv.Name)))
 			consulReader(t)
 		}
+		addAddrs(t, a.ServiceAddrs(sv.Name), LinkPath(a.ID, sv.Name))
 	}
 	pullAuth(t, a.ID, sv.Name)
 	return t

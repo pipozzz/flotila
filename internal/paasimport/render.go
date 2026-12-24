@@ -437,7 +437,7 @@ func (c *rconv) service(n string, s map[string]any, r *rapp) {
 			sv.Port = 8080
 		}
 		if r.typ == "pserv" {
-			c.warn(n, "private service: flotila apps reach each other through domains; give it a domain (and allow_ips) to call it")
+			c.warn(n, "private service: no domain; other apps reach it at ${{%s.web.HOSTPORT}}", r.name)
 		} else {
 			sv.Domains = r.domains
 			if len(sv.Domains) == 0 {
@@ -645,8 +645,9 @@ func (c *rconv) linkEnv(subj, key, name, prop string, r *rapp) {
 	}
 }
 
-// serviceRef: a value of another service. flotila apps reach each other
-// through domains; envVarKey becomes a ${{app.KEY}} reference.
+// serviceRef: a value of another service. envVarKey becomes a
+// ${{app.KEY}} reference, host/port/hostport the service's address inside
+// the cluster (${{app.web.HOSTPORT}}), like Render's private network.
 func (c *rconv) serviceRef(subj, key, name string, ref map[string]any, env map[string]string) {
 	t := c.apps[name]
 	if t == nil {
@@ -658,6 +659,15 @@ func (c *rconv) serviceRef(subj, key, name string, ref map[string]any, env map[s
 		return
 	}
 	prop := str(ref["property"])
+	if part, ok := map[string]string{"host": "HOST", "port": "PORT", "hostport": "HOSTPORT"}[prop]; ok {
+		if t.typ == "worker" || t.typ == "background_worker" {
+			env[key] = c.placeholder(key)
+			c.warn(subj, "env %s: the %s of %s: a worker has no port in flotila; set %s", key, prop, name, key)
+			return
+		}
+		env[key] = "${{" + t.name + ".web." + part + "}}"
+		return
+	}
 	if len(t.domains) == 0 || t.typ == "pserv" {
 		env[key] = c.placeholder(key)
 		c.warn(subj, "env %s: the %s of %s: flotila apps reach each other through domains; give %s one and set %s", key, prop, name, t.name, key)

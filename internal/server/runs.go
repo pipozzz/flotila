@@ -273,7 +273,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	}
 	auth, err := s.projectPullItems(a.Project, a.Image, s.modeOnce())
 	if err == nil {
-		err = s.store.PutVar("default", render.LinkPath(id, render.RunGroup), links)
+		err = s.store.PutVar("default", render.LinkPath(id, render.RunGroup), appAddrItems(a, links))
 	}
 	if err == nil {
 		err = s.store.PutVar("default", render.PullAuthPath(id, render.RunGroup), auth)

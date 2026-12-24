@@ -2134,7 +2134,7 @@
                             <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove file" onclick={() => s.files.splice(j, 1)}><Icon name="x" /></button>
                           </div>
                           <textarea class="input mono mt-2 min-h-24 py-2 text-[12px]" rows="6" bind:value={f.content} spellcheck="false" aria-label="Content of {f.path || 'the file'}"
-                            placeholder={f.stored ? `Stored (${f.stored}); leave empty to keep it.` : 'The file\'s text. ${{api.URL}}, ${{db.URL}} and ${{secret:store:path#key}} are resolved; {{ }} stays as written.'}></textarea>
+                            placeholder={f.stored ? `Stored (${f.stored}); leave empty to keep it.` : 'The file\'s text. ${{api.URL}}, ${{api.HOSTPORT}}, ${{db.URL}} and ${{secret:store:path#key}} are resolved; {{ }} stays as written.'}></textarea>
                           {#if err(`s${i}.f${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.f${j}`)}</p>{/if}
                         </div>
                       {:else}
@@ -2349,7 +2349,7 @@
       <!-- Env -->
       <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
         <h2 id="h-env" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Environment variables</h2>
-        <p class="mt-1 text-[13px] text-muted">Stored encrypted in the cluster, never in the app's deploy settings. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
+        <p class="mt-1 text-[13px] text-muted">Stored encrypted in the cluster, never in the app's deploy settings. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, another app's address inside the cluster: <code class="mono">{'http://${{api.HOSTPORT}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
         {#if groupsAvail.length || envGroups.length}
           <div class="mt-4">
             <p class="text-[13px] font-medium">Env groups</p>

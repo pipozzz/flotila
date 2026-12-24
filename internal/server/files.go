@@ -61,7 +61,13 @@ func (s *Server) resolveFiles(a *app.App) error {
 func (r *envResolver) fileText(rf *app.ResolvedFile, content string, pw map[string]string) error {
 	var dbs []app.FileDBRef
 	text, err := app.ReplaceEnvRefs(content, func(ref app.EnvRef) (string, error) {
-		at := "${{" + ref.Name + "." + ref.Key + "}}"
+		at := ref.String()
+		if a, ok, err := r.addrRef(ref); err != nil {
+			return "", err
+		} else if ok { // rendered on the node, like a database's address
+			dbs = append(dbs, app.FileDBRef{Addr: &a})
+			return "\x00", nil
+		}
 		t, err := r.app(ref.Name)
 		if err != nil {
 			return "", err
@@ -117,7 +123,9 @@ func withFiles(a *app.App, svc string, items map[string]string) map[string]strin
 	for _, f := range a.FilesResolved.Services[svc] {
 		out[f.Key] = f.Item()
 		for _, d := range f.DBs {
-			out[d.Link.DB] = a.FilesResolved.Passwords[d.Link.DB]
+			if d.Addr == nil {
+				out[d.Link.DB] = a.FilesResolved.Passwords[d.Link.DB]
+			}
 		}
 	}
 	return out

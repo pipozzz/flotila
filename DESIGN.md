@@ -781,6 +781,24 @@ it gets batching, health gating, notifications and the UI for free.
 References resolve strictly on save (422) but leniently when refreshing
 (an app that cannot resolve any more keeps running what it has).
 
+A service's address (`${{api.HOSTPORT}}`, `${{api.worker.HOST}}`, #634) is
+known only on the node too, but unlike a database reference it may sit in
+a longer value (`http://${{api.HOSTPORT}}/v1`): such a value is split at
+its address references, the text around (which may hold other resolved
+values, even secrets) goes into the link variable as one JSON item
+`_addrs` (env name → segments), and a separate template
+`secrets/addrs.env` (change mode restart, splay) names only the Consul
+services and prints `segment + address + segment` for the first healthy
+instance. The job spec therefore still carries no env text. Config files
+use the same split as database references (`FileDBRef.Addr`). For
+`${{api.KEY}}` without a service the app's env wins over the four address
+keys, so existing references keep their meaning. An address may not pass
+through another app's env value (that value would have to be a template
+of its own), and an empty catalog leaves the variable out rather than
+blocking, like a link. The alternative, a private overlay network between
+apps (Consul Connect, a shared bridge), would need sidecars or host
+networking changes on every node; the catalog is already there.
+
 ### External secrets
 Secret stores are project records (`flotila/secretstores/<project>/<name>`,
 spec plus one item per credential). `${{secret:store:path#key}}` is a third
@@ -2154,7 +2172,7 @@ plan refuses to send unfilled. A Render cron job has no service: it joins
 the app built from the same code (runtime, repo, branch, root) as a cron
 entry, or gets an app of its own with a count-0 service, since a cron
 entry belongs to an app. `fromService` references to services become
-domains or `${{app.KEY}}`: flotila apps have no private network.
+`${{app.web.HOST}}`-style service addresses or `${{app.KEY}}`.
 
 ### Install from bare servers
 `deploy/bootstrap.sh` (POSIX sh, idempotent: state in `/etc/flotila`) installs

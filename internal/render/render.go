@@ -283,6 +283,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		task.Templates = append(task.Templates, linksTemplate(a, links, LinkPath(a.ID, sv.Name)))
 		consulReader(task)
 	}
+	addAddrs(task, a.ServiceAddrs(sv.Name), LinkPath(a.ID, sv.Name))
 	pullAuth(task, a.ID, sv.Name)
 	addFiles(a, &sv, task)
 	if len(sv.Volumes) > 0 {
@@ -429,6 +430,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, CronGroup)))
 		consulReader(task)
 	}
+	addAddrs(task, a.AppAddrs(), LinkPath(id, CronGroup))
 	pullAuth(task, id, CronGroup)
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}

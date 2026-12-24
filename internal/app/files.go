@@ -229,6 +229,9 @@ func (sv *Service) validateFiles(pre string) []error {
 type FileDBRef struct {
 	Link DBLink `json:"link"`
 	Part string `json:"part,omitempty"`
+	// Addr: an app's service address (${{api.HOSTPORT}}) instead of a
+	// database; Link is empty then.
+	Addr *AddrRef `json:"addr,omitempty"`
 }
 
 // ResolvedFile is a file as of one deploy: its text with app and secret

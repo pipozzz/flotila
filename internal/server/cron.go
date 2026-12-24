@@ -40,7 +40,7 @@ func (s *Server) syncCron(a, old *app.App, linkPw map[string]string) error {
 		if err := s.store.PutVar("default", store.EnvPath(id), a.RunEnv()); err != nil {
 			return err
 		}
-		if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), linkPw); err != nil {
+		if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), appAddrItems(a, linkPw)); err != nil {
 			return err
 		}
 	}

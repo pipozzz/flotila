@@ -13,7 +13,7 @@ optional mode and *Secret*. The app page lists the files of each service.
 PUT /api/apps/shop--production--web
 {"image": "nginx:1.27", "services": [{"name": "web", "port": 8080, "files": [
   {"path": "/etc/nginx/conf.d/default.conf",
-   "content": "server {\n  listen 8080;\n  location /api/ { proxy_pass ${{api.URL}}; }\n}\n"},
+   "content": "server {\n  listen 8080;\n  location /api/ { proxy_pass http://${{api.HOSTPORT}}; }\n}\n"},
   {"path": "/run/config/stripe.json", "content": "{\"key\": \"${{secret:vault:shop/stripe#key}}\"}",
    "mode": "0600", "secret": true}
 ]}], …}
@@ -41,16 +41,18 @@ The content may use the same references as env values
 |---|---|
 | `${{api.URL}}`, `${{api.KEY}}` | the app `api`'s value (its `URL`, `DOMAIN` or env); the app's own env through its own name: `${{web.SMTP_HOST}}` |
 | `${{db.URL}}`, `${{db.HOST}}`, … | a database of the environment: `URL` (or the kind's variable, e.g. `DATABASE_URL`), `HOST`, `PORT`, `HOSTPORT`, `USER`, `PASSWORD`, `DATABASE` |
+| `${{api.HOSTPORT}}`, `${{api.worker.HOST}}`, … | the address of a service of `api` inside the cluster: `HOST`, `PORT`, `HOSTPORT`, `INTERNAL_URL` ([service addresses](/guide/env#references)) |
 | `${{secret:vault:path#key}}` | a value of the project's [external secret store](/guide/env#external-secrets) |
 
 Anything else stays as written: `{{ }}`, `$host`, `${VAR}` in a file are not
 templates to flotila or Nomad. A reference that does not resolve fails
 the save with 422, like an env value. References need an app in a project.
 
-A database's address is known only on the node it runs on, so a file that
-references a database is completed there; when the database moves (a
+A database's or a service's address is known only on the node it runs
+on, so a file that references one is completed there; when it moves (a
 restart on another node) the file is rendered again and the instance
-restarts, like an env link.
+restarts, like an env link. That is how a proxy in front of another app
+(nginx's `upstream`, Caddy's `reverse_proxy`) reaches it without the edge.
 
 ## Secret files
 

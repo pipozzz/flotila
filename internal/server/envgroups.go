@@ -57,7 +57,7 @@ func (s *Server) resolveEnv(a *app.App) error {
 		return err
 	}
 	out := &app.ResolvedEnv{Passwords: map[string]string{}}
-	if out.Env, out.Links, err = s.resolveMap(r, a, m, "", out.Passwords); err != nil {
+	if out.Env, out.Links, out.Addrs, err = s.resolveMap(r, a, m, "", out.Passwords); err != nil {
 		return err
 	}
 	// A service with env of its own: the app's env with the service's
@@ -68,14 +68,14 @@ func (s *Server) resolveEnv(a *app.App) error {
 		}
 		sm := maps.Clone(m)
 		maps.Copy(sm, sv.Env)
-		env, links, err := s.resolveMap(r, a, sm, sv.Name, out.Passwords)
+		env, links, addrs, err := s.resolveMap(r, a, sm, sv.Name, out.Passwords)
 		if err != nil {
 			return fmt.Errorf("service %s: %w", sv.Name, err)
 		}
 		if out.Services == nil {
 			out.Services = map[string]*app.ServiceResolvedEnv{}
 		}
-		out.Services[sv.Name] = &app.ServiceResolvedEnv{Env: env, Links: links}
+		out.Services[sv.Name] = &app.ServiceResolvedEnv{Env: env, Links: links, Addrs: addrs}
 	}
 	out.SetDigest()
 	a.Resolved = out
@@ -86,7 +86,7 @@ func (s *Server) resolveEnv(a *app.App) error {
 // over it): database references become links (their passwords added to
 // pw), the rest is expanded. svc names the service for errors ("" for
 // the app).
-func (s *Server) resolveMap(r *envResolver, a *app.App, m map[string]string, svc string, pw map[string]string) (map[string]string, []app.DBLink, error) {
+func (s *Server) resolveMap(r *envResolver, a *app.App, m map[string]string, svc string, pw map[string]string) (map[string]string, []app.DBLink, map[string]*app.AddrEnv, error) {
 	linked := map[string]string{} // env name -> database of an explicit link
 	for _, l := range a.Databases {
 		for _, n := range append([]string{l.Env}, slices.Collect(maps.Values(l.EnvParts))...) {
@@ -99,38 +99,58 @@ func (s *Server) resolveMap(r *envResolver, a *app.App, m map[string]string, svc
 	}
 	env := map[string]string{}
 	var links []app.DBLink
+	var addrs map[string]*app.AddrEnv
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if db, ok := linked[k]; ok {
-			return nil, nil, fmt.Errorf("env %q is both set (or in an env group) and linked to database %q", k, db)
+			return nil, nil, nil, fmt.Errorf("env %q is both set (or in an env group) and linked to database %q", k, db)
 		}
 		v := m[k]
 		if ref, whole := app.WholeEnvRef(v); whole {
 			d, err := r.db(ref.Name)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			if d != nil {
 				l, err := dbRefLink(d, k, ref)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				links = append(links, l)
 				if pw[d.ID], err = s.store.DBPassword(d.ID); err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				continue
 			}
 		}
 		r.stack = []string{at + "." + k}
-		var err error
+		addr, err := r.addrEnv(v)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("env %s: %w", k, err)
+		}
+		if addr != nil {
+			for i, seg := range addr.Segments {
+				if seg, err = r.expand(seg); err == nil {
+					seg, err = r.secrets(seg)
+				}
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("env %s: %w", k, err)
+				}
+				addr.Segments[i] = seg
+			}
+			if addrs == nil {
+				addrs = map[string]*app.AddrEnv{}
+			}
+			addrs[k] = addr
+			continue
+		}
 		if v, err = r.expand(v); err != nil {
-			return nil, nil, fmt.Errorf("env %s: %w", k, err)
+			return nil, nil, nil, fmt.Errorf("env %s: %w", k, err)
 		}
 		if env[k], err = r.secrets(v); err != nil {
-			return nil, nil, fmt.Errorf("env %s: %w", k, err)
+			return nil, nil, nil, fmt.Errorf("env %s: %w", k, err)
 		}
 	}
-	return env, links, nil
+	return env, links, addrs, nil
 }
 
 func (s *Server) newEnvResolver(a *app.App) *envResolver {
@@ -227,6 +247,83 @@ func (r *envResolver) db(name string) (*app.Database, error) {
 	return d, nil
 }
 
+// addrRef resolves ref when it is a reference to an app's service
+// address (app.AddrRefKeys): ${{api.HOSTPORT}} for the app's first
+// service with a port, unless the app has an env key of that name, or
+// ${{api.worker.HOSTPORT}} for a named service.
+func (r *envResolver) addrRef(ref app.EnvRef) (app.AddrRef, bool, error) {
+	part, isKey := app.AddrRefKeys[ref.Key]
+	if ref.Service == "" && !isKey {
+		return app.AddrRef{}, false, nil
+	}
+	t, err := r.app(ref.Name)
+	if err != nil {
+		return app.AddrRef{}, false, err
+	}
+	if t == nil {
+		if ref.Service != "" {
+			return app.AddrRef{}, false, fmt.Errorf("%s: no app %q in %s/%s", ref, ref.Name, r.top.Project, r.top.Environment)
+		}
+		return app.AddrRef{}, false, nil // a database's HOST, PORT, HOSTPORT
+	}
+	if ref.Service == "" {
+		m, err := r.mergedEnv(t)
+		if err != nil {
+			return app.AddrRef{}, false, fmt.Errorf("%s: %w", ref, err)
+		}
+		if _, ok := m[ref.Key]; ok {
+			return app.AddrRef{}, false, nil // the app's own env wins
+		}
+	}
+	if !isKey {
+		return app.AddrRef{}, false, fmt.Errorf("%s: a service's address has %s", ref, strings.Join(slices.Sorted(maps.Keys(app.AddrRefKeys)), ", "))
+	}
+	var sv *app.Service
+	if ref.Service != "" {
+		if sv = t.Service(ref.Service); sv == nil {
+			return app.AddrRef{}, false, fmt.Errorf("%s: app %q has no service %q", ref, ref.Name, ref.Service)
+		}
+		if sv.Port == 0 {
+			return app.AddrRef{}, false, fmt.Errorf("%s: service %s of app %q has no port", ref, ref.Service, ref.Name)
+		}
+	} else {
+		for i := range t.Services {
+			if t.Services[i].Port > 0 {
+				sv = &t.Services[i]
+				break
+			}
+		}
+		if sv == nil {
+			return app.AddrRef{}, false, fmt.Errorf("%s: app %q has no service with a port", ref, ref.Name)
+		}
+	}
+	return app.AddrRef{Service: t.ConsulName(sv.Name), Part: part}, true, nil
+}
+
+// addrEnv splits v at its service address references (nil when it has
+// none); the text around them is left unresolved.
+func (r *envResolver) addrEnv(v string) (*app.AddrEnv, error) {
+	if strings.ContainsRune(v, 0) {
+		return nil, errors.New("a value cannot contain a NUL character")
+	}
+	var refs []app.AddrRef
+	text, err := app.ReplaceEnvRefs(v, func(ref app.EnvRef) (string, error) {
+		a, ok, err := r.addrRef(ref)
+		if err != nil || !ok {
+			return ref.String(), err
+		}
+		refs = append(refs, a)
+		return "\x00", nil
+	})
+	if err != nil || len(refs) == 0 {
+		return nil, err
+	}
+	if len(refs) > app.MaxAddrRefs {
+		return nil, fmt.Errorf("at most %d service addresses in one value", app.MaxAddrRefs)
+	}
+	return &app.AddrEnv{Segments: strings.Split(text, "\x00"), Refs: refs}, nil
+}
+
 // expand replaces the app references in v.
 func (r *envResolver) expand(v string) (string, error) {
 	return app.ReplaceEnvRefs(v, func(ref app.EnvRef) (string, error) {
@@ -237,11 +334,20 @@ func (r *envResolver) expand(v string) (string, error) {
 		if len(r.stack) > 10 {
 			return "", errors.New("references nest too deep")
 		}
+		if ref.Service != "" {
+			at = ref.Name + "." + ref.Service + "." + ref.Key
+		}
 		t, err := r.app(ref.Name)
 		if err != nil {
 			return "", err
 		}
+		if t != nil && ref.Service != "" {
+			return "", fmt.Errorf("${{%s}} is a service address, known only on the node: reference it in this app's own env or files, not through another app's env", at)
+		}
 		if t == nil {
+			if ref.Service != "" {
+				return "", fmt.Errorf("${{%s}}: no app %q in %s/%s", at, ref.Name, r.top.Project, r.top.Environment)
+			}
 			d, err := r.db(ref.Name)
 			if err != nil {
 				return "", err
@@ -268,7 +374,10 @@ func (r *envResolver) expand(v string) (string, error) {
 		if tv, ok := t.RefValue(ref.Key); ok {
 			return tv, nil
 		}
-		return "", fmt.Errorf("${{%s}}: app %q has no env %s (nor %s)", at, ref.Name, ref.Key, strings.Join(app.AppRefKeys, ", "))
+		if _, ok := app.AddrRefKeys[ref.Key]; ok {
+			return "", fmt.Errorf("${{%s}} is a service address, known only on the node: reference it in this app's own env or files, not through another app's env", at)
+		}
+		return "", fmt.Errorf("${{%s}}: app %q has no env %s (nor %s, %s)", at, ref.Name, ref.Key, strings.Join(app.AppRefKeys, ", "), strings.Join(slices.Sorted(maps.Keys(app.AddrRefKeys)), ", "))
 	})
 }
 
@@ -326,11 +435,8 @@ func (s *Server) writeResolvedEnv(a *app.App) error {
 		}
 		if a.Resolved != nil {
 			maps.Copy(next, a.Resolved.Passwords)
-			env, _ := a.Resolved.ForService(sv.Name)
-			b, _ := json.Marshal(env)
-			next[render.ResolvedEnvKey] = string(b)
 		}
-		next = withFiles(a, sv.Name, next)
+		next = withFiles(a, sv.Name, resolvedItems(a, sv.Name, next))
 		if maps.Equal(cur, next) {
 			continue
 		}
@@ -339,6 +445,46 @@ func (s *Server) writeResolvedEnv(a *app.App) error {
 		}
 	}
 	return nil
+}
+
+// resolvedItems adds service svc's resolved env and the text of its
+// address references (render.ResolvedAddrsKey) to the items of its link
+// variable (a copy; items unchanged without a resolved env).
+func resolvedItems(a *app.App, svc string, items map[string]string) map[string]string {
+	if a.Resolved == nil {
+		return items
+	}
+	out := maps.Clone(items)
+	if out == nil {
+		out = map[string]string{}
+	}
+	env, _ := a.Resolved.ForService(svc)
+	b, _ := json.Marshal(env)
+	out[render.ResolvedEnvKey] = string(b)
+	delete(out, render.ResolvedAddrsKey)
+	if addrs := a.Resolved.AddrsFor(svc); len(addrs) > 0 {
+		out[render.ResolvedAddrsKey] = render.AddrsItem(addrs)
+	}
+	return out
+}
+
+// appAddrItems sets the text of the app's own address references
+// (App.AppAddrs) in the items of a one-off job's link variable (cron
+// entries, the release command, runs), which copy the first service's.
+func appAddrItems(a *app.App, items map[string]string) map[string]string {
+	addrs := a.AppAddrs()
+	if _, had := items[render.ResolvedAddrsKey]; !had && len(addrs) == 0 {
+		return items
+	}
+	out := maps.Clone(items)
+	if out == nil {
+		out = map[string]string{}
+	}
+	delete(out, render.ResolvedAddrsKey)
+	if len(addrs) > 0 {
+		out[render.ResolvedAddrsKey] = render.AddrsItem(addrs)
+	}
+	return out
 }
 
 // refreshEnv redeploys (as one rollout, one app at a time) the apps of a

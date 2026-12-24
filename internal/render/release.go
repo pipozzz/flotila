@@ -50,6 +50,7 @@ func ReleaseJob(a *app.App, attempt string) *api.Job {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, ReleaseGroup)))
 		consulReader(task)
 	}
+	addAddrs(task, a.AppAddrs(), LinkPath(id, ReleaseGroup))
 	pullAuth(task, id, ReleaseGroup)
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}

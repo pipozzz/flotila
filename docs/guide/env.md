@@ -95,13 +95,16 @@ A value may contain `${{name.KEY}}`: `name` is an app or a database of the
 | `${{api.DOMAIN}}` | the first domain of `api` |
 | `${{db.URL}}`, `${{db.DATABASE_URL}}` | the connection URL of the database `db` (the kind's variable name works too: `REDIS_URL`, `MONGODB_URL`, `LIBSQL_URL`) |
 | `${{db.HOST}}`, `PORT`, `HOSTPORT`, `USER`, `PASSWORD`, `DATABASE` | parts of the connection |
+| `${{api.HOSTPORT}}`, `HOST`, `PORT`, `INTERNAL_URL` | the address of `api`'s first service with a port, inside the cluster (`INTERNAL_URL` is `http://host:port`) |
+| `${{api.worker.HOSTPORT}}` | the same of the service `worker` of `api` |
 
 ```json
 {"env": {
   "API_URL": "${{api.URL}}/v1",
   "API_TOKEN": "${{api.TOKEN}}",
   "DATABASE_URL": "${{db.URL}}",
-  "PGHOST": "${{db.HOST}}"
+  "PGHOST": "${{db.HOST}}",
+  "BACKEND": "http://${{api.HOSTPORT}}/internal"
 }}
 ```
 
@@ -112,6 +115,26 @@ A value may contain `${{name.KEY}}`: `name` is an app or a database of the
   is known only on the node, so it works like a
   [database link](/guide/databases) of that variable (the app is listed as
   linked; the database cannot be deleted while referenced).
+- A **service address** (`${{api.HOSTPORT}}`) is also known only on the
+  node, where it comes from the Consul catalog: the first healthy instance
+  of the service. It may sit inside a longer value
+  (`http://${{api.HOSTPORT}}/v1`, up to 4 in one value); the text around
+  it stays in the service's own variable, the job names only the service.
+  An app talks to its sibling this way without going through the edge and
+  public DNS. Notes:
+  - `${{api.HOST}}` and the other keys are the address unless `api` has a
+    variable of that name, which wins. With a service named
+    (`${{api.web.PORT}}`) only these four keys exist.
+  - The service needs a `port`; a worker without one has no address.
+  - When the instance moves (a deploy, a restart on another node) the
+    value changes and the referencing tasks restart, spread over 30
+    seconds, like a [database link](/guide/databases). With no healthy
+    instance (the app is starting, paused or asleep) the variable is left
+    out until one is.
+  - The address cannot pass through another app's variable: reference
+    it in the app's own env (or its [config files](/guide/config-files)).
+  - The app's own services work too: `${{myapp.worker.HOSTPORT}}` in
+    `myapp`.
 - References in a project-wide group resolve in the environment of the app
   taking it: one group with `DATABASE_URL=${{db.URL}}` gives staging the
   staging database and production the production one.

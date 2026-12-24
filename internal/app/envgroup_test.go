@@ -7,10 +7,10 @@ import (
 
 func TestEnvRefs(t *testing.T) {
 	refs := EnvRefs("https://${{api.DOMAIN}}/x?k=${{ keys.API_KEY }}")
-	if len(refs) != 2 || refs[0] != (EnvRef{"api", "DOMAIN"}) || refs[1] != (EnvRef{"keys", "API_KEY"}) {
+	if len(refs) != 2 || refs[0] != (EnvRef{Name: "api", Key: "DOMAIN"}) || refs[1] != (EnvRef{Name: "keys", Key: "API_KEY"}) {
 		t.Fatalf("refs: %+v", refs)
 	}
-	if r, ok := WholeEnvRef(" ${{db.URL}} "); !ok || r != (EnvRef{"db", "URL"}) {
+	if r, ok := WholeEnvRef(" ${{db.URL}} "); !ok || r != (EnvRef{Name: "db", Key: "URL"}) {
 		t.Fatalf("whole: %v %+v", ok, r)
 	}
 	if _, ok := WholeEnvRef("x${{db.URL}}"); ok {
@@ -27,6 +27,25 @@ func TestEnvRefs(t *testing.T) {
 	})
 	if out != "a=1,b=" || err == nil {
 		t.Fatalf("replace: %q %v", out, err)
+	}
+}
+
+func TestEnvRefsService(t *testing.T) {
+	refs := EnvRefs("http://${{api.worker.HOSTPORT}}/v1 ${{ api.url }} ${{api.web-2.PORT}}")
+	want := []EnvRef{{"api", "worker", "HOSTPORT"}, {"api", "", "url"}, {"api", "web-2", "PORT"}}
+	if len(refs) != len(want) {
+		t.Fatalf("refs: %+v", refs)
+	}
+	for i := range want {
+		if refs[i] != want[i] {
+			t.Fatalf("ref %d: %+v, want %+v", i, refs[i], want[i])
+		}
+	}
+	if r, ok := WholeEnvRef("${{api.worker.HOST}}"); !ok || r.String() != "${{api.worker.HOST}}" {
+		t.Fatalf("whole: %v %+v", ok, r)
+	}
+	if len(EnvRefs("${{api.Worker.HOST}} ${{api.worker.x.HOST}}")) != 0 {
+		t.Fatal("not references")
 	}
 }
 
