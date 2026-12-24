@@ -13,6 +13,34 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-25
+
+Easy start from what you already have: a `docker run` line from a README or
+the manifests of a Kubernetes app become a flotila.yaml.
+
+### Breaking / action needed
+
+- None.
+
+### Added
+
+- Import from a `docker run` command. The line is read like a shell does,
+  turned into a one-service compose document and converted by the compose
+  import's rules. Ports, env and `--env-file`, volumes and `--mount`, user,
+  resources, health checks and container options (hardening included) are
+  mapped. Host-level options are dropped with warnings. Available as
+  `POST /api/import/docker-run`, `flotila import docker-run` and the
+  import page's docker run tab (#682).
+- Import from Kubernetes manifests: Deployments and StatefulSets, Services,
+  Ingresses (domains, paths), ConfigMaps and Secrets (env and config
+  files), PVCs, CronJobs (cron entries), migration Jobs (the release
+  command), init and sidecar containers, probes (health checks), resources
+  and securityContext hardening. Database images become linked databases
+  and `*.svc.cluster.local` addresses become links; what does not convert
+  is listed as a warning. Helm charts are imported from `helm template`
+  output. Available as `POST /api/import/kubernetes`, `flotila import
+  kubernetes` and a Kubernetes tab (#683).
+
 ## [0.38.0] - 2026-12-25
 
 Security by design: services can run with a read-only root filesystem, no
