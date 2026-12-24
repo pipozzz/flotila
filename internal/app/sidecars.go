@@ -18,7 +18,7 @@ import (
 type Sidecar struct {
 	// Name is the task's name in the group: lowercase letters, digits and
 	// single dashes, at most 20 characters; not "app" (the main task) or
-	// "depends-on" (the depends_on waiter).
+	// "depends-on" (the depends_on waiter) or "flotila-seed" (fills volumes).
 	Name  string `json:"name"`
 	Image string `json:"image"`
 	// Command replaces the image's CMD (the entrypoint stays), like a
@@ -69,7 +69,7 @@ const MainTask = "app"
 
 // ReservedTaskNames are task names flotila uses in a service's group (the
 // main task, the depends_on waiter of render/depends.go).
-var ReservedTaskNames = []string{MainTask, "depends-on"}
+var ReservedTaskNames = []string{MainTask, "depends-on", SeedTask}
 
 var imageRefRe = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:@+-]{0,254}$`)
 

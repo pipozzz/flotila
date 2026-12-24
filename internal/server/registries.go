@@ -143,6 +143,9 @@ func pullAuthCopies(a *app.App) []pullCopy {
 		for _, sc := range sv.Sidecars {
 			ps = append(ps, pullCopy{render.PullAuthTaskPath(a.ID, sv.Name, sc.Name), sc.Image})
 		}
+		if len(sv.SeedVolumes()) > 0 {
+			ps = append(ps, pullCopy{render.PullAuthTaskPath(a.ID, sv.Name, app.SeedTask), a.Image})
+		}
 	}
 	for _, c := range a.Cron {
 		ps = append(ps, pullCopy{render.PullAuthPath(app.CronJobID(a.ID, c.Name), render.CronGroup), a.Image})

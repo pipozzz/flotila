@@ -369,6 +369,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 	}
 	tg.Tasks = sidecarTasks(a, &sv, task)
+	if st := seedTask(a, &sv); st != nil && len(sv.Volumes) > 0 {
+		tg.Tasks = append([]*api.Task{st}, tg.Tasks...)
+	}
 	if len(startDependencies(a, &sv)) > 0 {
 		// The waiter may take the whole start timeout, and the service
 		// still needs its own after it.

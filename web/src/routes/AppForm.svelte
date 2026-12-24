@@ -829,7 +829,7 @@
           ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb,
           ...(containerBody(x.ctr) ? { container: containerBody(x.ctr) } : {}) }
       })
-      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
+      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}), ...(v.seed ? { seed: true } : {}) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
@@ -2214,6 +2214,9 @@
                           <input class="input mono" bind:value={v.path} placeholder="/app/uploads" aria-label="Path in the container" />
                           <input class="input mono" type="number" min="0" bind:value={v.uid} placeholder="uid" aria-label="Owner UID" title="UID owning the directory (for images running as non-root)" />
                           <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove volume" onclick={() => s.volumes.splice(j, 1)}><Icon name="x" /></button>
+                          <label class="col-span-4 -mt-1 flex items-center gap-2 text-[12.5px] text-muted" title="Like a Docker named volume: copies what the image has at this path into the volume whenever the volume is empty when an instance starts. The image needs sh and cp.">
+                            <input type="checkbox" bind:checked={v.seed} /> Fill from the image when empty
+                          </label>
                           {#if err(`s${i}.v${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.v${j}`)}</p>{/if}
                         </div>
                       {:else}

@@ -537,6 +537,10 @@ type Volume struct {
 	Name string `json:"name"`          // lowercase, unique per service
 	Path string `json:"path"`          // absolute path in the container
 	UID  int    `json:"uid,omitempty"` // owner of the directory (default root); for images running as non-root
+	// Seed fills the volume with the image's files at Path whenever it is
+	// empty when an instance starts, as Docker does for a named volume
+	// (render.SeedTask).
+	Seed bool `json:"seed,omitempty"`
 }
 
 // VolumeName is the dynamic host volume behind a service volume. "." cannot

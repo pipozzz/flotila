@@ -147,7 +147,8 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   memory_mb (MiB; a smaller `reservations.memory` or `mem_reservation`
   becomes memory_mb and the limit
   [memory_max_mb](/guide/concepts#memory-above-the-reservation), with a
-  warning that it needs Nomad's memory oversubscription), volumes (bind mounts become empty volumes), the
+  warning that it needs Nomad's memory oversubscription), volumes (named ones are
+  [filled from the image](/guide/concepts#filling-a-volume-from-the-image) like Docker does, unless `nocopy`; bind mounts become empty volumes), the
   healthcheck ([health check](/guide/concepts#health-checks): a test that
   fetches `http://localhost…/path` on the service's port is `health_path`,
   any other a `command` check; interval, timeout, retries → `failures`,

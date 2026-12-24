@@ -608,8 +608,35 @@ volume created next to the service's others on one node, so such a service runs 
 instance**: a deploy stops the old instance before starting the new one, and
 losing that node takes the app down until the node returns. Keep state in a
 database where you can. A new volume is empty and hides whatever the image had
-at that path. Deleting the app keeps the data (re-creating it finds it again)
+at that path, unless it is [filled from the image](#filling-a-volume-from-the-image).
+Deleting the app keeps the data (re-creating it finds it again)
 unless you pass `?purge_data=true`.
+
+### Filling a volume from the image
+
+Docker copies an image's files into an empty named volume the first time
+it is mounted; images that ship defaults where their data lives (plugins,
+themes, config) rely on it. A volume's `seed: true` does the same:
+
+```yaml
+volumes:
+  - {name: plugins, path: /app/plugins, seed: true}
+```
+
+- Before the app starts, a prestart task `flotila-seed` in the app's image copies
+  what the image has at the volume's path into the volume (`cp -a`, as
+  root, so the image's owners and modes stay), only while the volume is
+  empty. A volume with data is never touched; one you empty is filled
+  again at the next start.
+- The image needs `sh` and `cp`; without them the task fails and the
+  deploy explains it (*Why a deploy failed* names the task `flotila-seed`). Images
+  without a shell (distroless) cannot use it.
+- An image without that directory leaves the volume empty.
+- The [compose import](/guide/as-code#from-docker-compose) sets it for
+  named volumes (not for bind mounts or `nocopy` ones), as Docker would.
+
+In the UI: **Fill from the image when empty** under each volume in the app
+form; flotila.yaml and Terraform (`services.volumes.seed`) carry it.
 
 ### Volume backups
 
