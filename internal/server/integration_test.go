@@ -23183,6 +23183,58 @@ envVarGroups:
 		}
 	})
 
+	run("security checklist", func(t *testing.T) {
+		// #678: GET /api/apps/{id}/security reads the image's user from its
+		// registry, flags a secret in a plain config file without returning
+		// it, and the one-click fix is an ordinary PATCH.
+		root.t = t
+		reg := regtest.New()
+		defer reg.Close()
+		cfg := []byte(`{"os":"linux","architecture":"amd64","config":{"User":""}}`)
+		d := reg.PutBlob(cfg)
+		reg.PutImage("acme/sec", "1", fmt.Appendf(nil, `{"schemaVersion":2,"config":{"digest":%q,"size":%d},"layers":[{"size":10}]}`, d, len(cfg)))
+		root.must(200, "PUT", "/api/projects/itsec", map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/itsec", nil)
+		id := "itsec--prod--web"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": reg.Host() + "/acme/sec:1", "env": map[string]string{"API_TOKEN": "envvalue123456"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32,
+				"container": map[string]any{"no_new_privileges": false},
+				"files":     []any{map[string]any{"path": "/etc/app.conf", "content": "password = itsecret98765\n"}}}}})
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil)
+		b, _ := json.Marshal(sec)
+		if strings.Contains(string(b), "itsecret98765") || strings.Contains(string(b), "envvalue123456") {
+			t.Fatalf("a value leaked: %s", b)
+		}
+		status := func(v any, check string) string {
+			checks, _ := get(v, "services", 0, "checks").([]any)
+			for _, c := range checks {
+				if get(c, "id") == check {
+					return fmt.Sprint(get(c, "status"))
+				}
+			}
+			return ""
+		}
+		if status(sec, "non_root") != "fail" || status(sec, "secret_files") != "fail" || status(sec, "no_new_privileges") != "warn" {
+			t.Fatalf("checks: %s", b)
+		}
+		var patch any
+		checks, _ := get(sec, "services", 0, "checks").([]any)
+		for _, c := range checks {
+			if get(c, "id") == "no_new_privileges" {
+				patch = get(c, "patch")
+			}
+		}
+		root.must(200, "PATCH", "/api/apps/"+id, patch)
+		if sec = root.must(200, "GET", "/api/apps/"+id+"/security", nil); status(sec, "no_new_privileges") != "pass" {
+			t.Fatalf("after the fix: %v", sec)
+		}
+		ps := root.must(200, "GET", "/api/projects/itsec/security", nil)
+		if get(ps, "apps", 0, "app") != id || get(ps, "score") == nil {
+			t.Fatalf("project: %v", ps)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

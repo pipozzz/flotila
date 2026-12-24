@@ -210,6 +210,50 @@ function mockIdle(pr, days) {
     apps: list, idle: idle.length, unknown: list.filter((a) => a.status === 'unknown').length }
 }
 
+// Security checklist (server/security.go, app/security.go): the same
+// checks over the mock app; the image's user is made up from its name.
+const secGrade = (n) => (n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 40 ? 'D' : 'F')
+function mockSecurity(a) {
+  const ck = (id, title, status, detail, fix, patch) => ({ id, title, status, ...(detail ? { detail } : {}), ...(fix && status !== 'pass' ? { fix } : {}), ...(patch && status !== 'pass' ? { patch } : {}) })
+  const img = a.image ?? ''
+  const imgUser = img.includes('pr-') ? undefined : /acme|ghost|umami|plausible/.test(img) ? (img.includes('ghost') ? 'node' : '1000') : ''
+  const root = (u) => ['', 'root', '0'].includes((u ?? '').split(':')[0].trim())
+  const scan = img ? scanResultMock(img) : null
+  const checks = [
+    img.includes('@sha256:') ? ck('image_pinned', 'Image pinned by digest or signed', 'pass', 'pinned by digest')
+      : ck('image_pinned', 'Image pinned by digest or signed', 'warn', img ? 'a tag can move to other content' : 'no image yet', 'Deploy the image by digest (image@sha256:…), or require signed images in the project\'s settings (Signatures).'),
+    !img ? ck('image_scanned', 'Image scanned, no critical or high vulnerabilities', 'warn', 'no image yet')
+      : !scan ? ck('image_scanned', 'Image scanned, no critical or high vulnerabilities', 'warn', scanSettingsMock.enabled ? 'not scanned yet' : 'image scanning is off', 'Scan the image now (Security tab).')
+        : scan.error ? ck('image_scanned', 'Image scanned, no critical or high vulnerabilities', 'warn', 'the last scan failed', 'Scan the image again (Security tab).')
+          : scan.counts.CRITICAL || scan.counts.HIGH ? ck('image_scanned', 'Image scanned, no critical or high vulnerabilities', 'fail', `${scan.counts.CRITICAL} critical, ${scan.counts.HIGH} high`, 'Update the base image or the vulnerable packages and deploy the new image.')
+            : ck('image_scanned', 'Image scanned, no critical or high vulnerabilities', 'pass', 'no critical or high vulnerabilities'),
+  ]
+  const services = (a.services ?? []).map((sv) => {
+    const c = sv.container ?? {}
+    const sp = (v) => ({ services: { [sv.name]: v } })
+    const userFix = 'Set the service\'s container user (container.user) to a non-root uid the image supports, e.g. 1000:1000, or build the image with a USER line.'
+    const list = [
+      c.user ? ck('non_root', 'Runs as a non-root user', root(c.user) ? 'fail' : 'pass', root(c.user) ? 'container.user is root' : `container.user ${c.user}`, userFix)
+        : imgUser === undefined ? ck('non_root', 'Runs as a non-root user', 'warn', 'unknown: the image\'s config could not be read (image not found in its registry)', userFix)
+          : root(imgUser) ? ck('non_root', 'Runs as a non-root user', 'fail', 'the image runs as root and the service sets no user', userFix)
+            : ck('non_root', 'Runs as a non-root user', 'pass', `the image's user ${imgUser}`),
+      ck('read_only', 'Read-only root filesystem', c.read_only ? 'pass' : 'warn', c.read_only ? '' : 'the root filesystem is writable', 'Turn on container.read_only after checking where the app writes: volumes, config files and tmpfs mounts stay writable, /tmp gets a tmpfs.'),
+      ck('no_new_privileges', 'No new privileges', c.no_new_privileges ? 'pass' : 'warn', c.no_new_privileges ? '' : 'the process may gain privileges through setuid binaries', 'Turn on container.no_new_privileges (safe for nearly every app).', sp({ container: { no_new_privileges: true } })),
+      ck('cap_drop', 'Capabilities dropped', c.cap_drop?.includes('ALL') ? 'pass' : 'warn', c.cap_drop?.includes('ALL') ? '' : c.cap_drop?.length ? `drops ${c.cap_drop.join(', ')}, keeps Docker's other defaults` : 'keeps Docker\'s default capabilities', 'Set container.cap_drop to [ALL] when the app needs no capability (binding a port below 1024 needs NET_BIND_SERVICE; a non-root app rarely needs any).'),
+      ck('secret_files', 'No secrets in plain config files', 'pass'),
+    ]
+    if (sv.domains?.length) list.push(sv.headers?.security
+      ? ck('edge_headers', 'HTTPS with security headers', 'pass', 'HTTPS only (the edge redirects http) with HSTS, nosniff, Referrer-Policy, X-Frame-Options')
+      : ck('edge_headers', 'HTTPS with security headers', 'warn', 'HTTPS only, but no security headers preset (HSTS, nosniff, Referrer-Policy, X-Frame-Options)', 'Turn on the security headers preset (headers.security): each header is set only when the app sends none.', sp({ headers: { security: {} } })))
+    return { service: sv.name, checks: list }
+  })
+  const all = [...checks, ...services.flatMap((x) => x.checks)]
+  const n = (st) => all.filter((c) => c.status === st).length
+  const score = all.length ? Math.round(100 * (n('pass') + n('warn') / 2) / all.length) : 100
+  return { app: a.id, project: a.project, environment: a.environment, name: a.name, score, grade: secGrade(score), checks, services,
+    pass: n('pass'), warn: n('warn'), fail: n('fail'), fixes: all.filter((c) => c.patch).length }
+}
+
 function mockStaleSecrets(pr, all) {
   const pol = pr.secrets
   const keep = (ks) => ks.filter((k) => k.secret && (all || k.stale))
@@ -451,7 +495,12 @@ function patchApp(id, patch) {
   for (const [k, v] of Object.entries(patch ?? {})) {
     if (k === 'services') {
       for (const [n, sp] of Object.entries(v ?? {})) if (sp?.env) setSvcEnv(id, n, sp.env, false)
-      next.services = cur.services.map((s) => { const { env, ...sp } = v?.[s.name] ?? {}; return { ...s, ...sp } })
+      next.services = cur.services.map((s) => {
+        const { env, ...sp } = v?.[s.name] ?? {}
+        // container and headers merge like the server's merge patch (the security checklist's fixes)
+        for (const k of ['container', 'headers']) if (sp[k] && s[k]) sp[k] = { ...s[k], ...sp[k] }
+        return { ...s, ...sp }
+      })
     }
     else if (k === 'env_import') continue
     else if (k === 'env') {
@@ -5307,6 +5356,18 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/ages$/))) {
     const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
     return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)) }
+  }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/security$/))) return mockSecurity(appDetail(decodeURIComponent(m[1])).app)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/security$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const env = url.searchParams.get('environment')
+    const rows = apps.filter((a) => a.project === pr.name && (!env || a.environment === env)).map((a) => {
+      const r = mockSecurity(appDetail(a.id).app)
+      const failing = [...new Set([...r.checks, ...r.services.flatMap((x) => x.checks)].filter((c) => c.status === 'fail').map((c) => c.title))]
+      return { app: r.app, name: r.name, environment: r.environment, score: r.score, grade: r.grade, pass: r.pass, warn: r.warn, fail: r.fail, fixes: r.fixes, failing }
+    }).sort((x, y) => x.score - y.score || x.environment.localeCompare(y.environment) || x.name.localeCompare(y.name))
+    const avg = rows.length ? Math.round(rows.reduce((n, x) => n + x.score, 0) / rows.length) : null
+    return { project: pr.name, ...(env ? { environment: env } : {}), apps: rows, ...(rows.length ? { score: avg, grade: secGrade(avg) } : {}) }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/idle$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')

@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -282,6 +282,10 @@ const devUsage = `
   flotila image inspect IMAGE [-p P] [-json]   what the image's config says: ports, volumes,
                                                user, health check (read by the cluster with
                                                its registry credentials)
+  flotila security [APP] [-fix] [-json]        the app's security checklist (non-root, read-only,
+                                               capabilities, secrets in files, headers, image);
+                                               -fix applies the safe fixes as one PATCH
+  flotila security -p P [-e E] [-json]         a project's apps by security score, lowest first
   flotila top [-p P] [-e E] [-sort cpu|mem|restarts|name] [-n 2s] [-once] [-json]
                                                live CPU, memory, instances and restarts
                                                of services and databases against what

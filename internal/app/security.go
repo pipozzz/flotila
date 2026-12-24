@@ -1,0 +1,351 @@
+package app
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Security checklist (#678): how hardened an app is, as checks per
+// service with pass/warn/fail, a score and, where a change is safe to
+// make without knowing the app, a merge patch for PATCH /api/apps/{id}.
+// The checks only read the record and facts the control plane gathered
+// (the image's config user, the last scan, the signature check); they
+// never return env values or file contents.
+
+// Check statuses.
+const (
+	SecPass = "pass"
+	SecWarn = "warn"
+	SecFail = "fail"
+)
+
+// Check IDs.
+const (
+	SecNonRoot   = "non_root"
+	SecReadOnly  = "read_only"
+	SecNNP       = "no_new_privileges"
+	SecCapDrop   = "cap_drop"
+	SecSecrets   = "secret_files"
+	SecEdge      = "edge_headers"
+	SecPinned    = "image_pinned"
+	SecScanned   = "image_scanned"
+	secFixPrefix = "services"
+)
+
+// SecurityCheck is one item of the checklist.
+type SecurityCheck struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"` // pass | warn | fail
+	// Detail says what was found (never a secret's value).
+	Detail string `json:"detail,omitempty"`
+	// Fix says how to fix it; Patch is a merge patch for PATCH
+	// /api/apps/{id} that fixes it, only where it is safe to apply as is.
+	Fix   string         `json:"fix,omitempty"`
+	Patch map[string]any `json:"patch,omitempty"`
+}
+
+// ServiceSecurity: the checks of one service.
+type ServiceSecurity struct {
+	Service string          `json:"service"`
+	Checks  []SecurityCheck `json:"checks"`
+}
+
+// AppSecurity is an app's checklist and score.
+type AppSecurity struct {
+	App         string `json:"app"`
+	Project     string `json:"project,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	Name        string `json:"name"`
+	// Score 0-100: a pass counts 1, a warn 1/2, a fail 0.
+	Score int    `json:"score"`
+	Grade string `json:"grade"` // A (>= 90), B (>= 75), C (>= 60), D (>= 40), F
+	// Checks of the app as a whole (its image).
+	Checks   []SecurityCheck   `json:"checks"`
+	Services []ServiceSecurity `json:"services"`
+	Pass     int               `json:"pass"`
+	Warn     int               `json:"warn"`
+	Fail     int               `json:"fail"`
+	// Fixes: how many checks have a one-click patch.
+	Fixes int `json:"fixes"`
+}
+
+// SecurityFacts are what the checks know beyond the record.
+type SecurityFacts struct {
+	// ImageRead: the image's config was read; ImageUser is its USER.
+	ImageRead bool
+	ImageUser string
+	// ImageError: why it could not be read ("" when read or not tried).
+	ImageError string
+	// ScanEnabled: image scanning is on; Scan the image's last result.
+	ScanEnabled bool
+	Scan        *ScanFacts
+}
+
+// ScanFacts: what a scan found (counts by severity) or why it failed.
+type ScanFacts struct {
+	Critical, High int
+	Error          string
+}
+
+// UserIsRoot reports whether a container or image user ("uid[:gid]" or a
+// name) runs as root: empty (Docker's default), "root" or uid 0.
+func UserIsRoot(user string) bool {
+	u, _, _ := strings.Cut(strings.TrimSpace(user), ":")
+	if u == "" || u == "root" {
+		return true
+	}
+	n, err := strconv.Atoi(u)
+	return err == nil && n == 0
+}
+
+// Security runs the checklist over a.
+func Security(a *App, f SecurityFacts) AppSecurity {
+	out := AppSecurity{App: a.ID, Project: a.Project, Environment: a.Environment, Name: a.Name,
+		Checks: []SecurityCheck{secPinned(a), secScanned(a, f)}, Services: []ServiceSecurity{}}
+	for i := range a.Services {
+		sv := &a.Services[i]
+		ss := ServiceSecurity{Service: sv.Name, Checks: []SecurityCheck{
+			secNonRoot(sv, f), secReadOnly(sv), secNNP(sv), secCapDrop(sv), secSecretFiles(sv),
+		}}
+		if len(sv.Domains) > 0 {
+			ss.Checks = append(ss.Checks, secEdge(sv))
+		}
+		out.Services = append(out.Services, ss)
+	}
+	sum, n := 0.0, 0
+	count := func(c SecurityCheck) {
+		n++
+		switch c.Status {
+		case SecPass:
+			out.Pass++
+			sum++
+		case SecWarn:
+			out.Warn++
+			sum += 0.5
+		default:
+			out.Fail++
+		}
+		if c.Patch != nil {
+			out.Fixes++
+		}
+	}
+	for _, c := range out.Checks {
+		count(c)
+	}
+	for _, ss := range out.Services {
+		for _, c := range ss.Checks {
+			count(c)
+		}
+	}
+	out.Score = 100
+	if n > 0 {
+		out.Score = int(math.Round(100 * sum / float64(n)))
+	}
+	out.Grade = SecurityGrade(out.Score)
+	return out
+}
+
+// SecurityGrade turns a score into a letter.
+func SecurityGrade(score int) string {
+	switch {
+	case score >= 90:
+		return "A"
+	case score >= 75:
+		return "B"
+	case score >= 60:
+		return "C"
+	case score >= 40:
+		return "D"
+	}
+	return "F"
+}
+
+func svcPatch(svc string, v map[string]any) map[string]any {
+	return map[string]any{secFixPrefix: map[string]any{svc: v}}
+}
+
+func secNonRoot(sv *Service, f SecurityFacts) SecurityCheck {
+	c := SecurityCheck{ID: SecNonRoot, Title: "Runs as a non-root user"}
+	fix := "Set the service's container user (container.user) to a non-root uid the image supports, e.g. 1000:1000, or build the image with a USER line."
+	if sv.Container != nil && sv.Container.User != "" {
+		if UserIsRoot(sv.Container.User) {
+			c.Status, c.Detail, c.Fix = SecFail, "container.user is root", fix
+		} else {
+			c.Status, c.Detail = SecPass, "container.user "+sv.Container.User
+		}
+		return c
+	}
+	switch {
+	case !f.ImageRead:
+		c.Status, c.Fix = SecWarn, fix
+		c.Detail = "unknown: the image's config could not be read"
+		if f.ImageError != "" {
+			c.Detail += " (" + f.ImageError + ")"
+		}
+	case UserIsRoot(f.ImageUser):
+		c.Status, c.Fix = SecFail, fix
+		c.Detail = "the image runs as root and the service sets no user"
+	default:
+		c.Status, c.Detail = SecPass, "the image's user "+f.ImageUser
+	}
+	return c
+}
+
+func secReadOnly(sv *Service) SecurityCheck {
+	c := SecurityCheck{ID: SecReadOnly, Title: "Read-only root filesystem"}
+	if sv.Container != nil && sv.Container.ReadOnly {
+		c.Status = SecPass
+		return c
+	}
+	c.Status, c.Detail = SecWarn, "the root filesystem is writable"
+	c.Fix = "Turn on container.read_only after checking where the app writes: volumes, config files and tmpfs mounts stay writable, /tmp gets a tmpfs."
+	return c
+}
+
+func secNNP(sv *Service) SecurityCheck {
+	c := SecurityCheck{ID: SecNNP, Title: "No new privileges"}
+	if sv.Container.NNP() {
+		c.Status = SecPass
+		return c
+	}
+	c.Status, c.Detail = SecWarn, "the process may gain privileges through setuid binaries"
+	c.Fix = "Turn on container.no_new_privileges (safe for nearly every app)."
+	c.Patch = svcPatch(sv.Name, map[string]any{"container": map[string]any{"no_new_privileges": true}})
+	return c
+}
+
+func secCapDrop(sv *Service) SecurityCheck {
+	c := SecurityCheck{ID: SecCapDrop, Title: "Capabilities dropped"}
+	var caps []string
+	if sv.Container != nil {
+		caps = sv.Container.CapDrop
+	}
+	switch {
+	case slices.Contains(caps, "ALL"):
+		c.Status = SecPass
+	case len(caps) > 0:
+		c.Status, c.Detail = SecWarn, "drops "+strings.Join(caps, ", ")+", keeps Docker's other defaults"
+	default:
+		c.Status, c.Detail = SecWarn, "keeps Docker's default capabilities"
+	}
+	if c.Status != SecPass {
+		c.Fix = "Set container.cap_drop to [ALL] when the app needs no capability (binding a port below 1024 needs NET_BIND_SERVICE; a non-root app rarely needs any)."
+	}
+	return c
+}
+
+// secretContentRes: what makes a plain config file look like it holds a
+// secret. Matched line by line; the value is never reported.
+var secretContentRes = []struct {
+	re   *regexp.Regexp
+	kind string
+}{
+	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`), "a private key"},
+	{regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`), "an AWS access key"},
+	{regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`), "a GitHub token"},
+	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`), "a Slack token"},
+	{regexp.MustCompile(`\b[sr]k_live_[A-Za-z0-9]{16,}`), "a Stripe key"},
+	{regexp.MustCompile(`[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{3,})@`), "a password in a URL"},
+	{regexp.MustCompile(`(?i)(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*["']?\s*[:=]\s*["']?([^\s"',;#]{8,})`), "a password or key"},
+}
+
+// secretPlaceholderRe: values that only name a secret (references,
+// templates, environment variables, obvious placeholders).
+var secretPlaceholderRe = regexp.MustCompile(`(?i)^(\$|\{\{|<|%|/|\./|changeme|change_me|example|placeholder|xxx|\*\*\*|true|false|null|none|required|optional|[0-9.]+$)`)
+
+// LooksSecret reports whether content seems to hold a secret value and
+// what kind ("" when not).
+func LooksSecret(content string) string {
+	for line := range strings.SplitSeq(content, "\n") {
+		if len(line) > 4096 {
+			line = line[:4096]
+		}
+		for _, p := range secretContentRes {
+			m := p.re.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			if v := m[len(m)-1]; len(m) > 1 && secretPlaceholderRe.MatchString(v) {
+				continue
+			}
+			return p.kind
+		}
+	}
+	return ""
+}
+
+func secSecretFiles(sv *Service) SecurityCheck {
+	c := SecurityCheck{ID: SecSecrets, Title: "No secrets in plain config files", Status: SecPass}
+	var found []string
+	for _, f := range sv.Files {
+		if f.Secret {
+			continue
+		}
+		if kind := LooksSecret(f.Content); kind != "" {
+			found = append(found, fmt.Sprintf("%s (%s)", f.Path, kind))
+		}
+	}
+	if len(found) > 0 {
+		c.Status = SecFail
+		c.Detail = "looks like a secret: " + strings.Join(found, ", ")
+		c.Fix = "Mark the file secret (its content is then never shown again), or move the value into the app's env and reference it."
+	}
+	return c
+}
+
+func secEdge(sv *Service) SecurityCheck {
+	c := SecurityCheck{ID: SecEdge, Title: "HTTPS with security headers"}
+	if sv.Headers != nil && sv.Headers.Security != nil {
+		c.Status, c.Detail = SecPass, "HTTPS only (the edge redirects http) with HSTS, nosniff, Referrer-Policy, X-Frame-Options"
+		return c
+	}
+	c.Status, c.Detail = SecWarn, "HTTPS only, but no security headers preset (HSTS, nosniff, Referrer-Policy, X-Frame-Options)"
+	c.Fix = "Turn on the security headers preset (headers.security): each header is set only when the app sends none."
+	c.Patch = svcPatch(sv.Name, map[string]any{"headers": map[string]any{"security": map[string]any{}}})
+	return c
+}
+
+func secPinned(a *App) SecurityCheck {
+	c := SecurityCheck{ID: SecPinned, Title: "Image pinned by digest or signed"}
+	switch {
+	case a.Signature != nil && a.Signature.Error == "" && a.Signature.Digest != "":
+		c.Status, c.Detail = SecPass, "signature verified, runs "+a.Signature.Digest
+	case strings.Contains(a.Image, "@sha256:"):
+		c.Status, c.Detail = SecPass, "pinned by digest"
+	case a.Image == "":
+		c.Status, c.Detail = SecWarn, "no image yet"
+	default:
+		c.Status, c.Detail = SecWarn, "a tag can move to other content"
+		c.Fix = "Deploy the image by digest (image@sha256:…), or require signed images in the project's settings (Signatures)."
+	}
+	return c
+}
+
+func secScanned(a *App, f SecurityFacts) SecurityCheck {
+	c := SecurityCheck{ID: SecScanned, Title: "Image scanned, no critical or high vulnerabilities"}
+	switch {
+	case a.Image == "":
+		c.Status, c.Detail = SecWarn, "no image yet"
+	case f.Scan == nil && !f.ScanEnabled:
+		c.Status, c.Detail = SecWarn, "image scanning is off"
+		c.Fix = "Turn on image scanning (Security page)."
+	case f.Scan == nil:
+		c.Status, c.Detail = SecWarn, "not scanned yet"
+		c.Fix = "Scan the image now (Security tab)."
+	case f.Scan.Error != "":
+		c.Status, c.Detail = SecWarn, "the last scan failed"
+		c.Fix = "Scan the image again (Security tab)."
+	case f.Scan.Critical > 0 || f.Scan.High > 0:
+		c.Status = SecFail
+		c.Detail = fmt.Sprintf("%d critical, %d high", f.Scan.Critical, f.Scan.High)
+		c.Fix = "Update the base image or the vulnerable packages and deploy the new image."
+	default:
+		c.Status, c.Detail = SecPass, "no critical or high vulnerabilities"
+	}
+	return c
+}

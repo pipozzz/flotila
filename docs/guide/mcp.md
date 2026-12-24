@@ -49,6 +49,7 @@ gets.
 | `list_projects` | viewer | projects, environments, counts |
 | `list_apps` | viewer | apps (optionally of one project or environment) with image, domains, status, services |
 | `get_app` | viewer | an app's definition and env variable names |
+| `app_security` | viewer | the security checklist of an app (checks per service, score, fixes), or a project's apps by score |
 | `app_status` | viewer | instances (state, health, version, node) and the latest deployment |
 | `app_explain` | viewer | [why a deploy failed](/guide/concepts#why-a-deploy-failed) or is stuck, with a hint and the last log lines |
 | `app_traffic` | viewer | [traffic through the edge](/guide/traffic): requests, errors, latency, top paths, referrers, user agents |

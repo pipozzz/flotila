@@ -215,6 +215,8 @@ export const api = {
   retryRelease: (id) => req('POST', `/api/apps/${enc(id)}/release`),
   // Image scanning: the app's image result; ask for a rescan (deployer).
   appScan: (id) => req('GET', `/api/apps/${enc(id)}/scan`),
+  appSecurity: (id) => req('GET', `/api/apps/${enc(id)}/security`),
+  projectSecurity: (name, env) => req('GET', `/api/projects/${enc(name)}/security` + (env ? `?environment=${enc(env)}` : '')),
   scanApp: (id) => req('POST', `/api/apps/${enc(id)}/scan`),
   // Volume sizes (measured every hour): { volumes: [{name, service, volume, member, node, bytes, growth_per_day, measured, error, history}], last_run, every_seconds }
   appVolumes: (id) => req('GET', `/api/apps/${enc(id)}/volumes`),

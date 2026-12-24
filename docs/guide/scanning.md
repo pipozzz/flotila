@@ -6,7 +6,8 @@ findings of its image; the **Security** page lists every app by its worst
 severity. A scan that finds a new critical vulnerability sends the
 `vulnerabilities_found` [notification](/guide/notifications), and an
 optional policy refuses deploying images with known vulnerabilities of a
-chosen severity.
+chosen severity. The scan also counts in each app's
+[security checklist](/guide/security-checklist).
 
 Scanning is off by default. An admin turns it on under Security →
 **Scanning settings**, or with the API:

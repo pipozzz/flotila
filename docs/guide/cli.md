@@ -180,6 +180,15 @@ entrypoint and command, env names and what an app would take from it
 ([details](/guide/concepts#what-the-image-says)). `-json` prints the whole
 answer, `-p PROJECT` is needed for images of the build registry.
 
+### Security checklist
+
+`flotila security [APP]` prints the app's [security checklist](/guide/security-checklist):
+score and grade, each check of the image and of every service with what
+was found, and what to do. `-fix` applies the fixes that are safe as is
+(no-new-privileges, the security headers preset) as one PATCH, so
+approvals, freezes and policies apply. `flotila security -p PROJECT [-e ENV]`
+lists the project's apps by score, lowest first; `-json` prints the answer.
+
 ### Live usage (top)
 
 `flotila top` shows a table of services and databases that redraws every

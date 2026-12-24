@@ -26,6 +26,7 @@ export const settingsSections = [
     { id: 'stale-secrets', title: 'Stale secrets' },
   ] },
   { id: 'safety', title: 'Deploy safety', short: 'Deploy safety', icon: 'shieldCheck', cards: [
+    { id: 'security', title: 'Security score', find: 'checklist hardening non-root' },
     { id: 'approvals', title: 'Deploy approvals', find: 'protected environments' },
     { id: 'freezes', title: 'Deploy freezes' },
     { id: 'policies', title: 'Policies', find: 'guardrails' },
