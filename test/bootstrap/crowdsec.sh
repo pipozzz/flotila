@@ -42,7 +42,11 @@ agent() { # cscli ARGS... in bs1's agent
   docker exec bs1 sh -c 'a=$(docker ps -q --filter label=com.hashicorp.nomad.job_name=flotila-crowdsec-agent | head -1)
     [ -n "$a" ] && docker exec "$a" cscli "$@"' sh "$@"
 }
-reads() { agent metrics show acquisition -o json 2>/dev/null | jq '[.acquisition // {} | to_entries[] | select(.key | test("caddy")) | .value.reads // 0] | add // 0'; }
+reads() { # lines bs1's agent read from the edge (0 while it starts: no JSON yet)
+  local n
+  n=$(agent metrics show acquisition -o json 2>/dev/null | jq '[.acquisition // {} | to_entries[] | select(.key | test("caddy")) | .value.reads // 0] | add // 0' 2>/dev/null) || n=0
+  echo "${n:-0}"
+}
 
 echo "==> the edge trusts the bs network as proxies"
 vars=$(nomad_on var get -out json nomad/jobs/flotila-edge 2>/dev/null | jq -c '.Items // {}' || echo '{}')
@@ -56,11 +60,20 @@ nodes=$(api GET /api/crowdsec | jq .edge_nodes)
 wait_for "agents running on $nodes edge nodes" 300 '[ "$(api GET /api/crowdsec | jq .agents)" = "$nodes" ]'
 wait_for "the edge has the bouncer" 180 'docker exec bs1 sh -c "cat /opt/nomad/data/alloc/*/caddy/local/Caddyfile 2>/dev/null || cat /var/lib/nomad/alloc/*/caddy/local/Caddyfile" | grep -q "order crowdsec first"'
 # The agent reads only lines written after it connected to the edge's
-# container logs, and its first start usually fails (the Local API is not in
-# Consul yet) and is restarted by Nomad about 16 s later, while the API
-# already counts it running. So: a harmless request (/healthz from another
-# address) until bs1's agent has read lines from the edge.
+# container logs, a few seconds after its start (hub, parsers), while the
+# API already counts it running. So: a harmless request (/healthz from
+# another address) until bs1's agent has read lines from the edge.
 wait_for "bs1's agent reads the edge's logs" 180 'edge 192.0.2.10 /healthz >/dev/null; [ "$(reads)" -gt 0 ]'
+# The agents wait for the Local API in a prestart task (#650): none of them
+# failed or restarted on the way.
+restarted=$(nomad_on operator api -X GET "/v1/job/flotila-crowdsec-agent/allocations?namespace=flotila-system" </dev/null |
+  jq -r '.[] | select(.ClientStatus == "failed" or ([.TaskStates // {} | .[] | select(.Restarts > 0 or .Failed)] | length > 0)) | .ID[0:8]')
+if [ -n "$restarted" ]; then
+  echo "FAIL: agent allocations failed or restarted: $restarted" >&2
+  nomad_on job status -namespace flotila-system flotila-crowdsec-agent >&2 || true
+  exit 1
+fi
+echo "    no agent failed or restarted"
 
 echo "==> 203.0.113.50 scans the edge"
 before=$(edge 203.0.113.50 /)

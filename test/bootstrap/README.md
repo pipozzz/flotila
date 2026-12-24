@@ -46,6 +46,16 @@ test/bootstrap/single.sh             # alone (not after up.sh): one node with on
   and `NOMAD_CACERT`), then
   `export NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token)`.
 
+## Results (2026-12-24, CrowdSec agent waits for the Local API (#650), `crowdsec.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+`NODES=1 LOGS_MAX_DISK_MB=1000 up.sh` (`BS1_ARGS=--skip-preflight` on a host with 7.8 GB free), then `crowdsec.sh` twice from a clean state.
+
+| Scenario | Result |
+|---|---|
+| `PUT /api/crowdsec` | the agent's prestart `wait-lapi` waited 15 s for the Local API in Consul and exited 0; the agent started once: `Total Restarts = 0`, no failed allocation (new check in the script) |
+| Ban | the agent read the edge's lines after 15 s, the scan banned at once (`http-probing`, `http-admin-interface-probing`), 403; unblock, manual block and turn-off OK, both runs |
+| Not covered | the Local API moving to another node (the agent's wrapper waits for the URL instead of exiting: one node only) |
+
 ## Results (2026-12-24, upgrading v0.31.0 to no bind mounts, `upgrade-binds.sh`; Debian 12, Nomad 2.1.1, Consul 2.1.1)
 
 Two servers from v0.31.0's bootstrap.sh (`LOGS_MAX_DISK_MB=1000`), an app with `backup.kind: volumes` (busybox writing `/data/f`), postgres with backups, central logs and CrowdSec; then the checkout's bootstrap.sh on bs1, then on bs2 (#639).
