@@ -47,6 +47,16 @@ const (
 	CanaryTag = "flotila.canary"
 )
 
+// MinHealthyTime is how long a new instance of a service or database must
+// pass its checks before its deployment counts it healthy; CheckInterval is
+// how often Consul runs those checks (a service's own health.interval
+// aside). Variables so the integration test can shorten them: most of its
+// time is waiting for deployments.
+var (
+	MinHealthyTime = 10 * time.Second
+	CheckInterval  = 10 * time.Second
+)
+
 func ptr[T any](v T) *T { return &v }
 
 // literal escapes Nomad's interpolation in a user's command, so shell syntax
@@ -167,7 +177,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		AutoPromote:      ptr(true),
 		AutoRevert:       ptr(true),
 		HealthCheck:      ptr("checks"),
-		MinHealthyTime:   ptr(10 * time.Second),
+		MinHealthyTime:   ptr(MinHealthyTime),
 		HealthyDeadline:  ptr(startTimeout(a, &sv)),
 		ProgressDeadline: ptr(max(10*time.Minute, startTimeout(a, &sv)+5*time.Minute)),
 	}
@@ -223,12 +233,12 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			// As the edge forwards it: apps with an https URL (Ghost,
 			// WordPress) would otherwise redirect the check to https.
 			Header:   map[string][]string{"X-Forwarded-Proto": {"https"}},
-			Interval: 10 * time.Second,
+			Interval: CheckInterval,
 			Timeout:  3 * time.Second,
 		}
 		if sv.TCPPort > 0 {
 			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort))
-			check = api.ServiceCheck{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second}
+			check = api.ServiceCheck{Type: "tcp", Interval: CheckInterval, Timeout: 3 * time.Second}
 		}
 		checks := []api.ServiceCheck{check}
 		if sv.UDPPort > 0 {

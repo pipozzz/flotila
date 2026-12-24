@@ -32,7 +32,7 @@ func poolerGroup(d *app.Database) *api.TaskGroup {
 		Tags:      []string{DBTag, "flotila.kind=pgbouncer"},
 		Checks: []api.ServiceCheck{{
 			Type:     "tcp",
-			Interval: 10 * time.Second,
+			Interval: CheckInterval,
 			Timeout:  3 * time.Second,
 		}},
 	}}

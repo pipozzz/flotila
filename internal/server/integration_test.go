@@ -187,6 +187,10 @@ func TestIntegration(t *testing.T) {
 	if addr == "" {
 		t.Skip("FLOTILA_IT_NOMAD not set; run test/integration/run.sh")
 	}
+	// Waiting for deployments is most of this test's time: here an instance
+	// counts healthy after 2 s of passing checks run every 2 s (10 s each
+	// in a cluster).
+	render.MinHealthyTime, render.CheckInterval = 2*time.Second, 2*time.Second
 	cfg := api.DefaultConfig()
 	cfg.Address = addr
 	nc, err := api.NewClient(cfg)
@@ -22665,10 +22669,11 @@ var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"
 // appended at the end (the last part), so list a new one here for a
 // shorter part. Compare the parts' "--- PASS" times in the last CI run.
 var itMove = map[string]int{
-	"bulk actions": 1, "gpu and disk": 1, "db minor updates": 1, "trash": 1,
+	"bulk actions": 1, "gpu and disk": 1, "db minor updates": 1, "trash": 2,
 	"autoscale-metrics": 1, "release pipelines": 1,
 	"backup repository checks and key rotation": 1,
-	"redpanda":    3,
+	"redpanda": 3, "mysql insights": 3, "rabbitmq": 3, "mongo insights": 3,
+	"valkey": 3, "qdrant": 3, "redis key browser": 3,
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
 	"apps domain": 2,
