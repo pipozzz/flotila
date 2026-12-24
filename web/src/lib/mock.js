@@ -304,6 +304,21 @@ function putApp(id, b) {
       if (c.extra_hosts) c.extra_hosts = c.extra_hosts.map((h) => h.replace('=', ':'))
     }
   }
+  // mode global (app/global.go): one instance per node; every service of the app in one mode.
+  {
+    const svs = b.services ?? []
+    for (const sv of svs) {
+      if (sv.mode && !['replicated', 'global'].includes(sv.mode)) fail(422, `service ${sv.name}: mode must be replicated or global`)
+      if (sv.mode === 'replicated') delete sv.mode
+      if (sv.mode !== 'global') continue
+      if (sv.count > 1) fail(422, `service ${sv.name}: count: not with mode global (one instance runs on every eligible node)`)
+      for (const [k, on] of [['autoscale', sv.autoscale], ['schedule', sv.schedule?.length], ['sleep_after', sv.sleep_after], ['verify', sv.verify], ['volumes', sv.volumes?.length],
+        ['deploy.strategy', ['canary', 'blue_green'].includes(sv.deploy?.strategy)], ['placement.prefer', sv.placement?.prefer], ['placement.spread', sv.placement?.spread]]) {
+        if (on) fail(422, `service ${sv.name}: ${k}: not with mode global`)
+      }
+    }
+    if (svs.some((sv) => sv.mode === 'global') && !svs.every((sv) => sv.mode === 'global')) fail(422, 'mode: the services of an app run either all global or all replicated (an app is one Nomad job); put the global service in an app of its own')
+  }
   // gpu / disk_mb (app/gpu.go): a new or changed GPU request needs a ready node with enough healthy GPUs.
   for (const sv of b.services ?? []) {
     if (sv.disk_mb && (sv.disk_mb < 10 || sv.disk_mb > 1048576)) fail(422, `service ${sv.name}: disk_mb: 0 (Nomad's default of 300) or 10-1048576`)

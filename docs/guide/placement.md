@@ -39,6 +39,9 @@ services:
   `flotila nodes meta NODE zone=fsn1` without touching the config
   ([node meta](/guide/cluster#node-meta)).
 
+A [global service](/guide/concepts#global-services) runs one instance on
+every node of its pool; it takes `pool` alone (no `prefer` or `spread`).
+
 An app whose services all require the same pool runs as a job of that
 pool, and its cron jobs, release command and one-off runs go there too.
 Any other mix runs in Nomad's `all` pool with a constraint per service,

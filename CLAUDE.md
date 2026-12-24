@@ -1724,6 +1724,16 @@ merge `patch` the UI/CLI send as an ordinary PATCH; `GET
 `ProjectSecurity.svelte`, `flotila security [-fix] [-p]`, MCP
 `app_security`; `app/security.go`, `server/security.go`,
 `cmd/flotila/security.go`, docs/guide/security-checklist.md);
+global services (#692: a service's `mode: global`, one instance per
+eligible node: the app's job becomes a Nomad system job under its own ID,
+so every job lookup is unchanged; all services of an app in one mode;
+count > 1, autoscale, schedule, sleep_after, canary/blue-green, verify,
+volumes, placement prefer/spread refused; a pause adds a constraint on
+`render.NowhereNode`; a mode switch purges the old job in `registerApp`;
+quotas/list/usage count ready nodes of the pool (`setGlobalNodes`);
+compose `deploy.mode: global`, Terraform `services.mode`, "Run on every
+node" in the form; `app/global.go`, `render/global.go`,
+`server/global.go`, docs/guide/concepts.md#global-services);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

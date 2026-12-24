@@ -1103,7 +1103,8 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 			}
 		}
 		if m := str(d["mode"]); m == "global" {
-			c.warn(n, "deploy.mode global: flotila runs a count of instances, not one per node")
+			// One instance per node (app/global.go); replicas do not apply.
+			a.svc.Mode, a.svc.Count, a.countSet = app.ModeGlobal, 1, true
 		}
 	}
 	if r := str(s["scale"]); r != "" && !a.countSet {
@@ -1119,6 +1120,10 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 
 	// Volumes.
 	c.volumes(n, s, a)
+	if len(a.svc.Volumes) > 0 && a.svc.Global() {
+		c.warn(n, "deploy.mode global with volumes: flotila runs a service with volumes as one instance, not one per node")
+		a.svc.Mode = ""
+	}
 	if len(a.svc.Volumes) > 0 && a.countSet && a.svc.Count > 1 {
 		c.warn(n, "%d replicas with volumes: flotila runs a service with volumes as one instance", a.svc.Count)
 		a.svc.Count = 1
@@ -1661,7 +1666,8 @@ func (c *conv) group(apps []*appSvc) [][]*appSvc {
 		if a.image == "" && a.source == nil && a.build == "" {
 			return "\x00" + a.compose // never grouped
 		}
-		b, _ := json.Marshal([]any{a.image, a.source, a.build, a.env, a.links})
+		// The mode too: an app's services run all global or none.
+		b, _ := json.Marshal([]any{a.image, a.source, a.build, a.env, a.links, a.svc.Global()})
 		return string(b)
 	}
 	var groups [][]*appSvc

@@ -70,6 +70,10 @@ type App struct {
 	// FirstVersion: the app has no job yet (set by the control plane for
 	// each deploy); its services get at least FirstStartTimeout.
 	FirstVersion bool `json:"-"`
+	// GlobalNodes: how many nodes each global service runs on, by service
+	// name (set by the control plane for quotas; none counts as one;
+	// global.go).
+	GlobalNodes map[string]int `json:"-"`
 	// WaitLinks: linked databases (names in the environment) whose job is
 	// still starting when the app deploys (set by the control plane for
 	// each deploy). Every service waits for them like a depends_on, so the
@@ -158,6 +162,9 @@ type Service struct {
 	// image's CMD too, so Command is all the arguments): ["sh", "-c"].
 	// Nil = the image's own.
 	Entrypoint []string `json:"entrypoint,omitempty"`
+	// Mode: replicated (default, Count instances) or global (one instance
+	// on every eligible node, a Nomad system job; global.go).
+	Mode string `json:"mode,omitempty"`
 	// Port the service listens on for HTTP; 0 = no traffic (a worker).
 	Port    int      `json:"port,omitempty"`
 	Domains []string `json:"domains,omitempty"`
@@ -603,6 +610,7 @@ func (sv *Service) validate() []error {
 	}
 	errs = append(errs, sv.validateExtraPorts(pre)...)
 	errs = append(errs, sv.validateHealth(pre)...)
+	errs = append(errs, sv.validateMode(pre)...)
 	if sv.Count < 0 || sv.Count > 100 {
 		errs = append(errs, errors.New(pre+"count must be 0-100"))
 	}
@@ -824,6 +832,7 @@ func (a *App) Defaults() {
 		if sv.SignIn != nil {
 			sv.SignIn.normalize()
 		}
+		sv.normalizeMode()
 		if sv.Count < 0 {
 			sv.Count = 2 // HA, unless volumes pin it to one instance
 			if len(sv.Volumes) > 0 {
@@ -1018,6 +1027,7 @@ func (a *App) Validate() error {
 			seenTCP[p.Port] = true
 		}
 	}
+	errs = append(errs, a.validateModes()...)
 	errs = append(errs, a.validateRoutes()...)
 	errs = append(errs, a.validateClientAuthDomains()...)
 	errs = append(errs, a.validateDepends()...)

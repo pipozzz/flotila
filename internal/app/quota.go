@@ -67,6 +67,9 @@ func AppUsage(a *App) Usage {
 			continue
 		}
 		n := s.Count
+		if s.Global() { // one instance per eligible node
+			n = max(a.GlobalNodes[s.Name], 1)
+		}
 		if s.Autoscale != nil && s.Autoscale.Max > n {
 			n = s.Autoscale.Max
 		}

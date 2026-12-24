@@ -790,6 +790,8 @@ type svcSummary struct {
 	Running  int    `json:"running"`
 	Sleeping bool   `json:"sleeping,omitempty"`
 	Volumes  int    `json:"volumes,omitempty"`
+	// Global: one instance per eligible node (Count: how many nodes).
+	Global bool `json:"global,omitempty"`
 }
 
 // listApps answers in one pass: the app records read a few at a time
@@ -839,6 +841,7 @@ type appLink struct {
 // appSummaryOf is an app as the list shows it. jobs: from jobStubs (nil:
 // read the app's job).
 func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appSummary {
+	s.setGlobalNodes(a)
 	sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
 		Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels,
 		VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes, Builds: a.Builds(), FromApp: a.FollowsApp()}
@@ -879,7 +882,7 @@ func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appS
 		}
 	}
 	for _, sv := range a.Services {
-		ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes)}
+		ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes), Global: sv.Global()}
 		if groups != nil {
 			ss.Running = groups[sv.Name].Running
 		}
@@ -897,6 +900,12 @@ func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appS
 func desiredCount(a *app.App, sv *app.Service, live map[string]int) int {
 	if a.Asleep(sv.Name) || a.IsPaused() {
 		return 0
+	}
+	if sv.Global() { // one per eligible node (setGlobalNodes)
+		if n, ok := a.GlobalNodes[sv.Name]; ok {
+			return n
+		}
+		return 1
 	}
 	n := sv.Count
 	if sc, ok := a.Scheduled[sv.Name]; ok && (sv.Autoscale == nil || sc.Off()) {

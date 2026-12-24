@@ -102,6 +102,7 @@ Optional:
 - `memory_max_mb` (Number) MB an instance may use above memory_mb (at least memory_mb, up to 65536): Nomad's memory oversubscription, which must be on in the scheduler configuration (nomad operator scheduler set-config -memory-oversubscription=true).
 - `memory_mb` (Number) MB reserved per instance (scheduling, quotas, costs).
 - `metrics` (Attributes) A Prometheus endpoint of the service that the cluster's Prometheus scrapes, for charts and metric alert rules (docs: Custom app metrics). (see [below for nested schema](#nestedatt--services--metrics))
+- `mode` (String) replicated (default: count instances spread over nodes) or global: one instance on every eligible node of the service's pool (a Nomad system job; log shippers, node exporters). Every service of an app has the same mode. A global service takes no count above 1, autoscale, schedule, sleep_after, canary or blue_green, verify, volumes, placement prefer or spread; it gets no host access.
 - `path` (String) A path prefix (e.g. /api) the service gets of its domains, which other services of the app or other apps of the project share at other paths; the longest matching prefix wins, a service without a path gets the rest. Not with sign_in, sleep_after, slo, redirect_from or autoscale requests_per_second.
 - `placement` (Attributes) Where it runs (docs: Placement). (see [below for nested schema](#nestedatt--services--placement))
 - `port` (Number) Container port; none for a worker.

@@ -188,6 +188,21 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 	a := hostileApp()
 	none := hostAllow{}
 	checkHostAccess(t, "app", AppJob(a), none)
+	{
+		// A global app: a system job, one instance per node, with the
+		// same tasks (global.go); it must reach the host no more.
+		g := hostileApp()
+		for i := range g.Services {
+			g.Services[i].Mode, g.Services[i].Volumes = app.ModeGlobal, nil
+		}
+		g.Backup = nil
+		g.Defaults()
+		if j := AppJob(g); *j.Type != api.JobTypeSystem {
+			t.Fatalf("global app: job type %s", *j.Type)
+		} else {
+			checkHostAccess(t, "global app", j, none)
+		}
+	}
 	checkHostAccess(t, "cron", CronJob(a, a.Cron[0]), none)
 	checkHostAccess(t, "release", ReleaseJob(a, "r1"), none)
 	checkHostAccess(t, "run", RunJob(a, Run{ID: "r1", Command: []string{"sh"}, Interactive: true, Deadline: time.Now().Add(time.Hour)}), none)

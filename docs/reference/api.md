@@ -767,6 +767,11 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  with the ready nodes' GPUs when none can satisfy a new or changed
                                  one), "disk_mb" (ephemeral disk, 10-1048576, default Nomad's
                                  300); see [Concepts](/guide/concepts#gpus-and-ephemeral-disk)
+                                 "mode" replicated (default) or global (one instance on every
+                                 eligible node, a Nomad system job; every service of an app in
+                                 one mode; not with count > 1, autoscale, schedule, sleep_after,
+                                 canary/blue_green, verify, volumes, placement prefer/spread);
+                                 see [Concepts](/guide/concepts#global-services)
                                  "shutdown":{"timeout" 1s-30m (kill_timeout, default 5s),
                                  "signal" SIGTERM|SIGINT|SIGQUIT|SIGHUP|SIGUSR1|SIGUSR2|SIGWINCH,
                                  "delay" 0-5m (shutdown_delay: out of the edge before the
