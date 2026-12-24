@@ -2,6 +2,8 @@ package dockerrun
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +21,8 @@ func TestSplit(t *testing.T) {
 		{"docker run \\\n  -p 80:80 \\\r\n  nginx", []string{"docker", "run", "-p", "80:80", "nginx"}, false},
 		{`docker run a\ b "q\"x" '' x # comment`, []string{"docker", "run", "a b", `q"x`, "", "x"}, false},
 		{`docker run nginx && echo done`, []string{"docker", "run", "nginx"}, true},
+		// linuxserver.io READMEs mark optional flags with `#optional`.
+		{"docker run -p 80:80 `#optional` \\\n  -p 81:81 `#optional` nginx", []string{"docker", "run", "-p", "80:80", "-p", "81:81", "nginx"}, false},
 	} {
 		got, rest, err := Split(tc.in)
 		if err != nil || !slices.Equal(got, tc.want) || rest != tc.rest {
@@ -119,6 +123,12 @@ func TestConvertThroughCompose(t *testing.T) {
 func FuzzDockerRun(f *testing.F) {
 	for _, s := range []string{`docker run -p 80:80 nginx`, `docker run -e "A=b" -v x:/y --mount type=tmpfs,dst=/t img cmd`, "docker run \\\n -dit x", `run 'a`, `-- x`} {
 		f.Add(s)
+	}
+	corpus, _ := filepath.Glob("testdata/corpus/*.sh") // documented commands (TestCorpus)
+	for _, p := range corpus {
+		if b, err := os.ReadFile(p); err == nil {
+			f.Add(string(b))
+		}
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		r, err := Convert(s)

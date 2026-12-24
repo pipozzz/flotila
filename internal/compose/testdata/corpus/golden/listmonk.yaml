@@ -1,0 +1,50 @@
+# warnings:
+# - db: data in listmonk-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - db: ports not published: flotila databases are reachable only from linked apps
+# - app: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - app: bind mounts ./uploads became empty flotila volumes: copy the data in yourself
+# - app: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project listmonk, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      app:
+        databases:
+          - db: db
+            env_parts:
+              database: LISTMONK_db__database
+              host: LISTMONK_db__host
+              password: LISTMONK_db__password
+              port: LISTMONK_db__port
+              user: LISTMONK_db__user
+        env:
+          LISTMONK_ADMIN_PASSWORD: ""
+          LISTMONK_ADMIN_USER: ""
+          LISTMONK_app__address: 0.0.0.0:9000
+          LISTMONK_db__max_idle: "25"
+          LISTMONK_db__max_lifetime: 300s
+          LISTMONK_db__max_open: "25"
+          LISTMONK_db__ssl_mode: disable
+          TZ: Etc/UTC
+        image: listmonk/listmonk:latest
+        services:
+          - command:
+              - sh
+              - -c
+              - ./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''
+            container:
+              hostname: listmonk.example.com
+            depends_on:
+              - condition: started
+                database: db
+            name: web
+            port: 9000
+            volumes:
+              - name: uploads
+                path: /listmonk/uploads
+    databases:
+      db:
+        kind: postgres
+        version: 17-alpine
+project: listmonk

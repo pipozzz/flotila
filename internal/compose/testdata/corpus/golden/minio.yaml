@@ -1,0 +1,66 @@
+# warnings:
+# - minio1: flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)
+# - minio1: image quay.io/minio/minio:RELEASE.2025-09-06T17-38-46Z: version "RELEASE.2025-09-06T17-38-46Z" does not apply to flotila's dxflrs/garage image; it uses its default (v2.6.0)
+# - minio1: command dropped: flotila configures the database itself
+# - minio1: data in data1-1, data1-2 is not migrated: the flotila s3 starts empty (copy the objects over, e.g. rclone sync from the old store to the new bucket)
+# - minio2: flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)
+# - minio2: image quay.io/minio/minio:RELEASE.2025-09-06T17-38-46Z: version "RELEASE.2025-09-06T17-38-46Z" does not apply to flotila's dxflrs/garage image; it uses its default (v2.6.0)
+# - minio2: command dropped: flotila configures the database itself
+# - minio2: data in data2-1, data2-2 is not migrated: the flotila s3 starts empty (copy the objects over, e.g. rclone sync from the old store to the new bucket)
+# - minio3: flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)
+# - minio3: image quay.io/minio/minio:RELEASE.2025-09-06T17-38-46Z: version "RELEASE.2025-09-06T17-38-46Z" does not apply to flotila's dxflrs/garage image; it uses its default (v2.6.0)
+# - minio3: command dropped: flotila configures the database itself
+# - minio3: data in data3-1, data3-2 is not migrated: the flotila s3 starts empty (copy the objects over, e.g. rclone sync from the old store to the new bucket)
+# - minio4: flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)
+# - minio4: image quay.io/minio/minio:RELEASE.2025-09-06T17-38-46Z: version "RELEASE.2025-09-06T17-38-46Z" does not apply to flotila's dxflrs/garage image; it uses its default (v2.6.0)
+# - minio4: command dropped: flotila configures the database itself
+# - minio4: data in data4-1, data4-2 is not migrated: the flotila s3 starts empty (copy the objects over, e.g. rclone sync from the old store to the new bucket)
+# - nginx: flotila routes one HTTP port per service: 9000 is used; 9001 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - nginx: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - nginx: bind mount ./nginx.conf:/etc/nginx/nginx.conf:ro dropped: files from the host do not exist in flotila (bake them into the image)
+# - nginx: depends on minio1, but no env variable points at it: linked as S3_ENDPOINT (check the app reads that)
+# - nginx: depends on minio2, but no env variable points at it: linked as S3_ENDPOINT (check the app reads that)
+# - nginx: depends on minio3, but no env variable points at it: linked as S3_ENDPOINT (check the app reads that)
+# - nginx: depends on minio4, but no env variable points at it: linked as S3_ENDPOINT (check the app reads that)
+# flotila project minio, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      nginx:
+        databases:
+          - db: minio1
+          - db: minio2
+            env: MINIO2_URL
+          - db: minio3
+            env: MINIO3_URL
+          - db: minio4
+            env: MINIO4_URL
+        image: nginx:1.19.2-alpine
+        services:
+          - container:
+              hostname: nginx
+            depends_on:
+              - condition: started
+                database: minio1
+              - condition: started
+                database: minio2
+              - condition: started
+                database: minio3
+              - condition: started
+                database: minio4
+            extra_ports:
+              - name: port-9001
+                port: 9001
+            name: web
+            port: 9000
+    databases:
+      minio1:
+        kind: s3
+      minio2:
+        kind: s3
+      minio3:
+        kind: s3
+      minio4:
+        kind: s3
+project: minio

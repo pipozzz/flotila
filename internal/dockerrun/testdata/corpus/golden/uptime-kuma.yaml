@@ -1,0 +1,18 @@
+# warnings:
+# - uptime-kuma: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - uptime-kuma: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project uptime-kuma, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      uptime-kuma:
+        image: louislam/uptime-kuma:2
+        services:
+          - name: web
+            port: 3001
+            volumes:
+              - name: uptime-kuma
+                path: /app/data
+                seed: true
+project: uptime-kuma

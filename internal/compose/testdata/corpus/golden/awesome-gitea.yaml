@@ -1,0 +1,32 @@
+# warnings:
+# - db: data in db_data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - gitea: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - gitea: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project awesome-gitea, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      gitea:
+        databases:
+          - db: db
+            env_parts:
+              database: DB_NAME
+              hostport: DB_HOST
+              password: DB_PASSWD
+              user: DB_USER
+        env:
+          DB_TYPE: postgres
+        image: gitea/gitea:latest
+        services:
+          - name: web
+            port: 3000
+            volumes:
+              - name: git-data
+                path: /data
+                seed: true
+    databases:
+      db:
+        kind: postgres
+        version: alpine
+project: awesome-gitea

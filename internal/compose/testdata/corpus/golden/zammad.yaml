@@ -1,0 +1,283 @@
+# warnings:
+# - ${POSTGRES_SHARED_BUFFERS:+-c shared_buffers=${POSTGRES_SHARED_BUFFERS}} (a value only when POSTGRES_SHARED_BUFFERS is set) became empty
+# - ${POSTGRES_TEMP_BUFFERS:+-c temp_buffers=${POSTGRES_TEMP_BUFFERS}} (a value only when POSTGRES_TEMP_BUFFERS is set) became empty
+# - ${POSTGRES_WORK_MEM:+-c work_mem=${POSTGRES_WORK_MEM}} (a value only when POSTGRES_WORK_MEM is set) became empty
+# - ${POSTGRES_MAX_STACK_DEPTH:+-c max_stack_depth=${POSTGRES_MAX_STACK_DEPTH}} (a value only when POSTGRES_MAX_STACK_DEPTH is set) became empty
+# - zammad-postgresql: command dropped: flotila configures the database itself
+# - zammad-postgresql: environment ZAMMAD_DB, ZAMMAD_DB_PASS, ZAMMAD_DB_USER dropped: flotila sets up the database (user "app", database "zammad-postgresql", its own password)
+# - zammad-postgresql: data in postgresql-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - zammad-redis: data in redis-data is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - zammad-backup: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - zammad-backup: user 0:0 dropped: user: not root (an image that runs as root does so without user)
+# - zammad-backup: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-backup: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-elasticsearch: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-init: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - zammad-init: user 0:0 dropped: user: not root (an image that runs as root does so without user)
+# - zammad-init: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-init: restart: on-failure: flotila restarts a service whenever it exits
+# - zammad-init: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-memcached: healthcheck: an instance is restarted after 5 failed checks in a row (Docker only marks it unhealthy)
+# - zammad-nginx: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-nginx: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-railsserver: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - zammad-railsserver: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - zammad-railsserver: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-railsserver: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-scheduler: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - zammad-scheduler: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-scheduler: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-websocket: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - zammad-websocket: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - zammad-websocket: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-nginx, zammad-backup, zammad-init, zammad-railsserver, zammad-scheduler, zammad-websocket share the image and env: one app zammad-nginx with services web, zammad-backup, zammad-init, zammad-railsserver, zammad-scheduler, zammad-websocket
+# - zammad-nginx: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-backup: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-init: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-railsserver: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-scheduler: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-websocket: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-nginx: depends on zammad-railsserver, which has no port (nothing registers it to wait for): dropped
+# - zammad-backup: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
+# - zammad-init: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
+# - zammad-railsserver: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
+# - zammad-scheduler: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
+# - zammad-websocket: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
+# - zammad-backup: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-backup: volume zammad-storage: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-init: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-init: volume zammad-storage: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-railsserver: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-railsserver: volume zammad-storage: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-scheduler: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-scheduler: volume zammad-storage: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-websocket: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - zammad-websocket: volume zammad-storage: shared from service web of app zammad-nginx (one volume, both run on its node)
+# - placeholders ${AUTOWIZARD_JSON}, ${AUTOWIZARD_RELATIVE_PATH}, ${ELASTICSEARCH_ENABLED}, ${ELASTICSEARCH_HOST}, ${ELASTICSEARCH_NAMESPACE}, ${ELASTICSEARCH_PASS}, ${ELASTICSEARCH_PORT}, ${ELASTICSEARCH_REINDEX}, ${ELASTICSEARCH_SCHEMA}, ${ELASTICSEARCH_USER}, ${LETSENCRYPT_EMAIL}, ${LETSENCRYPT_HOST}, ${NGINX_CLIENT_MAX_BODY_SIZE}, ${NGINX_PORT}, ${NGINX_SERVER_NAME}, ${NGINX_SERVER_SCHEME}, ${RAILS_TRUSTED_PROXIES}, ${REDIS_PASSWORD}, ${REDIS_SENTINELS}, ${REDIS_SENTINEL_NAME}, ${REDIS_SENTINEL_PASSWORD}, ${REDIS_SENTINEL_USERNAME}, ${REDIS_USERNAME}, ${S3_URL}, ${VIRTUAL_HOST}, ${VIRTUAL_PORT}, ${ZAMMAD_AI_API_URL}, ${ZAMMAD_AI_TOKEN}, ${ZAMMAD_FQDN}, ${ZAMMAD_GRAPHQL_INTROSPECTION}, ${ZAMMAD_HTTP_AI_READ_TIMEOUT}, ${ZAMMAD_HTTP_AI_TOTAL_TIMEOUT}, ${ZAMMAD_HTTP_ELASTICSEARCH_READ_TIMEOUT}, ${ZAMMAD_HTTP_ELASTICSEARCH_REINDEX_READ_TIMEOUT}, ${ZAMMAD_HTTP_ELASTICSEARCH_REINDEX_TOTAL_TIMEOUT}, ${ZAMMAD_HTTP_ELASTICSEARCH_TOTAL_TIMEOUT}, ${ZAMMAD_HTTP_IMPORT_ATTACHMENT_READ_TIMEOUT}, ${ZAMMAD_HTTP_IMPORT_ATTACHMENT_TOTAL_TIMEOUT}, ${ZAMMAD_HTTP_OPEN_TIMEOUT}, ${ZAMMAD_HTTP_READ_TIMEOUT}, ${ZAMMAD_HTTP_TOTAL_TIMEOUT}, ${ZAMMAD_HTTP_TYPE}, ${ZAMMAD_HTTP_WEBHOOK_READ_TIMEOUT}, ${ZAMMAD_HTTP_WEBHOOK_TOTAL_TIMEOUT}, ${ZAMMAD_MANAGE_SESSIONS_JOBS_DISABLE}, ${ZAMMAD_MANAGE_SESSIONS_JOBS_WORKERS}, ${ZAMMAD_OTRS_IMPORT_READ_TIMEOUT}, ${ZAMMAD_OTRS_IMPORT_TOTAL_TIMEOUT}, ${ZAMMAD_PROCESS_DELAYED_AI_JOBS_DISABLE}, ${ZAMMAD_PROCESS_DELAYED_AI_JOBS_WORKERS}, ${ZAMMAD_PROCESS_DELAYED_AI_JOBS_WORKER_THREADS}, ${ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_DISABLE}, ${ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_WORKERS}, ${ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_WORKER_THREADS}, ${ZAMMAD_PROCESS_DELAYED_JOBS_DISABLE}, ${ZAMMAD_PROCESS_DELAYED_JOBS_WORKERS}, ${ZAMMAD_PROCESS_DELAYED_JOBS_WORKER_THREADS}, ${ZAMMAD_PROCESS_SCHEDULED_JOBS_DISABLE}, ${ZAMMAD_PROCESS_SCHEDULED_JOBS_WORKERS}, ${ZAMMAD_PROCESS_SESSIONS_JOBS_DISABLE}, ${ZAMMAD_PROCESS_SESSIONS_JOBS_WORKERS}, ${ZAMMAD_RAILSSERVER_PORT}, ${ZAMMAD_SAFE_MODE}, ${ZAMMAD_SESSION_JOBS_CONCURRENT}, ${ZAMMAD_SETTING_TTL}, ${ZAMMAD_UI_BULK_BACKGROUND_UPDATE_THRESHOLD}, ${ZAMMAD_WEBSOCKET_SESSION_STORE_FORCE_FS_BACKEND}, ${ZAMMAD_WEB_CONCURRENCY}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project zammad, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      zammad-elasticsearch:
+        env:
+          ES_JAVA_OPTS: -Xms1g -Xmx1g
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+        image: elasticsearch:9.6.0
+        services:
+          - name: zammad-elasticsearch
+            volumes:
+              - name: elasticsearch-data
+                path: /usr/share/elasticsearch/data
+                seed: true
+      zammad-memcached:
+        image: memcached:1.6.47-alpine
+        services:
+          - command:
+              - memcached
+              - -m
+              - 256M
+            health:
+              command:
+                - nc
+                - -z
+                - 127.0.0.1
+                - "11211"
+              failures: 5
+              grace: 10s
+              interval: 10s
+              timeout: 5s
+              type: command
+            name: zammad-memcached
+      zammad-nginx:
+        databases:
+          - db: zammad-postgresql
+            env_parts:
+              database: POSTGRESQL_DB
+              host: POSTGRESQL_HOST
+              password: POSTGRESQL_PASS
+              port: POSTGRESQL_PORT
+          - db: zammad-redis
+        env:
+          AUTOWIZARD_JSON: ${AUTOWIZARD_JSON}
+          AUTOWIZARD_RELATIVE_PATH: ${AUTOWIZARD_RELATIVE_PATH}
+          BACKUP_DIR: /var/tmp/zammad
+          BACKUP_ON_START: "false"
+          BACKUP_TIME: 03:00
+          ELASTICSEARCH_ENABLED: ${ELASTICSEARCH_ENABLED}
+          ELASTICSEARCH_HOST: ${ELASTICSEARCH_HOST}
+          ELASTICSEARCH_NAMESPACE: ${ELASTICSEARCH_NAMESPACE}
+          ELASTICSEARCH_PASS: ${ELASTICSEARCH_PASS}
+          ELASTICSEARCH_PORT: ${ELASTICSEARCH_PORT}
+          ELASTICSEARCH_REINDEX: ${ELASTICSEARCH_REINDEX}
+          ELASTICSEARCH_SCHEMA: ${ELASTICSEARCH_SCHEMA}
+          ELASTICSEARCH_USER: ${ELASTICSEARCH_USER}
+          HOLD_DAYS: "10"
+          MEMCACHE_SERVERS: zammad-memcached:11211
+          NGINX_CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE}
+          NGINX_PORT: ${NGINX_PORT}
+          NGINX_SERVER_NAME: ${NGINX_SERVER_NAME}
+          NGINX_SERVER_SCHEME: ${NGINX_SERVER_SCHEME}
+          POSTGRESQL_DB_CREATE: "false"
+          POSTGRESQL_OPTIONS: ?pool=50
+          POSTGRESQL_USER: zammad
+          RAILS_TRUSTED_PROXIES: ${RAILS_TRUSTED_PROXIES}
+          REDIS_PASSWORD: ${REDIS_PASSWORD}
+          REDIS_SENTINELS: ${REDIS_SENTINELS}
+          REDIS_SENTINEL_NAME: ${REDIS_SENTINEL_NAME}
+          REDIS_SENTINEL_PASSWORD: ${REDIS_SENTINEL_PASSWORD}
+          REDIS_SENTINEL_USERNAME: ${REDIS_SENTINEL_USERNAME}
+          REDIS_USERNAME: ${REDIS_USERNAME}
+          S3_URL: ${S3_URL}
+          TZ: Europe/Berlin
+          ZAMMAD_AI_API_URL: ${ZAMMAD_AI_API_URL}
+          ZAMMAD_AI_TOKEN: ${ZAMMAD_AI_TOKEN}
+          ZAMMAD_FQDN: ${ZAMMAD_FQDN}
+          ZAMMAD_GRAPHQL_INTROSPECTION: ${ZAMMAD_GRAPHQL_INTROSPECTION}
+          ZAMMAD_HTTP_AI_READ_TIMEOUT: ${ZAMMAD_HTTP_AI_READ_TIMEOUT}
+          ZAMMAD_HTTP_AI_TOTAL_TIMEOUT: ${ZAMMAD_HTTP_AI_TOTAL_TIMEOUT}
+          ZAMMAD_HTTP_ELASTICSEARCH_READ_TIMEOUT: ${ZAMMAD_HTTP_ELASTICSEARCH_READ_TIMEOUT}
+          ZAMMAD_HTTP_ELASTICSEARCH_REINDEX_READ_TIMEOUT: ${ZAMMAD_HTTP_ELASTICSEARCH_REINDEX_READ_TIMEOUT}
+          ZAMMAD_HTTP_ELASTICSEARCH_REINDEX_TOTAL_TIMEOUT: ${ZAMMAD_HTTP_ELASTICSEARCH_REINDEX_TOTAL_TIMEOUT}
+          ZAMMAD_HTTP_ELASTICSEARCH_TOTAL_TIMEOUT: ${ZAMMAD_HTTP_ELASTICSEARCH_TOTAL_TIMEOUT}
+          ZAMMAD_HTTP_IMPORT_ATTACHMENT_READ_TIMEOUT: ${ZAMMAD_HTTP_IMPORT_ATTACHMENT_READ_TIMEOUT}
+          ZAMMAD_HTTP_IMPORT_ATTACHMENT_TOTAL_TIMEOUT: ${ZAMMAD_HTTP_IMPORT_ATTACHMENT_TOTAL_TIMEOUT}
+          ZAMMAD_HTTP_OPEN_TIMEOUT: ${ZAMMAD_HTTP_OPEN_TIMEOUT}
+          ZAMMAD_HTTP_READ_TIMEOUT: ${ZAMMAD_HTTP_READ_TIMEOUT}
+          ZAMMAD_HTTP_TOTAL_TIMEOUT: ${ZAMMAD_HTTP_TOTAL_TIMEOUT}
+          ZAMMAD_HTTP_TYPE: ${ZAMMAD_HTTP_TYPE}
+          ZAMMAD_HTTP_WEBHOOK_READ_TIMEOUT: ${ZAMMAD_HTTP_WEBHOOK_READ_TIMEOUT}
+          ZAMMAD_HTTP_WEBHOOK_TOTAL_TIMEOUT: ${ZAMMAD_HTTP_WEBHOOK_TOTAL_TIMEOUT}
+          ZAMMAD_MANAGE_SESSIONS_JOBS_DISABLE: ${ZAMMAD_MANAGE_SESSIONS_JOBS_DISABLE}
+          ZAMMAD_MANAGE_SESSIONS_JOBS_WORKERS: ${ZAMMAD_MANAGE_SESSIONS_JOBS_WORKERS}
+          ZAMMAD_OTRS_IMPORT_READ_TIMEOUT: ${ZAMMAD_OTRS_IMPORT_READ_TIMEOUT}
+          ZAMMAD_OTRS_IMPORT_TOTAL_TIMEOUT: ${ZAMMAD_OTRS_IMPORT_TOTAL_TIMEOUT}
+          ZAMMAD_PROCESS_DELAYED_AI_JOBS_DISABLE: ${ZAMMAD_PROCESS_DELAYED_AI_JOBS_DISABLE}
+          ZAMMAD_PROCESS_DELAYED_AI_JOBS_WORKERS: ${ZAMMAD_PROCESS_DELAYED_AI_JOBS_WORKERS}
+          ZAMMAD_PROCESS_DELAYED_AI_JOBS_WORKER_THREADS: ${ZAMMAD_PROCESS_DELAYED_AI_JOBS_WORKER_THREADS}
+          ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_DISABLE: ${ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_DISABLE}
+          ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_WORKERS: ${ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_WORKERS}
+          ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_WORKER_THREADS: ${ZAMMAD_PROCESS_DELAYED_COMMUNICATION_INBOUND_JOBS_WORKER_THREADS}
+          ZAMMAD_PROCESS_DELAYED_JOBS_DISABLE: ${ZAMMAD_PROCESS_DELAYED_JOBS_DISABLE}
+          ZAMMAD_PROCESS_DELAYED_JOBS_WORKERS: ${ZAMMAD_PROCESS_DELAYED_JOBS_WORKERS}
+          ZAMMAD_PROCESS_DELAYED_JOBS_WORKER_THREADS: ${ZAMMAD_PROCESS_DELAYED_JOBS_WORKER_THREADS}
+          ZAMMAD_PROCESS_SCHEDULED_JOBS_DISABLE: ${ZAMMAD_PROCESS_SCHEDULED_JOBS_DISABLE}
+          ZAMMAD_PROCESS_SCHEDULED_JOBS_WORKERS: ${ZAMMAD_PROCESS_SCHEDULED_JOBS_WORKERS}
+          ZAMMAD_PROCESS_SESSIONS_JOBS_DISABLE: ${ZAMMAD_PROCESS_SESSIONS_JOBS_DISABLE}
+          ZAMMAD_PROCESS_SESSIONS_JOBS_WORKERS: ${ZAMMAD_PROCESS_SESSIONS_JOBS_WORKERS}
+          ZAMMAD_RAILSSERVER_PORT: ${ZAMMAD_RAILSSERVER_PORT}
+          ZAMMAD_SAFE_MODE: ${ZAMMAD_SAFE_MODE}
+          ZAMMAD_SESSION_JOBS_CONCURRENT: ${ZAMMAD_SESSION_JOBS_CONCURRENT}
+          ZAMMAD_SETTING_TTL: ${ZAMMAD_SETTING_TTL}
+          ZAMMAD_UI_BULK_BACKGROUND_UPDATE_THRESHOLD: ${ZAMMAD_UI_BULK_BACKGROUND_UPDATE_THRESHOLD}
+          ZAMMAD_WEBSOCKET_SESSION_STORE_FORCE_FS_BACKEND: ${ZAMMAD_WEBSOCKET_SESSION_STORE_FORCE_FS_BACKEND}
+          ZAMMAD_WEB_CONCURRENCY: ${ZAMMAD_WEB_CONCURRENCY}
+        image: ghcr.io/zammad/zammad:7.3.1-0060
+        services:
+          - command:
+              - zammad-nginx
+            domains:
+              - ${virtual_host}
+            name: web
+            port: 8080
+            volumes:
+              - name: zammad-backup
+                path: /var/tmp/zammad
+                seed: true
+              - name: zammad-storage
+                path: /opt/zammad/storage
+                seed: true
+          - command:
+              - zammad-backup
+            container:
+              init: true
+            depends_on:
+              - database: zammad-postgresql
+              - database: zammad-redis
+            name: zammad-backup
+            volumes:
+              - from: web
+                name: zammad-backup
+                path: /var/tmp/zammad
+              - from: web
+                name: zammad-storage
+                path: /opt/zammad/storage
+          - command:
+              - zammad-init
+            container:
+              init: true
+            depends_on:
+              - database: zammad-postgresql
+              - database: zammad-redis
+            name: zammad-init
+            volumes:
+              - from: web
+                name: zammad-backup
+                path: /var/tmp/zammad
+              - from: web
+                name: zammad-storage
+                path: /opt/zammad/storage
+          - command:
+              - zammad-railsserver
+            container:
+              init: true
+            depends_on:
+              - database: zammad-postgresql
+              - database: zammad-redis
+            health:
+              command:
+                - curl
+                - -sf
+                - http://127.0.0.1:3000
+              failures: 3
+              grace: 2m
+              interval: 30s
+              timeout: 5s
+              type: command
+            name: zammad-railsserver
+            volumes:
+              - from: web
+                name: zammad-backup
+                path: /var/tmp/zammad
+              - from: web
+                name: zammad-storage
+                path: /opt/zammad/storage
+          - command:
+              - zammad-scheduler
+            container:
+              init: true
+            depends_on:
+              - database: zammad-postgresql
+              - database: zammad-redis
+            name: zammad-scheduler
+            volumes:
+              - from: web
+                name: zammad-backup
+                path: /var/tmp/zammad
+              - from: web
+                name: zammad-storage
+                path: /opt/zammad/storage
+          - command:
+              - zammad-websocket
+            container:
+              init: true
+            depends_on:
+              - database: zammad-postgresql
+              - database: zammad-redis
+            name: zammad-websocket
+            volumes:
+              - from: web
+                name: zammad-backup
+                path: /var/tmp/zammad
+              - from: web
+                name: zammad-storage
+                path: /opt/zammad/storage
+    databases:
+      zammad-postgresql:
+        kind: postgres
+        version: 17.12-alpine
+      zammad-redis:
+        kind: redis
+        version: 8.12.2-alpine
+project: zammad

@@ -1,0 +1,66 @@
+# warnings:
+# - app: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - postgres: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - worker: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - postgres: image pgvector/pgvector:0.8.0-pg14: flotila's postgres 14 with the vector extension (extensions: [vector])
+# - postgres: data in postgres_data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: data in redis_data is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - app: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - app: bind mounts ./cache became empty flotila volumes: copy the data in yourself
+# - app: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - app: depends on postgres, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - app: depends on redis, but no env variable points at it: linked as REDIS_URL (check the app reads that)
+# - worker: bind mounts ./cache became empty flotila volumes: copy the data in yourself
+# - worker: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - worker: 5 replicas with volumes: flotila runs a service with volumes as one instance
+# - volume ./cache is mounted by the apps app, worker: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - placeholders ${AP_POSTGRES_DATABASE}, ${AP_POSTGRES_PASSWORD}, ${AP_POSTGRES_USERNAME}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project activepieces, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      app:
+        databases:
+          - db: postgres
+          - db: redis
+        env:
+          AP_CONTAINER_TYPE: APP
+        image: ghcr.io/activepieces/activepieces:0.95.0
+        services:
+          - depends_on:
+              - condition: started
+                database: postgres
+              - condition: started
+                database: redis
+            name: web
+            port: 80
+            volumes:
+              - name: cache
+                path: /usr/src/app/cache
+      worker:
+        env:
+          AP_CONTAINER_TYPE: WORKER
+        image: ghcr.io/activepieces/activepieces:0.95.0
+        services:
+          - count: 1
+            depends_on:
+              - app: app
+                condition: started
+                service: web
+            name: worker
+            shutdown:
+              timeout: 11m45s
+            volumes:
+              - name: cache
+                path: /usr/src/app/cache
+    databases:
+      postgres:
+        extensions:
+          - vector
+        kind: postgres
+        version: "14"
+      redis:
+        kind: redis
+        version: 7.0.7
+project: activepieces

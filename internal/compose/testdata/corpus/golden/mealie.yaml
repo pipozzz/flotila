@@ -1,0 +1,28 @@
+# warnings:
+# - mealie: build: ../ dropped: flotila deploys the image mealie:dev, so push it to a registry the cluster can pull from (or set source: {repo: https://…} to build from git)
+# - mealie: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - mealie: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project mealie, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      mealie:
+        env:
+          ALLOW_SIGNUP: "false"
+          DB_ENGINE: sqlite
+          LOG_LEVEL: DEBUG
+          POSTGRES_DB: mealie
+          POSTGRES_PASSWORD: mealie
+          POSTGRES_PORT: "5432"
+          POSTGRES_SERVER: postgres
+          POSTGRES_USER: mealie
+        image: mealie:dev
+        services:
+          - name: web
+            port: 9000
+            volumes:
+              - name: mealie-data
+                path: /app/data
+                seed: true
+project: mealie

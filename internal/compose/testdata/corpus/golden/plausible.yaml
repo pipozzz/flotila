@@ -1,0 +1,74 @@
+# warnings:
+# - plausible_db: named plausible-db in flotila
+# - plausible_db: data in db-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - plausible_events_db: named plausible-events-db in flotila
+# - plausible_events_db: environment CLICKHOUSE_SKIP_USER_SETUP dropped: flotila sets up the database (user "app", database "plausible-events-db", its own password)
+# - plausible_events_db: data in event-data, event-logs, ./clickhouse/logs.xml, ./clickhouse/ipv4-only.xml, ./clickhouse/low-resources.xml, ./clickhouse/default-profile-low-resources-overrides.xml is not migrated: the flotila clickhouse starts empty (export the tables (SELECT … FORMAT Native) and insert them into the new database)
+# - plausible: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - plausible: DATABASE_URL (left to the host) became the link to plausible_db: flotila sets it
+# - plausible: depends on plausible_events_db, but no env variable points at it: linked as CLICKHOUSE_URL (check the app reads that)
+# - placeholders ${BASE_URL}, ${CLICKHOUSE_DATABASE_URL}, ${DATABASE_URL}, ${DISABLE_REGISTRATION}, ${ENABLE_EMAIL_VERIFICATION}, ${GEONAMES_SOURCE_FILE}, ${GOOGLE_CLIENT_ID}, ${GOOGLE_CLIENT_SECRET}, ${HTTPS_PORT}, ${HTTP_PORT}, ${IP_GEOLOCATION_DB}, ${MAILER_ADAPTER}, ${MAILER_EMAIL}, ${MAILER_NAME}, ${MAILGUN_API_KEY}, ${MAILGUN_BASE_URI}, ${MAILGUN_DOMAIN}, ${MANDRILL_API_KEY}, ${MAXMIND_EDITION}, ${MAXMIND_LICENSE_KEY}, ${POSTMARK_API_KEY}, ${SECRET_KEY_BASE}, ${SENDGRID_API_KEY}, ${SMTP_HOST_ADDR}, ${SMTP_HOST_PORT}, ${SMTP_HOST_SSL_ENABLED}, ${SMTP_USER_NAME}, ${SMTP_USER_PWD}, ${TOTP_VAULT_KEY}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project plausible, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      plausible:
+        databases:
+          - db: plausible-db
+          - db: plausible-events-db
+        env:
+          BASE_URL: ${BASE_URL}
+          CLICKHOUSE_DATABASE_URL: ${CLICKHOUSE_DATABASE_URL}
+          DISABLE_REGISTRATION: ${DISABLE_REGISTRATION}
+          ENABLE_EMAIL_VERIFICATION: ${ENABLE_EMAIL_VERIFICATION}
+          GEONAMES_SOURCE_FILE: ${GEONAMES_SOURCE_FILE}
+          GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+          GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+          HTTPS_PORT: ${HTTPS_PORT}
+          HTTP_PORT: ${HTTP_PORT}
+          IP_GEOLOCATION_DB: ${IP_GEOLOCATION_DB}
+          MAILER_ADAPTER: ${MAILER_ADAPTER}
+          MAILER_EMAIL: ${MAILER_EMAIL}
+          MAILER_NAME: ${MAILER_NAME}
+          MAILGUN_API_KEY: ${MAILGUN_API_KEY}
+          MAILGUN_BASE_URI: ${MAILGUN_BASE_URI}
+          MAILGUN_DOMAIN: ${MAILGUN_DOMAIN}
+          MANDRILL_API_KEY: ${MANDRILL_API_KEY}
+          MAXMIND_EDITION: ${MAXMIND_EDITION}
+          MAXMIND_LICENSE_KEY: ${MAXMIND_LICENSE_KEY}
+          POSTMARK_API_KEY: ${POSTMARK_API_KEY}
+          SECRET_KEY_BASE: ${SECRET_KEY_BASE}
+          SENDGRID_API_KEY: ${SENDGRID_API_KEY}
+          SMTP_HOST_ADDR: ${SMTP_HOST_ADDR}
+          SMTP_HOST_PORT: ${SMTP_HOST_PORT}
+          SMTP_HOST_SSL_ENABLED: ${SMTP_HOST_SSL_ENABLED}
+          SMTP_USER_NAME: ${SMTP_USER_NAME}
+          SMTP_USER_PWD: ${SMTP_USER_PWD}
+          TMPDIR: /var/lib/plausible/tmp
+          TOTP_VAULT_KEY: ${TOTP_VAULT_KEY}
+        image: ghcr.io/plausible/community-edition:v3.2.2
+        services:
+          - command:
+              - sh
+              - -c
+              - /entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run
+            container:
+              ulimits:
+                nofile: 65535:65535
+            depends_on:
+              - database: plausible-db
+              - database: plausible-events-db
+            name: plausible
+            volumes:
+              - name: plausible-data
+                path: /var/lib/plausible
+                seed: true
+    databases:
+      plausible-db:
+        kind: postgres
+        version: 16-alpine
+      plausible-events-db:
+        kind: clickhouse
+        version: 24.12-alpine
+project: plausible

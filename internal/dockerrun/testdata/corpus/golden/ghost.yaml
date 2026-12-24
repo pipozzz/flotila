@@ -1,0 +1,17 @@
+# warnings:
+# - some-ghost: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - some-ghost: url="http://localhost:3001" points at localhost: set it to the app's public URL (https://<domain>)
+# flotila project ghost, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      some-ghost:
+        env:
+          NODE_ENV: development
+          url: http://localhost:3001
+        image: ghost
+        services:
+          - name: web
+            port: 2368
+project: ghost

@@ -1,0 +1,74 @@
+# warnings:
+# - postgresql: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - server: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - worker: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - postgresql: data in database is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - server: flotila routes one HTTP port per service: 9000 is used; 9443 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - server: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - server: bind mounts ./data, ./custom-templates became empty flotila volumes: copy the data in yourself
+# - server: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - server: AUTHENTIK_POSTGRESQL__HOST: the database's port is not fixed in flotila (not 5432), so the link also sets AUTHENTIK_POSTGRESQL__PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - worker: user root dropped: user: not root (an image that runs as root does so without user)
+# - worker: the Docker socket is not available in flotila: dropped
+# - worker: bind mounts ./data, ./certs, ./custom-templates became empty flotila volumes: copy the data in yourself
+# - worker: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - worker: AUTHENTIK_POSTGRESQL__HOST: the database's port is not fixed in flotila (not 5432), so the link also sets AUTHENTIK_POSTGRESQL__PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - server, worker share the image and env: one app server with services web, worker
+# - worker: volume ./custom-templates: shared from service web of app server (one volume, both run on its node)
+# - worker: volume ./data: shared from service web of app server (one volume, both run on its node)
+# - placeholders ${AUTHENTIK_SECRET_KEY}, ${PG_PASS}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project authentik, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      server:
+        databases:
+          - db: postgresql
+            env_parts:
+              database: AUTHENTIK_POSTGRESQL__NAME
+              host: AUTHENTIK_POSTGRESQL__HOST
+              password: AUTHENTIK_POSTGRESQL__PASSWORD
+              port: AUTHENTIK_POSTGRESQL__PORT
+              user: AUTHENTIK_POSTGRESQL__USER
+        env:
+          AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+        image: ghcr.io/goauthentik/server:2027.2.0-rc1
+        services:
+          - command:
+              - server
+            container:
+              shm_size_mb: 512
+            depends_on:
+              - database: postgresql
+            extra_ports:
+              - name: port-9443
+                port: 9443
+            name: web
+            port: 9000
+            volumes:
+              - name: data
+                path: /data
+              - name: custom-templates
+                path: /templates
+          - command:
+              - worker
+            container:
+              shm_size_mb: 512
+            depends_on:
+              - database: postgresql
+            name: worker
+            volumes:
+              - from: web
+                name: data
+                path: /data
+              - name: certs
+                path: /certs
+              - from: web
+                name: custom-templates
+                path: /templates
+    databases:
+      postgresql:
+        kind: postgres
+        version: 16-alpine
+project: authentik

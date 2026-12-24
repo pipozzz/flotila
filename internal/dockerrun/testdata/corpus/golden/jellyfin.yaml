@@ -1,0 +1,33 @@
+# warnings:
+# - jellyfin: port 7359:7359/udp: flotila routes HTTP only (udp dropped)
+# - jellyfin: port 1900:1900/udp: flotila routes HTTP only (udp dropped)
+# - jellyfin: flotila routes one HTTP port per service: 8096 is used; 8920 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - jellyfin: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - jellyfin: bind mounts /path/to/jellyfin/library, /path/to/tvseries, /path/to/movies became empty flotila volumes: copy the data in yourself
+# - jellyfin: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project jellyfin, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      jellyfin:
+        env:
+          JELLYFIN_PublishedServerUrl: http://192.168.0.5
+          PGID: "1000"
+          PUID: "1000"
+          TZ: Etc/UTC
+        image: lscr.io/linuxserver/jellyfin:latest
+        services:
+          - extra_ports:
+              - name: port-8920
+                port: 8920
+            name: web
+            port: 8096
+            volumes:
+              - name: library
+                path: /config
+              - name: tvseries
+                path: /data/tvshows
+              - name: movies
+                path: /data/movies
+project: jellyfin

@@ -1,0 +1,118 @@
+# warnings:
+# - db: POSTGRES_PASSWORD_FILE: file secrets are not used; flotila generates the password
+# - db: data in kong_data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - kong: secret kong_postgres_password: file POSTGRES_PASSWORD not read: add its content to the service's files (flotila import compose in a terminal reads it; in the UI upload it)
+# - kong: flotila routes one HTTP port per service: 8000 is used; 8443, 8001, 8444, 8002 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - kong: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - kong: healthcheck timeout 10s: flotila's must be shorter than the interval, 5s is used
+# - kong: healthcheck: an instance is restarted after 10 failed checks in a row (Docker only marks it unhealthy)
+# - kong: bind mounts ./config became empty flotila volumes: copy the data in yourself
+# - kong: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - kong: restart: on-failure:5: flotila restarts a service whenever it exits
+# - kong: KONG_PG_PASSWORD_FILE (a file secret) became KONG_PG_PASSWORD, set by the link to db
+# - kong: KONG_PG_HOST: the database's port is not fixed in flotila (not 5432), so the link also sets KONG_PG_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - kong-migrations: secret kong_postgres_password: file POSTGRES_PASSWORD not read: add its content to the service's files (flotila import compose in a terminal reads it; in the UI upload it)
+# - kong-migrations: profiles [database] ignored: the service is converted
+# - kong-migrations: restart: on-failure: flotila restarts a service whenever it exits
+# - kong-migrations: KONG_PG_PASSWORD_FILE (a file secret) became KONG_PG_PASSWORD, set by the link to db
+# - kong-migrations: KONG_PG_HOST: the database's port is not fixed in flotila (not 5432), so the link also sets KONG_PG_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - kong-migrations-up: command runs in sh -c (it uses shell operators)
+# - kong-migrations-up: secret kong_postgres_password: file POSTGRES_PASSWORD not read: add its content to the service's files (flotila import compose in a terminal reads it; in the UI upload it)
+# - kong-migrations-up: profiles [database] ignored: the service is converted
+# - kong-migrations-up: restart: on-failure: flotila restarts a service whenever it exits
+# - kong-migrations-up: KONG_PG_PASSWORD_FILE (a file secret) became KONG_PG_PASSWORD, set by the link to db
+# - kong-migrations-up: KONG_PG_HOST: the database's port is not fixed in flotila (not 5432), so the link also sets KONG_PG_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - kong-migrations, kong-migrations-up share the image and env: one app kong-migrations with services kong-migrations, kong-migrations-up
+# flotila project kong, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      kong:
+        databases:
+          - db: db
+            env_parts:
+              database: KONG_PG_DATABASE
+              host: KONG_PG_HOST
+              password: KONG_PG_PASSWORD
+              port: KONG_PG_PORT
+              user: KONG_PG_USER
+        env:
+          KONG_ADMIN_ACCESS_LOG: /dev/stdout
+          KONG_ADMIN_ERROR_LOG: /dev/stderr
+          KONG_ADMIN_GUI_LISTEN: 0.0.0.0:8002
+          KONG_ADMIN_LISTEN: 0.0.0.0:8001
+          KONG_DATABASE: "off"
+          KONG_DECLARATIVE_CONFIG: /opt/kong/kong.yaml
+          KONG_PREFIX: /var/run/kong
+          KONG_PROXY_ACCESS_LOG: /dev/stdout
+          KONG_PROXY_ERROR_LOG: /dev/stderr
+          KONG_PROXY_LISTEN: 0.0.0.0:8000
+        image: kong:latest
+        services:
+          - container:
+              no_new_privileges: true
+              read_only: true
+              user: kong
+            extra_ports:
+              - name: port-8443
+                port: 8443
+              - name: port-8001
+                port: 8001
+              - name: port-8444
+                port: 8444
+              - name: port-8002
+                port: 8002
+            health:
+              command:
+                - kong
+                - health
+              failures: 10
+              interval: 10s
+              timeout: 5s
+              type: command
+            name: web
+            port: 8000
+            volumes:
+              - name: kong-prefix-vol
+                path: /var/run/kong
+                seed: true
+              - name: kong-tmp-vol
+                path: /tmp
+                seed: true
+              - name: config
+                path: /opt/kong
+      kong-migrations:
+        databases:
+          - db: db
+            env_parts:
+              database: KONG_PG_DATABASE
+              host: KONG_PG_HOST
+              password: KONG_PG_PASSWORD
+              port: KONG_PG_PORT
+              user: KONG_PG_USER
+        env:
+          KONG_DATABASE: "off"
+        image: kong:latest
+        services:
+          - command:
+              - kong
+              - migrations
+              - bootstrap
+            depends_on:
+              - condition: started
+                database: db
+            name: kong-migrations
+          - command:
+              - sh
+              - -c
+              - kong migrations up && kong migrations finish
+            depends_on:
+              - condition: started
+                database: db
+            name: kong-migrations-up
+    databases:
+      db:
+        kind: postgres
+        version: "9.5"
+project: kong

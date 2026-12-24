@@ -1,0 +1,37 @@
+# warnings:
+# - grafana: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - grafana: bind mounts ./grafana became empty flotila volumes: copy the data in yourself
+# - grafana: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - prometheus: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - prometheus: bind mounts ./prometheus became empty flotila volumes: copy the data in yourself
+# - prometheus: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project awesome-prometheus, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      grafana:
+        env:
+          GF_SECURITY_ADMIN_PASSWORD: grafana
+          GF_SECURITY_ADMIN_USER: admin
+        image: grafana/grafana
+        services:
+          - name: web
+            port: 3000
+            volumes:
+              - name: grafana
+                path: /etc/grafana/provisioning/datasources
+      prometheus:
+        image: prom/prometheus
+        services:
+          - command:
+              - --config.file=/etc/prometheus/prometheus.yml
+            name: web
+            port: 9090
+            volumes:
+              - name: prometheus
+                path: /etc/prometheus
+              - name: prom-data
+                path: /prometheus
+                seed: true
+project: awesome-prometheus

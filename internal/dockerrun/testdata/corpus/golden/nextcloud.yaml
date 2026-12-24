@@ -1,0 +1,16 @@
+# warnings:
+# - nextcloud: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project nextcloud, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      nextcloud:
+        image: nextcloud
+        services:
+          - name: nextcloud
+            volumes:
+              - name: nextcloud
+                path: /var/www/html
+                seed: true
+project: nextcloud

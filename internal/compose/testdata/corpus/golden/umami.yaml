@@ -1,0 +1,35 @@
+# warnings:
+# - db: data in umami-db-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - umami: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - umami: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - umami: healthcheck: an instance is restarted after 5 failed checks in a row (Docker only marks it unhealthy)
+# - placeholders ${APP_SECRET}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project umami, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      umami:
+        databases:
+          - db: db
+        env:
+          APP_SECRET: ${APP_SECRET}
+          TWO_FACTOR_ENCRYPTION_KEY: replace-me-with-a-64-character-hex-string
+        image: ghcr.io/umami-software/umami:latest
+        services:
+          - container:
+              init: true
+            depends_on:
+              - database: db
+            health:
+              failures: 5
+              interval: 5s
+              timeout: 2.5s
+            health_path: /api/heartbeat
+            name: web
+            port: 3000
+    databases:
+      db:
+        kind: postgres
+        version: 15-alpine
+project: umami

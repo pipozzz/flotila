@@ -117,8 +117,11 @@ docker-compose* in the UI return them too). Heroku and Render apps and
 Kubernetes manifests have importers of their own:
 [Importing from Heroku, Render and Kubernetes](/guide/import).
 
-- `postgres`/`postgis`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` and
-  `clickhouse/clickhouse-server` services become databases, and
+- `postgres`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` and
+  `clickhouse/clickhouse-server` services become databases
+  (`pgvector/pgvector`, `postgis/postgis` and `timescale/timescaledb`
+  become postgres with that [extension](/guide/database-engines) at the
+  major their tag names), and
   `minio/minio` or `dxflrs/garage`, `getmeili/meilisearch`, `nats`,
   `rabbitmq`, `qdrant/qdrant` and `redpandadata/redpanda` become [services](/guide/database-services)
   of the kinds `s3`, `meilisearch`, `nats`, `rabbitmq`, `qdrant` and `redpanda` (`valkey/valkey`
@@ -135,7 +138,11 @@ Kubernetes manifests have importers of their own:
   database (also `MYSQL_ROOT_PASSWORD`, `*_FILE`), MinIO's root user and
   password (in `*ACCESS_KEY*` / `*SECRET*` variables) or Meilisearch's
   master key → user / password / database. An `http://` URL counts for
-  ClickHouse, S3 and Meilisearch. Those values leave `env`: no credentials
+  ClickHouse, S3 and Meilisearch. A URL whose host is a placeholder
+  (`postgresql://${USER}:${PW}@${DB_HOST}/${DB}`) links the file's only
+  database of its scheme's kind, and the kind's own variable left to the
+  host (`REDIS_URL: ${REDIS_URL}` or empty) links the database the app
+  depends on. Those values leave `env`: no credentials
   are copied. Variables the link sets anyway (`S3_BUCKET`,
   `MEILI_MASTER_KEY` next to `MEILI_HOST` or `MEILI_URL`) leave `env` too.
 - Other services become apps: image, command (a string is split into words;
@@ -149,7 +156,10 @@ Kubernetes manifests have importers of their own:
   becomes memory_mb and the limit
   [memory_max_mb](/guide/concepts#memory-above-the-reservation), with a
   warning that it needs Nomad's memory oversubscription), volumes (named ones are
-  [filled from the image](/guide/concepts#filling-a-volume-from-the-image) like Docker does, unless `nocopy`; bind mounts become empty volumes; a
+  [filled from the image](/guide/concepts#filling-a-volume-from-the-image) like Docker does, unless `nocopy`; bind mounts, also from a
+  placeholder such as `${UPLOAD_LOCATION}`, become empty volumes, and the
+  host's own files (`/etc/localtime`, `/proc`, the Docker socket) are
+  dropped; a
   volume several services of one app mount becomes one volume owned by the
   first of them, the web service first, and [shared](/guide/concepts#shared-volumes)
   by the others, with a warning; services that became different apps each
@@ -213,6 +223,26 @@ Kubernetes manifests have importers of their own:
   lists the referenced files in `files` and warns; send them inline as
   JSON `{"compose": "…", "files": {"path": "content"}}` (the UI's
   *Files the compose file references* card uploads them).
+
+### What converts
+
+The import is tested against a corpus of 40 real-world compose files
+(Immich, Supabase, Mastodon, Penpot, Zammad, Authentik, Paperless-ngx,
+Plausible, Langfuse, n8n and more, listed with their sources in
+[internal/compose/testdata/corpus](https://github.com/pipozzz/flotila/tree/main/internal/compose/testdata/corpus))
+and a few documented `docker run` commands: every one converts, the
+result validates like a PUT, and the output is kept as golden files. What
+that shows:
+
+| Converts on its own | Needs your hand afterwards |
+| --- | --- |
+| Database services (also pgvector, PostGIS, TimescaleDB) and their links: URLs, host/port, user, password and database variables | Data: databases and volumes start empty |
+| Image services as apps, services sharing an image and env as one app | `build:` with a local context: set a pushed image |
+| The first HTTP port, other TCP ports as extra ports | UDP ports, port ranges |
+| Named volumes (filled from the image), bind mounts as empty volumes | Config files bind-mounted from the host: add them as [config files](/guide/config-files) |
+| `depends_on`, healthchecks, resources, container options | Services that listen without `ports`/`expose`: give them a port, then the URLs pointing at them become service addresses |
+| URLs of other services as service addresses | Another project's database image (Immich's or Supabase's postgres): flotila runs its own, without what that image adds |
+| `${VAR}` placeholders for flotila plan | Database init scripts and `command` flags; host networking, devices, the Docker socket |
 
 ## From a docker run command
 
