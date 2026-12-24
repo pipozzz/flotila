@@ -20,8 +20,8 @@ import (
 )
 
 // Re-rendering platform jobs: the backup, drill and WAL jobs flotila
-// renders from database and app records keep the spec of the release that
-// last saved them. Each one is registered with render.SpecMeta, a hash of
+// renders from database and app records, and CrowdSec's jobs from its
+// setting, keep the spec of the release that last saved them. Each one is registered with render.SpecMeta, a hash of
 // its spec; once per control-plane version one replica (lease) renders
 // every such job again from its record and re-registers those whose hash
 // differs. Jobs that do not exist are left alone (nothing is created), a
@@ -114,6 +114,20 @@ func (s *Server) platformJobs() (jobs []platformJob, failed []string, err error)
 		}
 		jobs = append(jobs, js...)
 	}
+	// CrowdSec's jobs while it is on (only the setting registers them
+	// otherwise, so an upgrade would keep the old release's spec).
+	switch c, err := s.store.GetCrowdSec(); {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		failed = append(failed, fmt.Sprintf("crowdsec: %v", err))
+	case c.Enabled:
+		for _, j := range crowdsecJobs(c) {
+			jobs = append(jobs, platformJob{*j.ID, "crowdsec", j, func() error {
+				_, _, err := s.nomad.Jobs().Register(j, sysNS)
+				return err
+			}})
+		}
+	}
 	return jobs, failed, nil
 }
 
@@ -168,7 +182,10 @@ func (s *Server) Rerender(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.loopRun("rerender", func() { s.rerenderOnce(time.Now().UTC(), false, "") })
+			s.loopRun("rerender", func() {
+				s.rerenderOnce(time.Now().UTC(), false, "")
+				s.stopStraySocketAllocs() // socketgroups.go
+			})
 		}
 	}
 }

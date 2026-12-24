@@ -91,7 +91,8 @@ job version at its next deploy, not during the upgrade itself.
 
 flotila also renders jobs of its own from database and app records: the
 backup job of a database or an app, a database's restore drill and the
-WAL stream of a postgres database with point-in-time recovery. A release
+WAL stream of a postgres database with point-in-time recovery, and, while
+[CrowdSec](/guide/edge#crowdsec) is on, its Local API and agent jobs. A release
 can change them (for example a backup's `restic forget` keeping
 [pinned snapshots](/guide/database-backups#pinned-backups)), so after an upgrade
 one control-plane replica renders each of them again from its record and
@@ -103,7 +104,11 @@ version, within five minutes of the first new replica starting:
 - only jobs that exist are re-registered; nothing is created or removed;
 - a backup or drill with a run in progress is skipped and tried again
   every 30 minutes (the run keeps its spec either way);
-- a WAL stream that changed restarts once, keeping the WAL it has.
+- a WAL stream that changed restarts once, keeping the WAL it has;
+- CrowdSec's jobs from v0.32 or older carry no hash: they are
+  registered again once, so the Local API and the agents restart once
+  (the agents then read the Docker socket through `flotila-docker` on
+  nodes set up again, see [bind mounts](/guide/hardening#bind-mounts)).
 
 The run is recorded in `flotila/rerender`. What changed goes to the
 [event log](/guide/events) as `jobs_rerendered`, the

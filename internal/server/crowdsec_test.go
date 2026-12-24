@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 func TestEdgeImageOK(t *testing.T) {
@@ -54,5 +55,25 @@ func TestCrowdSecJobs(t *testing.T) {
 		bt.Config["volumes"].([]string)[0] != "/var/run/docker.sock:/var/run/docker.sock:ro" ||
 		!strings.Contains(*bt.Templates[1].EmbeddedTmpl, "docker_host: unix:///var/run/docker.sock") {
 		t.Fatalf("bind group: %+v %+v", bg, bt.Config)
+	}
+}
+
+// The jobs the setting registers carry their spec hash, so the re-render
+// after an upgrade leaves them alone unless this release renders them
+// otherwise (#639: agents from before #589 had only the bind group).
+func TestCrowdSecJobsStamped(t *testing.T) {
+	js := crowdsecJobs(&store.CrowdSec{Enabled: true})
+	if len(js) != 2 || *js[0].ID != render.CrowdSecLAPIJob || *js[1].ID != render.CrowdSecAgentJob {
+		t.Fatalf("jobs: %v", js)
+	}
+	for _, j := range js {
+		if h := j.Meta[render.SpecMeta]; h == "" || h != render.SpecHash(j) || j.Meta["flotila"] != "crowdsec" {
+			t.Fatalf("%s: meta %v", *j.ID, j.Meta)
+		}
+	}
+	old := render.CrowdSecAgent(render.CrowdSecOpts{Image: CrowdSecImage, Community: true})
+	old.TaskGroups = old.TaskGroups[1:] // only the bind group, no hash
+	if render.SpecHash(old) == js[1].Meta[render.SpecMeta] {
+		t.Fatal("an older agent job looks current")
 	}
 }
