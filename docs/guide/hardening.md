@@ -335,6 +335,10 @@ capability dropped. Turn `read_only` on in a test environment first: an
 image that writes into its own directories needs a volume or a `tmpfs`
 there.
 
+Each app's [security checklist](/guide/security-checklist) shows which of
+these a service has, with the image's user, and turns
+`no_new_privileges` on in one click.
+
 ## Also worth doing
 
 - Restrict SSH to keys, and to your addresses at the provider's firewall.

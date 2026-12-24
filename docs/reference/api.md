@@ -1024,6 +1024,15 @@ GET    /api/scans                every app's image with its last scan: counts, w
 GET    /api/apps/{id}/scan       {"image","enabled","queued","result":{counts,vulns,scanned,
                                  error,new_critical,packages (their number)}|null,"worst","block_severity"}
 POST   /api/apps/{id}/scan       scan the app's image on the next round (deployer) → 202
+GET    /api/apps/{id}/security   the app's security checklist: {"app","project","environment","name",
+                                 "score" (0-100),"grade" (A-F),"pass","warn","fail","fixes",
+                                 "checks":[…] (the image: pinned/signed, scanned),"services":[{"service",
+                                 "checks":[{"id","title","status":"pass"|"warn"|"fail","detail","fix",
+                                 "patch"}]}]}; patch: a body for PATCH /api/apps/{id} where the fix is
+                                 safe as is; see [Security checklist](/guide/security-checklist)
+GET    /api/projects/{project}/security?environment=  the project's apps by score, lowest first:
+                                 {"project","score","grade","apps":[{"app","name","environment",
+                                 "score","grade","pass","warn","fail","fixes","failing":[titles]}]}
 GET    /api/apps/{id}/packages   the SBOM of the app's image: {"image","scanned","packages":[{"name",
                                  "version","purl","target","licenses"}],"truncated"} (?q= filters)
 GET    /api/apps/{id}/sbom       the same as CycloneDX 1.5 JSON (a download); 404 before a scan

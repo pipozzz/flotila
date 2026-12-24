@@ -233,6 +233,22 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("GET", appEP(a.str("app")), nil)
 		}},
+	{Name: "app_security", Title: "Security checklist", ReadOnly: true, Role: auth.Viewer,
+		Description: "An app's security checklist: per service whether it runs as non-root, has a read-only root filesystem, no-new-privileges, dropped capabilities, no secrets in plain config files, HTTPS with security headers; for the image whether it is pinned or signed and scanned without critical/high vulnerabilities. Each check has pass/warn/fail, a fix and, where safe, a merge patch for PATCH /api/apps/{id} (or flotila security -fix). With project instead of app: the project's apps by score, lowest first.",
+		Props:       map[string]any{"app": pApp, "project": pStr("instead of app: the project's summary"), "environment": pStr("with project: only this environment")},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if a.str("app") != "" {
+				return c.api("GET", appEP(a.str("app"), "/security"), nil)
+			}
+			if a.str("project") == "" {
+				return nil, errors.New("app or project is required")
+			}
+			q := url.Values{}
+			if e := a.str("environment"); e != "" {
+				q.Set("environment", e)
+			}
+			return c.api("GET", "/api/projects/"+url.PathEscape(a.str("project"))+"/security?"+q.Encode(), nil)
+		}},
 	{Name: "app_status", Title: "App status", ReadOnly: true, Role: auth.Viewer,
 		Description: "An app's instances (service, state, health, version, node) and its latest deployment.",
 		Props:       map[string]any{"app": pApp}, Required: []string{"app"},

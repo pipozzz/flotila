@@ -131,6 +131,7 @@ export default defineConfig({
           { text: 'Deploy freezes', link: '/guide/freezes' },
           { text: 'Policies', link: '/guide/policies' },
           { text: 'Image scanning', link: '/guide/scanning' },
+          { text: 'Security checklist', link: '/guide/security-checklist' },
           { text: 'Image signatures', link: '/guide/signatures' },
           { text: 'Terminal recording', link: '/guide/terminal-recording' },
           { text: 'Hardening', link: '/guide/hardening' },

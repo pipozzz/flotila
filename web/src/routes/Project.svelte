@@ -39,6 +39,7 @@
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
   import IdleApps from '../components/IdleApps.svelte'
+  import ProjectSecurity from '../components/ProjectSecurity.svelte'
   import GitOps from '../components/GitOps.svelte'
   import SealedValues from '../components/SealedValues.svelte'
   import Icon from '../components/Icon.svelte'
@@ -410,6 +411,9 @@
           <StaleSecrets {p} save={(secrets, msg) => put({ secrets }, msg)} />
         </div>
       {:else if sec.id === 'safety'}
+        <div id="ps-security" class="scroll-mt-16">
+          <ProjectSecurity {project} environments={p.environments.filter((e) => !isPreview(e))} />
+        </div>
         <div id="ps-approvals" class="scroll-mt-16">
           <form class="card mt-6 p-5" onsubmit={saveProt} novalidate aria-labelledby="h-prot">
             <div class="flex items-start gap-4">

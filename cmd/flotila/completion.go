@@ -120,6 +120,7 @@ var completions = map[string]*compSpec{
 	"image": {subs: map[string]*compSpec{
 		"inspect": {flags: "p=project json"},
 	}},
+	"security": {flags: "a=app p=project e=env fix json", args: []string{"app"}},
 	"top":      {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
 	"trash":    {flags: "json data", args: []string{"list|restore|purge", "project"}},
 	"pipeline": {flags: "p=project json", args: []string{"status", "project"}},

@@ -1698,6 +1698,19 @@ deploy and the violations list; an unreadable image only warns, a deny
 refuses only a known root image; `app.NonRootTargets`, `app.RootUser`,
 `server/policyimages.go`, policy form's Container hardening, Terraform
 `policies.container`, docs/guide/policies.md#container-hardening);
+security checklist per app (#678: `GET /api/apps/{id}/security` checks per
+service: non-root (container.user, else the image's USER via `inspectImage`;
+unreadable = warn), read_only, no_new_privileges, cap_drop ALL, secrets in
+non-secret config files (`app.LooksSecret`, path and kind only), services
+with domains: the security headers preset; per image: pinned by digest or
+signature verified, last scan without critical/high; pass 1, warn 1/2,
+fail 0 → score 0-100 + grade; safe fixes (nnp, headers preset) carry a
+merge `patch` the UI/CLI send as an ordinary PATCH; `GET
+/api/projects/{p}/security` apps by score, lowest first; Security tab
+`AppSecurity.svelte`, Security score card in Deploy safety
+`ProjectSecurity.svelte`, `flotila security [-fix] [-p]`, MCP
+`app_security`; `app/security.go`, `server/security.go`,
+`cmd/flotila/security.go`, docs/guide/security-checklist.md);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by
