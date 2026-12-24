@@ -13,6 +13,54 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-25
+
+Quality and operations: the compose import is tested against 40 real
+compose files of popular projects (and fixed where they showed problems),
+and a service can run one instance on every node.
+
+### Breaking / action needed
+
+- `flotila import compose` converts some files differently, so review a
+  re-run import's flotila.yaml before applying it:
+  - pgvector, PostGIS and TimescaleDB images become postgres databases
+    with that extension (they used to be refused);
+  - placeholder database URLs are linked;
+  - database names are no longer guessed from values like `off` or `true`;
+  - host files such as `/etc/localtime` are dropped instead of becoming
+    empty volumes;
+  - `deploy.mode: global` becomes a global service.
+- The Kubernetes import turns a DaemonSet into a global service.
+
+### Added
+
+- Global services: a service's `mode: global` runs one instance on every
+  ready node of its pool, as a Nomad system job (an app's services are all
+  global or all replicated). Count, autoscaling, canary and blue-green,
+  sleeping, schedules and volumes are refused with it, and pausing stops
+  it on every node. Quotas, usage and costs count one instance per node.
+  Available as "Run on every node" in the service form, compose
+  `deploy.mode: global`, Kubernetes DaemonSets and Terraform
+  `services.mode` (#692).
+- A real-world compose corpus: 40 compose files and 6 `docker run` lines
+  from popular projects, with sources and licences in a README. Each is
+  converted, validated like a PUT and compared with a golden output (#691).
+
+### Fixed
+
+- Compose import:
+  - a database whose link variable collides with one the app sets gets
+    another name;
+  - placeholder hosts in database URLs and `REDIS_URL: ${REDIS_URL}` are
+    linked;
+  - volume targets with a trailing slash are kept;
+  - `${VAR}` volume sources become empty volumes instead of being filled
+    from the image;
+  - another project's database image gets a clear warning;
+  - `REDIS_AUTH` is read as a password (#691).
+- The `docker run` import ignores `#optional` markers copied from READMEs
+  (#691).
+
 ## [0.39.0] - 2026-12-25
 
 Easy start from what you already have: a `docker run` line from a README or
