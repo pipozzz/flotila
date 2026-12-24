@@ -875,27 +875,43 @@ func (c *conv) container(subj, ns string, ct map[string]any) map[string]any {
 		}
 		s["user"] = u
 	}
-	c.hardening(subj, sc)
+	ro, drop, nnp := c.hardening(subj, sc)
+	if ro {
+		s["read_only"] = true
+	}
+	if len(drop) > 0 {
+		l := make([]any, len(drop))
+		for i, d := range drop {
+			l[i] = d
+		}
+		s["cap_drop"] = l
+	}
+	if nnp != nil {
+		s["security_opt"] = []any{fmt.Sprintf("no-new-privileges:%t", *nnp)}
+	}
 	if ct["lifecycle"] != nil {
 		c.warn(subj, "lifecycle hooks (postStart, preStop) dropped: shutdown.delay keeps an instance out of the edge before it is stopped")
 	}
 	return s
 }
 
-// hardening warns about the securityContext options not converted.
-func (c *conv) hardening(subj string, sc map[string]any) {
-	var opts []string
-	if sc["readOnlyRootFilesystem"] == true {
-		opts = append(opts, "readOnlyRootFilesystem")
+// hardening reads a container's securityContext hardening options
+// (#676: read_only, cap_drop, no_new_privileges); nnp is nil when
+// allowPrivilegeEscalation is not set. Host-level options only warn.
+func (c *conv) hardening(subj string, sc map[string]any) (readOnly bool, capDrop []string, nnp *bool) {
+	readOnly = sc["readOnlyRootFilesystem"] == true
+	for _, cp := range asList(asMap(sc["capabilities"])["drop"]) {
+		if n := strings.TrimPrefix(strings.ToUpper(str(cp)), "CAP_"); n != "" {
+			capDrop = append(capDrop, n)
+		}
 	}
-	if len(asList(asMap(sc["capabilities"])["drop"])) > 0 {
-		opts = append(opts, "capabilities.drop")
-	}
-	if sc["allowPrivilegeEscalation"] == false {
-		opts = append(opts, "allowPrivilegeEscalation: false")
-	}
-	if len(opts) > 0 {
-		c.warn(subj, "securityContext %s not converted: set them on the service by hand once flotila supports them", strings.Join(opts, ", "))
+	switch sc["allowPrivilegeEscalation"] {
+	case false:
+		t := true
+		nnp = &t
+	case true:
+		f := false
+		nnp = &f
 	}
 	var host []string
 	if sc["privileged"] == true {
@@ -907,6 +923,7 @@ func (c *conv) hardening(subj string, sc map[string]any) {
 	if len(host) > 0 {
 		c.warn(subj, "securityContext %s dropped: flotila gives apps no host access", strings.Join(host, ", "))
 	}
+	return readOnly, capDrop, nnp
 }
 
 // runAs is the uid the main container runs as (its own securityContext,

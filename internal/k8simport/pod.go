@@ -236,12 +236,12 @@ func (c *conv) sidecar(w *workload, e *extras, ct map[string]any, mainImage, lif
 		}
 	}
 	ctr.WorkingDir = str(ct["workingDir"])
+	ctr.ReadOnly, ctr.CapDrop, ctr.NoNewPrivileges = c.hardening(subj, asMap(ct["securityContext"]))
 	if checked, err := app.CheckContainer(ctr); err != nil {
-		c.warn(subj, "user or working directory dropped: %s", strings.TrimPrefix(err.Error(), "container: "))
+		c.warn(subj, "container options dropped: %s", strings.TrimPrefix(err.Error(), "container: "))
 	} else if checked != nil {
 		sc.Container = checked
 	}
-	c.hardening(subj, asMap(ct["securityContext"]))
 	if len(asList(ct["ports"])) > 0 {
 		c.warn(subj, "ports dropped: flotila routes to the service's own container")
 	}

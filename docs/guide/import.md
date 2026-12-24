@@ -241,9 +241,11 @@ one app with several services.
   `tolerations` ([placement](/guide/placement)), `imagePullSecrets`
   (registry credentials in flotila), RBAC, `NetworkPolicy`
   ([network isolation](/guide/network-isolation)), lifecycle hooks,
-  `privileged` and host namespaces (flotila gives apps no host access);
-  `readOnlyRootFilesystem`, `capabilities.drop` and
-  `allowPrivilegeEscalation: false` are listed so they can be set by hand.
+  `privileged`, `capabilities.add` and host namespaces (flotila gives apps
+  no host access).
+- A container's `readOnlyRootFilesystem`, `capabilities.drop` and
+  `allowPrivilegeEscalation` become its [hardening](/guide/concepts#hardening)
+  options `read_only`, `cap_drop` and `no_new_privileges`.
 
 ```yaml
 # Deployment shop (ghcr.io/acme/shop:1.4.2, port 3000, envFrom a ConfigMap,
