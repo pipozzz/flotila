@@ -22518,9 +22518,11 @@ envVarGroups:
 		root.must(422, "GET", "/api/projects/"+p+"/references", nil)
 		_, refs := root.call("GET", "/api/projects/"+p+"/references?environment=prod", nil)
 		rb, _ := json.Marshal(refs)
-		if rs := string(rb); !strings.Contains(rs, `"name":"api"`) || !strings.Contains(rs, `{"name":"web","port":80,"default":true}`) ||
-			!strings.Contains(rs, `"env_keys":["API_HOST","API_URL"]`) || !strings.Contains(rs, `"INTERNAL_URL"`) || strings.Contains(rs, "s3cret") {
-			t.Fatalf("references %s", rs)
+		var rv referencesView
+		if err := json.Unmarshal(rb, &rv); err != nil || len(rv.Apps) != 2 || rv.Apps[0].Name != "api" || rv.Apps[0].EnvKeys == nil ||
+			len(rv.Apps[0].Services) != 1 || rv.Apps[0].Services[0] != (refService{Name: "web", Port: 80, Default: true}) ||
+			strings.Join(rv.Apps[1].EnvKeys, ",") != "API_HOST,API_URL" || !slices.Contains(rv.AddressKeys, "INTERNAL_URL") || strings.Contains(string(rb), "s3cret") {
+			t.Fatalf("references %s %v", rb, err)
 		}
 		waitHealthy(t, root, "apps", api, 0)
 		// The address renders from Consul; reaching it from a container

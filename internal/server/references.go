@@ -103,7 +103,7 @@ func (s *Server) references(project, env string) (*referencesView, error) {
 		for k := range a.Env {
 			keys[k] = true
 		}
-		ra := refApp{Name: a.Name, EnvKeys: slices.Sorted(maps.Keys(keys)), Keys: []string{}, Services: []refService{}}
+		ra := refApp{Name: a.Name, EnvKeys: append([]string{}, slices.Sorted(maps.Keys(keys))...), Keys: []string{}, Services: []refService{}}
 		if _, ok := a.RefValue("URL"); ok {
 			ra.Keys = append(ra.Keys, app.AppRefKeys...)
 		}
