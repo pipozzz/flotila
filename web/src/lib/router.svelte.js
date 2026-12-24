@@ -32,7 +32,8 @@
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
 //   #/setup                  first-run setup: admin, backups, notifications, registry, project (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
-//   #/templates              app templates (admins manage custom ones)
+//   #/templates[?deploy=<ref>]  app templates (admins manage custom ones); deploy opens Use… for
+//                            that template (links from the template registry's website)
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
 function parse(h) {
@@ -58,7 +59,7 @@ function parse(h) {
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
     case 'import': return { name: 'importCompose', project: parts[1], env: parts[2], from: new URLSearchParams(qs).get('from') ?? 'compose' }
-    case 'templates': return { name: 'templates' }
+    case 'templates': return { name: 'templates', deploy: new URLSearchParams(qs).get('deploy') ?? '' }
     case 'system': return { name: 'system' }
     case 'setup': return { name: 'setup', step: parts[1] }
     case 'cluster': return { name: 'cluster' }

@@ -164,6 +164,12 @@ with an index signed by its CI. The Templates page offers it with
 *Add the official registry*. The built-in templates stay in flotila as the
 offline fallback.
 
+Its website, [pipozzz.github.io/flotila-templates](https://pipozzz.github.io/flotila-templates/),
+lists and searches every template with its params, databases and source.
+*Open in my flotila* there opens your cluster at
+`#/templates?deploy=official:<name>`: the Templates page with *Use…* for that
+template, or a note when the cluster has no official registry yet.
+
 - `url`: a GitHub repository (read at `ref`: a branch, tag or commit;
   default `main`), or any http(s) URL of a folder that serves
   `index.json`.
