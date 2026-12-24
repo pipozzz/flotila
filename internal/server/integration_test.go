@@ -23235,6 +23235,26 @@ envVarGroups:
 		}
 	})
 
+	run("import docker run", func(t *testing.T) {
+		// POST /api/import/docker-run: the command through the compose
+		// import; changes nothing.
+		root.t = t
+		cmd := "sudo docker run -d --name kuma -p 3001:3001 \\\n  -v kuma-data:/app/data -e TZ=UTC --privileged louislam/uptime-kuma:1"
+		out := root.must(200, "POST", "/api/import/docker-run?project=itdr&environment=prod", cmd)
+		yml, warn := fmt.Sprint(get(out, "yaml")), fmt.Sprint(get(out, "warnings"))
+		if !strings.Contains(yml, "image: louislam/uptime-kuma:1") || !strings.Contains(yml, "port: 3001") || !strings.Contains(yml, "path: /app/data") ||
+			!strings.Contains(yml, "TZ: UTC") || !strings.Contains(warn, "--privileged dropped") {
+			t.Fatalf("docker run import: %s %s", yml, warn)
+		}
+		out = root.must(200, "POST", "/api/import/docker-run?project=itdr&environment=prod",
+			map[string]any{"command": "docker run --env-file app.env nginx:1.27", "files": map[string]string{"app.env": "GREETING=hello\n"}})
+		if yml := fmt.Sprint(get(out, "yaml")); !strings.Contains(yml, "GREETING: hello") {
+			t.Fatalf("env file: %s", yml)
+		}
+		root.must(400, "POST", "/api/import/docker-run", "docker ps")
+		root.must(404, "GET", "/api/projects/itdr", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

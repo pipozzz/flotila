@@ -3636,7 +3636,7 @@ function systemMock(method, p, body) {
 // Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
 function readOnlyGate(method, p, url, body) {
   if (!sysState.read_only || method === 'GET') return
-  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/heroku', '/api/import/render', '/api/import/dotenv', '/api/seal'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/docker-run', '/api/import/heroku', '/api/import/render', '/api/import/dotenv', '/api/seal'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState
@@ -5255,6 +5255,21 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p === '/api/import/compose') return importMock(body, url)
+  if (p === '/api/import/docker-run') {
+    // The image is the first word after the options; a port from -p.
+    const cmd = String(typeof body === 'object' ? body.command : body).replace(/\\\n/g, ' ')
+    if (!/\b(docker|podman)\s+(container\s+)?run\b/.test(cmd)) throw Object.assign(new Error('not a docker run command: give e.g. docker run -p 8080:80 nginx:1.27'), { status: 400 })
+    const words = cmd.trim().split(/\s+/)
+    const valued = new Set(['-p', '-e', '-v', '-u', '-w', '-m', '-h', '-l', '--name', '--restart', '--publish', '--env', '--volume', '--tmpfs', '--mount', '--env-file', '--user', '--memory', '--cpus'])
+    let i = words.findIndex((w) => w === 'run') + 1, image = ''
+    for (; i < words.length; i++) { const w = words[i]; if (!w.startsWith('-')) { image = w; break } if (valued.has(w)) i++ }
+    if (!image) throw Object.assign(new Error('no image: the command needs one, e.g. docker run nginx:1.27'), { status: 400 })
+    const port = /-p\s+(?:\d+:)?(\d+)/.exec(cmd)?.[1] ?? '8080'
+    const name = (/--name[ =](\S+)/.exec(cmd)?.[1] ?? image.split('/').pop().split(':')[0]).toLowerCase()
+    const project = url.searchParams.get('project') || name, env = url.searchParams.get('environment') || 'production'
+    const warnings = [/--privileged/.test(cmd) && '--privileged dropped: flotila never runs privileged containers', /--network/.test(cmd) && '--network dropped: services reach each other by their addresses (${{app.HOSTPORT}})', `${name}: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)`].filter(Boolean)
+    return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\nenvironments:\n  ${env}:\n    apps:\n      ${name}:\n        image: ${image}\n        services:\n          - name: web\n            port: ${port}\nproject: ${project}\n`, warnings, files: /--env-file/.test(cmd) ? [{ path: '.env', kind: 'env_file', services: [name], required: true, provided: false }] : [] }
+  }
   if (p === '/api/import/heroku') return importHerokuMock(body, url)
   if (p === '/api/import/render') return importRenderMock(body, url)
   if (p === '/api/import/dotenv') return dotenvPreviewMock(body, url)

@@ -16,7 +16,7 @@ import (
 	"github.com/pipozzz/flotila/internal/paasimport"
 )
 
-// importCmd: flotila import compose|heroku|render.
+// importCmd: flotila import compose|docker-run|heroku|render.
 func importCmd(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -24,6 +24,8 @@ func importCmd(args []string) error {
 			return importHeroku(args[1:])
 		case "render":
 			return importRender(args[1:])
+		case "docker-run":
+			return importDockerRun(args[1:])
 		}
 	}
 	return importCompose(args)

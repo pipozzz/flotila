@@ -563,6 +563,9 @@ export const api = {
   // files: {path: text} of the local files the compose file references (env_file, configs, secrets).
   importCompose: (src, project, env, files) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`,
     files && Object.keys(files).length ? { compose: src, files } : src, { text: !(files && Object.keys(files).length) }),
+  // A docker run command → the compose import's answer. Changes nothing.
+  importDockerRun: (command, project, env, files) => req('POST', `/api/import/docker-run?project=${enc(project)}&environment=${enc(env)}`,
+    files && Object.keys(files).length ? { command, files } : command, { text: !(files && Object.keys(files).length) }),
   // Heroku's Procfile + app.json → { project, yaml, warnings }. Changes nothing.
   importHeroku: (procfile, appJson, project, env, repo = '') => req('POST', `/api/import/heroku?project=${enc(project)}&environment=${enc(env)}&repo=${enc(repo)}`, { procfile, app_json: appJson }),
   // A Render Blueprint (render.yaml) → { project, yaml, warnings }. Changes nothing.

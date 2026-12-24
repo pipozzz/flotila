@@ -90,7 +90,7 @@
   const menu = $derived([
     { label: 'New database', icon: 'db', href: href.newDB(projectName, env) },
     { label: 'From a template', icon: 'template', href: href.fromTemplate(projectName, env) },
-    { label: 'Import…', icon: 'upload', title: 'docker-compose, Heroku or Render', href: href.importCompose(projectName, env) },
+    { label: 'Import…', icon: 'upload', title: 'docker-compose, docker run, Heroku or Render', href: href.importCompose(projectName, env) },
     { separator: true },
     { label: 'Dashboards', icon: 'chart', title: `Charts, checks, SLOs, log counts and live usage of ${projectName} on one page`, href: href.dashboards(projectName) },
     { label: 'Export as code', icon: 'code', title: 'The project as flotila.yaml', onclick: () => (exportOpen = true) },
@@ -99,6 +99,7 @@
   // The empty environment's "Import…" menu.
   const importMenu = $derived([
     { label: 'docker-compose file', icon: 'upload', href: href.importCompose(projectName, env) },
+    { label: 'docker run command', icon: 'upload', href: href.importCompose(projectName, env, 'docker-run') },
     { label: 'Heroku app', icon: 'upload', href: href.importCompose(projectName, env, 'heroku') },
     { label: 'render.yaml', icon: 'upload', href: href.importCompose(projectName, env, 'render') },
     can.admin(projectName) && { label: '.env file into an env group', icon: 'key', href: href.project(projectName, 'env', 'env-groups') },

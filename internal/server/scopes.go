@@ -201,6 +201,7 @@ var routeScopes = map[string]string{
 	"GET /api/health/checks":                            scopeRead,
 	"GET /api/setup":                                    scopeRead,
 	"POST /api/import/compose":                          scopeRead,
+	"POST /api/import/docker-run":                       scopeRead,
 	"POST /api/import/heroku":                           scopeRead,
 	"POST /api/import/render":                           scopeRead,
 	"GET /api/invites":                                  scopeRead,

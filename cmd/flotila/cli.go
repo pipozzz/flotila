@@ -35,6 +35,9 @@ const cliUsage = `usage:
                                                convert a compose file (offline;
                                                reads its env_file and config/secret
                                                files next to it; warnings on stderr)
+  flotila import docker-run [-project P] [-env production] [-o flotila.yaml] 'docker run …'|-
+                                               convert a docker run command (offline,
+                                               like compose; - or nothing: stdin)
   flotila import heroku [DIR] [-project P] [-env E] [-repo URL] [-branch B] [-o flotila.yaml]
                                                convert DIR's Procfile and app.json
   flotila import render [render.yaml] [-project P] [-env E] [-repo URL] [-o flotila.yaml]
@@ -198,7 +201,7 @@ func cli(args []string) error {
 func importCompose(args []string) error {
 	if len(args) == 0 || args[0] != "compose" {
 		fmt.Fprint(os.Stderr, cliUsage)
-		return errors.New("import: compose, heroku or render")
+		return errors.New("import: compose, docker-run, heroku or render")
 	}
 	fs := flag.NewFlagSet("import compose", flag.ContinueOnError)
 	file := fs.String("f", "", "compose file (default compose.yaml, compose.yml, docker-compose.yml or docker-compose.yaml)")
