@@ -359,3 +359,27 @@ func TestHostRewrite(t *testing.T) {
 		}
 	}
 }
+
+func TestDaemonSetGlobal(t *testing.T) {
+	f, warnings, err := Convert([]byte(`apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: agent, namespace: ops}
+spec:
+  selector: {matchLabels: {app: agent}}
+  template:
+    metadata: {labels: {app: agent}}
+    spec:
+      containers:
+        - {name: agent, image: ghcr.io/acme/agent:1.0}
+`), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, _ := YAML(f)
+	if !strings.Contains(string(y), "mode: global") {
+		t.Fatalf("no global mode:\n%s\n%v", y, warnings)
+	}
+	if strings.Contains(strings.Join(warnings, "\n"), "DaemonSet runs one instance per node") {
+		t.Fatalf("stale warning: %v", warnings)
+	}
+}

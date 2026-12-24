@@ -178,8 +178,8 @@ one app with several services.
 - **Workloads**: a `Deployment`, `StatefulSet`, `ReplicaSet` or bare `Pod`
   becomes an app service named after the `Service` that selects it (the
   host name the others use), else after itself; `replicas` is the count. A
-  `DaemonSet` runs a count of instances, not one per node (a warning;
-  [placement](/guide/placement) spreads them). A workload whose main
+  `DaemonSet` becomes a [global service](/guide/concepts#global-services)
+  (one instance per node; with volumes, one instance and a warning). A workload whose main
   container runs `postgres`, `mysql`, `mariadb`, `mongo`, `redis`,
   `valkey`, `clickhouse`, `rabbitmq` … becomes a flotila database of that
   kind: its other containers, init containers and data are not taken over.

@@ -11,8 +11,8 @@
 // several services. What compose has no words for (probes, sidecar
 // containers, Ingress paths, CronJobs) is added through compose.Hooks.
 //
-//   - Deployment, StatefulSet, ReplicaSet, DaemonSet (one instance per
-//     node is not supported) and Pod: an app service per workload, named
+//   - Deployment, StatefulSet, ReplicaSet, DaemonSet (a global service, one
+//     instance per node) and Pod: an app service per workload, named
 //     after the Service selecting it (the host name other workloads use).
 //   - Service: the port; Ingress: hosts → domains, a path prefix → path.
 //   - ConfigMap and Secret: env through env/envFrom, config files when
@@ -478,9 +478,6 @@ func (c *conv) workload(x *obj) *workload {
 		c.warn(x.id(), "no pod template: skipped")
 		return nil
 	}
-	if x.kind == "DaemonSet" {
-		c.warn(x.id(), "a DaemonSet runs one instance per node; flotila runs a count of instances (placement can spread them over nodes)")
-	}
 	if x.kind == "StatefulSet" {
 		for _, t := range asList(spec["volumeClaimTemplates"]) {
 			if n := str(asMap(asMap(t)["metadata"])["name"]); n != "" {
@@ -719,6 +716,10 @@ func (c *conv) compose(w *workload, services, top map[string]any) {
 	s["environment"] = c.env(subj, w.ns, ct)
 	if p := w.replicas; p != nil && !w.db {
 		setDeploy(s, "replicas", str(p))
+	}
+	if w.kind == "DaemonSet" && !w.db {
+		// One instance per node: a global service (#692).
+		setDeploy(s, "mode", "global")
 	}
 	if g := str(w.pod["terminationGracePeriodSeconds"]); g != "" && !w.db {
 		s["stop_grace_period"] = g + "s"
