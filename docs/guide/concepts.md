@@ -623,13 +623,13 @@ volumes:
   - {name: plugins, path: /app/plugins, seed: true}
 ```
 
-- Before the app starts, a prestart task `seed` in the app's image copies
+- Before the app starts, a prestart task `flotila-seed` in the app's image copies
   what the image has at the volume's path into the volume (`cp -a`, as
   root, so the image's owners and modes stay), only while the volume is
   empty. A volume with data is never touched; one you empty is filled
   again at the next start.
 - The image needs `sh` and `cp`; without them the task fails and the
-  deploy explains it (*Why a deploy failed* names the task `seed`). Images
+  deploy explains it (*Why a deploy failed* names the task `flotila-seed`). Images
   without a shell (distroless) cannot use it.
 - An image without that directory leaves the volume empty.
 - The [compose import](/guide/as-code#from-docker-compose) sets it for

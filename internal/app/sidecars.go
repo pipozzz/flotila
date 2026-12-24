@@ -18,7 +18,7 @@ import (
 type Sidecar struct {
 	// Name is the task's name in the group: lowercase letters, digits and
 	// single dashes, at most 20 characters; not "app" (the main task) or
-	// "depends-on" (the depends_on waiter) or "seed" (fills volumes).
+	// "depends-on" (the depends_on waiter) or "flotila-seed" (fills volumes).
 	Name  string `json:"name"`
 	Image string `json:"image"`
 	// Command replaces the image's CMD (the entrypoint stays), like a
