@@ -533,3 +533,31 @@ func TestEntrypoint(t *testing.T) {
 		t.Errorf("warnings:\n%s", all)
 	}
 }
+
+func TestVolumeSeed(t *testing.T) {
+	src := `services:
+  app:
+    image: ghcr.io/acme/app:1.0
+    volumes:
+      - plugins:/app/plugins
+      - cache:/app/cache:nocopy
+      - ./conf:/app/conf
+      - type: volume
+        source: themes
+        target: /app/themes
+        volume: {nocopy: true}
+volumes: {plugins: {}, cache: {}, themes: {}}
+`
+	pf, _, err := Convert([]byte(src), "p", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(pf.Environments["production"].Apps["app"]["services"])
+	got := string(b)
+	for _, want := range []string{`{"name":"plugins","path":"/app/plugins","seed":true}`, `{"name":"cache","path":"/app/cache"}`,
+		`{"name":"conf","path":"/app/conf"}`, `{"name":"themes","path":"/app/themes"}`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+}

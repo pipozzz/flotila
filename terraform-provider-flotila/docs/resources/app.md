@@ -534,6 +534,7 @@ Required:
 
 Optional:
 
+- `seed` (Boolean) Fill the volume with the image's files at its path whenever it is empty when an instance starts (as Docker does for a named volume). The image needs sh and cp.
 - `uid` (Number) Owner of the directory, for images running as non-root.
 
 

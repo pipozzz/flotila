@@ -22859,6 +22859,49 @@ envVarGroups:
 		}
 	})
 
+	run("volume seed", func(t *testing.T) {
+		// #673: a volume's seed fills it from the image's directory while
+		// it is empty: alpine ships /etc/apk/repositories.
+		root.t = t
+		const p = "itseed"
+		id := p + "--prod--box"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true&purge_data=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "alpine:3.20", "services": []any{map[string]any{"name": "worker", "count": 1,
+			"cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"},
+			"volumes": []any{map[string]any{"name": "apk", "path": "/etc/apk", "seed": true}}}}})
+		if v := root.must(200, "GET", "/api/apps/"+id, nil); get(v, "app", "services", 0, "volumes", 0, "seed") != true {
+			t.Fatalf("seed not stored: %v", get(v, "app", "services", 0, "volumes"))
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		var out string
+		var err error
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			if out, err = groupExecErr(nc, id, "worker", "app", "cat", "/etc/apk/repositories"); err == nil && strings.Contains(out, "alpine") || time.Now().After(deadline) {
+				break
+			}
+		}
+		if !strings.Contains(out, "alpine") {
+			t.Fatalf("/etc/apk/repositories: %q %v", out, err)
+		}
+		// A volume with data is left alone at the next start.
+		if _, err := groupExecErr(nc, id, "worker", "app", "sh", "-c", "echo mine > /etc/apk/repositories"); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		time.Sleep(5 * time.Second)
+		waitHealthy(t, root, "apps", id, 0)
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			if out, err = groupExecErr(nc, id, "worker", "app", "cat", "/etc/apk/repositories"); err == nil && out == "mine" || time.Now().After(deadline) {
+				break
+			}
+		}
+		if out != "mine" {
+			t.Fatalf("after a restart: %q %v", out, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

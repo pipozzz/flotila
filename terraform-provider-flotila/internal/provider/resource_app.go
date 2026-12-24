@@ -54,6 +54,7 @@ type volumeModel struct {
 	Name types.String `tfsdk:"name"`
 	Path types.String `tfsdk:"path"`
 	UID  types.Int64  `tfsdk:"uid"`
+	Seed types.Bool   `tfsdk:"seed"`
 }
 
 type serviceModel struct {
@@ -693,6 +694,7 @@ type apiApp struct {
 			Name string `json:"name"`
 			Path string `json:"path"`
 			UID  int64  `json:"uid,omitempty"`
+			Seed bool   `json:"seed,omitempty"`
 		} `json:"volumes,omitempty"`
 		BasicAuth []struct {
 			User string `json:"user"`
@@ -965,6 +967,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				"name": schema.StringAttribute{Required: true},
 				"path": schema.StringAttribute{Required: true},
 				"uid":  schema.Int64Attribute{Optional: true, Description: "Owner of the directory, for images running as non-root."},
+				"seed": schema.BoolAttribute{Optional: true, Description: "Fill the volume with the image's files at its path whenever it is empty when an instance starts (as Docker does for a named volume). The image needs sh and cp."},
 			}}},
 		}}}
 	resp.Schema = schema.Schema{Description: "An app: one Nomad job with one task group per service.", Attributes: attrs}
@@ -1179,6 +1182,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 			vm := map[string]any{"name": v.Name.ValueString(), "path": v.Path.ValueString()}
 			if p := intPtr(v.UID); p != nil {
 				vm["uid"] = *p
+			}
+			if v.Seed.ValueBool() {
+				vm["seed"] = true
 			}
 			vols = append(vols, vm)
 		}
@@ -1437,13 +1443,18 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm.Env = mapOf(senv, p.Env)
 		for j, v := range s.Volumes {
-			uid := types.Int64Null()
+			uid, seed := types.Int64Null(), types.BoolNull()
 			if j < len(p.Volumes) {
-				uid = optInt(v.UID, p.Volumes[j].UID)
-			} else if v.UID != 0 {
-				uid = types.Int64Value(v.UID)
+				uid, seed = optInt(v.UID, p.Volumes[j].UID), optBool(v.Seed, p.Volumes[j].Seed)
+			} else {
+				if v.UID != 0 {
+					uid = types.Int64Value(v.UID)
+				}
+				if v.Seed {
+					seed = types.BoolValue(true)
+				}
 			}
-			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid})
+			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid, Seed: seed})
 		}
 		if len(sm.Volumes) == 0 && p.Volumes != nil {
 			sm.Volumes = []volumeModel{}

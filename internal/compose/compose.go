@@ -1175,7 +1175,13 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 			v = volString(string(b))
 		}
 		src, rest, hasSrc := strings.Cut(v, ":")
-		dst, _, _ := strings.Cut(rest, ":")
+		dst, opts, _ := strings.Cut(rest, ":")
+		nocopy := slices.Contains(strings.Split(opts, ","), "nocopy")
+		if m, ok := raw.(map[string]any); ok {
+			if vo, ok := m["volume"].(map[string]any); ok && vo["nocopy"] == true {
+				nocopy = true
+			}
+		}
 		if !hasSrc {
 			anon = append(anon, src)
 			continue
@@ -1210,7 +1216,9 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 		if slices.ContainsFunc(a.svc.Volumes, func(x app.Volume) bool { return x.Path == dst }) {
 			continue
 		}
-		a.svc.Volumes = append(a.svc.Volumes, app.Volume{Name: name, Path: dst})
+		// Docker fills an empty named volume from the image (unless
+		// nocopy); a bind mount shows the host's directory instead.
+		a.svc.Volumes = append(a.svc.Volumes, app.Volume{Name: name, Path: dst, Seed: !bind && !nocopy})
 	}
 	if len(binds) > 0 {
 		c.warn(n, "bind mounts %s became empty flotila volumes: copy the data in yourself", strings.Join(binds, ", "))
@@ -1219,7 +1227,7 @@ func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
 		c.warn(n, "anonymous volumes %s dropped", strings.Join(anon, ", "))
 	}
 	if len(a.svc.Volumes) > 0 {
-		c.warn(n, "volumes start empty (data is not migrated) and pin the service to one node and one instance")
+		c.warn(n, "volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance")
 	}
 }
 

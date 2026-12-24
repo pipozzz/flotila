@@ -1161,7 +1161,12 @@ docs/guide/concepts.md); entrypoint overrides (a service's,
 sidecar's or cron entry's `entrypoint` as the Docker driver's `entrypoint`,
 release/runs/cron without their own take the first service's
 `App.BatchEntrypoint`, compose `entrypoint` mapped, Terraform
-`services.entrypoint`; `app/entrypoint.go`, docs/guide/concepts.md#entrypoint-and-command).
+`services.entrypoint`; `app/entrypoint.go`, docs/guide/concepts.md#entrypoint-and-command); volume seeding (a
+volume's `seed`: a prestart task `seed` in the app's image as root copies the
+image's directory into the volume while it is empty, mounted at
+`/flotila-seed/<name>`, pull credentials at its own task path; compose named
+volumes without `nocopy` get it; `app/volumeseed.go`, `render/volumeseed.go`,
+docs/guide/concepts.md#filling-a-volume-from-the-image).
 database health alerts (a loop under a lease measures postgres, mysql and
 mariadb at most once a minute per database through exec: client
 connections against `max_connections`, the oldest open transaction or
