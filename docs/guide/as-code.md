@@ -138,7 +138,9 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   are copied. Variables the link sets anyway (`S3_BUCKET`,
   `MEILI_MASTER_KEY` next to `MEILI_HOST` or `MEILI_URL`) leave `env` too.
 - Other services become apps: image, command (a string is split into words;
-  one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
+  one with `&&`, `|` … runs in `sh -c`), `entrypoint` (the service's
+  [entrypoint](/guide/concepts#entrypoint-and-command); an empty one with a
+  command makes the command's first word the entrypoint), env (map or list), the first HTTP
   port (its other ports become [extra ports](/guide/edge#extra-ports)
   `port-<n>`, which other services' `host:port` values then reference;
   debugger ports 9229, 5005 and 2345 are dropped), `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /

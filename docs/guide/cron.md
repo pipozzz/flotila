@@ -20,6 +20,9 @@ with the next run, recent runs, their output, **History** (30 days) and
 
 - `schedule`: five fields (minute hour day month weekday), in `time_zone`
   (an IANA name; default UTC).
+- `entrypoint` (optional) replaces the image's ENTRYPOINT for this entry;
+  without it the entry takes the first service's
+  [entrypoint](/guide/concepts#entrypoint-and-command), or the image's.
 - `command` replaces the image's CMD (the entrypoint stays). A shell line:
   `["sh", "-c", "bin/export && bin/upload"]`. Commands (of cron jobs and
   services) are passed as written: `${VAR}` is expanded by the shell inside

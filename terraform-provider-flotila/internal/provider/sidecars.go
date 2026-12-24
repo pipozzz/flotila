@@ -13,6 +13,7 @@ type sidecarModel struct {
 	Name       types.String `tfsdk:"name"`
 	Image      types.String `tfsdk:"image"`
 	Command    types.List   `tfsdk:"command"`
+	Entrypoint types.List   `tfsdk:"entrypoint"`
 	Lifecycle  types.String `tfsdk:"lifecycle"`
 	Env        types.Map    `tfsdk:"env"`
 	InheritEnv types.Bool   `tfsdk:"inherit_env"`
@@ -24,6 +25,7 @@ type apiSidecar struct {
 	Name       string            `json:"name"`
 	Image      string            `json:"image"`
 	Command    []string          `json:"command,omitempty"`
+	Entrypoint []string          `json:"entrypoint,omitempty"`
 	Lifecycle  string            `json:"lifecycle,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	InheritEnv bool              `json:"inherit_env,omitempty"`
@@ -44,6 +46,7 @@ func sidecarsSchema() schema.Attribute {
 			"name":        schema.StringAttribute{Required: true, Description: "The task's name: lowercase letters, digits and dashes, at most 20 characters; not app or depends-on."},
 			"image":       schema.StringAttribute{Required: true, Description: "The task's image (pulled with its registry's credentials)."},
 			"command":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Replaces the image's CMD, e.g. [\"sh\", \"-c\", \"...\"]."},
+			"entrypoint":  schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Replaces the image's ENTRYPOINT (and drops its CMD), e.g. [\"sh\", \"-c\"]."},
 			"lifecycle":   schema.StringAttribute{Optional: true, Description: "sidecar (default), init or post_stop."},
 			"env":         schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "The task's own env, stored in the app's spec (not secret)."},
 			"inherit_env": schema.BoolAttribute{Optional: true, Description: "Also give the task the service's env: the app's env, env groups and database links (an inherited value wins over env)."},
@@ -56,6 +59,9 @@ func sidecarsBody(ctx context.Context, scs []sidecarModel) []map[string]any {
 	var out []map[string]any
 	for _, sc := range scs {
 		m := map[string]any{"name": sc.Name.ValueString(), "image": sc.Image.ValueString()}
+		if c := strList(ctx, sc.Entrypoint); len(c) > 0 {
+			m["entrypoint"] = c
+		}
 		if c := strList(ctx, sc.Command); len(c) > 0 {
 			m["command"] = c
 		}
@@ -84,12 +90,12 @@ func sidecarsBody(ctx context.Context, scs []sidecarModel) []map[string]any {
 func sidecarsState(as []apiSidecar, prior []sidecarModel) []sidecarModel {
 	var out []sidecarModel
 	for i, sc := range as {
-		p := sidecarModel{Command: types.ListNull(types.StringType), Lifecycle: types.StringNull(), Env: types.MapNull(types.StringType),
+		p := sidecarModel{Command: types.ListNull(types.StringType), Entrypoint: types.ListNull(types.StringType), Lifecycle: types.StringNull(), Env: types.MapNull(types.StringType),
 			InheritEnv: types.BoolNull(), CPU: types.Int64Null(), MemoryMB: types.Int64Null()}
 		if i < len(prior) && prior[i].Name.ValueString() == sc.Name {
 			p = prior[i]
 		}
-		m := sidecarModel{Name: types.StringValue(sc.Name), Image: types.StringValue(sc.Image), Command: listOf(sc.Command, p.Command),
+		m := sidecarModel{Name: types.StringValue(sc.Name), Image: types.StringValue(sc.Image), Command: listOf(sc.Command, p.Command), Entrypoint: listOf(sc.Entrypoint, p.Entrypoint),
 			Lifecycle: optString(sc.Lifecycle, p.Lifecycle), Env: mapOf(sc.Env, p.Env), InheritEnv: optBool(sc.InheritEnv, p.InheritEnv),
 			CPU: optDefault(sc.CPU, sidecarDefaultCPU, p.CPU), MemoryMB: optDefault(sc.MemoryMB, sidecarDefaultMemory, p.MemoryMB)}
 		if sc.Lifecycle == "" && p.Lifecycle.ValueString() == "sidecar" {

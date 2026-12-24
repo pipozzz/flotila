@@ -24,6 +24,9 @@ type Sidecar struct {
 	// Command replaces the image's CMD (the entrypoint stays), like a
 	// service's command. Empty: the image's own.
 	Command []string `json:"command,omitempty"`
+	// Entrypoint replaces the image's ENTRYPOINT (and drops its CMD);
+	// nil = the image's.
+	Entrypoint []string `json:"entrypoint,omitempty"`
 	// Lifecycle: sidecar (default; starts before the app and runs next to
 	// it), init (runs to completion before the app starts; must exit 0) or
 	// post_stop (runs after the app stopped).
@@ -183,6 +186,9 @@ func (sv *Service) validateSidecars(pre, appID string) []error {
 				errs = append(errs, errors.New(p+"invalid command"))
 				break
 			}
+		}
+		if err := validEntrypoint(sc.Entrypoint); err != nil {
+			errs = append(errs, errors.New(p+err.Error()))
 		}
 		if len(sc.Env) > MaxSidecarEnv {
 			errs = append(errs, fmt.Errorf(p+"env: at most %d variables", MaxSidecarEnv))

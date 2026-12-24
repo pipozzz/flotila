@@ -267,6 +267,37 @@ Changes that do not touch the job (labels, say) are not deploys and are
 not listed. Builds made before flotila recorded commits, or from an
 uploaded directory, have no commit list.
 
+## Entrypoint and command
+
+A service runs its image's `ENTRYPOINT` with the image's `CMD` as its
+arguments. `command` replaces the `CMD` only; `entrypoint` replaces the
+`ENTRYPOINT`, and then Docker drops the image's `CMD` too, so `command` is
+all of its arguments:
+
+```yaml
+services:
+  - name: web
+    port: 8025
+    entrypoint: [sh, -c]                 # the image's entrypoint is the program itself
+    command: ["mkdir -p /data/mail && exec mailpit --database /data/mail/mailpit.db"]
+```
+
+- Set `entrypoint` when the image's entrypoint is the program (Mailpit,
+  Kestra), so a `command` of `sh -c …` would only become its arguments.
+- At most 32 items; omit it to keep the image's (an empty list is
+  refused). Not on a static site, which runs Caddy.
+- The release command, one-off runs and cron entries without their own
+  `entrypoint` take the first service's. An interactive run's command runs
+  through exec, without an entrypoint.
+- Sidecars have their own ([Sidecars](/guide/sidecars)).
+- Like `command`, `${VAR}` reaches the container as written: a shell in
+  the container expands it, Nomad does not.
+
+In the UI: **Entrypoint** under the service's Command in the app form;
+flotila.yaml, the deploy diff and Terraform (`services.entrypoint`) carry
+it, and the [compose import](/guide/as-code#from-docker-compose) maps
+`entrypoint`.
+
 ## Health checks
 
 Each instance's health check decides whether the edge routes to it (Consul
@@ -507,7 +538,7 @@ and shows its output; from a terminal, `flotila run` (see
 [Command line](/guide/cli#one-off-commands)).
 
 - **Non-interactive**: the command is the container's command (the
-  image's entrypoint stays); its output and exit code are kept for an
+  entrypoint of the app's first service stays, or the image's); its output and exit code are kept for an
   hour after it ends.
 - **Interactive**: the container sleeps and the command runs in it with a
   terminal (as the shell does); the run is removed when the terminal

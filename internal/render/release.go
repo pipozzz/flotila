@@ -28,6 +28,7 @@ func ReleaseJob(a *app.App, attempt string) *api.Job {
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
 	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
+	setEntrypoint(task, a.BatchEntrypoint())
 	task.SetConfig("command", literal(a.Release[0]))
 	if len(a.Release) > 1 {
 		task.SetConfig("args", literalAll(a.Release[1:]))

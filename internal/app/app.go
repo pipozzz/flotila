@@ -154,6 +154,10 @@ type Service struct {
 	// Command replaces the image's CMD (the entrypoint stays):
 	// ["bundle", "exec", "sidekiq"]. Empty = the image's own.
 	Command []string `json:"command,omitempty"`
+	// Entrypoint replaces the image's ENTRYPOINT (Docker then drops the
+	// image's CMD too, so Command is all the arguments): ["sh", "-c"].
+	// Nil = the image's own.
+	Entrypoint []string `json:"entrypoint,omitempty"`
 	// Port the service listens on for HTTP; 0 = no traffic (a worker).
 	Port    int      `json:"port,omitempty"`
 	Domains []string `json:"domains,omitempty"`
@@ -326,9 +330,12 @@ type Cron struct {
 	Schedule string `json:"schedule"`            // cron, 5 fields: "*/15 * * * *"
 	TimeZone string `json:"time_zone,omitempty"` // IANA name; default UTC
 	// Command runs instead of the image's CMD (the entrypoint stays).
-	Command  []string `json:"command"`
-	CPU      int      `json:"cpu,omitempty"`
-	MemoryMB int      `json:"memory_mb,omitempty"`
+	Command []string `json:"command"`
+	// Entrypoint replaces the image's ENTRYPOINT for this entry; nil =
+	// the first service's entrypoint, or the image's (App.BatchEntrypoint).
+	Entrypoint []string `json:"entrypoint,omitempty"`
+	CPU        int      `json:"cpu,omitempty"`
+	MemoryMB   int      `json:"memory_mb,omitempty"`
 	// Suspended keeps the definition but starts no runs (also not "run now").
 	Suspended bool `json:"suspended,omitempty"`
 	// MaxDuration (a Go duration, "30m"): a run taking longer raises the
@@ -397,6 +404,9 @@ func (c *Cron) validate() []error {
 		if strings.ContainsRune(a, 0) || len(a) > 4096 {
 			errs = append(errs, errors.New(pre+"invalid command"))
 		}
+	}
+	if err := validEntrypoint(c.Entrypoint); err != nil {
+		errs = append(errs, errors.New(pre+err.Error()))
 	}
 	if c.MemoryMB < 16 || c.CPU < 10 {
 		errs = append(errs, errors.New(pre+"memory_mb >= 16 and cpu >= 10"))
@@ -598,6 +608,9 @@ func (sv *Service) validate() []error {
 		if strings.ContainsRune(c, 0) || len(c) > 4096 {
 			errs = append(errs, errors.New(pre+"invalid command"))
 		}
+	}
+	if err := validEntrypoint(sv.Entrypoint); err != nil {
+		errs = append(errs, errors.New(pre+err.Error()))
 	}
 	seenVol := map[string]bool{}
 	for _, v := range sv.Volumes {
@@ -926,8 +939,8 @@ func (a *App) Validate() error {
 		if g.Static != nil {
 			errs = append(errs, g.Static.validate()...)
 			for _, sv := range a.Services {
-				if len(sv.Command) > 0 {
-					errs = append(errs, fmt.Errorf("service %s: a static site runs Caddy; no command", sv.Name))
+				if len(sv.Command) > 0 || sv.Entrypoint != nil {
+					errs = append(errs, fmt.Errorf("service %s: a static site runs Caddy; no command or entrypoint", sv.Name))
 				}
 			}
 		}

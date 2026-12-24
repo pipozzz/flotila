@@ -49,6 +49,7 @@ func RunJob(a *app.App, r Run) *api.Job {
 		// An entrypoint set drops the image's CMD too (Docker).
 		task.SetConfig("entrypoint", []string{"sleep", strconv.Itoa(secs)})
 	} else {
+		setEntrypoint(task, a.BatchEntrypoint())
 		task.SetConfig("command", literal(r.Command[0]))
 		if len(r.Command) > 1 {
 			task.SetConfig("args", literalAll(r.Command[1:]))

@@ -582,7 +582,7 @@
                     {:else if can.deploy(id)}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
-                {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port || s.udp_port || s.extra_ports?.length}
+                {#if s.domains?.length || s.command || s.entrypoint || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port || s.udp_port || s.extra_ports?.length}
                   <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
                     {#each s.domains ?? [] as d}<a href="https://{d}{s.path ?? ''}" target="_blank" rel="noopener" class="chip hover:text-ink" title={s.path ? `Only ${s.path} and below${s.strip_prefix ? ', the prefix stripped' : ''}` : undefined}><Icon name="globe" class="size-3" />{d}{#if s.path}<span class="text-accent">{s.path}</span>{/if}</a>{/each}
                     {#if s.tcp_port}<span class="chip mono" title="Plain TCP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge :{s.tcp_port} → :{s.port}</span>{/if}
@@ -595,6 +595,7 @@
                       {@const h = s.health}
                       <span class="chip" title="Health check every {h.interval ?? '10s'}, timeout {h.timeout ?? '3s'}{h.failures ? `, restarted after ${h.failures} failures in a row` : ''}"><Icon name="check" class="size-3" />{#if !h.type || h.type === 'http'}<span class="mono">{h.path ?? s.health_path ?? '/'}</span>{:else if h.type === 'command'}<span class="mono">{(h.command ?? []).join(' ')}</span>{:else}{h.type}{h.grpc_service ? ` ${h.grpc_service}` : ''}{/if}{#if h.failures}<span class="text-faint">· restart after {h.failures}</span>{/if}</span>
                     {:else if s.health_path}<span class="chip"><Icon name="check" class="size-3" />{s.health_path}</span>{/if}
+                    {#if s.entrypoint}<span class="chip mono" title="Entrypoint">entrypoint: {s.entrypoint.join(' ')}</span>{/if}
                     {#if s.command}<span class="chip mono">{s.command.join(' ')}</span>{/if}
                     {#each s.volumes ?? [] as v}<span class="chip"><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span></span>{/each}
                     {#each s.sidecars ?? [] as sc (sc.name)}<span class="chip" title="{sc.lifecycle === 'init' ? 'Init task: runs before the app starts and must exit 0' : sc.lifecycle === 'post_stop' ? 'Runs after the app stops' : 'Sidecar: runs next to the app'} · {sc.image}{sc.command ? ` · ${sc.command.join(' ')}` : ''} · {sc.cpu ?? 100} MHz · {sc.memory_mb ?? 128} MB{sc.inherit_env ? ' · the service\'s env' : ''}"><Icon name={sc.lifecycle === 'init' ? 'play' : sc.lifecycle === 'post_stop' ? 'pause' : 'layers'} class="size-3" />{sc.lifecycle === 'init' ? 'init' : sc.lifecycle === 'post_stop' ? 'post stop' : 'sidecar'} <span class="mono">{sc.name}</span></span>{/each}
