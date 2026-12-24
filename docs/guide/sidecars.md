@@ -47,6 +47,8 @@ PUT /api/apps/shop--production--api
   to the task like it does for the app's image.
 - `command`: replaces the image's `CMD` (its entrypoint stays), like a
   service's command. `${VAR}` reaches the container as written.
+- `entrypoint`: replaces the image's `ENTRYPOINT` (and drops its `CMD`), like
+  a [service's](/guide/concepts#entrypoint-and-command).
 - `lifecycle`:
 
   | | Runs | Nomad |

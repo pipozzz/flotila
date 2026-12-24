@@ -29,6 +29,7 @@ func sidecarTasks(a *app.App, sv *app.Service, main *api.Task) []*api.Task {
 
 func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 	t := api.NewTask(sc.Name, "docker").SetConfig("image", sc.Image)
+	setEntrypoint(t, sc.Entrypoint)
 	if len(sc.Command) > 0 {
 		t.SetConfig("command", literal(sc.Command[0]))
 		if len(sc.Command) > 1 {

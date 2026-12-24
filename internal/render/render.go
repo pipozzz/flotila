@@ -115,6 +115,14 @@ func literalAll(ss []string) []string {
 	return out
 }
 
+// setEntrypoint puts an entrypoint override on a Docker task (nil keeps
+// the image's; Docker then drops the image's CMD too).
+func setEntrypoint(t *api.Task, e []string) {
+	if e != nil {
+		t.SetConfig("entrypoint", literalAll(e))
+	}
+}
+
 // AppJob renders the app's service job: one task group per service.
 func AppJob(a *app.App) *api.Job {
 	job := api.NewServiceJob(a.ID, a.ID, "", 50)
@@ -186,6 +194,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	}
 
 	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
+	setEntrypoint(task, sv.Entrypoint)
 	if len(sv.Command) > 0 {
 		task.SetConfig("command", literal(sv.Command[0]))
 		if len(sv.Command) > 1 {
@@ -433,6 +442,11 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
 	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
+	if c.Entrypoint != nil {
+		setEntrypoint(task, c.Entrypoint)
+	} else {
+		setEntrypoint(task, a.BatchEntrypoint())
+	}
 	task.SetConfig("command", literal(c.Command[0]))
 	if len(c.Command) > 1 {
 		task.SetConfig("args", literalAll(c.Command[1:]))

@@ -1157,7 +1157,11 @@ bootstrap.sh sets the clients' `max_kill_timeout = "30m"`; deploy diff,
 export, compose `stop_grace_period`/`stop_signal`, Render
 `maxShutdownDelaySeconds`, Terraform `services.shutdown`, UI service form
 "Graceful shutdown" + chip; `app/shutdown.go`, `render/shutdown.go`,
-docs/guide/concepts.md).
+docs/guide/concepts.md); entrypoint overrides (a service's,
+sidecar's or cron entry's `entrypoint` as the Docker driver's `entrypoint`,
+release/runs/cron without their own take the first service's
+`App.BatchEntrypoint`, compose `entrypoint` mapped, Terraform
+`services.entrypoint`; `app/entrypoint.go`, docs/guide/concepts.md#entrypoint-and-command).
 database health alerts (a loop under a lease measures postgres, mysql and
 mariadb at most once a minute per database through exec: client
 connections against `max_connections`, the oldest open transaction or

@@ -872,8 +872,21 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 			}
 		}
 	}
-	if s["entrypoint"] != nil {
-		c.warn(n, "entrypoint dropped: flotila keeps the image's entrypoint (only command replaces CMD); build an image with the entrypoint you need")
+	if v, ok := s["entrypoint"]; ok && v != nil {
+		ep := c.command(n, v)
+		switch {
+		case len(ep) > 0 && ep[0] != "":
+			a.svc.Entrypoint = ep
+		case len(a.svc.Command) > 0:
+			// An empty entrypoint clears the image's: the command is the
+			// whole program then.
+			a.svc.Entrypoint, a.svc.Command = a.svc.Command[:1], a.svc.Command[1:]
+			if len(a.svc.Command) == 0 {
+				a.svc.Command = nil
+			}
+		default:
+			c.warn(n, "empty entrypoint dropped: without a command flotila keeps the image's entrypoint")
+		}
 	}
 
 	// env_file, and other fields flotila has no equivalent for.

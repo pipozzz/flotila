@@ -22724,6 +22724,49 @@ envVarGroups:
 		waitHealthy(t, root, "apps", api, 0)
 	})
 
+	run("entrypoint", func(t *testing.T) {
+		// #665: a service's entrypoint replaces the image's ENTRYPOINT;
+		// busybox has none, so the command alone ("echo …; sleep") would
+		// not start. One-off runs take the first service's entrypoint.
+		root.t = t
+		const p = "itep"
+		id := p + "--prod--ep"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		spec := func(ep any) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32,
+				"entrypoint": ep, "command": []string{"echo ep-$((6*7)) >/tmp/ep; exec sleep 3600"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec([]string{}))
+		root.must(200, "PUT", "/api/apps/"+id, spec([]string{"sh", "-c"}))
+		if v := root.must(200, "GET", "/api/apps/"+id, nil); fmt.Sprint(get(v, "app", "services", 0, "entrypoint")) != "[sh -c]" {
+			t.Fatalf("entrypoint %v", get(v, "app", "services", 0, "entrypoint"))
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		var out string
+		var err error
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			if out, err = groupExecErr(nc, id, "worker", "app", "cat", "/tmp/ep"); err == nil && out == "ep-42" || time.Now().After(deadline) {
+				break
+			}
+		}
+		if out != "ep-42" {
+			t.Fatalf("/tmp/ep: %q %v", out, err)
+		}
+		runs := "/api/apps/" + id + "/runs"
+		r := root.must(200, "POST", runs, map[string]any{"command": []string{"echo run-$((6*7)); sleep 1"}})
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			v := root.must(200, "GET", runs+"/"+fmt.Sprint(get(r, "id")), nil)
+			if st := get(v, "status"); st == "succeeded" {
+				root.logsContaining("/api/apps/"+id+"/logs?run="+fmt.Sprint(get(v, "job")), "run-42")
+				break
+			} else if st == "failed" || st == "stopped" || time.Now().After(deadline) {
+				t.Fatalf("run: %v", v)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

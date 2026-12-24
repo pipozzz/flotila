@@ -59,6 +59,7 @@ type volumeModel struct {
 type serviceModel struct {
 	Name         types.String      `tfsdk:"name"`
 	Command      types.List        `tfsdk:"command"`
+	Entrypoint   types.List        `tfsdk:"entrypoint"`
 	Port         types.Int64       `tfsdk:"port"`
 	Domains      types.List        `tfsdk:"domains"`
 	Path         types.String      `tfsdk:"path"`
@@ -673,19 +674,20 @@ type apiApp struct {
 		Role     string            `json:"role,omitempty"`
 	} `json:"databases,omitempty"`
 	Services []struct {
-		Name     string       `json:"name"`
-		Command  []string     `json:"command,omitempty"`
-		Port     int64        `json:"port,omitempty"`
-		Domains  []string     `json:"domains,omitempty"`
-		Health   string       `json:"health_path,omitempty"`
-		Count    int64        `json:"count"`
-		CPU      int64        `json:"cpu,omitempty"`
-		MemoryMB int64        `json:"memory_mb,omitempty"`
-		MemMaxMB int64        `json:"memory_max_mb,omitempty"`
-		GPU      *apiGPU      `json:"gpu,omitempty"`
-		DiskMB   int64        `json:"disk_mb,omitempty"`
-		Shutdown *apiShutdown `json:"shutdown,omitempty"`
-		Volumes  []struct {
+		Name       string       `json:"name"`
+		Command    []string     `json:"command,omitempty"`
+		Entrypoint []string     `json:"entrypoint,omitempty"`
+		Port       int64        `json:"port,omitempty"`
+		Domains    []string     `json:"domains,omitempty"`
+		Health     string       `json:"health_path,omitempty"`
+		Count      int64        `json:"count"`
+		CPU        int64        `json:"cpu,omitempty"`
+		MemoryMB   int64        `json:"memory_mb,omitempty"`
+		MemMaxMB   int64        `json:"memory_max_mb,omitempty"`
+		GPU        *apiGPU      `json:"gpu,omitempty"`
+		DiskMB     int64        `json:"disk_mb,omitempty"`
+		Shutdown   *apiShutdown `json:"shutdown,omitempty"`
+		Volumes    []struct {
 			Name string `json:"name"`
 			Path string `json:"path"`
 			UID  int64  `json:"uid,omitempty"`
@@ -809,6 +811,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 			"name":          schema.StringAttribute{Required: true},
 			"command":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
+			"entrypoint":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Replaces the image's ENTRYPOINT (the image's CMD is dropped too, so command is all its arguments), e.g. [\"sh\", \"-c\"]. Release, runs and cron entries take the first service's."},
 			"port":          schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
 			"domains":       schema.ListAttribute{Optional: true, ElementType: types.StringType},
 			"path":          schema.StringAttribute{Optional: true, Description: "A path prefix (e.g. /api) the service gets of its domains, which other services of the app or other apps of the project share at other paths; the longest matching prefix wins, a service without a path gets the rest. Not with sign_in, sleep_after, slo, redirect_from or autoscale requests_per_second."},
@@ -1052,6 +1055,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		sm := map[string]any{"name": s.Name.ValueString(), "env": map[string]string{}}
 		if env := strMap(ctx, s.Env); env != nil {
 			sm["env"] = env
+		}
+		if c := strList(ctx, s.Entrypoint); len(c) > 0 {
+			sm["entrypoint"] = c
 		}
 		if c := strList(ctx, s.Command); len(c) > 0 {
 			sm["command"] = c
@@ -1346,10 +1352,10 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
+			p = serviceModel{Command: types.ListNull(types.StringType), Entrypoint: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
 		}
 		sm := serviceModel{
-			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
+			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Entrypoint: listOf(s.Entrypoint, p.Entrypoint), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort), UDPPort: optInt(s.UDPPort, p.UDPPort),
 			MemoryMaxMB:  optInt(s.MemMaxMB, p.MemoryMaxMB),

@@ -196,7 +196,7 @@
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? ((s.volumes ?? []).length ? 1 : 2), domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
-    cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
+    cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command), entrypoint: formatCommand(s.entrypoint),
     memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
     gpu: { on: !!s.gpu, count: s.gpu?.count ?? 1, vendor: s.gpu?.vendor ?? '', model: s.gpu?.model ?? '' },
     disk: { on: !!s.disk_mb, mb: s.disk_mb || 1024 },
@@ -245,7 +245,7 @@
     // so an edited service keeps its keys unless replaced or removed.
     senv: { keys: [], mode: 'replace', text: '' },
     // Sidecar, init and post_stop tasks (sidecars); env as KEY=value lines.
-    sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image, command: formatCommand(x.command), lifecycle: x.lifecycle || 'sidecar',
+    sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image, command: formatCommand(x.command), entrypoint: formatCommand(x.entrypoint), lifecycle: x.lifecycle || 'sidecar',
       env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: !!x.inherit_env, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128 })),
     // A custom health check (health): type, timing, restarts.
     hc: { on: !!s.health, type: s.health ? (s.health.type || 'http') : (s.port || s.name === undefined ? 'http' : 'command'), path: s.health?.path ?? s.health_path ?? '/',
@@ -288,7 +288,7 @@
   let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
   const cronRow = (c = {}) => ({
     key: ++seq, name: c.name ?? '', schedule: c.schedule ?? '0 3 * * *', time_zone: c.time_zone ?? '',
-    command: formatCommand(c.command), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
+    command: formatCommand(c.command), entrypoint: formatCommand(c.entrypoint), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
     max_duration: c.max_duration ?? '', grace: c.grace ?? '',
   })
   // A Go duration ("90s", "1h30m") in seconds; NaN when it is not one.
@@ -720,6 +720,8 @@
       }
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
+      const ep = parseCommand(s.entrypoint)
+      if (ep.length) o.entrypoint = ep
       if (s.start_timeout) o.start_timeout = s.start_timeout
       const hc = s.hc
       if (hc.on) {
@@ -814,8 +816,8 @@
       if (s.senv.mode === 'clear') o.env = {}
       else if (s.senv.mode === 'replace') o.env = Object.fromEntries(parseEnv(s.senv.text).map((r) => [r.k, r.v]))
       if (s.sc.length) o.sidecars = s.sc.map((x) => {
-        const cmd = parseCommand(x.command), env = Object.fromEntries(parseEnv(x.env).map((r) => [r.k, r.v]))
-        return { name: x.name.trim(), image: x.image.trim(), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
+        const cmd = parseCommand(x.command), ep = parseCommand(x.entrypoint), env = Object.fromEntries(parseEnv(x.env).map((r) => [r.k, r.v]))
+        return { name: x.name.trim(), image: x.image.trim(), ...(ep.length ? { entrypoint: ep } : {}), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
           ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb }
       })
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
@@ -833,6 +835,7 @@
     })
     b.cron = cron.map((c) => ({
       name: c.name, schedule: c.schedule.trim().replace(/\s+/g, ' '), command: parseCommand(c.command),
+      ...(parseCommand(c.entrypoint).length ? { entrypoint: parseCommand(c.entrypoint) } : {}),
       cpu: +c.cpu, memory_mb: +c.memory_mb, ...(c.time_zone.trim() ? { time_zone: c.time_zone.trim() } : {}), ...(c.on ? {} : { suspended: true }),
       ...(c.max_duration.trim() ? { max_duration: c.max_duration.trim() } : {}), ...(c.grace.trim() ? { grace: c.grace.trim() } : {}),
     }))
@@ -1393,8 +1396,13 @@
                   <Field label="CPU" id="s{s.key}-cpu"><Stepper id="s{s.key}-cpu" bind:value={s.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
                   <Field label="Memory" id="s{s.key}-mem" hint={s.memmax.on ? 'Reserved: what scheduling, quotas and costs count.' : ''}><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
                   <div class="sm:col-span-2">
-                    <Field label="Command" id="s{s.key}-cmd" optional hint="Empty = the image's CMD. The entrypoint stays.">
+                    <Field label="Command" id="s{s.key}-cmd" optional hint={s.entrypoint.trim() ? 'The arguments of the entrypoint (the image\'s CMD is dropped).' : 'Empty = the image\'s CMD. The entrypoint stays.'}>
                       <input id="s{s.key}-cmd" class="input mono" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} autocomplete="off" />
+                    </Field>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <Field label="Entrypoint" id="s{s.key}-ep" optional hint="Empty = the image's ENTRYPOINT. Set it when the image's entrypoint is the program itself, e.g. sh -c with the script as the command.">
+                      <input id="s{s.key}-ep" class="input mono" bind:value={s.entrypoint} placeholder="sh -c" autocomplete="off" />
                     </Field>
                   </div>
                   <div class="grid gap-2.5 sm:col-span-2">
@@ -2170,6 +2178,7 @@
                             <input class="input mono" type="number" min="10" bind:value={x.cpu} aria-label="CPU (MHz)" title="CPU reserved (MHz)" />
                             <input class="input mono" type="number" min="16" bind:value={x.memory_mb} aria-label="Memory (MB)" title="Memory reserved and its limit (MB)" />
                           </div>
+                          <input class="input mono mt-2" bind:value={x.entrypoint} placeholder="Entrypoint (default: the image's), e.g. sh -c" aria-label="Entrypoint of {x.name || 'the task'}" autocomplete="off" />
                           <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={x.env} spellcheck="false" aria-label="Env of {x.name || 'the task'}"
                             placeholder="KEY=value lines: the task's own env, stored in the app's spec (not secret)"></textarea>
                           <label class="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={x.inherit} class="accent-accent" />Also the service's env: the app's env, env groups and database links (secrets stay in Nomad variables)</label>
@@ -2294,6 +2303,11 @@
                 <div class="sm:col-span-2">
                   <Field label="Command" id="c{c.key}-cmd" error={err(`c${i}.command`)} hint="Runs instead of the image's CMD (the entrypoint stays).">
                     <input id="c{c.key}-cmd" class="input mono" bind:value={c.command} placeholder="bin/rails db:cleanup" autocomplete="off" aria-invalid={!!err(`c${i}.command`)} />
+                  </Field>
+                </div>
+                <div class="sm:col-span-2">
+                  <Field label="Entrypoint" id="c{c.key}-ep" optional hint="Empty = the first service's entrypoint, or the image's.">
+                    <input id="c{c.key}-ep" class="input mono" bind:value={c.entrypoint} placeholder="sh -c" autocomplete="off" />
                   </Field>
                 </div>
                 <Field label="CPU" id="c{c.key}-cpu"><Stepper id="c{c.key}-cpu" bind:value={c.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>

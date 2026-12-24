@@ -110,13 +110,14 @@ func TestConvert(t *testing.T) {
 			"apps.app.databases.0.env_parts.hostport": "DB_HOST",
 			"apps.app.services.0.volumes.0.name":      "media",
 			"apps.app.services.0.volumes.1":           nil, // .:/code and the docker socket are dropped
+			"apps.app.services.0.entrypoint.0":        "/entrypoint.sh",
 			"apps.site.image":                         nil,
 			"apps.site.source.repo":                   "https://github.com/acme/site.git",
 			"apps.site.source.ref":                    "v2",
 			"apps.site.source.context":                "web",
 			"databases.db.kind":                       "postgres",
 			"databases.db.version":                    nil,
-		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "entrypoint dropped", "Docker socket", "PostGIS",
+		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "Docker socket", "PostGIS",
 			"bind mount .:/code dropped", "bind mounts ./media became empty", "POSTGRES_PASSWORD_FILE"}},
 
 		{file: "memory.yml", want: map[string]any{
@@ -470,5 +471,41 @@ func TestExtraPorts(t *testing.T) {
 		if !strings.Contains(all, w) {
 			t.Errorf("no warning %q in\n%s", w, all)
 		}
+	}
+}
+
+func TestEntrypoint(t *testing.T) {
+	src := `services:
+  a:
+    image: busybox:1.37
+    entrypoint: ["sh", "-c"]
+    command: ["echo hi && sleep 1d"]
+  b:
+    image: busybox:1.37
+    entrypoint: ""
+    command: httpd -f -p 8080
+  c:
+    image: busybox:1.37
+    entrypoint: []
+`
+	pf, warns, err := Convert([]byte(src), "p", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := func(name string) string {
+		b, _ := json.Marshal(pf.Environments["production"].Apps[name]["services"])
+		return string(b)
+	}
+	if s := svc("a"); !strings.Contains(s, `"command":["echo hi \u0026\u0026 sleep 1d"]`) || !strings.Contains(s, `"entrypoint":["sh","-c"]`) {
+		t.Errorf("a: %s", s)
+	}
+	if s := svc("a"); !strings.Contains(s, `"command":["-f","-p","8080"]`) || !strings.Contains(s, `"entrypoint":["httpd"]`) {
+		t.Errorf("b: %s", s)
+	}
+	if s := svc("a"); !strings.Contains(s, `{"name":"c"}`) {
+		t.Errorf("c: %s", s)
+	}
+	if all := strings.Join(warns, "\n"); !strings.Contains(all, "empty entrypoint dropped") {
+		t.Errorf("warnings:\n%s", all)
 	}
 }
