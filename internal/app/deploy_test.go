@@ -96,6 +96,7 @@ func TestServiceKindModel(t *testing.T) {
 		{DBLink{Kind: "rabbitmq", Env: "AMQP_URL"}, "AMQP_MANAGEMENT_URL"},
 		{DBLink{Kind: "qdrant", Env: "QDRANT_URL"}, "QDRANT_API_KEY"},
 		{DBLink{Kind: "qdrant", Env: "VECTORS_URL"}, "VECTORS_API_KEY"},
+		{DBLink{Kind: "clickhouse", Env: "CLICKHOUSE_URL"}, "CLICKHOUSE_NATIVE_URL"},
 	} {
 		var got []string
 		for _, e := range c.l.Companions() {

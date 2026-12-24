@@ -91,6 +91,8 @@ func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
 		rabbitManagement(tg, task, d.ID)
 	case "qdrant":
 		qdrantGRPC(tg, task, d.ID)
+	case "clickhouse":
+		clickhouseNative(tg, task, d.ID)
 	case "redpanda":
 		// The proxy listener: published for the control plane's tunnel
 		// (flotila proxy), not registered in Consul.
@@ -337,6 +339,25 @@ func qdrantGRPC(tg *api.TaskGroup, task *api.Task, id string) {
 	})
 }
 
+// clickhouseNative publishes ClickHouse's native TCP port (label
+// "native") and registers it as its own Consul service for links'
+// CLICKHOUSE_NATIVE_URL and flotila proxy -native.
+func clickhouseNative(tg *api.TaskGroup, task *api.Task, id string) {
+	tg.Networks[0].DynamicPorts = append(tg.Networks[0].DynamicPorts, api.Port{Label: "native", To: app.ClickHouseNativePort})
+	task.SetConfig("ports", []string{"db", "native"})
+	tg.Services = append(tg.Services, &api.Service{
+		Name:      app.NativeService(id),
+		PortLabel: "native",
+		Provider:  "consul",
+		Tags:      []string{DBTag, "flotila.kind=clickhouse-native"},
+		Checks: []api.ServiceCheck{{
+			Type:     "tcp",
+			Interval: CheckInterval,
+			Timeout:  3 * time.Second,
+		}},
+	})
+}
+
 //go:embed garage_setup.sh
 var garageSetup string
 
@@ -549,6 +570,10 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 		"region":   fmt.Sprintf("%q", app.S3Region),
 		// mechanism: redpanda's SASL mechanism.
 		"mechanism": fmt.Sprintf("%q", app.RedpandaMechanism),
+		// native_*: ClickHouse's native protocol, inside a range over
+		// its own service (app.PartService).
+		"native_url":      fmt.Sprintf(`printf "clickhouse://%s:%%s@%%s:%%d/%s" %s .Address .Port`, dbUser, dbName, pw),
+		"native_hostport": `printf "%s:%d" .Address .Port`,
 	}
 	return url, parts
 }
@@ -571,17 +596,26 @@ func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
 		}
+		// line writes one variable; a part of another service (the
+		// native protocol's) ranges over that service.
+		line := func(env, part, expr string) {
+			if svc := app.PartService(l.DB, part); svc != "" {
+				fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n{{ end }}", svc, env, expr)
+				return
+			}
+			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", env, expr)
+		}
 		for _, c := range l.Companions() {
 			if c[1] == "management" { // the management API's own service
 				fmt.Fprintf(&b, `{{ range service %q }}%s={{ printf "http://%s:%%s@%%s:%%d" %s .Address .Port | toJSON }}
 {{ end }}`, app.ManagementService(l.DB), c[0], app.DBUser, parts["password"])
 				continue
 			}
-			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", c[0], parts[c[1]])
+			line(c[0], c[1], parts[c[1]])
 		}
 		for _, part := range slices.Sorted(maps.Keys(l.EnvParts)) {
 			if expr, ok := parts[part]; ok && part != "region" && part != "mechanism" {
-				fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.EnvParts[part], expr)
+				line(l.EnvParts[part], part, expr)
 			}
 		}
 		b.WriteString("{{ end }}")

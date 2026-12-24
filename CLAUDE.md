@@ -136,7 +136,10 @@ a generated Dockerfile with Caddy, `app/static.go`, `render/static.go`; or an up
 directory, `flotila deploy -dir`, `server/uploads.go`; `source.upload`: no repository, built only from uploads; `flotila init` detects the stack and a database, writes flotila.yaml, creates project/db/app, `cmd/flotila/init.go`) and
 databases (postgres with one optional extension: pgvector, PostGIS or TimescaleDB, `app.ExtensionImages`, mysql, mariadb, mongodb, libsql,
 redis, valkey (redis's code paths via `app.RedisLike`, binaries from
-`app.RedisCLI`/`RedisServer`, `REDIS_URL`), clickhouse on dynamic host volumes, restic backups, restore and clone (retention daily/weekly/monthly, `backup.copy`
+`app.RedisCLI`/`RedisServer`, `REDIS_URL`), clickhouse (HTTP; the native
+protocol as the Consul service `<id>--native`, links' `CLICKHOUSE_NATIVE_URL`,
+parts `native_*` via `app.KindParts`/`PartService`, `flotila proxy -native`)
+on dynamic host volumes, restic backups, restore and clone (retention daily/weekly/monthly, `backup.copy`
 into the cluster's second repository, `server/backupcopy.go`);
 services on the same model: s3 object storage via Garage with a setup task
 (backed up with rclone) and a storage browser (buckets, folders, upload, download,

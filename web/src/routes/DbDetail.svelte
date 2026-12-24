@@ -373,6 +373,7 @@
           {#if creds}
             <dl class="mt-3 space-y-2 text-[13px]">
               {#if creds.url}<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pl-3 pr-1"><code class="min-w-0 flex-1 truncate">{mask(creds.url)}</code><Copy text={creds.url} label="Copy URL" /></div>{/if}
+              {#if creds.native_url}<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pl-3 pr-1"><code class="min-w-0 flex-1 truncate">{mask(creds.native_url)}</code><Copy text={creds.native_url} label="Copy native URL" /></div>{/if}
               {#if creds.management_url}<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pl-3 pr-1"><code class="min-w-0 flex-1 truncate">{mask(creds.management_url)}</code><Copy text={creds.management_url} label="Copy management URL" /></div>{/if}
               {#each credFields.filter((f) => creds[f.key]) as f (f.key)}
                 {#if f.secret}

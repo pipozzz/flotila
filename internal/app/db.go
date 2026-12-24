@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -106,6 +107,40 @@ const RabbitMQManagementPort = 15672
 // ManagementService is the Consul service of a RabbitMQ service's
 // management API (links' RABBITMQ_MANAGEMENT_URL, backups, restores).
 func ManagementService(id string) string { return id + "--management" }
+
+// ClickHouseNativePort is ClickHouse's native TCP protocol port (clients
+// such as clickhouse-go and golang-migrate's clickhouse driver); the job
+// publishes it as the port label "native" and registers it in Consul as
+// NativeService.
+const ClickHouseNativePort = 9000
+
+// NativeService is the Consul service of a ClickHouse service's native
+// TCP protocol (links' CLICKHOUSE_NATIVE_URL, flotila proxy -native).
+func NativeService(id string) string { return id + "--native" }
+
+// KindParts are the link parts (DBLink.EnvParts keys, references'
+// DBRefParts) only some kinds have, each read from a Consul service of
+// its own (PartService).
+var KindParts = map[string][]string{"clickhouse": {"native_url", "native_hostport"}}
+
+// PartService is the Consul service a kind-specific part is read from
+// ("" for the parts of the link's own service).
+func PartService(db, part string) string {
+	if strings.HasPrefix(part, "native_") {
+		return NativeService(db)
+	}
+	return ""
+}
+
+// ValidateParts checks the link's env_parts against its kind (filled in).
+func (l DBLink) ValidateParts() error {
+	for _, part := range slices.Sorted(maps.Keys(l.EnvParts)) {
+		if !slices.Contains(LinkParts, part) && !slices.Contains(KindParts[l.Kind], part) {
+			return fmt.Errorf("database %q: env_parts: %s has no part %q", l.DB, l.Kind, part)
+		}
+	}
+	return nil
+}
 
 // KindNames lists the kinds in the order the docs and errors give them.
 var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "valkey", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq", "qdrant", "redpanda"}
@@ -581,6 +616,8 @@ type DBLink struct {
 //   - rabbitmq: RABBITMQ_URL → RABBITMQ_MANAGEMENT_URL (the management
 //     API with the credentials, part "management")
 //   - qdrant: QDRANT_URL → QDRANT_API_KEY
+//   - clickhouse: CLICKHOUSE_URL → CLICKHOUSE_NATIVE_URL (the native TCP
+//     protocol, clickhouse://, part "native_url")
 //   - redpanda: KAFKA_BROKERS (host:port) → KAFKA_USERNAME,
 //     KAFKA_PASSWORD, KAFKA_SASL_MECHANISM (part "mechanism")
 func (l DBLink) Companions() [][2]string {
@@ -609,6 +646,8 @@ func (l DBLink) Companions() [][2]string {
 		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_MANAGEMENT_URL", "management"}}
 	case "qdrant":
 		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_API_KEY", "password"}}
+	case "clickhouse":
+		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_NATIVE_URL", "native_url"}}
 	case "redpanda":
 		p := l.Env
 		for _, suf := range []string{"_BOOTSTRAP_SERVERS", "_BROKERS", "_URL"} {

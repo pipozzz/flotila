@@ -111,7 +111,7 @@ const devUsage = `
              [-level L] [-q TEXT] [-trace ID] [-scope S] [-range R] [-n lines] [-json]
              [-save NAME [-shared]] | -list   central logs of many apps; saved searches
   flotila exec    -a APP [-s service] [-i instance] [-task T]   a shell in a running instance
-  flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N] [-management] [-grpc]
+  flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N] [-management] [-grpc] [-native]
                                                a local port tunnelled to a database
                                                (TARGET project/environment/db) or an
                                                app's service (…/app[/service]) through

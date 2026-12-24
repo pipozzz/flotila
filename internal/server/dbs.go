@@ -195,7 +195,18 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 			out["grpc_url"] = "http://" + addr
 		}
 	}
+	if d.Kind == "clickhouse" {
+		if addr := s.dbPortAddress(name, app.MemberGroup(d.Primary), "native"); addr != "" {
+			out["native_url"] = clickhouseNativeURL(pw, addr, app.EngineDB(d.Kind, d.Name))
+			out["native_address"] = addr
+		}
+	}
 	writeJSON(w, out)
+}
+
+// clickhouseNativeURL is the clickhouse:// URL of the native protocol.
+func clickhouseNativeURL(pw, addr, db string) string {
+	return fmt.Sprintf("clickhouse://%s:%s@%s/%s", app.DBUser, pw, addr, db)
 }
 
 // credentialsOf is what a client needs, per kind; addr (ip:port) may be "".
@@ -891,6 +902,9 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 		}
 		l.Kind, l.Name = d.Kind, d.Name
 		if err := l.ValidateRole(); err != nil {
+			return nil, err
+		}
+		if err := l.ValidateParts(); err != nil {
 			return nil, err
 		}
 		if l.Env == "" {

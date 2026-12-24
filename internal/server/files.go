@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -80,10 +79,9 @@ func (r *envResolver) fileText(rf *app.ResolvedFile, content string, pw map[stri
 			if d == nil {
 				return "", fmt.Errorf("%s: no app or database %q in %s/%s", at, ref.Name, r.top.Project, r.top.Environment)
 			}
-			part, ok := app.DBRefParts[ref.Key]
-			if !ok && ref.Key != app.Kinds[d.Kind].EnvVar {
-				keys := append(slices.Sorted(maps.Keys(app.DBRefParts)), app.Kinds[d.Kind].EnvVar)
-				return "", fmt.Errorf("%s: database %q has no %s (it has %s)", at, ref.Name, ref.Key, strings.Join(keys, ", "))
+			part, ok := app.DBRefPart(d.Kind, ref.Key)
+			if !ok {
+				return "", fmt.Errorf("%s: database %q has no %s (it has %s)", at, ref.Name, ref.Key, strings.Join(app.DBRefKeys(d.Kind), ", "))
 			}
 			if pw[d.ID], err = r.s.store.DBPassword(d.ID); err != nil {
 				return "", err

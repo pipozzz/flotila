@@ -130,11 +130,7 @@ func (s *Server) references(project, env string) (*referencesView, error) {
 		if d == nil {
 			continue
 		}
-		keys := slices.Sorted(maps.Keys(app.DBRefParts))
-		if ev := app.Kinds[d.Kind].EnvVar; ev != "" && !slices.Contains(keys, ev) {
-			keys = append(keys, ev)
-		}
-		v.Databases = append(v.Databases, refDB{Name: d.Name, Kind: d.Kind, Keys: keys})
+		v.Databases = append(v.Databases, refDB{Name: d.Name, Kind: d.Kind, Keys: app.DBRefKeys(d.Kind)})
 	}
 	stores, err := s.store.ListSecretStores(project)
 	if err != nil {

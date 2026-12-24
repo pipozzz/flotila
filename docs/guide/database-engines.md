@@ -117,6 +117,21 @@ underscores (`events-db` → `events_db`; ClickHouse's entrypoint does not
 quote names), and `app` may create more. The default memory is 1536 MB:
 ClickHouse starts with less but runs out on larger queries.
 
+<div v-pre>
+
+Clients of ClickHouse's native TCP protocol (clickhouse-go, golang-migrate's
+`clickhouse` driver, `clickhouse-client`) get `CLICKHOUSE_NATIVE_URL` next
+to it: `clickhouse://app:<password>@<address>/<database>`, port 9000 inside
+the container, registered as the Consul service `<id>--native`. A link
+named otherwise derives it (`OLAP_URL` → `OLAP_NATIVE_URL`); `env_parts`
+take `native_hostport` (and `native_url`), references
+`${{olap.NATIVE_URL}}` and `${{olap.NATIVE_HOSTPORT}}`, and
+`flotila proxy … -native` tunnels it to local port 9000. A ClickHouse
+service created before this release gets the port on its next save (an
+edit, a restart from the UI, or `PATCH` of any field).
+
+</div>
+
 Backups dump each table over HTTP: its `CREATE` statement and its rows in
 ClickHouse's `Native` format, one file per table in the restic snapshot
 (unchanged tables are stored once). Views and materialized views keep their

@@ -57,7 +57,7 @@ var completions = map[string]*compSpec{
 		"search": {flags: "saved= save= shared list scope=apps|platform|all p=project e=env app= s= level=error|warn|info q= trace= range=15m|1h|6h|24h|7d n= json"},
 	}},
 	"exec":  {flags: "a=app s= i= task="},
-	"proxy": {flags: "p= bind= i= pool member= management grpc", args: []string{"target"}},
+	"proxy": {flags: "p= bind= i= pool member= management grpc native", args: []string{"target"}},
 	"cp":    {flags: "max= q task=", args: []string{"file", "file"}},
 	"env": {flags: "a=app s= g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":     {flags: "p=project json", args: []string{"env", "env"}},

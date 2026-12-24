@@ -308,6 +308,7 @@ flotila proxy shop/production/db -pool     # the connection pooler (6432)
 flotila proxy shop/production/db -member 1 # a replica instead of the primary
 flotila proxy shop/production/jobs -management  # a rabbitmq service's management UI (15672)
 flotila proxy shop/production/vectors -grpc      # a qdrant service's gRPC API (6334; REST: 6333)
+flotila proxy shop/production/olap -native       # a clickhouse service's native protocol (9000; HTTP: 8123)
 flotila proxy shop/production/events       # a redpanda broker on 127.0.0.1:9092 (always 9092)
 flotila proxy shop/production/web/api      # an app's service (8080 locally)
 ```

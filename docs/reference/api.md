@@ -1478,7 +1478,8 @@ GET    /api/dbs/{id}/proxy       websocket: a TCP tunnel to the database (deploy
                                  (closed after 30 min idle). ?member=N another member (default
                                  the primary), ?pool=true the pooler, ?management=true a rabbitmq
                                  service's management API and UI, ?grpc=true a qdrant
-                                 service's gRPC API (422 for other kinds), ?alloc=<id> one instance;
+                                 service's gRPC API, ?native=true a clickhouse service's native
+                                 TCP protocol (422 for other kinds), ?alloc=<id> one instance;
                                  redpanda: the broker's proxy listener, which advertises
                                  127.0.0.1:9092 (the tunnel's local end must be that port)
 GET    /api/apps/{id}/proxy      the same to an app's service (?service=, default the first
@@ -1885,6 +1886,7 @@ DELETE /api/dbs/{id}/temp-credentials/{user}   revoke: drop the user, end its se
                                  (redis: password; nats: user, password; rabbitmq: user,
                                  password, vhost, management_url; libsql: token;
                                  meilisearch: master_key; qdrant: api_key, grpc_url;
+                                 clickhouse: also native_url (clickhouse://), native_address;
                                  redpanda: user, password, sasl_mechanism, brokers (host:port);
                                  s3: access_key_id,
                                  secret_access_key, bucket, region)

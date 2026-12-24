@@ -65,7 +65,7 @@ database page shows its backups, metrics and a SQL console.
 | `libsql` | `v0.24.33` | `ghcr.io/tursodatabase/libsql-server` | `LIBSQL_URL` (`http://`) + `LIBSQL_AUTH_TOKEN` |
 | `redis` | `7.4-alpine` | `redis` | `REDIS_URL` |
 | `valkey` | `9.2-alpine` | `valkey/valkey` | `REDIS_URL` (`redis://`) |
-| `clickhouse` | `26.8-alpine` | `clickhouse/clickhouse-server` | `CLICKHOUSE_URL` (`http://`) |
+| `clickhouse` | `26.8-alpine` | `clickhouse/clickhouse-server` | `CLICKHOUSE_URL` (`http://`) + `CLICKHOUSE_NATIVE_URL` (`clickhouse://`) |
 | `s3` | `v2.6.0` | `dxflrs/garage` | `S3_ENDPOINT` (`http://`) + keys, bucket, region |
 | `meilisearch` | `v1.60` | `getmeili/meilisearch` | `MEILI_URL` (`http://`) + `MEILI_MASTER_KEY` |
 | `nats` | `2.15-alpine` | `nats` | `NATS_URL` (`nats://`) |
