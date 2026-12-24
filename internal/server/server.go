@@ -93,13 +93,14 @@ type Server struct {
 	metricsTok      string
 	metricsTokAt    time.Time
 
-	sched   schedulerCache       // Nomad's scheduler configuration (memorymax.go)
-	devices deviceCache          // the nodes' devices (gpu.go)
-	archs   archCache            // the nodes' architectures per pool (platforms.go)
-	proxies proxyCache           // trusted proxies and IP refusals (clientaddr.go)
-	sessPol sessionPolicyCache   // the session policy (sessionpolicy.go)
-	tfPol   twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
-	feats   featureCache         // what is set up, for /api/system (features.go)
+	sched      schedulerCache       // Nomad's scheduler configuration (memorymax.go)
+	devices    deviceCache          // the nodes' devices (gpu.go)
+	archs      archCache            // the nodes' architectures per pool (platforms.go)
+	imgInspect imageInspectCache    // image configs read from registries (imageinspect.go)
+	proxies    proxyCache           // trusted proxies and IP refusals (clientaddr.go)
+	sessPol    sessionPolicyCache   // the session policy (sessionpolicy.go)
+	tfPol      twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
+	feats      featureCache         // what is set up, for /api/system (features.go)
 
 	// The registry's project users reconcile (registry_projects.go).
 	regUsers registryUsersClock
@@ -384,6 +385,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cluster", s.need(A, s.cluster))
 	mux.HandleFunc("GET /api/health/checks", s.need(A, s.getHealthChecks))
 	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
+	mux.HandleFunc("GET /api/images/inspect", s.needAny(D, s.getImageInspect)) // an image's config: ports, volumes, user, health (?image=&project=)
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
 	mux.HandleFunc("GET /api/cluster/control-plane", s.need(A, s.controlPlane)) // this replica's metrics
 	mux.HandleFunc("POST /api/cluster/join", s.need(A, s.joinCommand))

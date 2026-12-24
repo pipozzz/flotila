@@ -228,6 +228,7 @@ var routeScopes = map[string]string{
 	"POST /api/seal":                                    scopeRead,
 	"GET /api/policies":                                 scopeRead,
 	"GET /api/pools":                                    scopeRead,
+	"GET /api/images/inspect":                           scopeRead,
 	"GET /api/pricing":                                  scopeRead,
 	"GET /api/projects":                                 scopeRead,
 	"GET /api/projects/{project}":                       scopeRead,

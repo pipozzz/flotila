@@ -106,7 +106,7 @@ func TestMCPProtocol(t *testing.T) {
 			t.Fatalf("schema of %v", tl)
 		}
 	}
-	for _, n := range []string{"list_apps", "deploy", "set_env", "list_events", "compare_environments", "promote", "clone_app", "pause_app", "resume_app", "bulk_apps", "db_schema", "db_explain", "search"} {
+	for _, n := range []string{"list_apps", "deploy", "set_env", "list_events", "compare_environments", "promote", "clone_app", "pause_app", "resume_app", "bulk_apps", "db_schema", "db_explain", "search", "inspect_image"} {
 		if !names[n] {
 			t.Fatalf("tools/list lacks %s: %v", n, names)
 		}

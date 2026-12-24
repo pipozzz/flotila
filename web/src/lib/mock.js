@@ -4745,6 +4745,30 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     for (const c of checks) counts[c.status]++
     return { checked: new Date().toISOString(), status: counts.fail ? 'fail' : counts.warn ? 'warn' : 'ok', counts, checks }
   }
+  if (p === '/api/images/inspect') {
+    // A few well-known images; anything else is a plain image without facts.
+    const image = url.searchParams.get('image') ?? ''
+    const base = image.split('@')[0].replace(/:[^/:]*$/, '').split('/').pop()
+    if (base === 'missing') throw Object.assign(new Error(`image ${image} not found in its registry`), { status: 404 })
+    const known = {
+      ghost: { user: 'node', exposed_ports: ['2368/tcp'], volumes: ['/var/lib/ghost/content'], working_dir: '/var/lib/ghost' },
+      nginx: { exposed_ports: ['80/tcp'], stop_signal: 'SIGQUIT' },
+      'uptime-kuma': { exposed_ports: ['3001/tcp'], volumes: ['/app/data'], healthcheck: { test: ['CMD-SHELL', 'curl -f http://localhost:3001/ || exit 1'], interval: 60 } },
+      grafana: { user: '472', exposed_ports: ['3000/tcp'], volumes: ['/var/lib/grafana'] },
+    }[base] ?? { user: '1000', exposed_ports: ['8080/tcp'] }
+    const hints = { port: 0, volumes: known.volumes ?? [], runs_as_root: false, summary: [] }
+    for (const ep of known.exposed_ports ?? []) { const [n, proto] = ep.split('/'); if (proto === 'tcp' && !hints.port) hints.port = +n }
+    const user = (known.user ?? '').split(':')[0]
+    if (!user || user === 'root' || user === '0') hints.runs_as_root = true
+    else if (/^\d+$/.test(user)) hints.uid = +user
+    const m = /(?:curl|wget)[^|;&]*?https?:\/\/(?:localhost|127\.0\.0\.1)(?::(\d+))?(\/[^\s'"|;&]*)?/.exec((known.healthcheck?.test ?? []).slice(1).join(' '))
+    if (m) { hints.health_path = m[2] || '/'; if (m[1]) hints.health_port = +m[1] }
+    if (hints.port) hints.summary.push(`port ${hints.port}`)
+    for (const v of hints.volumes) hints.summary.push(`volume ${v}`)
+    hints.summary.push(hints.runs_as_root ? 'runs as root' : hints.uid !== undefined ? `runs as uid ${hints.uid}` : `runs as user ${user}`)
+    if (hints.health_path) hints.summary.push(`health check ${hints.health_path}`)
+    return { image, digest: 'sha256:' + 'ab'.repeat(32), platform: 'linux/amd64', platforms: ['linux/amd64', 'linux/arm64'], size: 52428800, ...known, hints }
+  }
   if (p === '/api/pools') {
     const by = { default: { name: 'default', nodes: 0, ready: 0 } }
     for (const n of cluster.nodes) {

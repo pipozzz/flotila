@@ -45,6 +45,7 @@ gets.
 |---|---|---|
 | `whoami` | viewer | the token's user, role and projects |
 | `search` | viewer | projects, environments, apps, services, domains, databases, status pages, checks (users and teams for admins) by name, best first |
+| `inspect_image` | deployer | an image's ports, volumes, user, health check and env names from its registry, with hints for an app |
 | `list_projects` | viewer | projects, environments, counts |
 | `list_apps` | viewer | apps (optionally of one project or environment) with image, domains, status, services |
 | `get_app` | viewer | an app's definition and env variable names |

@@ -23013,6 +23013,40 @@ envVarGroups:
 		}
 	})
 
+	run("image inspect", func(t *testing.T) {
+		// GET /api/images/inspect reads an image's config from its registry
+		// (an in-process one with basic auth and stored credentials).
+		root.t = t
+		reg := regtest.New()
+		defer reg.Close()
+		reg.User, reg.Pass = "itimg", "itimgpass"
+		root.must(200, "PUT", "/api/registries/"+reg.Host(), map[string]any{"username": "itimg", "password": "itimgpass"})
+		defer root.call("DELETE", "/api/registries/"+reg.Host(), nil)
+		cfg := []byte(`{"os":"linux","architecture":"amd64","config":{"User":"1000","ExposedPorts":{"3000/tcp":{}},"Volumes":{"/data":{}},"Env":["TOKEN=s3cret"],"Healthcheck":{"Test":["CMD-SHELL","wget -qO- http://localhost:3000/up || exit 1"]}}}`)
+		d := reg.PutBlob(cfg)
+		reg.PutImage("acme/tool", "2", fmt.Appendf(nil, `{"schemaVersion":2,"config":{"digest":%q,"size":%d},"layers":[{"size":100}]}`, d, len(cfg)))
+		img := reg.Host() + "/acme/tool:2"
+		v := root.must(200, "GET", "/api/images/inspect?image="+url.QueryEscape(img), nil)
+		if get(v, "user") != "1000" || fmt.Sprint(get(v, "volumes")) != "[/data]" || get(v, "hints", "port") != float64(3000) ||
+			get(v, "hints", "uid") != float64(1000) || get(v, "hints", "health_path") != "/up" {
+			t.Fatalf("inspect: %v", v)
+		}
+		if b, _ := json.Marshal(v); strings.Contains(string(b), "s3cret") {
+			t.Fatalf("env value leaked: %s", b)
+		}
+		root.must(404, "GET", "/api/images/inspect?image="+url.QueryEscape(reg.Host()+"/acme/none:1"), nil)
+		root.must(400, "GET", "/api/images/inspect?image=has%20space", nil)
+		// A deployer of one project may not name another project.
+		root.must(200, "PUT", "/api/projects/itimg", map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/itimg", nil)
+		root.must(200, "PUT", "/api/users/itimgdep", map[string]any{"role": "deployer", "projects": []string{"itimg"}})
+		defer root.call("DELETE", "/api/users/itimgdep", nil)
+		tok := root.must(200, "POST", "/api/users/itimgdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(200, "GET", "/api/images/inspect?project=itimg&image="+url.QueryEscape(img), nil)
+		dep.must(403, "GET", "/api/images/inspect?project=other&image="+url.QueryEscape(img), nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

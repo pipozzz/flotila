@@ -172,6 +172,14 @@ as its own request; see [Bulk actions](/guide/bulk-actions).
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+### What an image says
+
+`flotila image inspect IMAGE` prints an image's config as the cluster reads
+it from the registry: digest, platform, size, user, ports, volumes,
+entrypoint and command, env names and what an app would take from it
+([details](/guide/concepts#what-the-image-says)). `-json` prints the whole
+answer, `-p PROJECT` is needed for images of the build registry.
+
 ### Live usage (top)
 
 `flotila top` shows a table of services and databases that redraws every
