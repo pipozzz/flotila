@@ -13,6 +13,37 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-24
+
+More apps fit: a service can listen on more than one port, templates can
+ask for an edge port without knowing a free one, and ClickHouse speaks
+its native protocol to linked apps.
+
+### Breaking / action needed
+
+- ClickHouse services created before this release get the native
+  protocol's port on their next save (an edit or any `PATCH`); until then
+  linked apps have no `CLICKHOUSE_NATIVE_URL`.
+
+### Added
+
+- A service's `extra_ports` (`[{name, port, tcp_port?, udp_port?}]`, up to
+  10): each its own Consul service `<app>-<svc>--<name>`, reached by
+  `${{app.svc--name.HOSTPORT}}` (and `HOST`, `PORT`, `INTERNAL_URL`),
+  optionally published at the edge as TCP or UDP; no domain or health
+  check of its own. Compose import maps a service's other published ports
+  to them; the references picker lists them; Extra ports in the service
+  form; Terraform `services.extra_ports` (#659).
+- `tcp_port: auto` / `udp_port: auto` for a service's and an extra port's
+  edge ports: the save keeps the port the setting had or picks the lowest
+  free one of 10000-10999, so templates deploy more than once; apps saved
+  as templates keep their edge ports as `auto` (#659).
+- ClickHouse's native TCP protocol: the Consul service `<id>--native`,
+  links' `CLICKHOUSE_NATIVE_URL` (`clickhouse://`), `env_parts`
+  `native_hostport`/`native_url`, references `${{db.NATIVE_URL}}` and
+  `NATIVE_HOSTPORT`, `native_url` in the credentials and
+  `flotila proxy -native` (#658).
+
 ## [0.34.0] - 2026-12-24
 
 Apps that work together, made easier: a service can wait for another
@@ -1021,7 +1052,9 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/pipozzz/flotila/releases/tag/v0.35.0
+[0.34.0]: https://github.com/pipozzz/flotila/releases/tag/v0.34.0
 [0.33.0]: https://github.com/pipozzz/flotila/releases/tag/v0.33.0
 [0.32.0]: https://github.com/pipozzz/flotila/releases/tag/v0.32.0
 [0.31.0]: https://github.com/pipozzz/flotila/releases/tag/v0.31.0
