@@ -12,6 +12,9 @@ namespace "default" {
 
 namespace "flotila-system" {
   policy = "write"
+  # aliases of service volumes for their backups, restores and volume
+  # usage (plugin flotila-alias, render/volumealias.go)
+  capabilities = ["host-volume-create", "host-volume-delete", "host-volume-read"]
   variables {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
@@ -74,4 +77,19 @@ host_volume "*-data" {
 }
 host_volume "*-data-*" {
   policy = "write"
+}
+
+# Platform jobs in flotila-system: aliases of the services' volumes
+# (flotila-vol-<volume ID>, read-only for backups and read-write for a
+# restore) and of each node's volumes directory (flotila-volumes-<node>,
+# volume usage), made by the flotila-alias plugin; the Docker socket for
+# the log collector and CrowdSec agents (bootstrap.sh's host volume).
+host_volume "flotila-vol-*" {
+  policy = "write"
+}
+host_volume "flotila-volumes-*" {
+  policy = "write"
+}
+host_volume "flotila-docker" {
+  policy = "read"
 }

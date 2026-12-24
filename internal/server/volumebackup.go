@@ -17,10 +17,12 @@ import (
 // restore that stops the service, restores its volumes and starts it
 // again (the build reconcile loop ends it, finishVolumeRestore).
 
-// volumeLocs finds the node and host path of every service volume. The
-// volumes exist: putApp creates them before syncing the backup.
+// volumeLocs finds the node and host path of every service volume, and
+// its alias where the node has the alias plugin (made here when missing).
+// The volumes exist: putApp creates them before syncing the backup.
 func (s *Server) volumeLocs(a *app.App) ([]render.VolumeLoc, error) {
 	var out []render.VolumeLoc
+	var aliases map[string]*api.HostVolumeStub // read once, when needed
 	for _, sv := range a.Services {
 		for _, v := range sv.Volumes {
 			name := a.VolumeName(sv.Name, v.Name)
@@ -38,7 +40,18 @@ func (s *Server) volumeLocs(a *app.App) ([]render.VolumeLoc, error) {
 			if hv.HostPath == "" {
 				return nil, fmt.Errorf("volume %s of service %s is not ready yet (%s)", v.Name, sv.Name, hv.State)
 			}
-			out = append(out, render.VolumeLoc{Service: sv.Name, Volume: v.Name, NodeID: hv.NodeID, HostPath: hv.HostPath})
+			alias := ""
+			if s.nodeHasAlias(hv.NodeID) {
+				if aliases == nil {
+					if aliases, err = s.systemVolumes(); err != nil {
+						return nil, err
+					}
+				}
+				if alias, err = s.volumeAlias(aliases, hv.ID, hv.NodeID, hv.HostPath); err != nil {
+					return nil, fmt.Errorf("volume %s of service %s: %w", v.Name, sv.Name, err)
+				}
+			}
+			out = append(out, render.VolumeLoc{Service: sv.Name, Volume: v.Name, NodeID: hv.NodeID, HostPath: hv.HostPath, Alias: alias})
 		}
 	}
 	return out, nil

@@ -26,6 +26,9 @@ type RerenderRun struct {
 	Skipped []string  `json:"skipped"`         // a run in progress: tried again later
 	Failed  []string  `json:"failed"`          // "<job>: <error>"
 	Error   string    `json:"error,omitempty"` // the run itself could not list the records
+	// Aliases: the nodes with the flotila-alias plugin when it ran (a
+	// hash); a new one renders volume backups again.
+	Aliases string `json:"aliases,omitempty"`
 }
 
 func (s *Store) RerenderRun() (*RerenderRun, error) {

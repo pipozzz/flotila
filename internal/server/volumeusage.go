@@ -80,10 +80,7 @@ func (s *Server) volumeUsageOnce(now time.Time) {
 		slog.Warn("volume usage: list volumes", "err", err)
 		return
 	}
-	byNode := map[string][]render.VolumeMount{}
-	for _, v := range vols {
-		byNode[v.NodeID] = append(byNode[v.NodeID], render.VolumeMount{Name: v.Name, HostPath: v.HostPath})
-	}
+	byNode, aliases := s.volumeMounts(vols)
 	st.Requested, st.Error = false, ""
 	if len(byNode) == 0 { // nothing to measure: records of volumes gone go too
 		s.storeVolumeUsage(st, vols, nil, nil, now)
@@ -92,7 +89,7 @@ func (s *Server) volumeUsageOnce(now time.Time) {
 		return
 	}
 	id := render.VolumeUsageJobID(now)
-	if _, _, err := s.nomad.Jobs().Register(render.VolumeUsageJob(id, s.volumeUsageImage, byNode), sysW); err != nil {
+	if _, _, err := s.nomad.Jobs().Register(render.VolumeUsageJob(id, s.volumeUsageImage, byNode, aliases), sysW); err != nil {
 		slog.Warn("volume usage: register", "err", err)
 		st.Error, st.Last = "the measuring job could not be registered: "+err.Error(), now
 		s.store.PutVolumeUsageState(st, idx)
@@ -104,9 +101,47 @@ func (s *Server) volumeUsageOnce(now time.Time) {
 	}
 }
 
+// volumeMounts groups the volumes by node, each with its directory in the
+// alias of its node's volumes directory where the node has the alias plugin
+// (aliases: node → alias). Aliases of volumes gone are removed here.
+func (s *Server) volumeMounts(vols []hostVolume) (map[string][]render.VolumeMount, map[string]string) {
+	byNode := map[string][]render.VolumeMount{}
+	aliases := map[string]string{}
+	dirs := map[string]string{}
+	ids, nodes := map[string]bool{}, map[string]bool{}
+	existing, err := s.systemVolumes()
+	if err != nil {
+		slog.Warn("volume usage: list aliases", "err", err)
+	}
+	for _, v := range vols {
+		ids[v.ID], nodes[v.NodeID] = true, true
+		if _, seen := dirs[v.NodeID]; !seen && existing != nil {
+			name, dir, err := s.nodeVolumesAlias(existing, v.NodeID)
+			if err != nil {
+				slog.Warn("volume usage: alias of the volumes directory", "node", v.NodeID, "err", err)
+			}
+			if name != "" && err == nil {
+				aliases[v.NodeID] = name
+			}
+			dirs[v.NodeID] = dir
+		}
+		m := render.VolumeMount{Name: v.Name, HostPath: v.HostPath}
+		if aliases[v.NodeID] != "" {
+			m.Dir = volumeDir(dirs[v.NodeID], v.HostPath)
+		}
+		byNode[v.NodeID] = append(byNode[v.NodeID], m)
+	}
+	if existing != nil {
+		if err := s.pruneAliases(ids, nodes); err != nil {
+			slog.Warn("volume usage: remove aliases of volumes gone", "err", err)
+		}
+	}
+	return byNode, aliases
+}
+
 // hostVolume is a ready dynamic host volume with its node and host path.
 type hostVolume struct {
-	Name, NodeID, HostPath string
+	ID, Name, NodeID, HostPath string
 }
 
 // hostVolumes lists the ready host volumes of the default namespace with
@@ -125,7 +160,7 @@ func (s *Server) hostVolumes() ([]hostVolume, error) {
 		if err != nil || hv == nil || hv.HostPath == "" || strings.ContainsAny(hv.HostPath, ":\n") {
 			continue
 		}
-		out = append(out, hostVolume{Name: st.Name, NodeID: st.NodeID, HostPath: hv.HostPath})
+		out = append(out, hostVolume{ID: st.ID, Name: st.Name, NodeID: st.NodeID, HostPath: hv.HostPath})
 	}
 	return out, nil
 }

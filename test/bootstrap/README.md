@@ -22,6 +22,8 @@ test/bootstrap/upgrade-release.sh    # alone: two servers on release FROM (0.26.
                                      # then to the checkout, while a probe requests an app through the edge
 test/bootstrap/fresh.sh              # alone: three servers as a new user builds them (backups, registry,
                                      # an uploaded site built and run on every node, edge, --rotate-token)
+test/bootstrap/hostbinds.sh          # alone: one node without Docker bind mounts: a volume backed up and
+                                     # restored through its alias, volume usage, --host-binds (LOGS_MAX_DISK_MB=1000 on a small disk)
 test/bootstrap/single.sh             # alone (not after up.sh): one node with only a public address:
                                      # preflight, single-node mode on flotila0, summary, restart, --private-ip
 ```

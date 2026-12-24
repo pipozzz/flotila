@@ -30,6 +30,9 @@ var ownTaskNetwork = regexp.MustCompile(`^container:[a-z0-9-]+-\$\{NOMAD_ALLOC_I
 type hostAllow struct {
 	// binds: absolute host paths it may bind-mount, and why.
 	binds map[string]string
+	// volumes: platform host volumes it may claim (a name, or a prefix
+	// ending in "-"), and why.
+	volumes map[string]string
 	// build: BuildKit's task (rootless BuildKit needs seccomp and
 	// AppArmor off; the host network only by the platform's own option).
 	build, hostNetwork bool
@@ -56,6 +59,9 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 		for vname, v := range tg.Volumes {
 			if v == nil || v.Type != "host" {
 				t.Errorf("%s: group volume %s: type %q (only Nomad host volumes)", name, vname, v.Type)
+				continue
+			}
+			if allowedVolume(allow.volumes, v.Source) {
 				continue
 			}
 			// The control plane's ACL policy mounts only these.
@@ -99,6 +105,15 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 			}
 		}
 	}
+}
+
+func allowedVolume(allow map[string]string, source string) bool {
+	for k := range allow {
+		if source == k || strings.HasSuffix(k, "-") && strings.HasPrefix(source, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // hostileApp sets every field of an app that reaches a task: images,
@@ -155,14 +170,24 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 	checkHostAccess(t, "build (dev)", BuildJob(a, "b1", "main", BuildOpts{Registry: "127.0.0.1:5000", HostNetwork: true}), hostAllow{build: true, hostNetwork: true})
 	a.Source = nil
 
-	// Volume backups bind the volumes' host paths, which Nomad reports
-	// for the app's own volumes (never a path from the app).
-	locs := []VolumeLoc{{Service: "web", Volume: "data", NodeID: "n1", HostPath: "/opt/nomad/host_volumes/1"}}
-	vols := hostAllow{binds: map[string]string{"/opt/nomad/host_volumes/1": "the app's own volume, from Nomad"}}
-	checkHostAccess(t, "volume backup", VolumeBackupJob(a, locs), vols)
-	checkHostAccess(t, "volume restore", VolumeRestoreJob(a, "r1", "abcdef12", "web", locs), vols)
+	// Volume backups claim the aliases of the app's own volumes (the
+	// flotila-alias plugin), never a path from the app.
+	aliases := hostAllow{volumes: map[string]string{
+		"flotila-vol-":     "aliases of the app's own volumes (flotila-alias plugin)",
+		"flotila-volumes-": "the node's volumes directory, read-only (volume usage)"}}
+	locs := []VolumeLoc{{Service: "web", Volume: "data", NodeID: "n1", HostPath: "/opt/nomad/host_volumes/1", Alias: AliasVolumeName("1")}}
+	checkHostAccess(t, "volume backup", VolumeBackupJob(a, locs), aliases)
+	checkHostAccess(t, "volume restore", VolumeRestoreJob(a, "r1", "abcdef12", "web", locs), aliases)
 	checkHostAccess(t, "volume usage", VolumeUsageJob(VolumeUsageJobID(time.Unix(100, 0)), "", map[string][]VolumeMount{
-		"n1": {{Name: "shop--prod--web.data-data", HostPath: "/opt/nomad/host_volumes/1"}}}), vols)
+		"n1": {{Name: "shop--prod--web.data-data", HostPath: "/opt/nomad/host_volumes/1", Dir: "1"}}}, map[string]string{"n1": NodeVolumesName("n1")}), aliases)
+	// On a node without the plugin (bootstrap.sh not run again there), they
+	// bind the volumes' host paths, which Nomad reports.
+	locs[0].Alias = ""
+	vols := hostAllow{binds: map[string]string{"/opt/nomad/host_volumes/1": "the app's own volume, from Nomad"}}
+	checkHostAccess(t, "volume backup (bind)", VolumeBackupJob(a, locs), vols)
+	checkHostAccess(t, "volume restore (bind)", VolumeRestoreJob(a, "r1", "abcdef12", "web", locs), vols)
+	checkHostAccess(t, "volume usage (bind)", VolumeUsageJob(VolumeUsageJobID(time.Unix(100, 0)), "", map[string][]VolumeMount{
+		"n1": {{Name: "shop--prod--web.data-data", HostPath: "/opt/nomad/host_volumes/1"}}}, nil), vols)
 
 	// Backup kind "volume" (a host path, from before service volumes):
 	// only a global admin sets its path (server.hostPathBackupAllowed).
@@ -238,9 +263,11 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 		checkHostAccess(t, n, j, none)
 	}
 	// CrowdSec's agents read the edge's access log from Docker (edge
-	// nodes only; installed by a global admin from the Edge page).
+	// nodes only; installed by a global admin from the Edge page): the host
+	// volume flotila-docker, or a bind of the socket on older nodes.
 	checkHostAccess(t, "crowdsec agent", CrowdSecAgent(CrowdSecOpts{Image: "crowdsecurity/crowdsec:v1"}),
-		hostAllow{binds: map[string]string{"/var/run/docker.sock": "reads the edge containers' logs, read-only"}})
+		hostAllow{binds: map[string]string{"/var/run/docker.sock": "reads the edge containers' logs, read-only (older nodes)"},
+			volumes: map[string]string{DockerVolume: "reads the edge containers' logs, read-only"}})
 }
 
 // The audit itself catches what it is for.

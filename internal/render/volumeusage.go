@@ -10,9 +10,11 @@ import (
 )
 
 // Volume usage: a batch job in the system namespace measures the dynamic
-// host volumes with du, one task group per node with the volumes' host
-// paths bind-mounted read-only (like volume backups: the running services
-// hold the Nomad claims). Each group prints, read back from its log:
+// host volumes with du, one task group per node with the alias of the
+// node's volumes directory claimed read-only (NodeVolumesName; like volume
+// backups: the running services hold the volumes' claims), or the volumes'
+// host paths bind-mounted read-only on a node without the alias plugin.
+// Each group prints, read back from its log:
 //
 //	@@vol <volume name> <KiB>       (for each volume; "?" when du failed)
 //	@@disk <total KiB> <available KiB>   (the filesystem holding them)
@@ -25,14 +27,17 @@ func VolumeUsageJobID(t time.Time) string {
 	return fmt.Sprintf("%s%d", VolumeUsageJobPrefix, t.Unix())
 }
 
-// VolumeMount is a host volume to measure: its name and host path.
+// VolumeMount is a host volume to measure: its name and host path. Dir is
+// its directory's name in the node's volumes directory when the node's
+// alias (VolumeUsageJob's aliases) holds it; "" binds the host path.
 type VolumeMount struct {
-	Name, HostPath string
+	Name, HostPath, Dir string
 }
 
 // VolumeUsageJob measures the volumes of each node (node ID → volumes).
-// image "" is the restic image (alpine: du and df).
-func VolumeUsageJob(id, image string, byNode map[string][]VolumeMount) *api.Job {
+// aliases: node ID → the alias of its volumes directory, for the volumes
+// with a Dir. image "" is the restic image (alpine: du and df).
+func VolumeUsageJob(id, image string, byNode map[string][]VolumeMount, aliases map[string]string) *api.Job {
 	if image == "" {
 		image = resticImage
 	}
@@ -54,22 +59,33 @@ func VolumeUsageJob(id, image string, byNode map[string][]VolumeMount) *api.Job 
 		tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
 		tg.Constraints = []*api.Constraint{{LTarget: "${node.unique.id}", Operand: "=", RTarget: node}}
 		tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(10)}
-		var binds, names []string
+		alias := aliases[node]
+		var binds, pairs []string
 		for _, v := range vols {
+			if v.Dir != "" && alias != "" {
+				pairs = append(pairs, v.Name+":/hv/"+v.Dir)
+				continue
+			}
 			binds = append(binds, v.HostPath+":/v/"+v.Name+":ro")
-			names = append(names, v.Name)
+			pairs = append(pairs, v.Name+":/v/"+v.Name)
 		}
-		script := `for n in ` + strings.Join(names, " ") + `; do
-  k=$(du -sk "/v/$n" 2>/dev/null | tail -n 1 | cut -f 1)
-  echo "@@vol $n ${k:-?}"
+		first := pairs[0][strings.Index(pairs[0], ":")+1:]
+		script := `for p in ` + strings.Join(pairs, " ") + `; do
+  k=$(du -sk "${p#*:}" 2>/dev/null | tail -n 1 | cut -f 1)
+  echo "@@vol ${p%%:*} ${k:-?}"
 done
-df -kP "/v/` + names[0] + `" | awk 'NR==2 {print "@@disk " $2 " " $4}'
+df -kP "` + first + `" | awk 'NR==2 {print "@@disk " $2 " " $4}'
 exit 0`
 		t := api.NewTask("du", "docker").
 			SetConfig("image", image).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{literal(script)}).
-			SetConfig("volumes", binds)
+			SetConfig("args", []string{literal(script)})
+		if len(binds) > 0 {
+			t.SetConfig("volumes", binds)
+		}
+		if alias != "" && len(binds) < len(vols) {
+			aliasMount(tg, t, "volumes", alias, "/hv", true)
+		}
 		t.Resources = &api.Resources{CPU: ptr(100), MemoryMB: ptr(64)}
 		// The output is a few lines; Nomad's default logs (10 x 10 MB) would
 		// not fit in the group's small disk.

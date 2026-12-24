@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 )
 
@@ -81,6 +82,45 @@ func TestVolumeRestoreJob(t *testing.T) {
 	for _, g := range AppJob(a).TaskGroups {
 		if want := map[string]int{"web": 1, "worker": 0, "cron": 2}[*g.Name]; *g.Count != want {
 			t.Errorf("%s count %d, want %d", *g.Name, *g.Count, want)
+		}
+	}
+}
+
+// With the alias plugin on the node, backups claim each volume's alias
+// read-only at the same path (snapshots keep /data/<service>/<volume>) and
+// restores read-write; no host path is bind-mounted.
+func TestVolumeJobsAlias(t *testing.T) {
+	a := volumeApp()
+	locs := []VolumeLoc{
+		{Service: "worker", Volume: "a", NodeID: "n2", HostPath: "/opt/v/a1", Alias: AliasVolumeName("a1")},
+		{Service: "worker", Volume: "b", NodeID: "n2", HostPath: "/opt/v/b1", Alias: AliasVolumeName("b1")},
+	}
+	for _, c := range []struct {
+		name     string
+		tg       *api.TaskGroup
+		readOnly bool
+		mode     string
+	}{
+		{"backup", VolumeBackupJob(a, locs).TaskGroups[0], true, "single-node-reader-only"},
+		{"restore", VolumeRestoreJob(a, "r1", "abcdef12", "worker", locs).TaskGroups[0], false, "single-node-multi-writer"},
+	} {
+		task := c.tg.Tasks[0]
+		if _, ok := task.Config["volumes"]; ok {
+			t.Errorf("%s: binds %v", c.name, task.Config["volumes"])
+		}
+		v := c.tg.Volumes["vol-b"]
+		if len(c.tg.Volumes) != 2 || v == nil || v.Type != "host" || v.Source != "flotila-vol-b1" || v.ReadOnly != c.readOnly || v.AccessMode != c.mode {
+			t.Errorf("%s: volumes %+v", c.name, c.tg.Volumes)
+		}
+		var dests []string
+		for _, m := range task.VolumeMounts {
+			dests = append(dests, *m.Volume+"="+*m.Destination)
+			if *m.ReadOnly != c.readOnly {
+				t.Errorf("%s: mount %s read-only %v", c.name, *m.Volume, *m.ReadOnly)
+			}
+		}
+		if strings.Join(dests, " ") != "vol-a=/data/worker/a vol-b=/data/worker/b" {
+			t.Errorf("%s: mounts %v", c.name, dests)
 		}
 	}
 }

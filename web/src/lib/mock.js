@@ -4679,6 +4679,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       { id: 'registry', category: 'platform', title: 'Build registry', status: 'ok', finding: 'registry.example.com answers (401)', docs: '/guide/builds' },
       { id: 'token', category: 'security', title: 'Control plane token', status: 'ok', finding: 'workload identity (the task\'s own token)', docs: '/guide/install' },
       { id: 'two_factor', category: 'security', title: 'Two-factor sign-in of admins', status: 'warn', finding: '1 of 2 admins sign in with a password alone: ops', items: ['ops'], hint: 'turn on two-factor sign-in (Account page: an authenticator app or a passkey)', docs: '/guide/sign-in' },
+      { id: 'host_binds', category: 'security', title: 'Bind mounts of host paths', status: 'ok', finding: 'no job can bind-mount host paths on the 3 nodes', docs: '/guide/hardening#bind-mounts' },
       { id: 'schema', category: 'platform', title: 'Data schema', status: 'ok', finding: 'schema v60, flotila dev, writable', docs: '/guide/upgrading' },
     ]
     // A fresh cluster: one node, no domains, backups and registry not set up.

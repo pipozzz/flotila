@@ -1704,7 +1704,12 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   capabilities, devices, host namespaces or absolute bind mounts;
   `internal/render/hostaccess_test.go` walks every job kind, a platform
   exception goes into its allow list with a reason. Never give the control
-  plane write, exec or variables in `flotila-ops`.
+  plane write, exec or variables in `flotila-ops`. Nodes refuse Docker
+  bind mounts of host paths (bootstrap.sh, unless `--host-binds`): what a
+  platform job needs from the host comes as a Nomad host volume named in
+  `deploy/acl/flotila-cp.hcl` (aliases of the `flotila-alias` plugin,
+  `flotila-docker`; `render/volumealias.go`), with a bind fallback only for
+  nodes not set up again (#589, docs/guide/hardening.md#bind-mounts).
 - **Host volumes** are created with the `mkdir` plugin on the node with the
   most free CPU/memory (`roomiestNode`), and the job follows its volume.
 - **Health checks** send `X-Forwarded-Proto: https` (apps that redirect to

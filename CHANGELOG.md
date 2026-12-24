@@ -15,6 +15,13 @@ the full text with links to the docs.
 
 ### Breaking / action needed
 
+- **Run bootstrap.sh again on every node** (same flags). It turns off bind
+  mounts of host paths in Nomad's Docker plugin (#589): a token that may
+  register jobs can no longer mount the node's files. Until a node runs the
+  new bootstrap.sh, flotila's jobs keep using bind mounts there; the health
+  check **Bind mounts of host paths** lists such nodes.
+- Apps with the old backup kind `volume` (a host path) need
+  `--host-binds` on the node with the path, or a move to kind `volumes`.
 - Raft snapshots are now encrypted to an operator key (#590). Run
   `bootstrap.sh` of this release again on the first node: it makes a key
   pair, prints the private key once and writes it to
@@ -26,6 +33,11 @@ the full text with links to the docs.
 
 ### Added
 
+- Volume backups, restores and volume usage reach the services' volumes
+  through aliases (the `flotila-alias` host volume plugin bootstrap.sh
+  installs) instead of bind mounts, without stopping the services; the log
+  collector and CrowdSec agents get the Docker socket from the host volume
+  `flotila-docker`. Health check `host_binds` (#589).
 - Raft snapshots encrypted with age (X25519) before restic stores them,
   so the backup repository's password, which the control plane holds,
   no longer opens Nomad's ACL tokens (#590). The public key lives in the

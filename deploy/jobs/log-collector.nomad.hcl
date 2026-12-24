@@ -16,10 +16,12 @@
 #   }
 #
 # Containers without them (not started by such a client) are skipped.
-# Reading the Docker API needs the Docker socket (read-only bind mount;
-# the docker plugin's volumes must be enabled, as bootstrap.sh does): the
-# socket gives this task control of Docker on its node, like the Nomad
-# client itself has.
+# Reading the Docker API needs the Docker socket: the host volume
+# flotila-docker on nodes bootstrap.sh sets up (meta flotila_docker_volume,
+# group collector-docker-volume), a read-only bind mount on older ones
+# (group collector; their docker plugin allows bind mounts). Each node runs
+# one of the two. The socket gives this task control of Docker on its node,
+# like the Nomad client itself has.
 #
 # Delivery: lines wait in memory while the store is away (restarts,
 # moves); beyond the buffer the newest are dropped. Vector remembers what
@@ -51,7 +53,31 @@ job "flotila-log-collector" {
   type        = "system"
   meta = { flotila = "log-collector" }
 
-  group "collector" {
+  dynamic "group" {
+    for_each = {
+      "collector"               = { volume = false, socket = "/var/run/docker.sock" }
+      "collector-docker-volume" = { volume = true, socket = "/run/flotila-docker/docker.sock" }
+    }
+    labels   = [g.key]
+    iterator = g
+
+    content {
+    constraint {
+      attribute = "${meta.flotila_docker_volume}"
+      operator  = g.value.volume ? "=" : "is_not_set"
+      value     = g.value.volume ? "true" : ""
+    }
+
+    dynamic "volume" {
+      for_each = g.value.volume ? ["docker"] : []
+      labels   = [volume.value]
+      content {
+        type        = "host"
+        source      = "flotila-docker"
+        read_only   = true
+      }
+    }
+
     task "vector" {
       driver = "docker"
 
@@ -59,7 +85,16 @@ job "flotila-log-collector" {
         image        = var.image
         network_mode = "host"
         args         = ["--config", "/local/vector.yaml", "--config", "/local/drains.json"]
-        volumes      = ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+        volumes      = g.value.volume ? [] : ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+      }
+
+      dynamic "volume_mount" {
+        for_each = g.value.volume ? ["docker"] : []
+        content {
+          volume      = volume_mount.value
+          destination = "/run/flotila-docker"
+          read_only   = true
+        }
       }
 
       env {
@@ -85,7 +120,7 @@ job "flotila-log-collector" {
         sources:
           docker:
             type: docker_logs
-            docker_host: unix:///var/run/docker.sock
+            docker_host: unix://${g.value.socket}
             include_labels: ["com.hashicorp.nomad.job_name"]
           vector_metrics:
             type: internal_metrics
@@ -196,6 +231,7 @@ job "flotila-log-collector" {
         cpu    = 100
         memory = 128
       }
+    }
     }
   }
 }

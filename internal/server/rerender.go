@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -182,6 +185,29 @@ func rerenderDue(last *store.RerenderRun, now time.Time) bool {
 	return retry && now.Sub(last.Last) >= rerenderRetry
 }
 
+// aliasFingerprint hashes the IDs of the nodes with the flotila-alias
+// plugin ("" for none): bootstrap.sh adding it to a node changes how that
+// node's volume backups are rendered (render/volumealias.go). ok is false
+// when the nodes could not be read.
+func (s *Server) aliasFingerprint() (string, bool) {
+	stubs, _, err := s.nomad.Nodes().List(&api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return "", false
+	}
+	var ids []string
+	for _, n := range stubs {
+		if s.nodeHasAlias(n.ID) {
+			ids = append(ids, n.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return "", true
+	}
+	sort.Strings(ids)
+	sum := sha256.Sum256([]byte(strings.Join(ids, ",")))
+	return hex.EncodeToString(sum[:8]), true
+}
+
 // rerenderOnce re-renders every platform job when due, or now when
 // forced (by: the admin who asked).
 func (s *Server) rerenderOnce(now time.Time, force bool, by string) (*store.RerenderRun, error) {
@@ -192,7 +218,11 @@ func (s *Server) rerenderOnce(now time.Time, force bool, by string) (*store.Rere
 	if err != nil {
 		return nil, err
 	}
-	if !force && !rerenderDue(last, now) {
+	aliases, aliasesOK := s.aliasFingerprint()
+	due := func(last *store.RerenderRun) bool {
+		return rerenderDue(last, now) || aliasesOK && aliases != last.Aliases
+	}
+	if !force && !due(last) {
 		return last, nil
 	}
 	if held, err := s.store.TakeRerenderLease(replicaID, now, now.Add(rerenderLease)); err != nil {
@@ -201,11 +231,14 @@ func (s *Server) rerenderOnce(now time.Time, force bool, by string) (*store.Rere
 		return last, errRerenderBusy
 	}
 	if !force { // another replica may have just finished
-		if last, err = s.store.RerenderRun(); err != nil || !rerenderDue(last, now) {
+		if last, err = s.store.RerenderRun(); err != nil || !due(last) {
 			return last, err
 		}
 	}
-	run := &store.RerenderRun{Version: Version, Last: now, By: by, Updated: []string{}, Skipped: []string{}, Failed: []string{}}
+	if !aliasesOK {
+		aliases = last.Aliases
+	}
+	run := &store.RerenderRun{Version: Version, Last: now, By: by, Updated: []string{}, Skipped: []string{}, Failed: []string{}, Aliases: aliases}
 	jobs, failed, err := s.platformJobs()
 	if err != nil {
 		run.Error = err.Error()
