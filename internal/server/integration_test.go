@@ -22802,6 +22802,63 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	run("container options", func(t *testing.T) {
+		// #666: a service's container block: user, working_dir, init,
+		// hostname, /dev/shm, a tmpfs, ulimits and extra hosts reach the
+		// running container; root and loopback hosts are refused.
+		root.t = t
+		const p = "itctr"
+		id := p + "--prod--box"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		spec := func(ctr map[string]any) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 64,
+				"command": []string{"sh", "-c", `while true; do echo "uid=$(id -u) gid=$(id -g) pwd=$(pwd) pid1=$(cat /proc/1/comm) host=$(hostname)` +
+					` shm=$(df -k /dev/shm | awk 'NR==2{print $2}') tmp=$(df -k /tmp/cache | awk 'NR==2{print $1"/"$2}') nofile=$(ulimit -n)` +
+					` hosts=$(grep -c 'db.internal' /etc/hosts)"; sleep 3; done`},
+				"container": ctr}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"user": "root"}))
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"extra_hosts": []string{"db.internal:127.0.0.1"}}))
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"tmpfs": []any{map[string]any{"path": "/proc/x"}}}))
+		root.must(200, "PUT", "/api/apps/"+id, spec(map[string]any{"user": "1000:1000", "working_dir": "/srv/app/", "init": true,
+			"hostname": "Box", "shm_size_mb": 256, "tmpfs": []any{map[string]any{"path": "/tmp/cache", "size_mb": 32}},
+			"ulimits": map[string]any{"nofile": "4096"}, "extra_hosts": []string{"db.internal=10.1.2.3"}}))
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(v, "app", "services", 0, "container", "working_dir") != "/srv/app" || get(v, "app", "services", 0, "container", "hostname") != "box" ||
+			get(v, "app", "services", 0, "container", "ulimits", "nofile") != "4096:4096" ||
+			get(v, "app", "services", 0, "container", "extra_hosts", 0) != "db.internal:10.1.2.3" {
+			t.Fatalf("container not normalized: %v", get(v, "app", "services", 0, "container"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := job.TaskGroups[0].Tasks[0]
+		if task.User != "1000:1000" || task.Config["work_dir"] != "/srv/app" || task.Config["init"] != true || task.Config["mount"] == nil {
+			t.Fatalf("task %q %v", task.User, task.Config)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		want := regexp.MustCompile(`uid=1000 gid=1000 pwd=/srv/app pid1=docker-init host=box shm=262144 tmp=tmpfs/32768 nofile=4096 hosts=1`)
+		var last any
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			stubs, _, _ := nc.Jobs().Allocations(id, false, nil)
+			for _, al := range stubs {
+				if al.ClientStatus != "running" {
+					continue
+				}
+				_, body := root.call("GET", "/api/apps/"+id+"/logs?alloc="+al.ID[:8], nil)
+				if last = body; want.MatchString(fmt.Sprint(body)) {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no instance with the container options: %v", last)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

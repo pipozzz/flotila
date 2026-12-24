@@ -1,0 +1,35 @@
+# Container options: user, working_dir, init, hostname, shm_size, tmpfs
+# (short syntax and volumes of type tmpfs), ulimits and extra_hosts;
+# what flotila refuses is dropped with a warning.
+services:
+  browser:
+    image: ghcr.io/acme/browser:1
+    user: "1000:1000"
+    working_dir: /srv/app
+    init: true
+    hostname: chrome
+    shm_size: 2gb
+    tmpfs:
+      - /run
+      - /tmp/cache:size=128m,mode=1777
+    volumes:
+      - type: tmpfs
+        target: /var/cache/app
+        tmpfs:
+          size: 67108864
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 20000
+        hard: 40000
+      rtprio: 99
+    extra_hosts:
+      - "db.internal:10.0.0.5"
+      - "gw=host-gateway"
+      - "local:127.0.0.1"
+  rooted:
+    image: ghcr.io/acme/tool:1
+    user: root
+    shm_size: 8g
+    extra_hosts:
+      api.internal: 10.0.0.9

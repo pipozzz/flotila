@@ -3999,6 +3999,25 @@ elsewhere, rather than putApp refusing a timeout it cannot verify.
 Compose `stop_grace_period`/`stop_signal` and Render's
 `maxShutdownDelaySeconds` map onto it (clamped with a warning).
 
+### Container options per service
+A service's (or sidecar's) `container` block carries the Docker options
+images commonly expect (user, working_dir, init, hostname, shm_size,
+tmpfs, ulimits, extra_hosts) and nothing that reaches the host:
+privileged mode, capabilities, devices, sysctls and security options stay
+refused by design, and `render/hostaccess_test.go` keeps checking every
+rendered job. Tmpfs is the one new mount kind, and the audit allows a
+`mount` config only when every entry is `type = "tmpfs"` without a
+source: it is memory inside the container's own mount namespace, counted
+against the task's memory limit like `/dev/shm`. The user may not be root
+(uid 0 or `root`): an image that runs as root still does so without the
+setting, but a spec cannot lift an image that drops root back to it.
+Ulimits are an allow list (nofile, nproc, memlock, core) with bounds,
+stored as `soft:hard`; extra hosts take IP addresses only (no name to
+resolve on the node) and never loopback, link-local, multicast or cloud
+metadata addresses, the same addresses the outbound guard refuses. The
+options apply to the service's own tasks, not to cron, release or run
+jobs, which keep the image's defaults like they keep its entrypoint.
+
 ### Postgres extensions per database
 A database's `pg_extensions` is a second field next to `extensions`
 rather than more names in it: `extensions` picks the image (and is

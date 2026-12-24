@@ -45,6 +45,7 @@ func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 		t.SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: true})
 	}
 	t.Resources = &api.Resources{CPU: ptr(sc.CPU), MemoryMB: ptr(sc.MemoryMB)}
+	container(t, sc.Container)
 	if len(sc.Env) > 0 {
 		t.Env = map[string]string{}
 		for k, v := range sc.Env {

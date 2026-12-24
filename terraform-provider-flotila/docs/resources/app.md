@@ -81,6 +81,7 @@ Optional:
 - `basic_auth` (Attributes List) HTTP basic auth at the edge. (see [below for nested schema](#nestedatt--services--basic_auth))
 - `client_auth` (Attributes) TLS client certificates (mutual TLS) for the service's domains, checked by the edge (docs: Edge, Client certificates). Needs domains; every service on a domain needs the same client_auth. The app gets the verified certificate as X-Client-Cert-Subject, X-Client-Cert-Issuer and X-Client-Cert-Fingerprint. (see [below for nested schema](#nestedatt--services--client_auth))
 - `command` (List of String) Overrides the image's command.
+- `container` (Attributes) Docker options of the task (docs: Concepts, Container options). Privileged mode, capabilities, devices, sysctls and security options are not available. (see [below for nested schema](#nestedatt--services--container))
 - `cors` (Attributes) CORS at the edge (docs: Edge, CORS): preflight OPTIONS requests are answered by the edge with 204, responses to an allowed origin get Access-Control-Allow-Origin (the app's own Access-Control-* headers are replaced) and every response Vary: Origin. Needs domains. (see [below for nested schema](#nestedatt--services--cors))
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
 - `cpu` (Number) MHz per instance.
@@ -201,6 +202,33 @@ Required:
 Optional:
 
 - `mode` (String) require (default): no connection without a certificate the CAs issued. verify_if_given: a certificate is verified when sent, but requests without one go through without the X-Client-Cert-* headers, so the app must check them.
+
+
+<a id="nestedatt--services--container"></a>
+### Nested Schema for `services.container`
+
+Optional:
+
+- `extra_hosts` (List of String) /etc/hosts entries "name:ip" (at most 20; IP addresses only, not loopback, link-local or cloud metadata).
+- `hostname` (String) The container's hostname (lowercase letters, digits, dashes and dots, at most 63 characters).
+- `init` (Boolean) Run Docker's init (tini) as PID 1: reaps zombies and forwards signals.
+- `shm_size_mb` (Number) Size of /dev/shm in MB, 1-4096 (Docker's default 64). Used shared memory counts against the memory limit.
+- `tmpfs` (Attributes List) In-memory directories (at most 4); their contents count against the memory limit. (see [below for nested schema](#nestedatt--services--container--tmpfs))
+- `ulimits` (Map of String) Resource limits by name (nofile, nproc, memlock, core) as "soft:hard" or one number for both; memlock and core take -1 or unlimited.
+- `user` (String) Run as uid[:gid] or a user[:group] of the image, e.g. 1000:1000; never root.
+- `working_dir` (String) Replaces the image's WORKDIR (an absolute path).
+
+<a id="nestedatt--services--container--tmpfs"></a>
+### Nested Schema for `services.container.tmpfs`
+
+Required:
+
+- `path` (String) An absolute path, not a system directory or a volume's path.
+
+Optional:
+
+- `size_mb` (Number) Size in MB, 1-4096 (default 64).
+
 
 
 <a id="nestedatt--services--cors"></a>
@@ -423,12 +451,40 @@ Required:
 Optional:
 
 - `command` (List of String) Replaces the image's CMD, e.g. ["sh", "-c", "..."].
+- `container` (Attributes) Docker options of the task (docs: Concepts, Container options). Privileged mode, capabilities, devices, sysctls and security options are not available. (see [below for nested schema](#nestedatt--services--sidecars--container))
 - `cpu` (Number) MHz reserved (default 100).
 - `entrypoint` (List of String) Replaces the image's ENTRYPOINT (and drops its CMD), e.g. ["sh", "-c"].
 - `env` (Map of String) The task's own env, stored in the app's spec (not secret).
 - `inherit_env` (Boolean) Also give the task the service's env: the app's env, env groups and database links (an inherited value wins over env).
 - `lifecycle` (String) sidecar (default), init or post_stop.
 - `memory_mb` (Number) Memory reserved and its limit in MB (default 128).
+
+<a id="nestedatt--services--sidecars--container"></a>
+### Nested Schema for `services.sidecars.container`
+
+Optional:
+
+- `extra_hosts` (List of String) /etc/hosts entries "name:ip" (at most 20; IP addresses only, not loopback, link-local or cloud metadata).
+- `hostname` (String) The container's hostname (lowercase letters, digits, dashes and dots, at most 63 characters).
+- `init` (Boolean) Run Docker's init (tini) as PID 1: reaps zombies and forwards signals.
+- `shm_size_mb` (Number) Size of /dev/shm in MB, 1-4096 (Docker's default 64). Used shared memory counts against the memory limit.
+- `tmpfs` (Attributes List) In-memory directories (at most 4); their contents count against the memory limit. (see [below for nested schema](#nestedatt--services--sidecars--container--tmpfs))
+- `ulimits` (Map of String) Resource limits by name (nofile, nproc, memlock, core) as "soft:hard" or one number for both; memlock and core take -1 or unlimited.
+- `user` (String) Run as uid[:gid] or a user[:group] of the image, e.g. 1000:1000; never root.
+- `working_dir` (String) Replaces the image's WORKDIR (an absolute path).
+
+<a id="nestedatt--services--sidecars--container--tmpfs"></a>
+### Nested Schema for `services.sidecars.container.tmpfs`
+
+Required:
+
+- `path` (String) An absolute path, not a system directory or a volume's path.
+
+Optional:
+
+- `size_mb` (Number) Size in MB, 1-4096 (default 64).
+
+
 
 
 <a id="nestedatt--services--sign_in"></a>

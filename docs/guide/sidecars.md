@@ -69,6 +69,10 @@ PUT /api/apps/shop--production--api
   `/alloc/data`.
 - `cpu` (MHz, default 100) and `memory_mb` (default 128, also its limit):
   at least 10 MHz and 16 MB.
+- `container`: the task's Docker options (user, working directory, init,
+  `/dev/shm`, tmpfs, ulimits, extra hosts), like a service's
+  [container options](/guide/concepts#container-options); a service's own
+  `container` applies to the app task only.
 
 At most **5** tasks per service.
 
