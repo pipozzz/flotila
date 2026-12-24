@@ -61,6 +61,12 @@ by upgrading a running v0.31 cluster to v0.32's nodes without bind mounts.
   (up to 30 s) instead of keeping a bind mount for 30 minutes (#639).
 - `test/bootstrap/crowdsec.sh` scans only once the agent reads the edge's
   log (#637).
+- `flotila apply`, GitOps and template deploys save an app after the apps
+  its env references (`${{api.…}}`, also in config files) and its
+  `source.from_app` source name, so one plan can create apps that refer to
+  each other one way; before, apps were saved alphabetically and a
+  reference to an app later in the plan failed with `no app or database`
+  (#645).
 
 ## [0.32.0] - 2026-12-24
 
