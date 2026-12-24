@@ -8,6 +8,10 @@
   import { api } from '../lib/api.js'
   import { envKeyRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { splitId } from '../lib/format.js'
+  import { loadRefs } from '../lib/refs.js'
+  import RefPicker from './RefPicker.svelte'
+  import RefWarn from './RefWarn.svelte'
 
   // service: '' for the app's env, else that service's own env.
   let { id, keys = [], service = '', editable = false, onchange } = $props()
@@ -24,10 +28,14 @@
   const k = $derived(key.trim())
   const exists = $derived(keys.includes(k))
 
+  const target = $derived(splitId(id))
+  let refs = $state(null)
+
   const patch = (env) => (service ? { services: { [service]: { env } } } : { env })
 
   function start(name = '') {
     key = name; value = ''; err = ''; open = true
+    loadRefs(target.project, target.environment).then((r) => (refs = r)).catch(() => {})
     queueMicrotask(() => (name ? valEl : keyEl)?.focus())
   }
   function cancel() {
@@ -74,10 +82,12 @@
             placeholder={exists ? 'the new value' : 'value'}></textarea>
         </label>
       </div>
+      <RefWarn {value} {refs} self={target.name} />
       <datalist id="{uid}-keys">{#each keys as x (x)}<option value={x}></option>{/each}</datalist>
       <p class="mt-2 text-[11.5px] leading-snug text-faint">{exists ? `Replaces the stored value of ${k}.` : 'A new variable.'} Saving redeploys the app; the value is not shown again.</p>
       {#if err}<p id="{uid}-err" role="alert" class="mt-1.5 text-[12px] text-bad">{err}</p>{/if}
-      <div class="mt-2.5 flex justify-end gap-2">
+      <div class="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+        <span class="mr-auto"><RefPicker project={target.project} environment={target.environment} self={target.name} target="{uid}-v" oninsert={(v) => (value = v)} /></span>
         <button type="button" class="btn-ghost h-8 px-3 text-[12.5px]" onclick={cancel}>Cancel</button>
         <button type="submit" class="btn-primary h-8 px-3 text-[12.5px]" disabled={busy || !k}>{busy ? 'Saving…' : exists ? 'Replace and deploy' : 'Add and deploy'}</button>
       </div>

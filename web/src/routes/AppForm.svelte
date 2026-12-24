@@ -22,6 +22,9 @@
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, dbDefaults, linkCompanions, splitId } from '../lib/format.js'
   import { linkEnv } from '../lib/dblinks.js'
+  import RefPicker from '../components/RefPicker.svelte'
+  import RefWarn from '../components/RefWarn.svelte'
+  import { loadRefs } from '../lib/refs.js'
   import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null, section: sectionProp = '' } = $props()
@@ -32,6 +35,11 @@
     where: idProp ? splitId(idProp) : { project: newProject, environment: newEnv },
   }))
   const editing = !!id
+  // What env values and config files may reference (#648): the picker's
+  // list and the check of references typed by hand.
+  let refs = $state(null)
+  let lastEnvRow = $state(0) // the env value the picker inserts into: the last one focused
+  if (where.project && where.environment) loadRefs(where.project, where.environment).then((r) => (refs = r)).catch(() => {})
   // ?section= (the Settings tab's Edit links): scrolled to and focused once
   // the app is loaded.
   let focusSection = untrack(() => sectionProp)
@@ -2085,8 +2093,10 @@
                       {/if}
                       {#if s.senv.mode === 'replace'}
                         {#if s.senv.keys.length}<p class="mt-2 text-[12px] text-warn">Saving replaces this service's variables with the ones below. Values are never returned, so fill them in.</p>{/if}
-                        <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={s.senv.text} spellcheck="false" aria-label="Env of service {s.name || 'the service'}" aria-invalid={!!err(`s${i}.senv`)}
+                        <textarea id="senv-{s.key}" class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={s.senv.text} spellcheck="false" aria-label="Env of service {s.name || 'the service'}" aria-invalid={!!err(`s${i}.senv`)}
                           placeholder="QUEUE=critical&#10;WORKER_CONCURRENCY=10&#10;(may reference ${'{{'}api.URL{'}}'}, ${'{{'}db.URL{'}}'} or a secret store; secret like the app's env)"></textarea>
+                        <RefWarn value={s.senv.text} {refs} self={name} lines />
+                        <div class="mt-1"><RefPicker project={where.project} environment={where.environment} self={name} target="senv-{s.key}" oninsert={(v) => (s.senv.text = v)} /></div>
                       {:else if s.senv.mode === 'clear'}
                         <p class="mt-2 text-[12.5px] text-bad">After saving, this service runs with the app's variables only.</p>
                       {/if}
@@ -2156,8 +2166,10 @@
                             <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title="The content is never shown again"><input type="checkbox" bind:checked={f.secret} class="accent-accent" />Secret</label>
                             <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove file" onclick={() => s.files.splice(j, 1)}><Icon name="x" /></button>
                           </div>
-                          <textarea class="input mono mt-2 min-h-24 py-2 text-[12px]" rows="6" bind:value={f.content} spellcheck="false" aria-label="Content of {f.path || 'the file'}"
+                          <textarea id="fc-{f.key}" class="input mono mt-2 min-h-24 py-2 text-[12px]" rows="6" bind:value={f.content} spellcheck="false" aria-label="Content of {f.path || 'the file'}"
                             placeholder={f.stored ? `Stored (${f.stored}); leave empty to keep it.` : 'The file\'s text. ${{api.URL}}, ${{api.HOSTPORT}}, ${{db.URL}} and ${{secret:store:path#key}} are resolved; {{ }} stays as written.'}></textarea>
+                          <RefWarn value={f.content} {refs} self={name} where="file" />
+                          <div class="mt-1"><RefPicker project={where.project} environment={where.environment} self={name} where="file" target="fc-{f.key}" oninsert={(v) => (f.content = v)} /></div>
                           {#if err(`s${i}.f${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.f${j}`)}</p>{/if}
                         </div>
                       {:else}
@@ -2405,14 +2417,16 @@
             {#each envRows as r, i}
               <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] gap-2">
                 <input class="input mono" bind:value={r.k} placeholder="KEY" aria-label="Variable name" onpaste={(e) => pasteEnv(e, i)} aria-invalid={!!err(`env${i}`)} />
-                <input class="input mono" bind:value={r.v} placeholder="value" aria-label="Value of {r.k}" autocomplete="off" />
+                <input id="envv-{i}" class="input mono" onfocus={() => (lastEnvRow = i)} bind:value={r.v} placeholder="value" aria-label="Value of {r.k}" autocomplete="off" />
                 <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove variable" onclick={() => (envRows.length > 1 ? envRows.splice(i, 1) : (envRows[0] = { k: '', v: '' }))}><Icon name="x" /></button>
                 {#if err(`env${i}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`env${i}`)}</p>{/if}
+                {#if r.v?.includes('${{')}<div class="col-span-3 -mt-1"><RefWarn value={r.v} {refs} self={name} /></div>{/if}
               </div>
             {/each}
           </div>
           <div class="mt-3 flex flex-wrap items-center gap-3">
             <button type="button" class="btn-ghost" onclick={() => envRows.push({ k: '', v: '' })}><Icon name="plus" class="size-3.5" />Variable</button>
+            <RefPicker project={where.project} environment={where.environment} self={name} target="envv-{lastEnvRow}" label="Insert reference" oninsert={(v) => { if (envRows[lastEnvRow]) envRows[lastEnvRow].v = v }} />
             <span class="text-[12px] text-faint">Tip: paste a whole <code class="mono">.env</code> into a KEY field.</span>
           </div>
         {:else if envMode === 'clear'}

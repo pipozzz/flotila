@@ -4501,6 +4501,24 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   { const v = volumesMock(method, p); if (v !== undefined) return v }
   { const v = notesMock(method, p, body); if (v !== undefined) return v }
   { const v = envSchedulesMock(method, p, body); if (v !== undefined) return v }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/references$/))) {
+    const project = decodeURIComponent(m[1]), env = url.searchParams.get('environment') ?? ''
+    if (!env) fail(422, 'environment is required: references resolve inside one environment')
+    const kindVar = { postgres: 'DATABASE_URL', mysql: 'DATABASE_URL', mariadb: 'DATABASE_URL', mongodb: 'MONGODB_URL', redis: 'REDIS_URL', valkey: 'REDIS_URL', libsql: 'LIBSQL_URL', clickhouse: 'CLICKHOUSE_URL', s3: 'S3_ENDPOINT', meilisearch: 'MEILI_URL', nats: 'NATS_URL', rabbitmq: 'RABBITMQ_URL', qdrant: 'QDRANT_URL', redpanda: 'KAFKA_BROKERS' }
+    const group = (n) => envGroups.find((g) => g.project === project && g.name === n && g.environment === env) ?? envGroups.find((g) => g.project === project && g.name === n && !g.environment)
+    const byName = (a, b) => a.name.localeCompare(b.name)
+    return {
+      project, environment: env, address_keys: ['HOST', 'HOSTPORT', 'INTERNAL_URL', 'PORT'],
+      apps: apps.filter((a) => a.project === project && a.environment === env).map((a) => {
+        const keys = new Set([...(a.env_groups ?? []).flatMap((n) => Object.keys(group(n)?.env ?? {})), ...(envKeys[a.id] ?? ['APP_ENV', 'PAYMENTS_API_KEY', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'])])
+        const ported = (a.services ?? []).filter((s) => s.port > 0)
+        return { name: a.name, env_keys: [...keys].sort(), keys: a.domains?.length ? ['URL', 'DOMAIN'] : [], services: ported.map((s, i) => ({ name: s.name, port: s.port, ...(i ? {} : { default: true }) })) }
+      }).sort(byName),
+      databases: dbs.filter((d) => d.project === project && d.environment === env).map((d) => ({ name: d.name, kind: d.kind,
+        keys: [...new Set(['DATABASE', 'HOST', 'HOSTPORT', 'PASSWORD', 'PORT', 'URL', 'USER', kindVar[d.kind] ?? 'URL'])] })).sort(byName),
+      secret_stores: secretStores.filter((s) => s.project === project).map((s) => ({ name: s.name, kind: s.kind })).sort(byName),
+    }
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
     if (!name) return envGroups.filter((g) => g.project === project).map(groupView)

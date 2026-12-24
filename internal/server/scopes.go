@@ -244,6 +244,7 @@ var routeScopes = map[string]string{
 	"GET /api/projects/{project}/dns":                   scopeRead,
 	"GET /api/projects/{project}/dora":                  scopeRead,
 	"GET /api/projects/{project}/env-groups":            scopeRead,
+	"GET /api/projects/{project}/references":            scopeRead,
 	"GET /api/projects/{project}/env-groups/{group}":    scopeRead,
 	"GET /api/projects/{project}/export":                scopeRead,
 	"GET /api/projects/{project}/gitops":                scopeRead,

@@ -146,6 +146,21 @@ A value may contain `${{name.KEY}}`: `name` is an app or a database of the
   it are redeployed with the new values (a rollout with the reason
   "app api changed").
 
+You don't have to know the names by heart. In the UI, **Insert reference**
+next to env values (the app form, a service's env, the Settings tab's
+inline edit, env groups) and config file contents opens a searchable list
+of what the environment offers: each app's env keys, `URL`/`DOMAIN`, its
+services' addresses, each database's parts and the project's secret stores.
+The reference you pick goes in at the cursor. A reference typed by hand
+that would not resolve is flagged under the field with the message the
+save would give. The list comes from
+
+```
+GET /api/projects/{project}/references?environment=production
+```
+
+which returns names and keys only, never a value (viewer).
+
 ## External secrets
 
 Secrets that already live in **HashiCorp Vault** (or OpenBao),

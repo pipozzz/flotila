@@ -254,6 +254,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/template-registries/{name}", s.need(A, s.deleteTemplateRegistry))
 	mux.HandleFunc("POST /api/template-registries/{name}/refresh", s.need(A, s.postTemplateRegistryRefresh))
 	mux.HandleFunc("POST /api/projects/{project}/environments", s.need(A, s.cloneEnvironment))
+	mux.HandleFunc("GET /api/projects/{project}/references", s.need(V, s.getReferences)) // what env values and files in an environment may reference
 	mux.HandleFunc("GET /api/projects/{project}/env-groups", s.need(V, s.listEnvGroups))
 	mux.HandleFunc("GET /api/projects/{project}/env-groups/{group}", s.need(V, s.getEnvGroup))
 	mux.HandleFunc("PUT /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.put", s.putEnvGroup)))

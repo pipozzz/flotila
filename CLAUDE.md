@@ -344,7 +344,9 @@ references, resolved before each deploy into the service's link variable
 named service) rendered on the node from Consul, also inside a longer
 value: segments in the item `_addrs`, template `secrets/addrs.env`
 (`render/addrs.go`), in config files as `FileDBRef.Addr`, compose/Render
-imports map service URLs to them (`server/envgroups.go`,
+imports map service URLs to them; the forms' Insert reference picker and
+checks from `GET /api/projects/{p}/references` (names only, `server/references.go`,
+`lib/refs.js`, `RefPicker.svelte`, `RefWarn.svelte`) (`server/envgroups.go`,
 `app/envgroup.go`, docs/guide/env.md; also in `flotila.yaml`,
 `flotila env -g` and Terraform `flotila_env_group`);
 external secrets (`${{secret:store:path#key}}` from Vault, 1Password

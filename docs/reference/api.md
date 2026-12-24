@@ -652,6 +652,11 @@ GET    /api/projects/{project}/pipeline  the release pipeline → {"project","pi
                                  (alert|verify|slo|frozen|unhealthy|paused|stopped),reason,soak,
                                  soak_until,approval,promoted,promoted_image}}]}]}; see
                                  [Release pipelines](/guide/promote#release-pipelines)
+GET    /api/projects/{project}/references?environment=e  what a value in that environment
+                                 may reference, names only (viewer): {"apps":[{name,env_keys,keys
+                                 (URL, DOMAIN),services:[{name,port,default}]}],"databases":[{name,
+                                 kind,keys}],"secret_stores":[{name,kind}],"address_keys"}; see
+                                 [References](/guide/env#references)
 GET    /api/projects/{project}/env-groups  env groups: project, environment (none = every
                                  environment), name, description, env_keys, apps taking it
 GET    /api/projects/{project}/env-groups/{name}[?environment=e]  one group

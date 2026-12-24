@@ -22514,6 +22514,14 @@ envVarGroups:
 		if !strings.Contains(tmpl, `service "`+api+`-web"`) || strings.Contains(tmpl, "s3cret") {
 			t.Fatalf("template %q", tmpl)
 		}
+		// #648: the reference picker's list: names and keys, never values.
+		root.must(422, "GET", "/api/projects/"+p+"/references", nil)
+		_, refs := root.call("GET", "/api/projects/"+p+"/references?environment=prod", nil)
+		rb, _ := json.Marshal(refs)
+		if rs := string(rb); !strings.Contains(rs, `"name":"api"`) || !strings.Contains(rs, `{"name":"web","port":80,"default":true}`) ||
+			!strings.Contains(rs, `"env_keys":["API_HOST","API_URL"]`) || !strings.Contains(rs, `"INTERNAL_URL"`) || strings.Contains(rs, "s3cret") {
+			t.Fatalf("references %s", rs)
+		}
 		waitHealthy(t, root, "apps", api, 0)
 		// The address renders from Consul; reaching it from a container
 		// needs agents on an address containers can reach (not 127.0.0.1).
