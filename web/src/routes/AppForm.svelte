@@ -71,6 +71,39 @@
   let fromApp = $state('')
   const buildApps = $derived(fleet.apps.filter((a) => a.project === where.project && a.builds && a.id !== id))
   let image = $state('')
+  // What the image's config says (GET /api/images/inspect), offered to fill the form.
+  let imgInfo = $state(null), imgErr = $state(''), imgApplied = $state(''), imgFor = ''
+  async function inspectImg() {
+    const ref = image.trim()
+    if (mode !== 'image' || !ref || ref === imgFor || !/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(ref)) return
+    imgFor = ref; imgErr = ''; imgApplied = ''
+    try {
+      const r = await api.inspectImage(ref, project)
+      if (image.trim() === ref) imgInfo = r
+    } catch (e) {
+      if (image.trim() === ref) { imgInfo = null; imgErr = e.message }
+    }
+  }
+  // Apply fills only what is still at its default: the first service's port,
+  // volumes it does not have yet (filled from the image), the health path.
+  function applyImg() {
+    const h = imgInfo?.hints
+    const s = services[0]
+    if (!h || !s) return
+    const done = []
+    if (h.port && s.web && !s.tcp && (+s.port === 8080 || !s.port) && +s.port !== h.port) { s.port = h.port; done.push(`port ${h.port}`) }
+    for (const path of h.volumes ?? []) {
+      if (s.volumes.some((v) => v.path === path)) continue
+      let name = path.split('/').filter(Boolean).pop()?.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'data'
+      if (!/^[a-z]/.test(name)) name = 'v-' + name
+      for (let n = 2, b = name; s.volumes.some((v) => v.name === name); n++) name = `${b}-${n}`
+      s.volumes.push({ name, path, uid: h.uid && h.uid > 0 ? h.uid : '', from: '', seed: true })
+      done.push(`volume ${path}`)
+    }
+    if (s.volumes.length && s.count > 1) s.count = 1
+    if (h.health_path && !s.hc.on && s.health_path === '/' && h.health_path !== '/' && (!h.health_port || h.health_port === +s.port)) { s.health_path = h.health_path; done.push(`health check ${h.health_path}`) }
+    imgApplied = done.length ? `Filled in: ${done.join(', ')}.` : 'Nothing to fill in: the form already has these.'
+  }
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
   let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [] })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
@@ -1198,8 +1231,22 @@
           ]} />
           {#if mode === 'image'}
             <Field label="Image" id="f-image" error={err('image')} hint="Prefer a specific tag over :latest, so rollbacks know where to go.">
-              <input id="f-image" class="input mono" bind:value={image} placeholder="ghcr.io/acme/web:1.4.2" autocomplete="off" aria-invalid={!!err('image')} />
+              <input id="f-image" class="input mono" bind:value={image} onchange={inspectImg} placeholder="ghcr.io/acme/web:1.4.2" autocomplete="off" aria-invalid={!!err('image')} />
             </Field>
+            {#if imgInfo && image.trim() === imgFor}
+              <div class="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px]" id="f-image-facts" role="status">
+                <Icon name="box" class="size-3.5 text-faint" />
+                <span class="text-muted">From the image:</span>
+                <span>{imgInfo.hints.summary.join(' · ') || 'no ports, volumes or user set'}</span>
+                {#if imgInfo.hints.runs_as_root}<span class="text-faint" title="The image does not set a USER. Container options can run it as another user.">(no USER in the image)</span>{/if}
+                {#if imgInfo.hints.port || imgInfo.hints.volumes?.length || imgInfo.hints.health_path}
+                  <button type="button" class="btn-ghost ml-auto h-7 text-[12px]" id="f-image-apply" onclick={applyImg}>Apply</button>
+                {/if}
+                {#if imgApplied}<span class="w-full text-faint">{imgApplied}</span>{/if}
+              </div>
+            {:else if imgErr && image.trim() === imgFor}
+              <p class="mt-2 text-[12.5px] text-faint" id="f-image-facts">Could not read the image's settings: {imgErr}. You can still save; the cluster pulls it with its own credentials.</p>
+            {/if}
           {:else if mode === 'follow'}
             <Field label="Builds of" id="f-from" error={err('fromApp')} hint="Each successful build of that app is deployed here too: one build for a worker next to its web app, or for staging and production. Freezes and approvals of this environment apply; this app has no builds of its own.">
               <select id="f-from" class="input mono" bind:value={fromApp} aria-invalid={!!err('fromApp')}>

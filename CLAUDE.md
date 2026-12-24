@@ -1672,6 +1672,18 @@ compose maps them (tmpfs volumes too), Terraform `services.container`,
 `ContainerFields.svelte` under Runtime and per sidecar, chip;
 `app/container.go`, `render/container.go`, `compose/container.go`,
 `lib/container.js`, docs/guide/concepts.md#container-options);
+image inspection (#681: `GET /api/images/inspect?image=&project=`
+(deployer; build registry images only for a deployer of the repository's
+`<project>--` prefix, `canInspect`): `registry.Client.Inspect` reads the
+manifest (an index's platform: the cluster's archs, else linux/amd64) and the
+config blob with the stored credentials: user, ports, volumes, entrypoint,
+cmd, env names only, HEALTHCHECK, OCI labels, size; cached 5 min per tag,
+24 h per digest; `hints` port/extra/udp, volumes, uid, runs_as_root, health
+path from a curl/wget on localhost; the app form's "From the image" line
+with Apply (fills only defaults, volumes with `seed`), `flotila image
+inspect`, MCP `inspect_image`; `registry/inspect.go`,
+`server/imageinspect.go`, `cmd/flotila/image.go`,
+docs/guide/concepts.md#what-the-image-says);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

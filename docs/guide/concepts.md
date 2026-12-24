@@ -267,6 +267,38 @@ Changes that do not touch the job (labels, say) are not deploys and are
 not listed. Builds made before flotila recorded commits, or from an
 uploaded directory, have no commit list.
 
+## What the image says
+
+When you type an image into the app form and leave the field, flotila reads
+the image's config from its registry (with the cluster's
+[registry credentials](/guide/registries), picking your nodes'
+architecture from a multi-platform image) and shows what it found:
+
+> From the image: port 2368 · volume /var/lib/ghost/content · runs as user node  **Apply**
+
+**Apply** fills in only what is still at its default: the web service's
+port (from the lowest `EXPOSE`d TCP port), a volume for each `VOLUME` the
+service does not have yet (with [Fill from the image when empty](#filling-a-volume-from-the-image)
+on and the image's numeric user as the owner), and the health check path
+when the image's `HEALTHCHECK` calls `curl` or `wget` on localhost. Nothing
+you typed is changed. An image that sets no `USER` runs as root: the note
+says so, and [container options](#container-options) can run it as
+another user.
+
+The same facts come from the CLI and the API, and env variables are only
+named, never shown:
+
+```sh
+flotila image inspect ghost:5
+flotila image inspect registry.internal:5000/shop--prod--web:20261224-1 -p shop -json
+```
+
+`GET /api/images/inspect?image=&project=` ([API](/reference/api)) needs the
+deployer role; images of the build registry only for a deployer of the
+project the repository belongs to. Tags are remembered for 5 minutes,
+digests for a day. If the registry cannot be read (a private one without
+credentials in flotila, say) the form says so and saving still works.
+
 ## Entrypoint and command
 
 A service runs its image's `ENTRYPOINT` with the image's `CMD` as its

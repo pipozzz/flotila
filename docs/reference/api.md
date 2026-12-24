@@ -257,6 +257,14 @@ POST   /api/projects/{project}/registry/rotate  new passwords for both logins, c
                                  view; 409 while per-project users are off (project admin)
 GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, archs (the
                                  nodes' cpu.arch, for source.platforms) (every role)
+GET    /api/images/inspect       ?image=&project= an image's config read from its registry with the
+                                 stored credentials (the cluster's architecture picked from an index):
+                                 digest, platform(s), size, user, working_dir, exposed_ports, volumes,
+                                 entrypoint, cmd, env_keys (names only), healthcheck, stop_signal,
+                                 OCI labels, and "hints" {port, extra_ports, udp_ports, volumes, uid,
+                                 runs_as_root, health_path, health_port, summary} for the app form;
+                                 tags cached 5 min, digests 24 h; build registry images only for a
+                                 deployer of the repository's project (deployer)
 GET    /api/cluster              nodes (status, roles, pool, arch, load, versions, "devices":
                                  [{vendor,type,model,count,healthy,used}] such as GPUs), Raft servers
                                  and their health, quorum, failure tolerance,

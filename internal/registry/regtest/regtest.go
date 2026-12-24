@@ -108,6 +108,15 @@ func (r *Registry) PutIndex(repo, tag string, platforms map[string][]byte) (stri
 	return d, children
 }
 
+// PutBlob stores a blob (any repository may read it) and returns its digest.
+func (r *Registry) PutBlob(b []byte) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := digestOf(b)
+	r.blobs[d] = b
+	return d
+}
+
 // Tag points repo:tag at the manifest already stored under digest.
 func (r *Registry) Tag(repo, tag, digest string) {
 	r.mu.Lock()

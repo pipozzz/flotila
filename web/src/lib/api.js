@@ -124,6 +124,8 @@ export const api = {
   me: () => req('GET', '/api/me'),
   // Build, data schema, read-only reason, migrations, backups (admin).
   system: () => req('GET', '/api/system'),
+  // An image's config from its registry: ports, volumes, user, health and hints for the app form.
+  inspectImage: (image, project) => req('GET', `/api/images/inspect?image=${enc(image)}${project ? `&project=${enc(project)}` : ''}`),
   // The API's OpenAPI 3.1 description, saved as a file (fetched into a
   // blob, so a bearer token or the mock works too).
   downloadOpenAPI: async () => {

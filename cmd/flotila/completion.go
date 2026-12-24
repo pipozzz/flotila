@@ -117,10 +117,13 @@ var completions = map[string]*compSpec{
 	}},
 	"completion": {args: []string{"bash|zsh|fish"}},
 	"open":       {flags: "a=app logs metrics deploys site print", args: []string{"app"}},
-	"top":        {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
-	"trash":      {flags: "json data", args: []string{"list|restore|purge", "project"}},
-	"pipeline":   {flags: "p=project json", args: []string{"status", "project"}},
-	"seal":       {flags: "p=project key= print-key"},
+	"image": {subs: map[string]*compSpec{
+		"inspect": {flags: "p=project json"},
+	}},
+	"top":      {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
+	"trash":    {flags: "json data", args: []string{"list|restore|purge", "project"}},
+	"pipeline": {flags: "p=project json", args: []string{"status", "project"}},
+	"seal":     {flags: "p=project key= print-key"},
 	"snapshot": {subs: map[string]*compSpec{
 		"keygen":      {flags: "o=file"},
 		"encrypt":     {flags: "r= o=file", args: []string{"file"}},

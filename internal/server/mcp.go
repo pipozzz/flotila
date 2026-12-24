@@ -200,6 +200,20 @@ var mcpTools = []*mcpTool{
 			q := url.Values{"q": {a.str("query")}, "limit": {strconv.Itoa(a.num("limit", searchDefaultLimit, 1, searchMaxLimit))}}
 			return c.api("GET", "/api/search?"+q.Encode(), nil)
 		}},
+	{Name: "inspect_image", Title: "Inspect an image", ReadOnly: true, Role: auth.Deployer,
+		Description: "Read an image's config from its registry with the cluster's credentials: exposed ports, volumes, user, working directory, entrypoint and command, env names (never values), HEALTHCHECK, OCI labels, platforms, and hints for an app (the port, volumes to add, the uid, a health check path). Use it before creating an app from an image.",
+		Props:       map[string]any{"image": pStr("image reference, e.g. ghost:5 or ghcr.io/org/app:1.2"), "project": pStr("the project the app is for (optional; images of the build registry need it)")},
+		Required:    []string{"image"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("image"); err != nil {
+				return nil, err
+			}
+			q := url.Values{"image": {a.str("image")}}
+			if p := a.str("project"); p != "" {
+				q.Set("project", p)
+			}
+			return c.api("GET", "/api/images/inspect?"+q.Encode(), nil)
+		}},
 	{Name: "list_projects", Title: "List projects", ReadOnly: true, Role: auth.Viewer,
 		Description: "Projects with their environments and the number of apps and databases in each.",
 		Run:         func(c *mcpCall, _ mcpArgs) (any, error) { return c.api("GET", "/api/projects", nil) }},
