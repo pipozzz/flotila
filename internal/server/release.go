@@ -75,7 +75,7 @@ func (s *Server) startRelease(a *app.App, retry bool) error {
 			return err
 		}
 	}
-	if err := s.store.PutVar("default", render.LinkPath(id, render.ReleaseGroup), links); err != nil {
+	if err := s.store.PutVar("default", render.LinkPath(id, render.ReleaseGroup), appAddrItems(a, links)); err != nil {
 		return err
 	}
 	if _, _, err := s.nomad.Jobs().Register(render.ReleaseJob(a, strconv.Itoa(attempt)), nil); err != nil {

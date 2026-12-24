@@ -22475,6 +22475,64 @@ envVarGroups:
 		}
 	})
 
+	run("app service addresses", func(t *testing.T) {
+		// #634: ${{api.HOSTPORT}} and friends render another app's service
+		// address on the node, also inside a longer value; the text around
+		// stays in the link variable, the job names only the service.
+		root.t = t
+		const p = "itaddr"
+		api, front := p+"--prod--api", p+"--prod--front"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+api+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+front+"?purge=true", nil)
+		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "traefik/whoami:v1.10",
+			"services": []any{map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32}}})
+		worker := func(env map[string]string) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "env": env, "services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", `while true; do echo "u=${API_URL%%/x*} h=$API_HOST b=$(wget -qO- "$API_URL" 2>&1 | grep -c Hostname)"; sleep 3; done`}}}}
+		}
+		for _, env := range []map[string]string{{"X": "${{api.worker.HOST}}"}, {"X": "${{api.web.URL}}"}, {"X": "${{nope.web.HOST}}"}} {
+			root.must(422, "PUT", "/api/apps/"+front, worker(env))
+		}
+		root.must(200, "PUT", "/api/apps/"+front, worker(map[string]string{
+			"API_URL": "http://${{api.HOSTPORT}}/x?token=s3cret", "API_HOST": "${{api.web.HOST}}"}))
+		vars, err := s.store.GetVar("default", render.LinkPath(front, "worker"))
+		if err != nil || !strings.Contains(vars[render.ResolvedAddrsKey], "s3cret") || strings.Contains(vars[render.ResolvedEnvKey], "API_URL") {
+			t.Fatalf("link variable: %v %v", vars, err)
+		}
+		job, _, err := nc.Jobs().Info(front, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tmpl string
+		for _, tp := range job.TaskGroups[0].Tasks[len(job.TaskGroups[0].Tasks)-1].Templates {
+			if *tp.DestPath == "secrets/addrs.env" {
+				tmpl = *tp.EmbeddedTmpl
+			}
+		}
+		if !strings.Contains(tmpl, `service "`+api+`-web"`) || strings.Contains(tmpl, "s3cret") {
+			t.Fatalf("template %q", tmpl)
+		}
+		waitHealthy(t, root, "apps", api, 0)
+		var last any
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			stubs, _, _ := nc.Jobs().Allocations(front, false, nil)
+			for _, al := range stubs {
+				if al.ClientStatus != "running" {
+					continue
+				}
+				_, body := root.call("GET", "/api/apps/"+front+"/logs?alloc="+al.ID[:8], nil)
+				if last = body; regexp.MustCompile(`u=http://[0-9.]+:[0-9]+ h=[0-9.]+ b=1`).MatchString(fmt.Sprint(body)) {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no instance reached the api: %v", last)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

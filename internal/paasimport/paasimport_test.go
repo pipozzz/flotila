@@ -309,7 +309,7 @@ func TestRender(t *testing.T) {
 		"apps.jobs.services.0.port":    nil,
 		"apps.jobs.services.0.command": []any{"python", "-m", "jobs"},
 		"apps.jobs.services.0.cpu":     500,
-		"apps.jobs.env.API_URL":        "api.example.com",
+		"apps.jobs.env.API_URL":        "${{api.web.HOST}}",
 		"apps.jobs.env.API_TOKEN":      "${{api.JWT_SECRET}}",
 		"apps.jobs.databases.0.db":     "shop-db",
 		// The static site.
@@ -332,7 +332,7 @@ func TestRender(t *testing.T) {
 		"apps.cleanup.cron.0.command":   []any{"cleanup", "--all"},
 	}, []string{
 		"API: named api", "not_a_domain", "previewsEnabled", "plans of API, jobs", "JWT_SECRET: generated random values",
-		"STRIPE_KEY: sync: false", "API_URL: the host of API is its domain", "headers are not converted",
+		"STRIPE_KEY: sync: false", "headers are not converted",
 		"search: private service", "disk meili-data", "nightly-report: a cron entry of app api",
 		"cleanup: cron job: app cleanup", "databaseName shop", "data is not migrated", "read replicas",
 		"placeholders ${STRIPE_KEY}",

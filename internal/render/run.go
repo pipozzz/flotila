@@ -71,6 +71,7 @@ func RunJob(a *app.App, r Run) *api.Job {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, RunGroup)))
 		consulReader(task)
 	}
+	addAddrs(task, a.AppAddrs(), LinkPath(id, RunGroup))
 	pullAuth(task, id, RunGroup)
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}

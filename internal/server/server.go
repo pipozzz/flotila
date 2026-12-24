@@ -1325,11 +1325,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			items = map[string]string{}
 		}
 		maps.Copy(items, a.Resolved.Passwords)
-		b, _ := json.Marshal(a.Resolved.Env)
-		items[render.ResolvedEnvKey] = string(b)
 	}
 	for _, sv := range a.Services {
-		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), withFiles(&a, sv.Name, items)); err != nil {
+		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), withFiles(&a, sv.Name, resolvedItems(&a, sv.Name, items))); err != nil {
 			httpErr(w, 500, err)
 			return
 		}

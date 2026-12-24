@@ -149,8 +149,11 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   `service_healthy` until it is healthy;
   `service_completed_successfully` and services that became other apps
   are warnings (apps start on their own).
-- Apps have no private network between them: `http://api:3000` becomes
-  `https://<api's domain>` when api has one, otherwise a warning.
+- A URL of another service (`http://api:3000/v1`, `api:3000`, `api`)
+  becomes its [service address](/guide/env#references)
+  (<code v-pre>http://${{api.web.HOSTPORT}}/v1</code>), resolved on the node, so the
+  traffic stays inside the cluster; a service without a port gets a
+  warning.
 - `${VAR:-default}` takes the default; `${VAR}` stays and `flotila plan`
   fills it from its environment (the UI does not: replace it there).
   `env_file`, `.env` and local build contexts are not read.

@@ -55,17 +55,28 @@ func (g *EnvGroup) Validate() error {
 }
 
 // envRefRe is a reference to another app's or a database's value:
-// ${{api.URL}}, ${{db.DATABASE_URL}}.
-var envRefRe = regexp.MustCompile(`\$\{\{\s*([a-z][a-z0-9-]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+// ${{api.URL}}, ${{db.DATABASE_URL}}, or to a named service of an app:
+// ${{api.worker.HOSTPORT}}.
+var envRefRe = regexp.MustCompile(`\$\{\{\s*([a-z][a-z0-9-]*)(?:\.([a-z][a-z0-9-]*))?\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 
-// EnvRef is one ${{name.KEY}} in a value.
-type EnvRef struct{ Name, Key string }
+// EnvRef is one ${{name.KEY}} (or ${{name.service.KEY}}) in a value.
+type EnvRef struct{ Name, Service, Key string }
+
+func envRefOf(m []string) EnvRef { return EnvRef{Name: m[1], Service: m[2], Key: m[3]} }
+
+// String is the reference as written, without spaces.
+func (r EnvRef) String() string {
+	if r.Service != "" {
+		return "${{" + r.Name + "." + r.Service + "." + r.Key + "}}"
+	}
+	return "${{" + r.Name + "." + r.Key + "}}"
+}
 
 // EnvRefs lists the references in a value.
 func EnvRefs(v string) []EnvRef {
 	var out []EnvRef
 	for _, m := range envRefRe.FindAllStringSubmatch(v, -1) {
-		out = append(out, EnvRef{Name: m[1], Key: m[2]})
+		out = append(out, envRefOf(m))
 	}
 	return out
 }
@@ -76,7 +87,7 @@ func WholeEnvRef(v string) (EnvRef, bool) {
 	if m == nil || m[0] != strings.TrimSpace(v) {
 		return EnvRef{}, false
 	}
-	return EnvRef{Name: m[1], Key: m[2]}, true
+	return envRefOf(m), true
 }
 
 // ReplaceEnvRefs substitutes every reference with what f returns.
@@ -84,7 +95,7 @@ func ReplaceEnvRefs(v string, f func(EnvRef) (string, error)) (string, error) {
 	var err error
 	out := envRefRe.ReplaceAllStringFunc(v, func(s string) string {
 		m := envRefRe.FindStringSubmatch(s)
-		r, e := f(EnvRef{Name: m[1], Key: m[2]})
+		r, e := f(envRefOf(m))
 		if e != nil && err == nil {
 			err = e
 		}
@@ -134,6 +145,10 @@ type ResolvedEnv struct {
 	// app's env with the service's over it, resolved), with the database
 	// references of that env in place of Links.
 	Services map[string]*ServiceResolvedEnv
+	// Addrs are the env values with references to apps' service
+	// addresses (${{api.HOSTPORT}}), by env name: rendered on the node,
+	// where the address is known. Not in Env.
+	Addrs map[string]*AddrEnv
 	// Digest changes whenever the resolved env does: it is in the job's
 	// meta, so a changed group or reference makes a new job version.
 	Digest string
@@ -143,6 +158,7 @@ type ResolvedEnv struct {
 type ServiceResolvedEnv struct {
 	Env   map[string]string
 	Links []DBLink
+	Addrs map[string]*AddrEnv `json:",omitempty"`
 }
 
 // ForService is the env and reference links service svc runs with.
@@ -153,13 +169,22 @@ func (r *ResolvedEnv) ForService(svc string) (map[string]string, []DBLink) {
 	return r.Env, r.Links
 }
 
-// SetDigest computes Digest from Env, Links and Services.
+// AddrsFor are the address references service svc runs with.
+func (r *ResolvedEnv) AddrsFor(svc string) map[string]*AddrEnv {
+	if s, ok := r.Services[svc]; ok {
+		return s.Addrs
+	}
+	return r.Addrs
+}
+
+// SetDigest computes Digest from Env, Links, Addrs and Services.
 func (r *ResolvedEnv) SetDigest() {
 	b, _ := json.Marshal(struct {
 		Env      map[string]string
 		Links    []DBLink
 		Services map[string]*ServiceResolvedEnv `json:",omitempty"`
-	}{r.Env, r.Links, r.Services})
+		Addrs    map[string]*AddrEnv            `json:",omitempty"`
+	}{r.Env, r.Links, r.Services, r.Addrs})
 	sum := sha256.Sum256(b)
 	r.Digest = hex.EncodeToString(sum[:8])
 }
@@ -192,6 +217,23 @@ func (a *App) ServiceLinks(svc string) []DBLink {
 		return a.Databases
 	}
 	return append(slices.Clip(a.Databases), refs...)
+}
+
+// ServiceAddrs are the address references of service svc (nil without).
+func (a *App) ServiceAddrs(svc string) map[string]*AddrEnv {
+	if a.Resolved == nil {
+		return nil
+	}
+	return a.Resolved.AddrsFor(svc)
+}
+
+// AppAddrs are the address references of the app's own env (what cron
+// entries, the release command and runs get).
+func (a *App) AppAddrs() map[string]*AddrEnv {
+	if a.Resolved == nil {
+		return nil
+	}
+	return a.Resolved.Addrs
 }
 
 // AllLinks are the links of the app and of every service (each database
@@ -236,3 +278,28 @@ var DBRefParts = map[string]string{
 	"URL": "", "HOST": "host", "PORT": "port", "HOSTPORT": "hostport",
 	"USER": "user", "PASSWORD": "password", "DATABASE": "database",
 }
+
+// AddrRefKeys are the keys of a reference to an app's service address,
+// each with the part it renders: ${{api.HOSTPORT}} (the first service
+// with a port), ${{api.worker.INTERNAL_URL}} (a named one). An env key of
+// the app by the same name wins for ${{api.KEY}}; with a service named,
+// these are the only keys.
+var AddrRefKeys = map[string]string{"HOST": "host", "PORT": "port", "HOSTPORT": "hostport", "INTERNAL_URL": "url"}
+
+// AddrRef is one reference to a service's address: rendered on the node
+// from the Consul catalog, the first healthy instance.
+type AddrRef struct {
+	Service string `json:"service"` // the Consul service (App.ConsulName)
+	Part    string `json:"part"`    // a value of AddrRefKeys
+}
+
+// AddrEnv is a value with address references: the text around them
+// (Segments, one more than Refs) goes into the service's link variable,
+// since it may hold secrets; only the references are in the job.
+type AddrEnv struct {
+	Segments []string  `json:"segments"`
+	Refs     []AddrRef `json:"refs"`
+}
+
+// MaxAddrRefs is how many address references one value may take.
+const MaxAddrRefs = 4

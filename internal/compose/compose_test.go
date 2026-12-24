@@ -94,7 +94,7 @@ func TestConvert(t *testing.T) {
 			"apps.web.env.DATABASE_URL":               nil,
 			"apps.web.env.SESSION_SECRET":             "${SESSION_SECRET}",
 			"apps.web.env.LOG_LEVEL":                  "info",
-			"apps.web.env.API_URL":                    "https://api.shop.example.com/v1",
+			"apps.web.env.API_URL":                    "http://${{api.web.HOSTPORT}}/v1",
 			"apps.api.databases.0.env_parts.port":     "PGPORT",
 			"apps.api.databases.0.env_parts.password": "PGPASSWORD",
 			"apps.api.env":                            nil,
@@ -102,7 +102,7 @@ func TestConvert(t *testing.T) {
 			"databases.cache.kind":                    "valkey",
 			"databases.cache.version":                 "8",
 		}, warn: []string{"?sslmode=disable are lost", "init scripts", "3000 is used, 9229 dropped",
-			"one app web with services web, migrate, worker", "count 0", "${PG_PASSWORD}, ${SESSION_SECRET}", "now goes to https://api.shop.example.com"}},
+			"one app web with services web, migrate, worker", "count 0", "${PG_PASSWORD}, ${SESSION_SECRET}", "now takes the address of api's service web (http://${{api.web.HOSTPORT}}/v1)"}},
 
 		{file: "build.yml", want: map[string]any{
 			"apps.app.image":                          "",
@@ -396,5 +396,48 @@ func TestHelpers(t *testing.T) {
 	}
 	if _, sh := splitWords("a && b"); !sh {
 		t.Error("&& is shell")
+	}
+}
+
+func TestAppRefsInternal(t *testing.T) {
+	src := `services:
+  front:
+    image: nginx:1.27
+    ports: ["80:80"]
+    environment:
+      BACKEND_HOST: backend
+      BACKEND_ADDR: "backend:9000"
+      BACKEND_URL: http://backend:9000/api
+      WS: ws://backend/socket
+      OTHER_PORT: http://backend:9100
+      JOBS: http://jobs:8000
+  backend:
+    image: ghcr.io/acme/backend:1.0
+    ports: ["9000"]
+  jobs:
+    image: ghcr.io/acme/jobs:1.0
+`
+	pf, warns, err := Convert([]byte(src), "p", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := pf.Environments["production"].Apps["front"]["env"].(map[string]any)
+	for k, want := range map[string]string{
+		"BACKEND_HOST": "${{backend.web.HOST}}",
+		"BACKEND_ADDR": "${{backend.web.HOSTPORT}}",
+		"BACKEND_URL":  "http://${{backend.web.HOSTPORT}}/api",
+		"WS":           "ws://${{backend.web.HOSTPORT}}/socket",
+		"OTHER_PORT":   "http://${{backend.web.HOSTPORT}}",
+		"JOBS":         "http://jobs:8000",
+	} {
+		if env[k] != want {
+			t.Errorf("%s = %v, want %s", k, env[k], want)
+		}
+	}
+	all := strings.Join(warns, "\n")
+	for _, w := range []string{"port 9100 of backend is not its service port 9000", "service jobs, which has no port in flotila"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("no warning %q in\n%s", w, all)
+		}
 	}
 }

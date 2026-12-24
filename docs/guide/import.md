@@ -112,8 +112,8 @@ project.
     10000, Render's default), `domains`, `healthCheckPath` as
     `health_path`, `ipAllowList` as the edge's `allow_ips`;
   - `type: worker` a service `worker` without a port;
-  - `type: pserv` a service with a port but no domain (a warning: flotila
-    apps reach each other through domains);
+  - `type: pserv` a service with a port but no domain, reached by other
+    apps at its [service address](/guide/env#references);
   - `type: keyvalue` (and the old `redis`) a valkey (redis) database,
     `maxmemoryPolicy` as `redis.maxmemory_policy`;
   - `type: cron` a [cron entry](/guide/cron) of the app built from the same
@@ -142,7 +142,9 @@ project.
   [links](/guide/databases): `connectionString` the link's `env`, `host`,
   `port`, `hostport`, `user`, `password`, `database` its `env_parts`;
   `fromService` with `envVarKey` a reference <code v-pre>${{app.KEY}}</code>
-  ([env](/guide/env)); a service's `host` its first domain;
+  ([env](/guide/env)); a service's `host`, `port` and `hostport` its
+  [service address](/guide/env#references)
+  (<code v-pre>${{app.web.HOST}}</code>), other properties its first domain;
   `fromGroup` takes the env group.
 - **envVarGroups** become env groups of the environment.
 - **databases** become postgres databases: `postgresMajorVersion` is the

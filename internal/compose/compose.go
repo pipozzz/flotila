@@ -1502,33 +1502,49 @@ func (c *conv) checkURL(svc, key, v string, d *dbSvc) {
 }
 
 // appRefs rewrites a reference to another app's service (http://api:3000)
-// to its public domain, the only way flotila apps reach each other.
+// to its address in flotila: ${{app.service.HOSTPORT}} (or .HOST),
+// resolved on the node from the Consul catalog, so the traffic stays
+// inside the cluster like on the compose network.
 func (c *conv) appRefs(a *appSvc, key, v string, byCompose map[string]*appSvc) string {
 	if localRe.MatchString(v) {
 		c.warn(a.compose, "%s=%q points at localhost: set it to the app's public URL (https://<domain>)", key, v)
 	}
 	for _, other := range slices.Sorted(maps.Keys(byCompose)) {
 		t := byCompose[other]
-		re := regexp.MustCompile(`(https?|wss?)://` + regexp.QuoteMeta(other) + `(:\d+)?`)
+		q := regexp.QuoteMeta(other)
+		urlRe := regexp.MustCompile(`(//)` + q + `(?::(\d+))?(/|\?|$)`)
 		hint, _ := partHint(key, "")
-		bare := (v == other && (hint == "host" || strings.Contains(strings.ToUpper(key), "URL"))) ||
-			regexp.MustCompile(`^`+regexp.QuoteMeta(other)+`:\d+$`).MatchString(v)
-		if !re.MatchString(v) && !bare && !regexp.MustCompile(`//`+regexp.QuoteMeta(other)+`(:\d+)?(/|$)`).MatchString(v) {
+		bareHost := v == other && (hint == "host" || strings.Contains(strings.ToUpper(key), "URL"))
+		hostPort := regexp.MustCompile(`^` + q + `:(\d+)$`).FindStringSubmatch(v)
+		if !urlRe.MatchString(v) && !bareHost && hostPort == nil {
 			continue
 		}
-		if len(t.svc.Domains) > 0 && !bare {
-			d := t.svc.Domains[0]
-			nv := re.ReplaceAllStringFunc(v, func(m string) string {
-				if strings.HasPrefix(m, "ws") {
-					return "wss://" + d
-				}
-				return "https://" + d
-			})
-			c.warn(a.compose, "%s pointed at %s inside the compose network; it now goes to https://%s (flotila has no private network between apps: traffic goes through the edge)", key, other, d)
-			return nv
+		if t.svc.Port == 0 {
+			c.warn(a.compose, "%s=%q points at the service %s, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}", key, v, other)
+			return v
 		}
-		c.warn(a.compose, "%s=%q points at the service %s, which flotila cannot reach by name (no private network between apps): give %s a domain and use https://<domain>", key, v, other, other)
-		return v
+		ref := func(k string) string { return "${{" + t.app + "." + t.svc.Name + "." + k + "}}" }
+		checkPort := func(p string) {
+			if p != "" && p != strconv.Itoa(t.svc.Port) {
+				c.warn(a.compose, "%s: port %s of %s is not its service port %d: flotila gives a service one port", key, p, other, t.svc.Port)
+			}
+		}
+		var nv string
+		switch {
+		case bareHost:
+			nv = ref("HOST")
+		case hostPort != nil:
+			checkPort(hostPort[1])
+			nv = ref("HOSTPORT")
+		default:
+			nv = urlRe.ReplaceAllStringFunc(v, func(m string) string {
+				sm := urlRe.FindStringSubmatch(m)
+				checkPort(sm[2])
+				return "//" + ref("HOSTPORT") + sm[3]
+			})
+		}
+		c.warn(a.compose, "%s pointed at %s on the compose network: it now takes the address of %s's service %s (%s), resolved on the node", key, other, t.app, t.svc.Name, nv)
+		return nv
 	}
 	return v
 }

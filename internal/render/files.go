@@ -46,6 +46,11 @@ func addFiles(a *app.App, sv *app.Service, task *api.Task) {
 			usesDB = true
 			b.WriteString(`{{ $s := parseJSON .V }}{{ index $s 0 }}`)
 			for i, ref := range dbs {
+				if ref.Addr != nil {
+					fmt.Fprintf(&b, `{{ range $i, $e := service %q }}{{ if eq $i 0 }}{{ with $e }}{{ %s }}{{ end }}{{ end }}{{ end }}{{ index $s %d }}`,
+						ref.Addr.Service, addrExpr(ref.Addr.Part, "."), i+1)
+					continue
+				}
 				url, parts := linkExprs(a, ref.Link)
 				expr := url
 				if ref.Part != "" {
