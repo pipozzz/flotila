@@ -13,6 +13,44 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-24
+
+Images run the way their compose files expect: a service can replace the
+image's entrypoint, set the usual Docker container options, and the
+compose import keeps configs, secrets and env files instead of dropping
+them.
+
+### Breaking / action needed
+
+- None. `flotila import compose` now converts `entrypoint`, `user`,
+  `working_dir`, `init`, `hostname`, `shm_size`, `tmpfs`, `ulimits`,
+  `extra_hosts`, `configs`, `secrets` and `env_file` where it used to drop
+  them with a warning: review a re-run import's flotila.yaml before
+  applying it.
+
+### Added
+
+- A service's, sidecar's and cron entry's `entrypoint` replaces the image's
+  ENTRYPOINT (Docker then drops the image's CMD, so `command` is all its
+  arguments); the release command, one-off runs and cron entries without
+  their own take the first service's. Compose `entrypoint` mapped (an
+  empty one makes the command's first word the entrypoint); Entrypoint
+  fields in the app form; Terraform `services.entrypoint` (#665).
+- A service's and sidecar's `container` block: `user` (never root),
+  `working_dir`, `init`, `hostname`, `shm_size_mb`, up to 4 `tmpfs`
+  mounts, `ulimits` (`nofile`, `nproc`, `memlock`, `core`) and up to 20
+  `extra_hosts` (IP addresses, no loopback, link-local or metadata).
+  Privileged mode, capabilities, devices, sysctls and security options stay
+  refused. Compose mapped; Container options in the service form;
+  Terraform `services.container` (#666).
+- The compose import converts top-level `configs` and `secrets` (inline
+  `content`, `environment` or `file:`) into the service's config files
+  (`secret: true` for secrets) and merges `env_file` under `environment`.
+  `flotila import compose` reads the referenced files next to the compose
+  file (no paths outside it, 64 KiB each); `POST /api/import/compose`
+  takes `{compose, files}` and lists the files it needs; the import page
+  uploads them (#667).
+
 ## [0.35.0] - 2026-12-24
 
 More apps fit: a service can listen on more than one port, templates can
@@ -1052,7 +1090,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/pipozzz/flotila/releases/tag/v0.36.0
 [0.35.0]: https://github.com/pipozzz/flotila/releases/tag/v0.35.0
 [0.34.0]: https://github.com/pipozzz/flotila/releases/tag/v0.34.0
 [0.33.0]: https://github.com/pipozzz/flotila/releases/tag/v0.33.0
