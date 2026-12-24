@@ -85,7 +85,7 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 	tg.Services = []*api.Service{{
 		Name: d.ID, PortLabel: "db", Provider: "consul", Tags: tags,
 		Checks: []api.ServiceCheck{
-			{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second},
+			{Type: "tcp", Interval: CheckInterval, Timeout: 3 * time.Second},
 			roleCheck("primary", `p=$(sed -n 's/^PRIMARY=//p' /secrets/role.env); [ -n "$p" ] || p=db
 [ "$p" = "$NOMAD_GROUP_NAME" ] && `+primary+` || exit 2`),
 		},

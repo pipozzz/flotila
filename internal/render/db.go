@@ -68,7 +68,7 @@ func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
 		Canary:           ptr(0),
 		AutoRevert:       ptr(true),
 		HealthCheck:      ptr("checks"),
-		MinHealthyTime:   ptr(10 * time.Second),
+		MinHealthyTime:   ptr(MinHealthyTime),
 		HealthyDeadline:  ptr(5 * time.Minute),
 		ProgressDeadline: ptr(10 * time.Minute),
 	}
@@ -79,7 +79,7 @@ func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
 		Tags:      []string{DBTag, "flotila.kind=" + d.Kind},
 		Checks: []api.ServiceCheck{{
 			Type:     "tcp",
-			Interval: 10 * time.Second,
+			Interval: CheckInterval,
 			Timeout:  3 * time.Second,
 		}},
 	}}
@@ -313,7 +313,7 @@ func rabbitManagement(tg *api.TaskGroup, task *api.Task, id string) {
 		Tags:      []string{DBTag, "flotila.kind=rabbitmq-management"},
 		Checks: []api.ServiceCheck{{
 			Type:     "tcp",
-			Interval: 10 * time.Second,
+			Interval: CheckInterval,
 			Timeout:  3 * time.Second,
 		}},
 	})
@@ -331,7 +331,7 @@ func qdrantGRPC(tg *api.TaskGroup, task *api.Task, id string) {
 		Tags:      []string{DBTag, "flotila.kind=qdrant-grpc"},
 		Checks: []api.ServiceCheck{{
 			Type:     "tcp",
-			Interval: 10 * time.Second,
+			Interval: CheckInterval,
 			Timeout:  3 * time.Second,
 		}},
 	})
