@@ -121,6 +121,13 @@ var completions = map[string]*compSpec{
 	"trash":      {flags: "json data", args: []string{"list|restore|purge", "project"}},
 	"pipeline":   {flags: "p=project json", args: []string{"status", "project"}},
 	"seal":       {flags: "p=project key= print-key"},
+	"snapshot": {subs: map[string]*compSpec{
+		"keygen":      {flags: "o=file"},
+		"encrypt":     {flags: "r= o=file", args: []string{"file"}},
+		"decrypt":     {flags: "i=file o=file", args: []string{"file"}},
+		"check":       {args: []string{"file"}},
+		"copy-binary": {args: []string{"file"}},
+	}},
 }
 
 type compFlag struct {

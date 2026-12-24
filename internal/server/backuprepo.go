@@ -55,6 +55,8 @@ type backupRepoView struct {
 	// installed; it needs a management token only bootstrap.sh/install.sh
 	// writes.
 	Snapshots bool `json:"snapshots"`
+	// SnapshotsEncrypted: the snapshot job encrypts to an operator's key.
+	SnapshotsEncrypted bool `json:"snapshots_encrypted"`
 	// Backups: databases and apps with scheduled backups (they fail while
 	// no repository is configured).
 	Backups int             `json:"backups"`
@@ -258,6 +260,8 @@ func (s *Server) backupRepoView() (backupRepoView, error) {
 		PasswordSet: v["RESTIC_PASSWORD"] != "", SecretKeySet: v["AWS_SECRET_ACCESS_KEY"] != ""}
 	if j, _, err := s.snapshotJob(); err == nil && (j.Stop == nil || !*j.Stop) {
 		out.Snapshots = true
+		enc, _ := snapshotEncryption(j)
+		out.SnapshotsEncrypted = enc == "age"
 	}
 	if b, err := s.scheduledBackups(); err == nil {
 		out.Backups = len(b)

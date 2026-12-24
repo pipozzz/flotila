@@ -21,6 +21,11 @@
 #           plane's reach) with its workload identity: no management token is
 #           stored (Nomad 2.0+). A snapshot job of an older install in
 #           flotila-system, with its token variable, is moved there.
+#           SNAPSHOT_RECIPIENT: an age public key (age1...): every snapshot is
+#           encrypted to it before restic stores it (the backup repository's
+#           password, which flotila holds, then does not open it). Default: the
+#           installed job's recipient (bootstrap.sh makes a key pair); none:
+#           snapshots are stored unencrypted (flotila's health checks warn).
 # App autoscaling (Nomad Autoscaler + Prometheus, jobs/autoscaler.nomad.hcl):
 #           on by default; APP_AUTOSCALING=false leaves it out. With NOMAD_CACERT
 #           set, Prometheus scrapes the Nomad clients over HTTPS with that CA.
@@ -96,7 +101,17 @@ install_snapshots() {
       rm -f "$tokfile"
     fi
   fi
-  nomad job run -detach -var "nomad_addr=${SNAPSHOT_NOMAD_ADDR:-${NOMAD_ADDR:-http://127.0.0.1:4646}}" jobs/snapshot.nomad.hcl >/dev/null
+  # The recipient: given, else the installed job's (a re-run keeps it).
+  rcpt=${SNAPSHOT_RECIPIENT:-}
+  [ -n "$rcpt" ] || rcpt=$(nomad job inspect -namespace flotila-ops -t '{{ index .Meta "flotila.recipient" }}' flotila-snapshot 2>/dev/null) || rcpt=''
+  case $rcpt in
+  '' | '<no value>') rcpt='' ;;
+  age1*) printf '%s\n' "$rcpt" | grep -Eqx 'age1[02-9ac-hj-np-z]{58}' || { echo "install.sh: SNAPSHOT_RECIPIENT is not an age public key: $rcpt" >&2; exit 1; } ;;
+  *) echo "install.sh: SNAPSHOT_RECIPIENT is not an age public key (age1...): $rcpt" >&2; exit 1 ;;
+  esac
+  [ -n "$rcpt" ] || echo "install.sh: Raft snapshots are stored unencrypted (they hold Nomad's ACL tokens): set SNAPSHOT_RECIPIENT, or run bootstrap.sh, which makes a key pair" >&2
+  nomad job run -detach -var "nomad_addr=${SNAPSHOT_NOMAD_ADDR:-${NOMAD_ADDR:-http://127.0.0.1:4646}}" \
+    -var "recipient=$rcpt" -var "flotila_image=$FLOTILA_IMAGE" jobs/snapshot.nomad.hcl >/dev/null
 }
 # Releases before 0.28 ran the snapshot job in flotila-system with a
 # management token in its variable there, in the control plane's reach:

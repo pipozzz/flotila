@@ -15,6 +15,15 @@
 #
 # The backup repository: RESTIC_REPOSITORY, RESTIC_PASSWORD and AWS_* from
 # nomad/jobs in flotila-system (set in flotila's UI or by install.sh).
+#
+# Encryption: a snapshot holds Nomad's ACL tokens, and the control plane
+# holds the backup repository's password. With a recipient (an age X25519
+# public key, age1..., made by bootstrap.sh or the operator's own) each
+# snapshot is encrypted to it before restic stores it; only the identity
+# (the private key, kept outside the cluster) opens it. The recipient lives
+# in this job (var and meta), which the control plane may read but not
+# change. The task "age" copies the flotila binary (it does the
+# encryption, standard age format) into the alloc directory for restic.
 
 variable "schedule" {
   type    = string
@@ -28,11 +37,28 @@ variable "nomad_addr" {
   default = "unix:///secrets/api.sock"
 }
 
+# The age recipient (age1...) the snapshots are encrypted to; empty: stored
+# unencrypted (flotila's health checks warn).
+variable "recipient" {
+  type    = string
+  default = ""
+}
+
+# The flotila image whose binary encrypts (the control plane's).
+variable "flotila_image" {
+  type    = string
+  default = "ghcr.io/pipozzz/flotila:latest"
+}
+
 job "flotila-snapshot" {
   namespace   = "flotila-ops"
   type        = "batch"
   datacenters = ["*"]
-  meta = { flotila = "snapshot" }
+  meta = {
+    flotila              = "snapshot"
+    "flotila.encryption" = var.recipient != "" ? "age" : "none"
+    "flotila.recipient"  = var.recipient
+  }
 
   periodic {
     crons            = [var.schedule]
@@ -83,18 +109,52 @@ job "flotila-snapshot" {
       }
     }
 
+    # The encrypting binary for restic's task (the flotila image has no shell).
+    dynamic "task" {
+      for_each = var.recipient != "" ? ["age"] : []
+      labels   = ["age"]
+      content {
+        driver = "docker"
+        user   = "0"
+        lifecycle {
+          hook = "prestart"
+        }
+        config {
+          image      = var.flotila_image
+          entrypoint = ["/flotila"]
+          args       = ["snapshot", "copy-binary", "/alloc/data/flotila"]
+        }
+        resources {
+          cpu    = 100
+          memory = 64
+        }
+      }
+    }
+
     task "restic" {
       driver = "docker"
       config {
         image      = "restic/restic:0.17.3"
         entrypoint = ["/bin/sh", "-c"]
+        # With a recipient the snapshot is replaced by its age encryption
+        # (same path, so a restore finds it where older snapshots are; the
+        # age header tells them apart).
         args = [<<-EOT
           set -e
+          if [ -n "$SNAPSHOT_RECIPIENT" ]; then
+            /alloc/data/flotila snapshot encrypt -r "$SNAPSHOT_RECIPIENT" -o /alloc/data/nomad.snap.age /alloc/data/nomad.snap
+            [ "$(/alloc/data/flotila snapshot check /alloc/data/nomad.snap.age)" = encrypted ]
+            mv /alloc/data/nomad.snap.age /alloc/data/nomad.snap
+            rm -f /alloc/data/flotila
+          fi
           restic cat config >/dev/null 2>&1 || restic init
           restic backup --host flotila --tag nomad-snapshot /alloc/data/nomad.snap
           restic forget --host flotila --tag nomad-snapshot --keep-hourly 48 --keep-daily 30 --prune
         EOT
         ]
+      }
+      env {
+        SNAPSHOT_RECIPIENT = var.recipient
       }
       # Only the repository's settings of flotila-system's nomad/jobs (the
       # policy flotila-snapshot-repo is bound to this task). No identity

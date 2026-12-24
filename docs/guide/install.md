@@ -235,6 +235,15 @@ limits who reaches the admin UI.
   `--backup-repo` of the same address keeps the cluster's password (and S3
   settings not given), so a key rotated in flotila stays valid. To rebuild a lost cluster from the
   backups, see [Disaster recovery](/guide/disaster-recovery).
+- The Raft snapshots are encrypted to a key pair the first run with a
+  repository makes: the summary shows its private half once, in a box,
+  and it is written root-only to `/etc/flotila/snapshot-key-<time>.txt`.
+  **Keep it outside the cluster** (next to `backup.env`) and delete the
+  file: a restore needs it (`--restore latest --snapshot-key FILE`).
+  `--snapshot-recipient age1…` encrypts to your own age public key instead,
+  `--snapshot-recipient new` replaces the pair (older snapshots keep
+  needing the older key); later runs keep the key. See
+  [The snapshot key](/guide/disaster-recovery#the-snapshot-key).
 - `--acme-staging` uses Let's Encrypt's staging CA (tests, no rate limits;
   browsers do not trust it); `--acme-production` switches back.
 - Clusters bootstrapped before TLS keep running without it (turning it on

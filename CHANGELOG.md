@@ -13,6 +13,31 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- Raft snapshots are now encrypted to an operator key (#590). Run
+  `bootstrap.sh` of this release again on the first node: it makes a key
+  pair, prints the private key once and writes it to
+  `/etc/flotila/snapshot-key-<time>.txt`. **Copy it outside the cluster
+  and delete the file**: a restore needs it
+  (`--restore latest --snapshot-key FILE`). Until the re-run, snapshots
+  stay unencrypted and the health check `snapshots` warns. Snapshots taken
+  before restore without a key.
+
+### Added
+
+- Raft snapshots encrypted with age (X25519) before restic stores them,
+  so the backup repository's password, which the control plane holds,
+  no longer opens Nomad's ACL tokens (#590). The public key lives in the
+  snapshot job in `flotila-ops`, which the control plane cannot change;
+  `bootstrap.sh --snapshot-recipient age1…` brings your own key, `new`
+  rotates it; `--restore` decrypts with `--snapshot-key FILE` and detects
+  older plain snapshots; `install.sh` takes `SNAPSHOT_RECIPIENT`. The
+  Components page and the System page's backup repository card show
+  whether snapshots are encrypted, the health check `snapshots` warns
+  when not; `flotila snapshot keygen|encrypt|decrypt|check` work on the
+  standard age format.
+
 ## [0.31.0] - 2026-12-23
 
 A demo app to show what flotila does: *flotila hello*, a guestbook with

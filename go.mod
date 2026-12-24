@@ -3,6 +3,7 @@ module github.com/pipozzz/flotila
 go 1.27.5
 
 require (
+	filippo.io/age v1.2.1
 	github.com/beevik/etree v1.7.1
 	github.com/gorilla/websocket v1.5.3
 	github.com/hashicorp/cronexpr v1.1.3

@@ -2,7 +2,8 @@
 # Disaster recovery drill (docs/guide/disaster-recovery.md): a cluster with
 # backups to a restic REST server, an app with a secret and basic auth, a
 # Postgres database with a row; then every node is destroyed and a new
-# cluster is built from the backups alone.
+# cluster is built from the backups alone and the snapshot key (the age
+# identity the first run wrote, kept outside the cluster).
 #   test/bootstrap/dr.sh            (NODES=2: the new cluster also joins a node)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -46,13 +47,23 @@ until_ok 300 "database backup" db_snap
 nomad job periodic force -namespace flotila-ops flotila-snapshot >/dev/null
 until_ok 300 "Nomad snapshot" two_snaps
 restic_snaps | jq -r '.[] | "  backup: \(.tags | join(",")) \(.time)"'
+# The snapshot in the repository is encrypted; the key leaves the node
+# before the disaster (as the summary asks).
+snap_head() { docker run --rm --network $NET -e RESTIC_REPOSITORY -e RESTIC_PASSWORD restic/restic:0.17.3 dump --host flotila --tag nomad-snapshot latest /alloc/data/nomad.snap | head -c 21; }
+enc_head=$(snap_head || true)
+recipient=$(nomad job inspect -namespace flotila-ops -t '{{ index .Meta "flotila.recipient" }}' flotila-snapshot)
+mkdir -p .state
+keyfile=$(docker exec bs1 sh -c 'ls /etc/flotila/snapshot-key-*.txt' | head -1)
+docker exec bs1 cat "$keyfile" >.state/dr-snapshot-key.txt
+chmod 600 .state/dr-snapshot-key.txt
 
 echo "==> disaster: every node destroyed"
 docker rm -f -v bs1 >/dev/null
 start=$(date +%s)
 
 echo "==> new cluster from the backups (bootstrap.sh --restore latest)"
-RESTORE=latest NODES=$NODES ./up.sh | grep -E '==>|Restored|bootstrap:|warning' || true
+RESTORE=latest NODES=$NODES BS1_ARGS="--snapshot-key /root/flotila/test/bootstrap/.state/dr-snapshot-key.txt" ./up.sh |
+  grep -E '==>|Restored|bootstrap:|warning' || true
 until_ok 600 "flotila API" api_up
 id=$(api GET /api/dbs/shop--prod--main/backups | jq -r '.[0].id')
 api PUT /api/dbs/shop--prod--main "$(api GET /api/dbs/shop--prod--main | jq -c '.db | {kind, version, backup}')" >/dev/null
@@ -68,6 +79,9 @@ check() { if [ "$2" = "$3" ]; then echo "  ok    $1: $2"; else echo "  FAIL  $1:
 envof() { docker exec bs1 sh -c 'pid=$(pgrep -f "^/whoami" | head -1); tr "\0" "\n" < /proc/$pid/environ' | grep -c "^$1=" || true; }
 has_dburl() { [ "$(envof DATABASE_URL)" = 1 ]; }
 until_ok 300 "app restarted with its database link" has_dburl || true
+check "snapshot encrypted" "$enc_head" "age-encryption.org/v1"
+check "recipient kept" "$(nomad job inspect -namespace flotila-ops -t '{{ index .Meta "flotila.recipient" }}' flotila-snapshot)" "$recipient"
+check "no new snapshot key" "$(docker exec bs1 sh -c 'ls /etc/flotila/snapshot-key-*.txt 2>/dev/null | wc -l')" 0
 check "apps" "$(api GET /api/apps | jq -r '[.[].id] | join(",")')" shop--prod--web
 check "orders" "$(psql "select string_agg(item, ',' order by id) from orders" | tr -d '\r')" "boat,oar"
 check "app secret" "$(envof SECRET_KEY)" 1

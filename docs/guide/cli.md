@@ -799,6 +799,18 @@ flotila import render render.yaml -project shop -o flotila.yaml
 do not name (default: the directory's git remote and branch); see
 [Importing from Heroku and Render](/guide/import).
 
+## Snapshot keys
+
+The age tools of [Raft snapshot encryption](/guide/disaster-recovery#the-snapshot-key),
+in the standard age format (the `age` CLI reads the same files):
+
+```sh
+flotila snapshot keygen -o key.txt                 # a new key pair (mode 0600); prints the public key
+flotila snapshot decrypt -i key.txt -o nomad.snap nomad.snap.age
+flotila snapshot encrypt -r age1… -o out.age in    # what the snapshot job runs
+flotila snapshot check nomad.snap                  # "encrypted" or "plain"
+```
+
 ## Template registries
 
 `flotila templates index [-dir .] [-key FILE]` and `flotila templates

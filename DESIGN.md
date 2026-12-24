@@ -381,6 +381,34 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   re-running either migrates: install in `flotila-ops`, then stop and
   purge the old job and delete its token variable; exact job ID checks,
   because Nomad's CLI matches IDs by prefix (`flotila-snapshots-*`).
+- **Raft snapshots are encrypted to an operator key before restic stores
+  them** (#590). A snapshot holds Nomad's ACL tokens, and the repository
+  is the same one the database backups use, whose password the control
+  plane holds (it writes the backup jobs): with only restic's encryption,
+  whoever controls the control plane could read a snapshot and get a
+  management token. Each snapshot is therefore also encrypted with age
+  (X25519) to a recipient, the public half of a key pair whose private
+  half (the identity) only the operator keeps, outside the cluster. One
+  repository stays (a second one just for snapshots would be another set
+  of credentials to keep and rotate). The recipient is a job variable of
+  `flotila-snapshot`, rendered into its env and meta (`flotila.encryption`,
+  `flotila.recipient`): the control plane can read it (Components page,
+  health check `snapshots`) but cannot change it, because it cannot
+  register jobs in `flotila-ops`; it is public anyway. bootstrap.sh makes
+  the pair once (`flotila snapshot keygen` from the release's image, so no
+  extra binary to pin and verify; the file is age-keygen's format, so the
+  `age` CLI decrypts too), writes the identity root-only to
+  `/etc/flotila/snapshot-key-<time>.txt` and prints it once with a request
+  to move it off; re-runs, install.sh and a restored cluster keep the
+  installed job's recipient, `--snapshot-recipient age1…` brings the
+  operator's own and `new` rotates (older snapshots keep needing the older
+  identity). The encryption runs in the job: a prestart task with the
+  flotila image (distroless, no shell) copies its static binary into the
+  alloc directory, restic's task encrypts the snapshot in place before
+  `restic backup`, so the stored path stays `/alloc/data/nomad.snap` and a
+  restore tells new from old by the age header (older snapshots restore
+  as before). Encrypted snapshots do not deduplicate in restic; Raft
+  snapshots are small and kept 48 hourly + 30 daily, so that is accepted.
 - **Rendered jobs never reach the host from user input**: a unit test
   walks every job kind with a hostile app and every database kind and
   refuses privileged mode, capabilities, devices, host namespaces,
@@ -1315,7 +1343,8 @@ data, so only the project's admins get them.
 
 ### Backups
 - **Cluster**: periodic job `flotila-snapshot` takes `nomad operator snapshot save`
-  in a prestart task, then restic pushes it to S3.
+  in a prestart task, encrypts it to the operator's age recipient (see
+  the snapshot key above), then restic pushes it to S3.
 - **Apps**: an app with `backup` set gets `flotila-backup-<app>`: a prestart
   task dumps (pg_dump / mysqldump / a host volume path) into the alloc dir,
   restic pushes to S3 with retention. Restore is a one-off job: a postgres
@@ -1577,7 +1606,10 @@ data, so only the project's admins get them.
   the state; databases are then saved again (new volume) and restored from
   their backups. install.sh, run after it, writes the new cluster's
   secrets (control-plane token, edge Consul token, join bundles) over the
-  restored ones.
+  restored ones. An encrypted snapshot is decrypted first with the
+  identity from `--snapshot-key` (by the release image's flotila binary);
+  the restored snapshot job keeps the old recipient, so the same key goes
+  on opening the new cluster's snapshots.
 
 ### Users and access
 - Users in `flotila/users/<name>` (role, PBKDF2-SHA256 hash, 600k rounds),

@@ -224,8 +224,10 @@ GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
 GET    /api/components           flotila's own jobs with health, image, instances, nodes,
                                  schedule, what needs them and an available update ("update":
                                  images running → in this release), "installer" (bootstrap.sh: the
-                                 snapshot job in flotila-ops, not changed here: 409), "warning"
-                                 (admin), see [Components](/guide/components)
+                                 snapshot job in flotila-ops, not changed here: 409), "warning";
+                                 the snapshot job also "encryption" ("age" or "none") and
+                                 "recipient" (the age public key its snapshots are encrypted
+                                 to) (admin), see [Components](/guide/components)
 GET    /api/components/{key}     one of them
 DELETE /api/components/{key}     stops and purges an optional one → 204
 GET    /api/components/{key}/install  the job file's variables (defaults, current values with this
@@ -2276,7 +2278,8 @@ GET    /api/backups/repository  the primary backup repository (admin): {"configu
                                  "repository" (a password in the URL masked as ***),
                                  "access_key_id","region","password_set",
                                  "secret_access_key_set","snapshots" (the Raft snapshot job is
-                                 installed),"backups" (databases and apps with scheduled
+                                 installed),"snapshots_encrypted" (it encrypts them to an
+                                 operator's key),"backups" (databases and apps with scheduled
                                  backups),"test":{"req","status" (running, ok, initialized,
                                  failed),"init","by","started","finished","error"}}; the
                                  password and secret key are never returned

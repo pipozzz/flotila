@@ -120,7 +120,7 @@
         <dt class="text-faint">Password</dt>
         <dd>{c.password_set ? 'Set (never shown)' : 'Missing'} · <a class="text-accent hover:underline" href={href.components()}>rotate the key or schedule checks on Components</a></dd>
         <dt class="text-faint">State snapshots</dt>
-        <dd>{#if c.snapshots}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />Hourly</span>{:else}<span class="inline-flex items-center gap-1 text-warn"><Icon name="alert" class="size-3" />Not installed</span> <span class="text-muted">Run bootstrap.sh again on the first server: it installs them with a token only it holds.</span>{/if}</dd>
+        <dd>{#if c.snapshots && c.snapshots_encrypted}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />Hourly, encrypted</span> <span class="text-muted">to the snapshot key you keep outside the cluster.</span>{:else if c.snapshots}<span class="inline-flex items-center gap-1 text-warn"><Icon name="alert" class="size-3" />Hourly, not encrypted</span> <span class="text-muted">Run bootstrap.sh of this release again on the first server: it encrypts them to a key only you keep.</span>{:else}<span class="inline-flex items-center gap-1 text-warn"><Icon name="alert" class="size-3" />Not installed</span> <span class="text-muted">Run bootstrap.sh again on the first server: it installs them with a token only it holds.</span>{/if}</dd>
       </dl>
       {#if t?.status === 'failed' && t.error}<pre class="mono mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-bad/5 p-2 text-[12px] text-bad">{t.error}</pre>{/if}
       <div class="mt-3 flex flex-wrap items-center gap-2">

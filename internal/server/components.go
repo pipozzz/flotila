@@ -112,6 +112,10 @@ type componentView struct {
 	Error      string           `json:"error,omitempty"`
 	// Warning: something to fix outside flotila (a job in its old place).
 	Warning string `json:"warning,omitempty"`
+	// Encryption of the Raft snapshots (the snapshots component only):
+	// "age" (to Recipient, an age public key) or "none".
+	Encryption string `json:"encryption,omitempty"`
+	Recipient  string `json:"recipient,omitempty"`
 }
 
 type lastRun struct {
@@ -139,6 +143,9 @@ func (s *Server) componentState(c componentDef) componentView {
 		return v
 	}
 	v.Installed = true
+	if c.Key == "snapshots" {
+		v.Encryption, v.Recipient = snapshotEncryption(job)
+	}
 	v.Status, v.Type = deref(job.Status), deref(job.Type)
 	v.JobVersion = deref(job.Version)
 	if job.SubmitTime != nil {
@@ -232,6 +239,16 @@ func (s *Server) snapshotJob() (*api.Job, string, error) {
 		return j, render.SystemNamespace, err
 	}
 	return j, render.OpsNamespace, err
+}
+
+// snapshotEncryption: how the Raft snapshot job stores its snapshots, from
+// the meta install.sh renders ("age" and the recipient, else "none": an
+// older job, or one installed without a recipient).
+func snapshotEncryption(j *api.Job) (string, string) {
+	if j.Meta["flotila.encryption"] == "age" && strings.HasPrefix(j.Meta["flotila.recipient"], "age1") {
+		return "age", j.Meta["flotila.recipient"]
+	}
+	return "none", ""
 }
 
 func periodicLocation(p *api.PeriodicConfig) *time.Location {
