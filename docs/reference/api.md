@@ -816,8 +816,11 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};
                                  see [Canary and blue-green deploys](/guide/canary)
                                  every service: "depends_on":[{"service":"web"},{"database":"pg",
-                                 "condition":"healthy"|"started"}] (services of the app with a
-                                 port, linked databases by name; at most 10, no cycles); see
+                                 "condition":"healthy"|"started"},{"app":"auth","service":"web"}]
+                                 (services of the app with a port, services with a port of other
+                                 apps of the environment ("app", "service" optional: its first with
+                                 a port; "service":"auth.web" is short for it), linked databases by
+                                 name; at most 10, no cycles, also across apps); see
                                  [Start order](/guide/concepts#start-order)
                                  web services with domains: "sleep_after":"30m" (5m-168h: scale
                                  to 0 when idle, a request wakes it; GET also has "sleeping",

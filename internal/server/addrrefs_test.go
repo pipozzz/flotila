@@ -42,7 +42,7 @@ func TestResolveAddrRefs(t *testing.T) {
 		t.Fatalf("env %v links %v", env, links)
 	}
 	a := addrs["API"]
-	if a == nil || len(a.Refs) != 1 || a.Refs[0] != (app.AddrRef{Service: "s--production--api-web", Part: "hostport"}) ||
+	if a == nil || len(a.Refs) != 1 || a.Refs[0] != (app.AddrRef{Service: "s--production--api-web", Part: "hostport", App: "api", Svc: "web"}) ||
 		strings.Join(a.Segments, "|") != "http://|/v1?t=t0k" {
 		t.Fatalf("API %+v", a)
 	}

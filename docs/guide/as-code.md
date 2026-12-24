@@ -60,8 +60,10 @@ environments:
   roles, audit log) and stops at the first failure. Project changes and
   deleting databases need the admin role.
 - Apps are saved after the apps of their environment that their env or
-  config files [reference](/guide/env#references) (`${{api.URL}}`,
-  `${{api.HOSTPORT}}`) and after the app a `source.from_app` follows, so a
+  config files [reference](/guide/env#references) (<code v-pre>${{api.URL}}</code>,
+  <code v-pre>${{api.HOSTPORT}}</code>), after the apps their services wait for
+  ([`depends_on`](/guide/concepts#start-order) `app`) and after the app a
+  `source.from_app` follows, so a
   file (or a [template](/guide/templates)) can create apps that talk to
   each other in one apply. Two apps that reference each other cannot be
   created together: the first save fails on the reference to the missing
@@ -151,11 +153,11 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   `image: ""` and plan fails until you set it. Services with the same image
   and env become one app (web + worker); `restart: "no"` gets count 0.
 - `depends_on` becomes the service's [start order](/guide/concepts#start-order):
-  a database, or a service of the same app with a port. The list form and
+  a database, a service of the same app with a port, or a service with a
+  port that became another app (`app` + `service`). The list form and
   `condition: service_started` wait until it has started,
   `service_healthy` until it is healthy;
-  `service_completed_successfully` and services that became other apps
-  are warnings (apps start on their own).
+  `service_completed_successfully` is a warning.
 - A URL of another service (`http://api:3000/v1`, `api:3000`, `api`)
   becomes its [service address](/guide/env#references)
   (<code v-pre>http://${{api.web.HOSTPORT}}/v1</code>), resolved on the node, so the

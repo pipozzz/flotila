@@ -273,11 +273,19 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 				sv.Env = nil
 			}
 		}
-		for j, dep := range sv.DependsOn {
-			if n, ok := renamed[dep.Database]; ok {
-				sv.DependsOn[j].Database = n
+		var deps []app.Dependency
+		for _, dep := range sv.DependsOn {
+			if dep.App != "" {
+				// Another app may not be where the template is used.
+				d.Notes = append(d.Notes, "service "+sv.Name+": depends_on "+dep.String()+" (another app) left out")
+				continue
 			}
+			if n, ok := renamed[dep.Database]; ok {
+				dep.Database = n
+			}
+			deps = append(deps, dep)
 		}
+		sv.DependsOn = deps
 	}
 	var svcAny []any
 	b, _ = json.Marshal(svcs)

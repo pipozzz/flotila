@@ -37,9 +37,9 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
 - **Health check**: an HTTP GET on `health_path` (default `/`) for a
   service with a port, a TCP connect for a TCP service, none for a worker;
   `health` sets another type ([below](#health-checks)).
-- **Start order**: a service can wait for other services of the app and
-  its linked databases before it starts (`depends_on`,
-  [below](#start-order)).
+- **Start order**: a service can wait for other services of the app,
+  services of other apps of the environment and its linked databases
+  before it starts (`depends_on`, [below](#start-order)).
 - **Cron job**: a command of the app on a schedule, with the app's image,
   env and links ([Cron jobs](/guide/cron)).
 - **Release command**: a command of the app that runs once for every new
@@ -385,7 +385,7 @@ placement and task events and picks the most specific cause:
 | Out of memory (`oom`) | an instance was killed for using more memory than reserved (or than its `memory_max_mb`) | raise the memory (with `memory_max_mb`: the limit) |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |
 | Health check (`health_check`) | it runs but its [check](#health-checks) does not pass; `check` names its type (http, tcp, grpc, command) | for the type: the path and port, listening on 0.0.0.0, the gRPC health service, or the command's exit code |
-| Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service or database it waited for (its log names it) |
+| Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service, app or database it waited for (the explanation names what it waits for and the other apps; its log names the one that did not come up) |
 | Deadline (`deadline`) | the deployment failed on its progress deadline | a longer `start_timeout` |
 
 `deploy_failed` notifications carry the same line and hint, and
@@ -444,12 +444,19 @@ apps:
           - service: web                            # healthy (the default)
           - database: cache
             condition: started
+          - app: auth                               # another app's service
+            service: web
 ```
 
 - An entry names a **service** of the same app, which needs a port (a
   worker registers nothing to wait for), or a linked **database** by its
   name in the environment (`pg`, not `shop--production--pg`); a pooled or
   replica link waits for the pooler or the replicas.
+- Or it names an **app** of the same environment: `app: auth` waits for
+  the app's first service with a port, `app: auth` + `service: web` for
+  that one (it needs a port too). `service: auth.web` is short for the
+  same. The waiter watches that app's Consul service, as for a service of
+  the same app.
 - `condition`: `healthy` (default) waits until an instance passes its
   health check; `started` until one is registered, checks or not.
 - Each instance of the service gets a small prestart task (`depends-on`,
@@ -463,17 +470,30 @@ apps:
   first deploy. A rolling deploy where the dependency is already running
   does not wait.
 - Saving refuses unknown names, a service waiting for itself and cycles
-  (`web` waits for `admin`, `admin` for `web`). An app switched to a
+  (`web` waits for `admin`, `admin` for `web`), also across apps as far
+  as the saved apps show (`front` waits for `api`, `api` for `front`:
+  the second save is refused). An app that waits for an app saved later
+  in the same `flotila apply` is saved after it. An app switched to a
   [restored](/guide/database-replicas#point-in-time-recovery) or
   [upgraded](/guide/database-replicas#major-version-upgrades) database
   waits for the new one.
-- Apps do not wait for other apps: each starts on its own.
+- An app that waits for another app keeps waiting only while that app
+  exists: once it is deleted, its deploys stop waiting for it. A clone into
+  another environment drops waits for apps that environment lacks, and a
+  saved template leaves them out.
 - Without `depends_on`, a deploy still waits for a linked database that is
   starting at that moment (its job registered, no healthy instance yet),
   such as one created together with the app from a template: every
   service waits for it as if it had `depends_on: [{database: …}]`, so the
   app does not start without the link's variables. Later deploys, once
   the database runs, do not wait.
+- In the same way, a service whose env or config files reference another
+  app's [address](/guide/env#references) (<code v-pre>${{api.HOSTPORT}}</code>)
+  waits for that service while the other app is starting (registered, no
+  healthy instance yet): an nginx in front of an API does not start while
+  its upstream does not resolve. When that app already waits for this one
+  (two apps created together that reference each other), the wait is left
+  out, so neither waits forever.
 
 In the UI: the service's **Start after** (under *Deploy*) in the app form; flotila.yaml,
 Terraform (`services.depends_on`) and the [compose import](/guide/as-code#from-docker-compose) carry it too.

@@ -44,11 +44,8 @@ wait_for() {
 	t := api.NewTask(DependsTask, "docker").
 		SetConfig("image", dependsImage).
 		SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: false})
-	for i, d := range a.StartDependencies(sv) {
+	for i, d := range startDependencies(a, sv) {
 		name := DependencyService(a, d)
-		if name == "" {
-			continue // Validate refuses it; nothing to wait for
-		}
 		filter, cond := "", "healthy"
 		if d.Started() {
 			filter, cond = "|any", "started"
@@ -69,10 +66,27 @@ wait_for() {
 	return t
 }
 
+// startDependencies are the service's dependencies that name a Consul
+// service (Validate refuses the others; an app dependency whose target is
+// gone has no Consul name): nothing to wait for without one.
+func startDependencies(a *app.App, sv *app.Service) []app.Dependency {
+	var out []app.Dependency
+	for _, d := range a.StartDependencies(sv) {
+		if DependencyService(a, d) != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // DependencyService is the Consul service a dependency waits for: the
-// app service's, or the one its link to the database connects to
-// (primary, replicas or pooler); "" when it names nothing.
+// app service's, another app's (Consul, set by the control plane), or
+// the one its link to the database connects to (primary, replicas or
+// pooler); "" when it names nothing.
 func DependencyService(a *app.App, d app.Dependency) string {
+	if d.App != "" {
+		return d.Consul
+	}
 	if d.Service != "" {
 		if sv := a.Service(d.Service); sv != nil && sv.Port > 0 {
 			return a.ConsulName(d.Service)

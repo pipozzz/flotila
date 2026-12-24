@@ -291,6 +291,10 @@ var AddrRefKeys = map[string]string{"HOST": "host", "PORT": "port", "HOSTPORT": 
 type AddrRef struct {
 	Service string `json:"service"` // the Consul service (App.ConsulName)
 	Part    string `json:"part"`    // a value of AddrRefKeys
+	// App and Svc: the app (name in the environment) and service the
+	// reference resolved to, for the deploy's start order (WaitApps).
+	App string `json:"-"`
+	Svc string `json:"-"`
 }
 
 // AddrEnv is a value with address references: the text around them

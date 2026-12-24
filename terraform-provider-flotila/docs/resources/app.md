@@ -84,7 +84,7 @@ Optional:
 - `cors` (Attributes) CORS at the edge (docs: Edge, CORS): preflight OPTIONS requests are answered by the edge with 204, responses to an allowed origin get Access-Control-Allow-Origin (the app's own Access-Control-* headers are replaced) and every response Vary: Origin. Needs domains. (see [below for nested schema](#nestedatt--services--cors))
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
 - `cpu` (Number) MHz per instance.
-- `depends_on` (Attributes List) Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
+- `depends_on` (Attributes List) Services of this app (with a port), services of other apps of the environment and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
 - `disk_mb` (Number) MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300.
 - `domains` (List of String)
 - `env` (Map of String, Sensitive) The service's own environment variables, over the app's env and env groups for this service only (e.g. a worker's QUEUE). Values may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}. flotila never returns values: a refresh detects added or removed keys, not changed values.
@@ -222,9 +222,10 @@ Optional:
 
 Optional:
 
+- `app` (String) Another app of the same environment, by name: the service then names one of its services (default: its first service with a port).
 - `condition` (String) healthy (default: an instance passes its checks) or started (an instance is registered).
 - `database` (String) A linked database, by its name in the environment (not the full ID).
-- `service` (String) A service of this app; set service or database.
+- `service` (String) A service of this app, or of app; set service, app or database.
 
 
 <a id="nestedatt--services--files"></a>

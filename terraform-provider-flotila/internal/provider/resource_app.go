@@ -194,14 +194,17 @@ func metricsState(a *apiMetrics, prior *metricsModel) *metricsModel {
 	return &metricsModel{Port: optInt(a.Port, p.Port), Path: optString(a.Path, p.Path), Interval: optString(a.Interval, p.Interval)}
 }
 
-// dependsModel: a service or linked database the service waits for.
+// dependsModel: a service, another app's service or a linked database
+// the service waits for.
 type dependsModel struct {
+	App       types.String `tfsdk:"app"`
 	Service   types.String `tfsdk:"service"`
 	Database  types.String `tfsdk:"database"`
 	Condition types.String `tfsdk:"condition"`
 }
 
 type apiDepends struct {
+	App       string `json:"app,omitempty"`
 	Service   string `json:"service,omitempty"`
 	Database  string `json:"database,omitempty"`
 	Condition string `json:"condition,omitempty"`
@@ -211,7 +214,7 @@ func dependsBody(ds []dependsModel) []map[string]any {
 	var out []map[string]any
 	for _, d := range ds {
 		m := map[string]any{}
-		for k, x := range map[string]types.String{"service": d.Service, "database": d.Database, "condition": d.Condition} {
+		for k, x := range map[string]types.String{"app": d.App, "service": d.Service, "database": d.Database, "condition": d.Condition} {
 			if x.ValueString() != "" {
 				m[k] = x.ValueString()
 			}
@@ -225,11 +228,11 @@ func dependsBody(ds []dependsModel) []map[string]any {
 func dependsState(as []apiDepends, prior []dependsModel) []dependsModel {
 	var out []dependsModel
 	for i, d := range as {
-		p := dependsModel{Service: types.StringNull(), Database: types.StringNull(), Condition: types.StringNull()}
+		p := dependsModel{App: types.StringNull(), Service: types.StringNull(), Database: types.StringNull(), Condition: types.StringNull()}
 		if i < len(prior) {
 			p = prior[i]
 		}
-		out = append(out, dependsModel{Service: optString(d.Service, p.Service), Database: optString(d.Database, p.Database), Condition: optString(d.Condition, p.Condition)})
+		out = append(out, dependsModel{App: optString(d.App, p.App), Service: optString(d.Service, p.Service), Database: optString(d.Database, p.Database), Condition: optString(d.Condition, p.Condition)})
 	}
 	if len(out) == 0 && prior != nil {
 		out = []dependsModel{}
@@ -826,9 +829,10 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"schedule_time_zone": schema.StringAttribute{Optional: true, Description: "IANA time zone of the schedule (default UTC)."},
 			"placement":          placementSchema(true),
 			"depends_on": schema.ListNestedAttribute{Optional: true,
-				Description: "Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order).",
+				Description: "Services of this app (with a port), services of other apps of the environment and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order).",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"service":   schema.StringAttribute{Optional: true, Description: "A service of this app; set service or database."},
+					"app":       schema.StringAttribute{Optional: true, Description: "Another app of the same environment, by name: the service then names one of its services (default: its first service with a port)."},
+					"service":   schema.StringAttribute{Optional: true, Description: "A service of this app, or of app; set service, app or database."},
 					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
 				}}},

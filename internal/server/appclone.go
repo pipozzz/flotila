@@ -253,6 +253,14 @@ func (s *Server) cloneApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	// Waits for apps the target environment does not have are dropped.
+	rep.Dropped = append(rep.Dropped, c.DropDependencies(func(d app.Dependency) bool {
+		if d.App == "" {
+			return false
+		}
+		t, err := s.store.GetSpec(app.MakeID(b.Project, b.Environment, d.App))
+		return err != nil || dependTarget(t, d.Service) == nil
+	})...)
 	var tcpUsed map[int]string
 	for i := range c.Services {
 		for _, p := range []*int{&c.Services[i].TCPPort, &c.Services[i].UDPPort} {

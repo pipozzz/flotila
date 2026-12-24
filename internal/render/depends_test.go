@@ -81,3 +81,25 @@ func TestAppJobWaitLinks(t *testing.T) {
 		t.Fatalf("spec changed: %+v", a.Services)
 	}
 }
+
+func TestAppJobDependsOnOtherApp(t *testing.T) {
+	a := &app.App{ID: "shop--prod--front", Project: "shop", Environment: "prod", Name: "front", Image: "nginx",
+		Services: []app.Service{
+			{Name: "web", Port: 8080, Count: 1, Health: "/", CPU: 100, MemoryMB: 64,
+				DependsOn: []app.Dependency{{App: "api", Consul: "shop--prod--api-web"}, {App: "gone"}}},
+			{Name: "worker", Count: 1, CPU: 100, MemoryMB: 64, DependsOn: []app.Dependency{{App: "gone", Service: "web"}}},
+		}}
+	job := AppJob(a)
+	web := job.TaskGroups[0]
+	if len(web.Tasks) != 2 || web.Tasks[0].Name != DependsTask || len(web.Tasks[0].Templates) != 1 ||
+		!strings.Contains(*web.Tasks[0].Templates[0].EmbeddedTmpl, `service "shop--prod--api-web"`) {
+		t.Fatalf("web %+v", web.Tasks)
+	}
+	if script := web.Tasks[0].Config["args"].([]string)[0]; !strings.Contains(script, "wait_for /local/depends/0 'app api (shop--prod--api-web, healthy)'") {
+		t.Errorf("script %s", script)
+	}
+	// A target that is gone (no Consul name) is nothing to wait for.
+	if w := job.TaskGroups[1]; len(w.Tasks) != 1 || *w.Update.HealthyDeadline != *web.Update.HealthyDeadline-startTimeout(a, &a.Services[0]) {
+		t.Errorf("worker %+v %v", w.Tasks, *w.Update.HealthyDeadline)
+	}
+}

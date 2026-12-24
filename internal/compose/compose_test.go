@@ -195,10 +195,12 @@ func TestConvert(t *testing.T) {
 			"apps.web.services.1.depends_on.0.condition":    "started", // the list form
 			"apps.web.services.1.depends_on.1.service":      "web",
 			"apps.web.services.1.depends_on.1.condition":    "started",
-			"apps.web.services.1.depends_on.2":              nil, // mailer is another app
+			"apps.web.services.1.depends_on.2.app":          "mailer", // another app's service (#649)
+			"apps.web.services.1.depends_on.2.service":      "web",
+			"apps.web.services.1.depends_on.2.condition":    "started",
 			"apps.mailer.services.0.depends_on.0.database":  "cache",
 			"apps.mailer.services.0.depends_on.0.condition": "started",
-		}, warn: []string{"waits for migrate to finish", "worker: depends on mailer, which became the app mailer"}},
+		}, warn: []string{"waits for migrate to finish"}},
 
 		{file: "health.yml", want: map[string]any{
 			"apps.web.services.0.health_path":         "/up",

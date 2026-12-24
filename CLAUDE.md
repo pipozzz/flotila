@@ -630,7 +630,12 @@ linked databases by name, `healthy`/`started`, a busybox prestart task
 `depends-on` watching their Consul services through templates until the
 start timeout, cycles refused, compose `depends_on` mapped, explain kind
 `depends_on`; a deploy also waits for linked databases still starting,
-`App.WaitLinks` from `server/linkwait.go`; `app/depends.go`,
+`App.WaitLinks` from `server/linkwait.go`; other apps' services (#649):
+`{app, service}` (or `service: app.svc`), checked and cycles across
+stored apps refused in putApp, `Dependency.Consul` filled before render,
+`App.WaitApps` for address references to an app still starting unless it
+waits for this one, apply orders them first, clones/templates drop them;
+`server/dependsapps.go`; `app/depends.go`,
 `render/depends.go`, docs/guide/concepts.md);
 volume usage (an hourly batch job `flotila-volume-usage-<time>` under a
 lease runs du/df per node over the host volumes' paths bind-mounted

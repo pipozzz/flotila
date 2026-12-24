@@ -1063,6 +1063,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.checkAppDepends(&a); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if a.Source != nil {
 		if s.buildOpts().Registry == "" {
 			httpErr(w, 422, errNoRegistry)

@@ -857,7 +857,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		out = append(out, cloneResult{Kind: "db", ID: newID(d.Name), Error: s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
 	}
 	var tcpUsed map[int]string // loaded when a TCP service is copied
-	var refFailed []app.App    // apps referencing an app not copied yet
+	var refFailed []app.App    // apps referencing (or waiting for) an app not copied yet
 	droppedBy := map[string][]string{}
 	for _, id := range apps[from] {
 		a, err := s.store.Get(id)
@@ -924,7 +924,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			c.Source = &src
 		}
 		e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(a.Name), "", c)
-		if strings.Contains(e, "${{") || strings.HasPrefix(e, "source.from_app") {
+		if strings.Contains(e, "${{") || strings.HasPrefix(e, "source.from_app") || strings.HasPrefix(e, "depends_on: no app") {
 			refFailed = append(refFailed, c)
 			continue
 		}
@@ -936,7 +936,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		var errs []string
 		for _, c := range refFailed {
 			e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(c.Name), "", c)
-			if strings.Contains(e, "${{") || strings.HasPrefix(e, "source.from_app") {
+			if strings.Contains(e, "${{") || strings.HasPrefix(e, "source.from_app") || strings.HasPrefix(e, "depends_on: no app") {
 				still, errs = append(still, c), append(errs, e)
 				continue
 			}
