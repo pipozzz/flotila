@@ -22664,19 +22664,22 @@ envVarGroups:
 		root.must(422, "PUT", "/api/apps/"+api, body(map[string]any{"name": "a", "port": 81, "tcp_port": 80}))
 		alt := map[string]any{"name": "alt", "port": 8080, "tcp_port": "auto"}
 		smtp := map[string]any{"name": "smtp", "port": 1025}
-		v := root.must(200, "PUT", "/api/apps/"+api, body(alt, smtp))
+		root.must(200, "PUT", "/api/apps/"+api, body(alt, smtp))
+		v := root.must(200, "GET", "/api/apps/"+api, nil)
 		port, _ := get(v, "app", "services", 0, "extra_ports", 0, "tcp_port").(float64)
 		if port < app.TCPPortMin || port > app.TCPPortMax || get(v, "app", "services", 0, "extra_ports", 1, "tcp_port") != nil {
 			t.Fatalf("auto port: %v", get(v, "app", "services", 0, "extra_ports"))
 		}
 		// "auto" again keeps it; another app cannot take it.
-		if v := root.must(200, "PUT", "/api/apps/"+api, body(alt, smtp)); get(v, "app", "services", 0, "extra_ports", 0, "tcp_port") != port {
+		root.must(200, "PUT", "/api/apps/"+api, body(alt, smtp))
+		if v := root.must(200, "GET", "/api/apps/"+api, nil); get(v, "app", "services", 0, "extra_ports", 0, "tcp_port") != port {
 			t.Fatalf("auto port moved: %v", get(v, "app", "services", 0, "extra_ports"))
 		}
 		root.must(409, "PUT", "/api/apps/"+other, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web",
 			"port": 80, "tcp_port": int(port), "count": 1, "cpu": 50, "memory_mb": 32}}})
-		ov := root.must(200, "PUT", "/api/apps/"+other, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web",
+		root.must(200, "PUT", "/api/apps/"+other, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web",
 			"port": 80, "tcp_port": "auto", "count": 1, "cpu": 50, "memory_mb": 32}}})
+		ov := root.must(200, "GET", "/api/apps/"+other, nil)
 		if op := get(ov, "app", "services", 0, "tcp_port"); op == port || op == nil {
 			t.Fatalf("the other app's auto port: %v (api has %v)", op, port)
 		}
