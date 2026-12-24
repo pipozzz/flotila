@@ -901,7 +901,7 @@ PUT    /api/projects/{p}/gitops  {config} (admin; 422 when the connection cannot
 DELETE /api/projects/{p}/gitops  stop following the file (admin); what was applied stays
 POST   /api/projects/{p}/gitops/sync  check now (deployer; 409 while one runs) → the status;
                                  ?apply=true (admin, mode apply) also applies drift
-POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
+POST   /api/import/compose       body: a docker-compose file, or JSON {compose, files: {path: content}} with the files it references (env_file, configs/secrets file:, 64 KiB each); ?project=&environment= → {yaml, warnings, files: [{path, kind, services, required, provided}]} (changes nothing)
 POST   /api/import/heroku        {"procfile","app_json"} (either may be empty, not both);
                                  ?project=&environment=&repo=&branch= → {project, yaml, warnings}
                                  (changes nothing; project defaults to app.json's name);

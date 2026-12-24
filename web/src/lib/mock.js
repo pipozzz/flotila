@@ -3571,8 +3571,16 @@ function readOnlyGate(method, p, url, body) {
 export const mockSystem = sysState
 // docker-compose import: a rough line-based reading (services, image, first
 // port, Traefik Host rule); the server's converter does much more.
-function importMock(src, url) {
+function importMock(body, url) {
+  const given = typeof body === 'object' && body ? body.files ?? {} : {}
+  const src = typeof body === 'object' && body ? body.compose : body
   if (typeof src !== 'string' || !/^services:/m.test(src)) fail(400, 'no services: not a compose file?')
+  // Local files it references: env_file entries and file: sources.
+  const refs = new Map()
+  const clean = (p) => p.replace(/^\.\//, '')
+  for (const m of src.matchAll(/^\s+env_file:\s*\[?\s*["']?([^"'\]\s]+)/gm)) refs.set(clean(m[1]), 'env_file')
+  for (const m of src.matchAll(/^\s+file:\s*["']?([^"'\s]+)/gm)) refs.set(clean(m[1]), /\bsecret|token|key|pass/i.test(m[1]) ? 'secret' : 'config')
+  const files = [...refs].map(([path, kind]) => ({ path, kind, required: true, provided: given[path] !== undefined }))
   const project = url.searchParams.get('project'), env = url.searchParams.get('environment') || 'production'
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(project ?? '')) fail(400, `project name "${project ?? ''}": lowercase letters, digits and single dashes, at most 30 characters`)
   const svcs = {}
@@ -3603,7 +3611,8 @@ function importMock(src, url) {
       services: [{ name: port ? 'web' : n, ...(port ? { port } : {}), ...(port && s.domain ? { domains: [s.domain] } : {}) }] }
   }
   const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
-  return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
+  for (const f of files) if (!f.provided) warnings.push(`${f.kind === 'env_file' ? 'env_file' : f.kind} ${f.path} not read: upload it below`)
+  return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings, files }
 }
 
 // Heroku import: Procfile lines become services (release the release

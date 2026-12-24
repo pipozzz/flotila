@@ -81,4 +81,9 @@ In `flotila.yaml` a service has the same `files` list. In Terraform,
 `secret`); write a reference as `$${{api.URL}}` in HCL, where `${` starts
 an interpolation, and pass a secret file's content as a sensitive value.
 
+A [docker-compose import](/guide/as-code#from-docker-compose) turns the
+compose file's `configs` and `secrets` into these files (secrets with
+`secret: true`); `flotila import compose` reads their `file:` sources next
+to the compose file, the UI uploads them.
+
 </div>

@@ -34,46 +34,51 @@ import (
 // project/environment and the warnings about what was dropped or changed.
 // An empty project takes the compose file's name.
 func Convert(data []byte, project, environment string) (*app.ProjectFile, []string, error) {
+	doc, warnings, _, err := ConvertFiles(data, project, environment, nil)
+	return doc, warnings, err
+}
+
+// ConvertFiles is Convert with the contents of the local files the
+// compose file references (configs, secrets, env_file), by FileRef.Path.
+// It also returns the references, given or not.
+func ConvertFiles(data []byte, project, environment string, files map[string][]byte) (*app.ProjectFile, []string, []FileRef, error) {
 	js, err := yamlx.ToJSON(data)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse: %w", err)
+		return nil, nil, nil, fmt.Errorf("parse: %w", err)
 	}
 	var doc map[string]any
 	dec := json.NewDecoder(bytes.NewReader(js))
 	dec.UseNumber()
 	if err := dec.Decode(&doc); err != nil || doc == nil {
-		return nil, nil, errors.New("parse: not a compose file (a map with services)")
+		return nil, nil, nil, errors.New("parse: not a compose file (a map with services)")
 	}
-	c := &conv{vars: map[string]bool{}}
+	c := &conv{vars: map[string]bool{}, files: cleanFiles(files)}
 	doc = c.interpAll(doc).(map[string]any)
 	if project == "" {
 		project = Name(str(doc["name"]))
 	}
 	if err := app.ValidProject(project); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if environment == "" {
 		environment = "production"
 	}
 	if err := app.ValidSegment("environment", environment); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	services, _ := doc["services"].(map[string]any)
 	if len(services) == 0 {
-		return nil, nil, errors.New("no services: not a compose file?")
+		return nil, nil, nil, errors.New("no services: not a compose file?")
 	}
-	for _, k := range []string{"secrets", "configs"} {
-		if doc[k] != nil {
-			c.warn("", "top-level %s are not converted: flotila has env variables (and file mounts only through volumes)", k)
-		}
-	}
+	c.topFiles(doc)
+	c.envFiles(services)
 	c.topVolumes, _ = doc["volumes"].(map[string]any)
 	env := c.convert(services)
 	if len(c.vars) > 0 {
 		names := slices.Sorted(maps.Keys(c.vars))
 		c.warnings = append(c.warnings, fmt.Sprintf("placeholders ${%s}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first", strings.Join(names, "}, ${")))
 	}
-	return &app.ProjectFile{Project: project, Environments: map[string]app.EnvironmentFile{environment: env}}, c.warnings, nil
+	return &app.ProjectFile{Project: project, Environments: map[string]app.EnvironmentFile{environment: env}}, c.warnings, c.refs, nil
 }
 
 // YAML renders the document as flotila.yaml.
@@ -96,6 +101,9 @@ type conv struct {
 	topVolumes map[string]any
 	names      map[string]string // compose service → flotila name
 	used       map[string]bool
+	files      map[string][]byte   // referenced local files given by the caller
+	refs       []FileRef           // the local files referenced
+	defs       map[string]*fileDef // top-level configs and secrets
 }
 
 func (c *conv) warn(svc, f string, a ...any) {
@@ -889,12 +897,12 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 		}
 	}
 
-	// env_file, and other fields flotila has no equivalent for.
-	if v := s["env_file"]; v != nil {
-		c.warn(n, "env_file %s not read: add its variables to env (the UI's app form can paste a .env)", strings.Join(envFiles(v), ", "))
-	}
+	// Configs and secrets (env_file is merged into environment before).
+	c.serviceFiles(n, s, a)
+
+	// Other fields flotila has no equivalent for.
 	for _, k := range []string{"user", "working_dir", "cap_add", "cap_drop", "privileged", "devices", "extra_hosts", "dns", "sysctls",
-		"ulimits", "secrets", "configs", "tmpfs", "shm_size", "security_opt", "network_mode", "pid", "ipc", "extends", "platform", "init", "hostname"} {
+		"ulimits", "tmpfs", "shm_size", "security_opt", "network_mode", "pid", "ipc", "extends", "platform", "init", "hostname"} {
 		if s[k] != nil {
 			c.warn(n, "%s dropped: no flotila equivalent", k)
 		}
@@ -1133,21 +1141,6 @@ func (c *conv) dependsOn(a *appSvc, dbs map[string]*dbSvc, byCompose map[string]
 func asList(v any) []any {
 	l, _ := v.([]any)
 	return l
-}
-
-func envFiles(v any) []string {
-	var out []string
-	for _, e := range asList(v) {
-		if m, ok := e.(map[string]any); ok {
-			out = append(out, str(m["path"]))
-		} else {
-			out = append(out, str(e))
-		}
-	}
-	if len(out) == 0 {
-		out = []string{str(v)}
-	}
-	return out
 }
 
 // gitSource reads a build context that is a git URL:

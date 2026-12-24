@@ -41,6 +41,10 @@
   let error = $state('')
   let busy = $state(false)
   let tried = $state(false)
+  // compose: the local files it references (env_file, configs and secrets
+  // with file:), uploaded after a conversion lists them: path → text.
+  let refFiles = $state({})
+  let refError = $state('')
 
   const proj = $derived(fleet.projects.find((p) => p.name === project))
   const errs = $derived({
@@ -50,7 +54,10 @@
     ...(repo && !/^https:\/\/[^\s/]+\/\S+$/.test(repo) ? { repo: 'An https:// URL of the repository.' } : {}),
   })
   const filled = $derived(!!(src.trim() || appJson.trim()))
-  const key = $derived(JSON.stringify([src, appJson, project, env, repo]))
+  const key = $derived(JSON.stringify([src, appJson, project, env, repo, refFiles]))
+  const refs = $derived(from === 'compose' ? result?.files ?? [] : [])
+  const missing = $derived(refs.filter((f) => f.required && refFiles[f.path] === undefined))
+  const KIND = { env_file: 'env file', config: 'config', secret: 'secret' }
   const stale = $derived(!!result && result.key !== key)
   // ${VAR} left in the file: the CLI fills them, the plan page sends them as is.
   const placeholders = $derived([...new Set([...yaml.matchAll(/(?:^|[^$])\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]))])
@@ -135,7 +142,7 @@ databases:
       const k = key
       const r = from === 'heroku' ? await api.importHeroku(src, appJson, project, env, repo)
         : from === 'render' ? await api.importRender(src, project, env, repo)
-        : await api.importCompose(src, project, env)
+        : await api.importCompose(src, project, env, refFiles)
       if (!project && r.project) { project = r.project; result = { ...r, key } } else result = { ...r, key: k }
       yaml = r.yaml
     } catch (err) { error = err.message } finally { busy = false }
@@ -152,6 +159,25 @@ databases:
       else src = await f.text()
     }
     error = ''
+  }
+  // A referenced file: one for a path, or several matched by file name.
+  async function uploadRef(e, path) {
+    const list = [...(e.currentTarget.files ?? [])]
+    e.currentTarget.value = ''
+    if (!list.length) return
+    refError = ''
+    const next = { ...refFiles }
+    for (const f of list) {
+      const to = path ?? refs.find((r) => r.path.split('/').pop() === f.name)?.path
+      if (!to) { refError = `${f.name}: the compose file references no file of that name.`; continue }
+      if (f.size > 64 << 10) { refError = `${f.name} is over 64 KiB.`; continue }
+      next[to] = await f.text()
+    }
+    refFiles = next
+  }
+  function dropRef(path) {
+    const { [path]: _, ...rest } = refFiles
+    refFiles = rest
   }
   function loadExample() {
     src = examples[from]
@@ -221,7 +247,7 @@ databases:
           <input type="file" accept=".yaml,.yml,application/yaml,text/yaml" class="sr-only" onchange={upload} />
         {/if}</label>
       {#if !filled}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={loadExample}>Load an example</button>{/if}
-      {#if filled}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { src = ''; appJson = ''; result = null; yaml = ''; error = '' }}>Clear</button>{/if}
+      {#if filled}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { src = ''; appJson = ''; result = null; yaml = ''; error = ''; refFiles = {} }}>Clear</button>{/if}
       <span class="ml-auto text-[11.5px] text-faint">{from === 'heroku' ? 'Procfile + app.json' : fileName}</span>
     </div>
     {#if from === 'heroku'}
@@ -243,7 +269,7 @@ databases:
         class="mono block h-[36vh] min-h-48 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
     {/if}
     <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
-      <p class="text-[12.5px] text-faint">{from === 'compose' ? 'Env files, .env and build contexts on your disk are not read: the warnings say what to fill in.' : 'Generated secrets are generated here, so the result holds them; values asked at setup become ${NAME} placeholders.'}</p>
+      <p class="text-[12.5px] text-faint">{from === 'compose' ? 'Files next to the compose file (env_file, configs and secrets with file:) can be uploaded once it is converted; build contexts are not read.' : 'Generated secrets are generated here, so the result holds them; values asked at setup become ${NAME} placeholders.'}</p>
       <button class="btn-primary ml-auto" disabled={busy || !filled}><Icon name="code" class="size-3.5" />{busy ? 'Converting…' : result && !stale ? 'Convert again' : 'Convert'}</button>
     </div>
   </form>
@@ -271,6 +297,43 @@ databases:
           </ul>
         {/if}
       </section>
+
+      {#if refs.length}
+        <section class="card overflow-hidden" aria-labelledby="h-files">
+          <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+            <span class={missing.length ? 'text-warn' : 'text-ok'}><Icon name={missing.length ? 'alert' : 'check'} class="size-4" /></span>
+            <h2 id="h-files" class="text-[14px] font-semibold">Files the compose file references</h2>
+            <span class="text-[12px] text-faint">{missing.length ? `${missing.length} not uploaded` : 'all uploaded'}</span>
+            <label class="btn-ghost ml-auto h-7 cursor-pointer px-2 text-[12px]"><Icon name="upload" class="size-3.5" />Upload files
+              <input type="file" multiple class="sr-only" onchange={(e) => uploadRef(e)} /></label>
+          </div>
+          <p class="border-b border-line px-5 py-2.5 text-[12.5px] text-muted">The server cannot read your disk: upload them here and convert again (or run <span class="mono">flotila import compose</span> next to the file, which reads them). Env files are merged under <span class="mono">environment</span>; configs and secrets become the services' <a class="text-accent hover:underline" href="https://flotila.dev/guide/config-files" target="_blank" rel="noreferrer">config files</a>. Their contents end up in the flotila.yaml: keep it private.</p>
+          <ul class="divide-y divide-line text-[13px]">
+            {#each refs as f (f.kind + f.path)}
+              {@const have = refFiles[f.path] !== undefined}
+              <li class="flex flex-wrap items-center gap-3 px-5 py-2">
+                <span class="mono min-w-0 flex-1 truncate text-ink" title={f.path}>{f.path}</span>
+                <span class="chip">{KIND[f.kind] ?? f.kind}</span>
+                {#if f.services?.length}<span class="text-[12px] text-faint">{f.services.join(', ')}</span>{/if}
+                {#if have}
+                  <span class="text-[12px] {f.provided && !stale ? 'text-ok' : 'text-muted'}">{f.provided && !stale ? 'used' : 'uploaded: convert again'}</span>
+                  <button type="button" class="btn-ghost h-7 px-2 text-[12px]" onclick={() => dropRef(f.path)} aria-label="Remove {f.path}">Remove</button>
+                {:else}
+                  <span class="text-[12px] {f.required ? 'text-warn' : 'text-faint'}">{f.required ? 'missing' : 'optional'}</span>
+                  <label class="btn-ghost h-7 cursor-pointer px-2 text-[12px]"><Icon name="upload" class="size-3.5" />Upload<span class="sr-only"> {f.path}</span>
+                    <input type="file" class="sr-only" onchange={(e) => uploadRef(e, f.path)} /></label>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if refError}<p role="alert" class="border-t border-line px-5 py-2 text-[12.5px] text-bad">{refError}</p>{/if}
+          {#if stale}
+            <div class="flex border-t border-line px-5 py-2.5">
+              <button type="button" class="btn-primary ml-auto" disabled={busy} onclick={convert}><Icon name="code" class="size-3.5" />{busy ? 'Converting…' : 'Convert with these files'}</button>
+            </div>
+          {/if}
+        </section>
+      {/if}
 
       <section class="card overflow-hidden" aria-labelledby="h-yaml">
         <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-2.5">

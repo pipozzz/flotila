@@ -169,7 +169,26 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
   warning.
 - `${VAR:-default}` takes the default; `${VAR}` stays and `flotila plan`
   fills it from its environment (the UI does not: replace it there).
-  `env_file`, `.env` and local build contexts are not read.
+  Local build contexts are not read.
+- Top-level `configs` and `secrets` used by a service become its
+  [config files](/guide/config-files) at their `target` (default
+  `/<name>` for a config, `/run/secrets/<name>` for a secret; a relative
+  target goes under those), `mode` kept (`0440` and `"0440"` both octal),
+  `secret: true` for secrets. `content:` is taken as it is,
+  `environment: VAR` becomes the placeholder `${VAR}`, `external: true`
+  and `uid`/`gid` are warnings. A secret's content lands in the
+  flotila.yaml: keep the file private (the API hides it once applied).
+- `file:` sources and `env_file` are files next to the compose file.
+  `flotila import compose` reads them, only inside the compose file's
+  directory (no `..`, absolute paths or symlinks out; regular files up to
+  64 KiB, config files up to 32 KiB of text). An `env_file` is read like a
+  [.env import](/guide/env) and merged under `environment`, which wins
+  (a later file wins over an earlier one; `required: false` files may be
+  missing); its values stay text: `${…}` in them, and in file contents,
+  is written `$${…}`. `POST /api/import/compose` cannot read your disk: it
+  lists the referenced files in `files` and warns; send them inline as
+  JSON `{"compose": "…", "files": {"path": "content"}}` (the UI's
+  *Files the compose file references* card uploads them).
 
 ## Terraform
 

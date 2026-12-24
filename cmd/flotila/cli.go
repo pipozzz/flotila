@@ -33,7 +33,8 @@ const cliUsage = `usage:
   flotila apply [-f flotila.yaml] [-prune] [-yes]
   flotila import compose [-f docker-compose.yml] -project P [-env production] [-o flotila.yaml]
                                                convert a compose file (offline;
-                                               warnings on stderr)
+                                               reads its env_file and config/secret
+                                               files next to it; warnings on stderr)
   flotila import heroku [DIR] [-project P] [-env E] [-repo URL] [-branch B] [-o flotila.yaml]
                                                convert DIR's Procfile and app.json
   flotila import render [render.yaml] [-project P] [-env E] [-repo URL] [-o flotila.yaml]
@@ -223,7 +224,7 @@ func importCompose(args []string) error {
 	if err != nil {
 		return err
 	}
-	doc, warnings, err := compose.Convert(raw, *project, *env)
+	doc, warnings, err := convertCompose(*file, raw, *project, *env)
 	if err != nil {
 		return fmt.Errorf("%s: %w", *file, err)
 	}
