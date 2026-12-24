@@ -85,6 +85,8 @@ type change struct {
 	body  any           // what apply sends
 	group *app.EnvGroup // env_group: which one
 	route string        // notes: "/api/apps/" or "/api/dbs/"
+	env   string        // app: its environment and name in the file
+	name  string
 }
 
 type plan struct {
@@ -851,7 +853,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				if _, ok := dbAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("app %s/%s: a database has this name", e, n)
 				}
-				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body, Policy: violations(s.planAppViolations(policies, want, nil))})
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body, env: e, name: n, Policy: violations(s.planAppViolations(policies, want, nil))})
 				continue
 			}
 			token := ""
@@ -869,13 +871,15 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				nc["source.token"] = token // omitted: kept
 			}
 			if f := diff(oc, nc); len(f) > 0 {
-				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body, Policy: violations(s.planAppViolations(policies, want, cur))})
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body, env: e, name: n, Policy: violations(s.planAppViolations(policies, want, cur))})
 			}
 		}
 	}
 
-	// Followers (source.from_app) after the apps whose builds they deploy.
-	slices.SortStableFunc(pl.Changes[appStart:], func(x, y change) int { return cmpFollows(x.body) - cmpFollows(y.body) })
+	// Followers (source.from_app) after the apps whose builds they deploy,
+	// and apps after the apps their env and files reference (${{api.URL}},
+	// ${{api.HOSTPORT}}): a save checks that the referenced app exists.
+	orderApps(pl.Changes[appStart:])
 
 	// Notes the file names, after the apps and databases they belong to.
 	for _, id := range slices.Sorted(maps.Keys(wantNotes)) {
@@ -1400,11 +1404,83 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": warnings})
 }
 
-// cmpFollows: 1 for an app body with source.from_app, else 0.
-func cmpFollows(b any) int {
-	body, _ := b.(map[string]any)
-	if src, ok := body["source"].(map[string]any); ok && src["from_app"] != nil && src["from_app"] != "" {
-		return 1
+// orderApps puts each app change after the app changes it needs: the
+// source of its source.from_app and the apps of the same environment its
+// values reference. Otherwise the order stays; in a cycle of references
+// the first app of the cycle goes first (its save then fails on the
+// reference, as it would by hand).
+func orderApps(cs []change) {
+	at := map[string]int{} // "env/name" and app ID → index in cs
+	for i, c := range cs {
+		at[c.env+"/"+c.name] = i
+		at[c.ID] = i
 	}
-	return 0
+	needs := make([][]int, len(cs))
+	for i, c := range cs {
+		dep := map[int]bool{}
+		if body, _ := c.body.(map[string]any); body != nil {
+			if src, ok := body["source"].(map[string]any); ok {
+				if id, _ := src["from_app"].(string); id != "" {
+					if j, ok := at[id]; ok {
+						dep[j] = true
+					} else if j, ok := at[c.env+"/"+id]; ok {
+						dep[j] = true
+					}
+				}
+			}
+		}
+		walkStrings(c.body, func(v string) {
+			for _, ref := range app.EnvRefs(v) {
+				if j, ok := at[c.env+"/"+ref.Name]; ok {
+					dep[j] = true
+				}
+			}
+		})
+		delete(dep, i)
+		needs[i] = slices.Sorted(maps.Keys(dep))
+	}
+	placed := make([]bool, len(cs))
+	order := make([]int, 0, len(cs))
+	for len(order) < len(cs) {
+		next := -1
+		for i := range cs {
+			if placed[i] {
+				continue
+			}
+			if next < 0 {
+				next = i // the first left, should every one wait (a cycle)
+			}
+			ready := true
+			for _, j := range needs[i] {
+				ready = ready && placed[j]
+			}
+			if ready {
+				next = i
+				break
+			}
+		}
+		placed[next] = true
+		order = append(order, next)
+	}
+	sorted := make([]change, len(cs))
+	for k, i := range order {
+		sorted[k] = cs[i]
+	}
+	copy(cs, sorted)
+}
+
+// walkStrings calls f with every string in a decoded JSON value.
+func walkStrings(v any, f func(string)) {
+	switch x := v.(type) {
+	case string:
+		f(x)
+	case map[string]any:
+		for _, e := range x {
+			walkStrings(e, f)
+		}
+	case []any:
+		for _, e := range x {
+			walkStrings(e, f)
+		}
+	}
 }
