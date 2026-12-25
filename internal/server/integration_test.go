@@ -23470,15 +23470,17 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		age()
 		// Refused once the replica re-reads the record (within 10 s).
+		// The probe is an idempotent sensitive write (the policy as it is),
+		// so the loop makes no tokens (the user has a limit of 20).
 		code, out := 200, any(nil)
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && code == 200; time.Sleep(500 * time.Millisecond) {
-			code, out = b.call("POST", "/api/me/tokens", map[string]any{"name": fmt.Sprint("t", time.Now().UnixNano())})
+			code, out = b.call("PUT", "/api/sessions/policy", map[string]any{"reauth_minutes": 10})
 		}
 		if code != 403 || get(out, "code") != "reauth_required" || get(out, "error") != "reauth_required" {
 			t.Fatalf("old session: %d %v", code, out)
 		}
+		b.must(403, "POST", "/api/me/tokens", map[string]any{"name": "stale"})
 		b.must(200, "GET", "/api/me/tokens", nil)                    // not sensitive
-		b.must(403, "PUT", "/api/sessions/policy", map[string]any{}) // asks first
 		b.must(401, "POST", "/api/me/reauth", map[string]any{"password": "wrong"})
 		b.must(200, "POST", "/api/me/reauth", map[string]any{"password": pw})
 		b.must(200, "POST", "/api/me/tokens", map[string]any{"name": "after"})
