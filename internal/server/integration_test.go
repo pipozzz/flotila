@@ -805,8 +805,20 @@ scrape_configs:
 		}
 		// Context around a line (#746): before= is older than it, after=
 		// starts at it (inclusive); both answered newest first.
-		at := fmt.Sprint(get(e, "time"))
+		// The line in the middle of the three newest: there are lines on
+		// both sides of it (the first line found may be the very first).
 		src := "/api/logs?project=" + proj + "&environment=staging&app=logger&range=15m&limit=3"
+		var mid any
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			if es := get(root.must(200, "GET", src, nil), "entries").([]any); len(es) == 3 {
+				mid = es[1]
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("fewer than 3 lines")
+			}
+		}
+		at := fmt.Sprint(get(mid, "time"))
 		older := get(root.must(200, "GET", src+"&before="+url.QueryEscape(at), nil), "entries").([]any)
 		newer := get(root.must(200, "GET", src+"&after="+url.QueryEscape(at), nil), "entries").([]any)
 		if len(older) == 0 || len(newer) == 0 {
@@ -819,7 +831,7 @@ scrape_configs:
 			if tm(x).Before(atT) || i > 0 && tm(x).After(tm(newer[i-1])) {
 				t.Fatalf("after: %v", newer)
 			}
-			found = found || get(x, "time") == at && get(x, "message") == get(e, "message")
+			found = found || get(x, "time") == at && get(x, "message") == get(mid, "message")
 		}
 		for _, x := range older {
 			if !tm(x).Before(atT) {
