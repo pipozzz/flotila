@@ -13,6 +13,58 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-25
+
+Security and usability: sensitive actions ask a browser session to
+confirm who it is, new passwords must not be common or breached, an
+access review shows who can touch a project, the app page shows a deploy
+as it happens, and the database page opens with a summary.
+
+### Breaking / action needed
+
+- Sensitive actions from the browser (API tokens, passwords, 2FA and
+  passkeys, sign-in policies, users and teams, invites, SSO and SCIM,
+  deleting projects and environments, purging apps and databases,
+  database credentials, the backup repository) need a sign-in or a
+  confirmation within the last 10 minutes; otherwise they answer 403
+  `reauth_required` and the UI asks for the password (and code), a
+  passkey or SSO. API tokens, CI tokens and deploy hooks are not
+  affected. `reauth_minutes` in the session policy changes the window (0
+  turns it off).
+- New passwords are checked: shorter than the minimum, a common password
+  (also with leetspeak or a few digits added), a sequence or repeat, or
+  mostly the user name are refused with 422. Existing passwords keep
+  working; accounts signing in with a weak one see a banner asking to
+  change it.
+
+### Added
+
+- Step-up re-authentication for sensitive actions: `POST /api/me/reauth`
+  (password + code, or a passkey), SSO with `prompt=login`/`ForceAuthn`,
+  confirmations in the sign-in history, a dialog in the UI that retries
+  the request (#704).
+- Password policy: an embedded list of common passwords (SecLists, MIT,
+  stored as hashes), checks for sequences and the user name, a minimum
+  length of 10-64 and an optional Have I Been Pwned range check (off by
+  default, only a 5-character hash prefix leaves) in
+  `GET/PUT /api/password-policy`; a strength meter on every password
+  field and a weak-password chip on the Users page (#712).
+- Access review per project: `GET /api/projects/{p}/access-review` lists
+  users, teams, tokens, CI trust rules, deploy hooks, invites and
+  just-in-time elevations with how they get in and flags (unused for 90
+  days, never expires, no 2FA, broad, admin), revocation in bulk, a CSV
+  export, "mark as reviewed" attestations and an optional reminder
+  (`access_review_due`, digest line); `flotila access review` (#711).
+- Deploy progress on the app page: build, approval or freeze, release
+  command, rollout, verification and the explanation of a failure with
+  retry and rollback actions, from `GET /api/apps/{id}/progress`, live
+  while a deploy runs; `flotila deploy -wait` prints the same steps
+  (#710).
+- Database page summary: how to connect, the apps using it, backups
+  (newest run, next run, retention), size and growth, version and
+  updates, health; backups read from the new
+  `GET /api/dbs/{id}/backups/status`, which never starts restic (#708).
+
 ## [0.41.0] - 2026-12-25
 
 Usability of the compose and `docker run` imports: the gaps the
