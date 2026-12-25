@@ -18,7 +18,7 @@ the full text with links to the docs.
 Usability of the compose and `docker run` imports: the gaps the
 real-world corpus showed in 0.40 are closed, so more files convert into
 something that runs as is. The control plane's UI gets browser security
-headers and a strict Content-Security-Policy.
+headers and a strict Content-Security-Policy, and a round of polish.
 
 ### Breaking / action needed
 
@@ -64,6 +64,16 @@ headers and a strict Content-Security-Policy.
 - Compose import: Immich's postgres becomes postgres with pgvector and
   `DB_VECTOR_EXTENSION=pgvector` on the apps that link it; Supabase's
   postgres stays an app with its image and volume on port 5432 (#698).
+
+### Fixed
+
+- UI polish: the Overview's headline counts what its list shows (now
+  "Fleet status", grouped into needs attention, in progress and asleep or
+  stopped), its bars are coloured by state, counts read "1 app · 3
+  databases" everywhere, environment names get the room on project cards,
+  byte charts no longer cut their axis labels (one cause behind a memory
+  chart that looked wrong), and the environment map fits a phone screen
+  (#709).
 
 ## [0.40.0] - 2026-12-25
 
