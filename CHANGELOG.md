@@ -13,6 +13,68 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-25
+
+Usability of the compose and `docker run` imports: the gaps the
+real-world corpus showed in 0.40 are closed, so more files convert into
+something that runs as is. The control plane's UI gets browser security
+headers and a strict Content-Security-Policy, and a round of polish.
+
+### Breaking / action needed
+
+- `flotila import compose` and `flotila import docker-run` convert some
+  files differently, so review a re-run import's flotila.yaml before
+  applying it:
+  - published UDP ports become extra ports (or the service's own port)
+    with `udp_port: auto`, and a port open for TCP and UDP is no longer
+    taken as the HTTP port;
+  - a service without ports that others reach by URL gets that port with
+    a TCP check;
+  - a user variable naming a role the database's init script makes
+    becomes the link's user;
+  - `minio1`..`minioN` become one s3 service named after the prefix;
+  - Immich's VectorChord postgres becomes postgres with pgvector, and
+    Supabase's postgres stays an app with its own image.
+- The control plane now sends browser security headers on every response,
+  and the UI runs under a strict Content-Security-Policy: it can no longer
+  be framed by another site, and inline scripts are refused. A reverse
+  proxy in front of flotila that adds its own CSP or frame headers should
+  not loosen them; the status page widget (`/embed`) keeps its own
+  `embed_origins` rule.
+
+### Added
+
+- Browser security headers on every control plane response
+  (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`,
+  `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`,
+  HSTS over https) and a strict CSP for the UI (`script-src 'self'`); the
+  UI tests fail on any CSP violation (#703).
+
+- Compose import: published UDP ports become extra ports with
+  `udp_port: auto`, and a UDP-only service (DNS, a game server) takes its
+  first UDP port as its own; `443/udp` (HTTP/3) is left to the edge. The
+  same applies to `docker run -p …/udp` (#697).
+- Compose import: a service without `ports`/`expose` that others reach by
+  `http://<service>:<port>` gets that port with a TCP check and no domain,
+  so the references become service addresses and `depends_on` on it is
+  kept (Baserow, Penpot, Supabase, Zammad) (#696).
+- Compose import: a distributed MinIO is one s3 service; `*_SEEDS` hosts
+  are linked; connection URLs and user variables with a role of their own
+  are reported, with the fix (a link `role` or a database user) (#699).
+- Compose import: Immich's postgres becomes postgres with pgvector and
+  `DB_VECTOR_EXTENSION=pgvector` on the apps that link it; Supabase's
+  postgres stays an app with its image and volume on port 5432 (#698).
+
+### Fixed
+
+- UI polish: the Overview's headline counts what its list shows (now
+  "Fleet status", grouped into needs attention, in progress and asleep or
+  stopped), its bars are coloured by state, counts read "1 app · 3
+  databases" everywhere, environment names get the room on project cards,
+  byte charts no longer cut their axis labels (one cause behind a memory
+  chart that looked wrong), and the environment map fits a phone screen
+  (#709).
+
 ## [0.40.0] - 2026-12-25
 
 Quality and operations: the compose import is tested against 40 real
