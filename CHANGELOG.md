@@ -13,6 +13,46 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-25
+
+Make the dangerous moves need two people and answer suspicious activity
+in one click: a two-person rule for admin actions, responses and address
+blocks for findings, and credentials pasted into env values caught on
+save.
+
+### Breaking / action needed
+
+- None by default: the two-person rule (`PUT /api/admin-approval`) and
+  automatic responses to findings are off until an admin turns them on.
+  Saving an app or env group whose env holds something that looks like a
+  credential now answers `warnings` naming the key and its kind (never the
+  value), and masking treats such keys as secrets; `not_secret_keys`
+  overrides the detection and the project's secret patterns.
+
+### Added
+
+- Two-person rule: with `flotila/admin-approval` on, chosen admin actions
+  (users, projects, purges, security policies, hardening, backups; admin
+  accounts always) are held in `need()`, stored with the body sealed to
+  the cluster's key and answered 202; another admin approves and the
+  request is replayed as them with their roles and scopes, the response
+  going to the approver; needs two enabled admins, suspended when fewer
+  remain, the root token is break glass and recorded as
+  `admin_approval_bypassed`; Two-person rule card on the Users page (#754).
+- Responses to suspicious activity: findings name their user, token and
+  addresses; `POST /api/security/anomalies/{id}/respond` ends sessions,
+  disables the user, revokes the token or blocks an address, with undo
+  for the user and the block and refusals that keep you and the last admin
+  in; address blocks (`GET/POST/DELETE /api/security/blocks`, 403
+  `address_blocked`, never private ranges, trusted proxies or the root
+  token); opt-in automatic responses per detector (#755).
+- Credentials in env values: GitHub/GitLab/Slack/Stripe/AWS/Google/
+  OpenAI/Anthropic/npm/SendGrid keys, JWTs and private keys detected on
+  save, in the .env import preview and the CLI, treated as secrets by
+  masking and stale secret reminders; an app's `secret_keys` /
+  `not_secret_keys` (export, Terraform), a security checklist item and
+  hints in the app form (#753).
+
 ## [0.48.0] - 2026-12-25
 
 Get an app running from a repository link and keep it current: a deploy
