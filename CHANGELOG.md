@@ -17,7 +17,8 @@ the full text with links to the docs.
 
 Usability of the compose and `docker run` imports: the gaps the
 real-world corpus showed in 0.40 are closed, so more files convert into
-something that runs as is.
+something that runs as is. The control plane's UI gets browser security
+headers and a strict Content-Security-Policy.
 
 ### Breaking / action needed
 
@@ -34,8 +35,20 @@ something that runs as is.
   - `minio1`..`minioN` become one s3 service named after the prefix;
   - Immich's VectorChord postgres becomes postgres with pgvector, and
     Supabase's postgres stays an app with its own image.
+- The control plane now sends browser security headers on every response,
+  and the UI runs under a strict Content-Security-Policy: it can no longer
+  be framed by another site, and inline scripts are refused. A reverse
+  proxy in front of flotila that adds its own CSP or frame headers should
+  not loosen them; the status page widget (`/embed`) keeps its own
+  `embed_origins` rule.
 
 ### Added
+
+- Browser security headers on every control plane response
+  (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`,
+  `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`,
+  HSTS over https) and a strict CSP for the UI (`script-src 'self'`); the
+  UI tests fail on any CSP violation (#703).
 
 - Compose import: published UDP ports become extra ports with
   `udp_port: auto`, and a UDP-only service (DNS, a game server) takes its
