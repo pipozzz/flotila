@@ -240,7 +240,7 @@ that shows:
 | Image services as apps, services sharing an image and env as one app | `build:` with a local context: set a pushed image |
 | The first HTTP port, other TCP ports as extra ports; published UDP ports with `udp_port: auto` (a UDP-only service gets it as its own port) | Port ranges; UDP clients use the edge port the save picks, not the compose number |
 | Named volumes (filled from the image), bind mounts as empty volumes | Config files bind-mounted from the host: add them as [config files](/guide/config-files) |
-| `depends_on`, healthchecks, resources, container options | Services that listen without `ports`/`expose`: give them a port, then the URLs pointing at them become service addresses |
+| `depends_on`, healthchecks, resources, container options; a service without `ports`/`expose` gets the port other services' URLs use (`http://backend:8000`), with a TCP check | Services without ports that nothing points at by URL: give them a port if others reach them |
 | URLs of other services as service addresses | Another project's database image (Immich's or Supabase's postgres): flotila runs its own, without what that image adds |
 | `${VAR}` placeholders for flotila plan | Database init scripts and `command` flags; host networking, devices, the Docker socket |
 
