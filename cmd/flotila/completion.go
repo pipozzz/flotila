@@ -58,6 +58,7 @@ var completions = map[string]*compSpec{
 	}},
 	"exec":  {flags: "a=app s= i= task= reason= minutes= no-wait"},
 	"proxy": {flags: "p= bind= i= pool member= management grpc native reason= minutes= no-wait", args: []string{"target"}},
+	"dev":   {flags: "a=app role=readonly|readwrite ttl= env-file=file reason= minutes= no-wait", args: []string{""}},
 	"cp":    {flags: "max= q task= reason= minutes= no-wait", args: []string{"file", "file"}},
 	"env": {flags: "a=app s= g= dry-run", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},

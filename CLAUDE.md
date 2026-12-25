@@ -1941,7 +1941,16 @@ chosen project/environment put in, an app's repository config becomes
 `source.config_path`; the page creates project (admin), database and app;
 README badge via `docs/public/deploy.html` (asks the reader's address) and
 `deploy-button.svg`; `server/detect.go`, `DeployRepo.svelte`,
-`lib/deploybutton.js`, docs/guide/deploy-button.md).
+`lib/deploybutton.js`, docs/guide/deploy-button.md); local runs against
+an app's databases (#787: `flotila dev [-a APP] [-role] [-ttl] [-env-file]
+-- CMD`: per linked postgres/mysql/mariadb database a temporary credential
+(`POST /api/dbs/{id}/temp-credentials`, `-reason`) and a tunnel on a free
+port (`serveProxy` quiet), the link's `env`/`env_parts` pointing at
+`127.0.0.1:<port>` with that user, names printed only, other kinds skipped
+with a line, the app's env never fetched, `-env-file` under the links;
+revoked and closed when CMD exits, its exit status passed on; "Develop
+locally" hint on the app page's Databases card; `cmd/flotila/devrun.go`,
+docs/guide/cli.md#running-locally-against-the-app-s-databases).
 
 What is planned next: the open GitHub issues.
 

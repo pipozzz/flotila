@@ -224,7 +224,7 @@ func TestComplete(t *testing.T) {
 		want  []string
 	}{
 		{[]string{"dep"}, []string{"deploy"}},
-		{[]string{"d"}, []string{"db", "deploy", "doctor"}},
+		{[]string{"d"}, []string{"db", "deploy", "dev", "doctor"}},
 		{[]string{"__"}, nil},
 		{[]string{"deploy", "-"}, []string{"-a", "-at", "-cancel", "-dir", "-image", "-no-cache", "-note", "-ref", "-scheduled", "-wait"}},
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},

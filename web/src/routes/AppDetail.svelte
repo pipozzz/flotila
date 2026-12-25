@@ -64,6 +64,7 @@
   import AppDiagnose from '../components/AppDiagnose.svelte'
   import EnvMatrix from '../components/EnvMatrix.svelte'
   import { containerSummary, hardeningLabel, hardeningSummary } from '../lib/container.js'
+  const devKinds = ['postgres', 'mysql', 'mariadb'] // kinds with temporary credentials (flotila dev)
 
   let { id, tab, note: noteFocus = '' } = $props()
   let templateOpen = $state(false)
@@ -742,6 +743,14 @@
                 <li class="px-4 py-5 text-center text-[13px] text-faint">No database</li>
               {/each}
             </ul>
+            {#if can.deploy(id) && (app?.databases ?? []).some((l) => devKinds.includes(l.kind))}
+              {@const devCmd = `flotila dev -a ${id.split('--').join('/')} -- <your command>`}
+              <div class="mt-2 rounded-lg border border-line px-3 py-2.5 text-[12.5px]" data-testid="dev-locally">
+                <div class="flex items-center gap-2"><span class="font-medium">Develop locally</span><span class="flex-1"></span><Copy text={devCmd} label="Copy the command" /></div>
+                <code class="mono mt-1 block break-words text-[11.5px] text-muted">{devCmd}</code>
+                <p class="mt-1 text-faint">Runs your command with these links' variables pointing at tunnels with your own temporary readonly user (Postgres, MySQL, MariaDB), revoked when it exits. <a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#running-locally-against-the-app-s-databases" target="_blank" rel="noreferrer">How it works</a></p>
+              </div>
+            {/if}
           </section>
         </aside>
       </div>

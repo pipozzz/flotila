@@ -124,8 +124,9 @@ rotate, delete for admins), with `flotila db users DB` and managed with
 
 Instead of handing out the app's password, a Postgres, MySQL or MariaDB
 database gives a person their own user for a while: **Temporary
-credentials** on the database page (deployer), `flotila db connect`, or
-the API.
+credentials** on the database page (deployer), `flotila db connect`,
+[`flotila dev`](/guide/cli#running-locally-against-the-app-s-databases)
+(your local code with an app's links pointed at such users), or the API.
 
 - The user is `tmp_<you>_<random>`, **readonly** by default (`SELECT` on
   the `public` schema, Postgres sessions read-only too; MySQL `SELECT`,

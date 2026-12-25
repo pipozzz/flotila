@@ -788,6 +788,43 @@ starts `psql` (Postgres) or `mysql`/`mariadb` with it; when the client
 exits (or Ctrl-C with `-print`) the user is revoked (`-keep`: left to
 expire). See [temporary credentials](/guide/database-users#temporary-credentials).
 
+## Running locally against the app's databases
+
+```sh
+flotila dev -- npm run dev                            # the linked app (.flotila/link)
+flotila dev -a shop/staging/web -ttl 2h -- go run .   # another app, credentials for 2 hours
+flotila dev -env-file .env.local -- ./manage.py runserver
+flotila dev -role readwrite -- npm run migrate        # readwrite (the project's admins)
+```
+
+Runs a local command with the app's database links pointing at your
+machine: for each linked Postgres, MySQL or MariaDB database it makes
+your own [temporary user](/guide/database-users#temporary-credentials)
+(readonly by default, `-ttl` 15m-24h, default 1h), opens a tunnel like
+`flotila proxy` on a free local port and sets the link's variables
+(`DATABASE_URL`, or the name the link uses, and its `env_parts` such as
+`DB_HOST`) to `127.0.0.1:<port>` with that user. It prints the names it
+set, never the values. When the command exits (Ctrl-C reaches the command
+first) the tunnels close and the users are revoked; an unrevoked one
+expires by itself.
+
+- The app's other env values are not fetched (the API never returns
+  them): put local ones in a file and pass `-env-file` (the links'
+  variables win over the same names in it).
+- Kinds without temporary credentials (Redis, Valkey, MongoDB, the
+  services) are skipped with a line saying so; use `flotila proxy` and the
+  database page's credentials for those.
+- Links through the pooler or to the read-only replicas reach the
+  primary here.
+- A project whose [access policy](/guide/access) asks for an elevation
+  before temporary credentials refuses until you have one, like
+  `flotila db connect`; a reason or an approved session grant is asked
+  for first where the environment requires one, as for `flotila proxy`
+  (`-reason` or `FLOTILA_REASON`, kept with the credentials too;
+  `-minutes`, `-no-wait`).
+- Put `--` before the command (its own `--` and flags then stay its own).
+  The exit status is the command's (128 + the signal when one ended it).
+
 ## Database users
 
 ```sh
