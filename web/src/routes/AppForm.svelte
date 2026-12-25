@@ -7,6 +7,7 @@
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
   import Icon from '../components/Icon.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
+  import ReviewChanges from '../components/ReviewChanges.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -924,7 +925,10 @@
     return $state.snapshot(b) // plain data, no reactive proxies
   }
 
-  async function save(e) {
+  // Editing: the save is reviewed first, from the server's dry run of the
+  // same request (ReviewChanges); its Save calls save(null, true).
+  let review = $state(null), reviewOpen = $state(false)
+  async function save(e, reviewed = false) {
     e?.preventDefault()
     tried = true; serverError = ''
     if (Object.keys(errors).length) {
@@ -939,6 +943,18 @@
     }
     saving = true
     const target = id ?? `${where.project}--${where.environment}--${name}`
+    if (editing && !reviewed && !newDb) {
+      savingStep = 'Reviewing…'
+      try {
+        review = await api.reviewApp(target, body(), etag || undefined)
+        conflict = false; reviewOpen = true
+      } catch (e) {
+        if (e.conflict) { conflict = true; return }
+        serverError = e.message
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      } finally { saving = false; savingStep = '' }
+      return
+    }
     // A new database first, the way flotila init does it: once its record
     // exists (it need not run yet) the app is saved with the link. When
     // the database cannot be created the app is not saved.
@@ -946,7 +962,7 @@
     try {
       savingStep = ''
       const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
-      conflict = false
+      conflict = false; reviewOpen = false
       draft.clear()
       const msg = r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
       if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
@@ -954,6 +970,7 @@
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
     } catch (e) {
+      reviewOpen = false
       if (e.conflict) { conflict = true; return }
       conflict = false
       serverError = e.message
@@ -2679,10 +2696,11 @@
       {/if}
       <a href={back} class="btn-ghost ml-auto">Cancel</a>
       <button type="submit" class="btn-primary h-9 px-4" disabled={saving}>
-        <Icon name="rocket" class="size-3.5" />{saving ? (savingStep || 'Saving…') : editing ? 'Save and deploy' : 'Create and deploy'}
+        <Icon name="rocket" class="size-3.5" />{saving ? (savingStep || 'Saving…') : editing && !newDb ? 'Review and deploy' : editing ? 'Save and deploy' : 'Create and deploy'}
       </button>
     </div>
   </div>
 </form>
 <ConflictDialog bind:open={conflict} kind="app" {name} busy={saving} onreload={reload} onoverwrite={overwrite} />
+<ReviewChanges bind:open={reviewOpen} {review} busy={saving} onsave={() => save(null, true)} />
 {/if}

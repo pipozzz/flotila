@@ -116,6 +116,34 @@ func (s *Store) PreviousSpec(id string) (*app.App, error) {
 
 // Put stores the app spec and its env. Env goes to nomad/jobs/<id>, which
 // Nomad workload identity lets the app's own tasks read — and nobody else.
+// envVersion is what EnvVersion (the job's flotila.env meta) is after a
+// Put of env over the env variable cur (nil: none): 0 without env, cur's
+// index while the env is the same, else a new index (changed) that only
+// the write knows; cur's index + 1 stands for it.
+func envVersion(cur *api.Variable, env map[string]string) (v uint64, changed bool) {
+	switch {
+	case len(env) == 0:
+		return 0, cur != nil
+	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
+		return cur.ModifyIndex, false
+	case cur != nil:
+		return cur.ModifyIndex + 1, true
+	}
+	return 1, true
+}
+
+// PlannedEnvVersion is the EnvVersion a Put of a would leave, without
+// writing (a dry run's plan, server/dryrun.go): the job it renders then
+// differs from the running one only where the save's would.
+func (s *Store) PlannedEnvVersion(a *app.App) (uint64, error) {
+	cur, _, err := s.c.Variables().Peek(EnvPath(a.ID), nil)
+	if err != nil {
+		return 0, err
+	}
+	v, _ := envVersion(cur, a.Env)
+	return v, nil
+}
+
 func (s *Store) Put(a *app.App) error {
 	env := a.Env
 	// An If-Match write: nothing is written when the record moved on.
@@ -188,16 +216,17 @@ func (s *Store) Put(a *app.App) error {
 	if cur != nil {
 		before, created = cur.Items, cur.CreateTime
 	}
+	v, changed := envVersion(cur, env)
 	switch {
 	case len(env) == 0:
-		a.EnvVersion = 0
+		a.EnvVersion = v
 		if cur != nil {
 			if _, err := s.c.Variables().Delete(EnvPath(a.ID), nil); err != nil {
 				return err
 			}
 		}
-	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
-		a.EnvVersion = cur.ModifyIndex
+	case !changed:
+		a.EnvVersion = v
 	default:
 		v, _, err := s.c.Variables().Create(&api.Variable{
 			Path:  EnvPath(a.ID),

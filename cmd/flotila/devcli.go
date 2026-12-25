@@ -1142,6 +1142,7 @@ func cmdEnv(args []string) error {
 	*a.service = ""
 	a.fs.Lookup("s").Usage = "service: its own env (over the app's)"
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
+	dry := a.fs.Bool("dry-run", false, "env set|unset: show what the change would do (diff, restarts, approvals) and change nothing")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -1260,6 +1261,9 @@ func cmdEnv(args []string) error {
 	if len(pos) == 0 {
 		return fmt.Errorf("env %s: name the variables", sub)
 	}
+	if *dry && isGroup {
+		return errors.New("env -dry-run: for apps (-a), not env groups")
+	}
 	env := map[string]any{}
 	for _, p := range pos {
 		if sub == "unset" {
@@ -1293,6 +1297,13 @@ func cmdEnv(args []string) error {
 		if cur.ETag != "" {
 			hdr = map[string]string{"If-Match": cur.ETag}
 		}
+	}
+	if *dry {
+		out, _, err := c.doHeader("PATCH", path+"?dry_run=true", b, hdr)
+		if err != nil {
+			return err
+		}
+		return printReview(os.Stdout, out)
 	}
 	out, _, err := c.doHeader("PATCH", path, b, hdr)
 	if err != nil {

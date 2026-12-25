@@ -1269,8 +1269,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if m := s.appImageProjectWarning(&a); m != "" {
 		viol.Warn = append(viol.Warn, m)
 	}
+	dryGate, dry := dryRunOf(r)
 	if err := viol.Error(); err != nil {
-		if noSBOM && len(lic.Deny) > 0 {
+		if noSBOM && len(lic.Deny) > 0 && !dry {
 			s.queueLicenseScan(a.Image)
 		}
 		httpErr(w, 422, err)
@@ -1325,6 +1326,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.checkTCPPorts(&a); err != nil {
 		httpErr(w, 409, err)
+		return
+	}
+	// A dry run (dryrun.go) answers here, before the first write.
+	if dry {
+		s.dryRunAnswer(w, dryGate, &a, old, follow, viol)
 		return
 	}
 	// Who changes the env, for its history (store/envhistory.go).

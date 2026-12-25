@@ -59,7 +59,7 @@ var completions = map[string]*compSpec{
 	"exec":  {flags: "a=app s= i= task="},
 	"proxy": {flags: "p= bind= i= pool member= management grpc native", args: []string{"target"}},
 	"cp":    {flags: "max= q task=", args: []string{"file", "file"}},
-	"env": {flags: "a=app s= g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
+	"env": {flags: "a=app s= g= dry-run", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
 		"import": {flags: "a=app s= g= replace dry-run", args: []string{"file"}},
 		"matrix": {flags: "p=project json", args: []string{"app"}, subs: map[string]*compSpec{

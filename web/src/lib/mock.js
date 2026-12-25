@@ -594,6 +594,58 @@ function dotenvPreviewMock(text, url) {
   return { keys, errors: r.errors, duplicates: r.duplicates, ...(cur ? { missing: Object.keys(cur).filter((k) => !(k in env)).sort() } : {}) }
 }
 
+// A dry run of a save (?dry_run=true): what it would change, stored nowhere.
+function dryRunAppMock(method, id, b) {
+  const known = apps.some((a) => a.id === id) || defs[id]
+  const cur = known ? structuredClone(defs[id] ?? appDetail(id).app) : {}
+  const was = known ? (envKeys[id] ?? appDetail(id).env_keys ?? []) : []
+  let next = { ...cur, ...(b ?? {}) }, env = { added: [], changed: [], removed: [] }
+  if (method === 'PATCH') {
+    next = structuredClone(cur)
+    for (const [k, v] of Object.entries(b ?? {})) {
+      if (k === 'services') next.services = (cur.services ?? []).map((s) => ({ ...s, ...(v?.[s.name] ?? {}) }))
+      else if (k !== 'env') v === null ? delete next[k] : (next[k] = v)
+    }
+  }
+  const sent = b?.env
+  if (sent) for (const [k, v] of Object.entries(sent)) {
+    if (v === null) { if (was.includes(k)) env.removed.push(k) } else env[was.includes(k) ? 'changed' : 'added'].push(k)
+  }
+  if (method === 'PUT' && sent) env.removed.push(...was.filter((k) => !(k in sent)))
+  const flat = (o, pre = '', out = {}) => {
+    for (const [k, v] of Object.entries(o ?? {})) {
+      if (k === 'env' || k === 'env_keys' || k === 'id') continue
+      const path = pre ? `${pre}.${k}` : k
+      if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && x.name)) for (const x of v) flat(x, `${path}[${x.name}]`, out)
+      else if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, path, out)
+      else if (v !== '' && v !== null && v !== undefined && v !== false && v !== 0 && !(Array.isArray(v) && !v.length)) out[path] = typeof v === 'string' ? v : JSON.stringify(v)
+    }
+    return out
+  }
+  const of = flat(cur), nf = flat(next), changes = []
+  for (const k of [...new Set([...Object.keys(of), ...Object.keys(nf)])].sort()) {
+    if (k.endsWith('.name') || k === 'name' || k === 'project' || k === 'environment') continue
+    if (!(k in of)) changes.push({ path: k, kind: 'added', to: nf[k] })
+    else if (!(k in nf)) changes.push({ path: k, kind: 'removed', from: of[k] })
+    else if (of[k] !== nf[k]) changes.push({ path: k, kind: 'changed', from: of[k], to: nf[k] })
+  }
+  const restarts = env.added.length + env.changed.length + env.removed.length > 0 || changes.some((c) => /^image$|\.(cpu|memory_mb|port|command|entrypoint)$/.test(c.path))
+  const scaled = changes.filter((c) => /\.count$/.test(c.path))
+  const svcs = (next.services ?? []).map((s) => s.name)
+  const impact = !known ? { kind: 'create', summary: `the first deploy: ${(next.services ?? []).reduce((n, s) => n + (s.count ?? 1), 0)} instance(s) start` }
+    : restarts ? { kind: 'restart', summary: `instances restart: ${svcs.join(', ')}` }
+    : scaled.length ? { kind: 'in_place', summary: `instances start or stop: ${scaled.map((c) => `${c.path.slice(9, -7)} ${c.from} → ${c.to}`).join(', ')}` }
+    : { kind: 'none', summary: 'no instance restarts: the running job stays as it is' }
+  const [project, environment] = id.split('--')
+  const pr = projects.find((x) => x.name === project)
+  const prot = pr?.protected?.find((x) => x.environment === environment)
+  const out = { dry_run: true, app: id, new: !known, changes, env, impact, warnings: [], unchanged: known && !changes.length && !(env.added.length + env.changed.length + env.removed.length) }
+  if (prot && me.role !== 'admin') out.approval = { environment, required: prot.required || 1, message: `environment ${environment} is protected: the change waits for ${prot.required || 1} approval(s)` }
+  const f = freezeState(pr, environment, Date.now()).cur
+  if (f) out.freeze = { message: `environment ${environment} of ${project} is frozen until ${new Date(f.until).toISOString().slice(0, 16).replace('T', ' ')} UTC${f.reason ? ` (${f.reason})` : ''}`, until: f.until, blocks: !(prot && me.role !== 'admin') }
+  return out
+}
+
 // JSON merge patch, as PATCH /api/apps/{id}: services by name, env and labels
 // by key, null deletes, anything else replaces.
 function patchApp(id, patch) {
@@ -4938,6 +4990,11 @@ export async function handle(method, path, body, opts = {}) {
   const p = new URL(path, 'http://mock.invalid').pathname
   const key = etagKey(p)
   let m0
+  if (method !== 'GET' && key && new URL(path, 'http://mock.invalid').searchParams.get('dry_run') === 'true') {
+    // A dry run (review before saving) checks If-Match and changes nothing.
+    if (opts.ifMatch && opts.ifMatch !== '*' && opts.ifMatch !== mockETag(key)) fail(412, 'changed since you read it: reload it and apply your change again', { code: 'etag_mismatch', etag: mockETag(key) })
+    return handleInner(method, path, body, opts)
+  }
   if ((m0 = p.match(/^\/api\/apps\/([^/]+)\/undo$/))) { await wait(180); return undoMock(method, decodeURIComponent(m0[1]), body) }
   // The last change of each app (undo.go reads it from the deploy records).
   const um = p.match(/^\/api\/apps\/([^/]+?)(\/pause|\/resume)?$/)
@@ -5872,6 +5929,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/badges(?:\/([^/]+))?$/))) return badgesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
+  if ((method === 'PUT' || method === 'PATCH') && (m = p.match(/^\/api\/apps\/([^/]+)$/)) && url.searchParams.get('dry_run') === 'true') return dryRunAppMock(method, decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/)) && method !== 'GET' && !url.searchParams.has('override_freeze')) {
     const [pj, env] = decodeURIComponent(m[2]).split('--')
     const f = freezeState(projects.find((x) => x.name === pj), env, Date.now()).cur
