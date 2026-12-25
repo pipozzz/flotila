@@ -66,6 +66,7 @@ type Server struct {
 	key        []byte      // session signing key, cached
 	logins     limiter
 	rates      rateLimiter // API rate limits (ratelimits.go)
+	blocks     blockCache  // temporary address blocks (addressblocks.go)
 	dnsBackoff dnsBackoff  // managed DNS after a provider's 429 (manageddns.go)
 	dnsPassMu  sync.Mutex  // one managed DNS pass at a time per replica (the lease is per replica)
 	sessCache  sessionCache
@@ -558,6 +559,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/security/anomalies/{id}/ack", s.need(A, s.ackAnomaly))       // acknowledge a finding ({"undo":true} opens it again)
 	mux.HandleFunc("GET /api/security/anomalies/policy", s.need(A, s.getAnomalyPolicy))    // the detectors with their settings and defaults
 	mux.HandleFunc("PUT /api/security/anomalies/policy", s.need(A, s.putAnomalyPolicy))    // turn detectors on/off, thresholds and windows
+
+	// Responses to suspicious activity, address blocks (anomalyresponse.go, addressblocks.go).
+	mux.HandleFunc("POST /api/security/anomalies/{id}/respond", s.need(A, s.respondAnomaly))             // respond to a finding: end_sessions, disable_user, revoke_token, block_address
+	mux.HandleFunc("POST /api/security/anomalies/{id}/actions/{n}/undo", s.need(A, s.undoAnomalyAction)) // undo a response: enable the user, lift the block
+	mux.HandleFunc("GET /api/security/blocks", s.need(A, s.listBlocks))                                  // temporary address blocks in force and the caller's address
+	mux.HandleFunc("POST /api/security/blocks", s.need(A, s.postBlock))                                  // block an address or network for the API for a while
+	mux.HandleFunc("DELETE /api/security/blocks/{id}", s.need(A, s.deleteBlock))                         // lift an address block
 	mux.HandleFunc("GET /api/projects/{project}/webhooks", s.need(A, s.listWebhooks))
 	mux.HandleFunc("GET /api/projects/{project}/webhooks/{hook}", s.need(A, s.getWebhook))
 	mux.HandleFunc("PUT /api/projects/{project}/webhooks/{hook}", s.need(A, s.putWebhook))

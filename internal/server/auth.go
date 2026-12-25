@@ -306,6 +306,10 @@ func (s *Server) needAny(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Blocked addresses (addressblocks.go), but never the root token.
+		if !s.refuseBlocked(w, r) {
+			return
+		}
 		id, err := s.authenticate(r)
 		if err != nil {
 			// Failed authentication counts per client address (ratelimits.go).

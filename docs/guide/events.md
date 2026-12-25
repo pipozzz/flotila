@@ -386,6 +386,66 @@ curl -X PUT -H "Authorization: Bearer $FLOTILA_TOKEN" $FLOTILA/api/security/anom
 not acknowledged) with `behind`, the events that made them;
 `POST /api/security/anomalies/{id}/ack` acknowledges one.
 
+### Responding to a finding
+
+Each finding names what it is about where the log says it: the user, the
+API token (`token_new_address`, a rate-limited token) and addresses (the
+token's new address, the networks of `signin_addresses`, a rate-limited
+address). From the finding on the Security page an admin can, in one click:
+
+| Response | What it does | Undo |
+| --- | --- | --- |
+| `end_sessions` | signs the user out everywhere (every browser session ends) | none: they sign in again |
+| `disable_user` | the user cannot sign in or use their tokens, sessions end | **Enable** the user again |
+| `revoke_token` | deletes the API token the finding names | none |
+| `block_address` | refuses the API to an address or network (the finding's, or one you type) for 5 minutes to 30 days | **Unblock** |
+
+Responses are admin-only, need a [recent sign-in](/guide/sign-in#step-up-re-authentication)
+and are in the audit log; each one is recorded on the finding with who and
+when (and its undo). Some are refused: disabling the last enabled admin or
+yourself; responses for findings about the root token (it names no user;
+rotate it with `bootstrap.sh --rotate-token`); blocking private ranges,
+loopback, the trusted proxies (the edge, a CDN) or a network wider than /16
+(/32 for IPv6). Ending your own sessions, revoking the token you call with
+or blocking your own address asks you to confirm first.
+
+```sh
+curl -X POST -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  $FLOTILA/api/security/anomalies/token_new_address-4711/respond \
+  -d '{"action":"block_address","minutes":120}'
+```
+
+**Address blocks** live next to the [API rate limits](/guide/sign-in#rate-limits)
+(`flotila/address-blocks`): a blocked client gets `403` with
+`{"code":"address_blocked"}` and `Retry-After` on every API route, signed in
+or not (sign-in, hooks), counted as class `blocked` in
+`flotila_api_rate_limited_total`. The address is the one the token
+allowlists use: `X-Forwarded-For` counts only through trusted proxies. Each
+replica reads the list every 30 seconds (the one that made the block at
+once). The root token is never blocked, so break glass still works. Blocks
+end by themselves; `GET /api/security/blocks` lists them, `POST
+/api/security/blocks` adds one without a finding and `DELETE
+/api/security/blocks/{id}` lifts one (the Security page's Address blocks
+list).
+
+**Automatic responses** are off by default. Per detector, the policy's
+`respond` names responses taken at once on every new finding of that
+detector, by `anomalies`, for example revoking a fresh token used from
+another network and blocking that address for two hours:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $FLOTILA_TOKEN" $FLOTILA/api/security/anomalies/policy \
+  -d '{"detectors":{"token_new_address":{"respond":["revoke_token","block_address"],"block_min":120}}}'
+```
+
+A detector takes only the responses that fit what its findings name
+(`root_token` none; `mass_delete`, `secret_reads` and `role_escalation` the
+user's; `token_new_address` and `rate_limit_storm` all four;
+`signin_addresses` the user's and blocks). An automatic response never
+disables the last enabled admin and never acts on the root token; one that
+cannot be taken is recorded on the finding as skipped with the reason. Each
+is an audit event (user `anomalies`, method `RESPOND`).
+
 ## Webhooks or notifications?
 
 [Notification channels](/guide/notifications) are for people: a chat

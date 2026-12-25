@@ -25065,6 +25065,118 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("anomaly responses", func(t *testing.T) {
+		// Responses to a suspicious activity finding: revoke the token,
+		// disable the user (and undo), block the address for the API (the
+		// client behind a trusted proxy; the root token still works) and
+		// lift the block; an automatic response; deployers refused.
+		root.t = t
+		root.must(200, "PUT", "/api/users/itresp", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itresp", nil)
+		t1 := root.must(200, "POST", "/api/users/itresp/tokens", map[string]any{"name": "fresh"})
+		t2 := root.must(200, "POST", "/api/users/itresp/tokens", map[string]any{"name": "other"})
+		tid := fmt.Sprint(get(t1, "id"))
+		u1 := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(t1, "token"))}
+		u2 := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(t2, "token"))}
+		fid := "token_new_address-it" + fmt.Sprint(time.Now().UnixNano())
+		if err := s.store.UpdateAnomalyFindings(func(cur []store.AnomalyFinding) ([]store.AnomalyFinding, bool) {
+			return append(cur, store.AnomalyFinding{ID: fid, Detector: "token_new_address", Subject: "itresp/" + tid, Time: time.Now().UTC(),
+				Detail: "it", User: "itresp", Token: tid, Addresses: []string{"198.51.100.77"}}), true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		u2.must(403, "POST", "/api/security/anomalies/"+fid+"/respond", map[string]any{"action": "end_sessions"})
+		var view map[string]any
+		for _, f := range get(root.must(200, "GET", "/api/security/anomalies", nil), "findings").([]any) {
+			if f.(map[string]any)["id"] == fid {
+				view = f.(map[string]any)
+			}
+		}
+		if fmt.Sprint(view["available"]) != "[end_sessions disable_user revoke_token block_address]" {
+			t.Fatalf("available: %v", view)
+		}
+
+		u1.must(200, "GET", "/api/apps", nil)
+		root.must(200, "POST", "/api/security/anomalies/"+fid+"/respond", map[string]any{"action": "revoke_token"})
+		u1.must(401, "GET", "/api/apps", nil)
+		f := root.must(200, "POST", "/api/security/anomalies/"+fid+"/respond", map[string]any{"action": "disable_user"})
+		u2.must(401, "GET", "/api/apps", nil)
+		acts := get(f, "actions").([]any)
+		if len(acts) != 2 || get(acts[1], "by") != "root" || get(acts[1], "target") != "itresp" {
+			t.Fatalf("actions: %v", acts)
+		}
+		root.must(422, "POST", "/api/security/anomalies/"+fid+"/actions/1/undo", nil) // a revoked token stays revoked
+		root.must(200, "POST", "/api/security/anomalies/"+fid+"/actions/2/undo", nil)
+		u2.must(200, "GET", "/api/apps", nil)
+
+		// Block the finding's address: a client behind the edge (loopback
+		// is a trusted proxy) with X-Forwarded-For gets 403.
+		root.must(422, "POST", "/api/security/anomalies/"+fid+"/respond", map[string]any{"action": "block_address", "target": "127.0.0.1"})
+		f = root.must(200, "POST", "/api/security/anomalies/"+fid+"/respond", map[string]any{"action": "block_address", "minutes": 15})
+		bn := fmt.Sprint(get(get(f, "actions").([]any)[2], "n"))
+		defer root.call("POST", "/api/security/anomalies/"+fid+"/actions/"+bn+"/undo", nil)
+		from := func(tok, xff string) (int, string) {
+			req, _ := http.NewRequest("GET", hs.URL+"/api/apps", nil)
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("X-Forwarded-For", xff)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b)
+		}
+		if c, b := from(u2.token, "198.51.100.77"); c != 403 || !strings.Contains(b, "address_blocked") {
+			t.Fatalf("blocked: %d %s", c, b)
+		}
+		if c, _ := from(u2.token, "198.51.100.78"); c != 200 {
+			t.Fatalf("another address: %d", c)
+		}
+		if c, _ := from(itToken, "198.51.100.77"); c != 200 {
+			t.Fatalf("the root token blocked: %d", c)
+		}
+		if l := fmt.Sprint(root.must(200, "GET", "/api/security/blocks", nil)); !strings.Contains(l, "198.51.100.77/32") || !strings.Contains(l, fid) {
+			t.Fatalf("blocks: %v", l)
+		}
+		root.must(200, "POST", "/api/security/anomalies/"+fid+"/actions/"+bn+"/undo", nil)
+		if c, _ := from(u2.token, "198.51.100.77"); c != 200 {
+			t.Fatalf("unblocked: %d", c)
+		}
+		// Blocks without a finding.
+		root.must(422, "POST", "/api/security/blocks", map[string]any{"address": "10.0.0.0/8"})
+		b := root.must(201, "POST", "/api/security/blocks", map[string]any{"address": "203.0.113.0/24", "minutes": 5, "reason": "it"})
+		root.must(204, "DELETE", "/api/security/blocks/"+fmt.Sprint(get(b, "id")), nil)
+		root.must(404, "DELETE", "/api/security/blocks/"+fmt.Sprint(get(b, "id")), nil)
+
+		// An automatic response (the policy's respond, off by default).
+		p := root.must(200, "GET", "/api/security/anomalies/policy", nil)
+		if r := get(p, "policy", "detectors", "token_new_address", "respond"); r != nil {
+			t.Fatalf("automatic responses on by default: %v", r)
+		}
+		root.must(422, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"root_token": map[string]any{"respond": []string{"disable_user"}}}})
+		root.must(200, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"token_new_address": map[string]any{"respond": []string{"end_sessions"}}}})
+		defer root.call("PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"token_new_address": map[string]any{"respond": []string{}}}})
+		pol, _, err := s.store.AnomalyPolicy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, _ := pol.On("token_new_address")
+		fr, err := s.findingByID(fid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.autoRespond(*fr, set)
+		fr, _ = s.findingByID(fid)
+		if last := fr.Actions[len(fr.Actions)-1]; !last.Auto || last.By != "anomalies" || last.Action != "end_sessions" || last.Skipped != "" {
+			t.Fatalf("automatic: %+v", last)
+		}
+		s.flushEvents()
+		if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&limit=200", nil)); !strings.Contains(ev, "RESPOND") || !strings.Contains(ev, "revoke_token itresp/"+tid) {
+			t.Fatalf("audit: %v", ev)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

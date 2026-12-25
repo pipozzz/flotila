@@ -105,7 +105,7 @@ func newCPMetrics() *cpMetrics {
 	m.webhooks = r.Counter("flotila_webhook_deliveries_total", "Outgoing webhook deliveries by result (ok, failed, gave_up).", "result")
 	m.auditStream = r.Counter("flotila_audit_stream_batches_total", "Batches of the event log sent to audit stream sinks, by result (ok, failed).", "result")
 	m.logs = r.Counter("flotila_log_messages_total", "Warnings and errors logged.", "level")
-	m.rateLimited = r.Counter("flotila_api_rate_limited_total", "API requests refused with 429 by the rate limits, by class (read, write, exec, auth).", "class")
+	m.rateLimited = r.Counter("flotila_api_rate_limited_total", "API requests refused with 429 by the rate limits, by class (read, write, exec, auth), or with 403 by an address block (class blocked).", "class")
 	m.scrapes = r.Counter("flotila_metrics_scrapes_total", "Scrapes of /metrics.")
 	return m
 }

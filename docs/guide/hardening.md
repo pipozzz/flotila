@@ -506,4 +506,8 @@ reads the jobs in `default` and `flotila-system`; jobs in `flotila-ops`
   cannot rewrite.
 - Keep the [suspicious activity detectors](/guide/events#suspicious-activity)
   on, tune their thresholds to your cluster, and acknowledge findings on
-  the Security page once you know what they were.
+  the Security page once you know what they were. A finding can be
+  [answered](/guide/events#responding-to-a-finding) from there: end the
+  user's sessions, disable the user, revoke the token or block the address
+  for a while; automatic responses per detector (for example revoking a
+  fresh token used from another network) are off until you turn them on.

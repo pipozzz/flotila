@@ -61,6 +61,37 @@ type AnomalyFinding struct {
 	Events  []uint64  `json:"events"`
 	Acked   time.Time `json:"acked,omitzero"`
 	AckedBy string    `json:"acked_by,omitempty"`
+	// What it names, for the responses: the user, an API token's ID (of
+	// User) and addresses or networks (sign-ins, a token's new address,
+	// a rate-limited address).
+	User      string   `json:"user,omitempty"`
+	Token     string   `json:"token,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+	// Actions: the responses taken, oldest first (AnomalyActionsMax).
+	Actions []AnomalyAction `json:"actions,omitempty"`
+}
+
+// AnomalyActionsMax responses are kept per finding.
+const AnomalyActionsMax = 20
+
+// AnomalyAction is a response to a finding: who (an admin, or
+// "anomalies" for an automatic one) did what to which target, and its
+// undo when it has one.
+type AnomalyAction struct {
+	N      int       `json:"n"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	By     string    `json:"by"`
+	At     time.Time `json:"at"`
+	Auto   bool      `json:"auto,omitempty"`
+	// Until: an address block's end; Block: its ID in the block list.
+	Until time.Time `json:"until,omitzero"`
+	Block string    `json:"block,omitempty"`
+	// Skipped: an automatic response not taken, and why (the last
+	// enabled admin, nothing to act on, an error).
+	Skipped  string    `json:"skipped,omitempty"`
+	Undone   time.Time `json:"undone,omitzero"`
+	UndoneBy string    `json:"undone_by,omitempty"`
 }
 
 // AnomalyPolicy reads the detectors' policy (defaults when none is stored).

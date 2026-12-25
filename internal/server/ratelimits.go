@@ -272,10 +272,11 @@ func (s *Server) limitAddr(w http.ResponseWriter, r *http.Request) bool {
 	return s.limit(w, r, "", "ip:"+addr, "auth")
 }
 
-// open wraps a route without sign-in in the per-address limit.
+// open wraps a route without sign-in in the address blocks and the
+// per-address limit.
 func (s *Server) open(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.limitAddr(w, r) {
+		if !s.refuseBlocked(w, r) || !s.limitAddr(w, r) {
 			return
 		}
 		h(w, r)

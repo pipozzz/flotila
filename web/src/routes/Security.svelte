@@ -8,6 +8,7 @@
   import TerminalSessions from '../components/TerminalSessions.svelte'
   import AnomalyFindings from '../components/AnomalyFindings.svelte'
   import JobDrift from '../components/JobDrift.svelte'
+  import AddressBlocks from '../components/AddressBlocks.svelte'
   import LicenseOverview from '../components/LicenseOverview.svelte'
   import MoreRows from '../components/MoreRows.svelte'
   import { debounced, paged } from '../lib/lists.svelte.js'
@@ -71,6 +72,7 @@
     try { hits = await api.searchPackages(pq.trim()) } catch (err) { toast(err.message, 'bad') } finally { searching = false }
   }
   const short = (id) => id?.split('--').slice(1).join('/') || id
+  let blocks = $state()
 </script>
 
 <div class="mx-auto max-w-6xl">
@@ -188,5 +190,5 @@
       {#if can.admin()}<div class="mt-4 flex justify-end"><button class="btn-primary" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button></div>{/if}
     </form>
   {/if}
-  {#if can.admin()}<AnomalyFindings /><JobDrift /><TerminalSessions />{/if}
+  {#if can.admin()}<AnomalyFindings onchange={() => blocks?.load()} /><AddressBlocks bind:this={blocks} /><JobDrift /><TerminalSessions />{/if}
 </div>
