@@ -2008,6 +2008,14 @@ GET    /api/dbs/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapsho
                                  project's limit per repository),"error" (why the last pinned
                                  backup pinned nothing)}; see [Pinned
                                  backups](/guide/database-backups#pinned-backups)
+GET    /api/dbs/{id}/backups/status  backups at a glance (viewer, no restic run):
+                                 {"kind","supported" (false: a kind without backups),
+                                 "schedule","retention":{"daily","weekly","monthly"},"copy",
+                                 "pitr","repository" (the primary repository is set),"last":
+                                 {"job","status":"succeeded"|"failed","time"} (the newest
+                                 finished run),"last_success","running","next" (the next
+                                 scheduled time),"stale" (no success within twice the
+                                 schedule's interval)}; the database page's summary
 POST   /api/dbs/{id}/backups/{snapshot}/pin  {"note","repo":""|"copy"}: tag the snapshot
                                  flotila-pinned (retention keeps it) and record the note
                                  (deployer; again: changes the note) → the pin; 404 for a

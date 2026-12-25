@@ -1421,6 +1421,27 @@ function dbUpdate(id, method, query) {
     running: updateRunning[id], runs: updateRuns[id] }
 }
 
+// GET /api/dbs/{id}/backups/status (#708): the backup job's newest runs
+// without restic; sessions' newest run failed, the staging mysql has had
+// no success for days, the rest ran at 03:00 UTC.
+function mockBackupStatus(id) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, `database ${id} not found`)
+  const b = d._def ? d._def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined } : undefined
+  const v = { kind: d.kind, supported: !['meilisearch', 'nats', 'redpanda'].includes(d.kind), repository: !!sysState.backup_repository }
+  if (!v.supported || !b?.schedule) return v
+  const day = 864e5, now = Date.now()
+  const at3 = (n) => { const t = new Date(now); t.setUTCHours(3, 0, 0, 0); if (t.getTime() > now) t.setUTCDate(t.getUTCDate() - 1); return new Date(t.getTime() - n * day + 4 * 60e3).toISOString() }
+  const next = new Date(Date.parse(at3(0)) - 4 * 60e3 + day).toISOString()
+  const job = (n) => `flotila-backup-${id}/periodic-${Math.floor(Date.parse(at3(n)) / 1000)}`
+  Object.assign(v, { schedule: b.schedule, next, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined,
+    retention: { daily: b.keep_daily || undefined, weekly: b.keep_weekly || undefined, monthly: b.keep_monthly || undefined } })
+  if (!v.repository) return { ...v, stale: true }
+  if (id === 'blog--production--sessions') return { ...v, last: { job: job(0), status: 'failed', time: at3(0) }, last_success: at3(1) }
+  if (id === 'sites--staging--mysql') return { ...v, last: { job: job(0), status: 'failed', time: at3(0) }, last_success: at3(4), stale: true }
+  return { ...v, last: { job: job(0), status: 'succeeded', time: at3(0) }, last_success: at3(0) }
+}
+
 function dbRefresh(id, method) {
   const d = dbs.find((x) => x.id === id)
   if (!d) fail(404, 'no such database')
@@ -6353,6 +6374,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups\/status$/))) return mockBackupStatus(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {

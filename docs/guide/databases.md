@@ -161,6 +161,10 @@ curl -X PATCH -H "Authorization: Bearer $T" -H "If-Match: $etag" \
 `databases` in a PATCH replaces the whole list, so send the links the app
 has too.
 
+The database page opens with a summary of how to connect, which apps
+use it, its backups, size and version ([The database
+page](/guide/ui#the-database-page)).
+
 Databases are private to the cluster: the edge does not route them. To
 reach one from your machine, use `flotila proxy` or
 [`flotila db connect`](/guide/database-users#temporary-credentials) (see

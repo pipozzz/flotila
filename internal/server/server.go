@@ -699,6 +699,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/preview-data", s.need(V, s.getAppPreviewData))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.idempotent(s.backupDB)))
 	mux.HandleFunc("GET /api/dbs/{name}/backups/pins", s.need(D, s.getPins))
+	mux.HandleFunc("GET /api/dbs/{name}/backups/status", s.need(V, s.getBackupStatus)) // last run and success, next run, retention, repository set (no restic)
 	mux.HandleFunc("GET /api/dbs/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
 	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
 	mux.HandleFunc("DELETE /api/dbs/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
