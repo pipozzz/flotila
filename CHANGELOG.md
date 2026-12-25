@@ -13,6 +13,45 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-25
+
+Usability of the compose and `docker run` imports: the gaps the
+real-world corpus showed in 0.40 are closed, so more files convert into
+something that runs as is.
+
+### Breaking / action needed
+
+- `flotila import compose` and `flotila import docker-run` convert some
+  files differently, so review a re-run import's flotila.yaml before
+  applying it:
+  - published UDP ports become extra ports (or the service's own port)
+    with `udp_port: auto`, and a port open for TCP and UDP is no longer
+    taken as the HTTP port;
+  - a service without ports that others reach by URL gets that port with
+    a TCP check;
+  - a user variable naming a role the database's init script makes
+    becomes the link's user;
+  - `minio1`..`minioN` become one s3 service named after the prefix;
+  - Immich's VectorChord postgres becomes postgres with pgvector, and
+    Supabase's postgres stays an app with its own image.
+
+### Added
+
+- Compose import: published UDP ports become extra ports with
+  `udp_port: auto`, and a UDP-only service (DNS, a game server) takes its
+  first UDP port as its own; `443/udp` (HTTP/3) is left to the edge. The
+  same applies to `docker run -p …/udp` (#697).
+- Compose import: a service without `ports`/`expose` that others reach by
+  `http://<service>:<port>` gets that port with a TCP check and no domain,
+  so the references become service addresses and `depends_on` on it is
+  kept (Baserow, Penpot, Supabase, Zammad) (#696).
+- Compose import: a distributed MinIO is one s3 service; `*_SEEDS` hosts
+  are linked; connection URLs and user variables with a role of their own
+  are reported, with the fix (a link `role` or a database user) (#699).
+- Compose import: Immich's postgres becomes postgres with pgvector and
+  `DB_VECTOR_EXTENSION=pgvector` on the apps that link it; Supabase's
+  postgres stays an app with its image and volume on port 5432 (#698).
+
 ## [0.40.0] - 2026-12-25
 
 Quality and operations: the compose import is tested against 40 real
