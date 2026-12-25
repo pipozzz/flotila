@@ -18,8 +18,9 @@ The [security model](/reference/security-model) says what these protect against.
    [scoped](/guide/sign-in#token-scopes), [expiring](/guide/sign-in#token-expiry),
    [IP-limited](/guide/sign-in#token-ip-allowlists) tokens or
    [keyless CI deploys](/guide/ci), never the root token.
-5. Add a notification channel: `root_token_used`, `auth_failures` and
-   failed backups go to it by default.
+5. Add a notification channel: `root_token_used`, `auth_failures`,
+   [suspicious activity](/guide/events#suspicious-activity) and failed
+   backups go to it by default.
 6. Run the cluster on a [private network you trust](#what-travels-in-plain-text),
    and keep a [backup repository](/guide/disaster-recovery) at another
    provider.
@@ -392,3 +393,6 @@ headers through unchanged.
   [just-in-time access](/guide/access) for production projects.
 - Stream the [event log](/guide/events) somewhere the cluster's admins
   cannot rewrite.
+- Keep the [suspicious activity detectors](/guide/events#suspicious-activity)
+  on, tune their thresholds to your cluster, and acknowledge findings on
+  the Security page once you know what they were.

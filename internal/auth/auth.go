@@ -184,6 +184,11 @@ type Token struct {
 	// Scopes: the kinds of work the token is for (read, deploy, env,
 	// logs, exec, db, admin; empty: all its role allows).
 	Scopes []string `json:"scopes,omitempty"`
+	// CreatedIP: the address the token was made from (a CLI login's: the
+	// CLI's that collected it); Networks: other networks (/24, /48) it was
+	// used from in its first days (suspicious activity, anomalies.go).
+	CreatedIP string   `json:"created_ip,omitempty"`
+	Networks  []string `json:"networks,omitempty"`
 }
 
 // Expired: the token has an expiry and it has passed.

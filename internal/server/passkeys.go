@@ -476,7 +476,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordSignIn(r, u.Name, method, "ok", "")
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip, "with", method)
-	s.audit(u.Name, "LOGIN", r, http.StatusOK, method+" sign-in")
+	s.audit(u.Name, "LOGIN", r, http.StatusOK, method+" sign-in from "+ip)
 	writeJSON(w, s.identityFor(u, "session", nil).view())
 }
 

@@ -25,9 +25,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_partial", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "db_maintenance_failed", "db_refreshed", "db_refresh_failed", "db_imported", "db_import_failed", "db_update_available", "db_updated", "db_update_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed", "auth_new_device", "auth_failures", "root_token_used", "token_expiring", "token_expired", "user_invited", "invite_accepted", "node_maintenance", "deploy_scheduled", "scheduled_deploy_done", "scheduled_deploy_failed", "app_paused", "app_resumed", "env_paused", "env_resumed", "pipeline_promoted", "pipeline_held", "app_idle", "audit_stream_failed", "access_review_due", "account_dormant", "token_dormant"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_partial", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "db_maintenance_failed", "db_refreshed", "db_refresh_failed", "db_imported", "db_import_failed", "db_update_available", "db_updated", "db_update_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed", "auth_new_device", "auth_failures", "root_token_used", "token_expiring", "token_expired", "user_invited", "invite_accepted", "node_maintenance", "deploy_scheduled", "scheduled_deploy_done", "scheduled_deploy_failed", "app_paused", "app_resumed", "env_paused", "env_resumed", "pipeline_promoted", "pipeline_held", "app_idle", "audit_stream_failed", "access_review_due", "account_dormant", "token_dormant", "suspicious_activity"}, alertEvents...)
 
-var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover", "db_rotation_failed", "db_maintenance_failed", "db_refresh_failed", "db_import_failed", "db_update_available", "db_update_failed", "access_break_glass", "gitops_failed", "auth_failures", "root_token_used", "audit_stream_failed"}, alertEvents...)
+var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover", "db_rotation_failed", "db_maintenance_failed", "db_refresh_failed", "db_import_failed", "db_update_available", "db_update_failed", "access_break_glass", "gitops_failed", "auth_failures", "root_token_used", "audit_stream_failed", "suspicious_activity"}, alertEvents...)
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -84,7 +84,7 @@ func (e event) builtinText() string {
 		icon = "✅"
 	} else if e.Resolved {
 		icon, what = "✅", what+" resolved"
-	} else if slices.Contains(alertEvents, e.Event) {
+	} else if slices.Contains(alertEvents, e.Event) || e.Event == "suspicious_activity" {
 		icon = "🚨"
 	} else if e.Event == "test" {
 		icon, what = "🔔", "test notification"
@@ -505,6 +505,7 @@ func (s *Server) findEvents(from time.Time) []event {
 	out = append(out, s.ephemeralEvents(from)...)
 	out = append(out, s.healthEvents(from)...)
 	out = append(out, s.auditStreamEvents(from)...)
+	out = append(out, s.anomalyEvents(from)...)
 	out = append(out, s.tokenEvents(from)...)
 	out = append(out, s.dormancyEvents(from)...)
 

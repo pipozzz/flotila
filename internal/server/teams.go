@@ -79,6 +79,7 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var membersChanged, bindingsChanged bool
 	err = s.store.UpdateTeams(func(m map[string]auth.Team) error {
 		old, ok := m[name]
 		if !ok && len(m) >= 200 {
@@ -90,6 +91,7 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		if old.SCIM != "" {
 			t.Description, t.Members = old.Description, old.Members
 		}
+		membersChanged, bindingsChanged = !slices.Equal(old.Members, t.Members), !slices.Equal(old.Bindings, t.Bindings)
 		m[name] = t
 		return nil
 	})
@@ -100,6 +102,16 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	// For the audit log (role escalation, anomalies.go).
+	if membersChanged {
+		addAuditNote(r, "members changed")
+	}
+	if bindingsChanged {
+		addAuditNote(r, "bindings changed")
+	}
+	if slices.Contains(t.Members, who(r).Name) && (membersChanged || bindingsChanged) {
+		addAuditNote(r, "includes the caller")
 	}
 	writeJSON(w, teamView(t))
 }

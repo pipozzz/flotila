@@ -22,6 +22,8 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
 | `auth_new_device`, `auth_failures` | a [sign-in from a new device](/guide/sign-in), five failed sign-ins to one account within 15 minutes |
+| `suspicious_activity` | a [suspicious activity detector](#suspicious-activity) raised a finding (`name`: the credential or user, `detail`: the detector and what it saw); admins see it in their inbox |
+| `token_new_address` | an API token was used from another network (/24, /48) than the one it was created from, in its first 7 days (`name`: the token's ID, `user`: its owner, `duration_s`: its age, `detail`: the networks); once per network |
 | `root_token_used` | the root token was used while [restricted to break-glass use](/guide/hardening#break-glass-only) (`detail`: the address, the first request and the reason; at most one a minute per address and reason on a replica) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
 | `apps_domain_changed` | an admin set, changed or turned off the [apps domain](/guide/domains#the-apps-domain) (`detail`: the new domain) |
@@ -333,6 +335,53 @@ and the interval so that a sink catches up well within that.
 `sent`, `last_sent`, `lag_events` (events in the log after the cursor),
 `lag_seconds` (the age of the oldest event waiting), `failing`,
 `failing_since`, `attempts`, `next`, `last_error`, `lost`.
+
+## Suspicious activity
+
+Built-in detectors read the event log as it grows (one replica, every 20
+seconds, one pass over the new events) and raise a **finding** when they
+see something worth a look. Each finding is a `suspicious_activity` event:
+admins get it in their [inbox](/guide/notifications#in-app-inbox), notification channels get
+it by default, and the **Security** page lists the findings with the events
+behind them, where an admin acknowledges each one.
+
+| Detector | Finds | Default |
+| --- | --- | --- |
+| `mass_delete` | one credential deleting apps, databases, projects, environments, users or teams (trash purges too); GitOps prunes are left out | 5 within 10 min |
+| `secret_reads` | one credential reading secrets: database credentials (each reveal is an audit event with method `READ`), dumps and their download links, temporary database credentials, file copies out of containers, apps saved as templates | 10 within 10 min |
+| `token_new_address` | an API token used from another network than the one it was created from (a CLI login's token: the CLI's network) | within 24 h of its creation |
+| `root_token` | the root token making a change without a [break-glass](/guide/hardening#break-glass-only) reason while admin users exist | one finding an hour |
+| `role_escalation` | a user changing their own role, bindings or team, or an account created within the window changing users' roles, teams, invites or other users' tokens | within 24 h of the account's creation |
+| `signin_addresses` | one user signing in from many networks (/24, /48) | 4 within 60 min |
+| `rate_limit_storm` | one credential hitting the [API rate limits](/guide/sign-in#rate-limits) in many different minutes | 5 within 10 min |
+
+A credential is the event's user and how it signed in ("eve (token)",
+"eve (session)"; rate limits name the token). A detector raises at most one
+finding per credential or user within its window. What the detectors keep
+between passes is small: the matches still inside each window, when each
+last raised a finding and the accounts created recently
+(`flotila/anomalies/state`); the newest 200 findings are kept in
+`flotila/anomalies/findings`. The first run starts at the newest event: what
+happened before is not looked at.
+
+To support them the audit log says a little more: sign-ins (`LOGIN`) end
+with ` from <address>`, user changes name what changed in who may do what
+(`created as admin`, `role viewer -> admin`, `bindings changed`), team
+changes `members changed`, `bindings changed` and `includes the caller`.
+
+Admins turn each detector on or off and set its threshold and window on the
+Security page or with `PUT /api/security/anomalies/policy` (stored in
+`flotila/anomaly-policy`; a sensitive change that needs a
+[recent sign-in](/guide/sign-in#step-up-re-authentication)):
+
+```sh
+curl -X PUT -H "Authorization: Bearer $FLOTILA_TOKEN" $FLOTILA/api/security/anomalies/policy \
+  -d '{"detectors":{"mass_delete":{"threshold":10,"window_min":15},"signin_addresses":{"enabled":false}}}'
+```
+
+`GET /api/security/anomalies` lists the findings (`?open=true` only those
+not acknowledged) with `behind`, the events that made them;
+`POST /api/security/anomalies/{id}/ack` acknowledges one.
 
 ## Webhooks or notifications?
 

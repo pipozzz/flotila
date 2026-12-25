@@ -185,6 +185,8 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := credentialsOf(d, pw, s.dbAddress(name, app.MemberGroup(d.Primary)))
+	// A secret read: in the audit log (mass secret reads, anomalies.go).
+	s.audit(who(r).Name, "READ", r, http.StatusOK, "via "+who(r).Via+": database credentials")
 	if d.Kind == "rabbitmq" {
 		if addr := s.dbPortAddress(name, app.MemberGroup(d.Primary), "management"); addr != "" {
 			out["management_url"] = fmt.Sprintf("http://%s:%s@%s", app.DBUser, pw, addr)

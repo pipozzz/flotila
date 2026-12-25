@@ -587,7 +587,7 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOP
 	}
 	s.recordSignInEntry(r, u.Name, store.SignIn{Method: "sso:" + name, Result: "ok", Groups: matched, Synced: synced})
 	slog.Info("audit", "user", u.Name, "via", "sso:"+name, "method", "LOGIN", "who", id.Key, "ip", ip)
-	s.audit(u.Name, "LOGIN", r, http.StatusOK, "sign-in with "+name)
+	s.audit(u.Name, "LOGIN", r, http.StatusOK, "sign-in with "+name+" from "+ip)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 

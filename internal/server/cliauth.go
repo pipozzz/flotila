@@ -416,6 +416,11 @@ func (s *Server) pollCLIAuth(w http.ResponseWriter, r *http.Request) {
 			gone() // collected by another poll meanwhile
 			return
 		}
+		// The token's home network is the CLI's, not the browser's that
+		// approved it (anomalies.go: token_new_address).
+		if _, err := s.store.UpdateToken(req.User, req.TokenID, func(t *auth.Token) { t.CreatedIP = ip }); err != nil {
+			slog.Warn("cli login: token address not recorded", "user", req.User, "err", err)
+		}
 		slog.Info("audit", "user", req.User, "method", "CLI-LOGIN", "token", req.TokenID, "host", req.Host, "ip", ip)
 		cliJSON(w, 200, map[string]any{"status": "approved", "sealed_token": req.Sealed, "user": req.User,
 			"token_id": req.TokenID, "name": req.Name, "expires_at": nilTime(req.TokenExpires)})

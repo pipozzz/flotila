@@ -338,7 +338,9 @@ log](/guide/events) and the records that wait for you. It shows:
   access requests of yours that were decided, your scheduled deploys;
 - **About your account**, always: your API tokens expiring or expired,
   invites you sent that were accepted, sign-ins from a new device and runs
-  of failed sign-ins.
+  of failed sign-ins;
+- **For admins**, always: [suspicious activity](/guide/events#suspicious-activity)
+  findings, linking to the Security page.
 
 Only events of projects you can see now are listed. The UI checks every
 30 seconds while the tab is visible and never makes a sound.

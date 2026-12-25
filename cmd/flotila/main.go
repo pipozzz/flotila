@@ -151,6 +151,7 @@ func main() {
 	go srv.Pipelines(ctx, 30*time.Second)
 	go srv.Webhooks(ctx, 5*time.Second)
 	go srv.AuditStream(ctx, 10*time.Second)
+	go srv.Anomalies(ctx, 20*time.Second)
 	go srv.Autoscaling(ctx, 30*time.Second)
 	go srv.EdgeDNS(ctx, 30*time.Second)
 	go srv.ManagedDNS(ctx, time.Minute)

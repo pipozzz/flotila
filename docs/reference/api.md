@@ -1089,6 +1089,18 @@ GET/PUT/DELETE /api/audit-stream/sinks/{name}  (admin) PUT {"kind":"syslog|s3|ht
                                  a new URL origin needs the header values again, 422)
 POST   /api/audit-stream/sinks/{name}/test  (admin) send a "test" event (seq 0) now; s3 writes
                                  <prefix>flotila-test.jsonl → {"ok","error","duration_ms"}
+GET    /api/security/anomalies   suspicious activity findings (admin), newest first: {"findings":[{"id",
+                                 "detector","title","subject","time","detail","events","behind":[events],
+                                 "acked","acked_by"}],"open","total","run","cursor","enabled",
+                                 "detectors"}; ?open=true only those not acknowledged, ?limit=1-200
+                                 (default 50); see [Suspicious activity](/guide/events#suspicious-activity)
+POST   /api/security/anomalies/{id}/ack  (admin) acknowledge a finding; {"undo":true} opens it
+                                 again → the finding
+GET/PUT /api/security/anomalies/policy  (admin) {"policy":{"detectors":{name:{"enabled","threshold",
+                                 "window_min"}}},"detectors":[{"name","title","description",
+                                 "threshold","window_min","unit"}]}; PUT {"detectors":{name:{fields}}}
+                                 changes the named detectors' given fields (thresholds 2-1000 where
+                                 a detector has one, windows 1-10080 minutes; 422 otherwise)
 GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",
                                  "owner","kind","service","volume","node","bytes","growth_per_day",
                                  "measured","error","history":[{"day","bytes"}]}],"last_run",

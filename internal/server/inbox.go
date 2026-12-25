@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -74,6 +75,9 @@ func (v *inboxView) wants(e *store.Event) bool {
 	if e.Type == "audit" || e.Type == "test" || e.Type == "digest" || slices.Contains(inboxLive, e.Type) {
 		return false
 	}
+	if e.Type == "suspicious_activity" { // admins' whatever they subscribe to
+		return v.id.everywhere() && v.id.base.Allows(auth.Admin)
+	}
 	if slices.Contains(inboxPersonal, e.Type) {
 		if strings.HasPrefix(e.Type, "auth_") {
 			return e.Project == "" && e.Name == name
@@ -104,6 +108,8 @@ func inboxLink(e *store.Event) string {
 	switch {
 	case strings.HasPrefix(e.Type, "token_") || strings.HasPrefix(e.Type, "auth_") || e.Type == "account_dormant":
 		return "#/account"
+	case e.Type == "suspicious_activity":
+		return "#/security"
 	case e.Type == "invite_accepted":
 		return "#/users"
 	case strings.HasPrefix(e.Type, "approval_"):
