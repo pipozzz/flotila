@@ -72,6 +72,7 @@ const pages = [
   { name: 'security', route: '#/security' },
   { name: 'access', route: '#/access' },
   { name: 'access-review', route: '#/p/shop/settings/safety/access-review', scroll: '#ps-access-review' },
+  { name: 'env-matrix', route: '#/p/shop/settings/env/env-matrix?app=web', scroll: '#ps-env-matrix' },
   { name: 'inbox', route: '#/inbox', narrowDark: true },
   { name: 'inbox-panel', route: '#/', click: 'button[aria-label^="Inbox"]', narrowDark: true },
   { name: 'users', route: '#/users' },

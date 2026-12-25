@@ -56,6 +56,7 @@
   import ActionMenu from '../components/ActionMenu.svelte'
   import EnvEdit from '../components/EnvEdit.svelte'
   import AppDiagnose from '../components/AppDiagnose.svelte'
+  import EnvMatrix from '../components/EnvMatrix.svelte'
   import { containerSummary, hardeningLabel, hardeningSummary } from '../lib/container.js'
 
   let { id, tab } = $props()
@@ -64,6 +65,7 @@
   let pauseOpen = $state(false)
   let pauseCron = $state(false)
   let envImportOpen = $state(false)
+  let matrixOpen = $state(false) // the env matrix for non-admins (admins: project settings)
   let envImportService = $state('') // '' = the app's env, else a service's own
   let note = $state(takeNote(id)) // after a template deploy: what to do next
   // A watch that found a newer image for this app.
@@ -533,6 +535,14 @@
                   </div>
                 {/each}
               </div>
+            {/if}
+            {#if can.admin(detail.app.project)}
+              <p class="mt-3 text-[12.5px] text-muted"><a class="text-accent hover:underline" href={href.project(detail.app.project, 'env', 'env-matrix') + '?app=' + encodeURIComponent(detail.app.name)}>Compare across environments</a> <span class="text-faint">· which keys are missing or differ in the other environments of {detail.app.project}</span></p>
+            {:else}
+              <details class="mt-3 text-[12.5px]" bind:open={matrixOpen}>
+                <summary class="cursor-pointer text-accent">Compare across environments</summary>
+                {#if matrixOpen}<EnvMatrix project={detail.app.project} environments={(fleet.projects.find((x) => x.name === detail.app.project)?.environments ?? []).filter((e) => !/^pr-\d+$/.test(e) && !e.startsWith('br-'))} app={detail.app.name} bare />{/if}
+              </details>
             {/if}
             {#if detail.app.env_groups?.length}
               <p class="mt-3 text-[12.5px] text-muted">Env groups: {#each detail.app.env_groups as g, i (g)}<a class="mono text-accent hover:underline" href={href.project(detail.app.project, 'env', 'env-groups')}>{g}</a>{i < detail.app.env_groups.length - 1 ? ', ' : ''}{/each}</p>

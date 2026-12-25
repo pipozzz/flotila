@@ -171,6 +171,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{project}/digest/send", s.need(A, s.sendDigestNow))
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
 	mux.HandleFunc("GET /api/projects/{project}/compare", s.need(V, s.compareEnvironments))
+	mux.HandleFunc("GET /api/projects/{project}/env-matrix", s.need(V, s.getEnvMatrix))        // one app's env keys across environments (envmatrix.go)
+	mux.HandleFunc("POST /api/projects/{project}/env-matrix/copy", s.need(D, s.copyEnvMatrix)) // a key's value to other environments, server-side
 	mux.HandleFunc("GET /api/projects/{project}/stale-secrets", s.need(V, s.getStaleSecrets))
 	mux.HandleFunc("GET /api/projects/{project}/dashboards", s.need(V, s.listDashboards))                     // the project's dashboards
 	mux.HandleFunc("GET /api/projects/{project}/dashboards/{id}", s.need(V, s.getDashboard))                  // one dashboard with its panels' problems

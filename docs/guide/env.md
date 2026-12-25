@@ -297,6 +297,46 @@ digit, at most 64 characters); a line with another name or without `=` is
 an error. `$VAR` is not expanded. A key set twice takes the last value
 (the preview warns). A byte order mark and Windows line ends are fine.
 
+## Env matrix
+
+The env matrix shows one app's variables across the project's
+environments: a row per key (the app's own, each service's as
+`service:KEY`, keys from [env groups](#env-groups) and from linked
+databases), a column per environment with the app of that name. A cell
+says whether the key is set there, missing, set to an empty value, given
+by an env group (and whether the app's own value overrides it) or by a
+database link. Equal values in a row get the same letter (A, B, …): the
+server compares the stored values, and the values themselves never leave
+it. Keys that look like secrets (the [stale secrets](#stale-secrets) key
+patterns, or `${{secret:…}}` references) are marked.
+
+- **UI**: project settings → Env & secrets → **Env matrix** (pick the
+  app; *Only differences* hides rows that are the same everywhere), or
+  *Compare across environments* on the app's Settings tab. Clicking a
+  cell sets a new value (write-only), copies the value from another
+  environment, or copies this one to others.
+- **CLI**: `flotila env matrix [-p PROJECT] [APP]` prints the grid
+  (`-json` the API's answer); the app defaults to the
+  [linked](/guide/cli) one.
+- **API**: `GET /api/projects/{project}/env-matrix?app=NAME`.
+
+Copying a value from one environment to others happens on the server:
+
+```sh
+flotila env matrix copy -from staging -to production web STRIPE_KEY
+flotila env matrix copy -from staging worker:QUEUE -dry-run   # every other environment
+```
+
+or `POST /api/projects/{project}/env-matrix/copy {"app","key","from","to"}`.
+Each target gets the normal change of that app, made as you: it deploys,
+waits for an [approval](/guide/approvals) in a protected environment, is
+refused during a [deploy freeze](/guide/freezes), needs the `env` scope
+on a token and lands in the env history. A target that already holds the
+value is left alone. A value is copied out of a protected environment
+only by the project's admin, and keys from env groups or database links
+are not copied (change the group, or the link). Setting one cell is an
+ordinary [change of one variable](#change-one-variable).
+
 ## History
 
 Every change of an app's own variables is kept as a version (the last

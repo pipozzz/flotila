@@ -21,6 +21,7 @@ export const settingsSections = [
   ] },
   { id: 'env', title: 'Env & secrets', short: 'Env & secrets', icon: 'key', cards: [
     { id: 'env-groups', title: 'Env groups', find: 'variables' },
+    { id: 'env-matrix', title: 'Env matrix', find: 'variables across environments missing copy' },
     { id: 'secret-stores', title: 'Secret stores', find: 'Vault 1Password Infisical' },
     { id: 'sealed', title: 'Sealed values' },
     { id: 'stale-secrets', title: 'Stale secrets' },

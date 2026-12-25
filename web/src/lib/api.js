@@ -583,6 +583,9 @@ export const api = {
   // body { from, to, apps?, image?, resources?, env?: 'keys'|'values', dry_run? }.
   compareEnvs: (project, from, to) => req('GET', `/api/projects/${enc(project)}/compare?from=${enc(from)}&to=${enc(to)}`),
   promote: (project, body) => req('POST', `/api/projects/${enc(project)}/promote`, body),
+  // Env matrix: one app's env keys across environments (no values); copy a key's value on the server.
+  envMatrix: (project, app) => req('GET', `/api/projects/${enc(project)}/env-matrix?app=${enc(app)}`),
+  envMatrixCopy: (project, body) => req('POST', `/api/projects/${enc(project)}/env-matrix/copy`, body),
   // Release pipeline: each app in each stage and its move to the next.
   pipeline: (project) => req('GET', `/api/projects/${enc(project)}/pipeline`),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),

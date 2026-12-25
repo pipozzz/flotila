@@ -280,6 +280,101 @@ function mockStaleSecrets(pr, all) {
   return out
 }
 
+// Env matrix (envmatrix.go): one app's keys across environments; equal
+// values share a class, values never returned. Copy runs the PATCH per app.
+const mockAppExists = (id) => !!defs[id] || apps.some((a) => a.id === id)
+function mockMatrixApps(pr, name) {
+  const out = {}
+  for (const e of pr.environments) if (mockAppExists(`${pr.name}--${e}--${name}`)) out[e] = appDetail(`${pr.name}--${e}--${name}`)
+  return out
+}
+function mockEnvMatrix(pr, name) {
+  const found = mockMatrixApps(pr, name)
+  if (!name || !Object.keys(found).length) fail(404, `project ${pr.name} has no app "${name}" in any environment`)
+  const secret = (k) => isSecret(pr.secrets, k)
+  const vals = {} // key -> env -> { cell, value }
+  const put = (k, e, v) => ((vals[k] ??= {})[e] = v)
+  for (const [e, d] of Object.entries(found)) {
+    const id = d.app.id ?? `${pr.name}--${e}--${name}`
+    const fromGroup = {}
+    for (const g of d.app.env_groups ?? apps.find((x) => x.id === id)?.env_groups ?? []) {
+      const grp = envGroups.find((x) => x.project === pr.name && x.name === g && x.environment === e) ?? envGroups.find((x) => x.project === pr.name && x.name === g && !x.environment)
+      for (const [k, v] of Object.entries(grp?.env ?? {})) { fromGroup[k] = g; put(k, e, { cell: { source: 'group', group: g }, value: `${grp.environment ?? ''}/${v}` }) }
+    }
+    const env = mockAppEnv(id)
+    for (const k of envKeys[id] ?? d.env_keys ?? []) {
+      let v = env[k] ?? `stored-${k}`
+      if (v === `stored-${k}` && (secret(k) || k === 'LOG_LEVEL')) v += e === 'production' ? '-prod' : '-other' // secrets differ per environment
+      put(k, e, { cell: { source: 'app', ...(fromGroup[k] ? { group: fromGroup[k], overrides: true } : {}) }, value: v })
+    }
+    for (const l of d.app.databases ?? []) if (l.env && !(envKeys[id] ?? d.env_keys ?? []).includes(l.env)) put(l.env, e, { cell: { source: 'link', database: l.name } })
+    for (const [svc, ks] of Object.entries(svcEnvKeys[id] ?? {})) for (const k of ks) put(`${svc}:${k}`, e, { cell: { source: 'service' }, value: svcEnvVals(id, svc)[k] })
+  }
+  const order = (k) => (k.includes(':') ? k : ':' + k)
+  const keys = Object.keys(vals).sort((a, b) => order(a).localeCompare(order(b))).map((key) => {
+    const [svc, k] = key.includes(':') ? key.split(':') : ['', key]
+    const row = { key, name: k, ...(svc ? { service: svc } : {}), secret: secret(k), same: true, cells: {} }
+    const classes = new Map(), by = {}
+    for (const e of pr.environments) {
+      const d = found[e], v = vals[key][e]
+      if (!d) { row.cells[e] = { state: 'no_app' }; continue }
+      if (svc && !(d.app.services ?? []).some((x) => x.name === svc)) { row.cells[e] = { state: 'no_service' }; continue }
+      if (!v) { row.cells[e] = { state: 'missing' }; row.same = false; continue }
+      const c = { state: 'set', ...v.cell }
+      if (v.value !== undefined) {
+        if (v.value === '') c.state = 'empty'
+        if (String(v.value).includes('${{')) { c.ref = true; if (String(v.value).includes('${{secret:')) row.secret = true }
+        if (!classes.has(v.value)) classes.set(v.value, classes.size + 1)
+        c.class = classes.get(v.value)
+        ;(by[c.class] ??= []).push(e)
+      }
+      row.cells[e] = c
+    }
+    if (classes.size > 1) row.same = false
+    for (const [e, c] of Object.entries(row.cells)) if (c.class) { const o = by[c.class].filter((x) => x !== e); if (o.length) c.same_as = o }
+    return row
+  })
+  const environments = pr.environments.map((e) => {
+    const x = { name: e, set: 0, missing: 0, ...(pr.protected?.some((p) => p.environment === e) ? { protected: true } : {}) }
+    if (found[e]) {
+      x.app = `${pr.name}--${e}--${name}`
+      for (const r of keys) { const st = r.cells[e].state; if (st === 'set' || st === 'empty') x.set++; else if (st === 'missing') x.missing++ }
+    }
+    return x
+  })
+  return { project: pr.name, app: name, environments, keys }
+}
+function mockEnvMatrixCopy(pr, b) {
+  const [svc, k] = (b.key ?? '').includes(':') ? b.key.split(':') : ['', b.key ?? '']
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k)) fail(422, `key "${b.key}": an env key name, or <service>:KEY`)
+  if (!pr.environments.includes(b.from)) fail(422, `from: an environment of project ${pr.name}`)
+  for (const e of b.to ?? []) {
+    if (e === b.from) fail(422, 'to: the environments to copy to, not the source')
+    if (!pr.environments.includes(e)) fail(422, `to: project ${pr.name} has no environment "${e}"`)
+  }
+  const found = mockMatrixApps(pr, b.app)
+  if (!Object.keys(found).length) fail(404, `project ${pr.name} has no app "${b.app}" in any environment`)
+  const src = `${pr.name}--${b.from}--${b.app}`
+  if (!found[b.from]) fail(422, `no app ${b.app} in ${b.from}`)
+  const prot = (e) => pr.protected?.some((p) => p.environment === e)
+  if (prot(b.from) && me.role !== 'admin') fail(403, `${b.from} is a protected environment: copying a value out of it needs the project's admin`)
+  const value = svc ? svcEnvVals(src, svc)[k] : (envKeys[src] ?? found[b.from].env_keys ?? []).includes(k) ? mockAppEnv(src)[k] ?? `stored-${k}` : undefined
+  if (value === undefined) fail(422, `${src} has no env key ${k} of its own (an env group's or a link's keys are not copied)`)
+  const targets = b.to?.length ? b.to : pr.environments.filter((e) => e !== b.from && found[e])
+  const results = targets.map((e) => {
+    const id = `${pr.name}--${e}--${b.app}`
+    if (!found[e]) return { environment: e, status: 'skipped', error: `no app ${b.app} in ${e}` }
+    if (svc && !(found[e].app.services ?? []).some((x) => x.name === svc)) return { environment: e, app: id, status: 'skipped', error: `the app has no service ${svc}` }
+    const cur = svc ? svcEnvVals(id, svc)[k] : (envKeys[id] ?? found[e].env_keys ?? []).includes(k) ? mockAppEnv(id)[k] : undefined
+    if (cur === value) return { environment: e, app: id, status: 'unchanged' }
+    if (b.dry_run) return { environment: e, app: id, status: 'planned' }
+    if (prot(e) && me.role !== 'admin') return { environment: e, app: id, status: 'pending approval', approval: 'a-matrix' }
+    patchApp(id, svc ? { services: { [svc]: { env: { [k]: value } } } } : { env: { [k]: value } })
+    return { environment: e, app: id, status: 'copied' }
+  })
+  return { project: pr.name, app: b.app, key: b.key, from: b.from, dry_run: !!b.dry_run, results }
+}
+
 function putApp(id, b) {
   if ((b.services ?? []).some((x) => x.verify)) verifyStarted[id] = { at: Date.now(), version: (verifyStarted[id]?.version ?? 6) + 1, fail: (b.services ?? []).some((x) => x.verify?.body === 'fail') }
   const [project, environment, name] = id.split('--')
@@ -5633,6 +5728,10 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return mockAccessReview(pr.name, method, m[2], body, url.searchParams.get('format') === 'csv', raw)
   }
   if (accessRevokes.has(`${method} ${p}`)) { accessGone.add(accessRevokes.get(`${method} ${p}`)); return null }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-matrix(\/copy)?$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    return m[2] ? mockEnvMatrixCopy(pr, body ?? {}) : mockEnvMatrix(pr, url.searchParams.get('app') ?? '')
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/stale-secrets$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     return mockStaleSecrets(pr, url.searchParams.get('all') === 'true')

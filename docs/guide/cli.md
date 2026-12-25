@@ -425,6 +425,8 @@ of `FLOTILA_APP`:
 
 ```sh
 flotila env diff -p shop staging production    # apps and databases by name; env keys, never values
+flotila env matrix -p shop web                  # one app's keys across environments: set, missing, equal values
+flotila env matrix copy -from staging -to production web API_KEY   # the value copied on the server
 flotila promote -p shop staging production web -dry-run
 flotila promote -p shop staging production [APP...] [-resources] [-env keys|values] [-no-image]
 ```

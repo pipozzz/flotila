@@ -39,6 +39,7 @@
   import Trash from '../components/Trash.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
+  import EnvMatrix from '../components/EnvMatrix.svelte'
   import IdleApps from '../components/IdleApps.svelte'
   import ProjectSecurity from '../components/ProjectSecurity.svelte'
   import AccessReview from '../components/AccessReview.svelte'
@@ -57,7 +58,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import { settingsSections, settingsSection, sectionOfCard } from '../lib/projectSettings.js'
 
-  let { project, section = '', card = '' } = $props()
+  let { project, section = '', card = '', app = '' } = $props()
   // The section shown: the route's, the one holding the route's card, or
   // General (also for the old #/p/<project>/settings).
   const sec = $derived(settingsSections.find((x) => x.id === section) ?? sectionOfCard(card) ?? settingsSection(''))
@@ -401,6 +402,9 @@
       {:else if sec.id === 'env'}
         <div id="ps-env-groups" class="scroll-mt-16">
           <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
+        </div>
+        <div id="ps-env-matrix" class="scroll-mt-16">
+          <EnvMatrix {project} environments={p.environments.filter((e) => !isPreview(e))} {app} />
         </div>
         <div id="ps-secret-stores" class="scroll-mt-16">
           <SecretStores {project} />

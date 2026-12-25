@@ -691,6 +691,22 @@ GET    /api/projects/{project}/compare?from=staging&to=production  two environme
                                  ref},to,changes:[{path,kind,from,to}]}],"databases":[…],"summary"};
                                  env keys only as equal or not, never values; see
                                  [Compare and promote](/guide/promote)
+GET    /api/projects/{project}/env-matrix?app=NAME  one app's env keys (rows) across the
+                                 environments (columns) → {"environments":[{name,app,protected,
+                                 set,missing}],"keys":[{key (KEY or service:KEY),name,service,
+                                 secret,same,cells:{env:{state (set|empty|missing|no_app|
+                                 no_service),source (app|service|group|link),group,overrides,
+                                 database,ref,class,same_as}}}]}; equal values in a row share a
+                                 class, values never returned; 404 for an app no environment
+                                 has; see [Env matrix](/guide/env#env-matrix)
+POST   /api/projects/{project}/env-matrix/copy[?override_freeze=true]  {"app","key","from",
+                                 "to":[envs] (default: every other environment with the app),
+                                 "dry_run"} (deployer, scope env): the source's value copied on
+                                 the server, a PATCH of each target app as the caller
+                                 (approvals, freezes, policies apply); out of a protected
+                                 environment only for the project's admin (403); group and link
+                                 keys 422 → {"results":[{environment,app,status (copied|pending
+                                 approval|unchanged|skipped|failed|planned),approval,error}]}
 POST   /api/projects/{project}/promote[?override_freeze=true]  {"from","to","apps":[names]
                                  (default: all),"image":true,"resources":false,"env":""|"keys"|
                                  "values","dry_run"} (deployer): each app a PATCH as the caller
