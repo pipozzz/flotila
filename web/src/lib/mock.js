@@ -3890,7 +3890,10 @@ const tokens = {
     { id: '9d0e3b77', name: 'old deploy script', created: daysAgo(120), last_used: daysAgo(95), expires_at: daysAgo(4) }],
 }
 const tokenSettings = { max_days: 90 }
-const sessionPolicy = { idle_minutes: 60, max_hours: 0 }
+const sessionPolicy = { idle_minutes: 60, max_hours: 0, reauth_minutes: 10 }
+// Step-up re-authentication: the demo asks once, for the first token made
+// in a browser session (the Account page), so the dialog can be seen.
+let reauthAsked = false, reauthAt = new Date().toISOString()
 // Hardening (/api/hardening): the root token's mode and the admin allowlist.
 const hardening = {
   root_token: 'full', admin_allow: ['203.0.113.0/24'], admin_domain: 'admin.example.com', edge_enforces: true,
@@ -5120,6 +5123,23 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if ((body?.new ?? '').length < 10) fail(422, 'password: at least 10 characters')
     return null
   }
+  if (p === '/api/me/reauth' && method === 'GET') {
+    const min = sessionPolicy.reauth_minutes
+    return { minutes: min, reauth_at: reauthAt, until: min ? new Date(Date.parse(reauthAt) + min * 60000).toISOString() : undefined, password: true, totp: totp.enabled, passkey: passkeys.length > 0, sso: ssoProviders.slice(0, 1).map((x) => ({ name: x.name, title: x.title || x.name })) }
+  }
+  if (p === '/api/me/reauth/passkey/options') return { state: 'demo', options: { challenge: 'AAAA', allowCredentials: [] } }
+  if (p === '/api/me/reauth' && method === 'POST') {
+    if (!body?.passkey) {
+      if (!body?.password || body.password === 'wrong') fail(401, 'the password is wrong')
+      if (totp.enabled && !body.code) fail(401, 'enter the code from your authenticator app', { error: 'enter the code from your authenticator app', totp_required: true })
+    }
+    reauthAt = new Date().toISOString()
+    return { reauth_at: reauthAt, minutes: sessionPolicy.reauth_minutes }
+  }
+  if (method === 'POST' && p === '/api/me/tokens' && !token && !reauthAsked && sessionPolicy.reauth_minutes) {
+    reauthAsked = true
+    fail(403, 'reauth_required', { error: 'reauth_required', code: 'reauth_required', minutes: sessionPolicy.reauth_minutes, message: `confirm who you are to continue: this needs a sign-in or confirmation within the last ${sessionPolicy.reauth_minutes} minutes` })
+  }
   if ((m = p.match(/^\/api\/(?:me|users\/([^/]+))\/tokens(?:\/([^/]+))?$/))) {
     const owner = m[1] ? decodeURIComponent(m[1]) : me.name
     const u = users.find((x) => x.name === owner) ?? fail(404, 'no such user')
@@ -5213,7 +5233,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       const idle = body?.idle_minutes ?? 0, max = body?.max_hours ?? 0
       if (!Number.isInteger(idle) || (idle !== 0 && (idle < 15 || idle > 720))) fail(422, 'idle_minutes: 0 (none) or 15-720')
       if (!Number.isInteger(max) || max < 0 || max > 12) fail(422, 'max_hours: 0 (the default 12) or 1-12')
-      Object.assign(sessionPolicy, { idle_minutes: idle, max_hours: max })
+      const re = body?.reauth_minutes ?? sessionPolicy.reauth_minutes
+      if (!Number.isInteger(re) || re < 0 || re > 720) fail(422, 'reauth_minutes: 0 (off) or 1-720')
+      Object.assign(sessionPolicy, { idle_minutes: idle, max_hours: max, reauth_minutes: re })
     }
     return { ...sessionPolicy }
   }

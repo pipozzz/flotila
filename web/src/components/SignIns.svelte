@@ -16,7 +16,7 @@
   async function load() { try { list = await api.signIns(base); error = null } catch (e) { error = e } }
   load()
 
-  const method = (m = '') => m === 'password+passkey' ? 'password + passkey' : m === 'password+totp' ? 'password + code' : m.startsWith('sso:') ? `single sign-on (${m.slice(4)})` : m
+  const method = (m = '') => m.startsWith('reauth:') ? `confirmed (${method(m.slice(7))})` : m === 'password+passkey' ? 'password + passkey' : m === 'password+totp' ? 'password + code' : m.startsWith('sso:') ? `single sign-on (${m.slice(4)})` : m
   const failures = $derived((list ?? []).filter((x) => x.result !== 'ok').length)
   const shown = $derived(all ? (list ?? []) : (list ?? []).slice(0, 10))
 </script>

@@ -290,7 +290,8 @@ func (s *Server) addPasskey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, passkeyViews(&auth.User{Passkeys: []auth.Passkey{p}})[0])
 }
 
-// recentSignIn: the caller's session record is younger than passkeyRecent.
+// recentSignIn: the caller's session signed in or confirmed who they are
+// (reauth.go) within passkeyRecent.
 func (s *Server) recentSignIn(u *auth.User, sid string) bool {
 	if sid == "" {
 		return false
@@ -300,7 +301,7 @@ func (s *Server) recentSignIn(u *auth.User, sid string) bool {
 		return false
 	}
 	i := slices.IndexFunc(recs, func(x store.SessionRec) bool { return x.ID == sid })
-	return i >= 0 && time.Since(recs[i].Created) < passkeyRecent
+	return i >= 0 && time.Since(recs[i].Reauthed()) < passkeyRecent
 }
 
 func (s *Server) renamePasskey(w http.ResponseWriter, r *http.Request) {
@@ -439,14 +440,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 		fail(st.User, errors.New("unknown user"))
 		return
 	}
-	i := slices.IndexFunc(u.Passkeys, func(p auth.Passkey) bool { return p.ID == webauthn.B64(f[0]) })
-	if i < 0 {
-		fail(u.Name, errors.New("unknown passkey"))
-		return
-	}
-	pk, _ := webauthn.UnB64(u.Passkeys[i].PublicKey)
-	cred := &webauthn.Credential{ID: f[0], PublicKey: pk, Alg: u.Passkeys[i].Alg, SignCount: u.Passkeys[i].SignCount}
-	count, _, err := rpFor(r).Verify(ch, cred, webauthn.Assertion{ID: f[0], ClientDataJSON: f[1], AuthData: f[2], Signature: f[3], UserHandle: f[4]}, purpose == "login")
+	pa, err := s.verifyAssertion(r, u, ch, f, purpose == "login")
 	if err != nil {
 		fail(u.Name, err)
 		return
@@ -455,64 +449,23 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 		fail(u.Name, errors.New("user handle does not match"))
 		return
 	}
-	// Accept each challenge once.
-	now := time.Now()
-	sum := sha256.Sum256(ch)
-	used := hex.EncodeToString(sum[:])
-	keep := u.PasskeyUsed[:0]
-	for _, e := range u.PasskeyUsed {
-		h, exp, _ := strings.Cut(e, "|")
-		t, _ := strconv.ParseInt(exp, 10, 64)
-		if now.Unix() > t {
-			continue
-		}
-		if h == used {
-			fail(u.Name, errors.New("challenge replayed"))
-			return
-		}
-		keep = append(keep, e)
-	}
 	if u.Disabled {
 		slog.Warn("login refused: disabled", "user", u.Name, "ip", ip)
 		s.recordSignIn(r, u.Name, "passkey", "refused", "account disabled")
 		httpErr(w, http.StatusForbidden, errors.New("this account is disabled"))
 		return
 	}
-	if s.writable() == nil {
-		// Check-and-set: the same assertion sent to two replicas at once
-		// signs in once.
-		pkID := u.Passkeys[i].ID
-		fresh, err := s.store.UpdateUser(u.Name, func(x *auth.User) error {
-			keep := x.PasskeyUsed[:0]
-			for _, e := range x.PasskeyUsed {
-				h, exp, _ := strings.Cut(e, "|")
-				t, _ := strconv.ParseInt(exp, 10, 64)
-				if now.Unix() > t {
-					continue
-				}
-				if h == used {
-					return errPasskeyReplayed
-				}
-				keep = append(keep, e)
-			}
-			j := slices.IndexFunc(x.Passkeys, func(p auth.Passkey) bool { return p.ID == pkID })
-			if j < 0 || x.Disabled {
-				return errPasskeyReplayed
-			}
-			x.PasskeyUsed = append(keep, used+"|"+strconv.FormatInt(st.Expires, 10))
-			x.Passkeys[j].SignCount, x.Passkeys[j].LastUsed = count, now.UTC()
-			return nil
-		})
-		if errors.Is(err, errPasskeyReplayed) {
-			fail(u.Name, errors.New("challenge replayed or passkey removed"))
-			return
-		}
-		if err != nil {
-			httpErr(w, 500, err)
-			return
-		}
-		u = fresh
+	fresh, err := s.acceptAssertion(u, pa, st.Expires)
+	var ie internalError
+	if errors.As(err, &ie) {
+		httpErr(w, 500, ie.error)
+		return
 	}
+	if err != nil {
+		fail(u.Name, err)
+		return
+	}
+	u = fresh
 	method := "passkey"
 	if purpose == "2fa" {
 		method = "password+passkey"
@@ -528,6 +481,83 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 var errPasskeyReplayed = errors.New("passkey challenge replayed")
+
+// internalError: a failure of flotila, not of the passkey (500).
+type internalError struct{ error }
+
+// verifiedAssertion: a passkey assertion whose signature checked out.
+type verifiedAssertion struct {
+	passkey string // the passkey's ID
+	count   uint32 // its new signature counter
+	used    string // the challenge's hash
+}
+
+// verifyAssertion checks a passkey assertion (fields: id, client data,
+// authenticator data, signature, user handle) of u against the challenge
+// ch, and that the challenge was not used before (as far as u says;
+// acceptAssertion makes it final).
+func (s *Server) verifyAssertion(r *http.Request, u *auth.User, ch []byte, f [][]byte, requireUV bool) (verifiedAssertion, error) {
+	i := slices.IndexFunc(u.Passkeys, func(p auth.Passkey) bool { return p.ID == webauthn.B64(f[0]) })
+	if i < 0 {
+		return verifiedAssertion{}, errors.New("unknown passkey")
+	}
+	pk, _ := webauthn.UnB64(u.Passkeys[i].PublicKey)
+	cred := &webauthn.Credential{ID: f[0], PublicKey: pk, Alg: u.Passkeys[i].Alg, SignCount: u.Passkeys[i].SignCount}
+	count, _, err := rpFor(r).Verify(ch, cred, webauthn.Assertion{ID: f[0], ClientDataJSON: f[1], AuthData: f[2], Signature: f[3], UserHandle: f[4]}, requireUV)
+	if err != nil {
+		return verifiedAssertion{}, err
+	}
+	sum := sha256.Sum256(ch)
+	used := hex.EncodeToString(sum[:])
+	now := time.Now().Unix()
+	for _, e := range u.PasskeyUsed {
+		h, exp, _ := strings.Cut(e, "|")
+		t, _ := strconv.ParseInt(exp, 10, 64)
+		if now <= t && h == used {
+			return verifiedAssertion{}, errors.New("challenge replayed")
+		}
+	}
+	return verifiedAssertion{passkey: u.Passkeys[i].ID, count: count, used: used}, nil
+}
+
+// acceptAssertion records a verified assertion's challenge as used (until
+// expires) and the passkey's counter, check-and-set, so the same assertion
+// sent to two replicas at once is accepted once. Read-only: accepted
+// without a record. An error is why it was refused, or an internalError.
+func (s *Server) acceptAssertion(u *auth.User, pa verifiedAssertion, expires int64) (*auth.User, error) {
+	if s.writable() != nil {
+		return u, nil
+	}
+	now := time.Now()
+	fresh, err := s.store.UpdateUser(u.Name, func(x *auth.User) error {
+		keep := x.PasskeyUsed[:0]
+		for _, e := range x.PasskeyUsed {
+			h, exp, _ := strings.Cut(e, "|")
+			t, _ := strconv.ParseInt(exp, 10, 64)
+			if now.Unix() > t {
+				continue
+			}
+			if h == pa.used {
+				return errPasskeyReplayed
+			}
+			keep = append(keep, e)
+		}
+		j := slices.IndexFunc(x.Passkeys, func(p auth.Passkey) bool { return p.ID == pa.passkey })
+		if j < 0 || x.Disabled {
+			return errPasskeyReplayed
+		}
+		x.PasskeyUsed = append(keep, pa.used+"|"+strconv.FormatInt(expires, 10))
+		x.Passkeys[j].SignCount, x.Passkeys[j].LastUsed = pa.count, now.UTC()
+		return nil
+	})
+	if errors.Is(err, errPasskeyReplayed) {
+		return nil, errors.New("challenge replayed or passkey removed")
+	}
+	if err != nil {
+		return nil, internalError{err}
+	}
+	return fresh, nil
+}
 
 func (s *Server) userByHandle(handle string) (*auth.User, error) {
 	if handle == "" {

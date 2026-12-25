@@ -360,6 +360,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/users/{name}/sessions", s.need(A, s.deleteSessions))
 	mux.HandleFunc("DELETE /api/users/{name}/sessions/{id}", s.need(A, s.deleteSession))
 	mux.HandleFunc("GET /api/me/signins", s.need(V, s.listSignIns))
+	mux.HandleFunc("GET /api/me/reauth", s.need(V, s.getReauth))                             // step-up: the window, the last confirmation, how to confirm
+	mux.HandleFunc("POST /api/me/reauth", s.need(V, s.postReauth))                           // confirm with {password, code} or {passkey}; the window starts again
+	mux.HandleFunc("POST /api/me/reauth/passkey/options", s.need(V, s.reauthPasskeyOptions)) // a passkey request to confirm with
 	mux.HandleFunc("GET /api/users/{name}/signins", s.need(A, s.listSignIns))
 	mux.HandleFunc("GET /api/sso", s.open(s.publicSSO))
 	mux.HandleFunc("GET /api/invites/{token}", s.open(s.getInvite))

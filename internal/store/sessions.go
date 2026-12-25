@@ -27,6 +27,25 @@ type SessionRec struct {
 	Agent    string    `json:"user_agent,omitempty"`
 	// Method: password, passkey, sso:<provider>.
 	Method string `json:"method,omitempty"`
+	// ReauthAt: when the user last proved who they are in this session
+	// (the sign-in, or a step-up confirmation: server/reauth.go). Zero in
+	// records from before it: the creation time counts.
+	ReauthAt time.Time `json:"reauth_at,omitzero"`
+}
+
+// Reauthed is when the session's user last confirmed who they are.
+func (r SessionRec) Reauthed() time.Time {
+	if r.ReauthAt.After(r.Created) {
+		return r.ReauthAt
+	}
+	return r.Created
+}
+
+// SessionsLeader reads a user's records from the leader (a confirmation
+// a moment ago through another replica).
+func (s *Store) SessionsLeader(user string) ([]SessionRec, error) {
+	recs, _, err := s.sessions(user, nil)
+	return recs, err
 }
 
 // Sessions returns a user's session records, read from any server; when id

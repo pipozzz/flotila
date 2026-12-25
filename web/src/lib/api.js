@@ -60,7 +60,30 @@ export const freezeOverridden = () => overrideFreeze
 // text: body is a string sent as is (YAML), not JSON. blob: body is a
 // File or Blob sent as is (uploads). ifMatch: the record's ETag from its
 // GET; a 412 (somebody saved it meanwhile) throws with .conflict.
-async function req(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch } = {}) {
+async function req(method, path, body, opts = {}) {
+  try { return await send(method, path, body, opts) } catch (e) {
+    // 403 reauth_required: a sensitive action of a session that has not
+    // confirmed who it is lately. The dialog asks (password and code, a
+    // passkey or single sign-on); confirmed, the request goes again once.
+    if (e.status === 403 && e.body?.code === 'reauth_required' && !opts.retried) {
+      if (await askReauth(e.body)) return req(method, path, body, { ...opts, retried: true })
+      throw Object.assign(new HttpError(403, 'Not done: this needs you to confirm who you are first (password, passkey or single sign-on).', e.body), { reauth: true })
+    }
+    throw e
+  }
+}
+
+// The reauth dialog (ReauthDialog.svelte) answers whether the user
+// confirmed; requests that meet reauth_required meanwhile share one ask.
+let onReauth = async () => false
+let asking = null
+export const setReauthHandler = (fn) => (onReauth = fn)
+function askReauth(info) {
+  asking ??= Promise.resolve(onReauth(info)).catch(() => false).finally(() => { asking = null })
+  return asking
+}
+
+async function send(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch } = {}) {
   if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
     // test/ui/first-run.mjs watches the demo's answers here, as it watches
@@ -83,7 +106,7 @@ async function req(method, path, body, { raw = false, signal, text = false, blob
   // A 401 for a token this tab has since dropped (the first-run setup
   // swaps the install token for the new admin's session; a poll still in
   // flight with the token can meet break-glass mode) signs nobody out.
-  if (r.status === 401 && !path.startsWith('/api/login') && (!sent || sent === token)) { setToken(''); setBreakGlass(''); onUnauthorized() }
+  if (r.status === 401 && !path.startsWith('/api/login') && !path.startsWith('/api/me/reauth') && (!sent || sent === token)) { setToken(''); setBreakGlass(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
@@ -122,6 +145,12 @@ const delQuery = (purge, final) => {
 
 export const api = {
   me: () => req('GET', '/api/me'),
+  // Step-up re-authentication: the window, the session's last
+  // confirmation and how to confirm; confirm with {password, code} or
+  // {passkey}.
+  reauthStatus: () => req('GET', '/api/me/reauth'),
+  reauth: (body) => req('POST', '/api/me/reauth', body),
+  reauthPasskeyOptions: () => req('POST', '/api/me/reauth/passkey/options'),
   // Build, data schema, read-only reason, migrations, backups (admin).
   system: () => req('GET', '/api/system'),
   // An image's config from its registry: ports, volumes, user, health and hints for the app form.

@@ -133,19 +133,20 @@ func samlSP(r *http.Request, p *store.SSOProvider) (*saml2.SAMLServiceProvider, 
 
 // samlLogin sends the browser to the identity provider with an
 // AuthnRequest; the state cookie remembers its ID.
-func (s *Server) samlLogin(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, key []byte, invite, invUser string) {
+func (s *Server) samlLogin(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, key []byte, st ssoState) {
 	sp, err := samlSP(r, p)
 	if err != nil {
 		slog.Warn("saml", "provider", p.Name, "err", err)
 		ssoFail(w, r, "the sign-in provider is misconfigured")
 		return
 	}
+	sp.ForceAuthn = st.Reauth != "" // a step-up confirmation: authenticate again
 	doc, err := sp.BuildAuthRequestDocument()
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	st := ssoState{Provider: p.Name, State: doc.Root().SelectAttrValue("ID", ""), Expires: time.Now().Add(ssoTTL).Unix(), Invite: invite, User: invUser}
+	st.State = doc.Root().SelectAttrValue("ID", "")
 	u, err := sp.BuildAuthURLRedirect("", doc)
 	if err != nil {
 		httpErr(w, 500, err)

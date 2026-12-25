@@ -448,6 +448,49 @@ when each session ends. API tokens are not sessions: the policy does not
 apply to them (use [expiry](#token-expiry) and
 [IP allowlists](#token-ip-allowlists)).
 
+## Step-up re-authentication
+
+Sessions can last hours, so a browser left open or a stolen session cookie
+should not be enough for the actions that hand out access or cannot be
+undone. These need the user to have signed in, or confirmed who they are,
+within the last `reauth_minutes` of the [session policy](#session-policy)
+(default **10**, `0` turns it off; **Users → Session policy**):
+
+- API tokens: creating one, changing a token's allowlist; CI trust rules.
+- Your password, authenticator app, recovery codes and passkeys; an
+  admin's reset of someone else's.
+- The two-factor, session, token, rate limit and hardening policies.
+- Users, teams, invites, SSO providers and their SCIM tokens.
+- Deleting a project or an environment; deleting an app or database with
+  `purge` or `purge_data` (moving one to the [trash](/guide/trash) does not
+  ask).
+- Revealing a database's credentials, making temporary credentials.
+- The backup repository and its key rotation.
+
+Otherwise the request gets `403 {"error":"reauth_required"}`. The UI then
+asks in a dialog: the password (and the code from the authenticator app,
+or a recovery code), **Use a passkey**, or **Continue with** a single
+sign-on provider the account is linked to. Confirmed, the action goes on
+by itself; single sign-on leaves the page (OpenID Connect with
+`prompt=login` and `max_age=0`, SAML with `ForceAuthn`, so the provider
+asks again; GitHub cannot be made to) and comes back to it, and the action
+is then done again. The provider must vouch for the same account: another
+identity, or one that would make a new account, is refused.
+
+A sign-in starts the window, so right after signing in nothing asks. The
+time is the session record's `reauth_at` (Account → *Sessions*); every
+replica sees a confirmation at once. Confirmations go through the sign-in
+limits (5 failures per account, 20 per address in 5 minutes) and are in
+the sign-in history (Account) as `reauth:password`,
+`reauth:password+totp`, `reauth:passkey` or `reauth:sso:<provider>`.
+
+API tokens, CI tokens, deploy hooks and the root token are not sessions
+and are never asked (limit tokens with [scopes](#token-scopes),
+[expiry](#token-expiry) and [IP allowlists](#token-ip-allowlists)); the
+CLI uses tokens, so it rarely meets this. A CLI or script that does get
+`reauth_required` uses a browser session's cookie: confirm in the UI or
+use a token.
+
 ## Rate limits
 
 flotila limits how fast one client may call the API, so a runaway script

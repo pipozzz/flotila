@@ -319,7 +319,7 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		"DELETE /api/me/tokens/{id}": true, "PATCH /api/me/tokens/{id}": true, "POST /api/me/totp": true,
 		"POST /api/me/totp/confirm": true, "POST /api/me/totp/recovery": true, "DELETE /api/me/totp": true,
 		"POST /api/me/passkeys/options": true, "POST /api/me/passkeys": true, "PATCH /api/me/passkeys/{id}": true,
-		"DELETE /api/me/passkeys/{id}": true, "DELETE /api/me/sessions": true, "DELETE /api/me/sessions/{id}": true,
+		"DELETE /api/me/passkeys/{id}": true, "DELETE /api/me/sessions": true, "POST /api/me/reauth": true, "POST /api/me/reauth/passkey/options": true, "DELETE /api/me/sessions/{id}": true,
 		"POST /api/logs/searches": true, "DELETE /api/logs/searches/{id}": true, "POST /api/watches/{name}/check": true,
 		"POST /api/access": true, "POST /api/access/{id}/{action}": true, "POST /api/approvals/{id}/approve": true,
 		"POST /api/approvals/{id}/reject": true,

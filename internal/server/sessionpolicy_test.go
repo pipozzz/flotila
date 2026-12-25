@@ -40,7 +40,7 @@ func TestSessionPolicy(t *testing.T) {
 	if got := (sessionPolicy{}).ends(created, seen, exp); !got.Equal(exp) {
 		t.Errorf("ends %v", got)
 	}
-	if got := readSessionPolicy(map[string]string{"idle_minutes": "3"}); got != (sessionPolicy{}) {
+	if got := readSessionPolicy(map[string]string{"idle_minutes": "3"}); got != (sessionPolicy{ReauthMinutes: defaultReauthMinutes}) {
 		t.Errorf("an invalid stored policy read as %+v", got)
 	}
 }

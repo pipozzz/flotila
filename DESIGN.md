@@ -1747,6 +1747,22 @@ data, so only the project's admins get them.
   when a replica re-reads the record (every 10 s), the policy itself is
   cached 30 s, and a read error keeps the last policy (sessions go on
   without quorum, as sign-in does).
+- **Step-up re-authentication** (`server/reauth.go`, #704): one table of
+  ServeMux patterns (some with a condition: purges) like the scopes table,
+  checked in `need()` for browser sessions only; tokens are scoped instead,
+  and asking a script for a password would only push people to the root
+  token. The time is the session record's `reauth_at` (the sign-in sets
+  it), so a confirmation needs no new state and is revocable with the
+  session; replicas cache it with the record and read the leader before a
+  refusal, so a confirmation through another replica counts at once. The
+  window defaults to 10 minutes and lives in the session policy (an
+  omitted `reauth_minutes` on a PUT keeps it, so older clients do not turn
+  it off). SSO confirms with a fresh round trip (`prompt=login`/
+  `max_age=0`, SAML `ForceAuthn`); the session is named in the signed
+  state at the start (the strict cookie does not come back on the IdP's
+  redirect) and the provider must vouch for that account, never another
+  or a new one. The UI retries the request once after the dialog, so no
+  form needs to know about it.
 - **API token scopes** (`server/scopes.go`): one table maps each ServeMux
   pattern behind `need()` to a scope, and `need()` checks it against
   `r.Pattern`, instead of a third argument on 460 `need()` calls; a unit

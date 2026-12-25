@@ -23442,6 +23442,60 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("step-up reauth", func(t *testing.T) {
+		// #704: sensitive routes need a recent sign-in or confirmation of a
+		// browser session; tokens are not affected.
+		root.t = t
+		const pw = "it-password-704"
+		root.must(200, "PUT", "/api/users/itreauth", map[string]any{"role": "admin", "password": pw})
+		defer root.call("DELETE", "/api/users/itreauth", nil)
+		defer root.call("PUT", "/api/sessions/policy", map[string]any{"reauth_minutes": 10})
+		b := sessionClient(t, hs.URL)
+		b.must(200, "POST", "/api/login", map[string]any{"username": "itreauth", "password": pw})
+		if st := b.must(200, "GET", "/api/me/reauth", nil); get(st, "minutes") != 10.0 || get(st, "password") != true || get(st, "until") == nil {
+			t.Fatalf("status: %v", st)
+		}
+		b.must(200, "POST", "/api/me/tokens", map[string]any{"name": "fresh"})
+		age := func() {
+			t.Helper()
+			if err := s.store.UpdateSessions("itreauth", func(recs []store.SessionRec) []store.SessionRec {
+				for i := range recs {
+					recs[i].Created = recs[i].Created.Add(-20 * time.Minute)
+					recs[i].ReauthAt = recs[i].ReauthAt.Add(-20 * time.Minute)
+				}
+				return recs
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		age()
+		// Refused once the replica re-reads the record (within 10 s).
+		// The probe is an idempotent sensitive write (the policy as it is),
+		// so the loop makes no tokens (the user has a limit of 20).
+		code, out := 200, any(nil)
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && code == 200; time.Sleep(500 * time.Millisecond) {
+			code, out = b.call("PUT", "/api/sessions/policy", map[string]any{"reauth_minutes": 10})
+		}
+		if code != 403 || get(out, "code") != "reauth_required" || get(out, "error") != "reauth_required" {
+			t.Fatalf("old session: %d %v", code, out)
+		}
+		b.must(403, "POST", "/api/me/tokens", map[string]any{"name": "stale"})
+		b.must(200, "GET", "/api/me/tokens", nil) // not sensitive
+		b.must(401, "POST", "/api/me/reauth", map[string]any{"password": "wrong"})
+		b.must(200, "POST", "/api/me/reauth", map[string]any{"password": pw})
+		b.must(200, "POST", "/api/me/tokens", map[string]any{"name": "after"})
+		root.must(422, "POST", "/api/me/reauth", map[string]any{"password": pw}) // tokens have nothing to confirm
+		hist := fmt.Sprint(b.must(200, "GET", "/api/me/signins", nil))
+		if !strings.Contains(hist, "reauth:password") {
+			t.Fatalf("history: %s", hist)
+		}
+		// reauth_minutes 0 turns it off.
+		root.must(200, "PUT", "/api/sessions/policy", map[string]any{"reauth_minutes": 0})
+		age()
+		time.Sleep(11 * time.Second) // the replica re-reads the record
+		b.must(200, "POST", "/api/me/tokens", map[string]any{"name": "off"})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

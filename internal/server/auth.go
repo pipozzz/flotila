@@ -77,6 +77,9 @@ type identity struct {
 	// cred: the credential the request's rate limit counts against
 	// (ratelimits.go; "" = Via:Name).
 	cred string
+	// reauthAt: when a session last signed in or confirmed who it is
+	// (reauth.go).
+	reauthAt time.Time
 	// breakGlass: the reason a root token request gave while the token is
 	// restricted to break-glass use (hardening.go).
 	breakGlass string
@@ -344,6 +347,14 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 			httpErr(w, http.StatusForbidden, err)
 			return
 		}
+		// Sensitive routes need a recent confirmation from a browser
+		// session (reauth.go); tokens have scopes instead.
+		if id.Via == "session" && needsReauth(r) {
+			if win := s.reauthWindow(); win > 0 && !s.reauthRecent(id, win) {
+				refuseReauth(w, win)
+				return
+			}
+		}
 		id.Role, id.need = eff, role
 		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
 			if err := s.writable(); err != nil {
@@ -441,6 +452,11 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		}
 		id := s.identityFor(u, "session", nil)
 		id.session = sess.ID
+		if sess.ID == "" {
+			id.reauthAt = sess.Expires.Add(-auth.SessionTTL)
+		} else {
+			id.reauthAt = s.sessCache.reauthed(u.Name + "/" + sess.ID)
+		}
 		id.cred = "session:" + cmp.Or(sess.ID, u.Name)
 		if st := s.twoFactorPolicy().state(u, id.identityTop(), time.Now()); st.Status != "" {
 			id.TwoFactor = &st

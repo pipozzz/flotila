@@ -193,7 +193,7 @@ func twoFactorAllowed(r *http.Request) bool {
 		p == "/api/two-factor/policy" && r.Method == http.MethodGet:
 		return true
 	}
-	for _, pre := range []string{"/api/me/totp", "/api/me/passkeys", "/api/me/sessions"} {
+	for _, pre := range []string{"/api/me/totp", "/api/me/passkeys", "/api/me/sessions", "/api/me/reauth"} {
 		if p == pre || strings.HasPrefix(p, pre+"/") {
 			return true
 		}

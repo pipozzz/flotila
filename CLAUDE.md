@@ -1749,6 +1749,18 @@ hand, chaos buttons as a Redis key with a TTL; the built-in template
 `hello` builds it from this repository and must match
 `examples/hello/flotila.yaml` (`TestHelloMatchesExample`); *Try the demo
 app* on the empty Overview and in Setup; docs/guide/tour.md).
+step-up re-authentication (#704: `reauthRoutes` in `server/reauth.go`, a
+table of sensitive ServeMux patterns (tokens, 2FA/passkeys, policies,
+users/teams/invites/SSO, project/environment deletes, purges, database
+credentials, backup repository) checked in `need()` for browser sessions
+only: 403 `reauth_required` without a sign-in or confirmation within the
+session policy's `reauth_minutes` (default 10, 0 off); the session record's
+`reauth_at`, cached with the record, the leader read before a refusal;
+`GET/POST /api/me/reauth` (password + code or a passkey with state purpose
+`reauth`), SSO `?reauth=1` (prompt=login, ForceAuthn, the same account
+only); `reauth:<method>` in the sign-in history; the UI's
+`ReauthDialog.svelte` retries the request once (`lib/api.js`), the mock asks
+once for the first token; docs/guide/sign-in.md#step-up-re-authentication).
 
 What is planned next: the open GitHub issues.
 
