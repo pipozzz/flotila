@@ -15,6 +15,8 @@
   import { labelError, tagsToLabels, envKeyRe } from '../lib/forms.js'
   import { batches, patchSummary } from '../lib/rollouts.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { useDraft } from '../lib/drafts.svelte.js'
+  import DraftBanner from '../components/DraftBanner.svelte'
 
   // ---- which apps ----
   let selLabels = $state([])
@@ -103,22 +105,37 @@
     if (!check() || !fresh) return
     starting = true; serverError = ''
     const k = key
-    try { const r = await api.createRollout($state.snapshot(body)); toast('Rollout started'); go(href.rollout(r.id)) }
+    try { const r = await api.createRollout($state.snapshot(body)); draft.clear(); toast('Rollout started'); go(href.rollout(r.id)) }
     catch (e) {
       serverError = e.message
       if (e.body?.targets) { preview = { key: k, targets: e.body.targets }; queueMicrotask(() => document.getElementById('preview')?.scrollIntoView({ block: 'start', behavior: 'smooth' })) }
     }
     finally { starting = false }
   }
+  // A draft while the form is edited (#733): variables to set and a JSON
+  // patch that sets env are left out (their values are secrets); unsets stay.
+  const draft = useDraft({
+    form: 'rollout',
+    secrets: 'variable values',
+    snapshot: () => ({ selLabels, selProject, selEnv, image, firstBatch, batchSize, waitSeconds, backup,
+      envRows: envRows.filter((r) => r.unset).map((r) => ({ k: r.k, v: '', unset: true })),
+      raw: rawParsed.value && 'env' in rawParsed.value ? '' : raw }),
+    restore: (d) => {
+      ({ selLabels, selProject, selEnv, image, firstBatch, batchSize, waitSeconds, backup } = { selLabels, selProject, selEnv, image, firstBatch, batchSize, waitSeconds, backup, ...d })
+      envRows = [...envRows.filter((r) => !r.unset), ...(d.envRows ?? [])]
+      if (d.raw) raw = d.raw
+    },
+  })
 </script>
 
-<div class="mx-auto max-w-4xl pb-28">
+<div class="mx-auto max-w-4xl pb-28" {@attach draft.track}>
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <a href={href.rollouts()} class="hover:text-ink">Rollouts</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">New</span>
   </nav>
   <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">New rollout</h1>
   <p class="mt-1 max-w-2xl text-muted">Apply one change to many apps. A canary goes first, then the rest in batches; the first failure stops everything and puts that app back.</p>
+  <DraftBanner {draft} kind="rollout" />
 
   {#if serverError}
     <div role="alert" class="mt-6 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad">

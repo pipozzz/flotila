@@ -24,6 +24,9 @@
   import InstallRegistry from '../components/InstallRegistry.svelte'
   import { toast } from '../lib/toast.svelte.js'
   import { offerUndo } from '../lib/undo.js'
+  import { useDraft } from '../lib/drafts.svelte.js'
+  import { maxKey } from '../lib/drafts.js'
+  import DraftBanner from '../components/DraftBanner.svelte'
   import { dbKind, dbDefaults, linkCompanions, splitId } from '../lib/format.js'
   import { linkEnv } from '../lib/dblinks.js'
   import RefPicker from '../components/RefPicker.svelte'
@@ -944,6 +947,7 @@
       savingStep = ''
       const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
       conflict = false
+      draft.clear()
       const msg = r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
       if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
       for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
@@ -991,6 +995,7 @@
   }
   function reload() {
     conflict = false; tried = false; serverError = ''
+    draft.reset()
     loadApp()
     toast(`Reloaded ${name}: the form shows the current version`)
   }
@@ -1184,6 +1189,38 @@
     { id: 'sec-env', label: 'Variables', key: 'env', icon: 'key' },
     { id: 'sec-backup', label: 'Backup', key: 'backup', icon: 'shield' },
   ]
+
+  // A draft of the form while it is edited (#733). Never secret values:
+  // env values (the app's and each service's), basic auth passwords, the
+  // clone token, secret config files' contents and the backup source (a
+  // database URL with its password) stay out and keep what the form has.
+  const draft = useDraft({
+    form: 'app', id: id ?? `new:${where.project}/${where.environment}`, etag: () => etag, ready: () => !loading && !loadError,
+    secrets: 'environment variables, passwords, tokens or secret file contents',
+    snapshot: () => ({
+      name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site,
+      // Parts as pairs: their "password" key is a variable name, not a secret.
+      links: Object.fromEntries(Object.entries(links).map(([db, l]) => [db, { ...l, parts: Object.entries(l.parts ?? {}) }])),
+      src: { ...src, token: '' },
+      backup: { ...backup, source: '' },
+      services: services.map(({ open, grp, senv, ...s }) => ({
+        ...s,
+        auth: s.auth.map((u) => ({ ...u, password: '' })),
+        files: s.files.map((f) => (f.secret ? { ...f, content: '' } : f)),
+      })),
+    }),
+    restore: (d) => {
+      ({ name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site } = { name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, ...d })
+      if (d.links) links = Object.fromEntries(Object.entries(d.links).map(([db, l]) => [db, { ...l, parts: { ...noParts(), ...Object.fromEntries(Array.isArray(l.parts) ? l.parts : []) } }]))
+      src = { ...src, ...d.src, token: src.token }
+      backup = { ...backup, ...d.backup, source: backup.source }
+      if (Array.isArray(d.services)) {
+        const env = Object.fromEntries(services.map((s) => [s.name, s.senv]))
+        services = d.services.map((s) => withGroups({ ...svc({ name: '' }), ...s, open: true, senv: env[s.name] ?? { keys: [], mode: 'replace', text: '' } }))
+      }
+      seq = Math.max(seq, maxKey(d)) // rows added later get new keys
+    },
+  })
 </script>
 
 {#if loadError}
@@ -1191,7 +1228,7 @@
 {:else if loading}
   <Skeleton rows={4} h="h-14" />
 {:else}
-<form onsubmit={save} novalidate class="pb-24">
+<form onsubmit={save} novalidate class="pb-24" {@attach draft.track}>
   <div class="animate-rise">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
@@ -1202,6 +1239,7 @@
     <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New app'}</h1>
     <p class="mt-1 text-muted">{editing ? 'Saving redeploys the app with the new configuration.' : `In ${where.project} / ${where.environment}. It deploys as soon as you save.`}</p>
   </div>
+  <DraftBanner {draft} kind="app" />
 
   {#if serverError}
     <div role="alert" class="animate-rise mt-6 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad">

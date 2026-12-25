@@ -1,6 +1,7 @@
 <script>
   // New or edited image watch: which apps (label selector), which tags count
   // (policy), what then (notify or roll out at a pace), how often.
+  import { untrack } from 'svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
@@ -15,6 +16,8 @@
   import { labelError, labelsToTags, tagsToLabels, nameError } from '../lib/forms.js'
   import { policies, actions, intervals, every } from '../lib/watches.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { useDraft } from '../lib/drafts.svelte.js'
+  import DraftBanner from '../components/DraftBanner.svelte'
 
   let { id } = $props()
   const editing = !!id
@@ -81,13 +84,24 @@
         if (exists) { serverError = `A watch named ${name} already exists.`; return }
       }
       await api.putWatch(editing ? id : name, body)
+      draft.clear()
       toast(editing ? `Saved watch ${id}` : `Watch ${name} created`)
       go(href.watch(editing ? id : name))
     } catch (e2) { serverError = e2.message } finally { saving = false }
   }
+  // A draft while the form is edited (#733).
+  const draft = useDraft({
+    form: 'watch', id: untrack(() => id), ready: () => !loading && !loadError,
+    snapshot: () => ({ name, selLabels, selProject, selEnv, policy, action, firstBatch, batchSize, waitSeconds, backup, everyMin }),
+    restore: (d) => {
+      const n = name
+      ;({ name, selLabels, selProject, selEnv, policy, action, firstBatch, batchSize, waitSeconds, backup, everyMin } = { name, selLabels, selProject, selEnv, policy, action, firstBatch, batchSize, waitSeconds, backup, everyMin, ...d })
+      if (editing) name = n
+    },
+  })
 </script>
 
-<form class="mx-auto max-w-4xl pb-28" onsubmit={save} novalidate>
+<form class="mx-auto max-w-4xl pb-28" onsubmit={save} novalidate {@attach draft.track}>
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <a href={href.watches()} class="hover:text-ink">Watches</a><Icon name="chevron" class="size-3 text-faint" />
@@ -95,6 +109,7 @@
   </nav>
   <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New watch'}</h1>
   <p class="mt-1 max-w-2xl text-muted">Checks the registry for newer tags of each matching app's image. Apps on <span class="mono">latest</span>, a digest or a Git build are skipped.</p>
+  <DraftBanner {draft} kind="watch" />
 
   {#if !can.deployAny()}
     <p class="mt-6 text-muted">Creating and changing watches needs the deployer role.</p>

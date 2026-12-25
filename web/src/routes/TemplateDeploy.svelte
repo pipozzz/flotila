@@ -10,6 +10,8 @@
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { useDraft } from '../lib/drafts.svelte.js'
+  import DraftBanner from '../components/DraftBanner.svelte'
   import { nameError } from '../lib/forms.js'
   import { sys } from '../lib/system.svelte.js'
   import { untrack } from 'svelte'
@@ -110,6 +112,7 @@
     try {
       const r = await api.deployTemplate(refOf(t), body(dry))
       if (dry) { result = { ...r, dry: true, key: k }; return }
+      draft.clear()
       await refresh()
       const changes = r.plan?.changes ?? []
       const app = changes.find((c) => c.kind === 'app' && c.id.endsWith(`--${name}`)) ?? changes.find((c) => c.kind === 'app')
@@ -130,6 +133,18 @@
     if (c.kind === 'database' && fleet.dbs.some((d) => d.id === c.id)) return href.db(c.id)
     return null
   }
+
+  // A draft of the settings while they are filled (#733), per template;
+  // secret settings are left out (empty ones are generated).
+  const draft = untrack(() => useDraft({
+    form: 'template', id: `${project}/${env}/${tname ?? ''}`, ready: () => !!t && !!tname,
+    secrets: 'secret settings',
+    snapshot: () => ({ name, values: Object.fromEntries(Object.entries(values).filter(([k]) => !t?.params?.find((p) => p.name === k)?.secret)) }),
+    restore: (d) => {
+      if (typeof d.name === 'string') name = d.name
+      for (const [k, v] of Object.entries(d.values ?? {})) if (typeof v === 'string' && t?.params?.some((p) => p.name === k && !p.secret)) values[k] = v
+    },
+  }))
 </script>
 
 <div class="mx-auto max-w-5xl">
@@ -177,9 +192,10 @@
       </div>
     </div>
     {#if t.description}<p class="mt-3 max-w-2xl text-[14px] text-muted">{t.description}</p>{/if}
+    <DraftBanner {draft} kind="template" />
 
     <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-      <form class="card space-y-5 p-5 sm:p-6" onsubmit={(e) => { e.preventDefault(); run(true) }} novalidate>
+      <form class="card space-y-5 p-5 sm:p-6" onsubmit={(e) => { e.preventDefault(); run(true) }} novalidate {@attach draft.track}>
         <Field label="Instance name" id="tp-name" error={tried || nameTaken || clash.length ? errs.name : ''}
           hint="Names the app{Object.keys(t.databases ?? {}).length ? ' and its database' : ''}. Lowercase letters, digits and dashes.">
           <input id="tp-name" class="input mono" bind:value={name} autocomplete="off" spellcheck="false" placeholder="e.g. news"

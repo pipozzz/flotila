@@ -436,6 +436,31 @@ backups, dumps, restores, runs, imports and tokens take an
 [optimistic concurrency and idempotency keys](/reference/api#optimistic-concurrency-and-idempotency-keys).
 `flotila env set` and `flotila apply` use `If-Match` too.
 
+## Form drafts
+
+Long forms keep a **draft** in the browser while you edit them, so a
+half-filled form survives a closed tab, a reload or a click elsewhere:
+the app and database forms, a new rollout, image watches, uptime checks,
+deploying a template and the project's preview environments card.
+
+- The draft is saved a moment after each change (in `localStorage`, per
+  browser) and kept for 7 days. It is keyed by the form and the record,
+  together with the record's version (ETag) when the form was filled.
+- Opening the form again offers it: **Restore draft** puts your values
+  back, **Discard** throws it away. When the record was saved since (its
+  version differs), the banner says so: restoring puts your draft over the
+  current version, so check it before saving.
+- **Secret values are never kept**: environment variable values (the
+  app's and each service's), passwords, tokens, secret config file
+  contents, a backup source with its password, secret template settings
+  and secret check headers or bodies stay out of the draft. The banner
+  says what to enter again.
+- Saving clears the draft. A conflict's **Reload** clears it too.
+- Leaving a form with unsaved changes asks first: going to another page
+  of the UI opens a **Leave without saving?** dialog (**Stay** or
+  **Leave**; the draft is kept either way), and closing or reloading the
+  tab shows the browser's own warning.
+
 ## Search and command palette
 
 **Ctrl+K** (**⌘K** on a Mac), **/** or the search box at the top of the
