@@ -44,6 +44,12 @@ func cmdProxy(args []string) error {
 
 // runProxy serves until ctx ends; ready (tests) gets the local address.
 func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
+	return serveProxy(ctx, args, ready, false)
+}
+
+// serveProxy is runProxy; quiet leaves out the hints for a person
+// (flotila dev prints its own).
+func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet bool) error {
 	fs := flag.NewFlagSet("proxy", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	port := fs.Int("p", 0, "local port (default: the usual one for the database, 8080 for an app, or a free one when that is busy; 0: a free one)")
@@ -166,8 +172,10 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 		return err
 	}
 	probe.Close()
-	fmt.Fprintf(os.Stderr, "Forwarding %s → %s (Ctrl-C to stop)\n", ln.Addr(), what)
-	if db.Kind != "" {
+	if !quiet {
+		fmt.Fprintf(os.Stderr, "Forwarding %s → %s (Ctrl-C to stop)\n", ln.Addr(), what)
+	}
+	if db.Kind != "" && !quiet {
 		fmt.Fprintf(os.Stderr, "Credentials: the database page, or GET /api/dbs/%s/credentials; connect to %s.\n", id, ln.Addr())
 	}
 	if kafka {

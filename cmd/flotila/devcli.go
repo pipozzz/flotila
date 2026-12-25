@@ -37,7 +37,7 @@ var devCommands = map[string]func(args []string) error{
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "undo": cmdUndo, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
-	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
+	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
@@ -121,6 +121,12 @@ const devUsage = `
                                                app's service (…/app[/service]) through
                                                the control plane, for psql, a GUI
                                                client or a debugger
+  flotila dev [-a APP] [-role readonly|readwrite] [-ttl 1h] [-env-file FILE] [-reason R] -- CMD ARGS...
+                                               run a local command against the app's linked
+                                               databases: temporary credentials (postgres,
+                                               mysql, mariadb) through local tunnels, the
+                                               link's variables (DATABASE_URL...) set; the
+                                               credentials are revoked when CMD exits
   flotila cp SRC DST [-max 1G] [-q] [-task T] copy files to or from a running instance:
                                                one side [db:]project/environment/name
                                                [/service][:instance]:/path, the other a
