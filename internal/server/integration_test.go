@@ -23480,7 +23480,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("old session: %d %v", code, out)
 		}
 		b.must(403, "POST", "/api/me/tokens", map[string]any{"name": "stale"})
-		b.must(200, "GET", "/api/me/tokens", nil)                    // not sensitive
+		b.must(200, "GET", "/api/me/tokens", nil) // not sensitive
 		b.must(401, "POST", "/api/me/reauth", map[string]any{"password": "wrong"})
 		b.must(200, "POST", "/api/me/reauth", map[string]any{"password": pw})
 		b.must(200, "POST", "/api/me/tokens", map[string]any{"name": "after"})
