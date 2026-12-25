@@ -3,10 +3,12 @@
 // Chrome: every page of the sidebar (web/src/lib/nav.js, the projects'
 // environments and dashboards), the app and database pages with each of
 // their tabs, the app and database forms, project settings, the account
-// page and Setup (?mock&fresh), in the light and the dark theme.
+// page and Setup (?mock&fresh), in the light and the dark theme and in
+// their high-contrast variants (hc-light, hc-dark: Account → Appearance →
+// High contrast, #758), where text must reach WCAG AAA.
 //
 //   (cd web && npm ci && npm run build) && node test/ui/a11y.mjs
-//   node test/ui/a11y.mjs --theme dark          # one theme
+//   node test/ui/a11y.mjs --theme dark          # one theme (light, dark, hc-light, hc-dark)
 //   node test/ui/a11y.mjs users app             # pages whose name has these words
 //   node test/ui/a11y.mjs --no-keyboard         # static checks only (faster)
 //   node test/ui/a11y.mjs --list                # the pages, nothing checked
@@ -27,7 +29,8 @@
 //   click-only   an element with a click handler (Svelte's delegated
 //                handlers) that the keyboard cannot reach or press
 //   live-region  no aria-live region for toasts
-//   contrast     text under WCAG AA (4.5:1, 3:1 from 24px or bold 18.66px),
+//   contrast     text under WCAG AA (4.5:1, 3:1 from 24px or bold 18.66px;
+//                AAA in the high-contrast themes: 7:1, 4.5:1 for large text),
 //                computed from the text's colour and the backgrounds
 //                composited behind it (opacity included; disabled
 //                controls and text on images or gradients skipped)
@@ -71,7 +74,7 @@ const { values: opt, positionals: only } = parseArgs({ allowPositionals: true, o
   all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
 } })
 if (opt.help) {
-  console.log('usage: node test/ui/a11y.mjs [--theme light|dark] [--no-keyboard] [--all] [--list] [PAGE...]\n  --all  print every occurrence, not the first 3 per violation')
+  console.log('usage: node test/ui/a11y.mjs [--theme light|dark|hc-light|hc-dark] [--no-keyboard] [--all] [--list] [PAGE...]\n  --all  print every occurrence, not the first 3 per violation')
   process.exit(0)
 }
 const here = dirname(fileURLToPath(import.meta.url))
@@ -327,7 +330,7 @@ const injected = `(() => {
       fg = over([fg[0], fg[1], fg[2], fg[3] * opacity(el)], bg)
       const size = parseFloat(cs.fontSize), weight = +cs.fontWeight
       const large = size >= 24 || (size >= 18.66 && weight >= 700)
-      const need = large ? 3 : 4.5
+      const need = globalThis.__a11yAAA ? (large ? 4.5 : 7) : (large ? 3 : 4.5)
       const r = ratio(fg, bg)
       if (r < need - 0.005) add('contrast', el, r.toFixed(2) + ':1 < ' + need + ' (' + hex(fg) + ' on ' + hex(bg) + ', ' + size + 'px)')
     }
@@ -407,8 +410,11 @@ async function session(theme, fresh) {
   await s('Page.enable'); await s('Runtime.enable'); await s('Network.enable'); await s('DOM.enable'); await s('Accessibility.enable')
   await s('Emulation.setFocusEmulationEnabled', { enabled: true })
   await s('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-  await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
-  await s('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('theme', '${theme}'); ${fresh ? "sessionStorage.setItem('flotila-token', 'install-token-of-the-demo')" : ''} } catch {}` })
+  // hc-light/hc-dark: the theme with high contrast (prefers-contrast: more
+  // and the stored choice), checked against AAA.
+  const hc = theme.startsWith('hc-'), base = theme.replace(/^hc-/, '')
+  await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: base }, { name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-contrast', value: hc ? 'more' : 'no-preference' }] })
+  await s('Page.addScriptToEvaluateOnNewDocument', { source: `try { globalThis.__a11yAAA = ${hc}; localStorage.setItem('theme', '${base}'); ${hc ? "localStorage.setItem('contrast', 'high');" : ''} ${fresh ? "sessionStorage.setItem('flotila-token', 'install-token-of-the-demo')" : ''} } catch {}` })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: injected })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: cspWatch }) // a CSP violation is an error
   const js = async (expr) => {
@@ -661,7 +667,9 @@ async function checkMenu(p, m, theme) {
   if (back !== 'ok') report(page, theme, { rule: 'menu-escape', el, detail: `after Escape: ${back}` })
 }
 
-const themes = (opt.theme ? [opt.theme] : ['light', 'dark'])
+const allThemes = ['light', 'dark', 'hc-light', 'hc-dark']
+if (opt.theme && !allThemes.includes(opt.theme)) { console.error(`--theme: one of ${allThemes.join(', ')}`); process.exit(2) }
+const themes = (opt.theme ? [opt.theme] : allThemes)
 const wanted = (name) => !only.length || only.some((w) => name.includes(w))
 const started = Date.now()
 let failedToRun = false

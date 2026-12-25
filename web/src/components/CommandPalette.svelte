@@ -14,7 +14,7 @@
   import { href, go, route } from '../lib/router.svelte.js'
   import { pageContext, jump, typing, dialogOpen } from '../lib/shortcuts.js'
   import { appHealth, dbHealth, dbKind, ago } from '../lib/format.js'
-  import { setTheme } from '../lib/theme.svelte.js'
+  import { theme, setTheme, setAppearance, smooth, isHighContrast } from '../lib/theme.svelte.js'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { navSections, allowed, setUp } from '../lib/nav.js'
@@ -118,7 +118,7 @@
     const step = () => {
       const h = document.getElementById(focus)
       if (!h) { if (++tries < 40) setTimeout(step, 50); return }
-      h.tabIndex = -1; h.focus({ preventScroll: true }); h.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      h.tabIndex = -1; h.focus({ preventScroll: true }); h.scrollIntoView({ block: 'start', behavior: smooth() })
     }
     setTimeout(step, 60)
   }
@@ -328,6 +328,12 @@
       { group: 'Actions', icon: 'sun', title: 'Light theme', run: () => setTheme('light') },
       { group: 'Actions', icon: 'moon', title: 'Dark theme', run: () => setTheme('dark') },
       { group: 'Actions', icon: 'monitor', title: 'System theme', run: () => setTheme('system') },
+      isHighContrast()
+        ? { group: 'Actions', icon: 'eye', title: 'High contrast off', run: () => setAppearance({ contrast: 'normal' }) }
+        : { group: 'Actions', icon: 'eye', title: 'High contrast on', run: () => setAppearance({ contrast: 'high' }) },
+      theme.motion === 'reduce'
+        ? { group: 'Actions', icon: 'activity', title: 'Allow motion (follow the system)', run: () => setAppearance({ motion: 'system' }) }
+        : { group: 'Actions', icon: 'activity', title: 'Reduce motion', run: () => setAppearance({ motion: 'reduce' }) },
       ...(recent.length ? [{ group: 'Actions', icon: 'x', title: 'Clear recent items', run: forgetRecent }] : []),
       { group: 'Actions', icon: 'info', title: 'Keyboard shortcuts', sub: 'press ? anywhere', run: () => { helpOpen = true } },
       { group: 'Actions', icon: 'logout', title: 'Sign out', run: () => onlogout?.() },

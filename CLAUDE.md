@@ -1852,6 +1852,14 @@ withdraws; 24 h expiry, suspended under 2 admins, root token never held
 (`admin_approval_bypassed`); inbox, events, `AdminApproval.svelte` on the
 Users page; `server/adminapproval.go`, `store/adminapprovals.go`,
 docs/guide/hardening.md#two-person-rule);
+high contrast and reduced motion (#758: Account → Appearance theme/contrast/
+motion, `appearance` in `GET/PUT /api/me/prefs` + localStorage for the first
+paint (`public/theme.js`); `.hc` tokens at AAA (7:1) in light and dark,
+`prefers-contrast: more` as System; `.reduce-motion` or
+`prefers-reduced-motion` turn off transitions, animations and smooth
+scrolling (`smooth()`); `Announce.svelte` live region for build/rollout
+status; a11y.mjs/visual.mjs themes `hc-light`/`hc-dark`;
+`lib/theme.svelte.js`, `Appearance.svelte`, docs/guide/ui.md#appearance);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

@@ -1,4 +1,5 @@
 <script>
+  import { smooth } from '../lib/theme.svelte.js'
   import { plural } from '../lib/plural.js'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
@@ -950,7 +951,7 @@
         if (errors[`s${i}.name`] || errors[`s${i}.port`] || errors[`s${i}.tcp`] || errors[`s${i}.udp`] || errors[`s${i}.count`]) s.open = true
       })
       if (errors.buildArgs || errors.buildSecrets) srcOpen.build = true
-      tick().then(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"], .text-bad[id$="-err"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      tick().then(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"], .text-bad[id$="-err"]')?.scrollIntoView({ block: 'center', behavior: smooth() }))
       return
     }
     saving = true
@@ -963,7 +964,7 @@
       } catch (e) {
         if (e.conflict) { conflict = true; return }
         serverError = e.message
-        window.scrollTo({ top: 0, behavior: 'smooth' })
+        window.scrollTo({ top: 0, behavior: smooth() })
       } finally { saving = false; savingStep = '' }
       return
     }
@@ -986,7 +987,7 @@
       if (e.conflict) { conflict = true; return }
       conflict = false
       serverError = e.message
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior: smooth() })
     } finally { saving = false; savingStep = '' }
   }
   // createNewDb creates the database of newDb and turns it into an ordinary
@@ -1003,7 +1004,7 @@
       if (res?.approval) {
         serverError = `The database ${nd.name} waits for an approval (protected environment), so the app was not saved. Save the app once the database is approved, or without it.`
         newDb = null
-        window.scrollTo({ top: 0, behavior: 'smooth' })
+        window.scrollTo({ top: 0, behavior: smooth() })
         return false
       }
       for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
@@ -1014,7 +1015,7 @@
       return true
     } catch (e) {
       serverError = `Could not create the database ${nd.name}, so the app was not saved: ${e.message}`
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior: smooth() })
       return false
     }
   }
@@ -1283,7 +1284,7 @@
     <nav aria-label="Form sections" class="mt-4 hidden lg:block">
       <ul class="space-y-0.5">
         {#each sections as s}
-          <li><a href="#{s.id}" onclick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+          <li><a href="#{s.id}" onclick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: smooth(), block: 'start' }) }}
             class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] text-muted hover:bg-surface-2 hover:text-ink">
             <Icon name={s.icon} class="size-3.5" /><span class="flex-1">{s.label}</span>
             {#if tried && sectionErr[s.key]}<span class="size-1.5 rounded-full bg-bad" aria-label="has errors"></span>{/if}

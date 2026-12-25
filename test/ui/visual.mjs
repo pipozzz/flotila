@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Visual regression of the UI on its demo data (?mock): a fixed set of
-// pages × light/dark × 1440 and 390 px wide, compared pixel by pixel with
+// pages × light/dark × 1440 and 390 px wide (and a few pages in the
+// high-contrast themes hc-light/hc-dark at 1440, #758), compared pixel by pixel with
 // the baselines committed in test/ui/visual/baseline/. A page whose share
 // of changed pixels is over its threshold fails the run (exit 1); the
 // report (diff images, expected and actual) is written to the out dir.
@@ -10,6 +11,7 @@
 //   node test/ui/visual.mjs --update            # rewrite changed baselines
 //   node test/ui/visual.mjs app database        # only these pages
 //   node test/ui/visual.mjs --theme dark --width 390
+//   node test/ui/visual.mjs --theme hc-dark      # the high-contrast shots
 //
 // Deterministic by construction, not by loose thresholds: every shot gets
 // its own browser context (no storage carried over) and an injected script
@@ -39,7 +41,7 @@ const { values: opt, positionals: only } = parseArgs({ allowPositionals: true, o
   list: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
 } })
 if (opt.help) {
-  console.log(`usage: node test/ui/visual.mjs [--update] [--out DIR] [--theme light|dark] [--width 1440|390]
+  console.log(`usage: node test/ui/visual.mjs [--update] [--out DIR] [--theme light|dark|hc-light|hc-dark] [--width 1440|390]
                             [--jobs N] [--tolerance 0-255] [--list] [PAGE...]`)
   process.exit(0)
 }
@@ -49,12 +51,13 @@ if (opt.help) {
 // selector scrolled to the top before the shot), click (a selector
 // clicked before the shot: a panel open), narrowDark (dark
 // at 390 px too; the other pages are narrow in light only, which keeps the
-// baselines under about 10 MB: dark mode is the same layout in other tokens).
+// baselines under about 10 MB: dark mode is the same layout in other tokens),
+// hc (also in hc-light and hc-dark at 1440 px).
 const pages = [
-  { name: 'overview', route: '#/', narrowDark: true },
-  { name: 'environment', route: '#/p/shop/production', narrowDark: true },
+  { name: 'overview', route: '#/', narrowDark: true, hc: true },
+  { name: 'environment', route: '#/p/shop/production', narrowDark: true, hc: true },
   { name: 'environment-list', route: '#/p/shop/production?view=list&cols=type,status,instances,labels,cpu,cost,deployed&group=status&scope=project' },
-  { name: 'app', route: '#/apps/shop--production--web', narrowDark: true },
+  { name: 'app', route: '#/apps/shop--production--web', narrowDark: true, hc: true },
   { name: 'app-metrics', route: '#/apps/shop--production--web/metrics' },
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },
   { name: 'app-form', route: '#/apps/shop--production--web/edit', narrowDark: true },
@@ -87,7 +90,7 @@ const pages = [
   { name: 'system', route: '#/system' },
   { name: 'setup', route: '#/setup', fresh: true, narrowDark: true },
 ]
-const themes = ['light', 'dark']
+const themes = ['light', 'dark', 'hc-light', 'hc-dark']
 const widths = { 1440: 900, 390: 844 } // width → viewport height
 const FROZEN = Date.parse('2026-12-01T10:00:00Z')
 const QUIET = 400
@@ -107,6 +110,7 @@ for (const p of pages) {
     for (const theme of themes) {
       if (opt.theme && opt.theme !== theme) continue
       if (width < 1000 && theme === 'dark' && !p.narrowDark) continue
+      if (theme.startsWith('hc-') && (!p.hc || width < 1000)) continue
       shots.push({ ...p, theme, width, height: widths[width], file: `${p.name}-${theme}-${width}.png` })
     }
   }
@@ -203,7 +207,8 @@ const injected = (theme, fresh) => `(() => {
   globalThis.clearInterval = () => {}
   new MutationObserver(() => vis.changed++).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
   try {
-    localStorage.setItem('theme', '${theme}')
+    localStorage.setItem('theme', '${theme.replace(/^hc-/, '')}')
+    ${theme.startsWith('hc-') ? "localStorage.setItem('contrast', 'high')" : ''}
     ${fresh ? "sessionStorage.setItem('flotila-token', 'install-token-of-the-demo')" : ''}
   } catch {}
   const css = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important }'
@@ -231,7 +236,7 @@ async function shoot(shot) {
     await s('Network.enable')
     await s('Emulation.setFocusEmulationEnabled', { enabled: true })
     await s('Emulation.setDeviceMetricsOverride', { width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false })
-    await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: shot.theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: shot.theme.replace(/^hc-/, '') }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
     await s('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
     await s('Emulation.setLocaleOverride', { locale: 'en-US' })
     await s('Page.addScriptToEvaluateOnNewDocument', { source: injected(shot.theme, shot.fresh) })

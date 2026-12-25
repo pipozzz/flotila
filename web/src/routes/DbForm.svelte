@@ -1,4 +1,5 @@
 <script>
+  import { smooth } from '../lib/theme.svelte.js'
   import { plural } from '../lib/plural.js'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
@@ -258,7 +259,7 @@
     if (Object.keys(errors).length) {
       // Unfold the groups holding an error, then scroll to the first one.
       for (const [g, keys] of Object.entries(dbErrKeys)) if (keys.some((k) => errors[k])) dbOpen[g] = true
-      tick().then(() => document.querySelector('[aria-invalid="true"], p.text-bad, [id$="-err"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      tick().then(() => document.querySelector('[aria-invalid="true"], p.text-bad, [id$="-err"]')?.scrollIntoView({ block: 'center', behavior: smooth() }))
       return
     }
     const b = { kind }

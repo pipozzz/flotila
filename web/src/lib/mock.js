@@ -8955,6 +8955,7 @@ let myViews = freshMock ? [] : [
   { id: 'by-tier', name: 'By tier', columns: ['type', 'status', 'instances', 'image', 'deployed'], group: 'label:tier', at: '2026-12-21T09:00:00Z' },
 ]
 let prefsVersion = 0
+let myAppearance = null
 function prefsMock(method, body) {
   if (method === 'PUT') {
     if (body.version && body.version !== prefsVersion) fail(409, 'preferences changed since they were read; read them again')
@@ -8983,7 +8984,16 @@ function prefsMock(method, body) {
         return { ...v, name: v.name.trim(), at: new Date().toISOString() }
       })
     }
-    if (body.pins || body.views) prefsVersion++
+    if (body.appearance) {
+      const a = {}
+      for (const [k, ok] of [['theme', ['light', 'dark']], ['contrast', ['high', 'normal']], ['motion', ['reduce']]]) {
+        const v = body.appearance[k] ?? ''
+        if (v && v !== 'system' && !ok.includes(v)) fail(422, `appearance: ${k} "${v}": system or one of ${ok.join(', ')}`)
+        if (v && v !== 'system') a[k] = v
+      }
+      myAppearance = Object.keys(a).length ? a : null
+    }
+    if (body.pins || body.views || body.appearance) prefsVersion++
   }
-  return { pins: structuredClone(myPins), views: structuredClone(myViews), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
+  return { pins: structuredClone(myPins), views: structuredClone(myViews), ...(myAppearance ? { appearance: { ...myAppearance } } : {}), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
 }

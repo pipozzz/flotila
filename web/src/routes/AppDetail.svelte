@@ -58,6 +58,7 @@
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
   import DeployProgress from '../components/DeployProgress.svelte'
+  import Announce from '../components/Announce.svelte'
   import ActionMenu from '../components/ActionMenu.svelte'
   import EnvEdit from '../components/EnvEdit.svelte'
   import AppDiagnose from '../components/AppDiagnose.svelte'
@@ -331,6 +332,7 @@
        the app lives, whether it runs, its last deploy and its databases. -->
   {#if onOverview}
     {#key id}<DeployProgress {id} {app} {nudge} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
+    <Announce text={builds[0] ? `Build #${builds[0].id} ${(bstat[builds[0].status]?.[2] ?? builds[0].status).toLowerCase()}.` : ''} />
     <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
   {/if}
 

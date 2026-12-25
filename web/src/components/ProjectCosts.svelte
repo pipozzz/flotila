@@ -1,4 +1,5 @@
 <script>
+  import { smooth } from '../lib/theme.svelte.js'
   // A project's monthly cost estimate: the cluster's prices (admin) applied
   // to what its apps and databases reserve now and to what they use, per
   // environment and app, and what the right-sizing suggestions would save.
@@ -122,7 +123,7 @@
         <dt class="text-[12px] text-muted">Right-sizing would change</dt>
         {#if c.savings?.cost}
           <dd class="mt-1 text-[20px] font-semibold tabular-nums {c.savings.cost.total > 0 ? 'text-ok' : c.savings.cost.total < 0 ? 'text-warn' : ''}">{c.savings.cost.total > 0 ? '−' : c.savings.cost.total < 0 ? '+' : ''}{money(Math.abs(c.savings.cost.total))}</dd>
-          <p class="mt-1 text-[11.5px] text-faint">{c.savings.cost.total ? `per month with every suggestion of the last ${c.savings.range} applied (${c.savings.cost.total > 0 ? 'saves' : 'grows services that are too small'})` : 'nothing: every service fits its use'} · <button type="button" class="text-accent hover:underline" onclick={() => document.getElementById(`h-rs-${project}`)?.scrollIntoView({ behavior: 'smooth' })}>see below</button></p>
+          <p class="mt-1 text-[11.5px] text-faint">{c.savings.cost.total ? `per month with every suggestion of the last ${c.savings.range} applied (${c.savings.cost.total > 0 ? 'saves' : 'grows services that are too small'})` : 'nothing: every service fits its use'} · <button type="button" class="text-accent hover:underline" onclick={() => document.getElementById(`h-rs-${project}`)?.scrollIntoView({ behavior: smooth() })}>see below</button></p>
         {:else}
           <dd class="mt-1 text-[20px] font-semibold text-faint">—</dd>
           <p class="mt-1 text-[11.5px] text-faint">needs the metrics history</p>

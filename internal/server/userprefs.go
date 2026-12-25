@@ -19,7 +19,10 @@ import (
 // the user across browsers (flotila/user-prefs/<user>, store/userprefs.go).
 // Recently opened items stay in the browser. Saved views of the app lists
 // (#752) are in the same record: columns, sort, grouping, scope and filter,
-// checked here against the lists' columns (listViewColumns).
+// checked here against the lists' columns (listViewColumns). The
+// appearance (#758: theme, high contrast, reduced motion) too, so the
+// Account page's choice follows the user; the browser keeps a copy in
+// localStorage for the first paint.
 //
 // What a user sees can change after they pinned something: a pin of a
 // project they no longer see is left out of GET (not deleted, it comes
@@ -59,7 +62,7 @@ func pinVisible(id identity, p store.Pin) bool {
 }
 
 func (s *Server) prefsView(id identity, p *store.UserPrefs, idx uint64) userPrefsView {
-	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views}, Version: idx, Available: true,
+	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance}, Version: idx, Available: true,
 		Limits: prefsLimits()}
 }
 
@@ -82,7 +85,7 @@ func (s *Server) getUserPrefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.prefsView(id, p, idx))
 }
 
-// putUserPrefs: PUT /api/me/prefs {"pins","views","version"}. Omitted fields keep
+// putUserPrefs: PUT /api/me/prefs {"pins","views","appearance","version"}. Omitted fields keep
 // their stored values; version (from GET) makes the write fail with 409
 // when the record moved since.
 func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
@@ -91,16 +94,26 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Pins    *[]store.Pin      `json:"pins"`
-		Views   *[]store.ListView `json:"views"`
-		Version uint64            `json:"version"`
+		Pins       *[]store.Pin      `json:"pins"`
+		Views      *[]store.ListView `json:"views"`
+		Appearance *store.Appearance `json:"appearance"`
+		Version    uint64            `json:"version"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
+	if body.Appearance != nil {
+		if err := checkAppearance(body.Appearance); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	id := who(r)
 	p, idx, err := s.store.UpdateUserPrefs(user, body.Version, func(cur *store.UserPrefs) error {
+		if body.Appearance != nil {
+			cur.Appearance = body.Appearance
+		}
 		if body.Views != nil {
 			views, err := checkViews(*body.Views, cur.Views)
 			if err != nil {
@@ -353,4 +366,25 @@ func checkViews(in, stored []store.ListView) ([]store.ListView, error) {
 func viewsEqual(a, b store.ListView) bool {
 	return a.ID == b.ID && a.Name == b.Name && slices.Equal(a.Columns, b.Columns) && a.Sort == b.Sort && a.Desc == b.Desc &&
 		a.Group == b.Group && a.Scope == b.Scope && a.Filter == b.Filter && a.At.Equal(b.At)
+}
+
+// checkAppearance checks a user's appearance choice; "system" (or empty)
+// follows the browser and is stored as empty.
+func checkAppearance(a *store.Appearance) error {
+	one := func(field string, v *string, allowed ...string) error {
+		if *v == "system" {
+			*v = ""
+		}
+		if *v != "" && !slices.Contains(allowed, *v) {
+			return fmt.Errorf("appearance: %s %q: system or one of %s", field, *v, strings.Join(allowed, ", "))
+		}
+		return nil
+	}
+	if err := one("theme", &a.Theme, "light", "dark"); err != nil {
+		return err
+	}
+	if err := one("contrast", &a.Contrast, "high", "normal"); err != nil {
+		return err
+	}
+	return one("motion", &a.Motion, "reduce")
 }

@@ -1,5 +1,5 @@
 <script>
-  // Own account: who am I, change password, on-call contact methods,
+  // Own account: who am I, appearance, change password, on-call contact methods,
   // personal notifications, personal API tokens, the API's description.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
@@ -14,6 +14,7 @@
   import Contacts from '../components/Contacts.svelte'
   import OncallCalendar from '../components/OncallCalendar.svelte'
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
+  import Appearance from '../components/Appearance.svelte'
   import PasswordStrength from '../components/PasswordStrength.svelte'
   import { strength } from '../lib/password.js'
   import { api } from '../lib/api.js'
@@ -75,6 +76,8 @@
     </div>
     {#if role}<p class="relative mt-4 text-[13px] text-muted">{role.sub}.</p>{/if}
   </section>
+
+  <Appearance />
 
   {#if me.via === 'session'}
     {#if me.weak_password}

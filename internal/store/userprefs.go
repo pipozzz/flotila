@@ -12,7 +12,7 @@ import (
 // Per-user preferences of the UI (flotila/user-prefs/<user>, item
 // "prefs"): what a user keeps across browsers. One record per user, written
 // check-and-set, small: the pinned items and the saved views of the app
-// lists (#752); the theme is meant to join it as a further field. Recently opened items stay
+// lists (#752) and the appearance (#758: theme, contrast, motion). Recently opened items stay
 // in the browser (localStorage): they change on every page and are not
 // worth a Raft write each.
 
@@ -35,9 +35,22 @@ var ErrPrefsInvalid = errors.New("invalid preferences")
 
 // UserPrefs is one user's preferences.
 type UserPrefs struct {
-	Pins  []Pin      `json:"pins"`
-	Views []ListView `json:"views"`
+	Pins       []Pin       `json:"pins"`
+	Views      []ListView  `json:"views"`
+	Appearance *Appearance `json:"appearance,omitempty"`
 }
+
+// Appearance is how the UI looks for the user (#758). An empty value
+// follows the browser: theme prefers-color-scheme, contrast
+// prefers-contrast: more, motion prefers-reduced-motion.
+type Appearance struct {
+	Theme    string `json:"theme,omitempty"`    // "" | light | dark
+	Contrast string `json:"contrast,omitempty"` // "" | high | normal
+	Motion   string `json:"motion,omitempty"`   // "" | reduce
+}
+
+// IsZero: nothing set, the browser decides everything.
+func (a *Appearance) IsZero() bool { return a == nil || *a == Appearance{} }
 
 // ListView is a saved view of the app lists (#752): the columns shown,
 // the sort, the grouping, the scope (this environment or the whole
@@ -112,7 +125,10 @@ func (s *Store) UpdateUserPrefs(user string, expect uint64, fn func(*UserPrefs) 
 		if len(p.Views) > UserViewsMax {
 			return nil, 0, fmt.Errorf("%w: at most %d saved views", ErrPrefsInvalid, UserViewsMax)
 		}
-		if len(p.Pins) == 0 && len(p.Views) == 0 {
+		if p.Appearance.IsZero() {
+			p.Appearance = nil
+		}
+		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil {
 			if idx == 0 {
 				return p, 0, nil
 			}

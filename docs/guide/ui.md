@@ -5,7 +5,7 @@ to `internal/server/ui/dist` by the Dockerfile (`cd web && npm ci && npm run
 build` for a local binary; `npm run dev` proxies to `FLOTILA_URL`). A binary
 built without it serves the previous single-file UI, which for this release
 also stays at `/legacy/`. It covers an overview of the fleet, a map of each
-environment, rollouts, a command palette, light and dark themes, and
+environment, rollouts, a command palette, light, dark and high-contrast themes, and
 projects with their environments, apps and databases per environment, create/edit
 (image or git repo), instances with health, builds with live logs, one-click
 rollback to any successful build, webhook URL + secret. A rollback sticks: the
@@ -237,7 +237,8 @@ them pixel by pixel with the baselines committed in
 `test/ui/visual/baseline/`: the pages of the sidebar plus an app, a
 database, the app form and Setup on a fresh cluster (`?mock&fresh`), in
 light and dark at 1440 px and in light at 390 px (the main pages in dark
-too), 98 PNGs of about 9.6 MB at device scale 1. The inbox panel is shot open
+too), plus the Overview, an environment and an app in the high-contrast
+themes (`hc-light`, `hc-dark`) at 1440 px, at device scale 1. The inbox panel is shot open
 (`inbox-panel`: a page's `click` opens it before the shot).
 
 ```sh
@@ -245,6 +246,7 @@ too), 98 PNGs of about 9.6 MB at device scale 1. The inbox panel is shot open
 (cd web && npm run visual)                  # or: node test/ui/visual.mjs
 node test/ui/visual.mjs app database        # only these pages (--list names them)
 node test/ui/visual.mjs --theme dark --width 1440
+node test/ui/visual.mjs --theme hc-dark      # the high-contrast shots
 node test/ui/visual.mjs --update            # rewrite the baselines that changed
 ```
 
@@ -298,12 +300,47 @@ The UI aims at WCAG 2.1 AA and works without a mouse:
   `aria-pressed`, the sidebar's current page `aria-current`. Brand
   monograms next to a name are hidden from screen readers.
 - **Announcements.** Toasts are read out from a live region that is
-  always on the page; a failure is an alert.
+  always on the page; a failure is an alert. Deploy progress on the app
+  page says when a step changes state (build, approval, rollout,
+  verification; "Deploy done", "Deploy failed at …"), the newest build's
+  status when it changes, and a rollout's page its status and how many apps
+  are done. Nothing is read out when a page opens, only changes.
 - **Contrast.** Text and status colours keep 4.5:1 on every surface and on
   their own tinted chips in both themes: the design tokens in
   `web/src/app.css` (`--muted`, `--faint`, `--accent`, `--ok`, `--warn`,
   `--bad`, `--info`) were chosen for it, so new UI that uses them stays
-  readable. Status is never colour alone (an icon and a word).
+  readable. Status is never colour alone (an icon and a word). The
+  high-contrast themes go to 7:1 (WCAG AAA), see [Appearance](#appearance).
+- **Motion.** Transitions, animations (the environment canvas's flowing
+  links, pulsing dots, spinners) and smooth scrolling are off when the
+  system asks for reduced motion or **Reduce motion** is chosen in
+  Account → Appearance.
+
+### Appearance
+
+**Account → Appearance** chooses how the UI looks; each setting applies at
+once:
+
+- **Theme:** System (follows the system's light or dark setting), Light or
+  Dark. The sun/moon button in the sidebar's footer and the command
+  palette ("Light theme", "Dark theme", "System theme") switch it too.
+- **Contrast:** System, Normal or High. High contrast is a variant of the
+  light and of the dark theme: white or black surfaces, black or white
+  text, borders that stand out, no soft shadows, a thicker focus ring,
+  and every text colour at 7:1 or more (WCAG AAA) on the surfaces and on
+  the tinted chips. System turns it on when the browser asks for more
+  contrast (`prefers-contrast: more`, e.g. Windows contrast themes or
+  macOS "Increase contrast"). The command palette has "High contrast
+  on/off".
+- **Motion:** System (follows `prefers-reduced-motion`) or Reduce, which
+  turns off transitions, animations and smooth scrolling in flotila even
+  when the system allows them. The command palette has "Reduce motion".
+
+With a user account the choice is stored with your preferences on the
+server (`appearance` in `GET/PUT /api/me/prefs`, next to your pins), so
+it follows you to other browsers and devices; each browser also keeps a
+copy so the first paint already has the right colours. Signed in with the
+install token it is kept in the browser only.
 - **Charts.** A chart is an image with its title as the name, a summary of
   each series (now, lowest, highest) and a table of up to 24 points for
   screen readers; uptime bars name their period, the flame graph is
@@ -312,15 +349,17 @@ The UI aims at WCAG 2.1 AA and works without a mouse:
 ### The accessibility check
 
 `test/ui/a11y.mjs` checks the demo (`?mock`) in headless Chrome, in the
-light and the dark theme: every page of the sidebar, the projects'
+light and the dark theme and in their high-contrast variants (`hc-light`,
+`hc-dark`, where text must reach AAA: 7:1, 4.5:1 for large text): every page of the sidebar, the projects'
 environments and dashboards, the account page, project settings, an app
 and a database with each of their tabs, the app and database forms and
 Setup on a fresh cluster.
 
 ```sh
 (cd web && npm ci && npm run build)
-node test/ui/a11y.mjs                       # everything, about 2.5 minutes
+node test/ui/a11y.mjs                       # everything, about 5 minutes
 node test/ui/a11y.mjs --theme dark users    # one theme, pages whose name has "users"
+node test/ui/a11y.mjs --theme hc-dark       # high contrast, dark
 node test/ui/a11y.mjs --no-keyboard         # static checks only
 node test/ui/a11y.mjs --list                # the pages and dialogs it visits
 ```

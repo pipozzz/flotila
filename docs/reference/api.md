@@ -1992,12 +1992,16 @@ GET    /api/me/prefs           the caller's own UI preferences: {"pins":[{"type"
                                  <project>/<dashboard id>, a saved search's ID),"project",
                                  "title","at"}],"views":[{"id","name","columns","sort","desc",
                                  "group","scope","filter","at"}] (saved views of the app
-                                 lists),"version","available" (false: no user account, e.g.
+                                 lists),"appearance":{"theme" (light | dark),"contrast" (high
+                                 | normal),"motion" (reduce)} (absent or empty = follow the
+                                 browser; omitted when nothing is set),"version","available" (false: no user account, e.g.
                                  the install token; no pins),"limits":{"pins":50,"views":20}}.
                                  Pins of projects the caller does not see now are left out
                                  (kept, not deleted). In flotila/user-prefs/<user>
-PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"version"}:
-                                 replaces the pins and/or the views (omitted = kept). Pins in
+PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"appearance":{…},
+                                 "version"}: replaces the pins, the views and/or the
+                                 appearance (omitted = kept; each appearance value system or
+                                 empty = follow the browser, else 422). Pins in
                                  this order; new ones must exist and be seen (else 422),
                                  hidden ones are kept after them; duplicates folded; at most
                                  50, titles one line of 100 characters. Views: at most 20,
@@ -2009,8 +2013,9 @@ PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"ve
                                  characters; else 422. Version from GET: 409 code
                                  version_mismatch when the record changed since. 422 for the
                                  install token. Own only. See
-                                 [Pinned items](/guide/ui#pinned-and-recent-items) and
-                                 [List views](/guide/ui#list-views)
+                                 [Pinned items](/guide/ui#pinned-and-recent-items),
+                                 [List views](/guide/ui#list-views) and
+                                 [Appearance](/guide/ui#appearance)
 GET    /ack/{token}            public: the incident with an Acknowledge button (the link in
                                  on-call messages)
 POST   /ack/{token}            acknowledges it; see

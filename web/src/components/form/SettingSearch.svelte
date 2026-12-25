@@ -1,12 +1,12 @@
 <script module>
+  import { smooth } from '../../lib/theme.svelte.js'
   // Bring a setting into view: open the <details> around it, scroll to it,
   // focus it and flash its box for a moment.
   export function reveal(target) {
     const el = document.getElementById(target)
     if (!el) return false
     for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+    el.scrollIntoView({ block: 'center', behavior: smooth() })
     el.focus({ preventScroll: true })
     const box = el.matches('input, select, textarea, button') ? el.parentElement : el
     box?.classList.add('setting-hit')
