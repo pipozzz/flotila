@@ -103,6 +103,8 @@ var routeScopes = map[string]string{
 	"GET /api/apps/{name}/cron":                         scopeRead,
 	"GET /api/apps/{name}/deployment":                   scopeRead,
 	"GET /api/apps/{name}/deploys":                      scopeRead,
+	"GET /api/apps/{name}/undo":                         scopeRead,
+	"POST /api/apps/{name}/undo":                        scopeDeploy,
 	"GET /api/apps/{name}/deploys/diff":                 scopeRead,
 	"GET /api/apps/{name}/env/history":                  scopeRead,
 	"GET /api/apps/{name}/explain":                      scopeRead,

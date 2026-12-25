@@ -1,5 +1,5 @@
 <script>
-  import { toasts } from '../lib/toast.svelte.js'
+  import { toasts, dismiss } from '../lib/toast.svelte.js'
   import Icon from './Icon.svelte'
 </script>
 
@@ -11,6 +11,9 @@
       <span class={t.tone === 'bad' ? 'text-bad' : 'text-ok'}><Icon name={t.tone === 'bad' ? 'alert' : 'check'} /></span>
       {#if t.tone === 'bad'}<span class="sr-only">Error:</span>{/if}
       {t.message}
+      {#if t.action}
+        <button type="button" class="ml-1 shrink-0 rounded-md px-2 py-0.5 text-[12.5px] font-medium text-accent hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent" onclick={() => { dismiss(t.id); t.action.run() }}>{t.action.label}</button>
+      {/if}
     </div>
   {/each}
 </div>

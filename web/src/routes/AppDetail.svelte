@@ -25,6 +25,7 @@
   import SLOCard from '../components/SLOCard.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
+  import { offerUndo, undoApp } from '../lib/undo.js'
   import DangerZone from '../components/DangerZone.svelte'
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
@@ -84,6 +85,20 @@
   let progressExplains = $state(false) // the progress panel shows why the deploy failed
 
   const reload = () => api.app(id).then((d) => { detail = d; error = null }).catch((e) => (error = e))
+  // Undo the last change (undo.go): offered in the ⋯ menu while the app
+  // is still what its last deploy deployed; read again with the app.
+  let undo = $state(null)
+  let undoOpen = $state(false)
+  $effect(() => {
+    if (!detail || !can.deploy(id)) { undo = null; return }
+    let alive = true
+    api.undoPlan(id).then((p) => alive && (undo = p)).catch(() => alive && (undo = null))
+    return () => { alive = false }
+  })
+  async function runUndo() {
+    busy = true
+    try { await undoApp(id, undo?.etag, () => { nudge++; reload(); refresh() }) } finally { busy = false; undoOpen = false }
+  }
   $effect(() => {
     reload()
     let alive = true
@@ -201,8 +216,8 @@
   async function setPaused(on) {
     busy = true
     try {
-      if (on) await api.pauseApp(id, pauseCron); else await api.resumeApp(id)
-      toast(on ? `${app.name} paused: its domains show the maintenance page` : `Resuming ${app.name}`)
+      const r = on ? await api.pauseApp(id, pauseCron) : await api.resumeApp(id)
+      offerUndo(id, r, on ? `${app.name} paused: its domains show the maintenance page` : `Resuming ${app.name}`, () => { nudge++; reload(); refresh() })
       pauseOpen = false
       nudge++; reload(); refresh()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
@@ -239,6 +254,7 @@
   // The header's "⋯" menu: everything but Open and the primary action.
   const menu = $derived(app ? [
     can.deploy(id) && { label: 'Edit settings', icon: 'settings', href: href.editApp(id) },
+    can.deploy(id) && undo?.available && { label: 'Undo last change', icon: 'undo', title: 'Put back what the last deploy replaced', disabled: busy, onclick: () => (undoOpen = true) },
     can.deploy(id) && hasSource && !follows && !app.paused && { label: 'Redeploy without a build', icon: 'rotate', title: 'Replace every instance with the current image', onclick: () => (redeployOpen = true) },
     can.deploy(id) && !app.paused && { label: 'Restart in place', icon: 'rotate', title: 'Restart the running instances in place (no new deployment)', disabled: busy, onclick: restart },
     can.deploy(id) && !app.paused && { label: 'Pause…', icon: 'pause', title: 'Scale every service to 0 until resumed', onclick: () => (pauseOpen = true) },
@@ -724,6 +740,23 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (redeployOpen = false)}>Cancel</button>
     <button type="button" class="btn-primary" disabled={busy} onclick={redeploy}><Icon name="rotate" class="size-3.5" />{busy ? 'Redeploying…' : 'Redeploy'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={undoOpen} title="Undo the last change of {app?.name}?">
+  {#if undo?.reverts}<p>Deploy #{undo.reverts.seq}{#if undo.reverts.by} by {undo.reverts.by}{/if}, {new Date(undo.reverts.time).toLocaleString()}. This comes back, as a new deploy (approvals and freezes apply):</p>{/if}
+  <ul class="mt-2 max-h-64 space-y-1 overflow-auto text-[12.5px]">
+    {#each undo?.changes ?? [] as c (c.path)}
+      <li><code class="font-mono">{c.path}</code>
+        {#if c.path === 'paused'}<span class="text-muted">{undo.action === 'resume' ? 'resumed' : 'paused again'}</span>
+        {:else if c.from || c.to}<span class="text-muted">{c.from || '(none)'} → {c.to || '(none)'}</span>
+        {:else}<span class="text-muted">{c.kind}{#if c.path.startsWith('env.') || c.path.includes('].env.')} (value not shown){/if}</span>{/if}
+      </li>
+    {/each}
+  </ul>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (undoOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={runUndo}><Icon name="undo" class="size-3.5" />{busy ? 'Undoing…' : 'Undo'}</button>
   {/snippet}
 </Modal>
 

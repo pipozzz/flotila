@@ -5,6 +5,7 @@
   import { api } from '../lib/api.js'
   import { refresh } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { offerUndo } from '../lib/undo.js'
 
   let { id, service, count, max = 20, onsaved = () => {} } = $props()
   let want = $state(null) // pending value while the user clicks
@@ -23,8 +24,8 @@
     if (n === null || n === count) { want = null; return }
     busy = true
     try {
-      await api.patchApp(id, { services: { [service]: { count: n } } })
-      toast(n === 0 ? `${service} paused` : `${service} scaling to ${n}`)
+      const r = await api.patchApp(id, { services: { [service]: { count: n } } })
+      offerUndo(id, r, n === 0 ? `${service} paused` : `${service} scaling to ${n}`, () => { refresh(); onsaved() })
       await Promise.all([refresh(), onsaved()])
     } catch (e) { toast(e.message, 'bad') } finally { want = null; busy = false }
   }

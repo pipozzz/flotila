@@ -23,6 +23,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import InstallRegistry from '../components/InstallRegistry.svelte'
   import { toast } from '../lib/toast.svelte.js'
+  import { offerUndo } from '../lib/undo.js'
   import { dbKind, dbDefaults, linkCompanions, splitId } from '../lib/format.js'
   import { linkEnv } from '../lib/dblinks.js'
   import RefPicker from '../components/RefPicker.svelte'
@@ -943,7 +944,8 @@
       savingStep = ''
       const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
       conflict = false
-      toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
+      const msg = r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
+      if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
       for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))

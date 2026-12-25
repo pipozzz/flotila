@@ -722,6 +722,10 @@ export const api = {
 
   // Partial update: {"services":{"web":{"count":3}}} merges per service.
   patchApp: (id, body, etag) => req('PATCH', `/api/apps/${enc(id)}`, body, { ifMatch: etag }),
+  // Undo the app's last change: GET what it would do {available, code, reason, action, reverts, changes, etag};
+  // POST it with the ETag seen after the change (412 when it changed since).
+  undoPlan: (id) => req('GET', `/api/apps/${enc(id)}/undo`),
+  undoApp: (id, etag) => req('POST', `/api/apps/${enc(id)}/undo`, etag ? { etag } : {}),
   // Env history: versions with key names (never values); restore = PATCH env_restore.
   envHistory: (id) => req('GET', `/api/apps/${enc(id)}/env/history`),
   // Notes of an app or a database (kind 'apps' | 'dbs'): Markdown, previous versions kept.

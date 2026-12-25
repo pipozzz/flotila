@@ -4836,6 +4836,15 @@ export async function handle(method, path, body, opts = {}) {
   for (const r of failRules) if (r.re.test(path) || r.re.test(`${method} ${path}`)) { await wait(150); failAs(method, path, r.status) }
   const p = new URL(path, 'http://mock.invalid').pathname
   const key = etagKey(p)
+  let m0
+  if ((m0 = p.match(/^\/api\/apps\/([^/]+)\/undo$/))) { await wait(180); return undoMock(method, decodeURIComponent(m0[1]), body) }
+  // The last change of each app (undo.go reads it from the deploy records).
+  const um = p.match(/^\/api\/apps\/([^/]+?)(\/pause|\/resume)?$/)
+  let undoBefore
+  if (um && ((method === 'PUT' || method === 'PATCH') && !um[2] || method === 'POST' && um[2]) && apps.some((a) => a.id === decodeURIComponent(um[1])) && !(method === 'PATCH' && body?.restarted)) {
+    const id = decodeURIComponent(um[1])
+    undoBefore = { id, kind: um[2] ? um[2].slice(1) : 'patch', before: structuredClone(appDetail(id).app) }
+  }
   if (p === '/api/projects' && method === 'GET') {
     const out = await handleInner(method, path, body, opts)
     return out.map((pr) => ({ ...pr, etag: mockETag(`projects:${pr.name}`) }))
@@ -4857,7 +4866,55 @@ export async function handle(method, path, body, opts = {}) {
   const out = await handleInner(method, path, body, opts)
   if (key && method === 'GET' && out && typeof out === 'object' && !Array.isArray(out)) return { ...out, etag: mockETag(key) }
   if (key && (method === 'PUT' || method === 'PATCH' || method === 'DELETE')) mockVersions[key] = (mockVersions[key] ?? 1) + 1
+  if (undoBefore && !out?.approval) {
+    const k = `apps:${undoBefore.id}`
+    if (undoBefore.kind !== 'patch') mockVersions[k] = (mockVersions[k] ?? 1) + 1
+    undoLast[undoBefore.id] = { ...undoBefore, at: new Date().toISOString(), etag: mockETag(k) }
+    return { ...out, etag: mockETag(k) }
+  }
   return out
+}
+
+// Undo (undo.go): the change before the app's newest one comes back,
+// unless the app changed since (its ETag moved).
+const undoLast = {}
+function undoDiff(from, to) {
+  const out = []
+  const show = (v) => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
+  for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    if (['id', 'name', 'project', 'environment', 'services', 'paused', 'paused_counts', 'resumed', 'build'].includes(k)) continue
+    if (JSON.stringify(from[k]) !== JSON.stringify(to[k])) out.push({ path: k, kind: from[k] === undefined ? 'added' : to[k] === undefined ? 'removed' : 'changed', from: show(from[k]), to: show(to[k]) })
+  }
+  for (const sv of to.services ?? []) {
+    const was = (from.services ?? []).find((x) => x.name === sv.name)
+    if (!was) { out.push({ path: `services[${sv.name}]`, kind: 'added' }); continue }
+    for (const k of ['count', 'cpu', 'memory_mb', 'domains', 'command']) if (JSON.stringify(was[k]) !== JSON.stringify(sv[k])) out.push({ path: `services[${sv.name}].${k}`, kind: 'changed', from: show(was[k]), to: show(sv[k]) })
+  }
+  for (const sv of from.services ?? []) if (!(to.services ?? []).some((x) => x.name === sv.name)) out.push({ path: `services[${sv.name}]`, kind: 'removed' })
+  return out
+}
+function undoPlanMock(id) {
+  const u = undoLast[id], etag = mockETag(`apps:${id}`), name = id.split('--').pop()
+  if (!u) return { available: false, code: 'none', reason: 'nothing to undo: no change of the app was made in this demo yet', changes: [], etag }
+  if (u.etag !== etag) return { available: false, code: 'changed_since', reason: `app ${name} changed since its last deploy: open the deploy history to see what changed and roll back from there`, changes: [], etag }
+  const cur = appDetail(id).app
+  const action = u.kind === 'pause' ? 'resume' : u.kind === 'resume' ? 'pause' : 'patch'
+  const changes = action === 'resume' ? [{ path: 'paused', kind: 'removed' }] : action === 'pause' ? [{ path: 'paused', kind: 'added' }] : undoDiff(cur, u.before)
+  if (action === 'patch' && !changes.length) return { available: false, code: 'nothing', reason: 'nothing to undo: the last deploy changed no settings', changes: [], etag }
+  return { available: true, action, reverts: { seq: 2, time: u.at, by: 'you', image: cur.image }, to: { seq: 1, time: u.at, image: u.before.image }, changes, etag }
+}
+async function undoMock(method, id, body) {
+  if (!apps.some((a) => a.id === id)) fail(404, 'no such app')
+  const plan = undoPlanMock(id)
+  if (method === 'GET') return plan
+  if (body?.etag && body.etag !== plan.etag) { const msg = `app ${id.split('--').pop()} changed since: nothing was undone; open its deploy history to see what changed and roll back from there`; fail(412, msg, { error: msg, code: 'etag_mismatch', etag: plan.etag }) }
+  if (!plan.available) fail(409, plan.reason, { error: plan.reason, code: plan.code })
+  const u = undoLast[id]
+  delete undoLast[id]
+  if (plan.action === 'patch') putApp(id, u.before)
+  else await handleInner('POST', `/api/apps/${encodeURIComponent(id)}/${plan.action}`, {})
+  mockVersions[`apps:${id}`] = (mockVersions[`apps:${id}`] ?? 1) + 1
+  return { app: id, action: plan.action, status: 'undone', reverts: plan.reverts, to: plan.to, changes: plan.changes, etag: mockETag(`apps:${id}`) }
 }
 
 async function handleInner(method, path, body, { raw, signal, token } = {}) {

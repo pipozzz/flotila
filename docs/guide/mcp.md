@@ -69,6 +69,7 @@ gets.
 | `promote` | deployer | the source environment's images (optionally cpu/memory, missing env keys) to the same apps of another; `dry_run` |
 | `clone_app` | deployer | an app into another environment or project as a new app (domains, env values, links: as the API) |
 | `pause_app`, `resume_app` | deployer | [pause](/guide/pausing) an app (every service to 0, `suspend_cron`) or resume it with its counts |
+| `undo_app` | deployer | [undo](/guide/concepts#undo-the-last-change) the app's last change (`dry_run`: only what would change), refused when it changed since |
 
 `tools/list` only lists what the token's role may use. Each tool is a
 request to the normal API with the agent's token, so the

@@ -483,6 +483,7 @@ flotila deploy -no-cache                             # ... every step again, wit
 flotila deploy -dir . -wait                          # ... or this directory as it is
 flotila rollback                                     # the previous successful build
 flotila rollback 20261210-141501-ab12                # or a given one
+flotila undo                                         # undo the last change (-dry-run: show it)
 ```
 
 `-dir` builds a local directory without a commit or push, with the app's
@@ -493,6 +494,9 @@ and the deployment, and fails when one of them fails; a failed deployment
 prints [why](/guide/concepts#why-a-deploy-failed), a hint and the last log
 lines of the failing instance. `rollback` is for git
 apps; an image app rolls back with `deploy -image` of the earlier tag.
+`undo` puts back what the app's last change replaced (settings, env, scale,
+image, a pause) unless the app changed since; see
+[Undo the last change](/guide/concepts#undo-the-last-change).
 
 Later, at a time ([scheduled deploys](/guide/scheduled-deploys)):
 
