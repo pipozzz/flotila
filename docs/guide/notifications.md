@@ -314,6 +314,38 @@ always reach that user, preferences or not: through the `via` of a
 subscription to them (project `*`), or else by `email`. Other users do not
 get them through preferences; channels that subscribe do.
 
+## In-app inbox
+
+The bell in the UI's header opens what concerns you, with the count of
+unread items in its name; **See all** (or `#/inbox`) is the same list as a
+page. Items come newest first, grouped by day, each linking to its app,
+database, approval, incident or account page. Opening an item marks it
+read; **Mark all read** marks everything read.
+
+The inbox stores nothing of its own: it is a view over the [event
+log](/guide/events) and the records that wait for you. It shows:
+
+- **What waits for you** (on top while it waits): changes you may approve
+  (not yet approved by you), access requests you may decide, and open
+  incidents that paged you and nobody acknowledged yet;
+- **Events you subscribed to** under [Personal
+  notifications](#personal-notifications) (the same projects, events and
+  `only_mine`; `via` and quiet hours do not matter here: the inbox is not
+  a push). Without any subscription, a default: your own deploys
+  (`deploy_failed`, `deploy_succeeded`, `deploy_verified`), approvals and
+  access requests of yours that were decided, your scheduled deploys;
+- **About your account**, always: your API tokens expiring or expired,
+  invites you sent that were accepted, sign-ins from a new device and runs
+  of failed sign-ins.
+
+Only events of projects you can see now are listed. The UI checks every
+30 seconds while the tab is visible and never makes a sound.
+
+What you have read is kept in `flotila/inbox/<user>`: the newest event read
+with **Mark all read**, its time (for what waits), and up to 200 items read
+one by one. The API is `GET /api/me/inbox` and `POST /api/me/inbox/read`
+([reference](/reference/api)); the install token has no inbox.
+
 ## Digests
 
 Instead of following every notification, a team can get a summary of its

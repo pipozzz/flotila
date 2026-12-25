@@ -14,6 +14,8 @@
   import Overview from './routes/Overview.svelte'
   import Users from './routes/Users.svelte'
   import Account from './routes/Account.svelte'
+  import Inbox from './routes/Inbox.svelte'
+  import InboxBell from './components/InboxBell.svelte'
   import CliAuth from './routes/CliAuth.svelte'
   import Notifications from './routes/Notifications.svelte'
   import LogSearch from './routes/LogSearch.svelte'
@@ -319,6 +321,7 @@
           {/if}
         </span>
         <button type="button" onclick={() => (paletteOpen = true)} class="btn-ghost lg:hidden" aria-label="Search"><Icon name="search" /></button>
+        <InboxBell />
       </header>
 
       {#if sys.readOnly}
@@ -447,6 +450,8 @@
           {#key cur.project}<Project project={cur.project} section={cur.section} card={cur.card} />{/key}
         {:else if cur.name === 'account'}
           <Account />
+        {:else if cur.name === 'inbox'}
+          <Inbox />
         {:else if cur.name === 'cliAuth'}
           {#key cur.code}<CliAuth code={cur.code} />{/key}
         {:else if cur.name === 'db'}

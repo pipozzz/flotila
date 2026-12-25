@@ -310,6 +310,7 @@
     out.push(
       ...fleet.projects.filter((p) => can.admin(p.name)).map((p) => nav('settings', `Project settings: ${p.name}`, href.project(p.name))),
       nav('key', 'Account and API tokens', href.account()),
+      nav('bell', 'Inbox', href.inbox()),
       // Sections and cards of project settings: found by typing only.
       ...settingsPages(fleet.projects.filter((p) => can.admin(p.name)).map((p) => p.name)),
     )

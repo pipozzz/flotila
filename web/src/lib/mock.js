@@ -4700,6 +4700,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (!/^flt_\w{8,}$/.test(token)) throw Object.assign(new Error('unauthorized'), { status: 401 })
     signedIn = true; return { ...structuredClone(me), via: 'token' }
   }
+  if (p.startsWith('/api/me/inbox')) { const r = inboxMock(method, p, body); if (r !== undefined) return r }
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
   // A fresh cluster runs neither central logs nor tracing (as the server answers then).
   if (freshMock && (p === '/api/logs' || p === '/api/logs/tail')) fail(503, 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)')
@@ -8268,4 +8269,38 @@ function mockAccessReview(project, method, sub, body, csv, raw) {
   const d = due()
   return { project, rows: structuredClone(rows), counts, kinds, last_review: rec.reviews[0] ?? null, reviews: structuredClone(rec.reviews), every_days: rec.every_days,
     ...(d ? { due_at: d } : {}), overdue: !!d && Date.parse(d) <= Date.now(), generated: new Date().toISOString() }
+}
+
+// ---- the in-app inbox (GET /api/me/inbox, POST /api/me/inbox/read) ----
+// What waits for peter (approvals, the incident that paged them) and the
+// events of their own doing, newest first; read state kept in memory.
+const inboxRead = new Set()
+let inboxAllAt = 0
+function inboxItems() {
+  if (freshMock) return []
+  const at = (min) => new Date(Date.now() - min * 60e3).toISOString()
+  const items = [
+    { id: 'incident/shop--inc-7f3a91c2', time: at(7), kind: 'incident_paged', project: 'shop', name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', link: '#/incidents/shop--inc-7f3a91c2', waiting: true },
+    { id: 'approval/ap-5b20e7c1d9aa', time: at(6), kind: 'approval_waiting', project: 'shop', name: 'shop--production--web', detail: 'deploy build 20261219-101500-4f2a of shop/production/web in production, asked by git push', link: '#/approvals', waiting: true },
+    { id: 'approval/ap-3f9c21a0b7d4', time: at(24), kind: 'approval_waiting', project: 'shop', name: 'shop--production--api', detail: 'update app shop/production/api in production, asked by dana', link: '#/approvals', waiting: true },
+    { id: 'e1042', seq: 1042, time: at(41), kind: 'deploy_failed', project: 'shop', name: 'shop--staging--web', detail: 'deployment failed: task "app" failed its health check 3 times (GET /healthz: 503)', link: '#/apps/shop--staging--web' },
+    { id: 'e1037', seq: 1037, time: at(95), kind: 'deploy_succeeded', project: 'shop', name: 'shop--production--web', detail: 'version 14 healthy: ghcr.io/acme/shop:1.14.2', link: '#/apps/shop--production--web' },
+    { id: 'e1019', seq: 1019, time: at(60 * 5), kind: 'token_expiring', name: 'peter', detail: 'API token "ci-deploy" of peter expires in 7 days', link: '#/account' },
+    { id: 'e998', seq: 998, time: at(60 * 26), kind: 'approval_decided', project: 'shop', name: 'shop--production--worker', detail: 'change app shop/production/worker in production: approved (jana, admin; asked by peter): after the sale', link: '#/approvals' },
+    { id: 'e981', seq: 981, time: at(60 * 30), kind: 'invite_accepted', name: 'marek', detail: 'marek accepted the invite of peter (marek@example.com) with a password, as deployer in shop.', link: '#/users' },
+    { id: 'e955', seq: 955, time: at(60 * 52), kind: 'deploy_verified', project: 'blog', name: 'blog--production--ghost', detail: 'verification passed: 3 checks over 5m', link: '#/apps/blog--production--ghost' },
+  ]
+  return items.map((it) => ({ ...it, read: inboxRead.has(it.id) || Date.parse(it.time) <= inboxAllAt || (!it.waiting && it.seq < 1000) }))
+}
+function inboxMock(method, p, body) {
+  if (p === '/api/me/inbox/read' && method === 'POST') {
+    if (!body?.all && !body?.ids?.length) fail(422, 'ids or all')
+    if (body.all) { inboxAllAt = Date.now(); inboxRead.clear() } else body.ids.forEach((id) => inboxRead.add(id))
+    return { unread: inboxItems().filter((it) => !it.read).length }
+  }
+  if (p === '/api/me/inbox') {
+    const items = inboxItems()
+    return { items, next: 0, unread: items.filter((it) => !it.read).length, latest: freshMock ? 0 : 1042, available: true }
+  }
+  return undefined
 }

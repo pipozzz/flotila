@@ -63,6 +63,23 @@ one and it shows in the sidebar while you are there, marked "not set up"
 there. What your role may open is unchanged: the Admin section is for
 admins only.
 
+## Inbox
+
+The bell at the right of the header is your inbox: its name says how many
+items are unread ("Inbox, 3 unread"), a dot with the count shows it. It
+opens a panel with the newest items: first what waits for you (approvals
+you may give, access requests to decide, incidents that paged you), then
+events grouped by day, each a link to its app, database, approval,
+incident or account page. Opening an item marks it read; **Mark all read**
+marks everything; **See all** opens the whole list at `#/inbox` with older
+events on demand. The panel is a dialog: focus moves in, Tab stays inside,
+Escape or a click outside closes it and focus returns to the bell.
+
+It checks every 30 seconds while the tab is visible and never makes a
+sound. What it lists follows your [personal
+notifications](/guide/notifications#in-app-inbox) (or a default of your own
+deploys without any); the command palette finds it as **Inbox**.
+
 ## Project settings
 
 A project's settings (the gear on an environment's page, for the project's
@@ -156,7 +173,8 @@ them pixel by pixel with the baselines committed in
 `test/ui/visual/baseline/`: the pages of the sidebar plus an app, a
 database, the app form and Setup on a fresh cluster (`?mock&fresh`), in
 light and dark at 1440 px and in light at 390 px (the main pages in dark
-too), 81 PNGs of about 7.7 MB at device scale 1.
+too), 98 PNGs of about 9.6 MB at device scale 1. The inbox panel is shot open
+(`inbox-panel`: a page's `click` opens it before the shot).
 
 ```sh
 (cd web && npm ci && npm run build)

@@ -235,8 +235,8 @@ func inviteGrants(inv *store.Invite) string {
 	return s
 }
 
-// inviteEvent records e (by: who caused it) and sends it to the channels
-// that subscribe to it.
+// inviteEvent records e (by: the inviter, whom both events concern) and
+// sends it to the channels that subscribe to it.
 func (s *Server) inviteEvent(e event, by string) {
 	s.emit(store.Event{Time: e.Time, Type: e.Event, Name: e.Name, User: by, Detail: e.Detail})
 	go func() {
@@ -529,7 +529,7 @@ func (s *Server) invited(r *http.Request, inv *store.Invite, u *auth.User, how s
 	s.audit(u.Name, "CREATE-USER", r, http.StatusOK, "invite "+inv.ID+" from "+inv.By+" accepted with "+how)
 	now := time.Now().UTC()
 	s.inviteEvent(event{Key: "invite/" + inv.ID + "/accepted", Event: "invite_accepted", Name: u.Name, Time: now,
-		Detail: fmt.Sprintf("%s accepted the invite of %s (%s) with %s, as %s.", u.Name, inv.By, inviteLabel(inv), how, inviteGrants(inv))}, u.Name)
+		Detail: fmt.Sprintf("%s accepted the invite of %s (%s) with %s, as %s.", u.Name, inv.By, inviteLabel(inv), how, inviteGrants(inv))}, inv.By)
 }
 
 // acceptInviteSSO makes the account of an invite accepted with single

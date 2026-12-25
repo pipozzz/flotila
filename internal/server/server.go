@@ -315,6 +315,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/me/contacts/test", s.need(V, s.testContacts))
 	mux.HandleFunc("GET /api/me/notifications", s.need(V, s.getNotifyPrefs))
 	mux.HandleFunc("PUT /api/me/notifications", s.need(V, s.putNotifyPrefs))
+	mux.HandleFunc("GET /api/me/inbox", s.need(V, s.getInbox))            // the in-app inbox (inbox.go)
+	mux.HandleFunc("POST /api/me/inbox/read", s.need(V, s.markInboxRead)) // {"ids"} or {"all":true}
 	mux.HandleFunc("GET /api/me/oncall/calendar", s.need(V, s.getMyCalendarFeed))
 	mux.HandleFunc("POST /api/me/oncall/calendar", s.need(V, s.createMyCalendarFeed))
 	mux.HandleFunc("DELETE /api/me/oncall/calendar", s.need(V, s.deleteMyCalendarFeed))

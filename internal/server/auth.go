@@ -382,7 +382,8 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 			addAuditNote(r, "break glass: "+id.breakGlass)
 		}
 		h(sw, r)
-		if !readOnlyAllowed(r) || r.URL.Path == "/api/system/restore" { // not plans and dry runs
+		// Not plans and dry runs, nor marking the inbox read (a read receipt).
+		if (!readOnlyAllowed(r) || r.URL.Path == "/api/system/restore") && r.URL.Path != "/api/me/inbox/read" {
 			s.audit(id.Name, r.Method, r, cmp.Or(sw.code, http.StatusOK), "via "+id.Via+auditNote(r))
 		}
 	}
@@ -975,6 +976,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.DeleteNotifyPrefs(name); err != nil {
 		slog.Warn("users: notification preferences not removed", "user", name, "err", err)
+	}
+	if err := s.store.DeleteInbox(name); err != nil {
+		slog.Warn("users: inbox state not removed", "user", name, "err", err)
 	}
 	if _, err := s.store.DeleteCalendarFeedsOf(name); err != nil {
 		slog.Warn("users: on-call calendar feed not removed", "user", name, "err", err)
