@@ -1,12 +1,15 @@
 <script>
   // Create or edit an uptime check (modal). onsaved(check) after a save.
+  import { untrack } from 'svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
-  import CheckSteps, { blankStep, fromSteps, toSteps, stepErrors } from './CheckSteps.svelte'
+  import CheckSteps, { blankStep, fromSteps, toSteps, stepErrors, sensitive } from './CheckSteps.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { useDraft } from '../lib/drafts.svelte.js'
+  import DraftBanner from './DraftBanner.svelte'
 
   let { open = $bindable(false), check = null, onsaved } = $props()
 
@@ -95,16 +98,31 @@
     if (https) Object.assign(body, { ignore_tls: f.ignoreTLS, cert_expiry_days: +f.certDays })
     try {
       const c = await api.putCheck(id, body)
+      draft.clear()
       toast(check ? `Saved ${f.name}` : `Check ${f.name} added`)
       open = false
       onsaved?.(c)
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
   }
+
+  // A draft while the dialog is open and edited (#733), kept when it is
+  // closed without saving; secret header values and secret bodies stay out.
+  const draft = useDraft({
+    form: 'check', id: untrack(() => check?.id ?? ''), ready: () => open,
+    secrets: 'secret header values or request bodies',
+    snapshot: () => ({ ...f, steps: f.steps.map((st) => ({ ...st,
+      headers: st.headers.map((h) => (h.secret || sensitive(h.name) ? { ...h, value: '' } : h)),
+      body: st.bodySecret ? '' : st.body })) }),
+    restore: (d) => {
+      f = { ...f, ...d, ...(check ? { project: f.project, name: f.name } : {}) }
+    },
+  })
 </script>
 
 <Modal bind:open wide title={check ? `Edit ${check.name}` : 'New uptime check'}>
   {#snippet children()}
-    <form id="check-form" class="grid gap-5 text-ink" onsubmit={save} novalidate>
+    <form id="check-form" class="grid gap-5 text-ink" onsubmit={save} novalidate {@attach draft.track}>
+      <DraftBanner {draft} kind="check" class="" />
       {#if !check}
         <div class="grid gap-4 sm:grid-cols-2">
           <Field label="Project" id="c-proj" error={tried ? errs.project : ''} hint="Who sees it, and which status pages can show it.">

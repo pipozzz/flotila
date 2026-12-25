@@ -56,6 +56,8 @@
   import { href, go } from '../lib/router.svelte.js'
   import { nameError, domainRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { useDraft } from '../lib/drafts.svelte.js'
+  import DraftBanner from '../components/DraftBanner.svelte'
   import { settingsSections, settingsSection, sectionOfCard } from '../lib/projectSettings.js'
 
   let { project, section = '', card = '', app = '' } = $props()
@@ -288,6 +290,7 @@
     try {
       await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}), ...(dataList().length ? { data: dataList() } : {}), ...(branchList().length ? { branches: branchList(), max_branches: pvMaxBranches } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
       pvTried = false
+      pvDraft.clear()
     } catch (e) { toast(e.message, 'bad') } finally { pvBusy = false }
   }
 
@@ -300,6 +303,15 @@
     try { await api.deleteProject(project); await refresh(); toast(`Project ${project} deleted`); delPOpen = false; go(href.overview()) }
     catch (e) { toast(e.message, 'bad') } finally { delPBusy = false }
   }
+
+  // A draft of the previews card while it is edited (#733); moving between
+  // the settings' sections keeps the page, so only leaving it asks.
+  const pvDraft = useDraft({
+    form: 'project-previews', id: untrack(() => project), etag: () => p?.etag ?? '', ready: () => !!p,
+    keep: (h) => h.split('?')[0].startsWith(href.project(project)),
+    snapshot: () => ({ pvOn, pvFrom, pvDomain, pvMax, pvSleep, pvBranches, pvMaxBranches, pvData, pvVol }),
+    restore: (d) => { ({ pvOn, pvFrom, pvDomain, pvMax, pvSleep, pvBranches, pvMaxBranches, pvData, pvVol } = { pvOn, pvFrom, pvDomain, pvMax, pvSleep, pvBranches, pvMaxBranches, pvData, pvVol, ...d }) },
+  })
 </script>
 
 {#if !p}
@@ -474,7 +486,8 @@
         </div>
       {:else if sec.id === 'previews'}
         <div id="ps-previews" class="scroll-mt-16">
-          <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">
+          <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv" {@attach pvDraft.track}>
+            <DraftBanner draft={pvDraft} kind="project" class="mb-4" />
             <div class="flex items-start gap-4">
               <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
               <div class="min-w-0 flex-1">

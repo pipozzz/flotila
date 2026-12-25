@@ -91,7 +91,33 @@ function parse(h) {
 }
 
 export const route = $state({ current: parse(location.hash) })
-addEventListener('hashchange', () => { route.current = parse(location.hash); window.scrollTo({ top: 0 }) })
+// Leave guards (#733): a form with unsaved changes registers one; a hash
+// change it objects to is undone (the address goes back without a new
+// history entry) and leave.pending holds the target until LeaveGuard's
+// dialog answers Leave (leaveNow) or Stay (stay).
+const guards = new Set()
+export const leave = $state({ pending: '' })
+export function guardLeave(fn) { guards.add(fn); return () => guards.delete(fn) }
+let shown = location.hash, pass = false
+addEventListener('hashchange', () => {
+  const next = location.hash
+  if (!pass && [...guards].some((g) => g(next))) {
+    history.replaceState(history.state, '', shown || location.pathname + location.search)
+    leave.pending = next
+    return
+  }
+  pass = false
+  shown = next
+  route.current = parse(next); window.scrollTo({ top: 0 })
+})
+export function leaveNow() {
+  const to = leave.pending
+  leave.pending = ''
+  if (!to || to === location.hash) return
+  pass = true
+  location.hash = to
+}
+export function stay() { leave.pending = '' }
 
 export const href = {
   overview: () => '#/',

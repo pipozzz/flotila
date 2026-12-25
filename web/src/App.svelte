@@ -6,6 +6,7 @@
   import ThemeToggle from './components/ThemeToggle.svelte'
   import CommandPalette from './components/CommandPalette.svelte'
   import Toasts from './components/Toasts.svelte'
+  import LeaveGuard from './components/LeaveGuard.svelte'
   import TwoFactorRequired from './components/TwoFactorRequired.svelte'
   import ReauthDialog from './components/ReauthDialog.svelte'
   import ErrorState from './components/ErrorState.svelte'
@@ -435,7 +436,7 @@
         {:else if cur.name === 'templates'}
           <Templates deploy={cur.deploy} />
         {:else if cur.name === 'tplDeploy'}
-          {#key cur.project + '/' + cur.env}<TemplateDeploy project={cur.project} env={cur.env} template={cur.template} />{/key}
+          {#key cur.project + '/' + cur.env + '/' + (cur.template ?? '')}<TemplateDeploy project={cur.project} env={cur.env} template={cur.template} />{/key}
         {:else if cur.name === 'rolloutForm' && can.deployAny()}
           <RolloutForm />
         {:else if cur.name === 'logs'}
@@ -463,6 +464,7 @@
     </div>
   </div>
   <CommandPalette bind:open={paletteOpen} onlogout={logout} />
+  <LeaveGuard />
 {/if}
 <ReauthDialog />
 <Toasts />

@@ -6,6 +6,8 @@
   // Create or edit a database. Engine and name are fixed after creation.
   import Icon from '../components/Icon.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
+  import DraftBanner from '../components/DraftBanner.svelte'
+  import { useDraft } from '../lib/drafts.svelte.js'
   import Field from '../components/form/Field.svelte'
   import Stepper from '../components/form/Stepper.svelte'
   import Choice from '../components/form/Choice.svelte'
@@ -286,6 +288,7 @@
     try {
       const res = await api.putDB(target, b, editing ? etag || undefined : undefined)
       conflict = false
+      draft.clear()
       toast(editing ? 'Saved' : res?.approval ? 'Waiting for approval: the database is created once it is approved' : 'Creating database…')
       if (res?.warning) toast(res.warning, 'bad', 8000)
       for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
@@ -314,6 +317,7 @@
   }
   function reload() {
     conflict = false; tried = false; serverError = ''
+    draft.reset()
     loadDB()
     toast(`Reloaded ${name}: the form shows the current version`)
   }
@@ -378,6 +382,18 @@
     return out
   })
   const pickSetting = (x) => { if (x.grp) dbOpen[x.grp] = true }
+
+  // A draft of the form while it is edited (#733); the form holds no
+  // secret values (flotila generates the passwords).
+  const draft = useDraft({
+    form: 'db', id: id ?? `new:${where.project}/${where.environment}`, etag: () => etag, ready: () => !loading && !loadError,
+    snapshot: () => ({ name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop }),
+    restore: (d) => {
+      const cur = { name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop }
+      ;({ name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop } = { ...cur, ...d })
+      if (editing) { name = cur.name; kind = cur.kind } // fixed once created
+    },
+  })
 </script>
 
 {#if loadError}
@@ -385,7 +401,7 @@
 {:else if loading}
   <Skeleton rows={4} h="h-14" />
 {:else}
-<form onsubmit={save} novalidate class="mx-auto max-w-3xl">
+<form onsubmit={save} novalidate class="mx-auto max-w-3xl" {@attach draft.track}>
   <div class="animate-rise">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
@@ -396,6 +412,7 @@
     <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
     <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password (or keys); linked apps get them automatically.</p>
   </div>
+  <DraftBanner {draft} kind="database" />
 
   <div class="mt-6 max-w-sm">
     <SettingSearch items={searchItems} onpick={pickSetting} id="db-setting-search" placeholder="Find a setting: replicas, pooler, masking…" />
