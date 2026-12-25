@@ -461,6 +461,16 @@ GET    /api/system/rerender      platform jobs re-rendered after an upgrade (adm
 POST   /api/system/rerender      re-render every backup, drill and WAL job now: re-registers those
                                  this version renders otherwise (spec hash in meta flotila.spec);
                                  → the same view (409 while another replica runs it)
+GET    /api/job-drift            jobs flotila renders changed outside flotila (admin):
+                                 {"tracked", "drifted":[{"id","namespace","job","kind" (app, cron,
+                                 db, platform),"owner","project","drift":{"seen","hash","version",
+                                 "index","submitted","token" (Nomad token accessor),"base" (the
+                                 version compared with),"changes":[{"path","type","old","new"}]},
+                                 "known":[{"hash","index","version","at","by"}]}]}
+POST   /api/job-drift/{id}/restore  register flotila's version of the job again through the save
+                                 path (admin); 404 when it has not drifted; job_drift_restored
+POST   /api/job-drift/{id}/accept   keep the changed version as known (admin, recent sign-in);
+                                 job_drift_accepted
 GET    /api/projects             with environments and app/database counts; "branch_previews":
                                  {"<env>":{"branch","repo","created"}} for branch previews;
                                  "etag" per project (for If-Match)

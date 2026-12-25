@@ -7,6 +7,7 @@
   import Field from '../components/form/Field.svelte'
   import TerminalSessions from '../components/TerminalSessions.svelte'
   import AnomalyFindings from '../components/AnomalyFindings.svelte'
+  import JobDrift from '../components/JobDrift.svelte'
   import LicenseOverview from '../components/LicenseOverview.svelte'
   import MoreRows from '../components/MoreRows.svelte'
   import { debounced, paged } from '../lib/lists.svelte.js'
@@ -187,5 +188,5 @@
       {#if can.admin()}<div class="mt-4 flex justify-end"><button class="btn-primary" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button></div>{/if}
     </form>
   {/if}
-  {#if can.admin()}<AnomalyFindings /><TerminalSessions />{/if}
+  {#if can.admin()}<AnomalyFindings /><JobDrift /><TerminalSessions />{/if}
 </div>

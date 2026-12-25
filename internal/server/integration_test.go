@@ -24506,6 +24506,87 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("job drift", func(t *testing.T) {
+		root.t = t
+		// The app's job was recorded when flotila registered it; the loop
+		// finds nothing to report.
+		later := func() { // past the grace for a registration being recorded
+			if err := s.jobDriftOnce(time.Now().UTC().Add(2 * time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		later()
+		drifted := func() map[string]any {
+			for _, x := range get(root.must(200, "GET", "/api/job-drift", nil), "drifted").([]any) {
+				if m := x.(map[string]any); m["job"] == appID {
+					return m
+				}
+			}
+			return nil
+		}
+		if d := drifted(); d != nil {
+			t.Fatalf("drift before any change: %v", d)
+		}
+		// Someone with Nomad access changes the job.
+		outside := func(key string) {
+			job, _, err := s.nomad.Jobs().Info(appID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job.Meta == nil {
+				job.Meta = map[string]string{}
+			}
+			job.Meta[key] = "outside"
+			if _, _, err := s.nomad.Jobs().Register(job, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		outside("it_drift")
+		later()
+		d := drifted()
+		if d == nil || !strings.Contains(fmt.Sprint(get(d, "drift", "changes")), "it_drift") || get(d, "drift", "base") == nil {
+			t.Fatalf("drift not reported: %v", d)
+		}
+		if c := s.checkJobDrift(); c.Status != "fail" || !slices.Contains(c.Items, appID) {
+			t.Fatalf("health check %+v", c)
+		}
+		if obs, err := s.driftObservations(map[string]workloadRef{}); err != nil || !strings.Contains(fmt.Sprint(obs), appID) {
+			t.Fatalf("alert observations %v %v", obs, err)
+		}
+		// Accept: known from now on.
+		root.must(404, "POST", "/api/job-drift/0123/accept", nil)
+		id := fmt.Sprint(get(d, "id"))
+		root.must(200, "POST", "/api/job-drift/"+id+"/accept", nil)
+		later()
+		if d := drifted(); d != nil {
+			t.Fatalf("accepted drift reported again: %v", d)
+		}
+		// Changed again, then restored: flotila's version is registered.
+		outside("it_drift_2")
+		later()
+		if drifted() == nil {
+			t.Fatal("second drift not reported")
+		}
+		root.must(200, "POST", "/api/job-drift/"+id+"/restore", nil)
+		job, _, err := s.nomad.Jobs().Info(appID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := job.Meta["it_drift_2"]; ok {
+			t.Fatal("the restore kept the change")
+		}
+		later()
+		if d := drifted(); d != nil {
+			t.Fatalf("drift after the restore: %v", d)
+		}
+		s.flushEvents()
+		for _, typ := range []string{"job_drift_restored", "job_drift_accepted"} {
+			if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type="+typ, nil)); !strings.Contains(ev, appID) {
+				t.Fatalf("no %s event: %v", typ, ev)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

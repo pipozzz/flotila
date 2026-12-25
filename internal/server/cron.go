@@ -66,9 +66,11 @@ func (s *Server) registerCron(a *app.App) error {
 		return err
 	}
 	for _, c := range a.Cron {
-		if _, _, err := s.nomad.Jobs().Register(render.CronJob(a, c), nil); err != nil {
+		job := render.CronJob(a, c)
+		if _, _, err := s.nomad.Jobs().Register(job, nil); err != nil {
 			return fmt.Errorf("cron %s: %w", c.Name, err)
 		}
+		s.noteJob(defaultNS, *job.ID, "cron", a.ID)
 	}
 	return nil
 }

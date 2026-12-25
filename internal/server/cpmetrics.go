@@ -164,6 +164,7 @@ var cpLoops = map[string]*cpLoop{
 	"metrics-token":        {prefixes: []string{"metrics token"}},
 	"rerender":             {prefixes: []string{"rerender"}, lease: "rerender"},
 	"backup-repos":         {prefixes: []string{"backup repositories"}, lease: "backup-repos"},
+	"job-drift":            {prefixes: []string{"job drift"}, lease: "job-drift"},
 	"node-maintenance":     {prefixes: []string{"node maintenance"}},
 	"network-isolation":    {prefixes: []string{"network isolation"}, lease: "cluster/netiso"},
 	"scheduled-deploys":    {prefixes: []string{"scheduled deploy"}, lease: "scheduled-deploys"},

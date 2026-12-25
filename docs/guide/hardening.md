@@ -33,6 +33,8 @@ The [security model](/reference/security-model) says what these protect against.
    on nodes set up before it turned them off.
 10. [Harden the apps' containers](#app-containers): a read-only root
     filesystem, dropped capabilities and no-new-privileges.
+11. Send the `job_drift` alert to a channel someone reads: it reports
+    [jobs changed outside flotila](#jobs-changed-outside-flotila).
 
 ## The root token
 
@@ -383,6 +385,50 @@ scripts, which it needs.
 
 A reverse proxy or CDN in front of the control plane should pass these
 headers through unchanged.
+
+## Jobs changed outside flotila
+
+Anyone with Nomad access (a management token, a token with `submit-job`
+in a namespace) can change a job flotila runs: another image, an extra
+task, a different command. flotila notices.
+
+Each time flotila registers a job it renders from a record (an app's job,
+its cron entries, a database's job, the backup, WAL and drill jobs,
+CrowdSec's jobs), it reads the job back from Nomad and keeps a hash of
+it, in `flotila/job-specs/`. Every minute one replica looks at the jobs
+whose modify index moved and hashes them again. A job whose hash is none
+of the last ten flotila registered has been changed outside flotila:
+
+- the `job_drift` [alert](/guide/notifications#alerts) fires, scoped to
+  the app's or database's project (platform jobs have no project), and
+  is in the [event log](/guide/events);
+- the **Jobs changed outside flotila** card on the Security page lists the
+  job with its Nomad version, when it was submitted, the accessor ID of
+  the Nomad token that submitted it (when Nomad recorded one) and Nomad's
+  diff against the newest version flotila registered;
+- the `job_drift` [health check](/guide/cluster#health-checks) (and `flotila
+  doctor`) fails.
+
+What Nomad changes by itself is not drift: instance counts (the
+autoscaler, scaling), stopping a job, and an auto-revert to a version
+flotila registered. A job registered less than 90 seconds ago is
+looked at on the next run. A job flotila tracks for the first time (after
+an upgrade to a release with this check) is taken as it is.
+
+Two answers, both for admins:
+
+- **Restore** registers flotila's version again through the same path a
+  save takes (an app is deployed, a database's job registered, a backup
+  job synced), replacing the change. The `job_drift_restored` event names
+  who did it.
+- **Accept** keeps the changed version: it counts as one flotila knows
+  from now on (`job_drift_accepted`). It asks for a recent sign-in. The
+  next save of the app or database registers flotila's rendering again
+  and replaces it, so a change worth keeping belongs in the record.
+
+The control plane needs no more Nomad rights for this than it has: it
+reads the jobs in `default` and `flotila-system`; jobs in `flotila-ops`
+(the snapshot job) are not looked at.
 
 ## Also worth doing
 

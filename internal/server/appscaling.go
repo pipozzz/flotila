@@ -47,8 +47,17 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 	return resp, err
 }
 
-// registerApp registers the app's job, keeping autoscaled counts.
+// registerApp registers the app's job, keeping autoscaled counts, and
+// records it as flotila's version (jobdrift.go).
 func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
+	resp, err := s.registerAppJob(a)
+	if err == nil {
+		s.noteJob(defaultNS, a.ID, "app", a.ID)
+	}
+	return resp, err
+}
+
+func (s *Server) registerAppJob(a *app.App) (*api.JobRegisterResponse, error) {
 	if (a.HasFiles() && a.FilesResolved == nil) || (a.DerivedEnv() && a.Resolved == nil) {
 		// Registered without deployApp (volume restores): the config files'
 		// items and the resolved env (a service's own env, groups) must

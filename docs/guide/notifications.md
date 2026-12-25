@@ -63,7 +63,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 ([scheduled deploys](/guide/scheduled-deploys)), `pipeline_promoted`, `pipeline_held`
 ([release pipelines](/guide/promote#release-pipelines))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `dns_record_failed`, `log_match`, `metric`), and
+`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `dns_record_failed`, `job_drift`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -430,6 +430,7 @@ alerts.
 | `cron_missed` | a [cron entry](/guide/cron#alerts) with a `grace` started no run within it after a scheduled time (suspended entries and paused apps are not judged) | at once |
 | `cron_slow` | the newest run of a [cron entry](/guide/cron#alerts) with a `max_duration` takes, or took, longer | at once |
 | `backup_check_failed` | the newest [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) failed (resolved by one that succeeds) | at once |
+| `job_drift` | a job flotila renders was [changed outside flotila](/guide/hardening#jobs-changed-outside-flotila) (resolved by Restore, Accept or the next save) | at once |
 | `dns_record_failed` | a domain with [managed DNS records](/guide/domains#managed-dns-records) has A records flotila did not create, or the provider refuses changes (resolved when the name is in sync or no longer managed) | 10 min |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 | `metric` | a value of an app's own Prometheus metrics: a metric, a function and a window, at or above the threshold or below it ([metric rules](/guide/app-metrics#alert-rules); no built-in rule) | the rule's threshold, for 5 minutes |

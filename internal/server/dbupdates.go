@@ -520,6 +520,7 @@ func (s *Server) registerDB(d *app.Database) (uint64, error) {
 	if _, _, err := s.nomad.Jobs().Register(render.DBJob(d), nil); err != nil {
 		return 0, err
 	}
+	s.noteJob(defaultNS, d.ID, "db", d.ID)
 	job, _, err := s.nomad.Jobs().Info(d.ID, nil)
 	if err != nil {
 		return 0, err

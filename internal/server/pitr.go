@@ -303,6 +303,8 @@ func (s *Server) reconcilePITR() {
 		}
 		if _, _, err := s.nomad.Jobs().Register(render.DBJob(d), nil); err != nil {
 			slog.Warn("pitr: start database", "db", d.ID, "err", err)
+		} else {
+			s.noteJob(defaultNS, d.ID, "db", d.ID)
 		}
 		if err := s.syncDBBackup(d); err != nil {
 			slog.Warn("pitr: backups", "db", d.ID, "err", err)

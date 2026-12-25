@@ -87,6 +87,8 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	// Backups.
 	"PUT /api/backups/repository":                      nil,
 	"POST /api/backups/repositories/{repo}/rotate-key": nil,
+	// Keeping a job someone changed outside flotila (jobdrift.go).
+	"POST /api/job-drift/{id}/accept": nil,
 }
 
 // purgeRequest: a delete that skips the trash or removes the data too.

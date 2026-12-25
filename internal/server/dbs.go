@@ -489,6 +489,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	s.noteJob(defaultNS, d.ID, "db", d.ID)
 	slog.Info("db deployed", "db", d.ID, "kind", d.Kind, "eval", resp.EvalID)
 	out := map[string]any{"db": d.ID, "eval_id": resp.EvalID}
 	if warning != "" {
@@ -663,7 +664,9 @@ func (s *Server) syncDBBackupJob(d *app.Database) error {
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), vars); err != nil {
 		return err
 	}
-	_, _, err = s.nomad.Jobs().Register(render.Stamp(render.DBBackupJob(d)), sysW)
+	if _, _, err = s.nomad.Jobs().Register(render.Stamp(render.DBBackupJob(d)), sysW); err == nil {
+		s.noteJob(render.SystemNamespace, id, "platform", d.ID)
+	}
 	return err
 }
 
@@ -684,7 +687,9 @@ func (s *Server) syncWAL(d *app.Database) error {
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), map[string]string{"PASSWORD": pw}); err != nil {
 		return err
 	}
-	_, _, err = s.nomad.Jobs().Register(render.Stamp(render.WALJob(d)), sysW)
+	if _, _, err = s.nomad.Jobs().Register(render.Stamp(render.WALJob(d)), sysW); err == nil {
+		s.noteJob(render.SystemNamespace, id, "platform", d.ID)
+	}
 	return err
 }
 
