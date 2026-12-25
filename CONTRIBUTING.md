@@ -17,6 +17,20 @@ go test ./...                             # unit tests (also runs the fuzz seeds
 test/integration/run.sh                   # API end to end on a dev Nomad + Consul
 ```
 
+## Screenshots
+
+The UI screenshots on the docs home page
+(`docs/public/screenshots/<page>-<light|dark>.webp`) are shot from the demo
+data (`?mock`) by headless Chrome. Retake them after a UI change that shows
+on those pages, and look at them before committing:
+
+```sh
+(cd web && npm ci && npm run build) && node docs/brand/screenshots.mjs
+```
+
+`CHROME` names the browser binary; page names as arguments shoot only
+those. See `docs/brand/README.md`.
+
 ## Template images
 
 The built-in templates (`internal/templates/builtin/*.yaml`) pin image
