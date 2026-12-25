@@ -141,6 +141,7 @@ func (s *Server) runHealthChecks(parent context.Context) *healthReport {
 		func() []healthCheck { return []healthCheck{s.checkWraparound()} },
 		func() []healthCheck { return []healthCheck{s.checkComponents(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkRerender()} },
+		func() []healthCheck { return []healthCheck{s.checkJobDrift()} },
 		func() []healthCheck { return []healthCheck{s.checkRegistry(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkToken(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkTwoFactor()} },

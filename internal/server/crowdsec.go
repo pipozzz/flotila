@@ -317,6 +317,7 @@ func (s *Server) applyCrowdSec(c *store.CrowdSec) error {
 		if _, _, err := s.nomad.Jobs().Register(j, sysNS); err != nil {
 			return fmt.Errorf("run %s: %w", *j.ID, err)
 		}
+		s.noteJob(render.SystemNamespace, *j.ID, "platform", "crowdsec")
 	}
 	// The edge uses the bouncer once the LAPI is healthy (Consul).
 	if err := s.store.SetEdgeVar(crowdsecEdgeItem, c.BouncerKey); err != nil {

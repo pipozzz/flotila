@@ -124,6 +124,9 @@ func (s *Server) platformJobs() (jobs []platformJob, failed []string, err error)
 		for _, j := range crowdsecJobs(c) {
 			jobs = append(jobs, platformJob{*j.ID, "crowdsec", j, func() error {
 				_, _, err := s.nomad.Jobs().Register(j, sysNS)
+				if err == nil {
+					s.noteJob(render.SystemNamespace, *j.ID, "platform", "crowdsec")
+				}
 				return err
 			}})
 		}

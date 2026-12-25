@@ -251,6 +251,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/registry/retention/run", s.need(A, s.runImageRetention))
 	mux.HandleFunc("GET /api/system/rerender", s.need(A, s.getRerender))
 	mux.HandleFunc("POST /api/system/rerender", s.need(A, s.runRerender))
+	mux.HandleFunc("GET /api/job-drift", s.need(A, s.getJobDrift))                   // jobs changed outside flotila
+	mux.HandleFunc("POST /api/job-drift/{id}/restore", s.need(A, s.restoreJobDrift)) // register flotila's version again
+	mux.HandleFunc("POST /api/job-drift/{id}/accept", s.need(A, s.acceptJobDrift))   // keep the change as known
 	mux.HandleFunc("PUT /api/scanning", s.need(A, s.putScanning))
 	mux.HandleFunc("POST /api/apps/{name}/cron/{cron}/run", s.need(D, s.runCron))
 	mux.HandleFunc("GET /api/templates", s.need(V, s.listTemplates))
@@ -1481,13 +1484,18 @@ func (s *Server) syncBackup(a *app.App) error {
 		if err := s.store.DeleteBackupSource(render.SystemNamespace, id); err != nil {
 			return err
 		}
-		_, _, err = s.nomad.Jobs().Register(render.Stamp(render.VolumeBackupJob(a, locs)), sys)
+		if _, _, err = s.nomad.Jobs().Register(render.Stamp(render.VolumeBackupJob(a, locs)), sys); err == nil {
+			s.noteJob(render.SystemNamespace, id, "platform", a.ID)
+		}
 		return err
 	}
 	if err := s.store.PutBackupSource(render.SystemNamespace, id, a.Backup.Source); err != nil {
 		return err
 	}
 	_, _, err := s.nomad.Jobs().Register(render.Stamp(render.BackupJob(a)), sys)
+	if err == nil {
+		s.noteJob(render.SystemNamespace, id, "platform", a.ID)
+	}
 	return err
 }
 

@@ -1820,7 +1820,18 @@ that passes the trace on, Prometheus text and OTLP/HTTP JSON written by
 hand, chaos buttons as a Redis key with a TTL; the built-in template
 `hello` builds it from this repository and must match
 `examples/hello/flotila.yaml` (`TestHelloMatchesExample`); *Try the demo
-app* on the empty Overview and in Setup; docs/guide/tour.md).
+app* on the empty Overview and in Setup; docs/guide/tour.md); job drift
+(#748: every registration of a job flotila renders (app, cron, database,
+backup/WAL/drill, CrowdSec) is read back and its `jobHash` (counts, stop,
+version/index fields, token left out) kept in `flotila/job-specs/<hash of
+ns+job>` (last 10, `s.noteJob`); a loop under a lease each minute hashes
+jobs whose JobModifyIndex moved, an unknown hash 90 s after submission is
+drift with Nomad's diff (`Versions` `DiffVersion`), the token accessor and
+the `job_drift` alert; hashes of another control-plane version re-hashed
+from Nomad's history; `GET /api/job-drift`, `POST .../{id}/restore` (save
+path) and `/accept` (reauth), health check `job_drift`, Security page card;
+`server/jobdrift.go`, `store/jobdrift.go`, `JobDrift.svelte`,
+docs/guide/hardening.md#jobs-changed-outside-flotila).
 dormant accounts and unused tokens (`flotila/dormancy-policy` admin:
 `users_days`/`tokens_days` 0 or 7-3650, `warn_days` 1-90 below both,
 `include_managed` (SCIM or SSO without a password), exempt users/token IDs;

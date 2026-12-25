@@ -4448,6 +4448,19 @@ const anomalyFindings = [
   { id: 'root_token-9102', detector: 'root_token', subject: 'root', time: agoIso(86400 * 2), detail: 'the root token made a change without a break-glass reason while admin users exist: PUT /api/apps/shop--prod--web',
     events: [9102], behind: [anomalyAudit(86400 * 2, 'root', 'PUT', '/api/apps/shop--prod--web', 'via root')], acked: agoIso(86400 * 2 - 900), acked_by: 'peter' },
 ]
+// Jobs changed outside flotila: one app job someone gave another image.
+let jobDrift = [{ id: '3f2a9c1d0b4e5f60718293a4', namespace: 'default', job: 'shop--production--api', kind: 'app', owner: 'shop--production--api', project: 'shop',
+  drift: { seen: agoIso(1800), hash: 'c0ffee', version: 14, index: 9911, submitted: agoIso(1900), token: '7d4e1b2a-0c9f-4b1e-9a55-3e2f1d0c8b7a', base: 13,
+    changes: [{ path: 'group api / task app / Config / image', type: 'Edited', old: 'ghcr.io/shop/api:1.8.2', new: 'docker.io/someone/api:latest' },
+      { path: 'group api / task app / Env / DEBUG', type: 'Added', new: 'true' }] },
+  known: [{ hash: 'abc123', index: 9800, version: 13, at: agoIso(86400) }] }]
+function jobDriftMock(method, p) {
+  if (method === 'GET') return { tracked: 37, drifted: structuredClone(jobDrift) }
+  const id = p.split('/')[3]
+  if (!jobDrift.some((j) => j.id === id)) throw Object.assign(new Error('the job has not changed outside flotila'), { status: 404 })
+  jobDrift = jobDrift.filter((j) => j.id !== id)
+  return p.endsWith('/restore') ? { job: id, restored: true } : { job: id, accepted: true }
+}
 function anomaliesMock(method, p, body, url) {
   const view = () => ({ policy: structuredClone(anomalyPolicy), detectors: anomalyDetectors })
   if (p === '/api/security/anomalies/policy') {
@@ -5854,6 +5867,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/audit-stream')) return auditStreamMock(method, p, body)
   if (p.startsWith('/api/security/anomalies')) return anomaliesMock(method, p, body, url)
+  if (p.startsWith('/api/job-drift')) return jobDriftMock(method, p)
   if (p === '/api/events/verify') {
     const first = evLog[0].seq, last = evLog.at(-1).seq
     return { ok: true, from: first, to: last, checked: evLog.length, unchained: 0, head: 'c41f0b7a9e2d58e6a1f3b09d7c25e8a4f6b1d0937e2a5c8f4d6b9e1a3c7f2d05', breaks: [] }

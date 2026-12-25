@@ -32,9 +32,13 @@ type Store struct {
 	c *api.Client
 	// leaseHook hears each lease taken or missed (OnLease).
 	leaseHook func(path string, held bool, until time.Time)
+	// specs caches the job drift records (jobdrift.go).
+	specs *jobSpecCache
 }
 
-func New(c *api.Client) *Store { return &Store{c: c} }
+func New(c *api.Client) *Store {
+	return &Store{c: c, specs: &jobSpecCache{recs: map[string]*JobSpec{}}}
+}
 
 // OnLease sets f to be called after each attempt to take a loop's lease:
 // whether this replica holds it, and until when (the control plane's
