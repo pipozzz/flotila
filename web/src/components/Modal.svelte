@@ -50,12 +50,14 @@
 
 <dialog bind:this={dlg} onclose={closed} onkeydown={trap} aria-labelledby={open ? `${uid}-title` : undefined} aria-label={open ? undefined : title}
   onclick={(e) => e.target === dlg && (open = false)}
-  class="m-auto {xl ? 'w-[min(860px,calc(100vw-32px))]' : wide ? 'w-[min(600px,calc(100vw-32px))]' : 'w-[min(480px,calc(100vw-32px))]'} rounded-2xl border border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 backdrop:backdrop-blur-sm">
+  class="m-auto {xl ? 'w-[min(860px,calc(100vw-32px))]' : wide ? 'w-[min(600px,calc(100vw-32px))]' : 'w-[min(480px,calc(100vw-32px))]'} rounded-2xl border border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 backdrop:backdrop-blur-sm
+    max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0">
   {#if open}
-    <div class="animate-rise">
-      <h2 id="{uid}-title" class="px-6 pt-6 text-[17px] font-semibold">{title}</h2>
-      <div class="px-6 pb-2 pt-3 text-[14px] text-muted">{@render children()}</div>
-      <div class="flex justify-end gap-2 px-6 pb-6 pt-4">{@render footer()}</div>
+    <!-- On a phone the dialog fills the screen: the body scrolls, the buttons stay at the bottom. -->
+    <div class="animate-rise max-sm:flex max-sm:min-h-full max-sm:flex-col">
+      <h2 id="{uid}-title" class="px-6 pt-6 text-[17px] font-semibold max-sm:px-4 max-sm:pt-5">{title}</h2>
+      <div class="px-6 pb-2 pt-3 text-[14px] text-muted max-sm:flex-1 max-sm:px-4">{@render children()}</div>
+      <div class="flex justify-end gap-2 px-6 pb-6 pt-4 max-sm:sticky max-sm:bottom-0 max-sm:flex-wrap max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:pt-3">{@render footer()}</div>
     </div>
   {/if}
 </dialog>

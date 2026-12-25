@@ -140,7 +140,7 @@
     {/if}
   </svg>
   <p id="{uid}-sum" class="sr-only">{summary}</p>
-  <table class="sr-only">
+  <div class="sr-only"><table>
     <caption>{chart.title}: values over time</caption>
     <thead><tr><th scope="col">Time</th>{#each chart.series as s (s.name)}<th scope="col">{s.name}</th>{/each}</tr></thead>
     <tbody>
@@ -148,7 +148,7 @@
         <tr><th scope="row">{fmtTime(r.t, 0)}</th>{#each r.v as v, i (i)}<td>{v == null ? 'no data' : fmtValue(v, chart.unit)}</td>{/each}</tr>
       {/each}
     </tbody>
-  </table>
+  </table></div>
   {#if at.length || near}
     <div class="pointer-events-none absolute top-1 z-10 min-w-32 max-w-72 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11.5px] shadow-lg"
       style={tipX > w / 2 ? `right:${w - tipX + 10}px` : `left:${tipX + 10}px`}>

@@ -152,7 +152,7 @@
       {#each [1, 2, 3, 4] as i (i)}<li class="h-14 animate-pulse"></li>{/each}
     {:else}
       {#each events as e (e.seq)}
-        <li class="flex items-start gap-3 px-4 py-3 transition-colors {fresh.has(e.seq) ? 'bg-accent/5' : ''}">
+        <li class="flex items-start gap-3 px-4 py-3 transition-colors max-sm:flex-wrap max-sm:gap-y-1 {fresh.has(e.seq) ? 'bg-accent/5' : ''}">
           <span class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg {eventTone(e.type, e)}"><Icon name={eventIcon(e.type)} class="size-3.5" /></span>
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13.5px]">
@@ -169,9 +169,10 @@
             </p>
             {#if e.detail}<p class="mt-0.5 break-words text-[12.5px] text-muted">{e.detail}{e.rule ? ` · rule ${e.rule}` : ''}</p>{/if}
           </div>
-          <div class="shrink-0 text-right text-[12px] text-faint">
+          <!-- On a phone: one line under the event, so its text gets the width. -->
+          <div class="shrink-0 text-right text-[12px] text-faint max-sm:flex max-sm:basis-full max-sm:gap-2 max-sm:pl-10 max-sm:text-left">
             <time datetime={e.time} title={fullTime(e.time)}>{ago(e.time)}</time>
-            <p class="mt-0.5">{#if e.project}<a class="mono hover:text-ink" href={href.events({ project: e.project })}>{e.project}</a>{/if} <span class="mono" title="Event number (the cursor of GET /api/events)">#{e.seq}</span></p>
+            <p class="mt-0.5 max-sm:mt-0">{#if e.project}<a class="mono hover:text-ink" href={href.events({ project: e.project })}>{e.project}</a>{/if} <span class="mono" title="Event number (the cursor of GET /api/events)">#{e.seq}</span></p>
           </div>
         </li>
       {:else}

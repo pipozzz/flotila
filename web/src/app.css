@@ -172,3 +172,43 @@
    text (line numbers, instance, hints) at AAA on the near-black. */
 .hc .text-\[\#7c8798\], .hc .text-\[\#8b96a8\], .hc .text-\[\#8b96a5\] { color: #d0d8e2; }
 .hc .bg-\[\#07090d\] { background-color: #000000; }
+
+/*
+ * Narrow screens (phones, 360-430 px). Layout only, never colours: the
+ * desktop is unchanged, and test/ui/narrow.mjs fails on sideways scroll.
+ * Unlayered, so these win over the utilities they adjust.
+ */
+/* A visually hidden element sits at its static position: inside a table
+   that scrolls sideways that is far to the right, and with no positioned
+   box in between it widens the page. Pinned to the left it cannot. */
+.sr-only { left: 0; }
+
+/* A grid with no columns of its own has one implicit column as wide as its
+   widest content (a long select option, a path): on a phone that widens the
+   page. Give it one column of the available width instead; in the base
+   layer, so any grid-cols-* utility (sm:, max-sm: too) still wins. */
+@layer base {
+  @media (width < 40rem) {
+    .grid:not([class*="grid-flow-col"]):not([class*="auto-cols"]) { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+
+@media (width < 40rem) {
+  /* Touch targets of at least 44 px. */
+  .btn, .btn-primary, .btn-ghost, .btn-outline, .btn-danger { min-height: 2.75rem; min-width: 2.75rem; }
+  select.input, input.input:not([type=checkbox]):not([type=radio]) { min-height: 2.75rem; }
+
+  /* Tables marked stack-sm become a card per row: the header row turns into
+     a wrapping bar (sorting stays there), each cell with a data-label shows
+     the column's name before its value. */
+  .stack-sm, .stack-sm > thead, .stack-sm > tbody { display: block; }
+  .stack-sm > thead > tr, .stack-sm > tbody > tr { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; padding: .75rem 1rem; }
+  .stack-sm > thead > tr > *, .stack-sm > tbody > tr > * { display: block; padding: 0; }
+  .stack-sm > tbody > tr > [data-label] { display: flex; flex-wrap: wrap; flex-basis: 100%; align-items: baseline; justify-content: flex-end; gap: .25rem; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+  .stack-sm > tbody > tr > [data-label]::before {
+    content: attr(data-label); flex: none; margin-right: auto; padding-right: .75rem; text-align: left;
+    font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--faint);
+  }
+  .stack-sm > tbody > tr > [data-label=""]::before { content: none; }
+  .stack-sm > tbody > tr > [colspan] { flex-basis: 100%; }
+}

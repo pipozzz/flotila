@@ -1946,6 +1946,7 @@ KEEP=1 test/integration/run.sh            # leave the agents running
 node test/ui/first-run.mjs                # a new user's first 15 minutes in headless Chrome on ?mock&fresh
 (cd web && npm run visual)                # screenshots of ?mock vs test/ui/visual/baseline (--update rewrites them)
 node test/ui/a11y.mjs                     # accessibility of ?mock (names, roles, contrast, keyboard, dialogs; allow-list test/ui/a11y-allow.json)
+node test/ui/narrow.mjs                   # the main pages at 390 px (--width): fails on sideways scroll, dialogs fill the screen
 (cd terraform-provider-flotila && go vet ./... && go build ./...)
 (cd docs && npm ci && npm run build)      # docs site; fails on dead links
 docker build --build-arg VERSION=dev -t flotila:dev .

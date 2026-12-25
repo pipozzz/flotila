@@ -276,6 +276,50 @@ in `.github/workflows/ci.yml`: build the UI, run `node test/ui/visual.mjs`
 with `CHROME` set to that wrapper (Docker is on GitHub's runners), and
 upload `test/ui/visual/out/` as an artifact when it fails.
 
+## Narrow screens
+
+The main pages work on a phone (360-430 px wide) without scrolling
+sideways:
+
+- **Tabs.** The app's and database's tabs are one bar that scrolls
+  sideways on its own; the open tab is kept in view.
+- **Tables to cards.** The app and database list of an environment
+  (List view) shows a card per row: the name, then each column you chose
+  as a line with its name. The header row stays as a bar for sorting and
+  selecting all.
+- **The primary action stays.** On the app and database pages the header's
+  buttons (Deploy or Redeploy, Back up now, the **⋯** menu) stick under the
+  top bar while the page scrolls. Forms keep their Save bar at the bottom.
+- **Touch targets.** Buttons, fields, tabs and the top bar's buttons are at
+  least 44 × 44 px.
+- **Dialogs fill the screen**, with the buttons at the bottom; so does the
+  command palette.
+
+Desktop layouts do not change: everything above is in `max-sm:` utilities
+and the `width < 40rem` block at the end of `web/src/app.css` (no colours).
+A table can opt in to the card layout with the class `stack-sm` and a
+`data-label` on its value cells; a `grid` without columns of its own gets one
+column of the available width on a phone, so a long select option or path
+cannot widen the page.
+
+`test/ui/narrow.mjs` checks it: it loads the main pages of the demo
+(`?mock`), the app and database pages with each of their tabs, at 390 px and
+fails on any page wider than the screen, naming the box that sticks out (and
+the innermost one inside it, usually the cause); dialogs must fill the
+screen.
+
+```sh
+(cd web && npm ci && npm run build)
+node test/ui/narrow.mjs                     # 390 px
+node test/ui/narrow.mjs --width 360         # another width
+node test/ui/narrow.mjs app logs            # pages whose name has these words
+node test/ui/narrow.mjs --targets           # also list touch targets under 44 px
+node test/ui/narrow.mjs --shots DIR         # full-page screenshots to look at
+```
+
+The visual baselines at 390 px (`*-light-390.png`, the main pages in dark
+too) show how the pages look.
+
 ## Accessibility
 
 The UI aims at WCAG 2.1 AA and works without a mouse:

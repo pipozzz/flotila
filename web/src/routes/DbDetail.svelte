@@ -189,14 +189,15 @@
   <ErrorState {error} retry={load} what="the database" />
 {:else}
   {#if error}<ErrorState {error} retry={load} what="the database" compact class="mb-4" />{/if}
-  <div class="animate-rise">
+  <div class="animate-rise max-sm:contents">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(ids.project, ids.environment)} class="hover:text-ink">{ids.project}</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(ids.project, ids.environment)} class="hover:text-ink">{ids.environment}</a><Icon name="chevron" class="size-3 text-faint" />
       <span aria-current="page" class="text-ink">{ids.name}</span>
     </nav>
-    <div class="mt-3 flex flex-wrap items-center gap-4">
+    <div class="mt-3 flex flex-wrap items-center gap-4 max-sm:contents">
+      <div class="flex items-center gap-4 max-sm:mt-3 max-sm:min-w-0">
       <span aria-hidden="true" class="mono flex size-12 items-center justify-center rounded-2xl text-[15px] font-bold text-white" style="background:linear-gradient(135deg,{k.color},color-mix(in oklab,{k.color} 60%,black));box-shadow:0 10px 24px -10px {k.color}">{k.short}</span>
       <div>
         <div class="flex flex-wrap items-center gap-3">
@@ -206,7 +207,8 @@
         </div>
         <p class="mt-1 text-[13px] text-muted">{k.label} {sum?.version}{#if sum?.node}{' '}· node <span class="mono">{sum.node}</span>{/if}</p>
       </div>
-      <div class="ml-auto flex items-center gap-2">
+      </div>
+      <div class="ml-auto flex items-center gap-2 max-sm:sticky max-sm:top-14 max-sm:z-10 max-sm:-mx-4 max-sm:mt-3 max-sm:bg-bg/90 max-sm:px-4 max-sm:py-2 max-sm:backdrop-blur-xl">
         {#if canBackup}<button type="button" class="btn-primary" onclick={backupNow} disabled={backingUp} title="Start a backup now, besides the schedule"><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>
         {:else if can.deploy(id)}<a class="btn-outline" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
         <ActionMenu label="More actions for {sum?.name ?? ids.name}" items={menu} />

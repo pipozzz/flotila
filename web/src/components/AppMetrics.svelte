@@ -149,7 +149,7 @@
       <span class="ml-1">{names.targets.filter((x) => x.up).length} of {names.targets.length} instances scraped.</span>
     {/if}
   </p>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     {#if scraped.length && can.deploy(id) && !ed}<button type="button" class="btn-outline" onclick={() => edit(null)}><Icon name="plus" class="size-3.5" />Add chart</button>{/if}
     {#if scraped.length}
       <MarkersToggle error={marks.error} />
