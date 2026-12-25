@@ -11,8 +11,8 @@ import (
 
 // Per-user preferences of the UI (flotila/user-prefs/<user>, item
 // "prefs"): what a user keeps across browsers. One record per user, written
-// check-and-set, small: today the pinned items; saved list views and the
-// theme are meant to join it as further fields. Recently opened items stay
+// check-and-set, small: the pinned items and the saved views of the app
+// lists (#752); the theme is meant to join it as a further field. Recently opened items stay
 // in the browser (localStorage): they change on every page and are not
 // worth a Raft write each.
 
@@ -21,6 +21,8 @@ const (
 
 	// UserPinsMax pins per user (those hidden from the user now included).
 	UserPinsMax = 50
+	// UserViewsMax saved list views per user.
+	UserViewsMax = 20
 	// UserPrefsMaxBytes caps the stored record.
 	UserPrefsMaxBytes = 16 << 10
 )
@@ -33,7 +35,24 @@ var ErrPrefsInvalid = errors.New("invalid preferences")
 
 // UserPrefs is one user's preferences.
 type UserPrefs struct {
-	Pins []Pin `json:"pins"`
+	Pins  []Pin      `json:"pins"`
+	Views []ListView `json:"views"`
+}
+
+// ListView is a saved view of the app lists (#752): the columns shown,
+// the sort, the grouping, the scope (this environment or the whole
+// project) and a filter text. It belongs to no project: the user opens it
+// on any environment's list. ID is a short slug the UI makes from the name.
+type ListView struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Columns []string  `json:"columns"`
+	Sort    string    `json:"sort,omitempty"` // a column; "" = name
+	Desc    bool      `json:"desc,omitempty"`
+	Group   string    `json:"group,omitempty"` // "" | status | environment | label:<key>
+	Scope   string    `json:"scope,omitempty"` // "" (the environment) | project
+	Filter  string    `json:"filter,omitempty"`
+	At      time.Time `json:"at,omitzero"` // last saved
 }
 
 // Pin is one pinned item. Type: app | database | project | environment |
@@ -64,6 +83,9 @@ func (s *Store) UserPrefsOf(user string) (*UserPrefs, uint64, error) {
 	if p.Pins == nil {
 		p.Pins = []Pin{}
 	}
+	if p.Views == nil {
+		p.Views = []ListView{}
+	}
 	return p, idx, nil
 }
 
@@ -87,7 +109,10 @@ func (s *Store) UpdateUserPrefs(user string, expect uint64, fn func(*UserPrefs) 
 		if len(p.Pins) > UserPinsMax {
 			return nil, 0, fmt.Errorf("%w: at most %d pins", ErrPrefsInvalid, UserPinsMax)
 		}
-		if len(p.Pins) == 0 {
+		if len(p.Views) > UserViewsMax {
+			return nil, 0, fmt.Errorf("%w: at most %d saved views", ErrPrefsInvalid, UserViewsMax)
+		}
+		if len(p.Pins) == 0 && len(p.Views) == 0 {
 			if idx == 0 {
 				return p, 0, nil
 			}

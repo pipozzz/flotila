@@ -7,7 +7,9 @@ import { api } from './api.js'
 import { href } from './router.svelte.js'
 import { toast } from './toast.svelte.js'
 
-export const pins = $state({ items: [], version: 0, available: false, loaded: false, max: 50 })
+// views: saved views of the app lists (#752, lib/listviews.js), in the
+// same record; without a user account (the install token) in localStorage.
+export const pins = $state({ items: [], views: [], version: 0, available: false, loaded: false, max: 50, maxViews: 20 })
 
 let loadedFor = ''
 export async function loadPins(user) {
@@ -19,8 +21,11 @@ export async function loadPins(user) {
     pins.version = r.version ?? 0
     pins.available = r.available !== false
     pins.max = r.limits?.pins ?? 50
+    pins.maxViews = r.limits?.views ?? 20
+    pins.views = pins.available ? (r.views ?? []) : localViews()
   } catch {
     pins.available = false
+    pins.views = localViews()
   } finally {
     pins.loaded = true
   }
@@ -40,8 +45,45 @@ export async function togglePin(item) {
     try {
       const r = await api.putPrefs({ version: pins.version, pins: next.map(({ type, id, title }) => ({ type, id, title })) })
       pins.items = r.pins ?? []
+      pins.views = r.views ?? pins.views
       pins.version = r.version ?? 0
       toast(on ? `Pinned ${title || id}` : `Unpinned ${title || id}`)
+      return true
+    } catch (e) {
+      if (e.status === 409 && attempt === 0) { loadedFor = ''; await loadPins(); continue }
+      toast(e.message, 'bad')
+      return false
+    }
+  }
+  return false
+}
+
+// saveViews stores the whole list of saved views (version-checked like
+// the pins: a 409 reads again and retries once with the same change, made
+// by change(current views) → next views). Returns true when stored.
+const LOCAL_VIEWS = 'flotila-list-views'
+function localViews() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOCAL_VIEWS) ?? '[]')
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string').slice(0, 20) : []
+  } catch { return [] }
+}
+export async function saveViews(change) {
+  if (!pins.available) {
+    const next = change(pins.views)
+    if (next.length > pins.maxViews) { toast(`At most ${pins.maxViews} saved views`, 'bad'); return false }
+    pins.views = next
+    try { localStorage.setItem(LOCAL_VIEWS, JSON.stringify(next)) } catch {}
+    return true
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const next = change(pins.views)
+    if (next.length > pins.maxViews) { toast(`At most ${pins.maxViews} saved views: delete one first`, 'bad'); return false }
+    try {
+      const r = await api.putPrefs({ version: pins.version, views: next })
+      pins.items = r.pins ?? []
+      pins.views = r.views ?? []
+      pins.version = r.version ?? 0
       return true
     } catch (e) {
       if (e.status === 409 && attempt === 0) { loadedFor = ''; await loadPins(); continue }

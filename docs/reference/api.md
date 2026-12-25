@@ -805,8 +805,9 @@ POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope l
 
 ```
 GET    /api/apps                 every app the caller sees with status, running/desired counts per
-                                 service and "databases":[{"db","env"}] (its links); one pass: specs
-                                 a few at a time, one job list
+                                 service, "databases":[{"db","env"}] (its links) and "deployed_at"
+                                 (when its job was last submitted); one pass: specs a few at a
+                                 time, one job list
 GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
                                  domains (their app), databases, status pages, uptime checks,
                                  users and teams (admins only), by name, and the text of app and
@@ -1932,17 +1933,27 @@ GET    /api/me/prefs           the caller's own UI preferences: {"pins":[{"type"
                                  database | project | environment | dashboard | log_search),
                                  "id" (an app's or database's ID, a project, <project>/<env>,
                                  <project>/<dashboard id>, a saved search's ID),"project",
-                                 "title","at"}],"version","available" (false: no user account,
-                                 e.g. the install token; no pins),"limits":{"pins":50}}. Pins
-                                 of projects the caller does not see now are left out (kept,
-                                 not deleted). In flotila/user-prefs/<user>
-PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"version"}: replaces the pins
-                                 in this order (omitted = kept); new ones must exist and be
-                                 seen (else 422), hidden ones are kept after them; duplicates
-                                 folded; at most 50, titles one line of 100 characters;
-                                 version from GET: 409 code version_mismatch when the record
-                                 changed since. 422 for the install token. Own only. See
-                                 [Pinned items](/guide/ui#pinned-and-recent-items)
+                                 "title","at"}],"views":[{"id","name","columns","sort","desc",
+                                 "group","scope","filter","at"}] (saved views of the app
+                                 lists),"version","available" (false: no user account, e.g.
+                                 the install token; no pins),"limits":{"pins":50,"views":20}}.
+                                 Pins of projects the caller does not see now are left out
+                                 (kept, not deleted). In flotila/user-prefs/<user>
+PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"version"}:
+                                 replaces the pins and/or the views (omitted = kept). Pins in
+                                 this order; new ones must exist and be seen (else 422),
+                                 hidden ones are kept after them; duplicates folded; at most
+                                 50, titles one line of 100 characters. Views: at most 20,
+                                 "id" [a-z0-9-] up to 40, "name" one line of 1-60 (both
+                                 unique), "columns" of type, status, instances, domains,
+                                 labels, image, cpu, memory, cost, deployed, environment,
+                                 "sort" name or a column, "group" status | environment |
+                                 label:<key>, "scope" "" or project, "filter" up to 100
+                                 characters; else 422. Version from GET: 409 code
+                                 version_mismatch when the record changed since. 422 for the
+                                 install token. Own only. See
+                                 [Pinned items](/guide/ui#pinned-and-recent-items) and
+                                 [List views](/guide/ui#list-views)
 GET    /ack/{token}            public: the incident with an Acknowledge button (the link in
                                  on-call messages)
 POST   /ack/{token}            acknowledges it; see

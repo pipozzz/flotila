@@ -6611,7 +6611,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return warnings.length ? { app: id, warnings } : null
   }
   if (p === '/api/search') return mockSearch(url.searchParams.get('q') ?? '', +(url.searchParams.get('limit') || 20))
-  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), ...(links[a.id]?.length ? { databases: links[a.id].map(([db, env]) => ({ db, env })) } : {}) }))
+  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), ...(links[a.id]?.length ? { databases: links[a.id].map(([db, env]) => ({ db, env })) } : {}),
+    // Last deploy: a few hours to some days ago, the same for each app.
+    ...(a.status === 'awaiting build' ? {} : { deployed_at: new Date(Date.now() - (([...a.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) * 613) % (9 * 86400)) * 1000 - 1800e3).toISOString() }) }))
   if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
@@ -8820,8 +8822,12 @@ function inboxMock(method, p, body) {
   return undefined
 }
 
-// ---- per-user preferences (GET/PUT /api/me/prefs): pins ----
+// ---- per-user preferences (GET/PUT /api/me/prefs): pins, saved list views ----
 let myPins = []
+let myViews = freshMock ? [] : [
+  { id: 'by-cost', name: 'By cost', columns: ['status', 'instances', 'cpu', 'memory', 'cost'], sort: 'cost', desc: true, scope: 'project', at: '2026-12-20T09:00:00Z' },
+  { id: 'by-tier', name: 'By tier', columns: ['type', 'status', 'instances', 'image', 'deployed'], group: 'label:tier', at: '2026-12-21T09:00:00Z' },
+]
 let prefsVersion = 0
 function prefsMock(method, body) {
   if (method === 'PUT') {
@@ -8840,8 +8846,18 @@ function prefsMock(method, body) {
       }
       if (next.length > 50) fail(422, 'at most 50 pins')
       myPins = next
-      prefsVersion++
     }
+    if (body.views) {
+      if (body.views.length > 20) fail(422, 'at most 20 saved views')
+      const ids = new Set()
+      myViews = body.views.map((v, i) => {
+        if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(v.id ?? '') || ids.has(v.id)) fail(422, `view ${i + 1}: id "${v.id}"`)
+        ids.add(v.id)
+        if (!v.name?.trim()) fail(422, `view ${i + 1}: name: one line of 1-60 characters`)
+        return { ...v, name: v.name.trim(), at: new Date().toISOString() }
+      })
+    }
+    if (body.pins || body.views) prefsVersion++
   }
-  return { pins: structuredClone(myPins), version: prefsVersion, available: true, limits: { pins: 50 } }
+  return { pins: structuredClone(myPins), views: structuredClone(myViews), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
 }

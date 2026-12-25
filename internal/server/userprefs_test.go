@@ -155,3 +155,90 @@ func TestPinVisible(t *testing.T) {
 		}
 	}
 }
+
+func TestUserPrefsViews(t *testing.T) {
+	nc, done := fakeVars(t)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+	if err := s.store.PutProject(&app.Project{Name: "shop", Environments: []string{"prod"}}); err != nil {
+		t.Fatal(err)
+	}
+	ana := identity{Name: "ana", Via: "session", Role: auth.Viewer, base: auth.Viewer, baseAll: true, need: auth.Viewer}
+	call := func(method, body string) (int, userPrefsView, string) {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/me/prefs", strings.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), idKey{}, ana))
+		w := httptest.NewRecorder()
+		if method == http.MethodGet {
+			s.getUserPrefs(w, r)
+		} else {
+			s.putUserPrefs(w, r)
+		}
+		var v userPrefsView
+		json.Unmarshal(w.Body.Bytes(), &v)
+		return w.Code, v, w.Body.String()
+	}
+
+	code, v, _ := call("GET", "")
+	if code != 200 || v.Views == nil || len(v.Views) != 0 || v.Limits["views"] != store.UserViewsMax {
+		t.Fatalf("empty: %d %+v", code, v)
+	}
+	// Views alone make a record; columns are folded, sort "name" is the default.
+	code, v, body := call("PUT", `{"views":[
+		{"id":"by-cost","name":" By cost ","columns":["status","cost","cost","cpu"],"sort":"cost","desc":true,"group":"environment","scope":"project","filter":" api "},
+		{"id":"tiers","name":"Tiers","columns":["labels"],"sort":"name","group":"label:tier"}]}`)
+	if code != 200 || len(v.Views) != 2 || v.Version == 0 {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	w0 := v.Views[0]
+	if w0.Name != "By cost" || len(w0.Columns) != 3 || w0.Filter != "api" || w0.At.IsZero() || v.Views[1].Sort != "" {
+		t.Errorf("normalized: %+v %+v", w0, v.Views[1])
+	}
+	// Pins next to views: each kept when the other is written.
+	code, v, body = call("PUT", fmt.Sprintf(`{"version":%d,"pins":[{"type":"project","id":"shop"}]}`, v.Version))
+	if code != 200 || len(v.Views) != 2 || len(v.Pins) != 1 {
+		t.Fatalf("pins next to views: %d %s", code, body)
+	}
+	// An unchanged view keeps its time.
+	at := v.Views[0].At
+	views, _ := json.Marshal(v.Views)
+	if code, v, body = call("PUT", `{"views":`+string(views)+`}`); code != 200 || !v.Views[0].At.Equal(at) {
+		t.Errorf("unchanged view: %d %s", code, body)
+	}
+	// A stale version is refused.
+	if code, _, body := call("PUT", `{"version":1,"views":[]}`); code != 409 {
+		t.Errorf("stale: %d %s", code, body)
+	}
+	for _, c := range []struct{ body, want string }{
+		{`{"views":[{"id":"A b","name":"x"}]}`, "id"},
+		{`{"views":[{"id":"a","name":""}]}`, "name"},
+		{`{"views":[{"id":"a","name":"x\ny"}]}`, "name"},
+		{`{"views":[{"id":"a","name":"x"},{"id":"a","name":"y"}]}`, "twice"},
+		{`{"views":[{"id":"a","name":"x"},{"id":"b","name":"X"}]}`, "twice"},
+		{`{"views":[{"id":"a","name":"x","columns":["secret"]}]}`, "column"},
+		{`{"views":[{"id":"a","name":"x","sort":"env"}]}`, "sort"},
+		{`{"views":[{"id":"a","name":"x","group":"label:Bad Key"}]}`, "group"},
+		{`{"views":[{"id":"a","name":"x","group":"node"}]}`, "group"},
+		{`{"views":[{"id":"a","name":"x","scope":"cluster"}]}`, "scope"},
+		{`{"views":[{"id":"a","name":"x","filter":"` + strings.Repeat("y", 101) + `"}]}`, "filter"},
+	} {
+		if code, _, body := call("PUT", c.body); code != 422 || !strings.Contains(body, c.want) {
+			t.Errorf("%s: %d %s, want 422 %q", c.body, code, body, c.want)
+		}
+	}
+	var many []string
+	for i := 0; i <= store.UserViewsMax; i++ {
+		many = append(many, fmt.Sprintf(`{"id":"v%d","name":"View %d"}`, i, i))
+	}
+	if code, _, body := call("PUT", `{"views":[`+strings.Join(many, ",")+`]}`); code != 422 || !strings.Contains(body, "at most") {
+		t.Errorf("too many: %d %s", code, body)
+	}
+	// Removing the pins keeps the record while views are left; removing
+	// both removes it.
+	if code, v, _ := call("PUT", `{"pins":[]}`); code != 200 || v.Version == 0 || len(v.Views) != 2 {
+		t.Errorf("views left: %d %+v", code, v)
+	}
+	if code, v, _ := call("PUT", `{"views":[]}`); code != 200 || v.Version != 0 {
+		t.Errorf("nothing left: %d %+v", code, v)
+	}
+}

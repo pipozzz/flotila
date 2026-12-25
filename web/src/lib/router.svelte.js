@@ -1,6 +1,7 @@
 // Hash router. Routes:
 //   #/                       overview
-//   #/p/<project>/<env>      environment canvas
+//   #/p/<project>/<env>[?view=list&cols=…&sort=…&group=…&scope=project&q=…&saved=…]
+//                            environment map, or its list with a view (lib/listviews.js)
 //   #/apps/<id>[/<tab>]      app detail
 //   #/dbs/<id>[/<tab>]       database detail
 //   #/p/<p>/<e>/new|newdb    create app / database
@@ -48,7 +49,7 @@ function parse(h) {
       if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
       if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
-      return { name: 'env', project: parts[1], env: parts[2] }
+      return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
@@ -120,10 +121,17 @@ export function leaveNow() {
   location.hash = to
 }
 export function stay() { leave.pending = '' }
+// replaceHash: a new address for the page shown (a list's view) without a
+// history entry, a hashchange or a scroll.
+export function replaceHash(h) {
+  if (h === location.hash) return
+  history.replaceState(history.state, '', h)
+  shown = location.hash
+}
 
 export const href = {
   overview: () => '#/',
-  env: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}`,
+  env: (p, e, query) => { const q = new URLSearchParams(query ?? {}).toString(); return `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}${q ? '?' + q : ''}` },
   app: (id, tab) => `#/apps/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
   newApp: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/new`,
   newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newdb`,

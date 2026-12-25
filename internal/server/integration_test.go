@@ -24835,6 +24835,48 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("saved list views", func(t *testing.T) {
+		// Saved views of the app lists (#752) live next to the pins in
+		// GET/PUT /api/me/prefs: checked, capped, version-checked, and the
+		// app list says when each app was last deployed.
+		root.t = t
+		root.must(200, "PUT", "/api/users/itviewsusr", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itviewsusr", nil)
+		tok := root.must(200, "POST", "/api/users/itviewsusr/tokens", map[string]any{"name": "it"})
+		u := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+
+		u.must(422, "PUT", "/api/me/prefs", map[string]any{"views": []any{map[string]any{"id": "x", "name": "X", "columns": []string{"env_values"}}}})
+		p := u.must(200, "PUT", "/api/me/prefs", map[string]any{"views": []any{
+			map[string]any{"id": "by-cost", "name": "By cost", "columns": []string{"status", "cost"}, "sort": "cost", "desc": true, "group": "label:tier", "scope": "project"},
+		}})
+		v1 := get(p, "version")
+		if vs := get(p, "views").([]any); len(vs) != 1 || get(vs[0].(map[string]any), "group") != "label:tier" || v1 == float64(0) {
+			t.Fatalf("saved: %v", p)
+		}
+		p = u.must(200, "PUT", "/api/me/prefs", map[string]any{"version": v1, "pins": []any{}, "views": []any{}})
+		if get(p, "version") != float64(0) {
+			t.Fatalf("emptied: %v", p)
+		}
+		u.must(409, "PUT", "/api/me/prefs", map[string]any{"version": v1, "views": []any{}})
+
+		var list []map[string]any
+		code, out := root.call("GET", "/api/apps", nil)
+		if code != 200 {
+			t.Fatalf("apps: %d", code)
+		}
+		b, _ := json.Marshal(out)
+		json.Unmarshal(b, &list)
+		for _, a := range list {
+			if a["id"] == appID && a["status"] != "missing" && a["deployed_at"] == nil {
+				t.Errorf("no deployed_at: %v", a)
+			}
+		}
+		root.must(204, "DELETE", "/api/users/itviewsusr", nil)
+		if _, idx, err := s.store.UserPrefsOf("itviewsusr"); err != nil || idx != 0 {
+			t.Fatalf("after deleting the user: %d %v", idx, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
