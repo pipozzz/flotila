@@ -10,6 +10,7 @@
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Markdown from '../components/Markdown.svelte'
+  import RunbookLink from '../components/RunbookLink.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -157,6 +158,7 @@
       {/if}
     </div>
     <pre class="card mt-4 whitespace-pre-wrap px-5 py-3.5 text-[12.5px] text-muted">{inc.detail}</pre>
+    {#if inc.runbook}<p class="mt-2 text-[13px]"><RunbookLink href={inc.runbook} label="Open the runbook" /></p>{/if}
 
     <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
       <section aria-labelledby="tl-h">

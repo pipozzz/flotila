@@ -40,6 +40,8 @@ type Event struct {
 	// Alerts: the rule and whether the condition cleared.
 	Rule     string `json:"rule,omitempty"`
 	Resolved bool   `json:"resolved,omitempty"`
+	// Runbook: a firing alert's runbook link (its rule's, or the docs').
+	Runbook string `json:"runbook,omitempty"`
 	// Lead (deploy_succeeded of a build's first deploy): seconds from its
 	// commit to the healthy deploy (DORA lead time).
 	Lead int64 `json:"lead_s,omitempty"`

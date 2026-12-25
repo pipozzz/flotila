@@ -64,7 +64,7 @@
   import EnvMatrix from '../components/EnvMatrix.svelte'
   import { containerSummary, hardeningLabel, hardeningSummary } from '../lib/container.js'
 
-  let { id, tab } = $props()
+  let { id, tab, note: noteFocus = '' } = $props()
   let templateOpen = $state(false)
   let cloneOpen = $state(false)
   let pauseOpen = $state(false)
@@ -741,7 +741,7 @@
           </section>
         </aside>
       </div>
-      <Notes kind="apps" {id} class="mt-8" />
+      <Notes kind="apps" {id} focus={noteFocus} class="mt-8" />
     {/if}
   </div>
 {/if}

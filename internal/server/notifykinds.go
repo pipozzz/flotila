@@ -99,10 +99,13 @@ func teamsCard(e event) map[string]any {
 	}
 	facts = append(facts, map[string]string{"title": "Time", "value": e.Time.UTC().Format(time.RFC3339)})
 	body = append(body, map[string]any{"type": "FactSet", "facts": facts})
+	content := map[string]any{"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+		"type": "AdaptiveCard", "version": "1.4", "body": body}
+	if rb := absoluteRunbook(e.Runbook); rb != "" && !e.Resolved {
+		content["actions"] = []map[string]string{{"type": "Action.OpenUrl", "title": "Runbook", "url": rb}}
+	}
 	return map[string]any{"type": "message", "attachments": []map[string]any{{
-		"contentType": "application/vnd.microsoft.card.adaptive",
-		"content": map[string]any{"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-			"type": "AdaptiveCard", "version": "1.4", "body": body},
+		"contentType": "application/vnd.microsoft.card.adaptive", "content": content,
 	}}}
 }
 
@@ -138,6 +141,9 @@ func pagerDutyEvent(c *store.Channel, e event, action string) (string, map[strin
 			"severity":  []string{"info", "info", "warning", "error", "critical"}[e.severity()],
 			"timestamp": e.Time.UTC().Format(time.RFC3339), "component": e.Project, "class": e.Event,
 			"custom_details": map[string]any{"detail": e.detail(), "event": e.Event, "rule": e.Rule}}
+		if rb := absoluteRunbook(e.Runbook); rb != "" {
+			ev["links"] = []map[string]string{{"href": rb, "text": "Runbook"}}
+		}
 	}
 	return pagerDutyURL + "/v2/enqueue", ev
 }
@@ -223,6 +229,8 @@ func pushoverMessage(c *store.Channel, e event) map[string]any {
 	}
 	if e.AckURL != "" {
 		m["url"], m["url_title"] = e.AckURL, "Acknowledge"
+	} else if rb := absoluteRunbook(e.Runbook); rb != "" && !e.Resolved {
+		m["url"], m["url_title"] = rb, "Runbook"
 	}
 	return m
 }
@@ -311,6 +319,9 @@ func opsgenieAlert(e event) map[string]any {
 	}
 	if e.AckURL != "" {
 		details["ack_url"] = e.AckURL
+	}
+	if rb := absoluteRunbook(e.Runbook); rb != "" {
+		details["runbook"] = rb
 	}
 	return map[string]any{"message": truncRunes(e.title(), 130), "alias": opsgenieAlias(e),
 		"description": truncRunes(e.detail(), 15000), "priority": prio, "source": "flotila",

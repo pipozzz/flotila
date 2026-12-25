@@ -53,7 +53,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import ActionMenu from '../components/ActionMenu.svelte'
 
-  let { id, tab } = $props()
+  let { id, tab, note = '' } = $props()
   const sum = $derived(fleet.dbs.find((d) => d.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
@@ -342,7 +342,7 @@
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
         <History kind="dbs" {id} />
       </section>
-      <Notes kind="dbs" {id} class="mt-6" />
+      <Notes kind="dbs" {id} focus={note} class="mt-6" />
       <div class="mt-6 grid gap-6 lg:grid-cols-2">
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-inst">
           <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-5 py-3">

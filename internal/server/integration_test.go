@@ -25254,6 +25254,84 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("runbooks", func(t *testing.T) {
+		// Alert rules' runbooks (#757): validated, the default into the
+		// docs, resolved when an alert fires and carried by the webhook's
+		// JSON, the firing list, the event log and the Diagnose tab.
+		root.t = t
+		const pr = "itrb"
+		id := pr + "--staging--crashy"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr+"?purge=true", nil)
+		var mu sync.Mutex
+		var got []event
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var e event
+			json.NewDecoder(r.Body).Decode(&e)
+			mu.Lock()
+			got = append(got, e)
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		root.must(200, "PUT", "/api/notifications/it-runbooks", map[string]any{"kind": "webhook", "url": hook.URL,
+			"events": []string{"service_down"}, "projects": []string{pr}})
+		defer root.call("DELETE", "/api/notifications/it-runbooks", nil)
+		for _, bad := range []string{"javascript:alert(1)", "data:text/html,x", "ftp://example.com/x", "https://u:p@example.com/", "notes#Bad Heading"} {
+			root.must(422, "PUT", "/api/alerts/rules/it-rb-bad", map[string]any{"kind": "service_down", "project": pr, "runbook": bad})
+		}
+		root.must(422, "PUT", "/api/alerts/rules/it-rb-bad", map[string]any{"kind": "node_down", "runbook": "notes"}) // nodes have no notes
+		const url = "https://wiki.example.com/runbooks/crashy"
+		root.must(200, "PUT", "/api/alerts/rules/it-rb-url", map[string]any{"kind": "service_down", "for_seconds": 0, "project": pr,
+			"app": "crashy", "runbook": url, "channels": []string{"it-runbooks"}})
+		defer root.call("DELETE", "/api/alerts/rules/it-rb-url", nil)
+		root.must(200, "PUT", "/api/alerts/rules/it-rb-notes", map[string]any{"kind": "service_down", "for_seconds": 0, "project": pr,
+			"app": "crashy", "runbook": "notes#restart", "channels": []string{"it-runbooks"}})
+		defer root.call("DELETE", "/api/alerts/rules/it-rb-notes", nil)
+		for _, r := range get(root.must(200, "GET", "/api/alerts", nil), "rules").([]any) {
+			if n := get(r, "name"); n == "it-rb-url" && get(r, "runbook") != url ||
+				n == "node_down" && get(r, "runbook_default") != "https://flotila.dev/guide/runbooks#node-down" {
+				t.Fatalf("rule %v", r)
+			}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "sleep 2; exit 1"}}}})
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": "# Crashy\n\n## Restart\n\nRedeploy it.", "version": 0})
+		var fired event
+		for deadline := time.Now().Add(3 * time.Minute); fired.Event == "" && time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+			s.notifyOnce()
+			mu.Lock()
+			for _, e := range got {
+				if e.Name == id && e.Rule == "it-rb-url" && !e.Resolved {
+					fired = e
+				}
+			}
+			mu.Unlock()
+		}
+		if fired.Runbook != url {
+			t.Fatalf("webhook: %+v (all %+v)", fired, got)
+		}
+		mu.Lock()
+		for _, e := range got { // a notes link without a public URL stays in the UI
+			if e.Rule == "it-rb-notes" && e.Runbook != "" {
+				t.Errorf("notes runbook sent outside the UI: %+v", e)
+			}
+		}
+		mu.Unlock()
+		firing := fmt.Sprint(get(root.must(200, "GET", "/api/alerts", nil), "firing"))
+		if !strings.Contains(firing, url) || !strings.Contains(firing, "#/apps/"+id+"?note=restart") {
+			t.Fatalf("firing: %s", firing)
+		}
+		evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=service_down&project="+pr, nil))
+		if !strings.Contains(evs, url) {
+			t.Fatalf("event log: %s", evs)
+		}
+		d := root.must(200, "GET", "/api/apps/"+id+"/diagnose", nil)
+		if !strings.Contains(fmt.Sprint(get(d, "checks")), url) {
+			t.Fatalf("diagnose: %v", get(d, "checks"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

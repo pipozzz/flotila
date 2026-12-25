@@ -268,7 +268,7 @@ func (s *Server) ackBase() string {
 // incidentEvent is the message about an incident.
 func (s *Server) incidentEvent(in *store.OncallIncident, now time.Time, detail string, resolved bool) event {
 	e := event{Event: in.Event, Name: in.Name, Project: in.Project, Detail: detail, Time: now, Resolved: resolved,
-		Rule: in.Rule, Incident: in.ID}
+		Rule: in.Rule, Runbook: in.Runbook, Incident: in.ID}
 	if !resolved && in.Acked.IsZero() {
 		if b := s.ackBase(); b != "" {
 			e.AckURL = b + "/ack/" + in.Token
@@ -425,7 +425,7 @@ func (s *Server) openIncident(rule *store.AlertRule, e event, now time.Time) {
 		}
 	}
 	in := &store.OncallIncident{ID: p.Project + app.Sep + "inc-" + randomHex(4), Project: p.Project, Policy: p.ID, AlertKey: e.alertKey,
-		Rule: rule.Name, Event: e.Event, Name: e.Name, Detail: e.Detail, Started: now, Token: randomHex(16)}
+		Rule: rule.Name, Event: e.Event, Name: e.Name, Detail: e.Detail, Runbook: e.Runbook, Started: now, Token: randomHex(16)}
 	in.Add(store.OncallNote{Time: now, Kind: "opened", By: "rule " + rule.Name, Text: "opened by rule " + rule.Name})
 	s.pageLevel(in, p, now)
 	if err := s.store.PutOncallIncident(in); err != nil {

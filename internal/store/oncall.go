@@ -105,6 +105,9 @@ type OncallIncident struct {
 	Event    string `json:"event"`
 	Name     string `json:"name,omitempty"`
 	Detail   string `json:"detail"`
+	// Runbook: what to do, from the alert's rule (or an inbound alert's
+	// runbook_url annotation).
+	Runbook string `json:"runbook,omitempty"`
 	// Inbound alerts (an alert endpoint opened it): the endpoint, the
 	// alert's severity, link and labels.
 	Source   string            `json:"source,omitempty"`

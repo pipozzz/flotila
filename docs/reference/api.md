@@ -1854,8 +1854,8 @@ POST   /api/projects/{p}/dns/sync  reconcile the project's names now (admin of t
                                  409 while another sync or pass runs) → the same as GET
 GET    /api/alerts               {"kinds":[{kind,title,unit,default_threshold,
                                  default_for_seconds,scoped,metrics,help}],"rules":[…,
-                                 "builtin","modified"],"firing":[{key,rule,kind,name,
-                                 project,detail,since,silenced}],"pending":[…],
+                                 "builtin","modified","runbook_default"],"firing":[{key,rule,
+                                 kind,name,project,detail,since,silenced,runbook}],"pending":[…],
                                  "silences":[…]} (admin); see [Alerts](/guide/notifications#alerts)
 PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_seconds":600,
                                  "project":"shop","environment":"production","app":"web",
@@ -1871,7 +1871,11 @@ PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_secon
                                  ([metric rules](/guide/app-metrics#alert-rules))
                                  "channels":["ops-slack"],"disabled":false,"escalation":
                                  "shop--urgent"}; a built-in rule's name (= its kind)
-                                 overrides its defaults; escalation: an on-call policy
+                                 overrides its defaults; escalation: an on-call policy;
+                                 "runbook": an http(s) URL or "notes" / "notes#<heading>"
+                                 (the firing app's or database's notes), at most 300
+                                 characters; empty = the kind's section of
+                                 /guide/runbooks ([runbooks](/guide/notifications#runbooks))
 DELETE /api/alerts/rules/{name}  delete a rule; a built-in one goes back to its defaults
 POST   /api/alerts/silences      {"rule":"disk_high"} or {"key":"<an alert's key>"},
                                  "minutes":60,"reason":"…" → {"id","until",…}

@@ -44,6 +44,10 @@ type AlertRule struct {
 	// Metric (kind metric): a query over the rule's app's own metrics;
 	// the threshold is in the metric's unit.
 	Metric *MetricMatch `json:"metric,omitempty"`
+	// Runbook: what to do when it fires, an http(s) URL or "notes" /
+	// "notes#<heading>" (the firing app's or database's notes in the UI);
+	// empty = the kind's page in the docs (server/runbooks.go).
+	Runbook string `json:"runbook,omitempty"`
 }
 
 // MetricMatch is a metric rule's query (built into PromQL by the control

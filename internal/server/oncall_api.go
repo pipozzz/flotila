@@ -393,6 +393,9 @@ func (s *Server) ackPage(w http.ResponseWriter, r *http.Request) {
 	}
 	summary := fmt.Sprintf("<p><b>%s</b>%s</p><pre>%s</pre>", html.EscapeString(strings.ReplaceAll(in.Event, "_", " ")),
 		html.EscapeString(strings.TrimPrefix(" "+strings.ReplaceAll(in.Name, app.Sep, "/"), " ")), html.EscapeString(in.Detail))
+	if rb := absoluteRunbook(in.Runbook); rb != "" && checkRunbookURL(rb) == nil {
+		summary += `<p><a href="` + html.EscapeString(rb) + `" rel="noopener noreferrer" target="_blank">Runbook</a></p>`
+	}
 	switch {
 	case !in.Open():
 		page(200, summary+"<p>Resolved.</p>", false)

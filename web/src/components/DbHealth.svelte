@@ -6,6 +6,7 @@
   // thresholds of the rules in force and the database's alerts.
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import RunbookLink from './RunbookLink.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -77,6 +78,7 @@
             <span class="font-medium">{titles[a.kind] ?? a.kind}</span>
             <span class="text-faint" title={exact(a.since)}>since {ago(a.since)}</span>
             {#if a.detail}<span class="basis-full text-muted">{a.detail}</span>{:else}<span class="basis-full text-faint">Waits for the rule's time before it is sent.</span>{/if}
+            {#if a.runbook}<span class="basis-full"><RunbookLink href={a.runbook} /></span>{/if}
           </li>
         {/each}
       </ul>
