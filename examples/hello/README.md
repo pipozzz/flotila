@@ -58,6 +58,11 @@ flotila plan -f flotila.yaml
 flotila apply -f flotila.yaml
 ```
 
+**As an image**: each flotila release from v0.31.0 on publishes
+`ghcr.io/pipozzz/flotila-hello:<version>` (amd64 and arm64), for a cluster
+without the build registry: set `image:` instead of `source:` in
+`flotila.yaml`.
+
 **From your own copy**: change `source.repo` (and add a GitHub connection
 for builds on push), or upload a checkout into the app with
 `flotila deploy -dir .` from this directory.

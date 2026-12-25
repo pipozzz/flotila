@@ -1,5 +1,5 @@
-# Tag vX.Y.Z: image ghcr.io/<owner>/flotila (:X.Y.Z and :latest, amd64 +
-# arm64), then a GitHub release with the CLI binaries and bootstrap.sh.
+# Tag vX.Y.Z: images ghcr.io/<owner>/flotila and flotila-hello (the demo
+# app; :X.Y.Z and :latest, amd64 + arm64), then a GitHub release with the CLI binaries and bootstrap.sh.
 # The edge image (flotila-caddy) has its own version and workflow (edge.yml).
 # Actions are pinned to commits (tag in the comment).
 name: release
@@ -43,6 +43,24 @@ jobs:
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha,scope=flotila
           cache-to: type=gha,mode=max,scope=flotila
+      # The demo app (examples/hello) as ghcr.io/<owner>/flotila-hello with
+      # the same version tags, for clusters without the build registry.
+      - id: hello
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/flotila-hello
+          tags: type=semver,pattern={{version}}
+          flavor: latest=auto
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: examples/hello
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.hello.outputs.tags }}
+          labels: ${{ steps.hello.outputs.labels }}
+          build-args: VERSION=${{ github.ref_name }}
+          cache-from: type=gha,scope=flotila-hello
+          cache-to: type=gha,mode=max,scope=flotila-hello
 
   # After the images: bootstrap.sh installs the latest release's images.
   release:
