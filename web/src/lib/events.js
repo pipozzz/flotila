@@ -3,7 +3,7 @@ export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_hi
 
 export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
-  { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'build_skipped', 'release_failed', 'deploy_scheduled', 'scheduled_deploy_done', 'scheduled_deploy_failed'] },
+  { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'build_skipped', 'base_image_updated', 'release_failed', 'deploy_scheduled', 'scheduled_deploy_done', 'scheduled_deploy_failed'] },
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available', 'pipeline_promoted', 'pipeline_held'] },
   { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'access_review_due', 'root_token_used', 'terminal_session', 'file_copy'] },

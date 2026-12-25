@@ -54,6 +54,7 @@
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
   import BuildProvenance from '../components/BuildProvenance.svelte'
+  import BaseImages from '../components/BaseImages.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
   import DeployProgress from '../components/DeployProgress.svelte'
@@ -495,6 +496,7 @@
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
         </div>
       </div>
+      <BaseImages {id} class="mt-4" />
       {#if !follows}<BuildImages {id} class="mt-4" />{/if}
       <BuildProvenance {id} bind:build={provBuild} />
     {:else if tab === 'config'}

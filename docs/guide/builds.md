@@ -244,6 +244,54 @@ Set them in the app form under *Build settings* → *Build arguments* and *Build
 [private repositories](#private-repositories)) and cannot be a build
 secret.
 
+## Base image updates
+
+A git app's image is only as fresh as the images its Dockerfile starts
+from: a patched `node:22-alpine` or `debian:bookworm-slim` reaches the app
+only when it is built again. `source.base_updates` watches them:
+
+```yaml
+source:
+  repo: https://github.com/acme/web
+  base_updates: rebuild   # off (default), notify or rebuild
+```
+
+- Every build prints its Dockerfile into the build log, and BuildKit
+  prints the digest of each `FROM` it pulled. flotila records, for the
+  app's newest successful build, every external image the Dockerfile builds
+  from: each stage's `FROM` (not `scratch`, not an earlier stage) and
+  `COPY --from=<image>`, with global `ARG` defaults and the app's
+  [build arguments](#build-arguments-and-secrets) substituted
+  (`FROM node:${NODE_VERSION}-alpine`). An image that keeps a variable
+  without a value, and one pinned by digest (`image@sha256:...`, which never
+  changes), is listed but not checked.
+- [Railpack](#without-a-dockerfile-railpack) builds record the images its
+  build plan names (its builder and runtime images); a plan that names none
+  is shown as not checked. [Static sites](#static-sites) record the
+  generated Dockerfile's Caddy image.
+- Every 6 hours a loop on one control-plane replica looks up the digest
+  each recorded tag points to now, once per image however many apps use it
+  (with the credentials of [private registries](/guide/registries)). Apps with `off` are not checked.
+- A newer digest is an update. `notify` raises `base_image_updated` (once
+  per set of updates) to the project's notification channels and the event
+  log. `rebuild` does the same and starts a build of `source.ref`, at most
+  once a day per app: not while a build runs, the app is paused or a
+  [deploy freeze](/guide/freezes) holds its environment (it is retried when
+  that ends). The build is deployed like a pushed one: a
+  [protected environment](/guide/approvals) asks for an approval, image
+  signatures and policies apply. Apps built
+  [from a local directory](#from-a-local-directory) can only `notify`.
+- The **Builds** tab's *Base images* card lists the images, the stages that
+  use them, the digest the build used, when they were checked and which
+  have an *update available*; *Check now* looks them up at once
+  (`POST /api/apps/{id}/base-images/check`, deployer). Builds from before
+  this feature have no Dockerfile in their log: build once to record them.
+
+The setting is under *Build settings* in the app form, in `flotila.yaml`
+and in Terraform (`source.base_updates`). Apps that
+[deploy another app's builds](#apps-that-deploy-another-app-s-builds) show
+their source's base images and follow its setting.
+
 ## Multi-platform builds
 
 A cluster with nodes of more than one CPU architecture (say x86 servers and

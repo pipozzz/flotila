@@ -793,6 +793,11 @@ const (
 	// sha256 of its input (the Dockerfile or Railpack's plan), for the
 	// build's provenance (server/provenance.go).
 	BuildInputMark = "flotila-build-input: "
+	// DockerfileMark starts the line with the build's Dockerfile (base64),
+	// BaseImageMark a line with an image of a Railpack plan: the base
+	// images the control plane records (server/baseupdates.go).
+	DockerfileMark = "flotila-dockerfile: "
+	BaseImageMark  = "flotila-base: "
 )
 
 // Railpack builds apps without a Dockerfile: the CLI (checksum-pinned
@@ -859,6 +864,9 @@ if [ "$B" = auto ]; then
   if [ -f "$CTX/%[6]s" ]; then B=dockerfile; else B=railpack; fi
 fi
 echo "flotila: builder $B"
+# The Dockerfile goes to the log (one line, base64) for the base image
+# updates (source.base_updates).
+fdf() { if [ "$(wc -c < "$1")" -le 65536 ]; then echo "%[17]s$(base64 < "$1" | tr -d '\n')"; else echo "flotila: $1 is too large to record its base images"; fi; }
 CACHE='%[12]s'
 if [ -n "$CACHE" ]; then echo "flotila: build cache %[13]s"; else echo "flotila: build cache off"; fi
 SECRET=""
@@ -867,6 +875,7 @@ SECRET=""
   mkdir "$W/static"
   echo '%[11]s' | base64 -d > "$W/static/Dockerfile"
   echo "%[16]sstatic $(sha256sum "$W/static/Dockerfile" | cut -d' ' -f1)"
+  fdf "$W/static/Dockerfile"
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$W/static" \
@@ -874,6 +883,7 @@ SECRET=""
 fi
 if [ "$B" = dockerfile ]; then
   echo "%[16]sdockerfile $(sha256sum "$CTX/%[6]s" | cut -d' ' -f1)"
+  [ -f "$CTX/%[6]s" ] && fdf "$CTX/%[6]s"
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$CTX" \
@@ -892,13 +902,14 @@ tar -xzf "$W/$F" -C "$W" railpack
 mkdir "$W/plan"
 "$W/railpack" prepare "$CTX" --plan-out "$W/plan/railpack-plan.json"%[15]s
 echo "%[16]srailpack $(sha256sum "$W/plan/railpack-plan.json" | cut -d' ' -f1)"
+grep -o '"image": *"[^"]*"' "$W/plan/railpack-plan.json" | sed 's/.*"\([^"]*\)"$/\1/' | sort -u | sed 's/^/%[18]s/' || true
 exec buildctl-daemonless.sh build --progress=plain \
   --frontend gateway.v0 \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
-		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark)
+		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark)
 }
 
 // cacheNote is the build log line's description of the cache flags.

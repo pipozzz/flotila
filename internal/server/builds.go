@@ -101,6 +101,7 @@ func (s *Server) removeBuilds(name string) error {
 	s.store.DeleteGitHubReported(name)
 	s.store.DeleteGitHubDeployment(name)
 	s.store.DeleteSkippedBuilds(name)
+	s.store.DeleteBaseImages(name)
 	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
 	s.nomad.Variables().Delete(render.BuildSecretsPath(name), sysW)
 	s.store.PutVar("default", provenancePath(name), nil)

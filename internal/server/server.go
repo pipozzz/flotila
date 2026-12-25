@@ -57,6 +57,9 @@ type Server struct {
 	// the database runs (tests only).
 	dbTags          func(ctx context.Context, image string) ([]string, error)
 	dbUpdateSameTag bool
+	// baseDigest looks up a base image's digest (baseupdates.go; nil: the registry).
+	baseDigest func(ctx context.Context, image string) (string, error)
+	baseState  baseState
 
 	upgradeMu  sync.Mutex  // one upgrade step at a time per replica
 	latest     latestCache // newest Nomad, Consul and flotila releases
@@ -646,6 +649,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/runs/{run}", s.need(V, s.getRun))
 	mux.HandleFunc("DELETE /api/apps/{name}/runs/{run}", s.need(D, s.stopRun))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
+	mux.HandleFunc("GET /api/apps/{name}/base-images", s.need(V, s.getBaseImages))          // the base images of the newest build, their digests and updates
+	mux.HandleFunc("POST /api/apps/{name}/base-images/check", s.need(D, s.checkBaseImages)) // look up the base images now and act by source.base_updates
 	mux.HandleFunc("GET /api/apps/{name}/images", s.need(V, s.listAppImages))
 	mux.HandleFunc("DELETE /api/apps/{name}/images/{tag}", s.need(A, s.deleteAppImage))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))

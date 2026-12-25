@@ -187,3 +187,45 @@ func TestBuildCache(t *testing.T) {
 		}
 	}
 }
+
+// The build prints its Dockerfile and a Railpack plan's images for the
+// base image updates.
+func TestBuildScriptBases(t *testing.T) {
+	script := BuildJob(buildApp(app.BuilderAuto), "b1", "main", BuildOpts{Registry: "reg"}).TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
+	line := func(prefix string) string {
+		i := strings.Index(script, prefix)
+		if i < 0 {
+			t.Fatalf("no %q in:\n%s", prefix, script)
+		}
+		return script[i : i+strings.Index(script[i:], "\n")]
+	}
+	dir := t.TempDir()
+	df := "FROM golang:1.23 AS build\nFROM alpine:3.20\n"
+	os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(df), 0o644)
+	os.WriteFile(filepath.Join(dir, "big"), make([]byte, 70000), 0o644)
+	os.MkdirAll(filepath.Join(dir, "plan"), 0o755)
+	os.WriteFile(filepath.Join(dir, "plan/railpack-plan.json"), []byte(`{"steps":[{"inputs":[{"image": "ghcr.io/railwayapp/railpack-builder:latest"}]},{"inputs":[{"step":"x"}]}],
+"deploy":{"base":{"image":"ghcr.io/railwayapp/railpack-runtime:latest"}},"x":{"image": "ghcr.io/railwayapp/railpack-builder:latest"}}`), 0o644)
+	sh := line("fdf() {") + "\nfdf Dockerfile\nfdf big\nW=.\n" + line("grep -o '\"image\"")
+	cmd := exec.Command("sh", "-c", sh)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("output: %q", out)
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(lines[0], DockerfileMark))
+	if !strings.HasPrefix(lines[0], DockerfileMark) || err != nil || string(b) != df {
+		t.Fatalf("dockerfile line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "too large") ||
+		lines[2] != BaseImageMark+"ghcr.io/railwayapp/railpack-builder:latest" || lines[3] != BaseImageMark+"ghcr.io/railwayapp/railpack-runtime:latest" {
+		t.Fatalf("output: %q", lines)
+	}
+	if !strings.Contains(script, `fdf "$W/static/Dockerfile"`) || !strings.Contains(script, `fdf "$CTX/Dockerfile"`) {
+		t.Fatal("fdf calls")
+	}
+}

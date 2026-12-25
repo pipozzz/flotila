@@ -159,6 +159,7 @@ func main() {
 	go srv.Scans(ctx, 30*time.Second)
 	go srv.VolumeUsage(ctx, time.Minute)
 	go srv.ImageRetention(ctx, 5*time.Minute)
+	go srv.BaseUpdates(ctx, time.Minute)
 	go srv.TemplateRegistries(ctx, 5*time.Minute)
 	go srv.MetricsToken(ctx, 10*time.Minute)
 	go srv.Rerender(ctx, 5*time.Minute)

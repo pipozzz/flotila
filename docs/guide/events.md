@@ -19,6 +19,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `release_failed` | the release command of a new image failed |
 | `rollout_succeeded`, `rollout_failed` | a [rollout](/guide/rollouts) finished |
 | `update_available` | an image watch found a newer tag |
+| `base_image_updated` | a newer digest of a git app's base image (a `FROM` of its Dockerfile) was found ([base image updates](/guide/builds#base-image-updates)); with `rebuild` the build it started |
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
 | `auth_new_device`, `auth_failures` | a [sign-in from a new device](/guide/sign-in), five failed sign-ins to one account within 15 minutes |

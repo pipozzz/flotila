@@ -1992,6 +1992,17 @@ GET    /api/apps/{id}/builds/{id}/provenance  the build's SLSA v1 provenance as 
                                  (DSSE),"recorded" {signed, error} or "error"}; see
                                  [build provenance](/guide/signatures#build-provenance)
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
+GET    /api/apps/{id}/base-images   the base images of the newest successful build (policy
+                                 off|notify|rebuild from source.base_updates, build, builder,
+                                 recorded_at, bases [{image, stages, pinned, digest (what the build
+                                 used), latest (the tag's digest at the last check), checked, error,
+                                 update}], notes (what is not checked and why), updates, notified_at,
+                                 detail, rebuilt_at, rebuild_build, rebuild_error, next_check); a
+                                 follower: its source app's (from)
+POST   /api/apps/{id}/base-images/check   look the app's base images up now (records the newest
+                                 build's first) and act by source.base_updates; the same answer
+                                 as GET; 409 while another replica checks, 422 for an app that
+                                 does not build (deployer)
 GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
                                  retention (on), images newest first [{tag, digest, size, created,
                                  kept: newest|in use|shared|"" (deleted at the next run), in_use:
@@ -2686,6 +2697,13 @@ GET shows what the last build's file did in `repo_config`
 `watch_paths` (up to 50 globs from the repository root, `**`, `!` excludes):
 a push builds only when one of its changed files matches; skipped pushes show
 in the builds list ([watch paths](../guide/builds.md#watch-paths)).
+`base_updates` (`off` default, `notify`, `rebuild`): each build records the
+images its Dockerfile starts from (every stage's `FROM`, `COPY --from` of an
+image) with their digests, or a Railpack plan's images; every 6 hours the
+tag of each is looked up again, and a newer digest raises
+`base_image_updated`; `rebuild` also starts a build of `ref`, at most once
+a day (not for `upload` apps)
+([base image updates](../guide/builds.md#base-image-updates)).
 `build_args` (name -> value, plain, at most 50, values up to 4 KiB):
 BuildKit build arguments (Railpack: plan variables). `build_secrets`: names
 of the app's env keys given to the build as BuildKit secrets
