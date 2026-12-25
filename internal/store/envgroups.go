@@ -115,7 +115,7 @@ func (s *Store) EnvGroupKeyChanges(project, env, name string) (map[string]EnvKey
 	if err != nil {
 		return nil, err
 	}
-	return groupKeyChanges(v, slices.Collect(maps.Keys(g.Env))), nil
+	return withCredentials(groupKeyChanges(v, slices.Collect(maps.Keys(g.Env))), g.Env), nil
 }
 
 func (s *Store) DeleteEnvGroup(project, env, name string) error {

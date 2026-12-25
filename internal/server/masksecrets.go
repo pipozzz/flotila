@@ -191,11 +191,13 @@ func appSecrets(a *app.App, sa *app.SecretAge, links map[string]map[string]strin
 			out = append(out, mask.Secret{Key: k, Value: v})
 		}
 	}
-	fromEnv := func(env map[string]string) {
+	fromEnv := func(env map[string]string, svc string) {
 		for _, k := range slices.Sorted(maps.Keys(env)) {
 			v := env[k]
 			pw := urlPassword(v)
-			if sa.Matches(k) || build[k] {
+			// a key the patterns name, a credential by its value (#753)
+			// or one secret_keys names; not_secret_keys wins over both
+			if a.IsSecretEnv(sa, svc, k, app.CredentialKind(v)) || build[k] {
 				add(k, v)
 			} else if pw != "" {
 				add(k, v) // the whole URL, then its password
@@ -205,9 +207,9 @@ func appSecrets(a *app.App, sa *app.SecretAge, links map[string]map[string]strin
 			}
 		}
 	}
-	fromEnv(a.Env)
+	fromEnv(a.Env, "")
 	for _, sv := range a.Services {
-		fromEnv(sv.Env)
+		fromEnv(sv.Env, sv.Name)
 	}
 	linkEnv := func(db string) string {
 		for _, l := range a.Databases {
@@ -229,7 +231,7 @@ func appSecrets(a *app.App, sa *app.SecretAge, links map[string]map[string]strin
 			case k == render.ResolvedEnvKey:
 				var env map[string]string
 				if json.Unmarshal([]byte(v), &env) == nil {
-					fromEnv(env)
+					fromEnv(env, svc)
 				}
 			case strings.HasPrefix(k, "_"): // addresses, config files
 			case strings.HasPrefix(k, "user--"):

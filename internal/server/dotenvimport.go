@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/dotenv"
 	"github.com/pipozzz/flotila/internal/store"
@@ -61,14 +62,22 @@ type dotenvKey struct {
 	Key    string `json:"key"`
 	Line   int    `json:"line"`
 	Status string `json:"status,omitempty"`
+	// Credential: the kind of credential the value looks like when the
+	// secret patterns (and the app's overrides) do not name the key.
+	Credential string `json:"credential,omitempty"`
 }
 
-// dotenvPreview compares a parsed file with a target's env (nil = none).
-func dotenvPreview(res dotenv.Result, cur map[string]string) map[string]any {
+// dotenvPreview compares a parsed file with a target's env (nil = none);
+// cred finds the credentials among its values (app.UnnamedCredentials).
+func dotenvPreview(res dotenv.Result, cur map[string]string, cred func(map[string]string) []app.CredentialFinding) map[string]any {
 	keys := []dotenvKey{}
 	env := res.Env()
+	kinds := map[string]string{}
+	for _, f := range cred(env) {
+		kinds[f.Key] = f.Kind
+	}
 	for _, e := range res.Keys() {
-		k := dotenvKey{Key: e.Key, Line: e.Line}
+		k := dotenvKey{Key: e.Key, Line: e.Line, Credential: kinds[e.Key]}
 		if cur != nil {
 			switch old, ok := cur[e.Key]; {
 			case !ok:
@@ -115,6 +124,8 @@ func (s *Server) importDotenv(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	var cur map[string]string
+	var owner *app.App // its secret_keys / not_secret_keys
+	names := &app.SecretAge{}
 	if id := q.Get("app"); id != "" {
 		a, err := s.store.Get(id)
 		if errors.Is(err, store.ErrNotFound) || (err == nil && !who(r).sees(a.Project)) {
@@ -127,7 +138,7 @@ func (s *Server) importDotenv(w http.ResponseWriter, r *http.Request) {
 		if !s.canImport(w, r, a.Project) {
 			return
 		}
-		cur = a.Env
+		cur, owner, names = a.Env, a, s.secretNames(a.Project)
 		if svc := q.Get("service"); svc != "" {
 			sv := a.Service(svc)
 			if sv == nil {
@@ -153,6 +164,7 @@ func (s *Server) importDotenv(w http.ResponseWriter, r *http.Request) {
 		if !s.canImport(w, r, project) {
 			return
 		}
+		names = s.secretNames(project)
 		grp, err := s.store.GetEnvGroup(project, env, g)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			httpErr(w, 500, err)
@@ -165,7 +177,17 @@ func (s *Server) importDotenv(w http.ResponseWriter, r *http.Request) {
 	if (q.Get("app") != "" || q.Get("group") != "") && cur == nil {
 		cur = map[string]string{}
 	}
-	writeJSON(w, dotenvPreview(dotenv.Parse(raw), cur))
+	svc := q.Get("service")
+	writeJSON(w, dotenvPreview(dotenv.Parse(raw), cur, func(env map[string]string) []app.CredentialFinding {
+		if svc != "" && owner != nil { // a service's own: its overrides as "<service>:KEY"
+			fs := owner.UnnamedCredentials(names, app.FlatEnv(nil, map[string]map[string]string{svc: env}))
+			for i := range fs {
+				_, fs[i].Key = app.SplitServiceEnvKey(fs[i].Key)
+			}
+			return fs
+		}
+		return owner.UnnamedCredentials(names, env)
+	}))
 }
 
 // canImport: comparing against stored values needs the project's deployer.

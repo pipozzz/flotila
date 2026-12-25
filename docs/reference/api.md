@@ -773,7 +773,8 @@ GET    /api/projects/{project}/env-groups/{name}[?environment=e]  one group
 PUT    /api/projects/{project}/env-groups/{name}[?environment=e]  {"description","env":{…}}
                                  (deployer); omitted env keeps the values, {} clears them;
                                  → {"group", "rollout"}: the redeploy of the apps whose env
-                                 changed ("" if none); see [Env groups](/guide/env)
+                                 changed ("" if none), "warnings" (keys whose values look like
+                                 credentials, never values); see [Env groups](/guide/env)
 PATCH  /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"?,"env":{"K":"v","OLD":null}}
                                  (deployer): sets and removes single variables, keeps the
                                  rest; creates the group if missing; → as PUT;
@@ -1009,6 +1010,11 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "env_groups":["mail"] shared env groups; env values may
                                  reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
                                  resolve); see [Env groups and references](/guide/env)
+                                 "secret_keys":["PUBLIC_ID","worker:QUEUE_URL"],
+                                 "not_secret_keys":["DEMO_TOKEN"] env keys that always / never
+                                 are secrets (KEY or <service>:KEY, at most 200 each); the answer's
+                                 "warnings" name keys whose values look like credentials (key and
+                                 kind, never the value); see [Credentials in env values](/guide/env#credentials-in-env-values)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
                                  + "etag" (the plan ID and the ETags of the records it changes;
@@ -1076,7 +1082,9 @@ POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status
                                  ?app=ID (&service=S: that service's own env) or
                                  ?project=&environment=&group= (deployer there): status
                                  added|changed|unchanged against the stored values, "missing" the
-                                 target's keys the file lacks; see [Import a .env file](/guide/env#import-a-env-file)
+                                 target's keys the file lacks; "credential" per key: the kind of
+                                 credential its value looks like (key not named by the patterns
+                                 or the app's lists); see [Import a .env file](/guide/env#import-a-env-file)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
                                  (shadowed_by on a built-in one a registry replaces);
                                  GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)
@@ -1206,7 +1214,8 @@ GET    /api/apps/{id}/security   the app's security checklist: {"app","project",
                                  "patch"}]}]}; patch: a body for PATCH /api/apps/{id} where the fix is
                                  safe as is; "secret_leaks":[{"key","source","first_seen","last_seen",
                                  "days"}] (keys whose values the app printed, masked; check
-                                 secret_output); see [Security checklist](/guide/security-checklist)
+                                 secret_output; env_credentials: keys whose values look like
+                                 credentials); see [Security checklist](/guide/security-checklist)
 DELETE /api/apps/{id}/security/secret-leaks  dismiss the keys the app printed (deployer) → 204;
                                  see [Masked secrets](/guide/logs#masked-secrets)
 GET    /api/projects/{project}/security?environment=  the project's apps by score, lowest first:
@@ -1478,7 +1487,8 @@ GET    /api/apps/{id}/env/ages  when each key of the app's own env (and its serv
                                  "<service>:<KEY>") last changed:
                                  {"max_age_days" (the project's secrets policy; absent: none),
                                  "patterns","keys":[{"key","changed","age_days","estimated"
-                                 (no record of a change: at least that old),"secret","stale"}]};
+                                 (no record of a change: at least that old),"secret","stale",
+                                 "credential" (the kind of credential the value looks like)}]};
                                  never values; see [Stale secrets](/guide/env#stale-secrets)
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
                                  "image","build","commit","by" (who saved the change; none for builds

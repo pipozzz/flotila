@@ -70,9 +70,10 @@ func cmdEnvImport(args []string) error {
 	}
 	var p struct {
 		Keys []struct {
-			Key    string `json:"key"`
-			Line   int    `json:"line"`
-			Status string `json:"status"`
+			Key        string `json:"key"`
+			Line       int    `json:"line"`
+			Status     string `json:"status"`
+			Credential string `json:"credential"`
 		} `json:"keys"`
 		Errors []struct {
 			Line  int    `json:"line"`
@@ -93,7 +94,11 @@ func cmdEnvImport(args []string) error {
 		if mark != "=" {
 			changes++
 		}
-		fmt.Printf("%s %-32s line %d\n", mark, k.Key, k.Line)
+		note := ""
+		if k.Credential != "" {
+			note = "  (looks like " + k.Credential + ": treated as a secret)"
+		}
+		fmt.Printf("%s %-32s line %d%s\n", mark, k.Key, k.Line, note)
 	}
 	for _, k := range p.Missing {
 		if *replace {
@@ -142,5 +147,6 @@ func cmdEnvImport(args []string) error {
 		msg = groupMsg(out)
 	}
 	fmt.Printf("Imported %d change(s); %s\n", changes, msg)
+	printWarnings(out)
 	return nil
 }

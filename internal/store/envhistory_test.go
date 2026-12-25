@@ -1,8 +1,10 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +65,17 @@ func TestEnvVersion(t *testing.T) {
 		if v, ch := envVersion(c.cur, c.env); v != c.v || ch != c.changed {
 			t.Errorf("%v %v: %d %v", c.cur, c.env, v, ch)
 		}
+	}
+}
+
+func TestWithCredentials(t *testing.T) {
+	ch := map[string]EnvKeyChange{"A": {}, "B": {}, "C": {}}
+	env := map[string]string{"A": "postgres://u:hunter2hunter2@db/x", "B": "plain value", "C": "${{db.URL}}"}
+	got := withCredentials(ch, env)
+	if got["A"].Credential != "a password in a URL" || got["B"].Credential != "" || got["C"].Credential != "" {
+		t.Fatalf("%+v", got)
+	}
+	if b, _ := json.Marshal(got["A"]); strings.Contains(string(b), "URL") {
+		t.Fatalf("the kind is stored: %s", b)
 	}
 }

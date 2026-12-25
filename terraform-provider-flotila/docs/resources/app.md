@@ -60,6 +60,8 @@ resource "flotila_app" "api" {
 - `env_groups` (List of String) Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name.
 - `image` (String) Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build.
 - `labels` (Map of String) Select apps for rollouts and watches.
+- `not_secret_keys` (List of String) Env keys that are not secrets although the project's patterns name them or their value looks like a credential (no warning, not masked).
+- `secret_keys` (List of String) Env keys that are secrets whatever the project's secret patterns say (masked in output, stale secret reminders): KEY, or <service>:KEY for a service's own env.
 - `source` (Attributes) Build from a git repository (needs FLOTILA_REGISTRY). (see [below for nested schema](#nestedatt--source))
 - `wait_for_healthy` (Boolean) Wait until the deployment of a change is healthy (up to 15 min).
 

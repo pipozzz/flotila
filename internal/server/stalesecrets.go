@@ -22,7 +22,10 @@ import (
 // creation as an estimate. Stale keys are listed per app and group, shown
 // with their age on the app's env card (a service's own keys as
 // "<service>:<KEY>"), observed as the alert kind
-// secret_stale and summed up in the digest. Values are never read here.
+// secret_stale and summed up in the digest. A key the patterns do not
+// name is a secret too when its value looks like a credential (#753,
+// app.CredentialKind, worked out by the store: values are never read
+// here), and an app's secret_keys / not_secret_keys override both.
 
 // secretKeyAge is one env key's age; never its value.
 type secretKeyAge struct {
@@ -33,8 +36,11 @@ type secretKeyAge struct {
 	// the history): Changed is when the env was created, the key is at
 	// least that old.
 	Estimated bool `json:"estimated,omitempty"`
-	Secret    bool `json:"secret"` // matches the project's patterns
-	Stale     bool `json:"stale"`  // a secret older than max_age_days
+	Secret    bool `json:"secret"` // matches the project's patterns, a credential or secret_keys
+	// Credential: the kind of credential the value looks like (never
+	// the value), when the patterns do not name the key.
+	Credential string `json:"credential,omitempty"`
+	Stale      bool   `json:"stale"` // a secret older than max_age_days
 }
 
 // staleOwner is an app or env group with its secret keys.
@@ -56,13 +62,17 @@ type staleReport struct {
 }
 
 // keyAges turns key times into ages under the policy (nil: none), sorted
-// by key; secretsOnly drops keys the patterns do not match.
-func keyAges(pol *app.SecretAge, changes map[string]store.EnvKeyChange, now time.Time, secretsOnly bool) []secretKeyAge {
+// by key; secretsOnly drops keys that are no secret. owner: the app (its
+// secret_keys / not_secret_keys), nil for an env group.
+func keyAges(pol *app.SecretAge, owner *app.App, changes map[string]store.EnvKeyChange, now time.Time, secretsOnly bool) []secretKeyAge {
 	out := []secretKeyAge{}
 	for _, k := range slices.Sorted(maps.Keys(changes)) {
 		c := changes[k]
-		_, bare := app.SplitServiceEnvKey(k) // a service's key: "<service>:<KEY>"
-		a := secretKeyAge{Key: k, Changed: c.Time, Estimated: c.Estimated, Secret: pol.Matches(bare)}
+		svc, bare := app.SplitServiceEnvKey(k) // a service's key: "<service>:<KEY>"
+		a := secretKeyAge{Key: k, Changed: c.Time, Estimated: c.Estimated, Secret: owner.IsSecretEnv(pol, svc, bare, c.Credential)}
+		if !pol.Matches(bare) {
+			a.Credential = c.Credential
+		}
 		if !c.Time.IsZero() && now.After(c.Time) {
 			a.AgeDays = int(now.Sub(c.Time) / (24 * time.Hour))
 		}
@@ -102,7 +112,15 @@ func (s *Server) staleSecrets(p *app.Project, now time.Time, all bool) (*staleRe
 		if err != nil {
 			return nil, err
 		}
-		ks := keep(keyAges(pol, changes, now, true))
+		var owner *app.App
+		if len(changes) > 0 {
+			if owner, err = s.store.GetSpec(id); errors.Is(err, store.ErrNotFound) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+		}
+		ks := keep(keyAges(pol, owner, changes, now, true))
 		if len(ks) == 0 {
 			continue
 		}
@@ -124,7 +142,7 @@ func (s *Server) staleSecrets(p *app.Project, now time.Time, all bool) (*staleRe
 		} else if err != nil {
 			return nil, err
 		}
-		if ks := keep(keyAges(pol, changes, now, true)); len(ks) > 0 {
+		if ks := keep(keyAges(pol, nil, changes, now, true)); len(ks) > 0 {
 			rep.Groups = append(rep.Groups, staleOwner{Environment: g.Environment, Name: g.Name, Keys: ks})
 		}
 	}
@@ -179,7 +197,7 @@ func (s *Server) envAges(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	out := map[string]any{"patterns": pol.KeyPatterns(), "keys": keyAges(pol, changes, time.Now().UTC(), false)}
+	out := map[string]any{"patterns": pol.KeyPatterns(), "keys": keyAges(pol, a, changes, time.Now().UTC(), false)}
 	if pol != nil {
 		out["max_age_days"] = pol.MaxAgeDays
 	}

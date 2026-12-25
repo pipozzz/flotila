@@ -50,6 +50,7 @@
     try {
       const r = await api.patchApp(id, patch({ [k]: value }))
       offerUndo(id, r, `${exists ? 'Replaced' : 'Added'} ${k} on ${where}: deploying`, () => onchange?.())
+      for (const w of r?.warnings ?? []) toast(w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
       open = false; value = ''
       onchange?.()
       queueMicrotask(() => addBtn?.focus())

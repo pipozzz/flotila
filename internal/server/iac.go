@@ -355,6 +355,12 @@ func canonApp(a *app.App, token string) map[string]any {
 	if len(a.EnvGroups) > 0 {
 		c["env_groups"] = a.EnvGroups
 	}
+	if len(a.SecretKeys) > 0 {
+		c["secret_keys"] = a.SecretKeys
+	}
+	if len(a.NotSecretKeys) > 0 {
+		c["not_secret_keys"] = a.NotSecretKeys
+	}
 	if len(a.Cron) > 0 {
 		var cron []any
 		b, _ := json.Marshal(a.Cron)

@@ -767,7 +767,11 @@ func (s *Server) saveEnvGroup(w http.ResponseWriter, r *http.Request, g *app.Env
 		slog.Warn("env refresh", "group", g.Name, "err", err)
 	}
 	apps, _ := s.projectApps(g.Project)
-	writeJSON(w, map[string]any{"group": s.groupView(g, apps), "rollout": rollout})
+	out := map[string]any{"group": s.groupView(g, apps), "rollout": rollout}
+	if warn := s.groupCredentialWarnings(g); len(warn) > 0 {
+		out["warnings"] = warn // credentials in env values (credentials.go)
+	}
+	writeJSON(w, out)
 }
 
 // deleteEnvGroup: DELETE /api/projects/{project}/env-groups/{group}?environment=.

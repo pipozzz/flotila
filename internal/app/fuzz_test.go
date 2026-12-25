@@ -179,3 +179,26 @@ func TestCronNeverMatches(t *testing.T) {
 		t.Fatalf("errors %v", errs)
 	}
 }
+
+// FuzzCredentialKind: any value is classified without a panic, the kind
+// is one of the known texts (never a piece of the value), and a value
+// that only references a secret is never a credential.
+func FuzzCredentialKind(f *testing.F) {
+	for _, s := range []string{"", "postgres://a:b0123456@h/db", "${{db.URL}}", "-----BEGIN RSA PRIVATE KEY-----",
+		"eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.c2lnbmF0dXJlMTIz", "password=0123456789", "sealed:v1:abc"} {
+		f.Add(s)
+	}
+	kinds := map[string]bool{}
+	for _, p := range secretContentRes {
+		kinds[p.kind] = true
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		k := CredentialKind(v)
+		if k != "" && !kinds[k] {
+			t.Fatalf("unknown kind %q", k)
+		}
+		if strings.Contains(v, "${{") && k != "" {
+			t.Fatalf("a reference taken for a credential: %q", v)
+		}
+	})
+}

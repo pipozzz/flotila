@@ -79,6 +79,7 @@
     try {
       const r = await api.putEnvGroup(project, ed.name, ed.environment, body)
       toast(`${ed.isNew ? 'Created' : 'Saved'} ${ed.name}${r.rollout ? ' · redeploying the apps that take it' : ''}`)
+      for (const w of r?.warnings ?? []) toast(w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
       open = false
       load()
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
