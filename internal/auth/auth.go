@@ -155,6 +155,11 @@ type User struct {
 	Passkeys      []Passkey `json:"passkeys,omitempty"`
 	PasskeyHandle string    `json:"passkey_handle,omitempty"`
 	PasskeyUsed   []string  `json:"passkey_used,omitempty"`
+
+	// WeakPassword: the password the user last signed in with fails the
+	// password rules (worked out at sign-in, the password never kept);
+	// cleared when the password changes.
+	WeakPassword bool `json:"weak_password,omitempty"`
 }
 
 // Token is an API token's record (flotila/tokens/<user>/<id>); the secret
@@ -222,18 +227,6 @@ func ParseLifetime(s string) (time.Duration, error) {
 func ValidUsername(n string) error {
 	if !userRe.MatchString(n) {
 		return fmt.Errorf("username %q: 2-31 lowercase letters, digits, dashes", n)
-	}
-	return nil
-}
-
-const MinPassword = 10
-
-func ValidPassword(p string) error {
-	if len(p) < MinPassword {
-		return fmt.Errorf("password must be at least %d characters", MinPassword)
-	}
-	if len(p) > 256 {
-		return errors.New("password too long")
 	}
 	return nil
 }

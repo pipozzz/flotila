@@ -14,6 +14,8 @@
   import Contacts from '../components/Contacts.svelte'
   import OncallCalendar from '../components/OncallCalendar.svelte'
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
+  import PasswordStrength from '../components/PasswordStrength.svelte'
+  import { strength } from '../lib/password.js'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -27,9 +29,12 @@
   let again = $state('')
   let tried = $state(false)
   let saving = $state(false)
+  let pwMin = $state(10)
+  if (session.me?.via === 'session') api.passwordPolicy().then((p) => { pwMin = p.min_length || 10 }).catch(() => {})
+  const nextCheck = $derived(strength(next, { min: pwMin, personal: [me.name] }))
   const errs = $derived({
     current: current ? '' : 'Enter your current password.',
-    next: next.length >= 10 ? '' : 'At least 10 characters.',
+    next: nextCheck.ok ? (next === current ? 'Choose a password other than the current one.' : '') : nextCheck.reason || `At least ${pwMin} characters.`,
     again: !again ? 'Repeat the new password.' : again === next ? '' : 'The passwords do not match.',
   })
 
@@ -42,6 +47,7 @@
       await api.changePassword(current, next)
       toast('Password changed. Your other sessions were signed out.')
       current = next = again = ''; tried = false
+      if (session.me) session.me.weak_password = false
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
   }
   const role = $derived(roles.find((r) => r.value === me.role))
@@ -71,6 +77,12 @@
   </section>
 
   {#if me.via === 'session'}
+    {#if me.weak_password}
+      <div role="status" class="mt-6 flex items-start gap-3 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-[13px]">
+        <Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" />
+        <p><span class="font-medium">Your password is easy to guess.</span> It is common, a pattern or made of your name, so the password rules would no longer accept it. <button type="button" class="font-medium text-accent underline-offset-2 hover:underline" onclick={() => document.getElementById('pw-cur')?.focus()}>Choose a new one below</button>.</p>
+      </div>
+    {/if}
     <form class="card mt-6 p-6" onsubmit={save} novalidate aria-labelledby="h-pw">
       <h2 id="h-pw" class="text-[15px] font-semibold">Change password</h2>
       <p class="mt-1 text-[13px] text-muted">Your other sessions are signed out when you change it.</p>
@@ -79,8 +91,9 @@
         <Field label="Current password" id="pw-cur" error={tried ? errs.current : ''}>
           <input id="pw-cur" class="input" type="password" autocomplete="current-password" bind:value={current} aria-invalid={tried && !!errs.current} />
         </Field>
-        <Field label="New password" id="pw-new" error={tried || next ? errs.next : ''} hint="10+ characters.">
-          <input id="pw-new" class="input" type="password" autocomplete="new-password" bind:value={next} aria-invalid={(tried || !!next) && !!errs.next} />
+        <Field label="New password" id="pw-new" error={tried ? errs.next : ''}>
+          <input id="pw-new" class="input" type="password" autocomplete="new-password" bind:value={next} aria-invalid={(tried || !!next) && !!errs.next} aria-describedby="pw-new-strength" />
+          <PasswordStrength value={next} id="pw-new-strength" min={pwMin} personal={[me.name]} />
         </Field>
         <Field label="Repeat new password" id="pw-again" error={tried || again ? errs.again : ''}>
           <input id="pw-again" class="input" type="password" autocomplete="new-password" bind:value={again} aria-invalid={(tried || !!again) && !!errs.again} />

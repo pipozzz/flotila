@@ -7,6 +7,8 @@
   import Logo from '../components/Logo.svelte'
   import Icon from '../components/Icon.svelte'
   import Copy from '../components/Copy.svelte'
+  import PasswordStrength from '../components/PasswordStrength.svelte'
+  import { strength } from '../lib/password.js'
   import { api, isMock } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
 
@@ -33,9 +35,11 @@
   load()
 
   const userRe = /^[a-z][a-z0-9-]{1,30}$/
+  const pwMin = $derived(inv?.password_min_length || 10)
+  const pwCheck = $derived(strength(password, { min: pwMin, personal: [username, inv?.email] }))
   const errs = $derived({
     ...(!userRe.test(username) ? { username: '2–31 lowercase letters, digits and dashes; starts with a letter.' } : {}),
-    ...(password.length < 10 ? { password: 'At least 10 characters.' } : {}),
+    ...(!pwCheck.ok ? { password: pwCheck.reason || `At least ${pwMin} characters.` } : {}),
     ...(password2 !== password ? { password2: 'The passwords differ.' } : {}),
     ...(inv?.require_2fa && !/^\d{6}$/.test(code.trim()) ? { code: 'The 6-digit code from your authenticator app.' } : {}),
   })
@@ -134,8 +138,8 @@
 
         <div>
           <label for="iv-p" class="mb-1.5 block text-[13px] font-medium">Password</label>
-          <input id="iv-p" class="input" type="password" bind:value={password} autocomplete="new-password" placeholder="10+ characters" aria-invalid={tried && !!errs.password} />
-          {#if tried && errs.password}<p class="mt-1.5 text-[12.5px] text-bad">{errs.password}</p>{/if}
+          <input id="iv-p" class="input" type="password" bind:value={password} autocomplete="new-password" placeholder="{pwMin}+ characters" aria-invalid={tried && !!errs.password} aria-describedby="iv-p-strength" />
+          <PasswordStrength value={password} id="iv-p-strength" min={pwMin} personal={[username, inv?.email]} />
         </div>
         <div>
           <label for="iv-p2" class="mb-1.5 block text-[13px] font-medium">Password again</label>

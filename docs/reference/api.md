@@ -75,7 +75,8 @@ POST   /api/logout               ends the session (its record too)
 GET    /api/me                   name, role (account-wide), projects (visible; none = all),
                                  project_roles (the role per project where it differs), teams,
                                  scopes (a token's; none = all)
-PUT    /api/me/password          {"current","new"}; signs out other sessions
+PUT    /api/me/password          {"current","new"}; signs out other sessions; the new one is
+                                 checked against the [password rules](/guide/sign-in#passwords)
 GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: optional limits,
                                  see [limited tokens](/guide/sign-in#limited-api-tokens);
                                  "expires_in" ("90d", "12h") or "expires_at": its
@@ -161,6 +162,12 @@ PUT    /api/hardening            {"root_token","admin_allow","outbound_private",
                                  or ["private"], [] = none, written to the edge variable's
                                  ADMIN_ALLOW; one without the caller's address: 409
                                  {"code":"admin_lockout"} unless "confirm": true
+GET    /api/password-policy      {"min_length","check_breached"}: the cluster's password policy;
+                                 see [passwords](/guide/sign-in#passwords)
+PUT    /api/password-policy      {"min_length": 10-64, "check_breached"} (admin); new passwords
+                                 (users, own change, invites, first admin) that fail it answer 422
+                                 naming the reason, never the password; check_breached asks Have
+                                 I Been Pwned with the SHA-1's first 5 characters (off by default)
 GET    /api/two-factor/policy    {"enabled","roles","grace_days","exempt_sso","since"}: the
                                  cluster's two-factor policy; see
                                  [two-factor policy](/guide/sign-in#two-factor-policy)
@@ -388,7 +395,7 @@ POST   /api/invites              {"role","projects","bindings","teams","email","
                                  none); never above the caller's own roles (admin)
 DELETE /api/invites/{id}         revoke an invite (admin)
 GET    /api/invites/{token}      what the invite gives (no auth): {"role","projects","bindings",
-                                 "teams","email","by","expires","require_2fa","sso":[…],
+                                 "teams","email","by","expires","require_2fa","password_min_length","sso":[…],
                                  "totp":{"secret","url","setup"}} (totp with require_2fa);
                                  404 when used, revoked, expired or unknown
 POST   /api/invites/{token}/accept  {"username","password","totp_setup","totp_code"} (no auth)

@@ -50,6 +50,8 @@ type Server struct {
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
 	// lookupHost resolves the apps domain's DNS check (appsdomain.go; nil: DNS).
 	lookupHost func(ctx context.Context, name string) ([]string, error)
+	// breachURL: the Have I Been Pwned range API (passwordpolicy.go; "": the real one).
+	breachURL string
 	// dbTags lists a database image's tags for minor updates (dbupdates.go;
 	// nil: the registry). dbUpdateSameTag lets an update target the tag
 	// the database runs (tests only).
@@ -100,6 +102,7 @@ type Server struct {
 	proxies    proxyCache           // trusted proxies and IP refusals (clientaddr.go)
 	sessPol    sessionPolicyCache   // the session policy (sessionpolicy.go)
 	tfPol      twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
+	pwPol      passwordPolicyCache  // the password policy (passwordpolicy.go)
 	feats      featureCache         // what is set up, for /api/system (features.go)
 
 	// The registry's project users reconcile (registry_projects.go).
@@ -467,6 +470,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/hardening", s.need(A, s.putHardening))
 	mux.HandleFunc("GET /api/two-factor/policy", s.need(V, s.getTwoFactorPolicy))
 	mux.HandleFunc("PUT /api/two-factor/policy", s.need(A, s.putTwoFactorPolicy))
+	mux.HandleFunc("GET /api/password-policy", s.need(V, s.getPasswordPolicy)) // minimum length and the breach check
+	mux.HandleFunc("PUT /api/password-policy", s.need(A, s.putPasswordPolicy)) // {min_length, check_breached}
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
 	mux.HandleFunc("PUT /api/tokens/settings", s.need(A, s.putTokenSettings))
 	mux.HandleFunc("GET /api/tokens/unused", s.need(A, s.unusedTokens))

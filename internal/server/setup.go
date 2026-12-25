@@ -296,7 +296,7 @@ func (s *Server) createSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("username %q is reserved", body.Username))
 		return
 	}
-	if err := auth.ValidPassword(body.Password); err != nil {
+	if err := s.checkNewPassword(r.Context(), body.Password, body.Username); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
