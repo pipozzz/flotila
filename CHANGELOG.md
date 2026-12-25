@@ -13,6 +13,42 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-25
+
+Fewer ways to lose work or leave doors open: undo an app's last change,
+see and copy one app's variables across environments, and let unused
+accounts and tokens expire on their own.
+
+### Breaking / action needed
+
+- `PUT`, `PATCH`, pause and resume of an app now answer `etag` in the
+  body too (additive).
+- A new `dormancy` health check warns about accounts and API tokens
+  unused for 90 days or more while no dormancy policy is set: set one on
+  the Users page, or accept the warning.
+
+### Added
+
+- Undo the last change of an app: `GET/POST /api/apps/{id}/undo` brings
+  back what the newest deploy replaced through the normal gated PATCH as
+  the caller (approvals, freezes, policies), check-and-set so a change by
+  someone else is never overwritten (412), env values and config files
+  restored from history by hash; a toast with Undo after saves, "Undo
+  last change" in the app's menu, `flotila undo`, MCP `undo_app` (#728).
+- Dormant accounts and unused tokens: a policy (`users_days`,
+  `tokens_days`, `warn_days`, exemptions, SSO/SCIM accounts opt-in) in
+  `GET/PUT /api/dormancy/policy` with a preview; an hourly loop warns the
+  owner first (`account_dormant`, `token_dormant`) and acts no sooner
+  than `warn_days` later; never the last enabled admin or the root token;
+  the last successful sign-in kept beyond the 90-day history (#729).
+- Env matrix: one app's env keys against the project's environments in
+  `GET /api/projects/{p}/env-matrix?app=NAME` (set, missing, equal values
+  by letter, group and link keys; never values or hashes), copying a
+  value server-side with `POST .../env-matrix/copy` through each app's
+  gated PATCH (copying out of a protected environment needs the
+  project's admin); a card in project settings, `flotila env matrix`
+  (#730).
+
 ## [0.43.0] - 2026-12-25
 
 Know what needs you and what is wrong: an inbox of what concerns you in
