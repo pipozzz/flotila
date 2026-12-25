@@ -53,6 +53,7 @@ gets.
 | `diagnose_app` | viewer | [one checklist of what is wrong](/guide/troubleshooting#diagnose-an-app) with an app and what to do: instances, last deploy, health, memory, CPU, edge, traffic, databases, env, volumes, alerts, image, freezes, error logs |
 | `app_status` | viewer | instances (state, health, version, node) and the latest deployment |
 | `app_explain` | viewer | [why a deploy failed](/guide/concepts#why-a-deploy-failed) or is stuck, with a hint and the last log lines |
+| `app_activity` | viewer | the app's [timeline](/guide/ui#activity): deploys with what changed, builds, env keys, scaling, alerts, incidents, approvals |
 | `app_traffic` | viewer | [traffic through the edge](/guide/traffic): requests, errors, latency, top paths, referrers, user agents |
 | `app_logs` | viewer | the end of one instance's output (the first running one by default), up to 64 KiB |
 | `search_logs` | viewer | [central logs](/guide/logs): text, level, range |

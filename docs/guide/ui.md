@@ -556,6 +556,40 @@ Links from dashboards, the SLO list and the project's right-sizing card
 open that tab; an app link without a tab (or with one it does not have)
 opens the Overview.
 
+### Activity
+
+The **Activity** tab (`#/apps/<id>/activity`, `flotila open -activity`)
+is one timeline of what happened to the app, newest first and grouped by
+day:
+
+- **deploys** with who, the job version, the image or commit and the
+  settings that changed against the deploy before (`services[web].cpu`,
+  `env.API_KEY`; values never), rollbacks, failed and verified deploys,
+  scheduled deploys and a failed release command;
+- **builds** that succeeded, failed or were skipped;
+- **env** changes: the keys added, changed and removed (values never);
+- **scale**, pause, resume, sleep and wake; **restarts** in place;
+- **alerts** firing and resolving, **incidents** opened, acknowledged
+  and resolved, **approvals** asked for and decided;
+- **cron** runs that failed, **notes** edits and **other** API writes
+  that name the app.
+
+Nothing new is stored: the timeline is read from the app's deploy records,
+its env history, its incidents and the [event log](/guide/events), so it
+reaches as far back as they do (the last 30 deploys and env versions, the
+newest 10,000 events of the cluster). The chips filter by kind, **Load
+more** pages back and each item links to its detail (the Deploys, Builds
+or Cron tab, the incident, the approvals). Anyone who sees the app sees its
+activity; no log lines are shown. From the command line:
+
+```sh
+flotila activity -a shop/production/web            # the newest 50
+flotila activity -kinds deploy,env -n 100          # only deploys and env changes
+flotila activity -json                             # one page with its next cursor
+```
+
+AI agents get it through the MCP tool `app_activity`.
+
 ### Deploy progress
 
 While a change rolls out, and for a while after, the Overview starts

@@ -287,6 +287,8 @@ export const api = {
   // Deploy history: what each deploy changed, and a diff of any two
   // (from, to: sequence numbers; omitted = the latest and the one before).
   appDeploys: (id) => req('GET', `/api/apps/${enc(id)}/deploys`),
+  // The app's timeline, newest first: params { before, limit, kinds: "deploy,env" }.
+  appActivity: (id, params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)); return req('GET', `/api/apps/${enc(id)}/activity${q.size ? '?' + q : ''}`) },
   // Why the latest deploy (or job version) failed or is stuck: {version,
   // status, kind, service, reason, hint, logs}; kind empty when all is well.
   appProgress: (id) => req('GET', `/api/apps/${enc(id)}/progress`),

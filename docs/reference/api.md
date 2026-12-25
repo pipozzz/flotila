@@ -1553,6 +1553,17 @@ GET    /api/apps/{id}/markers?from=&to=  deploy markers in a chart's window (uni
                                  the newest 200; kind deploy | rollback | restart | scale |
                                  pause | resume | sleep | wake | failed. See
                                  [Deploy markers](/guide/ui#deploy-markers)
+GET    /api/apps/{id}/activity?before=&limit=&kinds=  the app's timeline, newest first:
+                                 {"items":[{"key","time","kind","group","title","detail"?,
+                                 "by"?,"version"?,"image"?,"commit"?,"changes"?,
+                                 "changes_more"?,"added"?,"changed"?,"removed"?,
+                                 "resolved"?,"link"?}],"next"?,"groups"}; from deploy
+                                 records (with the settings that changed), env history (key
+                                 names only), incidents and the event log; limit 1-200
+                                 (default 50), kinds a comma list of deploy, build, env,
+                                 scale, restart, alert, incident, approval, cron, notes,
+                                 other; before = the previous page's next. See
+                                 [Activity](/guide/ui#activity)
 GET    /api/apps/{id}/metrics/custom/names  the app's own metrics: {"names":[…] (series of the
                                  last day; up and scrape_* left out),"targets":[{"service",
                                  "instance","up"}],"services":[services with metrics]}; 503

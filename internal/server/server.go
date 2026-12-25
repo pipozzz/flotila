@@ -655,7 +655,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/env/ages", s.need(V, s.envAges))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
-	mux.HandleFunc("GET /api/apps/{name}/markers", s.need(V, s.appMarkers)) // deploys, restarts, pauses, scaling in a chart's window
+	mux.HandleFunc("GET /api/apps/{name}/markers", s.need(V, s.appMarkers))   // deploys, restarts, pauses, scaling in a chart's window
+	mux.HandleFunc("GET /api/apps/{name}/activity", s.need(V, s.appActivity)) // the app's timeline: deploys, builds, env, alerts, incidents, approvals
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom", s.need(V, s.appMetricCharts))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/names", s.need(V, s.appMetricNames))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/labels", s.need(V, s.appMetricLabels))

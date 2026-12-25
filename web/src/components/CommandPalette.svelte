@@ -242,6 +242,7 @@
       tab('logs', 'Logs', 'logs')
       tab('alert', 'Diagnose', 'diagnose')
       tab('rollout', 'Deploys', 'deploys')
+      tab('activity', 'Activity', 'activity')
       if (can.deploy(id)) tab('terminal', 'Shell', 'shell')
       if (a?.builds) tab('hammer', 'Builds', 'builds')
       tab('chart', 'Metrics', 'overview', 'h-m')

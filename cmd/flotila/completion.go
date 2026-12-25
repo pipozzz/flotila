@@ -124,7 +124,8 @@ var completions = map[string]*compSpec{
 		"save":   {flags: "a=app name= values replace o=file", args: []string{"app"}},
 	}},
 	"completion": {args: []string{"bash|zsh|fish"}},
-	"open":       {flags: "a=app logs metrics deploys site print", args: []string{"app"}},
+	"open":       {flags: "a=app logs metrics deploys activity site print", args: []string{"app"}},
+	"activity":   {flags: "a=app kinds=deploy|build|env|scale|restart|alert|incident|approval|cron|notes|other n= before= json", args: []string{"app"}},
 	"image": {subs: map[string]*compSpec{
 		"inspect": {flags: "p=project json"},
 	}},

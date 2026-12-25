@@ -35,6 +35,7 @@
   import DeployHooks from '../components/DeployHooks.svelte'
   import ScheduledDeploys from '../components/ScheduledDeploys.svelte'
   import Deploys from '../components/Deploys.svelte'
+  import Activity from '../components/Activity.svelte'
   import Traffic from '../components/Traffic.svelte'
   import Profiles from '../components/Profiles.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
@@ -134,6 +135,7 @@
     ...(app?.services?.some((s) => s.domains?.length) ? [{ key: 'traffic', label: 'Traffic', icon: 'chart', href: href.app(id, 'traffic') }] : []),
     { key: 'profiles', label: 'Profiles', icon: 'cpu', href: href.app(id, 'profiles') },
     { key: 'deploys', label: 'Deploys', icon: 'rollout', href: href.app(id, 'deploys') },
+    { key: 'activity', label: 'Activity', icon: 'activity', href: href.app(id, 'activity') },
     { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
     ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
     ...(app?.image ? [{ key: 'security', label: 'Security', icon: 'alert', href: href.app(id, 'security') }] : []),
@@ -420,6 +422,8 @@
       <Profiles {id} services={app?.services ?? []} />
     {:else if tab === 'deploys'}
       <Deploys {id} />
+    {:else if tab === 'activity'}
+      <Activity {id} />
     {:else if tab === 'runs'}
       <Runs {id} hasImage={!!app?.image} />
     {:else if tab === 'shell' && can.deploy(id)}
