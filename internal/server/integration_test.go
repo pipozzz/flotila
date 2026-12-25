@@ -23852,7 +23852,8 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		var rep any
 		for i := 0; i < 60; i++ {
 			rep = root.must(200, "GET", "/api/apps/"+appID+"/diagnose", nil)
-			if get(check(rep, "instances"), "status") == "ok" {
+			// An earlier step restarted its instances: warn, not fail.
+			if st := get(check(rep, "instances"), "status"); st == "ok" || st == "warn" {
 				break
 			}
 			time.Sleep(time.Second)
@@ -23868,7 +23869,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				t.Fatalf("no %s check: %v", id, rep)
 			}
 		}
-		if get(check(rep, "instances"), "status") != "ok" || get(check(rep, "env"), "status") != "ok" || get(rep, "logs_hidden") != false {
+		if st := get(check(rep, "instances"), "status"); (st != "ok" && st != "warn") || get(check(rep, "env"), "status") != "ok" || get(rep, "logs_hidden") != false {
 			t.Fatalf("running app: %v", rep)
 		}
 		if st := get(check(rep, "databases"), "status"); st == "fail" {
