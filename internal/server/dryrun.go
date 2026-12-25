@@ -174,22 +174,20 @@ func (s *Server) planImpact(a, old *app.App, follow *app.App) deployImpact {
 		imp.Kind, imp.Summary = "replace", "the app switches between one instance per node and a count: every instance stops before the new job starts"
 		return imp
 	}
+	// The job meta flotila.env is the env variable's index, which only
+	// the save's store.Put sets: without it every plan would differ in its
+	// meta, which Nomad treats as a destructive change (a restart and a
+	// canary for a count alone).
+	v, err := s.store.PlannedEnvVersion(a)
+	if err != nil {
+		return deployImpact{Kind: "unknown", Summary: "the app's env could not be read: " + err.Error(), Release: imp.Release}
+	}
+	a.EnvVersion = v
 	a.WaitLinks = s.startingLinks(a)
 	s.resolveAppDepends(a)
 	job := render.AppJob(a)
 	if cur != nil { // autoscaled counts stay as they are (registerApp)
-		live := map[string]int{}
-		for _, tg := range cur.TaskGroups {
-			if tg.Name != nil && tg.Count != nil {
-				live[*tg.Name] = *tg.Count
-			}
-		}
-		for _, tg := range job.TaskGroups {
-			if n, ok := live[*tg.Name]; ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) && (tg.Scaling.Enabled == nil || *tg.Scaling.Enabled) {
-				n = max(int(*tg.Scaling.Min), min(n, int(*tg.Scaling.Max)))
-				tg.Count = &n
-			}
-		}
+		keepScaledCounts(a, job, cur)
 	}
 	res, _, err := s.nomad.Jobs().Plan(job, false, nil)
 	if err != nil {

@@ -91,22 +91,7 @@ func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		live := map[string]int{}
-		for _, tg := range cur.TaskGroups {
-			if tg.Name != nil && tg.Count != nil {
-				live[*tg.Name] = *tg.Count
-			}
-		}
-		for _, tg := range job.TaskGroups {
-			n, ok := live[*tg.Name]
-			if c, resumed := a.ResumeCounts[*tg.Name]; resumed && n == 0 {
-				n, ok = c, true // resumed (pause.go): the count it had when paused
-			}
-			if ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) && (tg.Scaling.Enabled == nil || *tg.Scaling.Enabled) {
-				n = max(int(*tg.Scaling.Min), min(n, int(*tg.Scaling.Max)))
-				tg.Count = &n
-			}
-		}
+		keepScaledCounts(a, job, cur)
 		resp, _, err := s.nomad.Jobs().RegisterOpts(job, &api.RegisterOptions{EnforceIndex: true, ModifyIndex: *cur.JobModifyIndex}, nil)
 		if err != nil && strings.Contains(err.Error(), "modify index") {
 			continue // scaled meanwhile
@@ -114,6 +99,29 @@ func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 		return resp, err
 	}
 	return nil, errors.New("the app keeps being scaled; try again")
+}
+
+// keepScaledCounts gives the autoscaled services of job (a's, rendered)
+// the counts they run with in cur, the registered job, moved into their
+// min–max; a resumed app's (pause.go) the count it had when paused.
+// registerApp and a dry run's plan (dryrun.go) both use it.
+func keepScaledCounts(a *app.App, job, cur *api.Job) {
+	live := map[string]int{}
+	for _, tg := range cur.TaskGroups {
+		if tg.Name != nil && tg.Count != nil {
+			live[*tg.Name] = *tg.Count
+		}
+	}
+	for _, tg := range job.TaskGroups {
+		n, ok := live[*tg.Name]
+		if c, resumed := a.ResumeCounts[*tg.Name]; resumed && n == 0 {
+			n, ok = c, true
+		}
+		if ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) && (tg.Scaling.Enabled == nil || *tg.Scaling.Enabled) {
+			n = max(int(*tg.Scaling.Min), min(n, int(*tg.Scaling.Max)))
+			tg.Count = &n
+		}
+	}
 }
 
 // scalingView is a service's autoscaling state as Nomad has it.

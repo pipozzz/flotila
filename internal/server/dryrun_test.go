@@ -15,6 +15,7 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/render"
 )
 
 func TestDiffEnvKeys(t *testing.T) {
@@ -118,5 +119,59 @@ func TestDryRunStoresNothing(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest("PUT", "/api/apps/shop--production--web?dry_run=true", strings.NewReader(`{"image":"","services":[{"name":"web","port":80}]}`)))
 	if w.Code != 422 {
 		t.Fatalf("invalid: %d %s", w.Code, w.Body)
+	}
+}
+
+// A dry run's planned job must differ from the registered one only where
+// the save's would: the env variable's index (job meta flotila.env) is
+// what a Put leaves, so a count change alone plans no destructive update.
+func TestDryRunPlansTheSavedJob(t *testing.T) {
+	s, _ := setupNomad(t)
+	saved := &app.App{ID: "shop--staging--w", Project: "shop", Environment: "staging", Name: "w", Image: "busybox:1.37",
+		Env: map[string]string{"A": "one"}, Services: []app.Service{{Name: "worker", Count: 1}}}
+	if err := s.store.Put(saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.EnvVersion == 0 {
+		t.Fatal("no env version")
+	}
+	scaled := *saved
+	scaled.EnvVersion = 0 // as decoded from a request
+	scaled.Services = []app.Service{{Name: "worker", Count: 2}}
+	v, err := s.store.PlannedEnvVersion(&scaled)
+	if err != nil || v != saved.EnvVersion {
+		t.Fatalf("same env: %d %v, want %d", v, err, saved.EnvVersion)
+	}
+	scaled.EnvVersion = v
+	if a, b := render.AppJob(saved).Meta, render.AppJob(&scaled).Meta; !maps.Equal(a, b) {
+		t.Fatalf("meta differs: %v %v", a, b)
+	}
+	changed := *saved
+	changed.Env = map[string]string{"A": "two"}
+	if v, _ := s.store.PlannedEnvVersion(&changed); v == saved.EnvVersion {
+		t.Fatal("a changed env keeps the version")
+	}
+	changed.Env = nil
+	if v, _ := s.store.PlannedEnvVersion(&changed); v != 0 {
+		t.Fatalf("no env: %d", v)
+	}
+}
+
+func TestKeepScaledCounts(t *testing.T) {
+	ptr := func(n int) *int { return &n }
+	str := func(s string) *string { return &s }
+	cur := &api.Job{TaskGroups: []*api.TaskGroup{{Name: str("web"), Count: ptr(7)}, {Name: str("worker"), Count: ptr(0)}, {Name: str("fixed"), Count: ptr(5)}}}
+	scaling := func() *api.ScalingPolicy {
+		mn, mx := int64(1), int64(5)
+		return &api.ScalingPolicy{Min: &mn, Max: &mx}
+	}
+	job := &api.Job{TaskGroups: []*api.TaskGroup{
+		{Name: str("web"), Count: ptr(1), Scaling: scaling()},
+		{Name: str("worker"), Count: ptr(1), Scaling: scaling()},
+		{Name: str("fixed"), Count: ptr(2)},
+	}}
+	keepScaledCounts(&app.App{ResumeCounts: map[string]int{"worker": 3}}, job, cur)
+	if got := []int{*job.TaskGroups[0].Count, *job.TaskGroups[1].Count, *job.TaskGroups[2].Count}; !slices.Equal(got, []int{5, 3, 2}) {
+		t.Fatalf("counts: %v", got)
 	}
 }

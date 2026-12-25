@@ -5,6 +5,8 @@ import (
 	"maps"
 	"testing"
 	"time"
+
+	"github.com/hashicorp/nomad/api"
 )
 
 func TestEnvDiff(t *testing.T) {
@@ -41,5 +43,25 @@ func TestKeyChanges(t *testing.T) {
 	}
 	if _, ok := got["E"]; ok {
 		t.Fatal("moveKeyChanges changed its input")
+	}
+}
+
+func TestEnvVersion(t *testing.T) {
+	cur := &api.Variable{ModifyIndex: 40, Items: api.VariableItems{"A": "1"}}
+	for _, c := range []struct {
+		cur     *api.Variable
+		env     map[string]string
+		v       uint64
+		changed bool
+	}{
+		{nil, nil, 0, false},
+		{cur, nil, 0, true},
+		{cur, map[string]string{"A": "1"}, 40, false},
+		{cur, map[string]string{"A": "2"}, 41, true},
+		{nil, map[string]string{"A": "1"}, 1, true},
+	} {
+		if v, ch := envVersion(c.cur, c.env); v != c.v || ch != c.changed {
+			t.Errorf("%v %v: %d %v", c.cur, c.env, v, ch)
+		}
 	}
 }
