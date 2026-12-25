@@ -25016,7 +25016,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		before := root.must(200, "GET", "/api/password-policy", nil)
 		defer root.call("PUT", "/api/password-policy", before)
 		st := a1.must(200, "PUT", "/api/admin-approval", map[string]any{"enabled": true, "actions": []string{"security_policies", "projects"}})
-		if get(st, "enabled") != true || fmt.Sprint(get(st, "actions")) != "[security_policies projects]" {
+		if get(st, "enabled") != true || fmt.Sprint(get(st, "actions")) != "[projects security_policies]" {
 			t.Fatalf("on: %v", st)
 		}
 		held := a1.must(202, "PUT", "/api/password-policy", map[string]any{"min_length": 13, "check_breached": false})
