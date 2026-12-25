@@ -57,6 +57,9 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"DELETE /api/users/{name}/passkeys":              nil,
 	"PUT /api/projects/{project}/ci-trust/{name}":    nil,
 	"DELETE /api/projects/{project}/ci-trust/{name}": nil,
+	// Secrets replaced by generated ones (envrotate.go).
+	"POST /api/apps/{name}/env/rotate":                       nil,
+	"POST /api/projects/{project}/env-groups/{group}/rotate": nil,
 	// Cluster sign-in and API policies.
 	"PUT /api/two-factor/policy":         nil,
 	"PUT /api/sessions/policy":           nil,

@@ -13,6 +13,7 @@
   import { loadRefs } from '../lib/refs.js'
   import RefPicker from './RefPicker.svelte'
   import RefWarn from './RefWarn.svelte'
+  import RotateSecret from './RotateSecret.svelte'
 
   // service: '' for the app's env, else that service's own env.
   let { id, keys = [], service = '', editable = false, onchange } = $props()
@@ -58,6 +59,10 @@
       if (x.held) { toast(x.message, 'ok', 6000); open = false; value = '' } else err = x.message
     } finally { busy = false }
   }
+  let rotOpen = $state(false)
+  let rotKey = $state('')
+  const rotate = (name) => { rotKey = name; rotOpen = true }
+
   async function remove(name) {
     if (!confirm(`Remove ${name} from ${where}? It redeploys without the variable.`)) return
     busy = true
@@ -69,7 +74,8 @@
   }
 </script>
 
-{#if keys.length || !service}<EnvKeyAges {id} {keys} prefix={service ? `${service}:` : ''} onreplace={editable && !busy ? start : null} onremove={editable && !busy ? remove : null} />{/if}
+{#if keys.length || !service}<EnvKeyAges {id} {keys} prefix={service ? `${service}:` : ''} onreplace={editable && !busy ? start : null} onremove={editable && !busy ? remove : null} onrotate={editable && !busy ? rotate : null} />{/if}
+{#if editable}<RotateSecret bind:open={rotOpen} target={{ app: id, service }} key={rotKey} ondone={() => onchange?.()} />{/if}
 
 {#if editable}
   {#if open}

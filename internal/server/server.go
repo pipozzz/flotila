@@ -286,6 +286,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.put", s.putEnvGroup)))
 	mux.HandleFunc("PATCH /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.patch", s.patchEnvGroup)))
 	mux.HandleFunc("DELETE /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.delete", s.deleteEnvGroup)))
+	mux.HandleFunc("POST /api/projects/{project}/env-groups/{group}/rotate", s.need(D, s.rotateGroupEnv)) // new generated values for keys of the group (envrotate.go)
 	mux.HandleFunc("GET /api/projects/{project}/ci-trust", s.need(V, s.listCITrust))
 	mux.HandleFunc("GET /api/projects/{project}/badges", s.need(A, s.listBadges))
 	mux.HandleFunc("POST /api/projects/{project}/badges", s.need(A, s.createBadge))
@@ -687,6 +688,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/undo", s.need(D, s.undoApp)) // undo the last change through the gated PATCH (If-Match)
 	mux.HandleFunc("GET /api/apps/{name}/deploys/diff", s.need(V, s.deployDiff))
 	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
+	mux.HandleFunc("POST /api/apps/{name}/env/rotate", s.need(D, s.rotateAppEnv)) // new generated values for env keys, like a PATCH (envrotate.go)
 	mux.HandleFunc("GET /api/apps/{name}/notes", s.need(V, s.getNote))
 	mux.HandleFunc("PUT /api/apps/{name}/notes", s.need(D, s.putNote))
 	mux.HandleFunc("GET /api/apps/{name}/notes/versions/{version}", s.need(V, s.getNoteVersion))
@@ -1394,6 +1396,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if n, ok := r.Context().Value(envRestoreKey{}).(int); ok {
 		a.EnvRestored = n
+	}
+	if ks, ok := r.Context().Value(envRotateKey{}).([]string); ok {
+		a.EnvRotated = ks
 	}
 	// The edge's client certificate CAs before the record and the job
 	// that name them (clientauth.go).

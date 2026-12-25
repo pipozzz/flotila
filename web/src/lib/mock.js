@@ -5436,6 +5436,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       secret_stores: secretStores.filter((s) => s.project === project).map((s) => ({ name: s.name, kind: s.kind })).sort(byName),
     }
   }
+  if (method === 'POST' && (m = p.match(/^\/api\/projects\/([^/]+)\/env-groups\/([^/]+)\/rotate$/))) {
+    const project = decodeURIComponent(m[1]), name = decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
+    const g = envGroups.find((x) => x.project === project && x.name === name && (x.environment ?? '') === env) ?? fail(404, `env group ${name} not found`)
+    const missing = (body?.keys ?? []).filter((k) => !(k in (g.env ?? {})))
+    if (missing.length) fail(422, missing.map((k) => `env_rotate: ${k}: not set here`).join('\n'))
+    const view = groupView(g)
+    return { group: view, rollout: view.apps.length ? 'mock-redeploy' : '' }
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
     if (!name) return envGroups.filter((g) => g.project === project).map(groupView)
@@ -6310,6 +6318,20 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/template$/))) return appTemplateMock(decodeURIComponent(m[1]), body)
   if (method === 'POST' && (m = p.match(/^\/api\/apps\/([^/]+)\/clone$/))) return cloneAppMock(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
+  if (method === 'POST' && (m = p.match(/^\/api\/apps\/([^/]+)\/env\/rotate$/))) {
+    // Secret rotation (#792): names only; the new values stay "server side".
+    const id = decodeURIComponent(m[1]), svc = body?.service ?? ''
+    const have = svc ? (svcEnvKeys[id]?.[svc] ?? []) : (envKeys[id] ?? appDetail(id).env_keys ?? [])
+    const keys = body?.keys ?? []
+    if (!keys.length) fail(422, 'env_rotate: keys: at least one')
+    const missing = keys.filter((k) => !have.includes(k))
+    if (missing.length) fail(422, missing.map((k) => `env_rotate: ${k}: not set here`).join('\n'))
+    const flat = keys.map((k) => (svc ? `${svc}:${k}` : k)), all = [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)]
+    noteEnv(id, all, all, flat)
+    envHistory(id)[0].rotated = flat
+    noteProgressMock(id, false)
+    return patchApp(id, {}).res
+  }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/ages$/))) {
     const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
     return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)) }

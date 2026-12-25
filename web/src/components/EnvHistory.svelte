@@ -62,7 +62,7 @@
           <li class="flex flex-wrap items-start gap-2 rounded-lg border border-line px-3 py-2">
             <span class="mono mt-0.5 text-[12px] text-faint">v{v.version}</span>
             <div class="min-w-0 flex-1 text-[12.5px]">
-              <p class="text-muted"><span class="text-ink">{v.by ?? 'flotila'}</span> <time datetime={v.time} title={full(v.time)}>{ago(v.time)}</time>{#if v.restored}{' '}· restored v{v.restored}{/if}{#if i === 0}{' '}· <span class="text-ok">current</span>{/if}</p>
+              <p class="text-muted"><span class="text-ink">{v.by ?? 'flotila'}</span> <time datetime={v.time} title={full(v.time)}>{ago(v.time)}</time>{#if v.restored}{' '}· restored v{v.restored}{/if}{#if v.rotated?.length}{' '}· rotated{/if}{#if i === 0}{' '}· <span class="text-ok">current</span>{/if}</p>
               <p class="mt-1 flex flex-wrap gap-1">
                 {#each v.added ?? [] as k (k)}<span class="chip mono !text-[11px] text-ok" title="added">+{k}</span>{/each}
                 {#each v.changed ?? [] as k (k)}<span class="chip mono !text-[11px] text-warn" title="changed">~{k}</span>{/each}

@@ -124,6 +124,7 @@ var routeScopes = map[string]string{
 	"POST /api/apps/{name}/undo":                        scopeDeploy,
 	"GET /api/apps/{name}/deploys/diff":                 scopeRead,
 	"GET /api/apps/{name}/env/history":                  scopeRead,
+	"POST /api/apps/{name}/env/rotate":                  scopeEnv,
 	"GET /api/apps/{name}/explain":                      scopeRead,
 	"GET /api/apps/{name}/progress":                     scopeRead,
 	"GET /api/apps/{name}/diagnose":                     scopeRead,
@@ -421,10 +422,11 @@ var routeScopes = map[string]string{
 	// deploy
 	"POST /api/projects/{project}/environments/{env}/schedule/override": scopeDeploy,
 	// env
-	"POST /api/import/dotenv":                           scopeEnv,
-	"DELETE /api/projects/{project}/env-groups/{group}": scopeEnv,
-	"PATCH /api/projects/{project}/env-groups/{group}":  scopeEnv,
-	"PUT /api/projects/{project}/env-groups/{group}":    scopeEnv,
+	"POST /api/import/dotenv":                                scopeEnv,
+	"DELETE /api/projects/{project}/env-groups/{group}":      scopeEnv,
+	"PATCH /api/projects/{project}/env-groups/{group}":       scopeEnv,
+	"POST /api/projects/{project}/env-groups/{group}/rotate": scopeEnv,
+	"PUT /api/projects/{project}/env-groups/{group}":         scopeEnv,
 	// logs
 	"GET /api/apps/{name}/builds/{id}/logs":               scopeLogs,
 	"GET /api/apps/{name}/logs":                           scopeLogs,

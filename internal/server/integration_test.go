@@ -25590,6 +25590,93 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("env rotate", func(t *testing.T) {
+		// New generated values of the same shape (#792): one history
+		// version marked rotated, an event, never the value in a response;
+		// references, keys and providers' credentials refused; a service's
+		// env, an env group, and an approval in a protected environment.
+		root.t = t
+		const p = "itrotate"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/projects/"+p+"/env-groups/shared", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		oldKey := "sk_" + strings.Repeat("a1b2", 10)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"env": map[string]string{"API_KEY": oldKey, "PEM": "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----",
+				"GH": "ghp_" + strings.Repeat("Z", 36), "PIN": "1234"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"},
+				"env": map[string]string{"TOKEN": strings.Repeat("Q", 32)}}}})
+		before := len(root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any))
+
+		out := root.must(200, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"API_KEY"}})
+		a, err := s.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nv := a.Env["API_KEY"]
+		if nv == oldKey || len(nv) != len(oldKey) || !strings.HasPrefix(nv, "sk_") || strings.Contains(fmt.Sprint(out), nv) {
+			t.Fatal("rotated value: another shape, unchanged, or returned")
+		}
+		h := root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
+		if len(h) != before+1 || fmt.Sprint(get(h[0], "rotated"), get(h[0], "changed")) != "[API_KEY] [API_KEY]" {
+			t.Fatalf("history: %v", h[0])
+		}
+		// Refused with the reason, nothing changed.
+		for key, why := range map[string]string{"PEM": "key or certificate", "GH": "GitHub token", "PIN": "too short", "NOPE": "not set"} {
+			_, e := root.call("POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{key}})
+			if !strings.Contains(fmt.Sprint(e), why) {
+				t.Fatalf("%s: %v", key, e)
+			}
+		}
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_rotate": map[string]any{"keys": []string{"API_KEY"}}, "env": map[string]any{"X": "1"}})
+		// With a format the provider's token is rotated anyway; a service's env.
+		root.must(200, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"PIN"}, "format": "digits:6"})
+		root.must(200, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"TOKEN"}, "service": "worker"})
+		h = root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
+		if fmt.Sprint(get(h[0], "rotated")) != "[worker:TOKEN]" {
+			t.Fatalf("service history: %v", h[0])
+		}
+		if a, _ := s.store.Get(id); len(a.Env["PIN"]) != 6 || a.Service("worker").Env["TOKEN"] == strings.Repeat("Q", 32) {
+			t.Fatal("format or service rotation not applied")
+		}
+		s.flushEvents()
+		ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=secret_rotated&project="+p, nil))
+		if !strings.Contains(ev, "worker:TOKEN") || strings.Contains(ev, nv) {
+			t.Fatalf("events: %v", ev)
+		}
+
+		// An env group.
+		root.must(404, "POST", "/api/projects/"+p+"/env-groups/shared/rotate", map[string]any{"keys": []string{"S"}})
+		root.must(200, "PUT", "/api/projects/"+p+"/env-groups/shared", map[string]any{"env": map[string]string{"S": strings.Repeat("ab", 16)}})
+		root.must(200, "POST", "/api/projects/"+p+"/env-groups/shared/rotate", map[string]any{"keys": []string{"S"}})
+		if g, err := s.store.GetEnvGroup(p, "", "shared"); err != nil || g.Env["S"] == strings.Repeat("ab", 16) || len(g.Env["S"]) != 32 {
+			t.Fatalf("group not rotated: %v", err)
+		}
+
+		// A protected environment: a deployer's rotation waits for an approval.
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "protected": []any{map[string]any{"environment": "prod"}}})
+		root.must(200, "PUT", "/api/users/itrotate", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itrotate", nil)
+		tok := root.must(200, "POST", "/api/users/itrotate/tokens", map[string]any{"name": "dep"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		cur, _ := s.store.Get(id)
+		held := dep.must(202, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"API_KEY"}})
+		if after, _ := s.store.Get(id); after.Env["API_KEY"] != cur.Env["API_KEY"] {
+			t.Fatal("rotated before the approval")
+		}
+		if aid := fmt.Sprint(get(held, "approval", "id")); aid != "" {
+			root.must(200, "POST", "/api/approvals/"+aid+"/approve", nil)
+			if after, _ := s.store.Get(id); after.Env["API_KEY"] == cur.Env["API_KEY"] {
+				t.Fatal("not rotated when approved")
+			}
+		}
+		// A token without the env scope may not.
+		st := root.must(200, "POST", "/api/users/itrotate/tokens", map[string]any{"name": "ro-deploy", "scopes": []string{"deploy"}})
+		(&itClient{t: t, base: hs.URL, token: fmt.Sprint(get(st, "token"))}).must(403, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"API_KEY"}})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

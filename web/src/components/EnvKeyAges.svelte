@@ -9,7 +9,8 @@
   // prefix: a service's own keys are aged as "<service>:<KEY>".
   // onreplace/onremove (EnvEdit.svelte): each key gets a button to set a
   // new value and one to remove it.
-  let { id, keys = [], prefix = '', onreplace = null, onremove = null } = $props()
+  // onrotate: secret keys get a button for a new generated value (#792).
+  let { id, keys = [], prefix = '', onreplace = null, onremove = null, onrotate = null } = $props()
   let ages = $state(null) // key -> {age_days, estimated, secret, stale, changed}
   let max = $state(0)
   $effect(() => {
@@ -32,6 +33,7 @@
     {@const a = ages?.[prefix + k]}
     <span class="chip mono {a?.stale ? 'border-warn/50 bg-warn/10 text-warn' : ''}" title={a ? title(a) : ''}>
       <Icon name="key" class="size-3" />{#if onreplace}<button type="button" class="hover:text-accent hover:underline" title="Set a new value" aria-label="Replace the value of {k}" onclick={() => onreplace(k)}>{k}</button>{:else}{k}{/if}{#if a}<span class="ml-1 font-sans text-[10.5px] {a.stale ? '' : 'text-faint'}">{age(a)}</span>{/if}
+      {#if onrotate && a?.secret}<button type="button" class="ml-0.5 rounded text-faint hover:text-accent" title="Rotate: a new generated value" aria-label="Rotate {k}" onclick={() => onrotate(k)}><Icon name="rotate" class="size-3" /></button>{/if}
       {#if onremove}<button type="button" class="-mr-1 ml-0.5 rounded text-faint hover:text-bad" title="Remove" aria-label="Remove {k}" onclick={() => onremove(k)}><Icon name="x" class="size-3" /></button>{/if}
     </span>
   {:else}<span class="text-[13px] text-faint">None</span>{/each}
@@ -40,5 +42,5 @@
   <p class="mt-2 text-[12.5px] text-muted"><Icon name="key" class="mr-1 inline size-3.5" />Treated as secrets because the values look like credentials: {#each creds as k, i (k)}<span class="mono">{k}</span> ({ages[prefix + k].credential}){i < creds.length - 1 ? ', ' : ''}{/each}. Confirm them in the app's secret keys, or list them as not secret (Edit → Environment variables).</p>
 {/if}
 {#if stale}
-  <p class="mt-2 text-[12.5px] text-warn"><Icon name="clock" class="mr-1 inline size-3.5" />{plural(stale, 'secret')} unchanged for more than {max} days: rotate {stale === 1 ? 'it' : 'them'} and set the new value.</p>
+  <p class="mt-2 text-[12.5px] text-warn"><Icon name="clock" class="mr-1 inline size-3.5" />{plural(stale, 'secret')} unchanged for more than {max} days: rotate {stale === 1 ? 'it' : 'them'}{onrotate ? ' (the ⟲ button makes a new value)' : ' and set the new value'}.</p>
 {/if}

@@ -2010,6 +2010,18 @@ project; `revoke_sessions`/`revoke_tokens`; `lockdown_enabled`
 the Users page, SessionGate asks admins why, `flotila lockdown
 on|off|status`; `server/lockdown.go`, `store/lockdown.go`,
 docs/guide/hardening.md#lockdown).
+secret rotation (#792: `POST /api/apps/{id}/env/rotate {keys, service?,
+format?}` and `POST /api/projects/{p}/env-groups/{g}/rotate` (deployer,
+`env` scope, re-auth) = PATCH `env_rotate` through the gated PATCH, so
+approvals hold only key names and the values are generated at the replay,
+freezes/policies apply; a new crypto/rand value of the current one's shape
+(prefix like `sk_`, length, hex/HEX/digits/alnum/base64/base64url/uuid) or
+`format` `<alphabet>[:<length>]`; references, external/sealed secrets, keys
+and providers' credentials (without `format`) refused with the reason; one
+env history version with `rotated` (`App.EnvRotated`), `secret_rotated`
+event; Rotate on secret keys of the env card and the Stale secrets list,
+`RotateSecret.svelte`, `flotila env rotate [-g] [-s] [-format] KEY...`;
+`app/rotate.go`, `server/envrotate.go`, docs/guide/env.md#rotate-a-secret).
 
 What is planned next: the open GitHub issues.
 

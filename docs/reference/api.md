@@ -801,7 +801,12 @@ PUT    /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"
 PATCH  /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"?,"env":{"K":"v","OLD":null}}
                                  (deployer): sets and removes single variables, keeps the
                                  rest; creates the group if missing; → as PUT;
-                                 {"env_import":{"dotenv","remove_missing"}}: a .env file (as for apps)
+                                 {"env_import":{"dotenv","remove_missing"}}: a .env file (as for apps);
+                                 {"env_rotate":{"keys","format"?}}: new generated values (as for apps)
+POST   /api/projects/{project}/env-groups/{name}/rotate[?environment=e]  {"keys":["SESSION_SECRET"],
+                                 "format"?} (deployer, `env` scope, re-auth): = PATCH with
+                                 "env_rotate"; 404 for a missing group; → as PUT; see
+                                 [Rotate a secret](/guide/env#rotate-a-secret)
 DELETE /api/projects/{project}/env-groups/{name}[?environment=e]  409 while apps take it
 GET    /api/projects/{project}/secret-stores  external secret stores: name, kind (vault |
                                  onepassword | infisical), address, mount, kv_version, namespace,
@@ -1506,9 +1511,23 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  "service":"worker" imports into that service's own env
                                  {"services":{"worker":{"env":{"QUEUE":"low","OLD":null}}}}: a
                                  service's own env, per key like "env"
+                                 {"env_rotate":{"keys":["API_KEY"],"service"?,"format"?}}: new
+                                 generated values of the same shape, one env change (not with
+                                 "env", "env_restore", "env_import" or "services")
+POST   /api/apps/{id}/env/rotate  {"keys":["API_KEY"],"service"?:"worker","format"?:"hex:64"}
+                                 (deployer, `env` scope, re-auth): = PATCH {"env_rotate":…}, so
+                                 approvals (202), freezes (423) and policies apply; each key gets a
+                                 new random value: its length, alphabet (hex, HEX, digits, alnum,
+                                 base64, base64url, uuid) and a prefix like "sk_" inferred from the
+                                 current value, or "format" "<alphabet>[:<length>]"; 422 naming
+                                 each refused key and why (a reference, an external secret, a
+                                 sealed value, a key or certificate, a provider's credential
+                                 without "format", a shape it cannot tell, not set); → as PUT,
+                                 never the values; the history version has "rotated", the event
+                                 log `secret_rotated`; see [Rotate a secret](/guide/env#rotate-a-secret)
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
-                                 "added","changed","removed","keys","restored"}; never values; a
-                                 service's own keys as "<service>:<KEY>"
+                                 "added","changed","removed","keys","restored","rotated"}; never
+                                 values; a service's own keys as "<service>:<KEY>"
 GET    /api/apps/{id}/notes    the app's note (viewer): {"kind":"app","id","text" (Markdown),
                                  "version" (0: none yet),"by","updated","history" [{"version",
                                  "by","updated","bytes"}] (the previous 10, newest first)}; see

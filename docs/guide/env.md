@@ -405,6 +405,50 @@ Keys matched by these patterns are also the ones whose values are
 [masked](/guide/logs#masked-secrets) in the app's output, and so are keys
 whose values [look like credentials](#credentials-in-env-values).
 
+## Rotate a secret
+
+A secret your app generated itself (a session secret, a signing key, an
+API key other services send to it) is rotated by giving it a new random
+value. flotila makes one of the same shape and deploys it like any env
+change:
+
+- **UI**: the app's Environment variables card and the project's Stale
+  secrets list have **Rotate** on each key (and on an env group's keys).
+  The dialog says which apps restart.
+- **CLI**: `flotila env rotate API_KEY SESSION_SECRET` (`-s worker` for a
+  service's own env, `-g shared` for an env group, `-format hex:64`).
+- **API**: `POST /api/apps/{id}/env/rotate {"keys": ["API_KEY"]}` and
+  `POST /api/projects/{p}/env-groups/{g}/rotate?environment=e`.
+
+The new value keeps the old one's length, its alphabet (`hex`, `HEX`,
+`digits`, `alnum`, `base64`, `base64url`, `uuid`) and a prefix like
+`sk_` or `myapp-`. When the shape cannot be told (symbols, a dot, fewer
+than 8 characters), give a `format`: `alnum`, `hex:64`, `base64:44`
+(the length counts the characters after the prefix; for base64 a
+multiple of 4).
+
+Refused, with the reason, are keys whose value is not a generated
+secret here:
+
+- a [reference](#references) (`${{db.URL}}`): it comes from elsewhere;
+- an [external secret](#external-secrets): rotate it in the store;
+- a [sealed value](#sealed-values): seal a new one;
+- a private key or certificate (several lines);
+- a credential a provider issued (a GitHub token, a Stripe key, see
+  [below](#credentials-in-env-values)): rotate it there and set the new
+  one; giving a `format` rotates it anyway.
+
+A rotation is one env change: one [history](#history) version marked
+"rotated" (and `rotated` in the API), the apps redeployed, an
+[approval](/guide/approvals) in a protected environment (the value is
+generated when it is approved, so the approval never holds it) and a
+refusal during a [deploy freeze](/guide/freezes). The event log gets a
+`secret_rotated` event with the key names. The new value is never shown
+or logged, so rotate keys that only the apps of the cluster use (an
+app's own secret, one shared through an env group or a
+[reference](#references)): a client outside would need the new value,
+which flotila does not hand out.
+
 ## Credentials in env values
 
 A value can be a credential under a key no pattern names: `GREETING`
