@@ -1871,6 +1871,21 @@ GET    /api/me/inbox?cursor=&limit=  the caller's in-app inbox, newest first: {"
                                  [In-app inbox](/guide/notifications#in-app-inbox)
 POST   /api/me/inbox/read      {"ids":[...]} (at most 100) or {"all":true}: marks items read
                                  (not audited); {"unread"}. Read state in flotila/inbox/<user>
+GET    /api/me/prefs           the caller's own UI preferences: {"pins":[{"type" (app |
+                                 database | project | environment | dashboard | log_search),
+                                 "id" (an app's or database's ID, a project, <project>/<env>,
+                                 <project>/<dashboard id>, a saved search's ID),"project",
+                                 "title","at"}],"version","available" (false: no user account,
+                                 e.g. the install token; no pins),"limits":{"pins":50}}. Pins
+                                 of projects the caller does not see now are left out (kept,
+                                 not deleted). In flotila/user-prefs/<user>
+PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"version"}: replaces the pins
+                                 in this order (omitted = kept); new ones must exist and be
+                                 seen (else 422), hidden ones are kept after them; duplicates
+                                 folded; at most 50, titles one line of 100 characters;
+                                 version from GET: 409 code version_mismatch when the record
+                                 changed since. 422 for the install token. Own only. See
+                                 [Pinned items](/guide/ui#pinned-and-recent-items)
 GET    /ack/{token}            public: the incident with an Acknowledge button (the link in
                                  on-call messages)
 POST   /ack/{token}            acknowledges it; see

@@ -993,6 +993,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteInbox(name); err != nil {
 		slog.Warn("users: inbox state not removed", "user", name, "err", err)
 	}
+	if err := s.store.DeleteUserPrefs(name); err != nil {
+		slog.Warn("users: preferences not removed", "user", name, "err", err)
+	}
 	if _, err := s.store.DeleteCalendarFeedsOf(name); err != nil {
 		slog.Warn("users: on-call calendar feed not removed", "user", name, "err", err)
 	}

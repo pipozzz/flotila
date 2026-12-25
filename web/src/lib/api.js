@@ -867,6 +867,8 @@ export const api = {
   myNotifications: () => req('GET', '/api/me/notifications'),
   inbox: (q = {}) => req('GET', '/api/me/inbox' + (Object.keys(q).length ? '?' + new URLSearchParams(q) : '')),
   inboxRead: (body) => req('POST', '/api/me/inbox/read', body),
+  prefs: () => req('GET', '/api/me/prefs'),
+  putPrefs: (body) => req('PUT', '/api/me/prefs', body),
   putMyNotifications: (body) => req('PUT', '/api/me/notifications', body),
   // Omitted fields keep their value; projects [] = every project.
   putUser: (name, body) => req('PUT', `/api/users/${enc(name)}`, body),

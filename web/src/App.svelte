@@ -65,6 +65,7 @@
   import { appHealth, dbHealth } from './lib/format.js'
   import { applyTheme } from './lib/theme.svelte.js'
   import { navSections, allowed, setUp, sectionOf, loadCollapsed, saveCollapsed } from './lib/nav.js'
+  import { pins, loadPins, recents, remember, pinUrl, pinLabel, pinIcon } from './lib/pins.svelte.js'
 
   let paletteOpen = $state(false)
   let navOpen = $state(false)
@@ -142,6 +143,38 @@
   const curProject = $derived(cur.project ?? (cur.id ? cur.id.split('--')[0] : null))
   const ago = $derived(fleet.updated ? Math.max(0, Math.round((now - fleet.updated) / 1000)) : null)
 
+  // Pinned items (per user, on the server) and recently opened ones (this
+  // browser): read once per account; an app, database or environment page
+  // opened is remembered as recent once it is known to the fleet.
+  $effect(() => { const n = session.me?.name; if (n && !blocked) untrack(() => loadPins(n)) })
+  $effect(() => {
+    const c = cur, loaded = fleet.loaded
+    if (!loaded) return
+    untrack(() => {
+      if (c.name === 'app' || c.name === 'db') {
+        const x = (c.name === 'app' ? fleet.apps : fleet.dbs).find((a) => a.id === c.id)
+        if (x) remember({ type: c.name === 'app' ? 'app' : 'database', id: x.id, title: x.name, subtitle: `${x.project}/${x.environment}`, url: c.name === 'app' ? href.app(x.id) : href.db(x.id) })
+      } else if (c.name === 'env' && c.env && fleet.projects.some((p) => p.name === c.project && p.environments.includes(c.env))) {
+        remember({ type: 'environment', id: `${c.project}/${c.env}`, title: c.env, subtitle: c.project, url: href.env(c.project, c.env) })
+      }
+    })
+  })
+  const envOf = (p) => fleet.projects.find((x) => x.name === p)?.environments?.[0]
+  // A pin whose object is gone (once the lists are read): shown struck out, to unpin.
+  function pinGone(p) {
+    if (!fleet.loaded) return false
+    if (p.type === 'app') return !fleet.apps.some((a) => a.id === p.id)
+    if (p.type === 'database') return !fleet.dbs.some((d) => d.id === p.id)
+    if (p.type === 'project') return !fleet.projects.some((x) => x.name === p.id)
+    if (p.type === 'environment') { const [a, b] = p.id.split('/'); return !fleet.projects.some((x) => x.name === a && x.environments.includes(b)) }
+    return false
+  }
+  const pinHealth = (p) => p.type === 'app' ? fleet.apps.find((a) => a.id === p.id) : p.type === 'database' ? fleet.dbs.find((d) => d.id === p.id) : null
+  // The page open now as the URL a pin or a recent item has.
+  const hereURL = $derived(cur.name === 'app' ? href.app(cur.id) : cur.name === 'db' ? href.db(cur.id)
+    : cur.name === 'env' ? href.env(cur.project, cur.env ?? envOf(cur.project)) : cur.name === 'dashboards' && cur.id ? href.dashboards(cur.project, cur.id) : '')
+  const recentShown = $derived(recents.items.filter((r) => !pins.items.some((p) => p.type === r.type && p.id === r.id) && r.url !== hereURL).slice(0, 5))
+
   // Sidebar sections: collapsed ones kept per browser; the section of the
   // page open now (and the projects while in one) opens by itself.
   let collapsed = $state(loadCollapsed())
@@ -211,6 +244,37 @@
           class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'overview' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="grid" /> Overview
         </a>
+        {#if pins.items.length}
+          {@render sectionHead('pinned', 'Pinned', pins.items.length)}
+          <ul id="nav-pinned" class="space-y-0.5" hidden={collapsed.includes('pinned')}>
+            {#each pins.items as p (p.type + '/' + p.id)}
+              {@const [title, sub] = pinLabel(p)}
+              {@const url = pinUrl(p, envOf)}
+              {@const gone = pinGone(p)}
+              {@const x = pinHealth(p)}
+              <li>
+                <a href={url} aria-current={hereURL === url ? 'page' : undefined} title={gone ? `${title}: no longer exists (unpin it from the command palette)` : sub ? `${title} · ${sub}` : title}
+                  class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {hereURL === url ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+                  <Icon name={pinIcon(p.type)} /> <span class="min-w-0 flex-1 truncate {gone ? 'line-through opacity-60' : ''}">{title}{#if sub}<span class="ml-1.5 text-[11.5px] text-faint">{sub}</span>{/if}</span>
+                  {#if x}<Health health={p.type === 'app' ? appHealth(x) : dbHealth(x)} label={false} />{/if}
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if recentShown.length}
+          {@render sectionHead('recent', 'Recent', recentShown.length)}
+          <ul id="nav-recent" class="space-y-0.5" hidden={collapsed.includes('recent')}>
+            {#each recentShown as r (r.type + '/' + r.id)}
+              <li>
+                <a href={r.url} title={r.subtitle ? `${r.title} · ${r.subtitle}` : r.title}
+                  class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] text-muted hover:bg-surface-2 hover:text-ink">
+                  <Icon name={pinIcon(r.type)} /> <span class="min-w-0 flex-1 truncate">{r.title}{#if r.subtitle}<span class="ml-1.5 text-[11.5px] text-faint">{r.subtitle}</span>{/if}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
         {@render sectionHead('projects', 'Projects', fleet.projects.length || null)}
         <ul id="nav-projects" class="space-y-0.5" hidden={collapsed.includes('projects')}>
           {#each fleet.projects as p (p.name)}

@@ -46,6 +46,7 @@
   import GitOps from '../components/GitOps.svelte'
   import SealedValues from '../components/SealedValues.svelte'
   import Icon from '../components/Icon.svelte'
+  import PinButton from '../components/PinButton.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Toggle from '../components/form/Toggle.svelte'
@@ -325,7 +326,10 @@
   <div class="mt-3 flex items-center gap-3">
     <span class="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-info text-[18px] font-semibold text-accent-ink">{project[0].toUpperCase()}</span>
     <div>
-      <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{project}</h1>
+      <div class="flex items-center gap-2">
+        <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{project}</h1>
+        <PinButton type="project" id={project} title={project} label="project {project}" />
+      </div>
       <p class="text-[13px] text-muted">Project settings</p>
     </div>
     <div class="ml-auto"><ExportCode {project} /></div>

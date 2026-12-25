@@ -805,8 +805,20 @@ scrape_configs:
 		}
 		// Context around a line (#746): before= is older than it, after=
 		// starts at it (inclusive); both answered newest first.
-		at := fmt.Sprint(get(e, "time"))
+		// The line in the middle of the three newest: there are lines on
+		// both sides of it (the first line found may be the very first).
 		src := "/api/logs?project=" + proj + "&environment=staging&app=logger&range=15m&limit=3"
+		var mid any
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			if es := get(root.must(200, "GET", src, nil), "entries").([]any); len(es) == 3 {
+				mid = es[1]
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("fewer than 3 lines")
+			}
+		}
+		at := fmt.Sprint(get(mid, "time"))
 		older := get(root.must(200, "GET", src+"&before="+url.QueryEscape(at), nil), "entries").([]any)
 		newer := get(root.must(200, "GET", src+"&after="+url.QueryEscape(at), nil), "entries").([]any)
 		if len(older) == 0 || len(newer) == 0 {
@@ -819,7 +831,7 @@ scrape_configs:
 			if tm(x).Before(atT) || i > 0 && tm(x).After(tm(newer[i-1])) {
 				t.Fatalf("after: %v", newer)
 			}
-			found = found || get(x, "time") == at && get(x, "message") == get(e, "message")
+			found = found || get(x, "time") == at && get(x, "message") == get(mid, "message")
 		}
 		for _, x := range older {
 			if !tm(x).Before(atT) {
@@ -24384,6 +24396,60 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		s.anomaliesOnce()
 		if l := fmt.Sprint(root.must(200, "GET", "/api/security/anomalies", nil)); !strings.Contains(l, "token_new_address") {
 			t.Fatalf("no token finding: %v", l)
+		}
+	})
+
+	run("pinned items", func(t *testing.T) {
+		// A user pins projects and an environment (GET/PUT /api/me/prefs);
+		// limited to one project later, they see only its pins, and a PUT
+		// keeps the hidden ones. A stale version is refused, the install
+		// token has none, and deleting the user removes the record.
+		root.t = t
+		for _, pr := range []string{"itpins", "itpins2"} {
+			root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+			defer root.call("DELETE", "/api/projects/"+pr, nil)
+		}
+		root.must(200, "PUT", "/api/users/itpinsusr", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itpinsusr", nil)
+		tok := root.must(200, "POST", "/api/users/itpinsusr/tokens", map[string]any{"name": "it"})
+		u := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+
+		if p := root.must(200, "GET", "/api/me/prefs", nil); get(p, "available") != false {
+			t.Fatalf("root's prefs: %v", p)
+		}
+		root.must(422, "PUT", "/api/me/prefs", map[string]any{"pins": []any{}})
+		if p := u.must(200, "GET", "/api/me/prefs", nil); get(p, "available") != true || len(get(p, "pins").([]any)) != 0 {
+			t.Fatalf("empty prefs: %v", p)
+		}
+		u.must(422, "PUT", "/api/me/prefs", map[string]any{"pins": []any{map[string]any{"type": "app", "id": "itpins--prod--nope"}}})
+		p := u.must(200, "PUT", "/api/me/prefs", map[string]any{"pins": []any{
+			map[string]any{"type": "project", "id": "itpins2"},
+			map[string]any{"type": "environment", "id": "itpins/prod", "title": "prod"},
+			map[string]any{"type": "project", "id": "itpins"},
+		}})
+		v1 := get(p, "version")
+		if len(get(p, "pins").([]any)) != 3 || v1 == float64(0) {
+			t.Fatalf("pinned: %v", p)
+		}
+
+		// Limited to itpins: itpins2's pin is hidden, kept on a PUT.
+		root.must(200, "PUT", "/api/users/itpinsusr", map[string]any{"role": "viewer", "projects": []string{"itpins"}})
+		p = u.must(200, "GET", "/api/me/prefs", nil)
+		if pins := get(p, "pins").([]any); len(pins) != 2 || get(pins[0].(map[string]any), "id") != "itpins/prod" {
+			t.Fatalf("filtered: %v", p)
+		}
+		p = u.must(200, "PUT", "/api/me/prefs", map[string]any{"version": get(p, "version"), "pins": []any{map[string]any{"type": "project", "id": "itpins"}}})
+		if len(get(p, "pins").([]any)) != 1 {
+			t.Fatalf("after unpinning: %v", p)
+		}
+		u.must(409, "PUT", "/api/me/prefs", map[string]any{"version": v1, "pins": []any{}})
+		if st, _, err := s.store.UserPrefsOf("itpinsusr"); err != nil || len(st.Pins) != 2 || st.Pins[1].ID != "itpins2" {
+			t.Fatalf("stored: %+v %v", st, err)
+		}
+
+		root.must(204, "DELETE", "/api/users/itpinsusr", nil)
+		if st, idx, err := s.store.UserPrefsOf("itpinsusr"); err != nil || idx != 0 || len(st.Pins) != 0 {
+			t.Fatalf("after deleting the user: %+v %d %v", st, idx, err)
 		}
 	})
 

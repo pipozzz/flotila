@@ -13,6 +13,7 @@
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Icon from '../components/Icon.svelte'
+  import PinButton from '../components/PinButton.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -244,7 +245,10 @@
         <Icon name="chevron" class="size-3 text-faint" />
         <span aria-current="page" class="text-ink">Dashboards</span>
       </nav>
-      <h1 class="mt-1.5 truncate text-[28px] font-semibold leading-tight tracking-tight" title={editing ? draft.title : dash?.title}>{editing ? draft.title : dash?.title ?? 'Dashboards'}</h1>
+      <div class="mt-1.5 flex min-w-0 items-center gap-2">
+        <h1 class="truncate text-[28px] font-semibold leading-tight tracking-tight" title={editing ? draft.title : dash?.title}>{editing ? draft.title : dash?.title ?? 'Dashboards'}</h1>
+        {#if dash?.id && !editing}<PinButton type="dashboard" id="{project}/{dash.id}" title={dash.title} label="dashboard {dash.title}" />{/if}
+      </div>
       {#if (editing ? draft.description : dash?.description)}<p class="mt-1 max-w-3xl text-muted">{editing ? draft.description : dash.description}</p>{/if}
       {#if dash && !editing && dash.updated}<p class="mt-1 text-[12px] text-faint" title={new Date(dash.updated).toLocaleString()}>Saved {ago(dash.updated)}{dash.by ? ` by ${dash.by}` : ''}</p>{/if}
     </div>

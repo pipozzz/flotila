@@ -5037,6 +5037,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     signedIn = true; return { ...structuredClone(me), via: 'token' }
   }
   if (p.startsWith('/api/me/inbox')) { const r = inboxMock(method, p, body); if (r !== undefined) return r }
+  if (p === '/api/me/prefs') return prefsMock(method, body)
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
   // A fresh cluster runs neither central logs nor tracing (as the server answers then).
   if (freshMock && (p === '/api/logs' || p === '/api/logs/tail')) fail(503, 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)')
@@ -8661,4 +8662,30 @@ function inboxMock(method, p, body) {
     return { items, next: 0, unread: items.filter((it) => !it.read).length, latest: freshMock ? 0 : 1042, available: true }
   }
   return undefined
+}
+
+// ---- per-user preferences (GET/PUT /api/me/prefs): pins ----
+let myPins = []
+let prefsVersion = 0
+function prefsMock(method, body) {
+  if (method === 'PUT') {
+    if (body.version && body.version !== prefsVersion) fail(409, 'preferences changed since they were read; read them again')
+    if (body.pins) {
+      const seen = new Set()
+      const next = []
+      for (const [i, pin] of body.pins.entries()) {
+        if (!['app', 'database', 'project', 'environment', 'dashboard', 'log_search'].includes(pin.type)) fail(422, `pin ${i + 1}: type "${pin.type}"`)
+        const k = pin.type + '/' + pin.id
+        if (seen.has(k)) continue
+        seen.add(k)
+        const old = myPins.find((x) => x.type === pin.type && x.id === pin.id)
+        const project = pin.type === 'project' ? pin.id : pin.type === 'log_search' ? (logSearches.find((x) => x.id === pin.id && x.shared)?.project ?? '') : pin.id.split(pin.type === 'environment' || pin.type === 'dashboard' ? '/' : '--')[0]
+        next.push({ type: pin.type, id: pin.id, project, ...(pin.title ? { title: pin.title.slice(0, 100) } : {}), at: old?.at ?? new Date().toISOString() })
+      }
+      if (next.length > 50) fail(422, 'at most 50 pins')
+      myPins = next
+      prefsVersion++
+    }
+  }
+  return { pins: structuredClone(myPins), version: prefsVersion, available: true, limits: { pins: 50 } }
 }
