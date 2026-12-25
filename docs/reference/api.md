@@ -1030,6 +1030,14 @@ PUT    /api/projects/{p}/gitops  {config} (admin; 422 when the connection cannot
 DELETE /api/projects/{p}/gitops  stop following the file (admin); what was applied stays
 POST   /api/projects/{p}/gitops/sync  check now (deployer; 409 while one runs) → the status;
                                  ?apply=true (admin, mode apply) also applies drift
+GET    /api/detect               ?repo=<https URL>&ref=&path=&github=&git=&project=&environment= → the deploy
+                                 button's suggestion (deployer; changes nothing): {repo, ref (default: the
+                                 default branch), path, via (github|git|public), connection, name, stack
+                                 {kind, port, builder, static}, files, database {kind, why, env_var}, config
+                                 {path, kind project|app, file, error}, app (the app's PUT body), notes};
+                                 lists one directory and reads only the files detection knows through the
+                                 connection that sees the repository, or anonymously (public); 404 not found,
+                                 422 bad input or a refused address; see [Deploy button](/guide/deploy-button)
 POST   /api/import/compose       body: a docker-compose file, or JSON {compose, files: {path: content}} with the files it references (env_file, configs/secrets file:, 64 KiB each); ?project=&environment= → {yaml, warnings, files: [{path, kind, services, required, provided}]} (changes nothing)
 POST   /api/import/heroku        {"procfile","app_json"} (either may be empty, not both);
                                  ?project=&environment=&repo=&branch= → {project, yaml, warnings}

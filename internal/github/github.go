@@ -551,3 +551,75 @@ func ParseRepo(u string) (owner, repo string, ok bool) {
 func RepoURL(fullName string) string {
 	return strings.TrimRight(Web, "/") + "/" + fullName
 }
+
+// auth is the Authorization value of an installation token ("": none,
+// a public repository read without one).
+func auth(token string) string {
+	if token == "" {
+		return ""
+	}
+	return "token " + token
+}
+
+// DefaultBranch is the repository's default branch. token may be empty
+// for a public repository (GitHub's anonymous rate limit applies).
+func DefaultBranch(ctx context.Context, c *http.Client, token, owner, repo string) (string, error) {
+	var res struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	err := call(ctx, c, auth(token), "GET", fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(repo)), nil, &res)
+	if err == nil && res.DefaultBranch == "" {
+		err = errors.New("github: the repository has no default branch")
+	}
+	return res.DefaultBranch, err
+}
+
+// Entry is a file or directory of a repository directory.
+type Entry struct {
+	Name string `json:"name"`
+	Type string `json:"type"` // file | dir | symlink | submodule
+	Size int64  `json:"size"`
+}
+
+// Dir lists a directory of the repository at ref ("" path: the root).
+// token may be empty for a public repository.
+func Dir(ctx context.Context, c *http.Client, token, owner, repo, path, ref string) ([]Entry, error) {
+	p := fmt.Sprintf("/repos/%s/%s/contents", url.PathEscape(owner), url.PathEscape(repo))
+	if path = strings.Trim(path, "/"); path != "" {
+		p += "/" + escPath(path)
+	}
+	var raw json.RawMessage
+	if err := call(ctx, c, auth(token), "GET", p+"?ref="+url.QueryEscape(ref), nil, &raw); err != nil {
+		return nil, err
+	}
+	var out []Entry
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, fmt.Errorf("github: %s is not a directory", orRoot(path))
+	}
+	return out, nil
+}
+
+func orRoot(p string) string {
+	if p == "" {
+		return "the root"
+	}
+	return p
+}
+
+// Raw is where files of public repositories are read without the API
+// (no rate limit): Raw/owner/repo/ref/path. Tests point it at a fake.
+var Raw = "https://raw.githubusercontent.com"
+
+// RawURL is a public repository's file at ref on Raw.
+func RawURL(owner, repo, ref, path string) string {
+	return strings.TrimRight(Raw, "/") + "/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/" + escPath(ref) + "/" + escPath(path)
+}
+
+// escPath escapes each segment of a slash-separated path.
+func escPath(p string) string {
+	esc := strings.Split(strings.Trim(p, "/"), "/")
+	for i := range esc {
+		esc[i] = url.PathEscape(esc[i])
+	}
+	return strings.Join(esc, "/")
+}

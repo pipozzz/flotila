@@ -1877,6 +1877,20 @@ only); `reauth:<method>` in the sign-in history; the UI's
 `ReauthDialog.svelte` retries the request once (`lib/api.js`), the mock asks
 once for the first token; docs/guide/sign-in.md#step-up-re-authentication).
 
+the deploy button (#750: `#/new?repo=<url>[&ref=][&path=]` and `GET
+/api/detect` (deployer, changes nothing): flotila init's detection moved to
+`internal/detect` (stack, port, database, `ConfigKind`), read through the
+first GitHub App or git connection that sees the repository (the app is
+created with it), else anonymously (GitHub API + `github.Raw`, other hosts
+GitLab then Gitea API through `detectHTTP`, the `gitops` outbound class);
+one directory listed (`github.Dir`, `Forge.Dir`), only `detect.Candidates`
++ `flotila.yaml` read, nothing run; a project file goes to plan with the
+chosen project/environment put in, an app's repository config becomes
+`source.config_path`; the page creates project (admin), database and app;
+README badge via `docs/public/deploy.html` (asks the reader's address) and
+`deploy-button.svg`; `server/detect.go`, `DeployRepo.svelte`,
+`lib/deploybutton.js`, docs/guide/deploy-button.md).
+
 What is planned next: the open GitHub issues.
 
 ## Build and test

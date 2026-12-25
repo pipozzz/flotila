@@ -37,6 +37,7 @@
 //   #/templates[?deploy=<ref>]  app templates (admins manage custom ones); deploy opens Use… for
 //                            that template (links from the template registry's website)
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
+//   #/new[/<p>/<e>][?repo=<url>&ref=&path=]  deploy a repository (the deploy button): detect, then create
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
 function parse(h) {
   const [path, qs = ''] = h.split('?')
@@ -62,6 +63,7 @@ function parse(h) {
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
     case 'import': return { name: 'importCompose', project: parts[1], env: parts[2], from: new URLSearchParams(qs).get('from') ?? 'compose' }
+    case 'new': { const q = new URLSearchParams(qs); return { name: 'deployRepo', project: parts[1] ?? '', env: parts[2] ?? '', repo: q.get('repo') ?? '', ref: q.get('ref') ?? '', path: q.get('path') ?? '' } }
     case 'templates': return { name: 'templates', deploy: new URLSearchParams(qs).get('deploy') ?? '' }
     case 'system': return { name: 'system' }
     case 'setup': return { name: 'setup', step: parts[1] }
@@ -140,6 +142,7 @@ export const href = {
   plan: () => '#/plan',
   importCompose: (p, e, from) => `#/import${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}${from && from !== 'compose' ? `?from=${from}` : ''}`,
   templates: () => '#/templates',
+  deployRepo: (p, e, repo) => `#/new${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`,
   system: () => '#/system',
   setup: (step) => '#/setup' + (step ? '/' + encodeURIComponent(step) : ''),
   cluster: () => '#/cluster',

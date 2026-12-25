@@ -50,6 +50,7 @@
   import AutoscalingGroup from './routes/AutoscalingGroup.svelte'
   import AutoscalingForm from './routes/AutoscalingForm.svelte'
   import TemplateDeploy from './routes/TemplateDeploy.svelte'
+  import DeployRepo from './routes/DeployRepo.svelte'
   import Project from './routes/Project.svelte'
   import Dashboards from './routes/Dashboards.svelte'
   import Environment from './routes/Environment.svelte'
@@ -499,6 +500,8 @@
           <Setup step={cur.step} />
         {:else if cur.name === 'templates'}
           <Templates deploy={cur.deploy} />
+        {:else if cur.name === 'deployRepo'}
+          {#key cur.repo + '/' + cur.ref + '/' + cur.path}<DeployRepo repo={cur.repo} ref={cur.ref} path={cur.path} project={cur.project} env={cur.env} />{/key}
         {:else if cur.name === 'tplDeploy'}
           {#key cur.project + '/' + cur.env + '/' + (cur.template ?? '')}<TemplateDeploy project={cur.project} env={cur.env} template={cur.template} />{/key}
         {:else if cur.name === 'rolloutForm' && can.deployAny()}

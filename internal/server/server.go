@@ -210,6 +210,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}/gitops", s.need(A, s.putGitOps))
 	mux.HandleFunc("DELETE /api/projects/{project}/gitops", s.need(A, s.deleteGitOps))
 	mux.HandleFunc("POST /api/projects/{project}/gitops/sync", s.need(D, s.syncGitOps))
+	mux.HandleFunc("GET /api/detect", s.need(D, s.detectRepoHandler)) // the deploy button: a repository's stack, port, database and flotila.yaml (reads files, runs nothing)
 	mux.HandleFunc("POST /api/import/compose", s.need(V, s.idempotent(s.importCompose)))
 	mux.HandleFunc("POST /api/import/docker-run", s.need(V, s.importDockerRun)) // a docker run command line -> flotila.yaml (changes nothing)
 	mux.HandleFunc("POST /api/import/heroku", s.need(V, s.idempotent(s.importHeroku)))

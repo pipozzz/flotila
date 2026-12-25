@@ -24785,6 +24785,56 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("deploy button detect", func(t *testing.T) {
+		root.t = t
+		fake := ghtest.New()
+		fs := httptest.NewServer(fake)
+		defer fs.Close()
+		oldAPI, oldRaw := github.API, github.Raw
+		github.API, github.Raw = fs.URL, fs.URL+"/raw"
+		defer func() { github.API, github.Raw = oldAPI, oldRaw }()
+		fake.Repo("acme/detect", "trunk")
+		fake.PutFile("acme/detect", "trunk", "package.json", `{"scripts":{"start":"node index.js"}}`)
+		fake.PutFile("acme/detect", "trunk", ".env.example", "DATABASE_URL=postgres://localhost/x\n")
+
+		root.must(422, "GET", "/api/detect?repo=/srv/git/x", nil)
+		root.must(422, "GET", "/api/detect?repo=https://github.com/acme/detect&path=../x", nil)
+		root.must(404, "GET", "/api/detect?repo=https://github.com/acme/detect", nil) // private, no connection
+		fake.Public("acme/detect")
+		d := root.must(200, "GET", "/api/detect?repo="+url.QueryEscape("git@github.com:acme/detect.git"), nil)
+		if get(d, "via") != "public" || get(d, "ref") != "trunk" || get(d, "name") != "detect" || get(d, "stack", "kind") != "node" ||
+			get(d, "stack", "port") != float64(3000) || get(d, "database", "kind") != "postgres" ||
+			get(d, "app", "source", "repo") != "https://github.com/acme/detect" {
+			t.Fatalf("detect: %v", d)
+		}
+		root.must(404, "GET", "/api/detect?repo=https://github.com/acme/detect&path=nope", nil)
+
+		// Viewers may not; a deployer may.
+		root.must(200, "PUT", "/api/users/itdetect", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itdetect", nil)
+		vt := root.must(200, "POST", "/api/users/itdetect/tokens", map[string]any{"name": "it"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(vt, "token"))}
+		viewer.must(403, "GET", "/api/detect?repo=https://github.com/acme/detect", nil)
+
+		// A public Gitea repository with a project file: the project and
+		// environment asked for are put in.
+		gt := forgetest.New("gitea", "gitea-detect", "bob")
+		gts := httptest.NewTLSServer(gt)
+		defer gts.Close()
+		oldHTTP := detectHTTP
+		detectHTTP = gts.Client()
+		defer func() { detectHTTP = oldHTTP }()
+		gt.Repo("bob/site", "main")
+		gt.PutFile("bob/site", "main", "index.html", "<h1>hi</h1>")
+		gt.PutFile("bob/site", "main", "flotila.yaml", "project: site\nenvironments:\n  production:\n    apps: {web: {image: nginx}}\n")
+		gt.Public("bob/site")
+		d = root.must(200, "GET", "/api/detect?repo="+url.QueryEscape(gts.URL+"/bob/site")+"&project=itdet&environment=staging", nil)
+		if get(d, "via") != "public" || get(d, "stack", "builder") != "static" || get(d, "config", "kind") != "project" ||
+			!strings.Contains(fmt.Sprint(get(d, "config", "file")), "itdet") || !strings.Contains(fmt.Sprint(get(d, "config", "file")), "staging") {
+			t.Fatalf("gitea detect: %v", d)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

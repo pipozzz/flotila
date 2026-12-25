@@ -295,6 +295,7 @@
       watches: can.deployAny() ? [nav('plus', 'New watch', href.newWatch())] : [],
       templates: [
         nav('code', 'Plan from file (flotila.yaml)', href.plan()),
+        nav('branch', 'Deploy a git repository (detect its stack)', href.deployRepo()),
         nav('upload', 'Import from docker-compose', href.importCompose()),
         nav('upload', 'Import from a docker run command', href.importCompose('', '', 'docker-run')),
         nav('upload', 'Import from Heroku (Procfile, app.json)', href.importCompose('', '', 'heroku')),

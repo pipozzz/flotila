@@ -4029,6 +4029,37 @@ function readOnlyGate(method, p, url, body) {
 export const mockSystem = sysState
 // docker-compose import: a rough line-based reading (services, image, first
 // port, Traefik Host rule); the server's converter does much more.
+// GET /api/detect: a made-up repository by its name (…-config has a
+// project file, …-static a Vite site, others Node with Postgres).
+function detectMock(url) {
+  const q = url.searchParams
+  const raw = (q.get('repo') ?? '').trim().replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '').replace(/\/$/, '')
+  if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/[A-Za-z0-9._~/-]+$/.test(raw)) fail(422, 'repo: an https URL of a git repository (or git@host:owner/name)')
+  if (raw.includes('private')) fail(404, 'github: Not Found (404) (a private repository needs a GitHub App or git connection that can see it)')
+  const dir = (q.get('path') ?? '').replace(/^\/+|\/+$/g, '')
+  const base = (dir || raw).split('/').at(-1).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'app'
+  const ref = q.get('ref') || 'main'
+  const at = (f) => (dir ? `${dir}/${f}` : f)
+  const isStatic = raw.endsWith('-static'), isConfig = raw.endsWith('-config')
+  const stack = isStatic ? { kind: 'static', port: 8080, builder: 'static', static: { command: 'npm ci && npm run build', dir: 'dist', spa: true } }
+    : { kind: 'node', port: 3000, builder: 'auto', db: 'postgres', db_why: 'DATABASE_URL in .env.example' }
+  const src = { repo: raw, ref, builder: stack.builder, ...(dir ? { context: dir } : {}), ...(stack.static ? { static: stack.static } : {}) }
+  const out = {
+    repo: raw, ref, ...(dir ? { path: dir } : {}), via: raw.startsWith('https://github.com/acme/') ? 'github' : 'public',
+    ...(raw.startsWith('https://github.com/acme/') ? { connection: 'acme' } : {}), name: /^[a-z]/.test(base) ? base : `app-${base}`, stack,
+    files: isStatic ? [at('package.json')] : [at('.env.example'), at('package.json')],
+    ...(stack.db ? { database: { kind: 'postgres', why: stack.db_why, env_var: 'DATABASE_URL' } } : {}),
+    app: { source: src, services: [{ name: 'web', port: stack.port }] },
+  }
+  if (out.via === 'github') src.github = 'acme'
+  if (isConfig) {
+    const project = q.get('project') || base, env = q.get('environment') || 'production'
+    out.files.unshift(at('flotila.yaml'))
+    out.config = { path: at('flotila.yaml'), kind: 'project', file: `project: ${project}\nenvironments:\n  ${env}:\n    apps:\n      web:\n        source:\n          repo: ${raw}\n        services:\n          - name: web\n            port: 3000\n` }
+  }
+  return out
+}
+
 function importMock(body, url) {
   const given = typeof body === 'object' && body ? body.files ?? {} : {}
   const src = typeof body === 'object' && body ? body.compose : body
@@ -5859,6 +5890,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return raw ? new Response(JSON.stringify(doc, null, 2), { headers: { 'Content-Type': 'application/json' } }) : doc
   }
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
+  if (p === '/api/detect') return detectMock(url)
   if (p === '/api/import/compose') return importMock(body, url)
   if (p === '/api/import/docker-run') {
     // The image is the first word after the options; a port from -p.

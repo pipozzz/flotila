@@ -66,7 +66,9 @@ one when a [CI trust rule](/guide/ci) of the project matches it, and
 
 ## Set up an app
 
-`flotila init` turns the directory you are in into an app:
+`flotila init` turns the directory you are in into an app (the
+[deploy button](/guide/deploy-button) does the same for a repository's
+address, in the UI):
 
 ```sh
 flotila init                                   # asks for project, environment, name, domain

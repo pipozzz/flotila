@@ -99,6 +99,7 @@
   ])
   // The empty environment's "Import…" menu.
   const importMenu = $derived([
+    { label: 'Git repository', icon: 'branch', href: href.deployRepo(projectName, env) },
     { label: 'docker-compose file', icon: 'upload', href: href.importCompose(projectName, env) },
     { label: 'docker run command', icon: 'upload', href: href.importCompose(projectName, env, 'docker-run') },
     { label: 'Heroku app', icon: 'upload', href: href.importCompose(projectName, env, 'heroku') },
