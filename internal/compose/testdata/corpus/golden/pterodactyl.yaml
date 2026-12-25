@@ -1,0 +1,82 @@
+# warnings:
+# - cache: command dropped: flotila configures the database itself
+# - cache: data in /srv/pterodactyl/redis is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - database: data in /srv/pterodactyl/database is not migrated: the flotila mariadb starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - panel: flotila routes one HTTP port per service: 80 is used; 443 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - panel: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - panel: bind mounts /srv/pterodactyl/var, /srv/pterodactyl/nginx, /srv/pterodactyl/certs, /srv/pterodactyl/logs, /srv/pterodactyl/extensions, /srv/pterodactyl/extension-assets became empty flotila volumes: copy the data in yourself
+# - panel: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - panel: REDIS_HOST: the database's port is not fixed in flotila (not 6379), so the link also sets REDIS_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - panel: flotila's redis needs a password: the app gets it from REDIS_URL or from env_parts.password, not from the host/port it used
+# flotila project pterodactyl, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      panel:
+        databases:
+          - db: cache
+            env_parts:
+              host: REDIS_HOST
+              port: REDIS_PORT
+          - db: database
+            env_parts:
+              database: DB_DATABASE
+              host: DB_HOST
+              password: DB_PASSWORD
+              port: DB_PORT
+              user: DB_USERNAME
+        env:
+          APP_DEBUG: "false"
+          APP_ENV: production
+          APP_ENVIRONMENT_ONLY: "true"
+          APP_SERVICE_AUTHOR: noreply@example.com
+          APP_TIMEZONE: UTC
+          APP_URL: http://example.com
+          CACHE_STORE: redis
+          MAIL_ENCRYPTION: tls
+          MAIL_FROM_ADDRESS: noreply@example.com
+          MAIL_HOST: mail.example.com
+          MAIL_MAILER: smtp
+          MAIL_PASSWORD: ""
+          MAIL_PORT: "587"
+          MAIL_USERNAME: ""
+          QUEUE_CONNECTION: redis
+          QUEUE_WORKER_ENABLED: "true"
+          REDIS_QUEUE_RETRY_AFTER: "90"
+          SCHEDULER_ENABLED: "true"
+          SESSION_CONNECTION: sessions
+          SESSION_DRIVER: redis
+        image: ghcr.io/pterodactyl/panel:latest
+        services:
+          - depends_on:
+              - database: cache
+              - database: database
+            extra_ports:
+              - name: port-443
+                port: 443
+            name: web
+            port: 80
+            shutdown:
+              timeout: 1m30s
+            volumes:
+              - name: var
+                path: /app/var
+              - name: nginx
+                path: /etc/nginx/http.d
+              - name: certs
+                path: /etc/letsencrypt
+              - name: logs
+                path: /app/storage/logs
+              - name: extensions
+                path: /app/extensions
+              - name: extension-assets
+                path: /app/public/assets/extensions
+    databases:
+      cache:
+        kind: redis
+        version: 7.4-alpine
+      database:
+        kind: mariadb
+        version: "11.4"
+project: pterodactyl

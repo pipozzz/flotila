@@ -1,0 +1,125 @@
+# warnings:
+# - rag_api: env_file .env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - meilisearch: environment MEILI_HOST dropped: flotila sets up the database (user "app", database "meilisearch", its own password)
+# - meilisearch: data in ./meili_data_v1.35.1 is not migrated: the flotila meilisearch starts empty (index the documents again from the app)
+# - mongodb: command dropped: flotila configures the database itself
+# - mongodb: data in ./data-node is not migrated: the flotila mongodb starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - vectordb: image docker.io/pgvector/pgvector:0.8.0-pg15-trixie: flotila's postgres 15 with the vector extension (extensions: [vector])
+# - vectordb: data in pgdata2 is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - admin-panel: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - api: port ${PORT}:${PORT}: ranges and placeholders are not converted
+# - api: user ${UID}:${GID} dropped: user: uid[:gid] or a user[:group] of the image, like 1000:1000 or node
+# - api: extra_hosts host.docker.internal:host-gateway dropped: the Docker host is not reachable from flotila apps
+# - api: bind mounts ./.env, ./images, ./uploads, ./logs, ./skill became empty flotila volumes: copy the data in yourself
+# - api: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - api: NO_PROXY="localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal" mentions the database meilisearch but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - api: NO_PROXY="localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal" mentions the database mongodb but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - api: NO_PROXY="localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal" mentions the database vectordb but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - api: no_proxy="localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal" mentions the database meilisearch but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - api: no_proxy="localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal" mentions the database mongodb but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - api: no_proxy="localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal" mentions the database vectordb but was not converted: flotila databases have their own address; use a link (env or env_parts)
+# - rag_api: named rag-api in flotila
+# - rag_api: DB_HOST: the database's port is not fixed in flotila (not 5432), so the link also sets DB_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - api: port 3080 taken from admin-panel's API_SERVER_URL (the service has no ports): reachable inside the cluster only, with a TCP check
+# - rag_api: port 8000 taken from api's RAG_API_URL (the service has no ports): reachable inside the cluster only, with a TCP check
+# - admin-panel: API_SERVER_URL pointed at api on the compose network: it now takes the address of api's service web (http://${{api.web.HOSTPORT}}), resolved on the node
+# - admin-panel: VITE_API_BASE_URL="http://localhost:3080" points at localhost: set it to the app's public URL (https://<domain>)
+# - api: RAG_API_URL pointed at rag_api on the compose network: it now takes the address of rag-api's service web (http://${{rag-api.web.HOSTPORT}}), resolved on the node
+# - placeholders ${ADMIN_PANEL_SESSION_SECRET}, ${GID}, ${MEILI_MASTER_KEY}, ${PORT}, ${UID}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project librechat, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      admin-panel:
+        env:
+          API_SERVER_URL: http://${{api.web.HOSTPORT}}
+          PORT: "3000"
+          SESSION_COOKIE_SECURE: "false"
+          SESSION_SECRET: ${ADMIN_PANEL_SESSION_SECRET}
+          VITE_API_BASE_URL: http://localhost:3080
+        image: registry.librechat.ai/librechat-ai/librechat-admin-panel:latest
+        services:
+          - depends_on:
+              - app: api
+                condition: started
+                service: web
+            name: web
+            port: 3000
+      api:
+        databases:
+          - db: meilisearch
+            env: MEILI_HOST
+          - db: mongodb
+            env: MONGO_URI
+        env:
+          HOST: 0.0.0.0
+          HTTPS_PROXY: ""
+          HTTP_PROXY: ""
+          LIBRECHAT_TEMP_CREDENTIALS_PATH: /app/data/.env.temp
+          NO_PROXY: localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal
+          PROXY: ""
+          RAG_API_URL: http://${{rag-api.web.HOSTPORT}}
+          RAG_PORT: "8000"
+          TRUST_PROXY: "0"
+          http_proxy: ""
+          https_proxy: ""
+          no_proxy: localhost,127.0.0.1,::1,,mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb,host.docker.internal
+        image: registry.librechat.ai/librechat-ai/librechat-dev:latest
+        services:
+          - depends_on:
+              - condition: started
+                database: mongodb
+              - app: rag-api
+                condition: started
+                service: web
+            health:
+              type: tcp
+            name: web
+            port: 3080
+            shutdown:
+              timeout: 1m15s
+            volumes:
+              - name: env
+                path: /app/.env
+              - name: images
+                path: /app/client/public/images
+              - name: uploads
+                path: /app/uploads
+              - name: logs
+                path: /app/logs
+              - name: skill
+                path: /app/skill
+              - name: librechat-data
+                path: /app/data
+                seed: true
+      rag-api:
+        databases:
+          - db: vectordb
+            env_parts:
+              host: DB_HOST
+              port: DB_PORT
+        env:
+          RAG_PORT: "8000"
+        image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:latest
+        services:
+          - depends_on:
+              - condition: started
+                database: vectordb
+            health:
+              type: tcp
+            name: web
+            port: 8000
+    databases:
+      meilisearch:
+        kind: meilisearch
+        version: v1.35.1
+      mongodb:
+        kind: mongodb
+        version: 8.0.20
+      vectordb:
+        extensions:
+          - vector
+        kind: postgres
+        version: "15"
+project: librechat

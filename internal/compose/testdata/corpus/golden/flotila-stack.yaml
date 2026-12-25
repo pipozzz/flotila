@@ -1,0 +1,238 @@
+# warnings:
+# - ${POSTGRES_SHARED_BUFFERS:+-c shared_buffers=${POSTGRES_SHARED_BUFFERS}} (a value only when POSTGRES_SHARED_BUFFERS is set) became empty
+# - ${POSTGRES_WORK_MEM:+-c work_mem=${POSTGRES_WORK_MEM}} (a value only when POSTGRES_WORK_MEM is set) became empty
+# - photos-db: Immich's postgres with VectorChord: flotila's postgres with pgvector instead, which Immich supports (DB_VECTOR_EXTENSION=pgvector is set on the apps that link it)
+# - photos-db: image ghcr.io/immich-app/postgres:19-vectorchord1.5.0: flotila's postgres with the vector extension (extensions: [vector]) at its default version 17-alpine; the tag does not name a Postgres major from 13 to 18
+# - photos-db: environment POSTGRES_INITDB_ARGS dropped: flotila sets up the database (user "app", database "photos-db", its own password)
+# - photos-db: data in ${DB_DATA_LOCATION} is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - postgresql: command dropped: flotila configures the database itself
+# - postgresql: environment APP_DB, APP_DB_PASS, APP_DB_USER dropped: flotila sets up the database (user "app", database "postgresql", its own password)
+# - postgresql: data in postgresql-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: data in redis-data is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - search: data in ./meili_data is not migrated: the flotila meilisearch starts empty (index the documents again from the app)
+# - backup: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - backup: user 0:0 dropped: user: not root (an image that runs as root does so without user)
+# - backup: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - backup: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
+# - backup: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - docs: build: ../ dropped: flotila deploys the image docs:dev, so push it to a registry the cluster can pull from (or set source: {repo: https://…} to build from git)
+# - docs: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - init: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - init: user 0:0 dropped: user: not root (an image that runs as root does so without user)
+# - init: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - init: restart: on-failure: flotila restarts a service whenever it exits
+# - init: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
+# - init: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - memcached: healthcheck: an instance is restarted after 5 failed checks in a row (Docker only marks it unhealthy)
+# - nginx: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - nginx: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
+# - nginx: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - photos: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - photos: bind mount /etc/localtime:/etc/localtime:ro dropped: a file of the host (the node's own; set TZ for the time zone)
+# - photos: bind mounts ${UPLOAD_LOCATION}, ./cache became empty flotila volumes: copy the data in yourself
+# - photos: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - photos: depends on photos-db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - photos: depends on search, but no env variable points at it: linked as MEILI_URL (check the app reads that)
+# - railsserver: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - railsserver: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - railsserver: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - railsserver: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
+# - railsserver: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - scheduler: domains ${virtual_host} dropped: no HTTP port found (set port)
+# - scheduler: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - scheduler: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
+# - scheduler: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - memcached: port 11211 taken from backup's MEMCACHE_SERVERS (the service has no ports): reachable inside the cluster only, with a TCP check
+# - nginx, backup, init, railsserver, scheduler share the image and env: one app nginx with services web, backup, init, railsserver, scheduler
+# - nginx: MEMCACHE_SERVERS pointed at memcached on the compose network: it now takes the address of memcached's service web (${{memcached.web.HOSTPORT}}), resolved on the node
+# - backup: MEMCACHE_SERVERS pointed at memcached on the compose network: it now takes the address of memcached's service web (${{memcached.web.HOSTPORT}}), resolved on the node
+# - init: MEMCACHE_SERVERS pointed at memcached on the compose network: it now takes the address of memcached's service web (${{memcached.web.HOSTPORT}}), resolved on the node
+# - railsserver: MEMCACHE_SERVERS pointed at memcached on the compose network: it now takes the address of memcached's service web (${{memcached.web.HOSTPORT}}), resolved on the node
+# - scheduler: MEMCACHE_SERVERS pointed at memcached on the compose network: it now takes the address of memcached's service web (${{memcached.web.HOSTPORT}}), resolved on the node
+# - docs: APP_URL="http://localhost:9091" points at localhost: set it to the app's public URL (https://<domain>)
+# - nginx: depends on railsserver, which has no port (nothing registers it to wait for): dropped
+# - backup: volume backup: shared from service web of app nginx (one volume, both run on its node)
+# - backup: volume storage: shared from service web of app nginx (one volume, both run on its node)
+# - init: volume backup: shared from service web of app nginx (one volume, both run on its node)
+# - init: volume storage: shared from service web of app nginx (one volume, both run on its node)
+# - railsserver: volume backup: shared from service web of app nginx (one volume, both run on its node)
+# - railsserver: volume storage: shared from service web of app nginx (one volume, both run on its node)
+# - scheduler: volume backup: shared from service web of app nginx (one volume, both run on its node)
+# - scheduler: volume storage: shared from service web of app nginx (one volume, both run on its node)
+# - placeholders ${DB_DATABASE_NAME}, ${DB_DATA_LOCATION}, ${DB_PASSWORD}, ${DB_USERNAME}, ${UPLOAD_LOCATION}, ${VIRTUAL_HOST}, ${VIRTUAL_PORT}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project flotila-stack, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      docs:
+        env:
+          APP_URL: http://localhost:9091
+        image: docs:dev
+        services:
+          - name: web
+            port: 9000
+      memcached:
+        image: memcached:1.6.39-alpine
+        services:
+          - command:
+              - memcached
+              - -m
+              - 256M
+            health:
+              command:
+                - nc
+                - -z
+                - 127.0.0.1
+                - "11211"
+              failures: 5
+              interval: 10s
+              timeout: 5s
+              type: command
+            name: web
+            port: 11211
+      nginx:
+        databases:
+          - db: postgresql
+            env_parts:
+              database: POSTGRESQL_DB
+              host: POSTGRESQL_HOST
+              password: POSTGRESQL_PASS
+              port: POSTGRESQL_PORT
+              user: POSTGRESQL_USER
+          - db: redis
+        env:
+          MEMCACHE_SERVERS: ${{memcached.web.HOSTPORT}}
+          TZ: Europe/Bratislava
+        image: ghcr.io/example/helpdesk:3.2.1
+        services:
+          - command:
+              - helpdesk-nginx
+            domains:
+              - ${virtual_host}
+            name: web
+            port: 8080
+            volumes:
+              - name: backup
+                path: /var/tmp/helpdesk
+                seed: true
+              - name: storage
+                path: /opt/helpdesk/storage
+                seed: true
+          - command:
+              - helpdesk-backup
+            container:
+              init: true
+            depends_on:
+              - app: memcached
+                service: web
+              - database: postgresql
+              - database: redis
+            name: backup
+            volumes:
+              - from: web
+                name: backup
+                path: /var/tmp/helpdesk
+              - from: web
+                name: storage
+                path: /opt/helpdesk/storage
+          - command:
+              - helpdesk-init
+            container:
+              init: true
+            depends_on:
+              - app: memcached
+                service: web
+              - database: postgresql
+              - database: redis
+            name: init
+            volumes:
+              - from: web
+                name: backup
+                path: /var/tmp/helpdesk
+              - from: web
+                name: storage
+                path: /opt/helpdesk/storage
+          - command:
+              - helpdesk-railsserver
+            container:
+              init: true
+            depends_on:
+              - app: memcached
+                service: web
+              - database: postgresql
+              - database: redis
+            health:
+              command:
+                - curl
+                - -sf
+                - http://127.0.0.1:3000
+              failures: 3
+              grace: 2m
+              interval: 30s
+              timeout: 5s
+              type: command
+            name: railsserver
+            volumes:
+              - from: web
+                name: backup
+                path: /var/tmp/helpdesk
+              - from: web
+                name: storage
+                path: /opt/helpdesk/storage
+          - command:
+              - helpdesk-scheduler
+            container:
+              init: true
+            depends_on:
+              - app: memcached
+                service: web
+              - database: postgresql
+              - database: redis
+            name: scheduler
+            volumes:
+              - from: web
+                name: backup
+                path: /var/tmp/helpdesk
+              - from: web
+                name: storage
+                path: /opt/helpdesk/storage
+      photos:
+        databases:
+          - db: photos-db
+          - db: search
+        env:
+          DB_VECTOR_EXTENSION: pgvector
+          PHOTOS_CONFIG: |
+            db:
+              port: 5432
+            check_tables: true
+        image: ghcr.io/example/photos-server:release
+        services:
+          - depends_on:
+              - condition: started
+                database: photos-db
+              - condition: started
+                database: search
+            name: web
+            port: 2283
+            volumes:
+              - name: upload-location
+                path: /data
+              - name: cache
+                path: /cache
+    databases:
+      photos-db:
+        extensions:
+          - vector
+        kind: postgres
+      postgresql:
+        kind: postgres
+        version: 17.6-alpine
+      redis:
+        kind: redis
+        version: 8.2-alpine
+      search:
+        kind: meilisearch
+        version: v1.15
+project: flotila-stack

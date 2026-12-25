@@ -1,0 +1,19 @@
+# warnings:
+# - traefik: flotila routes one HTTP port per service: 8080 is used; 80 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - traefik: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - traefik: bind mount ${PWD}/traefik.toml:/etc/traefik/traefik.toml dropped: files from the host do not exist in flotila (bake them into the image)
+# - placeholders ${PWD}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project traefik, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      traefik:
+        image: traefik
+        services:
+          - extra_ports:
+              - name: port-80
+                port: 80
+            name: web
+            port: 8080
+project: traefik

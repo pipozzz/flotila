@@ -9,7 +9,9 @@
 # - nginx: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - nginx: bind mount ./nginx.conf:/etc/nginx/nginx.conf:ro dropped: files from the host do not exist in flotila (bake them into the image)
 # - nginx: depends on minio1, but no env variable points at it: linked as S3_ENDPOINT (check the app reads that)
-# flotila project minio, converted from docker-compose: read the warnings,
+# - uploader: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - uploader: depends on minio1, but no env variable points at it: linked as S3_ENDPOINT (check the app reads that)
+# flotila project flotila-minio, converted from docker-compose: read the warnings,
 # then flotila plan / flotila apply.
 environments:
   production:
@@ -17,7 +19,7 @@ environments:
       nginx:
         databases:
           - db: minio
-        image: nginx:1.19.2-alpine
+        image: nginx:1.27-alpine
         services:
           - container:
               hostname: nginx
@@ -29,7 +31,22 @@ environments:
                 port: 9001
             name: web
             port: 9000
+      uploader:
+        databases:
+          - db: minio
+        image: ghcr.io/example/uploader:1.4.2
+        services:
+          - container:
+              hostname: uploader.example.com
+              init: true
+            depends_on:
+              - condition: started
+                database: minio
+            name: web
+            port: 8080
+            shutdown:
+              signal: SIGINT
     databases:
       minio:
         kind: s3
-project: minio
+project: flotila-minio

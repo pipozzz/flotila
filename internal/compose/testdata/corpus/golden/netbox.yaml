@@ -1,0 +1,113 @@
+# warnings:
+# - netbox: env_file env/netbox.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - netbox-worker: env_file env/netbox.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - postgres: env_file env/postgres.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - redis: env_file env/redis.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - redis-cache: env_file env/redis-cache.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - postgres: data in netbox-postgres is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: command dropped: flotila configures the database itself
+# - redis: data in netbox-redis-data is not migrated: the flotila valkey starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis-cache: command dropped: flotila configures the database itself
+# - redis-cache: data in netbox-redis-cache-data is not migrated: the flotila valkey starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - netbox: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - netbox: bind mounts ./configuration became empty flotila volumes: copy the data in yourself
+# - netbox: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - netbox: depends on postgres, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - netbox: depends on redis, but no env variable points at it: linked as REDIS_URL (check the app reads that)
+# - netbox: depends on redis-cache, but no env variable points at it: linked as REDIS_URL (check the app reads that)
+# - netbox-worker: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - netbox-worker: bind mounts ./configuration became empty flotila volumes: copy the data in yourself
+# - netbox-worker: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - netbox-worker: depends on netbox, which has no port (nothing registers it to wait for): dropped
+# - volume ./configuration is mounted by the apps netbox, netbox-worker: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - volume netbox-media-files is mounted by the apps netbox, netbox-worker: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - volume netbox-reports-files is mounted by the apps netbox, netbox-worker: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - volume netbox-scripts-files is mounted by the apps netbox, netbox-worker: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# flotila project netbox, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      netbox:
+        databases:
+          - db: postgres
+          - db: redis
+          - db: redis-cache
+            env: REDIS_CACHE_URL
+        image: docker.io/netboxcommunity/netbox:v4.7-5.1.2
+        services:
+          - container:
+              user: netbox:root
+            depends_on:
+              - condition: started
+                database: postgres
+              - condition: started
+                database: redis
+              - condition: started
+                database: redis-cache
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - /opt/netbox/health.sh
+              failures: 3
+              grace: 1m30s
+              interval: 15s
+              timeout: 3s
+              type: command
+            name: netbox
+            volumes:
+              - name: configuration
+                path: /etc/netbox/config
+              - name: netbox-media-files
+                path: /opt/netbox/netbox/media
+                seed: true
+              - name: netbox-reports-files
+                path: /opt/netbox/netbox/reports
+                seed: true
+              - name: netbox-scripts-files
+                path: /opt/netbox/netbox/scripts
+                seed: true
+      netbox-worker:
+        image: docker.io/netboxcommunity/netbox:v4.7-5.1.2
+        services:
+          - command:
+              - /opt/netbox/venv/bin/python
+              - /opt/netbox/netbox/manage.py
+              - rqworker
+            container:
+              user: netbox:root
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - ps -aux | grep -v grep | grep -q rqworker || exit 1
+              failures: 3
+              grace: 20s
+              interval: 15s
+              timeout: 3s
+              type: command
+            name: netbox-worker
+            volumes:
+              - name: configuration
+                path: /etc/netbox/config
+              - name: netbox-media-files
+                path: /opt/netbox/netbox/media
+                seed: true
+              - name: netbox-reports-files
+                path: /opt/netbox/netbox/reports
+                seed: true
+              - name: netbox-scripts-files
+                path: /opt/netbox/netbox/scripts
+                seed: true
+    databases:
+      postgres:
+        kind: postgres
+        version: 18-alpine
+      redis:
+        kind: valkey
+        version: 9.1-alpine
+      redis-cache:
+        kind: valkey
+        version: 9.1-alpine
+project: netbox
