@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -177,8 +178,61 @@ func toEntry(m map[string]string) logEntry {
 
 const logFields = "_time, _msg, level, stream, project, environment, app, group, task, job, namespace, alloc, node, trace_id"
 
+// logWindow is the LogsQL of a search page: newest first ending at now or
+// before=<time> (exclusive), or with after=<time> the lines from it
+// (inclusive) on, oldest first: the newer half of a line's context. asc
+// says the store answers oldest first (searchLogs turns it round).
+func logWindow(filter string, q url.Values, now time.Time) (lq string, asc bool, limit int, err error) {
+	rng := q.Get("range")
+	if rng == "" {
+		rng = "1h"
+	}
+	d, ok := logRanges[rng]
+	if !ok {
+		return "", false, 0, errors.New("range: 15m, 1h, 6h, 24h or 7d")
+	}
+	limit = 200
+	if l := q.Get("limit"); l != "" {
+		if limit, err = strconv.Atoi(l); err != nil || limit < 1 || limit > 1000 {
+			return "", false, 0, errors.New("limit: 1 to 1000")
+		}
+	}
+	at := func(name string) (time.Time, error) {
+		t, err := time.Parse(time.RFC3339Nano, q.Get(name))
+		if err != nil {
+			return t, fmt.Errorf("%s: an RFC 3339 time", name)
+		}
+		return t, nil
+	}
+	start, end := now.Add(-d), now
+	switch {
+	case q.Get("before") != "" && q.Get("after") != "":
+		return "", false, 0, errors.New("before and after: one of them")
+	case q.Get("before") != "":
+		if end, err = at("before"); err != nil {
+			return "", false, 0, err
+		}
+		start = end.Add(-d)
+	case q.Get("after") != "":
+		if start, err = at("after"); err != nil {
+			return "", false, 0, err
+		}
+		end, asc = start.Add(d), true
+	}
+	order := "desc"
+	if asc {
+		order = "asc"
+	}
+	// _time:[start, end) with the end exclusive: "before" pages on, and
+	// "after" includes the line at its time.
+	lq = fmt.Sprintf("%s _time:[%s, %s) | sort by (_time %s) | limit %d | fields %s", filter,
+		start.UTC().Format(time.RFC3339Nano), end.UTC().Format(time.RFC3339Nano), order, limit, logFields)
+	return lq, asc, limit, nil
+}
+
 // searchLogs: GET /api/logs?range=1h&limit=200&... (filters: logFilter),
-// newest first; or with before=<RFC 3339 time> the page before it.
+// newest first; with before=<RFC 3339 time> the page before it, with
+// after=<time> the page from it on (still answered newest first).
 func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	filter, err := logFilter(who(r), q)
@@ -186,39 +240,16 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
-	rng := q.Get("range")
-	if rng == "" {
-		rng = "1h"
-	}
-	d, ok := logRanges[rng]
-	if !ok {
-		httpErr(w, 422, errors.New("range: 15m, 1h, 6h, 24h or 7d"))
+	lq, asc, limit, err := logWindow(filter, q, time.Now())
+	if err != nil {
+		httpErr(w, 422, err)
 		return
-	}
-	end := time.Now()
-	if b := q.Get("before"); b != "" {
-		t, err := time.Parse(time.RFC3339Nano, b)
-		if err != nil {
-			httpErr(w, 422, errors.New("before: an RFC 3339 time"))
-			return
-		}
-		end = t
-	}
-	limit := 200
-	if l := q.Get("limit"); l != "" {
-		if limit, err = strconv.Atoi(l); err != nil || limit < 1 || limit > 1000 {
-			httpErr(w, 422, errors.New("limit: 1 to 1000"))
-			return
-		}
 	}
 	addr, err := s.logStore()
 	if err != nil {
 		httpErr(w, 503, err)
 		return
 	}
-	// _time:[start, end) with the end exclusive: "before" pages on.
-	lq := fmt.Sprintf("%s _time:[%s, %s) | sort by (_time desc) | limit %d | fields %s", filter,
-		end.Add(-d).UTC().Format(time.RFC3339Nano), end.UTC().Format(time.RFC3339Nano), limit, logFields)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", "http://"+addr+"/select/logsql/query", strings.NewReader(url.Values{"query": {lq}}.Encode()))
@@ -246,6 +277,9 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 				out = append(out, e)
 			}
 		}
+	}
+	if asc {
+		slices.Reverse(out)
 	}
 	writeJSON(w, map[string]any{"entries": out, "query": lq, "more": read == limit})
 }

@@ -1,8 +1,13 @@
 <script>
-  // Streaming log viewer: follow/pause, filter, wrap, level highlighting.
-  // Keeps the newest 4000 lines; sticks to the bottom unless you scroll up.
+  // Streaming log viewer: follow/pause, filter, wrap, level filter. Lines
+  // are parsed in the browser (JSON, logfmt, text: lib/logline.js) and
+  // drawn by LogLine. Keeps the newest 4000 lines; sticks to the bottom
+  // unless you scroll up.
   import Icon from './Icon.svelte'
+  import LogLine from './LogLine.svelte'
+  import LogViewOptions from './LogViewOptions.svelte'
   import { api, streamLines } from '../lib/api.js'
+  import { parseLine, inherit, atLeast, matches, loadView } from '../lib/logline.js'
 
   let { kind, id, allocs = [] } = $props()
   const running = $derived(allocs.filter((a) => a.status === 'running'))
@@ -17,9 +22,13 @@
   const tasks = $derived([...new Set((alloc === '*' ? running : running.filter((a) => a.id === alloc)).flatMap((a) => Object.keys(a.tasks ?? {})))].sort())
   $effect(() => { if (task !== 'app' && !tasks.includes(task)) task = 'app' })
 
-  let lines = $state([])
+  let lines = $state.raw([]) // parsed lines (not deep state: thousands of objects)
+  let seq = 0
   let follow = $state(true)
-  let wrap = $state(false)
+  const view = loadView()
+  let wrap = $state(view.wrap)
+  let timeMode = $state(view.time)
+  let minLevel = $state('')
   let filter = $state('')
   let state = $state('idle') // idle | streaming | ended | error
   let box = $state()
@@ -40,8 +49,9 @@
     const many = ids.length > 1
     Promise.all(ids.map((a) => api.logs(kind, id, a, { follow: f, signal: c.signal, task: t })
       .then((res) => streamLines(res, (ls) => {
-        lines.push(...(many ? ls.map((l) => `[${a.slice(0, 8)}] ${l}`) : ls))
-        if (lines.length > 4000) lines.splice(0, lines.length - 4000)
+        const add = ls.map((l) => { const p = parseLine(l); p.seq = ++seq; if (many) p.alloc = a.slice(0, 8); return p })
+        inherit([lines.at(-1) ?? { level: '' }, ...add])
+        lines = lines.length + add.length > 4000 ? [...lines, ...add].slice(-4000) : [...lines, ...add]
       }))))
       .then(() => { if (!c.signal.aborted) state = 'ended' })
       .catch((e) => { if (!c.signal.aborted) { state = 'error'; errMsg = e.message } })
@@ -50,16 +60,24 @@
 
   const shown = $derived.by(() => {
     const q = filter.trim().toLowerCase()
-    return q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines
+    return q || minLevel ? lines.filter((l) => matches(l, q) && atLeast(l.level, minLevel)) : lines
   })
   $effect(() => {
     shown.length
     if (stick && box) queueMicrotask(() => (box.scrollTop = box.scrollHeight))
   })
-  const level = (l) => /\b(error|fatal|panic|exception)\b/i.test(l) ? 'bad' : /\bwarn(ing)?\b/i.test(l) ? 'warn' : ''
-
+  const hasTime = $derived(lines.some((l) => l.time))
+  // Relative times move on while the tab is open.
+  let now = $state(Date.now())
+  $effect(() => {
+    lines.length
+    now = Date.now()
+    if (timeMode !== 'relative') return
+    const t = setInterval(() => (now = Date.now()), 15000)
+    return () => clearInterval(t)
+  })
   async function copy() {
-    try { await navigator.clipboard.writeText(shown.join('\n')) } catch {}
+    try { await navigator.clipboard.writeText(shown.map((l) => (l.alloc ? `[${l.alloc}] ` : '') + l.raw).join('\n')) } catch {}
   }
 </script>
 
@@ -85,7 +103,7 @@
     <button type="button" class="btn-outline" aria-pressed={follow} onclick={() => (follow = !follow)}>
       <Icon name={follow ? 'pause' : 'play'} class="size-3.5" />{follow ? 'Pause' : 'Follow'}
     </button>
-    <button type="button" class="btn-ghost" aria-pressed={wrap} onclick={() => (wrap = !wrap)}>Wrap</button>
+    <LogViewOptions bind:level={minLevel} bind:wrap bind:time={timeMode} idp="lg" dense showTime={hasTime} />
     <button type="button" class="btn-ghost" onclick={() => (lines = [])}>Clear</button>
     <button type="button" class="btn-ghost" onclick={copy} aria-label="Copy logs"><Icon name="copy" class="size-3.5" /></button>
   </div>
@@ -93,14 +111,12 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div bind:this={box} onscroll={(e) => { const b = e.currentTarget; stick = b.scrollHeight - b.scrollTop - b.clientHeight < 24 }}
     class="mono h-[60vh] min-h-[320px] overflow-auto bg-[#07090d] px-0 py-2 text-[12.5px] leading-[1.6] text-[#c9d3df]" role="log" aria-live="off" tabindex="0" aria-label="Logs">
-    {#each shown as l, i}
-      {@const lv = level(l)}
-      <div class="flex gap-3 px-3 hover:bg-white/[.03] {lv === 'bad' ? 'bg-[#fb7185]/[.07] text-[#fda4af]' : lv === 'warn' ? 'text-[#fcd34d]' : ''}">
-        <span class="w-10 shrink-0 select-none text-right text-[#7c8798]">{i + 1}</span>
-        <span class={wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}>{l}</span>
-      </div>
+    {#each shown as l, i (l.seq)}
+      <LogLine line={l} num={i + 1} {wrap} {timeMode} {now} timeCol={hasTime} theme="term">
+        {#snippet meta()}{#if l.alloc}<span class="shrink-0 text-[#8b96a8]" title="Instance">[{l.alloc}]</span>{/if}{/snippet}
+      </LogLine>
     {:else}
-      <p class="px-4 py-6 text-[#848fa0]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter ? 'No line matches the filter.' : 'No output from this instance yet.'}</p>
+      <p class="px-4 py-6 text-[#848fa0]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter || minLevel ? 'No line matches the filter.' : 'No output from this instance yet.'}</p>
     {/each}
   </div>
   <div class="flex items-center gap-2 border-t border-line px-3 py-1.5 text-[11.5px] text-faint">

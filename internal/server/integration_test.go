@@ -803,6 +803,33 @@ scrape_configs:
 		if es := get(tl, "entries").([]any); len(es) == 0 || get(es[0], "trace_id") != "0af7651916cd43dd8448eb211c80319c" || !strings.Contains(fmt.Sprint(get(es[0], "message")), "it-traced") {
 			t.Fatalf("trace filter: %v", tl)
 		}
+		// Context around a line (#746): before= is older than it, after=
+		// starts at it (inclusive); both answered newest first.
+		at := fmt.Sprint(get(e, "time"))
+		src := "/api/logs?project=" + proj + "&environment=staging&app=logger&range=15m&limit=3"
+		older := get(root.must(200, "GET", src+"&before="+url.QueryEscape(at), nil), "entries").([]any)
+		newer := get(root.must(200, "GET", src+"&after="+url.QueryEscape(at), nil), "entries").([]any)
+		if len(older) == 0 || len(newer) == 0 {
+			t.Fatalf("context: %v / %v", older, newer)
+		}
+		tm := func(x any) time.Time { v, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(get(x, "time"))); return v }
+		atT, _ := time.Parse(time.RFC3339Nano, at)
+		found := false
+		for i, x := range newer {
+			if tm(x).Before(atT) || i > 0 && tm(x).After(tm(newer[i-1])) {
+				t.Fatalf("after: %v", newer)
+			}
+			found = found || get(x, "time") == at && get(x, "message") == get(e, "message")
+		}
+		for _, x := range older {
+			if !tm(x).Before(atT) {
+				t.Fatalf("before: %v", older)
+			}
+		}
+		if !found {
+			t.Fatalf("after=%s does not include the line: %v", at, newer)
+		}
+		root.must(422, "GET", src+"&before="+url.QueryEscape(at)+"&after="+url.QueryEscape(at), nil)
 		root.must(422, "GET", "/api/logs?trace=xyz", nil)
 		root.must(422, "GET", "/api/logs?range=1y", nil)
 		root.must(422, "GET", "/api/logs?app=Bad%20Name", nil)

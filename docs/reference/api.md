@@ -2010,6 +2010,8 @@ GET    /api/logs                central logs, newest first: ?project, environmen
                                  (app or database), service, level (error | warn | info:
                                  that and worse), q (text, any case), range (15m 1h 6h 24h
                                  7d), limit (1-1000, 200), before (RFC 3339: the page
+                                 before), after (RFC 3339: the lines from that time on,
+                                 inclusive, within range; still newest first; not with
                                  before), scope (apps | platform | all; the last two
                                  admin), trace (a trace ID: the lines that carry it) →
                                  {"entries":[{time,message,level,stream,project,

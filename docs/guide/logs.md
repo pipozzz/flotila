@@ -15,6 +15,48 @@ or an HTTP endpoint, add a [log drain](/guide/log-drains).
 The app and database pages keep their live view of the running instances
 (Nomad's own log files on the node); central logs are what remains.
 
+## Reading log lines
+
+Both views, the Logs tab of an app or database and the Logs page, draw
+lines the same way:
+
+- **JSON lines** (pino, zap, logrus, slog, bunyan, Serilog's compact form
+  and the like) and **logfmt** lines (`level=info msg="done" path=/x`) are
+  parsed in the browser into a time, a level, the message and the other
+  fields. The message comes first with a few fields after it; the `json` or
+  `logfmt` button next to a line opens all its fields (nested objects as
+  dotted keys) and copies the raw line. Plain text stays as it is, with a
+  level guessed from words like `ERROR`, `[warn]` or klog's `E1225`, and
+  indented lines, stack frames and `Caused by:` take the level of the line
+  above, so a stack trace stays with its error.
+- Errors are tinted, warnings yellow. On the Logs tab **All levels** /
+  **Warnings and up** / … hides lines below a level (lines without a level
+  show only with All levels); on the Logs page the **Level** filter of the
+  search does the same in the store.
+- **Wrap** breaks long lines; **Relative times** shows "3m ago" instead of
+  the clock time (with milliseconds; the date when it is not today). Both
+  are remembered in the browser.
+
+Nothing is stored for this and nothing in a line is ever rendered as HTML:
+values are printed as text, and [masked secrets](#masked-secrets) stay
+masked.
+
+### Context and links
+
+Each line on the Logs page has two buttons:
+
+- **Context** opens the lines around it: the same app and service (or the
+  whole scope for a platform job's line), every level and text, 20 lines on each side by
+  default (5 to 100), the line itself highlighted. **Newer lines** and
+  **Older lines** read on from there; × goes back to the search.
+- **Copy a link** copies an address like
+  `#/logs?project=shop&environment=production&app=web&at=<time>` that opens
+  the same context for anyone allowed to see it.
+
+**Copy link** above the lines copies the filters and pins the time range
+(`&before=<time>`), so the link shows the same lines later; the *until*
+chip clears the pin.
+
 ## Saved searches
 
 **Save current filters** on the Logs page keeps the filters (scope,
@@ -205,6 +247,7 @@ then says so. To use a VictoriaLogs of your own, set
 ```
 GET /api/logs?project=shop&environment=production&app=web&service=web&level=error&q=timeout&range=1h&limit=200
 GET /api/logs?…&before=<time of the last line>          the page before it
+GET /api/logs?…&after=<time>&range=24h&limit=21         the lines from that time on (a line's newer context)
 GET /api/logs/tail?…                                    new lines as NDJSON, a few seconds behind
 GET /api/logs/status                                    {"available": true}
 GET /api/logs/searches                                  saved searches (own + shared)
