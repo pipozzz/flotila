@@ -114,10 +114,30 @@ DELETE /api/me/sessions/{id}     revoke one
 DELETE /api/me/sessions          revoke all (also those without a record: moves the user's
                                  session generation); ?others=true keeps the caller's own
 GET|DELETE /api/users/{name}/sessions[/{id}]  the same for any user (admin)
-GET    /api/sessions/policy      {"idle_minutes","max_hours"}: the cluster's session policy
-                                 (0 = none); see [session policy](/guide/sign-in#session-policy)
-PUT    /api/sessions/policy      {"idle_minutes": 0 | 15-720, "max_hours": 0 | 1-12} (admin);
-                                 a session past either gets 401 on its next request
+GET    /api/sessions/policy      {"idle_minutes","max_hours","reauth_minutes"}: the cluster's
+                                 session policy (0 = none; reauth_minutes default 10, 0 = off);
+                                 see [session policy](/guide/sign-in#session-policy)
+PUT    /api/sessions/policy      {"idle_minutes": 0 | 15-720, "max_hours": 0 | 1-12,
+                                 "reauth_minutes": 0 | 1-720} (admin; reauth_minutes left out
+                                 stays); a session past either of the first two gets 401 on its
+                                 next request
+GET    /api/me/reauth            step-up re-authentication: {"minutes","reauth_at","until",
+                                 "password","totp","passkey","sso":[{"name","title"}]}: the
+                                 window, the session's last sign-in or confirmation and how the
+                                 caller can confirm; see [step-up](/guide/sign-in#step-up-re-authentication)
+POST   /api/me/reauth            {"password","code"} or {"passkey":{"state","id",
+                                 "client_data_json","authenticator_data","signature",
+                                 "user_handle"}}: confirm who the session's user is (browser
+                                 sessions only, 422 for tokens) → {"reauth_at","until","minutes"};
+                                 401 wrong (with "totp_required": true when the code is missing),
+                                 429 with the login limits; reauth:<method> in the sign-in
+                                 history. Sensitive routes of a session without a sign-in or
+                                 confirmation within reauth_minutes answer 403
+                                 {"error":"reauth_required","code":"reauth_required","minutes"};
+                                 API, CI tokens, deploy hooks and the root token are not affected.
+                                 Single sign-on: GET /api/sso/{name}/login?reauth=1&return=#/…
+                                 (prompt=login / ForceAuthn) comes back to /?reauth=ok#/…
+POST   /api/me/reauth/passkey/options  {"state","options"}: a passkey request to confirm with
 GET    /api/rate-limits          {"limits":{"read","write","exec","auth"},"defaults","custom",
                                  "recent":[{credential,class,at,count}]}: requests a minute per
                                  class (0 = none), which are set, this replica's latest refusals
@@ -155,7 +175,8 @@ PUT    /api/two-factor/policy    {"enabled", "roles": [] (everyone) | ["admin","
                                  exempt; omitted when not covered)
 GET    /api/me/signins           sign-in history, 90 days, newest first [{"time","ip","agent",
                                  "method","result","reason","groups","synced","new_device"}]; method: password,
-                                 password+totp, passkey, password+passkey, sso:<provider>;
+                                 password+totp, passkey, password+passkey, sso:<provider>,
+                                 reauth:<one of those> (a step-up confirmation);
                                  result: ok, failed, refused
 GET    /api/users/{name}/signins the same for any user (admin)
 GET    /api/sso                  sign-in buttons (no auth)

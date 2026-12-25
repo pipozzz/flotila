@@ -289,6 +289,34 @@ type ssoState struct {
 	// username chosen for it ("" = one from the identity).
 	Invite string `json:"i,omitempty"`
 	User   string `json:"u,omitempty"`
+	// Reauth: a step-up confirmation (reauth.go) of this signed-in user's
+	// session ("" for a session without a record) instead of a sign-in;
+	// Return: the UI page to go back to.
+	Reauth        string `json:"r,omitempty"`
+	ReauthSession string `json:"rs,omitempty"`
+	Return        string `json:"rt,omitempty"`
+}
+
+// reauthState reads ?reauth=1&return=#/… of an SSO round trip that
+// confirms the signed-in session's user (the session cookie is sent: the
+// UI's own link). "" = not a confirmation.
+func (s *Server) reauthState(r *http.Request, key []byte) (user, sid, ret, msg string) {
+	if r.URL.Query().Get("reauth") == "" {
+		return "", "", "", ""
+	}
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return "", "", "", "sign in first"
+	}
+	sess, err := auth.VerifySession(key, c.Value, time.Now())
+	if err != nil {
+		return "", "", "", "sign in first"
+	}
+	ret = r.URL.Query().Get("return")
+	if !strings.HasPrefix(ret, "#/") || len(ret) > 512 || strings.ContainsAny(ret, "\r\n") {
+		ret = ""
+	}
+	return sess.User, sess.ID, ret, ""
 }
 
 // inviteState reads ?invite=&username= of a sign-in that accepts an
@@ -371,12 +399,22 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, msg)
 		return
 	}
-	if p.Kind == "saml" {
-		s.samlLogin(w, r, p, key, invite, invUser)
+	reUser, reSID, reRet, msg := s.reauthState(r, key)
+	if msg != "" {
+		ssoFail(w, r, msg)
 		return
 	}
-	st := ssoState{Provider: p.Name, State: randToken(), Nonce: randToken(), Verifier: randToken(), Expires: time.Now().Add(ssoTTL).Unix(),
-		Invite: invite, User: invUser}
+	base := ssoState{Provider: p.Name, Expires: time.Now().Add(ssoTTL).Unix(), Invite: invite, User: invUser,
+		Reauth: reUser, ReauthSession: reSID, Return: reRet}
+	if reUser != "" {
+		base.Invite, base.User = "", ""
+	}
+	if p.Kind == "saml" {
+		s.samlLogin(w, r, p, key, base)
+		return
+	}
+	st := base
+	st.State, st.Nonce, st.Verifier = randToken(), randToken(), randToken()
 	sum := sha256.Sum256([]byte(st.Verifier))
 	q := url.Values{
 		"client_id":             {p.ClientID},
@@ -397,6 +435,11 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		q.Set("response_type", "code")
 		q.Set("scope", strings.Join(slices.Compact(slices.Sorted(slices.Values(append([]string{"openid", "email", "profile"}, p.Scopes...)))), " "))
 		q.Set("nonce", st.Nonce)
+		if st.Reauth != "" {
+			// A fresh authentication at the provider, not its session.
+			q.Set("prompt", "login")
+			q.Set("max_age", "0")
+		}
 		authURL = d.AuthorizationEndpoint
 	case "github":
 		scopes := []string{"read:user", "user:email"}
@@ -511,6 +554,10 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOP
 	}
 	var u *auth.User
 	var err error
+	if st.Reauth != "" {
+		s.finishReauthSSO(w, r, p, id, st)
+		return
+	}
 	if st.Invite != "" {
 		u, err = s.acceptInviteSSO(r, p, id, st.Invite, st.User)
 	} else {

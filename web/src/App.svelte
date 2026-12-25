@@ -7,6 +7,7 @@
   import CommandPalette from './components/CommandPalette.svelte'
   import Toasts from './components/Toasts.svelte'
   import TwoFactorRequired from './components/TwoFactorRequired.svelte'
+  import ReauthDialog from './components/ReauthDialog.svelte'
   import ErrorState from './components/ErrorState.svelte'
   import Login from './routes/Login.svelte'
   import Invite from './routes/Invite.svelte'
@@ -458,4 +459,5 @@
   </div>
   <CommandPalette bind:open={paletteOpen} onlogout={logout} />
 {/if}
+<ReauthDialog />
 <Toasts />

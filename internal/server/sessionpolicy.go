@@ -19,7 +19,9 @@ import (
 // sessionLive moves at most every sessionSeenStep (check-and-set), so the
 // idle timeout is at least three of those steps; the lifetime against
 // the record's creation (or the cookie's expiry for a session without a
-// record). API tokens are not sessions and are not affected.
+// record). API tokens are not sessions and are not affected. The policy
+// also sets the step-up window of sensitive routes (reauth_minutes,
+// reauth.go).
 
 const (
 	sessionPolicyPath = "flotila/session-policy"
@@ -33,6 +35,9 @@ type sessionPolicy struct {
 	// MaxHours: a session ends this long after sign-in (0: the cookie's
 	// 12 hours).
 	MaxHours int `json:"max_hours"`
+	// ReauthMinutes: sensitive routes need a sign-in or confirmation
+	// this recent (reauth.go; 0: off, unset: 10).
+	ReauthMinutes int `json:"reauth_minutes"`
 }
 
 func (p sessionPolicy) validate() error {
@@ -43,6 +48,9 @@ func (p sessionPolicy) validate() error {
 	}
 	if maxH := int(auth.SessionTTL / time.Hour); p.MaxHours < 0 || p.MaxHours > maxH {
 		errs = append(errs, fmt.Errorf("max_hours: 0 (the default %d) or 1-%d", maxH, maxH))
+	}
+	if p.ReauthMinutes < 0 || p.ReauthMinutes > maxReauthMinutes {
+		errs = append(errs, fmt.Errorf("reauth_minutes: 0 (off) or 1-%d", maxReauthMinutes))
 	}
 	return errors.Join(errs...)
 }
@@ -78,14 +86,20 @@ type sessionPolicyCache struct {
 	mu  sync.Mutex
 	at  time.Time
 	pol sessionPolicy
+	// read: pol came from the store once (else the defaults).
+	read bool
 }
 
 func readSessionPolicy(items map[string]string) sessionPolicy {
 	var p sessionPolicy
 	p.IdleMinutes, _ = strconv.Atoi(items["idle_minutes"])
 	p.MaxHours, _ = strconv.Atoi(items["max_hours"])
+	p.ReauthMinutes = defaultReauthMinutes
+	if v, ok := items["reauth_minutes"]; ok {
+		p.ReauthMinutes, _ = strconv.Atoi(v)
+	}
 	if p.validate() != nil {
-		return sessionPolicy{}
+		return sessionPolicy{ReauthMinutes: defaultReauthMinutes}
 	}
 	return p
 }
@@ -102,9 +116,12 @@ func (s *Server) sessionPolicy() sessionPolicy {
 	v, err := s.store.GetVar("default", sessionPolicyPath)
 	c.at = time.Now()
 	if err != nil {
+		if !c.read {
+			c.pol = readSessionPolicy(nil) // the defaults until a read works
+		}
 		return c.pol // keep the last one known (no quorum: sessions go on)
 	}
-	c.pol = readSessionPolicy(v)
+	c.pol, c.read = readSessionPolicy(v), true
 	return c.pol
 }
 
@@ -113,12 +130,21 @@ func (s *Server) getSessionPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.sessionPolicy())
 }
 
-// PUT /api/sessions/policy {"idle_minutes","max_hours"} (admin; 0 = none)
+// PUT /api/sessions/policy {"idle_minutes","max_hours","reauth_minutes"}
+// (admin; 0 = none; an omitted reauth_minutes keeps the current one)
 func (s *Server) putSessionPolicy(w http.ResponseWriter, r *http.Request) {
-	var p sessionPolicy
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&p); err != nil {
+	var body struct {
+		IdleMinutes   int  `json:"idle_minutes"`
+		MaxHours      int  `json:"max_hours"`
+		ReauthMinutes *int `json:"reauth_minutes"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
 		return
+	}
+	p := sessionPolicy{IdleMinutes: body.IdleMinutes, MaxHours: body.MaxHours, ReauthMinutes: s.sessionPolicy().ReauthMinutes}
+	if body.ReauthMinutes != nil {
+		p.ReauthMinutes = *body.ReauthMinutes
 	}
 	if err := p.validate(); err != nil {
 		httpErr(w, 422, err)
@@ -131,14 +157,15 @@ func (s *Server) putSessionPolicy(w http.ResponseWriter, r *http.Request) {
 	if p.MaxHours > 0 {
 		items["max_hours"] = strconv.Itoa(p.MaxHours)
 	}
+	items["reauth_minutes"] = strconv.Itoa(p.ReauthMinutes)
 	if err := s.store.PutVar("default", sessionPolicyPath, items); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
 	s.sessPol.mu.Lock()
-	s.sessPol.pol, s.sessPol.at = p, time.Now()
+	s.sessPol.pol, s.sessPol.at, s.sessPol.read = p, time.Now(), true
 	s.sessPol.mu.Unlock()
-	addAuditNote(r, fmt.Sprintf("idle %d min, lifetime %d h", p.IdleMinutes, p.MaxHours))
+	addAuditNote(r, fmt.Sprintf("idle %d min, lifetime %d h, reauth %d min", p.IdleMinutes, p.MaxHours, p.ReauthMinutes))
 	writeJSON(w, p)
 }
 

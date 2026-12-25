@@ -29,21 +29,36 @@ const (
 
 type sessionCache struct {
 	mu   sync.Mutex
-	seen map[string]time.Time // user/id → when the record was last found
+	seen map[string]sessionSeen // user/id → when the record was last found
+}
+
+type sessionSeen struct {
+	at     time.Time // when the record was found
+	reauth time.Time // its Reauthed() then
 }
 
 func (c *sessionCache) fresh(key string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t, ok := c.seen[key]
-	return ok && time.Since(t) < sessionRecheck
+	return ok && time.Since(t.at) < sessionRecheck
 }
 
-func (c *sessionCache) set(key string, ok bool) {
+// reauthed: the record's last confirmation as last read here (zero: not
+// known).
+func (c *sessionCache) reauthed(key string) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.seen[key].reauth
+}
+
+// set remembers a found record (ok, with its last confirmation) or
+// forgets one.
+func (c *sessionCache) set(key string, ok bool, reauth ...time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.seen == nil {
-		c.seen = map[string]time.Time{}
+		c.seen = map[string]sessionSeen{}
 	}
 	if !ok {
 		delete(c.seen, key)
@@ -51,12 +66,16 @@ func (c *sessionCache) set(key string, ok bool) {
 	}
 	if len(c.seen) > 10000 {
 		for k, t := range c.seen {
-			if time.Since(t) >= sessionRecheck {
+			if time.Since(t.at) >= sessionRecheck {
 				delete(c.seen, k)
 			}
 		}
 	}
-	c.seen[key] = time.Now()
+	e := sessionSeen{at: time.Now(), reauth: c.seen[key].reauth}
+	if len(reauth) > 0 {
+		e.reauth = reauth[0]
+	}
+	c.seen[key] = e
 }
 
 // issueSession records a new session for u and sets its cookie. method:
@@ -71,7 +90,7 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, u *auth.Us
 	b := make([]byte, 12)
 	rand.Read(b)
 	id := hex.EncodeToString(b)
-	rec := store.SessionRec{ID: id, Gen: u.Gen, Created: now, LastSeen: now, Expires: exp, IP: s.clientIP(r), Agent: trimAgent(r.UserAgent()), Method: method}
+	rec := store.SessionRec{ID: id, Gen: u.Gen, Created: now, LastSeen: now, Expires: exp, IP: s.clientIP(r), Agent: trimAgent(r.UserAgent()), Method: method, ReauthAt: now}
 	err = s.store.UpdateSessions(u.Name, func(recs []store.SessionRec) []store.SessionRec {
 		// Sessions of an older Gen (password or 2FA changed) cannot sign
 		// in any more: drop their records.
@@ -84,7 +103,7 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, u *auth.Us
 		slog.Warn("session not recorded", "user", u.Name, "err", err)
 		id = ""
 	} else {
-		s.sessCache.set(u.Name+"/"+id, true)
+		s.sessCache.set(u.Name+"/"+id, true, now)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: auth.SignSession(key, auth.Session{User: u.Name, Gen: u.Gen, Expires: exp, ID: id}),
@@ -129,7 +148,7 @@ func (s *Server) sessionLive(r *http.Request, u *auth.User, sess auth.Session) e
 		s.sessCache.set(key, false)
 		return sessionEnded{why}
 	}
-	s.sessCache.set(key, true)
+	s.sessCache.set(key, true, recs[i].Reauthed())
 	if now.Sub(recs[i].LastSeen) > sessionSeenStep && s.writable() == nil {
 		ip, ua := s.clientIP(r), trimAgent(r.UserAgent())
 		go func() {

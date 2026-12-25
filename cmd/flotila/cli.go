@@ -576,8 +576,13 @@ func (c *client) getJSON(path string, v any) error {
 func apiError(b []byte) string {
 	var e struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
 	}
 	if json.Unmarshal(b, &e) == nil && e.Error != "" {
+		if e.Code == "reauth_required" {
+			// Step-up re-authentication applies to browser sessions only.
+			return "reauth_required: this action needs a recent sign-in or confirmation of a browser session; confirm in the UI, or use an API token (flotila login), which is not affected"
+		}
 		return e.Error
 	}
 	return strings.TrimSpace(string(b))

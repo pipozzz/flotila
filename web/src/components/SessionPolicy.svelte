@@ -1,6 +1,7 @@
 <script>
   // The cluster's session policy (admin): an idle timeout and an absolute
-  // lifetime for browser sessions. API tokens are not affected.
+  // lifetime for browser sessions, and the step-up window of sensitive
+  // actions (reauth_minutes, 0 = off). API tokens are not affected.
   import ErrorState from './ErrorState.svelte'
   import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
@@ -9,21 +10,23 @@
   let saved = $state(null)
   let idle = $state('')
   let maxH = $state('')
+  let reauth = $state('')
   let saving = $state(false)
   let error = $state(null)
 
-  function show(p) { saved = p; idle = p.idle_minutes ? String(p.idle_minutes) : ''; maxH = p.max_hours ? String(p.max_hours) : '' }
+  function show(p) { saved = p; idle = p.idle_minutes ? String(p.idle_minutes) : ''; maxH = p.max_hours ? String(p.max_hours) : ''; reauth = String(p.reauth_minutes ?? 10) }
   const load = () => api.sessionPolicy().then((p) => { show(p); error = null }).catch((e) => { error = e })
   load()
 
   const idleErr = $derived(idle !== '' && !(/^\d+$/.test(idle) && +idle >= 15 && +idle <= 720) ? '15-720 minutes, or empty for none.' : '')
   const maxErr = $derived(maxH !== '' && !(/^\d+$/.test(maxH) && +maxH >= 1 && +maxH <= 12) ? '1-12 hours, or empty for the default 12.' : '')
-  const body = $derived({ idle_minutes: idle === '' ? 0 : +idle, max_hours: maxH === '' ? 0 : +maxH })
-  const changed = $derived(saved && (body.idle_minutes !== saved.idle_minutes || body.max_hours !== saved.max_hours))
+  const reauthErr = $derived(!(/^\d+$/.test(reauth) && +reauth <= 720) ? '0 (off) or 1-720 minutes.' : '')
+  const body = $derived({ idle_minutes: idle === '' ? 0 : +idle, max_hours: maxH === '' ? 0 : +maxH, reauth_minutes: +reauth })
+  const changed = $derived(saved && (body.idle_minutes !== saved.idle_minutes || body.max_hours !== saved.max_hours || body.reauth_minutes !== (saved.reauth_minutes ?? 10)))
 
   async function save(e) {
     e.preventDefault()
-    if (idleErr || maxErr) return
+    if (idleErr || maxErr || reauthErr) return
     saving = true
     try {
       show(await api.putSessionPolicy(body))
@@ -38,7 +41,7 @@
   {#if error}<ErrorState {error} retry={load} what="the session policy" compact class="mt-4" />
   {:else if !saved}<Skeleton rows={1} h="h-16" class="mt-4" />
   {:else}
-  <form class="card mt-4 grid gap-4 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start" onsubmit={save} novalidate>
+  <form class="card mt-4 grid gap-4 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start" onsubmit={save} novalidate>
     <div>
       <label class="block text-[13px] font-medium" for="sp-idle">Idle timeout</label>
       <div class="mt-1.5 flex items-center gap-2">
@@ -55,8 +58,16 @@
       </div>
       <p id="sp-max-hint" class="mt-1 text-[12px] {maxErr ? 'text-bad' : 'text-faint'}">{maxErr || 'A session ends this long after sign-in (default 12 hours).'}</p>
     </div>
+    <div>
+      <label class="block text-[13px] font-medium" for="sp-reauth">Confirm sensitive actions</label>
+      <div class="mt-1.5 flex items-center gap-2">
+        <input id="sp-reauth" class="input h-9 w-24" inputmode="numeric" placeholder="10" bind:value={reauth} aria-invalid={!!reauthErr} aria-describedby="sp-reauth-hint" />
+        <span class="text-[12.5px] text-muted">minutes</span>
+      </div>
+      <p id="sp-reauth-hint" class="mt-1 text-[12px] {reauthErr ? 'text-bad' : 'text-faint'}">{reauthErr || 'Tokens, 2FA, policies, users, purges and database credentials need a sign-in or confirmation this recent (0 = off).'}</p>
+    </div>
     <div class="sm:pt-6">
-      <button class="btn-primary h-9" disabled={saving || !changed || !!idleErr || !!maxErr}>{saving ? 'Saving…' : 'Save'}</button>
+      <button class="btn-primary h-9" disabled={saving || !changed || !!idleErr || !!maxErr || !!reauthErr}>{saving ? 'Saving…' : 'Save'}</button>
     </div>
   </form>
   {/if}
