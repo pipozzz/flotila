@@ -13,6 +13,41 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-25
+
+See before you save and find things faster: a review of what a save will
+do, pinned items that follow you across browsers, and log lines that read
+like structured data.
+
+### Breaking / action needed
+
+- Security fix: a write request with `?dry_run=true` skipped the
+  read-only guard and the audit log on every route, even routes that do
+  not support a dry run, where the action still happened (for example
+  `DELETE /api/apps/{id}?dry_run=true` deleted the app without an audit
+  entry). Only routes that honour the flag (app PUT/PATCH, autoscaling
+  and watch checks) treat it as a dry run now.
+- The app form's save button is now "Review and deploy" and opens a
+  review dialog first.
+
+### Added
+
+- Review changes before saving: `PUT/PATCH /api/apps/{id}?dry_run=true`
+  runs every check of a save (validation, policies, quotas, freezes,
+  approvals, domains, signatures) and answers the settings diff, env keys
+  added/changed/removed (never values) and a Nomad plan per service
+  (restart, in place, start, nothing), storing nothing; a Review dialog
+  in the app form, `flotila env set|unset -dry-run` (#744).
+- Pinned items: apps, databases, projects, environments, dashboards and
+  saved log searches pinned per user in `flotila/user-prefs/<user>`
+  (`GET/PUT /api/me/prefs`), shown at the top of the sidebar and the
+  command palette with recent items (#745).
+- Structured log viewer: JSON and logfmt lines parsed in the browser into
+  time, level, message and fields, levels guessed for plain text with
+  stack traces kept together, wrap and relative times, the lines around a
+  line in central log search (`after=` on `GET /api/logs`) and links to a
+  line or a time range (#746).
+
 ## [0.45.0] - 2026-12-25
 
 See what happened and notice what should not have: one activity timeline
