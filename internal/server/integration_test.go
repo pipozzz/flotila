@@ -23420,6 +23420,28 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("browser security headers", func(t *testing.T) {
+		// The UI, the API (signed in or not) and a missing file: the same
+		// headers, no HSTS over plain HTTP (secheaders.go).
+		for _, tc := range []struct{ path, token string }{{"/", ""}, {"/api/system", ""}, {"/api/system", itToken}, {"/no-such-file.js", ""}} {
+			req, _ := http.NewRequest("GET", hs.URL+tc.path, nil)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			h := resp.Header
+			if h.Get("X-Frame-Options") != "DENY" || h.Get("X-Content-Type-Options") != "nosniff" ||
+				!strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
+				h.Get("Strict-Transport-Security") != "" {
+				t.Fatalf("%s (%d): %v", tc.path, resp.StatusCode, h)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -23476,7 +23498,7 @@ var itMove = map[string]int{
 	"valkey": 3, "qdrant": 3, "redis key browser": 3,
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
 	"registry private address": 3, "hardening": 3, "first-run setup": 3,
-	"apps domain": 2, "extra ports": 2,
+	"apps domain": 2, "extra ports": 2, "browser security headers": 3,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.

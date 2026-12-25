@@ -178,6 +178,7 @@ func (s *Server) serveStatusExtra(w http.ResponseWriter, r *http.Request, v *pub
 		bv := brandingFor(v.Branding, base)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", embedCSP(v.embedOrigins))
+		framable(w) // frame-ancestors decides (secheaders.go)
 		home := base
 		if home == "" {
 			home = "/"

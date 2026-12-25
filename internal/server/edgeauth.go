@@ -376,7 +376,7 @@ func safeReturnPath(p string) bool {
 
 // edgeAuthPage writes a small page (msg and links are HTML already).
 func edgeAuthPage(w http.ResponseWriter, code int, title, msg, links string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	simplePageHeaders(w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	fmt.Fprintf(w, edgeAuthHTML, html.EscapeString(title), html.EscapeString(title), msg, links)

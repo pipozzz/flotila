@@ -1734,6 +1734,14 @@ quotas/list/usage count ready nodes of the pool (`setGlobalNodes`);
 compose `deploy.mode: global`, Terraform `services.mode`, "Run on every
 node" in the form; `app/global.go`, `render/global.go`,
 `server/global.go`, docs/guide/concepts.md#global-services);
+browser security headers (#703: every response gets CSP, `X-Frame-Options:
+DENY`, nosniff, Referrer-Policy, COOP, Permissions-Policy and HSTS over
+https, set before the handler so its own `Set` wins (status pages, embed
+with `framable`, badges); `uiCSP` without inline scripts (theme in
+`web/public/theme.js`), `legacyCSP` for /legacy/, `pageCSP` for the small
+server pages (`simplePageHeaders`); test/ui/csp.mjs reads `uiCSP` and the
+UI tests fail on a `securitypolicyviolation`; `server/secheaders.go`,
+docs/guide/hardening.md#browser-security-headers);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

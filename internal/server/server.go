@@ -756,7 +756,7 @@ func (s *Server) Handler() http.Handler {
 		httpErr(w, http.StatusMethodNotAllowed, errors.New("POST JSON-RPC messages; no server-sent stream"))
 	})
 	s.mux = mux
-	return instrument(mux)
+	return securityHeaders(instrument(mux))
 }
 
 type appSummary struct {

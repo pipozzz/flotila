@@ -1838,6 +1838,18 @@ data, so only the project's admins get them.
   private network it must stay reachable (the documented way in), and
   that network is trusted anyway (docs/guide/hardening.md).
 - Every write is logged: `audit user=… via=session|token|root method path`.
+- **Browser security headers** (`server/secheaders.go`, #703) are set
+  before the handler runs rather than filled in on the way out: a handler
+  with its own policy (status pages, the embed widget, badges) just
+  replaces them with `Set`, and streaming and websocket handlers keep the
+  plain ResponseWriter (no wrapper that has to forward Flusher/Hijacker).
+  The UI's CSP has no inline scripts (the theme script is a file,
+  `web/public/theme.js`); styles stay `'unsafe-inline'` because xterm.js
+  adds `<style>` elements and the templates use style attributes, which
+  cannot run code. The headless Chrome tests read `uiCSP` from the Go
+  source and serve the build with it, failing on any
+  `securitypolicyviolation`, so a change that needs a looser policy shows
+  up there first.
 - A token narrower than its account (limited to projects, or capped to a
   role below admin) creates no tokens and changes no allowlists: a token's
   own limits are not copied onto what it makes, so letting it make one

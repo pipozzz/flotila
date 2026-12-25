@@ -2559,3 +2559,12 @@ curl -H "Authorization: Bearer $FLOTILA_TOKEN" https://flotila.example.com/api/o
 It works with OpenAPI tooling (client generators, Postman, Swagger UI) and as
 the API's description for AI agents next to the [MCP endpoint](/guide/mcp).
 The UI offers it as a download on the Account page.
+
+## Response headers
+
+Every response carries browser security headers (`Content-Security-Policy`,
+`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and
+`Strict-Transport-Security` over https); routes with a policy of their own,
+such as public status pages, keep theirs. They only matter to browsers:
+see [hardening](/guide/hardening#browser-security-headers).
