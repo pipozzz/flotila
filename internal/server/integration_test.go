@@ -25471,6 +25471,40 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(422, "POST", "/api/as-code", map[string]any{"kind": "nope"})
 	})
 
+	run("token usage", func(t *testing.T) {
+		// What a token used is recorded per scope (#791) and a PATCH only
+		// narrows it.
+		root.t = t
+		root.must(200, "PUT", "/api/users/itusage", map[string]any{"role": "viewer"})
+		defer root.must(204, "DELETE", "/api/users/itusage", nil)
+		tk := root.must(200, "POST", "/api/users/itusage/tokens", map[string]any{"name": "usage"})
+		tid := fmt.Sprint(get(tk, "id"))
+		c := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		c.must(200, "GET", "/api/apps", nil)
+		s.flushTokenUsage()
+		u, err := s.store.GetTokenUsage(store.TokenUsageKey("itusage", tid))
+		if err != nil || u == nil || u.Scopes["read"].Last.IsZero() {
+			t.Fatalf("stored usage: %+v %v", u, err)
+		}
+		rep := c.must(200, "GET", "/api/tokens/"+tid+"/usage", nil)
+		if fmt.Sprint(get(rep, "usage", "used_scopes")) != "[read]" || get(rep, "usage", "suggested_scopes") != nil {
+			t.Fatalf("usage: %v", rep)
+		}
+		list := root.must(200, "GET", "/api/users/itusage/tokens", nil).([]any)
+		if len(list) != 1 || fmt.Sprint(get(list[0], "usage", "used_scopes")) != "[read]" || strings.Contains(fmt.Sprint(list), "hash") {
+			t.Fatalf("token list: %v", list)
+		}
+		root.must(422, "PATCH", "/api/users/itusage/tokens/"+tid, map[string]any{"scopes": []string{}})
+		if n := root.must(200, "PATCH", "/api/users/itusage/tokens/"+tid, map[string]any{"scopes": []string{"read"}}); fmt.Sprint(get(n, "scopes")) != "[read]" {
+			t.Fatalf("narrowed: %v", n)
+		}
+		root.must(422, "PATCH", "/api/users/itusage/tokens/"+tid, map[string]any{"scopes": []string{"read", "deploy"}})
+		root.must(204, "DELETE", "/api/users/itusage/tokens/"+tid, nil)
+		if u, _ := s.store.GetTokenUsage(store.TokenUsageKey("itusage", tid)); u != nil {
+			t.Fatalf("usage kept after revoke: %+v", u)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

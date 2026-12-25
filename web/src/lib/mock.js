@@ -4419,6 +4419,34 @@ function twoFactorState(u) {
   return { status: deadline <= Date.now() ? 'blocked' : 'grace', deadline: deadline.toISOString() }
 }
 const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString()
+// Token usage (tokenusage.go): what each token used; the report mirrors
+// usageReport (suggestions after 14 days, for tokens at least 14 days old).
+const allScopes = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
+const tokenUsed = {
+  '3f9a1c2e': { first: daysAgo(40), last: daysAgo(36), scopes: ['read', 'logs'], projects: ['shop'] },
+  a71be004: { first: daysAgo(150), last: hoursAgo(2), scopes: ['read', 'deploy', 'env'], projects: ['shop'] },
+  '0c55d9e1': { first: daysAgo(3), last: hoursAgo(5), scopes: ['read', 'deploy'], projects: ['shop'] },
+  'ci:shop/web-main': { first: daysAgo(30), last: hoursAgo(2), scopes: ['read', 'deploy'], projects: ['shop'] },
+}
+function usageReportMock(key, t, withProjects = true) {
+  const u = tokenUsed[key]
+  const granted = t.scopes?.length ? t.scopes : allScopes
+  const rep = { granted_scopes: t.scopes ?? [], used_scopes: [], granted_projects: t.projects ?? [], first: null, last: null, history_days: 0, scopes: {}, used_count: 0, granted_count: granted.length }
+  if (!u) return { ...rep, note: 'not used since usage is recorded' }
+  rep.used_count = u.scopes.filter((x) => granted.includes(x)).length
+  const span = { first: u.first, last: u.last }
+  Object.assign(rep, { first: u.first, last: u.last, history_days: Math.floor((Date.now() - new Date(u.first)) / 864e5),
+    used_scopes: allScopes.filter((x) => u.scopes.includes(x)), scopes: Object.fromEntries(u.scopes.map((x) => [x, span])) })
+  if (withProjects) Object.assign(rep, { used_projects: [...u.projects].sort(), projects: Object.fromEntries(u.projects.map((x) => [x, span])) })
+  if (Date.now() - new Date(t.created) < 14 * 864e5) return { ...rep, note: 'the token is younger than 14 days' }
+  if (rep.history_days < 14) return { ...rep, note: 'less than 14 days of recorded use' }
+  const have = (rep.granted_scopes.length ? rep.granted_scopes : allScopes).filter((x) => x !== 'read')
+  const want = have.filter((x) => u.scopes.includes(x))
+  if (want.length < have.length) rep.suggested_scopes = want.length ? want : ['read']
+  if (withProjects && !u.elsewhere && u.projects.length && (!rep.granted_projects.length || u.projects.length < rep.granted_projects.length)) rep.suggested_projects = [...u.projects].sort()
+  if (!rep.suggested_scopes && !rep.suggested_projects) rep.note = 'it uses everything it has'
+  return rep
+}
 const tokens = {
   peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40), last_used: daysAgo(36), expires_at: daysAhead(5) }],
   'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150), last_used: hoursAgo(2), allow_ips: ['203.0.113.0/24', '2001:db8:42::/48'] },
@@ -5883,7 +5911,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const owner = m[1] ? decodeURIComponent(m[1]) : me.name
     const u = users.find((x) => x.name === owner) ?? fail(404, 'no such user')
     const list = (tokens[owner] ??= [])
-    if (method === 'GET') return structuredClone(list)
+    if (method === 'GET') return list.map((t) => ({ ...structuredClone(t), usage: usageReportMock(t.id, t) }))
     if (method === 'POST') {
       const name = (body?.name ?? '').trim()
       if (!name || name.length > 60) fail(422, 'name is required (what is this token for?), max 60 characters')
@@ -5902,8 +5930,19 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     if (method === 'PATCH') {
       const t = list.find((x) => x.id === decodeURIComponent(m[2])) ?? fail(404, 'no such token')
-      const allow = mockAllowIPs(body?.allow_ips)
-      if (allow.length) t.allow_ips = allow; else delete t.allow_ips
+      if (body?.scopes || body?.projects) {
+        const sc = body.scopes && mockScopes(body.scopes)
+        if (sc && !sc.length) fail(422, 'scopes: name at least one (no scopes means every scope: that would widen the token)')
+        if (sc?.some((x) => x !== 'read' && t.scopes?.length && !t.scopes.includes(x))) fail(422, 'scopes: a token is only narrowed')
+        if (body.projects && !body.projects.length) fail(422, 'projects: name at least one (no projects means all of them: that would widen the token)')
+        if (body.projects?.some((x) => t.projects?.length && !t.projects.includes(x))) fail(422, 'projects: a token is only narrowed')
+        if (sc) t.scopes = sc
+        if (body.projects) t.projects = [...new Set(body.projects)].sort()
+      }
+      if (body?.allow_ips) {
+        const allow = mockAllowIPs(body.allow_ips)
+        if (allow.length) t.allow_ips = allow; else delete t.allow_ips
+      }
       return structuredClone(t)
     }
     if (method === 'DELETE') {
@@ -6034,6 +6073,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       tokenSettings.max_days = n
     }
     return { ...tokenSettings }
+  }
+  if ((m = p.match(/^\/api\/tokens\/([^/]+)\/usage$/))) {
+    const id = decodeURIComponent(m[1])
+    for (const [user, list] of Object.entries(tokens)) {
+      const t = list.find((x) => x.id === id)
+      if (t && (user === me.name || me.role === 'admin')) return { user, token: structuredClone(t), usage: usageReportMock(id, t) }
+    }
+    fail(404, 'no such token')
   }
   if (p === '/api/tokens/unused') {
     const days = +(url.searchParams.get('days') ?? 30)
@@ -6200,13 +6247,15 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/ci-trust(?:\/([^/]+))?$/))) {
     const pj = decodeURIComponent(m[1]), list = (ciTrust[pj] ??= [])
-    if (!m[2]) return structuredClone(list)
+    if (!m[2]) return list.map((t) => ({ ...structuredClone(t), usage: usageReportMock(`ci:${pj}/${t.name}`, t, false) }))
     const name = decodeURIComponent(m[2])
     if (method === 'DELETE') { ciTrust[pj] = list.filter((t) => t.name !== name); return null }
     const iss = { github: 'https://token.actions.githubusercontent.com', gitlab: 'https://gitlab.com' }[body.issuer] ?? body.issuer
     const allow = mockAllowIPs(body.allow_ips)
     const scopes = mockScopes(body.scopes)
-    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, ...(allow.length ? { allow_ips: allow } : {}), ...(scopes.length ? { scopes } : {}), created: new Date().toISOString(), created_by: me.name }
+    const old = list.find((x) => x.name === name)
+    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, ...(allow.length ? { allow_ips: allow } : {}), ...(scopes.length ? { scopes } : {}), created: old?.created ?? new Date().toISOString(), created_by: old?.created_by ?? me.name,
+      ...(old?.last_used ? { last_used: old.last_used, last_subject: old.last_subject } : {}) }
     ciTrust[pj] = [...list.filter((x) => x.name !== name), t].sort((a, b) => a.name.localeCompare(b.name))
     return structuredClone(t)
   }
@@ -8311,7 +8360,7 @@ function managedDNSMock(method, pj, sync, body) {
 
 const ciTrust = {
   shop: [{ name: 'web-main', project: 'shop', issuer: 'https://token.actions.githubusercontent.com', audience: 'flotila', claims: { repository: 'acme/shop-web', ref: 'refs/heads/main' },
-    role: 'deployer', ttl_minutes: 15, scopes: ['deploy'], created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',
+    role: 'deployer', ttl_minutes: 15, scopes: ['deploy', 'logs'], created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',
     last_used: new Date(Date.now() - 2 * 3600e3).toISOString(), last_subject: 'repo:acme/shop-web:ref:refs/heads/main' }],
 }
 

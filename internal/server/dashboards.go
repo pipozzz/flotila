@@ -530,6 +530,9 @@ func (s *Server) dashboardPanel(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 403, errors.New("log counts need the token scope logs"))
 		return
 	}
+	if p.Kind == app.PanelLogCount {
+		id.used(scopeLogs)
+	}
 	t, err := resolvePanel(storeRefs{s}, d.Project, p)
 	if err != nil {
 		var re errPanelRef

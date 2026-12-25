@@ -275,7 +275,9 @@ func allowWithin(child, parent []string) bool {
 }
 
 // PATCH /api/me/tokens/{id} and /api/users/{name}/tokens/{id}
-// {"allow_ips": [...]}: change a token's allowlist ([] removes it).
+// {"allow_ips": [...]} changes a token's allowlist ([] removes it);
+// {"scopes": [...], "projects": [...]} narrows what it may do, never
+// widening it (tokenusage.go).
 func (s *Server) patchToken(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.tokenOwner(w, r)
 	if !ok {
@@ -288,25 +290,53 @@ func (s *Server) patchToken(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		AllowIPs *[]string `json:"allow_ips"`
+		Scopes   *[]string `json:"scopes"`
+		Projects *[]string `json:"projects"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
-	if body.AllowIPs == nil {
-		httpErr(w, 422, errors.New(`want {"allow_ips": ["203.0.113.0/24", ...]} ([] for anywhere)`))
+	if body.AllowIPs == nil && body.Scopes == nil && body.Projects == nil {
+		httpErr(w, 422, errors.New(`want {"allow_ips": ["203.0.113.0/24", ...]} ([] for anywhere), or {"scopes": [...]} / {"projects": [...]} to narrow the token`))
 		return
 	}
-	if who(r).tokenLimited || who(r).tokenCapped || len(who(r).allowIPs) > 0 {
+	me := who(r)
+	limited := me.tokenLimited || me.tokenCapped || len(me.allowIPs) > 0
+	if body.AllowIPs != nil && limited {
 		httpErr(w, 403, errors.New("a token limited to projects, a role or addresses cannot change allowlists"))
 		return
 	}
-	allow, err := normalizeAllowIPs(*body.AllowIPs)
-	if err != nil {
-		httpErr(w, 422, err)
+	// A limited or scoped token may narrow itself, not the owner's others
+	// (the route's admin scope applies first, as for every token change).
+	if (body.Scopes != nil || body.Projects != nil) && (limited || len(me.Scopes) > 0) && me.cred != "token:"+user+"/"+id {
+		httpErr(w, 403, errors.New("a token limited to projects, a role, addresses or scopes may narrow only itself"))
 		return
 	}
-	t, err := s.store.UpdateToken(user, id, func(t *auth.Token) { t.AllowIPs = allow })
+	var allow []string
+	if body.AllowIPs != nil {
+		var err error
+		if allow, err = normalizeAllowIPs(*body.AllowIPs); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
+	var note string
+	var nerr error
+	t, err := s.store.UpdateToken(user, id, func(t *auth.Token) {
+		c := *t // all or nothing: a refused narrowing writes the record back unchanged
+		if note, nerr = narrowToken(&c, body.Scopes, body.Projects); nerr != nil {
+			return
+		}
+		if body.AllowIPs != nil {
+			c.AllowIPs = allow
+		}
+		*t = c
+	})
+	if nerr != nil {
+		httpErr(w, 422, nerr)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, errors.New("no such token"))
 		return
@@ -315,7 +345,10 @@ func (s *Server) patchToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	addAuditNote(r, fmt.Sprintf("token %q allow_ips %s", t.Name, cmpOr(strings.Join(allow, " "), "anywhere")))
+	if body.AllowIPs != nil {
+		note = strings.TrimSpace(fmt.Sprintf("allow_ips %s %s", cmpOr(strings.Join(allow, " "), "anywhere"), note))
+	}
+	addAuditNote(r, fmt.Sprintf("token %q %s", t.Name, note))
 	t.Hash = ""
 	writeJSON(w, t)
 }

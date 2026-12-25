@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,18 +14,71 @@ import (
 
 // cliToken is a token as GET …/tokens and /api/tokens/unused return it.
 type cliToken struct {
-	User      string    `json:"user"`
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Created   time.Time `json:"created"`
-	LastUsed  time.Time `json:"last_used"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Projects  []string  `json:"projects"`
-	Role      string    `json:"role"`
-	AllowIPs  []string  `json:"allow_ips"`
-	Scopes    []string  `json:"scopes"`
-	IdleDays  int       `json:"idle_days"`
-	Expired   bool      `json:"expired"`
+	User      string        `json:"user"`
+	ID        string        `json:"id"`
+	Name      string        `json:"name"`
+	Created   time.Time     `json:"created"`
+	LastUsed  time.Time     `json:"last_used"`
+	ExpiresAt time.Time     `json:"expires_at"`
+	Projects  []string      `json:"projects"`
+	Role      string        `json:"role"`
+	AllowIPs  []string      `json:"allow_ips"`
+	Scopes    []string      `json:"scopes"`
+	IdleDays  int           `json:"idle_days"`
+	Expired   bool          `json:"expired"`
+	Usage     cliTokenUsage `json:"usage"`
+}
+
+// cliTokenUsage is a token's usage report (GET /api/tokens/{id}/usage).
+type cliTokenUsage struct {
+	UsedCount         int      `json:"used_count"`
+	GrantedCount      int      `json:"granted_count"`
+	GrantedScopes     []string `json:"granted_scopes"`
+	UsedScopes        []string `json:"used_scopes"`
+	GrantedProjects   []string `json:"granted_projects"`
+	UsedProjects      []string `json:"used_projects"`
+	HistoryDays       int      `json:"history_days"`
+	SuggestedScopes   []string `json:"suggested_scopes"`
+	SuggestedProjects []string `json:"suggested_projects"`
+	Note              string   `json:"note"`
+}
+
+// usageText: "uses 2 of 7 scopes" (the token's scopes, or all seven).
+func (u cliTokenUsage) usageText() string {
+	return fmt.Sprintf("uses %d of %d scopes", u.UsedCount, u.GrantedCount)
+}
+
+func (u cliTokenUsage) suggestion() string {
+	var out []string
+	if len(u.SuggestedScopes) > 0 {
+		out = append(out, "scopes "+strings.Join(u.SuggestedScopes, ","))
+	}
+	if len(u.SuggestedProjects) > 0 {
+		out = append(out, "projects "+strings.Join(u.SuggestedProjects, ","))
+	}
+	if len(out) == 0 {
+		return "-"
+	}
+	return strings.Join(out, "; ")
+}
+
+// narrowBody: the PATCH that narrows a token to its suggestion.
+func (u cliTokenUsage) narrowBody() map[string]any {
+	body := map[string]any{}
+	if len(u.SuggestedScopes) > 0 {
+		body["scopes"] = u.SuggestedScopes
+	}
+	if len(u.SuggestedProjects) > 0 {
+		body["projects"] = u.SuggestedProjects
+	}
+	return body
+}
+
+func orAll(v []string, all string) string {
+	if len(v) == 0 {
+		return all
+	}
+	return strings.Join(v, ",")
 }
 
 func dayOr(t time.Time, none string) string {
@@ -34,16 +88,17 @@ func dayOr(t time.Time, none string) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-// cmdTokens: flotila tokens [create NAME | allow ID | revoke ID | unused]: API tokens
+// cmdTokens: flotila tokens [create NAME | allow ID | revoke ID | unused |
+// usage [ID] | narrow ID]: API tokens
 // (your own, or a user's with -u for admins).
 func cmdTokens(args []string) error {
 	fs := flag.NewFlagSet("tokens", flag.ContinueOnError)
 	user := fs.String("u", "", "another user's tokens (admin)")
 	expires := fs.String("expires", "", "create: lifetime, e.g. 90d or 12h (required when the cluster sets a maximum)")
-	projects := fs.String("projects", "", "create: limit to these projects (comma-separated)")
+	projects := fs.String("projects", "", "create, narrow: limit to these projects (comma-separated)")
 	role := fs.String("role", "", "create: at most this role (viewer, deployer, admin)")
 	allowIP := fs.String("allow-ip", "", "create, allow: only from these addresses or CIDRs (comma-separated; allow without it: anywhere)")
-	scope := fs.String("scope", "", "create: only for this work (comma-separated: read, deploy, env, logs, exec, db, admin)")
+	scope := fs.String("scope", "", "create, narrow: only for this work (comma-separated: read, deploy, env, logs, exec, db, admin)")
 	days := fs.Int("days", 30, "unused: idle for at least this many days")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -159,8 +214,72 @@ func cmdTokens(args []string) error {
 		}
 		fmt.Println("\nrevoke with: flotila tokens -u USER revoke ID")
 		return nil
+	case len(pos) == 1 && pos[0] == "usage":
+		var list []cliToken
+		if err := c.getJSON(base, &list); err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tUSES\tSCOPES USED\tPROJECTS USED\tSUGGESTED")
+		for _, t := range list {
+			u := t.Usage
+			sug := u.suggestion()
+			if sug == "-" && u.Note != "" {
+				sug = "- (" + u.Note + ")"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Name, u.usageText(), orAll(u.UsedScopes, "-"), orAll(u.UsedProjects, "-"), sug)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		fmt.Println("\nnarrow a token to its suggestion: flotila tokens narrow ID")
+		return nil
+	case len(pos) == 2 && pos[0] == "usage":
+		var out struct {
+			User  string        `json:"user"`
+			Token cliToken      `json:"token"`
+			Usage cliTokenUsage `json:"usage"`
+		}
+		if err := c.getJSON("/api/tokens/"+url.PathEscape(pos[1])+"/usage", &out); err != nil {
+			return err
+		}
+		u := out.Usage
+		fmt.Printf("token %s (%s) of %s: %s, %d days of history\n", out.Token.Name, out.Token.ID, out.User, u.usageText(), u.HistoryDays)
+		fmt.Printf("  scopes:   granted %s, used %s\n", orAll(u.GrantedScopes, "all"), orAll(u.UsedScopes, "none"))
+		fmt.Printf("  projects: granted %s, used %s\n", orAll(u.GrantedProjects, "all"), orAll(u.UsedProjects, "none"))
+		if s := u.suggestion(); s != "-" {
+			fmt.Printf("  suggested: %s (flotila tokens narrow %s)\n", s, out.Token.ID)
+		} else if u.Note != "" {
+			fmt.Printf("  no suggestion: %s\n", u.Note)
+		}
+		return nil
+	case len(pos) == 2 && pos[0] == "narrow":
+		body := map[string]any{}
+		if *scope != "" {
+			body["scopes"] = splitList(*scope)
+		}
+		if *projects != "" {
+			body["projects"] = splitList(*projects)
+		}
+		if len(body) == 0 {
+			var out struct {
+				Usage cliTokenUsage `json:"usage"`
+			}
+			if err := c.getJSON("/api/tokens/"+url.PathEscape(pos[1])+"/usage", &out); err != nil {
+				return err
+			}
+			if body = out.Usage.narrowBody(); len(body) == 0 {
+				return fmt.Errorf("token %s: nothing to narrow (%s); name -scope or -projects", pos[1], cmp.Or(out.Usage.Note, "no suggestion"))
+			}
+		}
+		var out cliToken
+		if err := c.doJSON("PATCH", base+"/"+url.PathEscape(pos[1]), body, &out); err != nil {
+			return err
+		}
+		fmt.Printf("token %s: scopes %s, projects %s\n", pos[1], orAll(out.Scopes, "all"), orAll(out.Projects, "all"))
+		return nil
 	}
-	return errors.New("tokens: want nothing (list), create NAME, allow ID, revoke ID or unused")
+	return errors.New("tokens: want nothing (list), create NAME, allow ID, revoke ID, unused, usage [ID] or narrow ID")
 }
 
 // splitList: comma-separated values without blanks (never nil).

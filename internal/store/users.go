@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -151,8 +152,14 @@ func (s *Store) GetToken(user, id string) (*auth.Token, error) {
 }
 
 func (s *Store) DeleteToken(user, id string) error {
-	_, err := s.c.Variables().Delete(tokenPath(user, id), nil)
-	return err
+	if _, err := s.c.Variables().Delete(tokenPath(user, id), nil); err != nil {
+		return err
+	}
+	// The usage record is best effort: the token is revoked already.
+	if err := s.DeleteTokenUsage(TokenUsageKey(user, id)); err != nil {
+		slog.Warn("token usage: not removed", "user", user, "token", id, "err", err)
+	}
+	return nil
 }
 
 func (s *Store) ListTokens(user string) ([]auth.Token, error) {

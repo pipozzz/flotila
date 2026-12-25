@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -54,8 +55,14 @@ func (s *Store) PutCITrust(t *CITrust) error {
 }
 
 func (s *Store) DeleteCITrust(project, name string) error {
-	_, err := s.c.Variables().Delete(ciTrustPrefix+project+"/"+name, nil)
-	return err
+	if _, err := s.c.Variables().Delete(ciTrustPrefix+project+"/"+name, nil); err != nil {
+		return err
+	}
+	// The usage record is best effort: the rule is gone already.
+	if err := s.DeleteTokenUsage(CIUsageKey(project, name)); err != nil {
+		slog.Warn("token usage: not removed", "project", project, "rule", name, "err", err)
+	}
+	return nil
 }
 
 // ListCITrust: a project's rules (all with project ""), by project and name.

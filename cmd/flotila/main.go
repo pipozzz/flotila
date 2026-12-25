@@ -129,6 +129,7 @@ func main() {
 	go srv.Rotations(ctx, 30*time.Second)
 	go srv.DBMaintenance(ctx, 30*time.Second)
 	go srv.DBHealth(ctx, 30*time.Second)
+	go srv.TokenUsage(ctx, 5*time.Minute)
 	go srv.DBRefresh(ctx, 15*time.Second)
 	go srv.DBImports(ctx, 10*time.Second)
 	go srv.DBUpdates(ctx, 30*time.Second)

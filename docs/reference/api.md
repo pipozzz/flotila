@@ -18,7 +18,8 @@ POST   /api/auth/ci-token    {"token","project"}: a CI job's OIDC ID token for a
                                  [Deploys from CI](/guide/ci)
 GET    /api/projects/{p}/ci-trust  CI trust rules: {"name","issuer","audience","claims","role",
                                  "ttl_minutes","allow_ips","scopes","created","created_by","last_used",
-                                 "last_subject"}
+                                 "last_subject","usage"} (usage: what its tokens used, like a
+                                 token's, scopes only; [right-sizing](/guide/sign-in#right-sizing-token-scopes))
 PUT    /api/projects/{p}/ci-trust/{name}  {"issuer":"github"|"gitlab"|URL,"audience","claims":
                                  {claim: pattern},"role","ttl_minutes","allow_ips":[CIDR…]}
                                  (admin of the project); allow_ips: the exchange and its tokens
@@ -103,11 +104,15 @@ GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: opt
                                  read, deploy, env, logs, exec, db, admin, routes outside them
                                  answer 403, see [token scopes](/guide/sign-in#token-scopes));
                                  the token is shown once; GET lists "last_used", "expires_at",
-                                 "allow_ips", "scopes"; a token limited to projects or a role
+                                 "allow_ips", "scopes" and "usage" (used against granted, see
+                                 GET /api/tokens/{id}/usage); a token limited to projects or a role
                                  below admin makes none (403), and one made by an expiring
                                  token expires no later than it (422 past it)
 PATCH  /api/me/tokens/{id}       {"allow_ips":[…]} change the allowlist ([] = anywhere); not
-                                 with a limited or allowlisted token (403)
+                                 with a limited or allowlisted token (403); {"scopes":[…]},
+                                 {"projects":[…]} narrow the token: each must be among what it
+                                 has (422 widening, [] = all is widening); a limited or scoped
+                                 token narrows only itself (403), with the admin scope; audited
 DELETE /api/me/tokens/{id}
 GET    /api/me/totp              {"enabled","recovery_left"}
 POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
@@ -441,6 +446,12 @@ PUT    /api/tokens/settings      {"max_days"} 0-3650; applies to new tokens only
 GET    /api/tokens/unused        ?days=30: every user's tokens idle that long (from creation
                                  when never used) [{"user","id","name","created","last_used",
                                  "expires_at","idle_days","expired"}] (admin)
+GET    /api/tokens/{id}/usage    one of the caller's tokens (admin: anyone's) → {"user","token",
+                                 "usage":{"granted_scopes","used_scopes","used_count","granted_count","granted_projects",
+                                 "used_projects","first","last","history_days","scopes":{scope:
+                                 {"first","last"}},"projects","elsewhere","suggested_scopes",
+                                 "suggested_projects","note"}}; suggestions only after 14 days of
+                                 history for a token at least 14 days old ([right-sizing](/guide/sign-in#right-sizing-token-scopes))
 GET    /api/dormancy/policy      the [dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens)
                                  {"users_days","tokens_days","warn_days","include_managed",
                                  "exempt_users","exempt_tokens","checked","actions":[{"time",

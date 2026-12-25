@@ -109,7 +109,7 @@ var completions = map[string]*compSpec{
 		"maintenance": {flags: "node= start= duration= reason= deadline= force", args: []string{"list|add|end|cancel"}},
 		"meta":        {flags: "yes json", args: []string{""}},
 	}},
-	"tokens": {flags: "u= expires= projects= role=viewer|deployer|admin allow-ip= scope=read|deploy|env|logs|exec|db|admin days=", args: []string{"list|create|allow|revoke|unused"}},
+	"tokens": {flags: "u= expires= projects= role=viewer|deployer|admin allow-ip= scope=read|deploy|env|logs|exec|db|admin days=", args: []string{"list|create|allow|revoke|unused|usage|narrow"}},
 	"export": {flags: "o=file", args: []string{"project"}},
 	"plan":   {flags: "f=file prune"},
 	"apply":  {flags: "f=file prune yes"},
