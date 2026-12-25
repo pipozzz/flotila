@@ -843,6 +843,9 @@ export const api = {
   revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),
   // A token's IP allowlist (CIDRs; [] = anywhere).
   setTokenAllowIPs: (base, id, allowIPs) => req('PATCH', `${base}/${enc(id)}`, { allow_ips: allowIPs }),
+  // Narrow a token's scopes and/or projects ({scopes, projects}; null keeps one).
+  narrowToken: (base, id, { scopes, projects }) => req('PATCH', `${base}/${enc(id)}`, { ...(scopes ? { scopes } : {}), ...(projects ? { projects } : {}) }),
+  tokenUsage: (id) => req('GET', `/api/tokens/${enc(id)}/usage`),
   // The cluster's maximum token lifetime ({ max_days }, 0 = none; admin to
   // change) and every user's tokens idle for days (admin).
   tokenSettings: () => req('GET', '/api/tokens/settings'),

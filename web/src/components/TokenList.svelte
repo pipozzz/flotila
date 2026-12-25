@@ -13,6 +13,7 @@
   import { roles, segRe, ipRangeError, tokenScopes } from '../lib/forms.js'
   import { fleet } from '../lib/data.svelte.js'
   import TagInput from './form/TagInput.svelte'
+  import TokenUsage from './TokenUsage.svelte'
   import { toast } from '../lib/toast.svelte.js'
 
   let { base, onchange = () => {} } = $props()
@@ -46,6 +47,14 @@
       ipsOpen = false
       await load(); onchange()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
+  // Narrowing a token to what it used (its usage's suggestion).
+  async function narrow(t, body) {
+    try {
+      await api.narrowToken(base, t.id, body)
+      toast(`“${t.name}” narrowed to what it used`)
+      await load(); onchange()
+    } catch (e) { toast(e.message, 'bad', 6000); throw e }
   }
   // Expiry: the cluster's maximum (0 = none) limits the choices.
   let maxDays = $state(0)
@@ -167,6 +176,7 @@
         {:else}
           <span class="text-[12px] text-faint">no expiry</span>
         {/if}
+        <TokenUsage usage={t.usage} name={t.name} onnarrow={(b) => narrow(t, b)} />
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => editIPs(t)} title="Addresses this token may be used from" aria-label="Allowed addresses of {t.name}"><Icon name="shield" class="size-3.5" />IPs</button>
         <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10" onclick={() => { revoke = t; confirmOpen = true }}>Revoke</button>
       </li>

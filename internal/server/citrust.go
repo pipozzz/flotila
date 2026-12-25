@@ -124,7 +124,7 @@ func (s *Server) listCITrust(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, ts)
+	writeJSON(w, s.ciTrustUsage(ts, time.Now().UTC())) // with its tokens' usage (tokenusage.go)
 }
 
 // PUT /api/projects/{project}/ci-trust/{name} (admin of the project)

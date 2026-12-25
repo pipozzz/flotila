@@ -307,6 +307,9 @@ func (s *Server) appTemplate(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 403, errors.New("include_values: needs a token with the env scope"))
 		return
 	}
+	if b.IncludeValues {
+		id.used(scopeEnv)
+	}
 	if b.IncludeValues && !id.roleIn(a.Project).Allows(auth.Admin) {
 		httpErr(w, 403, errors.New("include_values: env values are for the project's admins"))
 		return

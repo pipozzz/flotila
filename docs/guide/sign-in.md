@@ -529,6 +529,56 @@ tokens only within them (none given inherits them). [CI trust
 rules](/guide/ci) take `scopes` too, read on every use of the tokens they
 gave, and so does MCP: its tools call the API with the caller's token.
 
+## Right-sizing token scopes
+
+Tokens are often made with more scopes (or none: everything the role
+allows) and more projects than they need. flotila records what each API
+token and each CI trust rule's tokens actually use: per
+[scope](#token-scopes) and per project the first and last use. A route
+counts as its scope; work a route refuses without another scope counts
+too (an app save that changes env counts as `env`). Optional extras do
+not: log lines in a deploy explanation or `deploy -wait` progress are
+left out for a token without `logs`, so narrowing such a token away from
+`logs` drops them rather than failing. Request paths and bodies are
+never kept. Each control-plane
+replica collects the uses in memory and merges them into
+`flotila/token-usage/` every 5 minutes, so the last few minutes may be
+missing after a replica stops.
+
+The token lists (Account → API tokens, Users → a user's tokens) show
+**uses 2 of 7 scopes** next to each token. After 14 days of recorded
+history, for a token at least 14 days old, a token that used a strict
+subset of what it has gets a suggestion:
+
+- `suggested_scopes`: the scopes it used (`read` alone when it only read);
+- `suggested_projects`: the projects its requests were about, offered
+  only when it did nothing a token limited to projects could not do: no
+  changes outside a single project (cluster settings, routes naming
+  projects in the body) and no admin reads like the user list. Lists
+  (apps, databases, events) still answer, but only with the suggested
+  projects.
+
+**Narrow to used** (with a confirmation) sends the suggestion as a PATCH:
+
+```sh
+curl -X PATCH $FLOTILA/api/me/tokens/$ID -H "Authorization: Bearer $TOKEN" \
+  -d '{"scopes":["deploy"],"projects":["shop"]}'
+flotila tokens usage            # every token: used against granted, suggestions
+flotila tokens usage $ID        # one token in detail
+flotila tokens narrow $ID       # apply the suggestion
+```
+
+A PATCH only narrows: each scope and project must be among what the token
+already has (a token without scopes or projects may be narrowed to any),
+and an empty list, meaning all, is refused with 422. Like other token
+changes it needs the `admin` scope; a token limited to projects, a role,
+addresses or scopes may narrow only itself. The usage kept from before a
+narrowing still shows in `used_scopes`, but only granted scopes count in
+"uses N of M". Every
+change is in the audit log. CI trust rules show the same view in the
+project's CI trust card, from their tokens' usage; **Narrow to used**
+saves the rule with fewer scopes.
+
 ## Session policy
 
 Admins set an idle timeout and an absolute lifetime for browser sessions

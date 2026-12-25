@@ -12,6 +12,7 @@
   import { ago } from '../lib/format.js'
   import { nameError, ipRangeError, tokenScopes } from '../lib/forms.js'
   import TagInput from './form/TagInput.svelte'
+  import TokenUsage from './TokenUsage.svelte'
   import { toast } from '../lib/toast.svelte.js'
 
   let { project } = $props()
@@ -65,6 +66,14 @@
       load()
     } catch (e) { toast(e.message, 'bad', 6000) } finally { busy = false }
   }
+  // Save the rule again with the scopes its tokens used.
+  async function narrow(t, b) {
+    try {
+      await api.putCITrust(project, t.name, { issuer: t.issuer, audience: t.audience, claims: t.claims, role: t.role, ttl_minutes: t.ttl_minutes, allow_ips: t.allow_ips ?? [], scopes: b.scopes })
+      toast(`Rule ${t.name} narrowed to ${b.scopes.join(', ')}`)
+      load()
+    } catch (e) { toast(e.message, 'bad', 6000); throw e }
+  }
   async function remove(t) {
     if (!confirm(`Remove the rule ${t.name}? Tokens it gave stop working at once.`)) return
     try { await api.deleteCITrust(project, t.name); toast(`Rule ${t.name} removed`); load() } catch (e) { toast(e.message, 'bad') }
@@ -111,6 +120,7 @@ jobs:
             <p class="mt-1 flex flex-wrap gap-1">{#each Object.entries(t.claims) as [k, v] (k)}<span class="chip mono !text-[11px]">{k} = {v}</span>{/each}</p>
             <p class="mt-1 text-[12px] text-faint">{#if t.last_used}Last used <time datetime={t.last_used}>{ago(t.last_used)}</time> by <span class="mono">{t.last_subject}</span>{:else}Not used yet{/if}{#if t.audience !== 'flotila'}{' '}· audience <span class="mono">{t.audience}</span>{/if}{#if t.allow_ips?.length}{' '}· only from <span class="mono">{t.allow_ips.join(', ')}</span>{/if}{#if t.scopes?.length}{' '}· scopes {t.scopes.join(', ')}{/if}</p>
           </div>
+          <TokenUsage usage={t.usage} name={t.name} canNarrow={can.admin(project)} onnarrow={(b) => narrow(t, b)} undo="Save the rule again to give its tokens more." />
           {#if can.admin(project)}<button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={() => remove(t)} aria-label="Remove the rule {t.name}"><Icon name="x" class="size-3.5" />Remove</button>{/if}
         </li>
       {/each}

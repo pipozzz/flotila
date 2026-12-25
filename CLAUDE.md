@@ -1976,7 +1976,23 @@ resources, HCL printed by hand); secrets never printed: env values
 variables in Terraform, references kept; typed basic auth passwords like env values, secret
 files/headers/bodies and tokens dropped (`scrubSecrets`);
 `ShowAsCode.svelte` in the six forms and the app/database "⋯" menus,
-`asCodeMock`; `server/ascode.go`, docs/guide/ui.md#show-as-code).
+`asCodeMock`; `server/ascode.go`, docs/guide/ui.md#show-as-code);
+token scope right-sizing (#791: `need()` puts `identity.note` on API and CI
+tokens, noting the route's `routeScopes` class and the target project
+(`elsewhere`: no project and non-read or above-viewer route),
+`identity.used` notes a scope a handler requires beyond the route's
+(env changes, never optional log lines); kept in memory per replica
+and merged check-and-set every 5 min into
+`flotila/token-usage/user/<user>/<id>` or `.../ci/<project>/<rule>`
+(scopes/projects with first/last), removed with the token or rule and by
+an hourly sweep of orphans; `GET
+/api/tokens/{id}/usage` and `usage` on token and CI rule lists: used vs
+granted, `suggested_scopes`/`suggested_projects` only after 14 days of
+history for a token at least 14 days old; `PATCH .../tokens/{id}`
+`scopes`/`projects` only narrow (a limited token only itself), audited;
+"uses 2 of 7 scopes" + Narrow to used in `TokenUsage.svelte`, `flotila
+tokens usage [ID]|narrow ID`; `server/tokenusage.go`,
+`store/tokenusage.go`, docs/guide/sign-in.md#right-sizing-token-scopes).
 
 What is planned next: the open GitHub issues.
 

@@ -51,6 +51,16 @@ func (id identity) can(scope string) bool {
 	return len(id.Scopes) == 0 || scope == scopeRead || slices.Contains(id.Scopes, scope)
 }
 
+// used notes that a request needed a scope beyond its route's (an app
+// save that changes env) for the token's usage (tokenusage.go). Only
+// for work that would be refused without it, never for optional extras
+// like log lines in an explanation.
+func (id identity) used(scope string) {
+	if id.note != nil {
+		id.note(scope)
+	}
+}
+
 // checkScope: the scope of the route a request matched (r.Pattern), for
 // identities with scopes. A route missing from the table is refused
 // (the unit test keeps the table complete).
@@ -90,6 +100,7 @@ func scopesWithin(child, parent []string) ([]string, error) {
 var routeScopes = map[string]string{
 	// read
 	"GET /api/access":                                   scopeRead,
+	"GET /api/tokens/{id}/usage":                        scopeRead,
 	"GET /api/alerts":                                   scopeRead,
 	"GET /api/alerts/history":                           scopeRead,
 	"GET /api/approvals":                                scopeRead,

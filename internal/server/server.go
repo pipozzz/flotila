@@ -44,6 +44,10 @@ type Server struct {
 	keyMu sync.Mutex
 	// tokenUse: when this replica last recorded each token's use (tokens.go).
 	tokenUse sync.Map
+	// usage: what tokens used on this replica since the last flush
+	// (tokenusage.go).
+	usageMu sync.Mutex
+	usage   map[string]*store.TokenUsage
 
 	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
 	// lookupTXT resolves TXT records for domain claims (domains.go; nil: DNS).
@@ -501,6 +505,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
 	mux.HandleFunc("PUT /api/tokens/settings", s.need(A, s.putTokenSettings))
 	mux.HandleFunc("GET /api/tokens/unused", s.need(A, s.unusedTokens))
+	mux.HandleFunc("GET /api/tokens/{id}/usage", s.need(V, s.getTokenUsage))   // a token's used scopes and projects against its grant, with narrowing suggestions
 	mux.HandleFunc("GET /api/dormancy/policy", s.need(A, s.getDormancyPolicy)) // the dormant accounts and unused tokens policy
 	mux.HandleFunc("PUT /api/dormancy/policy", s.need(A, s.putDormancyPolicy)) // set it
 	mux.HandleFunc("GET /api/dormancy/preview", s.need(A, s.dormancyPreview))  // what it would act on now
@@ -1117,12 +1122,15 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A token with scopes changes env only with "env" (scopes.go).
-	if id := who(r); !id.can(scopeEnv) {
+	if id := who(r); id.note != nil || !id.can(scopeEnv) {
 		var was, wasSvc map[string]string
 		if old != nil {
 			was, wasSvc = old.Env, app.FlatEnv(nil, old.ServiceEnv())
 		}
-		if !maps.Equal(a.Env, was) || !maps.Equal(app.FlatEnv(nil, a.ServiceEnv()), wasSvc) {
+		changed := !maps.Equal(a.Env, was) || !maps.Equal(app.FlatEnv(nil, a.ServiceEnv()), wasSvc)
+		if changed && id.can(scopeEnv) {
+			id.used(scopeEnv) // token usage (tokenusage.go)
+		} else if changed {
 			httpErr(w, 403, fmt.Errorf("the token's scopes (%s) do not include env: the request changes the app's env", strings.Join(id.Scopes, ", ")))
 			return
 		}

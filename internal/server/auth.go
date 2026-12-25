@@ -83,6 +83,9 @@ type identity struct {
 	// reauthAt: when a session last signed in or confirmed who it is
 	// (reauth.go).
 	reauthAt time.Time
+	// note records a scope the request used for the token's usage
+	// (tokenusage.go; nil: not a token).
+	note func(scope string)
 	// breakGlass: the reason a root token request gave while the token is
 	// restricted to break-glass use (hardening.go).
 	breakGlass string
@@ -338,7 +341,8 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		}
 		// The role in the project the request is about, else the global one.
 		eff := id.global()
-		if tp, known := s.targetProject(r); known {
+		tp, known := s.targetProject(r)
+		if known {
 			if !id.sees(tp) {
 				httpErr(w, http.StatusForbidden, errors.New("not in your projects"))
 				return
@@ -354,6 +358,13 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		if err := id.checkScope(r.Pattern); err != nil {
 			httpErr(w, http.StatusForbidden, err)
 			return
+		}
+		// What a token used, for right-sizing its scopes (tokenusage.go).
+		id.note = s.usageNoter(id, tp, known, role)
+		if id.note != nil {
+			if sc, ok := routeScopes[r.Pattern]; ok {
+				id.note(sc)
+			}
 		}
 		// Sensitive routes need a recent confirmation from a browser
 		// session (reauth.go); tokens have scopes instead.
@@ -1042,10 +1053,13 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	for i := range toks {
-		toks[i].Hash = ""
+	now := time.Now().UTC()
+	out := make([]tokenWithUsage, 0, len(toks))
+	for _, t := range toks {
+		t.Hash = ""
+		out = append(out, tokenWithUsage{Token: t, Usage: s.tokenUsageReport(user, t, now)})
 	}
-	writeJSON(w, toks)
+	writeJSON(w, out)
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
