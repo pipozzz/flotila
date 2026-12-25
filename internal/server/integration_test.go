@@ -23905,6 +23905,87 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/diagnose", nil)
 	})
 
+	run("env matrix", func(t *testing.T) {
+		// One app's env keys across environments (no values), and a key's
+		// value copied on the server through each app's gated PATCH.
+		root.t = t
+		const pr = "itmatrix"
+		dev, stg, prod := pr+"--dev--w", pr+"--staging--w", pr+"--prod--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"dev", "staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, id := range []string{dev, stg, prod} {
+			defer root.call("DELETE", "/api/apps/"+id+"?override_freeze=true", nil)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr+"/env-groups/common", map[string]any{"env": map[string]string{"SENTRY_DSN": "grp-value"}})
+		w := func(env map[string]string, queue string) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "env": env, "env_groups": []string{"common"},
+				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}, "env": map[string]string{"QUEUE": queue}}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+dev, w(map[string]string{"API_KEY": "dev-secret-1", "LOG": "debug"}, "low"))
+		root.must(200, "PUT", "/api/apps/"+stg, w(map[string]string{"API_KEY": "stg-secret-2", "LOG": "info"}, "low"))
+		root.must(200, "PUT", "/api/apps/"+prod, w(map[string]string{"LOG": "info"}, "high"))
+		root.must(404, "GET", "/api/projects/"+pr+"/env-matrix?app=nope", nil)
+		m := root.must(200, "GET", "/api/projects/"+pr+"/env-matrix?app=w", nil)
+		if b := fmt.Sprint(m); strings.Contains(b, "secret-") || strings.Contains(b, "grp-value") || strings.Contains(b, "debug") {
+			t.Fatalf("values in the matrix: %v", m)
+		}
+		rows := map[string]any{}
+		for _, r := range get(m, "keys").([]any) {
+			rows[get(r, "key").(string)] = r
+		}
+		if get(rows["API_KEY"], "secret") != true || get(rows["API_KEY"], "cells", "prod", "state") != "missing" ||
+			get(rows["LOG"], "cells", "staging", "class") != get(rows["LOG"], "cells", "prod", "class") ||
+			get(rows["LOG"], "cells", "dev", "class") == get(rows["LOG"], "cells", "prod", "class") ||
+			get(rows["SENTRY_DSN"], "cells", "dev", "source") != "group" || get(rows["worker:QUEUE"], "cells", "prod", "source") != "service" {
+			t.Fatalf("matrix: %v", m)
+		}
+		// Copy: group keys refused, a dry run changes nothing.
+		root.must(422, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "SENTRY_DSN", "from": "dev"})
+		root.must(422, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "API_KEY", "from": "staging", "to": []string{"staging"}})
+		d := root.must(200, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "API_KEY", "from": "staging", "dry_run": true})
+		if fmt.Sprint(get(d, "results", 0, "status"), get(d, "results", 1, "status")) != "planned planned" {
+			t.Fatalf("dry run: %v", d)
+		}
+		// A deployer copies into a protected environment: held for approval.
+		root.must(200, "PUT", "/api/users/itmatrixdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itmatrixdep", nil)
+		tok := root.must(200, "POST", "/api/users/itmatrixdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"dev", "staging", "prod"}, "protected": []any{map[string]any{"environment": "prod"}}})
+		c := dep.must(200, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "API_KEY", "from": "staging", "to": []string{"dev", "prod"}})
+		if get(c, "results", 0, "status") != "copied" || get(c, "results", 1, "status") != "pending approval" {
+			t.Fatalf("copy: %v", c)
+		}
+		if got, _ := s.store.Get(dev); got.Env["API_KEY"] != "stg-secret-2" {
+			t.Fatalf("dev's API_KEY after the copy: %q", got.Env["API_KEY"])
+		}
+		if r := root.must(200, "POST", "/api/approvals/"+fmt.Sprint(get(c, "results", 1, "approval"))+"/approve", nil); get(r, "approval", "status") != "approved" {
+			t.Fatalf("approve: %v", r)
+		}
+		if got, _ := s.store.Get(prod); got.Env["API_KEY"] != "stg-secret-2" {
+			t.Fatalf("prod's API_KEY after the approval: %q", got.Env["API_KEY"])
+		}
+		// Out of a protected environment only for the project's admin; a
+		// service's key; the same value again is unchanged.
+		dep.must(403, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "worker:QUEUE", "from": "prod", "to": []string{"dev"}})
+		c = root.must(200, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "worker:QUEUE", "from": "prod", "to": []string{"dev"}})
+		if get(c, "results", 0, "status") != "copied" {
+			t.Fatalf("service key: %v", c)
+		}
+		if got, _ := s.store.Get(dev); got.Service("worker").Env["QUEUE"] != "high" {
+			t.Fatalf("dev's worker QUEUE: %q", got.Service("worker").Env["QUEUE"])
+		}
+		m = root.must(200, "GET", "/api/projects/"+pr+"/env-matrix?app=w", nil)
+		for _, r := range get(m, "keys").([]any) {
+			if k := get(r, "key"); (k == "API_KEY" || k == "worker:QUEUE") && get(r, "same") != true {
+				t.Fatalf("%s after the copies: %v", k, r)
+			}
+		}
+		if c := dep.must(200, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "LOG", "from": "staging", "to": []string{"prod"}}); get(c, "results", 0, "status") != "unchanged" {
+			t.Fatalf("same value: %v", c)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -15,6 +15,7 @@
 //   #/logs[?project=…&…]     central logs: search and live tail
 //   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
 //   #/p/<project>/settings[/<section>[/<card>]]  project settings (admin): sections of lib/projectSettings.js, General without one
+//                            (?app=<name> picks the env matrix's app)
 //   #/dashboards/<project>[/<id>]  project dashboards (viewers read, deployers edit)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
@@ -45,7 +46,7 @@ function parse(h) {
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
       if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
       if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
-      if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '' }
+      if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
       return { name: 'env', project: parts[1], env: parts[2] }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }

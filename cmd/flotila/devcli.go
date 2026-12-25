@@ -145,6 +145,13 @@ const devUsage = `
   flotila env create PROJECT NAME -from ENV [-ttl 8h] [-data previews]
                                                a copy of an environment; with -ttl it
                                                is removed when that runs out
+  flotila env matrix [-p PROJECT] [APP] [-json]
+                                               one app's env keys across the
+                                               environments: set, missing, equal
+                                               values (#n), env groups; no values
+  flotila env matrix copy -from ENV [-to ENV,...] [-dry-run] [APP] KEY
+                                               copy a key's value (KEY or service:KEY)
+                                               to other environments on the server
   flotila env diff [-p PROJECT] FROM TO [-json]
                                                two environments side by side: apps
                                                and databases by name, images, settings,
@@ -1106,6 +1113,9 @@ func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) 
 func cmdEnv(args []string) error {
 	if len(args) > 0 && args[0] == "diff" {
 		return cmdEnvDiff(args[1:])
+	}
+	if len(args) > 0 && args[0] == "matrix" {
+		return cmdEnvMatrix(args[1:])
 	}
 	if len(args) > 0 && args[0] == "import" {
 		return cmdEnvImport(args[1:])
