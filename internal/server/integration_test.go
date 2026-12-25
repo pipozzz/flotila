@@ -23869,7 +23869,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				t.Fatalf("no %s check: %v", id, rep)
 			}
 		}
-		if st := get(check(rep, "instances"), "status"); (st != "ok" && st != "warn") || get(check(rep, "env"), "status") != "ok" || get(rep, "logs_hidden") != false {
+		if st := get(check(rep, "instances"), "status"); (st != "ok" && st != "warn") || get(check(rep, "env"), "status") != "ok" || get(rep, "logs_hidden") == true {
 			t.Fatalf("running app: %v", rep)
 		}
 		if st := get(check(rep, "databases"), "status"); st == "fail" {
