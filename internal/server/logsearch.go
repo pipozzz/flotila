@@ -234,15 +234,20 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []logEntry{}
+	lm := s.newLogMasker() // apps' secret values (masksecrets.go)
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	read := 0 // lines the store sent (some may be dropped: logMasker.entry)
 	for sc.Scan() {
 		var m map[string]string
 		if json.Unmarshal(sc.Bytes(), &m) == nil {
-			out = append(out, toEntry(m))
+			read++
+			if e := toEntry(m); lm.entry(&e, q.Get("q")) {
+				out = append(out, e)
+			}
 		}
 	}
-	writeJSON(w, map[string]any{"entries": out, "query": lq, "more": len(out) == limit})
+	writeJSON(w, map[string]any{"entries": out, "query": lq, "more": read == limit})
 }
 
 // tailLogs: GET /api/logs/tail?... (filters: logFilter), new lines as
@@ -281,6 +286,7 @@ func (s *Server) tailLogs(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 	}
 	enc := json.NewEncoder(w)
+	lm := s.newLogMasker()
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
@@ -288,7 +294,11 @@ func (s *Server) tailLogs(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue
 		}
-		if enc.Encode(toEntry(m)) != nil {
+		e := toEntry(m)
+		if !lm.entry(&e, r.URL.Query().Get("q")) {
+			continue
+		}
+		if enc.Encode(e) != nil {
 			return
 		}
 		if fl != nil {

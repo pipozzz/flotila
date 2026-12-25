@@ -90,6 +90,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	}
 	project, target := s.auditTarget(r)
 	rc := s.startRecording(fmt.Sprintf("%s in %s (allocation %s)", who(r).Name, target, al.ID[:8]))
+	rc.forApp(r)
 	if rc == nil && s.requireRecording(project) {
 		httpErr(w, 412, fmt.Errorf("terminals in project %s must be recorded, and the central logs that keep recordings are not running", project))
 		return

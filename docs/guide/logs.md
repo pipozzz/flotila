@@ -94,6 +94,65 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" https://flotila.example.com/api/pr
                    {"regex": "(?i)^debug", "sample": 100, "note": "keep 1% of debug lines"}]}'
 ```
 
+## Masked secrets
+
+Apps print their own secrets more often than one would think: a
+`DATABASE_URL` in a startup banner, an API key in a debug line. Wherever
+flotila shows an app's output to people, it replaces the values of the
+app's secret env keys with `••••<KEY>`, so you see *which* secret leaked
+but not the value:
+
+```
+boot: connecting to postgres://app:••••DATABASE_URL@shop-db:5432/app
+stripe client ready (key ••••STRIPE_SECRET_KEY)
+```
+
+What is masked:
+
+- **Which values**: the app's env, [per-service env](/guide/env#per-service-env),
+  [env groups](/guide/env#env-groups), resolved <code v-pre>${{db.URL}}</code> references and
+  [external secrets](/guide/env#external-secrets), and its linked databases'
+  passwords. A value counts as a secret when its key matches the project's
+  [stale secret](/guide/env#stale-secrets) patterns (by default `*_KEY`,
+  `*_SECRET`, `*_TOKEN`, `*PASSWORD*`), when it is a
+  [build secret](/guide/builds#build-arguments-and-secrets), or when it is a URL with a password (the
+  whole URL and the password alone). Values shorter than 8 characters,
+  `true`/`false` and the like, numbers and the app's own domains are left
+  alone. Each value is also found URL-encoded and in base64.
+- **Where**: the app's Logs tab and `flotila logs` (live and tail), central
+  log search and live tail for the app's lines (its builds, cron entries
+  and runs too), build output, one-off run and release output, cron run
+  history, the log lines of [deploy failure explanations](/guide/concepts#why-a-deploy-failed)
+  (and the `deploy_failed` notifications that carry them), and terminal
+  recording playback. The live terminal itself is not changed. A text
+  search in central logs does not return lines that matched only inside a
+  masked value.
+- **How**: the control plane builds one matcher per app from the variables
+  its tasks read (never sent to the browser) and rebuilds it when the env,
+  links or project settings change; a line without secrets passes
+  unchanged.
+
+The values are still in the stored logs and in what [log drains](/guide/log-drains)
+ship: masking hides them from people reading the output through flotila, it
+does not make printing secrets safe.
+
+When an app prints a secret, flotila records a `secret_in_logs`
+[event](/guide/events) (once per app, key and day) and the app's
+[Security tab](/guide/security-checklist) fails *Output prints no secrets*
+with the keys, where they were seen and when. Fix the app (and rotate the
+value if the output reached anyone), then **Dismiss** the finding.
+
+Admins of a project can turn masking off for debugging, with the switch on
+the Logs page's *Exclusion filters* card or the API:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $TOKEN" https://flotila.example.com/api/projects/shop/log-exclusions \
+  -d '{"exclude": [], "mask_secrets": false}'
+```
+
+`logs.mask_secrets: false` is also kept in `flotila.yaml`; leaving it out
+keeps the setting.
+
 ## How it works
 
 | Part | Job (namespace `flotila-system`) | What it does |

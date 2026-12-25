@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/pipozzz/flotila/internal/mask"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -101,6 +103,9 @@ type recorder struct {
 	addr  string
 	start time.Time
 	title string
+	// target: the app whose terminal this is ("" for a database), kept
+	// with the recording so playback masks the app's secrets.
+	target string
 
 	mu        sync.Mutex
 	lines     []string // events not yet written
@@ -247,8 +252,12 @@ func (rc *recorder) entry(msg string) map[string]string {
 	if now := time.Now(); now.After(t) {
 		t = now
 	}
-	return map[string]string{"_time": t.UTC().Format(time.RFC3339Nano), "_msg": msg, "flotila_recording": rc.id,
+	e := map[string]string{"_time": t.UTC().Format(time.RFC3339Nano), "_msg": msg, "flotila_recording": rc.id,
 		"namespace": recordingNamespace, "seq": fmt.Sprintf("%08d", rc.seq)}
+	if rc.target != "" {
+		e["flotila_target"] = rc.target
+	}
+	return e
 }
 
 // run flushes every second until ctx ends, then once more. stop is called
@@ -369,7 +378,7 @@ func (s *Server) getRecording(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	lq := `flotila_recording:=` + logQuote(id) + ` | sort by (seq) | fields seq, _msg`
+	lq := `flotila_recording:=` + logQuote(id) + ` | sort by (seq) | fields seq, _msg, flotila_target`
 	req, _ := http.NewRequestWithContext(ctx, "POST", "http://"+addr+"/select/logsql/query", strings.NewReader(url.Values{"query": {lq}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := logHTTP.Do(req)
@@ -383,17 +392,31 @@ func (s *Server) getRecording(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var parts []string
+	target := ""
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 1<<20), 4<<20)
 	for sc.Scan() {
 		var m map[string]string
 		if json.Unmarshal(sc.Bytes(), &m) == nil && m["_msg"] != "" {
 			parts = append(parts, m["_msg"])
+			if target == "" {
+				target = m["flotila_target"]
+			}
 		}
 	}
 	if len(parts) == 0 {
 		httpErr(w, 404, errors.New("no such recording (or the central logs no longer keep it)"))
 		return
+	}
+	if target == "" { // recorded before the target was kept: the title names it
+		target = recordingTitleTarget(parts[0])
+	}
+	if m := s.appMask(target); m != nil {
+		var keys []string
+		for i, p := range parts {
+			parts[i], keys = maskCast(m, p, keys)
+		}
+		s.maskHit(target, "terminal recording", keys)
 	}
 	w.Header().Set("Content-Type", "application/x-asciicast")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+id+`.cast"`)
@@ -458,4 +481,56 @@ func humanBytes(n int64) string {
 		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// forApp marks the recording as a terminal of the app the request is
+// for (playback masks its secrets).
+func (rc *recorder) forApp(r *http.Request) {
+	if rc != nil && strings.HasPrefix(r.URL.Path, "/api/apps/") {
+		rc.target = r.PathValue("name")
+	}
+}
+
+var recordingTitleRe = regexp.MustCompile(`"title":"[^"]* in ([A-Za-z0-9_.-]+) \(allocation `)
+
+// recordingTitleTarget is the app or database a recording's header names.
+func recordingTitleTarget(header string) string {
+	if m := recordingTitleRe.FindStringSubmatch(header); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// maskCast masks the output and input of the asciicast lines in part
+// (the header and resizes stay) and adds the keys found to keys.
+func maskCast(m *mask.Matcher, part string, keys []string) (string, []string) {
+	lines := strings.Split(part, "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "[") {
+			continue
+		}
+		var ev []any
+		if json.Unmarshal([]byte(l), &ev) != nil || len(ev) != 3 {
+			continue
+		}
+		kind, _ := ev[1].(string)
+		data, ok := ev[2].(string)
+		if !ok || (kind != "o" && kind != "i") {
+			continue
+		}
+		out, found := m.String(data)
+		if found == nil {
+			continue
+		}
+		for _, k := range found {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+		ev[2] = out
+		if b, err := json.Marshal(ev); err == nil {
+			lines[i] = string(b)
+		}
+	}
+	return strings.Join(lines, "\n"), keys
 }

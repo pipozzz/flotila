@@ -750,12 +750,13 @@ PUT    /api/projects/{project}/log-drains/{name}  the fields above plus write-on
 DELETE /api/projects/{project}/log-drains/{name}  (admin)
 POST   /api/projects/{project}/log-drains/{name}/test  (deployer): one test line from the
                                  control plane → {"ok","error"?}
-GET    /api/projects/{project}/log-exclusions  {"exclude":[…],"collector":"ok"|"outdated"|
+GET    /api/projects/{project}/log-exclusions  {"exclude":[…],"mask_secrets":bool,"collector":"ok"|"outdated"|
                                  "missing","max":20,"status_error"?}: environment, app, service,
                                  stream, contains | regex, sample, note, id, status (dropped,
                                  nodes, last_seen: the last hour)
-PUT    /api/projects/{project}/log-exclusions  {"exclude":[…]} (admin) replaces the project's
-                                 rules (up to 20; regex RE2 as Vector reads it, 500 characters)
+PUT    /api/projects/{project}/log-exclusions  {"exclude":[…],"mask_secrets"?} (admin) replaces the project's
+                                 rules (up to 20; regex RE2 as Vector reads it, 500 characters);
+                                 mask_secrets false shows the apps' output unmasked (omitted: kept)
                                  → the list without status; see [Exclusion filters](/guide/logs#exclusion-filters)
 POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope logs): 422 when
                                  invalid, else tried on the newest 1000 lines of its scope of the
@@ -1085,7 +1086,11 @@ GET    /api/apps/{id}/security   the app's security checklist: {"app","project",
                                  "checks":[…] (the image: pinned/signed, scanned),"services":[{"service",
                                  "checks":[{"id","title","status":"pass"|"warn"|"fail","detail","fix",
                                  "patch"}]}]}; patch: a body for PATCH /api/apps/{id} where the fix is
-                                 safe as is; see [Security checklist](/guide/security-checklist)
+                                 safe as is; "secret_leaks":[{"key","source","first_seen","last_seen",
+                                 "days"}] (keys whose values the app printed, masked; check
+                                 secret_output); see [Security checklist](/guide/security-checklist)
+DELETE /api/apps/{id}/security/secret-leaks  dismiss the keys the app printed (deployer) → 204;
+                                 see [Masked secrets](/guide/logs#masked-secrets)
 GET    /api/projects/{project}/security?environment=  the project's apps by score, lowest first:
                                  {"project","score","grade","apps":[{"app","name","environment",
                                  "score","grade","pass","warn","fail","fixes","failing":[titles]}]}

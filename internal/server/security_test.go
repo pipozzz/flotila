@@ -49,6 +49,9 @@ func newSecurityServer(t *testing.T) *Server {
 			v.ModifyIndex = 1
 			vars[v.Path] = &v
 			json.NewEncoder(w).Encode(v)
+		case strings.HasPrefix(p, "/v1/var/") && r.Method == http.MethodDelete:
+			delete(vars, strings.TrimPrefix(p, "/v1/var/"))
+			w.WriteHeader(204)
 		default:
 			http.NotFound(w, r)
 		}
@@ -129,6 +132,27 @@ func TestGetSecurity(t *testing.T) {
 	if sec.Fail != 2 || sec.Fixes != 2 || len(sec.Services) != 1 || len(sec.Services[0].Checks) != 6 {
 		t.Fatalf("app: %s", w.Body)
 	}
+	// A printed secret fails secret_output; the dismissal clears it.
+	if _, err := s.store.NoteSecretLeaks(dev.ID, "logs", []string{"API_KEY"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rd := httptest.NewRequest("GET", "/api/apps/x/security", nil)
+	rd.SetPathValue("name", dev.ID)
+	w = httptest.NewRecorder()
+	s.getAppSecurity(w, rd)
+	var devSec app.AppSecurity
+	json.Unmarshal(w.Body.Bytes(), &devSec)
+	if c := findCheck(devSec.Checks, app.SecOutput); c == nil || c.Status != app.SecFail || len(devSec.SecretLeaks) != 1 || devSec.SecretLeaks[0].Key != "API_KEY" {
+		t.Fatalf("leak: %s", w.Body)
+	}
+	w = httptest.NewRecorder()
+	s.dismissSecretLeaks(w, rd)
+	if w.Code != 204 {
+		t.Fatalf("dismiss: %d %s", w.Code, w.Body)
+	}
+	if l, _ := s.store.SecretLeaks(dev.ID); len(l) != 0 {
+		t.Fatalf("not dismissed: %v", l)
+	}
 	r.SetPathValue("name", "shop--prod--none")
 	w = httptest.NewRecorder()
 	s.getAppSecurity(w, r)
@@ -156,7 +180,7 @@ func TestGetSecurity(t *testing.T) {
 		t.Fatalf("rows: %v", out)
 	}
 	first, last := rows[0].(map[string]any), rows[2].(map[string]any)
-	if first["app"] != soft.ID || last["app"] != hard.ID || last["score"].(float64) != 93 || last["grade"] != "A" {
+	if first["app"] != soft.ID || last["app"] != hard.ID || last["score"].(float64) != 94 || last["grade"] != "A" {
 		t.Fatalf("order: %v", rows)
 	}
 	if f := first["failing"].([]any); len(f) != 2 {

@@ -99,6 +99,7 @@ type Server struct {
 	devices    deviceCache          // the nodes' devices (gpu.go)
 	archs      archCache            // the nodes' architectures per pool (platforms.go)
 	imgInspect imageInspectCache    // image configs read from registries (imageinspect.go)
+	masks      secretMaskCache      // matchers of the apps' secret values (masksecrets.go)
 	proxies    proxyCache           // trusted proxies and IP refusals (clientaddr.go)
 	sessPol    sessionPolicyCache   // the session policy (sessionpolicy.go)
 	tfPol      twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
@@ -216,8 +217,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
 	mux.HandleFunc("GET /api/apps/{name}/cron/{cron}/runs", s.need(V, s.getCronRuns))
 	mux.HandleFunc("GET /api/apps/{name}/scan", s.need(V, s.getAppScan))
-	mux.HandleFunc("GET /api/apps/{name}/security", s.need(V, s.getAppSecurity))            // the app's security checklist: checks per service, score, one-click patches
-	mux.HandleFunc("GET /api/projects/{project}/security", s.need(V, s.getProjectSecurity)) // the project's apps by security score, lowest first
+	mux.HandleFunc("GET /api/apps/{name}/security", s.need(V, s.getAppSecurity))                     // the app's security checklist: checks per service, score, one-click patches
+	mux.HandleFunc("GET /api/projects/{project}/security", s.need(V, s.getProjectSecurity))          // the project's apps by security score, lowest first
+	mux.HandleFunc("DELETE /api/apps/{name}/security/secret-leaks", s.need(D, s.dismissSecretLeaks)) // dismiss the secret_output finding (keys the app printed)
 	mux.HandleFunc("GET /api/apps/{name}/volumes", s.need(V, s.getAppVolumes))
 	mux.HandleFunc("GET /api/dbs/{name}/volumes", s.need(V, s.getDBVolumes))
 	mux.HandleFunc("GET /api/volumes", s.need(A, s.listVolumes))
@@ -1599,6 +1601,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteDeployHooks(name)
+	s.store.DeleteSecretLeaks(name)    // printed secrets' keys (masksecrets.go)
 	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
 	if rec != nil {
 		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)

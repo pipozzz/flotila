@@ -245,6 +245,7 @@ export const api = {
   // Image scanning: the app's image result; ask for a rescan (deployer).
   appScan: (id) => req('GET', `/api/apps/${enc(id)}/scan`),
   appSecurity: (id) => req('GET', `/api/apps/${enc(id)}/security`),
+  dismissSecretLeaks: (id) => req('DELETE', `/api/apps/${enc(id)}/security/secret-leaks`),
   projectSecurity: (name, env) => req('GET', `/api/projects/${enc(name)}/security` + (env ? `?environment=${enc(env)}` : '')),
   scanApp: (id) => req('POST', `/api/apps/${enc(id)}/scan`),
   // Volume sizes (measured every hour): { volumes: [{name, service, volume, member, node, bytes, growth_per_day, measured, error, history}], last_run, every_seconds }
@@ -570,7 +571,7 @@ export const api = {
   deleteLogDrain: (project, name) => req('DELETE', `/api/projects/${enc(project)}/log-drains/${enc(name)}`),
   testLogDrain: (project, name) => req('POST', `/api/projects/${enc(project)}/log-drains/${enc(name)}/test`),
   logExclusions: (project) => req('GET', `/api/projects/${enc(project)}/log-exclusions`),
-  putLogExclusions: (project, exclude) => req('PUT', `/api/projects/${enc(project)}/log-exclusions`, { exclude }),
+  putLogExclusions: (project, exclude, extra) => req('PUT', `/api/projects/${enc(project)}/log-exclusions`, { exclude, ...extra }),
   previewLogExclusion: (project, rule) => req('POST', `/api/projects/${enc(project)}/log-exclusions/preview`, rule),
   // opts: { ttl: '8h' (removed when it runs out), data: 'previews' or a list like previews.data }
   copyEnv: (project, name, from, opts = {}) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from, ...opts }),

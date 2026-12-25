@@ -108,7 +108,7 @@ func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
 	}
 	e := explainFrom(job, v, dep, evals, allocs)
 	if e.alloc != "" {
-		e.Logs = s.lastLogLines(e.alloc, e.task, explainLogLines)
+		e.Logs = s.maskLines(a.ID, "logs", s.lastLogLines(e.alloc, e.task, explainLogLines))
 	}
 	return e, nil
 }

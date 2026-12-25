@@ -17,10 +17,16 @@ type ProjectLogs struct {
 	// Exclude: lines of the project's apps the log collector drops (or
 	// samples) before central logs and log drains (render.LogCollector).
 	Exclude []LogExclusion `json:"exclude,omitempty"`
+	// MaskSecrets: false shows the apps' output without masking their
+	// secret env values (server/masksecrets.go); nil or true masks them.
+	MaskSecrets *bool `json:"mask_secrets,omitempty"`
 }
 
 // Empty: nothing set ({} removes the settings).
-func (l *ProjectLogs) Empty() bool { return l == nil || len(l.Exclude) == 0 }
+func (l *ProjectLogs) Empty() bool { return l == nil || len(l.Exclude) == 0 && l.MaskSecrets == nil }
+
+// MasksSecrets says whether the apps' output is masked (the default).
+func (l *ProjectLogs) MasksSecrets() bool { return l == nil || l.MaskSecrets == nil || *l.MaskSecrets }
 
 // LogExclusion drops the lines of a project's apps that match it: all of
 // its scope fields (empty: any) and Contains or Regex on the message.
