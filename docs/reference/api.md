@@ -1085,6 +1085,12 @@ POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status
                                  target's keys the file lacks; "credential" per key: the kind of
                                  credential its value looks like (key not named by the patterns
                                  or the app's lists); see [Import a .env file](/guide/env#import-a-env-file)
+POST   /api/as-code              {"kind","id","spec"} → {kind, yaml, cli, curl, terraform, notes, secrets}
+                                 (changes nothing; deployer): kind app|database|project|env_group|
+                                 alert_rule|check; without spec the saved app, database or project of
+                                 id (404 unless the caller sees its project), with spec the form's body
+                                 at id; env values never printed (${NAME}, "<set me>", sensitive
+                                 Terraform variables); see [Show as code](/guide/ui#show-as-code)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
                                  (shadowed_by on a built-in one a registry replaces);
                                  GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)

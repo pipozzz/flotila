@@ -25449,6 +25449,28 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("show as code", func(t *testing.T) {
+		// Show as code (#789): the saved app as flotila.yaml, CLI, curl and
+		// Terraform; env keys come back as null (keep), never their values.
+		root.t = t
+		g := root.must(200, "GET", "/api/apps/"+appID, nil)
+		res := root.must(200, "POST", "/api/as-code", map[string]any{"kind": "app", "id": appID})
+		y, _ := get(res, "yaml").(string)
+		name := fmt.Sprint(get(g, "app", "name"))
+		if !strings.Contains(y, name+":") || !strings.Contains(fmt.Sprint(get(res, "curl")), "/api/apps/"+appID) ||
+			!strings.Contains(fmt.Sprint(get(res, "terraform")), `resource "flotila_app"`) {
+			t.Fatalf("as code: %v", res)
+		}
+		keys, _ := get(g, "env_keys").([]any)
+		for _, k := range keys {
+			if !strings.Contains(y, fmt.Sprint(k)+": null") {
+				t.Fatalf("env key %v not null in:\n%s", k, y)
+			}
+		}
+		root.must(404, "POST", "/api/as-code", map[string]any{"kind": "app", "id": "nope--x--y"})
+		root.must(422, "POST", "/api/as-code", map[string]any{"kind": "nope"})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

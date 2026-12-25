@@ -125,40 +125,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	doc := map[string]any{"project": p.Name}
-	if p.Description != "" {
-		doc["description"] = p.Description
-	}
-	if p.Previews != nil {
-		doc["previews"] = p.Previews
-	}
-	if len(p.Protected) > 0 {
-		doc["protected"] = p.Protected
-	}
-	if len(p.Freezes) > 0 {
-		doc["freezes"] = p.Freezes
-	}
-	if len(p.Policies) > 0 {
-		doc["policies"] = p.Policies
-	}
-	if p.Budget != nil {
-		doc["budget"] = p.Budget
-	}
-	if p.Terminal != nil {
-		doc["terminal"] = p.Terminal
-	}
-	if p.Quota != nil {
-		doc["quota"] = p.Quota
-	}
-	if p.TrashDays != nil {
-		doc["trash_days"] = *p.TrashDays
-	}
-	if !p.Logs.Empty() {
-		doc["logs"] = p.Logs
-	}
-	if p.IdleDays != nil {
-		doc["idle_days"] = *p.IdleDays
-	}
+	doc := projectDoc(p)
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -250,6 +217,46 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/yaml")
 	fmt.Fprintf(w, "# flotila project %s: flotila plan / flotila apply.\n# null env values (of apps and env groups), backup sources and secret files without content keep the current (secret) value.\n", p.Name)
 	w.Write(out)
+}
+
+// projectDoc is a project's own settings as the file has them (no
+// environments, env groups or dashboards).
+func projectDoc(p *app.Project) map[string]any {
+	doc := map[string]any{"project": p.Name}
+	if p.Description != "" {
+		doc["description"] = p.Description
+	}
+	if p.Previews != nil {
+		doc["previews"] = p.Previews
+	}
+	if len(p.Protected) > 0 {
+		doc["protected"] = p.Protected
+	}
+	if len(p.Freezes) > 0 {
+		doc["freezes"] = p.Freezes
+	}
+	if len(p.Policies) > 0 {
+		doc["policies"] = p.Policies
+	}
+	if p.Budget != nil {
+		doc["budget"] = p.Budget
+	}
+	if p.Terminal != nil {
+		doc["terminal"] = p.Terminal
+	}
+	if p.Quota != nil {
+		doc["quota"] = p.Quota
+	}
+	if p.TrashDays != nil {
+		doc["trash_days"] = *p.TrashDays
+	}
+	if !p.Logs.Empty() {
+		doc["logs"] = p.Logs
+	}
+	if p.IdleDays != nil {
+		doc["idle_days"] = *p.IdleDays
+	}
+	return doc
 }
 
 func isPreview(env string) bool { return strings.HasPrefix(env, "pr-") || app.IsBranchPreviewEnv(env) }

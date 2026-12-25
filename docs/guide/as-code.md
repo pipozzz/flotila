@@ -2,6 +2,9 @@
 
 A project can live in a file in git: export it, change it, plan, apply
 (or let flotila apply each push: [GitOps](/guide/gitops)).
+One app, database or env group at a time: **Show as code** in its form
+prints it as `flotila.yaml`, CLI, curl and Terraform
+([Show as code](/guide/ui#show-as-code)).
 The same binary is the client (sign in with `flotila login`, see
 [Command line](/guide/cli), or set the environment):
 

@@ -1963,6 +1963,20 @@ replica per build; one line in `build_failed` notifications, a card above a
 failed build's log `BuildExplain.svelte`, `flotila deploy -wait`, `flotila
 builds [BUILD]`, MCP `build_explain`; `server/buildexplain.go`,
 `cmd/flotila/builds.go`, docs/guide/builds.md#when-a-build-fails).
+docs/guide/cli.md#running-locally-against-the-app-s-databases); show as code
+(#789: `POST /api/as-code` (deployer, changes nothing) `{kind, id, spec}`:
+a saved app/database/project by id (read only when the caller sees the
+project) or a form's body (also env_group, alert_rule, check) → `yaml`
+(the export's shape via `canonApp`/`canonDB`/`projectDoc`, wrapped in the
+project's own settings so apply changes nothing else), `cli` (plan/apply,
+`env set`), `curl` (PUT with `$FLOTILA_TOKEN`), `terraform` (provider
+resources, HCL printed by hand); secrets never printed: env values
+`${NAME}` in the file (the CLI's interpolation), null when saved or kept
+(a form that omits env: the saved keys), `<set me>` in commands, sensitive
+variables in Terraform, references kept; typed basic auth passwords like env values, secret
+files/headers/bodies and tokens dropped (`scrubSecrets`);
+`ShowAsCode.svelte` in the six forms and the app/database "⋯" menus,
+`asCodeMock`; `server/ascode.go`, docs/guide/ui.md#show-as-code).
 
 What is planned next: the open GitHub issues.
 

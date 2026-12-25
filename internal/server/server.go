@@ -221,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/import/render", s.need(V, s.idempotent(s.importRender)))
 	mux.HandleFunc("POST /api/import/kubernetes", s.need(V, s.idempotent(s.importKubernetes))) // Kubernetes manifests → flotila.yaml
 	mux.HandleFunc("POST /api/import/dotenv", s.needAny(V, s.importDotenv))
+	mux.HandleFunc("POST /api/as-code", s.needAny(D, s.showAsCode)) // a form's record (or a saved app, database, project) as flotila.yaml, CLI, curl and Terraform (changes nothing)
 	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
 	mux.HandleFunc("GET /api/apps/{name}/cron/{cron}/runs", s.need(V, s.getCronRuns))
 	mux.HandleFunc("GET /api/apps/{name}/scan", s.need(V, s.getAppScan))

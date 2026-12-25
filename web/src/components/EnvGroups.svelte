@@ -7,6 +7,7 @@
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import ShowAsCode from './ShowAsCode.svelte'
   import Field from './form/Field.svelte'
   import EnvImport from './EnvImport.svelte'
   import { api } from '../lib/api.js'
@@ -68,14 +69,25 @@
     ed.rows.splice(i, ed.rows[i].k || ed.rows[i].v ? 0 : 1, ...rows)
   }
 
+  function groupBody() {
+    const body = { description: ed.description.trim() }
+    if (ed.mode === 'replace') body.env = Object.fromEntries(ed.rows.filter((r) => r.k).map((r) => [r.k, r.v]))
+    if (ed.mode === 'clear') body.env = {}
+    return body
+  }
+  // Show as code: kept values as null (the file keeps them).
+  const codeBody = () => {
+    const b = groupBody()
+    if (ed.mode === 'keep') b.env = Object.fromEntries((ed.keys ?? []).map((k) => [k, null]))
+    return b
+  }
+
   async function save(e) {
     e?.preventDefault()
     tried = true
     if (Object.keys(errs).length) return
     saving = true
-    const body = { description: ed.description.trim() }
-    if (ed.mode === 'replace') body.env = Object.fromEntries(ed.rows.filter((r) => r.k).map((r) => [r.k, r.v]))
-    if (ed.mode === 'clear') body.env = {}
+    const body = groupBody()
     try {
       const r = await api.putEnvGroup(project, ed.name, ed.environment, body)
       toast(`${ed.isNew ? 'Created' : 'Saved'} ${ed.name}${r.rollout ? ' · redeploying the apps that take it' : ''}`)
@@ -192,6 +204,7 @@
     {/if}
   {/snippet}
   {#snippet footer()}
+    {#if ed}<ShowAsCode kind="env_group" id={() => [project, ed.environment, ed.name].filter(Boolean).join('/')} spec={codeBody} class="btn-ghost mr-auto" />{/if}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="submit" form="eg-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : ed?.isNew ? 'Create' : 'Save'}</button>
   {/snippet}

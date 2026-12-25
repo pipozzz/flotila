@@ -8,6 +8,7 @@
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
   import Icon from '../components/Icon.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
+  import ShowAsCode from '../components/ShowAsCode.svelte'
   import ReviewChanges from '../components/ReviewChanges.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
@@ -2727,7 +2728,8 @@
       {:else}
         <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : mode === 'follow' ? "Saving deploys that app's current build." : mode === 'upload' ? 'Saving creates the app; the first upload builds and deploys it.' : 'Saving deploys the app (rolling update).'}</span>
       {/if}
-      <a href={back} class="btn-ghost ml-auto">Cancel</a>
+      <ShowAsCode kind="app" id={() => id ?? `${where.project}--${where.environment}--${name}`} spec={body} class="btn-ghost ml-auto" />
+      <a href={back} class="btn-ghost">Cancel</a>
       <button type="submit" class="btn-primary h-9 px-4 max-sm:flex-1" disabled={saving}>
         <Icon name="rocket" class="size-3.5" />{saving ? (savingStep || 'Saving…') : editing && !newDb ? 'Review and deploy' : editing ? 'Save and deploy' : 'Create and deploy'}
       </button>
