@@ -1938,13 +1938,13 @@ function retentionMock(method, p, body) {
 }
 
 // Platform jobs re-rendered after the upgrade to the mock's version.
-let rerenderRun = { version: 'v0.9.0', last: new Date(Date.now() - 3 * 3600e3).toISOString(), jobs: 14, current: 9,
+let rerenderRun = { version: 'dev', last: new Date(Date.now() - 3 * 3600e3).toISOString(), jobs: 14, current: 9,
   updated: ['flotila-backup-shop--production--db', 'flotila-backup-shop--production--cache', 'flotila-drill-shop--production--db', 'flotila-backup-shop--staging--db', 'flotila-wal-shop--production--db'],
   skipped: [], failed: [] }
 function rerenderMock(method) {
   if (method === 'POST') rerenderRun = { ...rerenderRun, last: new Date().toISOString(), by: 'admin', current: rerenderRun.jobs, updated: [], skipped: [], failed: [] }
   const r = rerenderRun
-  return { version: 'v0.9.0', done: !r.skipped.length && !r.failed.length, last_run: structuredClone(r) }
+  return { version: 'dev', done: !r.skipped.length && !r.failed.length, last_run: structuredClone(r) }
 }
 
 // Backup repositories: checks and key rotation. The primary's checks pass
@@ -3574,7 +3574,7 @@ const oversubHint = 'nomad operator scheduler set-config -memory-oversubscriptio
 // optional parts are not set up, so the sidebar leaves their pages out.
 const freshMock = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')
 const sysState = {
-  version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
+  version: 'dev', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   backup_repository: !noBackupsDemo,
   features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',

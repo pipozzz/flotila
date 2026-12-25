@@ -1,3 +1,4 @@
+import { plural } from './plural.js'
 // A service's or sidecar's container block (app/container.go) in the app
 // form: the form state, the body sent, a quick check and a summary for chips.
 
@@ -124,7 +125,7 @@ export function containerSummary(c) {
   if (c.shm_size_mb) out.push(`shm ${c.shm_size_mb} MB`)
   if (c.tmpfs?.length) out.push(`${c.tmpfs.length} tmpfs`)
   if (c.ulimits && Object.keys(c.ulimits).length) out.push(Object.entries(c.ulimits).map(([k, v]) => `${k} ${v}`).join(', '))
-  if (c.extra_hosts?.length) out.push(`${c.extra_hosts.length} host${c.extra_hosts.length > 1 ? 's' : ''}`)
+  if (c.extra_hosts?.length) out.push(`${plural(c.extra_hosts.length, 'host')}`)
   if (c.hostname) out.push(`hostname ${c.hostname}`)
   return out.join(' · ')
 }

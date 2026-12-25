@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // The second backup repository (admin, PUT /api/backups/copy): databases
   // with "Copy to the second repository" store each backup there too.
   import ErrorState from './ErrorState.svelte'
@@ -60,7 +61,7 @@
     <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-[13px]">
       <span class="mono min-w-0 flex-1 break-all">{c.repository}</span>
       {#if c.access_key_id}<span class="text-muted">key <span class="mono">{c.access_key_id}</span>{c.region ? ` · ${c.region}` : ''}</span>{/if}
-      <span class="text-muted">{c.databases.length ? `${c.databases.length} database${c.databases.length === 1 ? '' : 's'} copy to it` : 'No database copies to it yet'}</span>
+      <span class="text-muted">{c.databases.length ? `${plural(c.databases.length, 'database')} copy to it` : 'No database copies to it yet'}</span>
       {#if !c.databases.length}<button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={remove}>Remove</button>{/if}
     </div>
     {#if c.databases.length}

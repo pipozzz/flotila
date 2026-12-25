@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Project settings: the weekly or daily digest (deploys, alerts, uptime,
   // SLOs, cost, what expires) sent to notification channels; a preview
   // and Send now.
@@ -58,7 +59,7 @@
     sending = true
     try {
       const r = await api.sendDigest(p.name)
-      toast(r.errors?.length ? `Sent to ${r.sent}; failed: ${r.errors.join('; ')}` : `Digest sent to ${r.sent} channel${r.sent === 1 ? '' : 's'}`, r.errors?.length ? 'bad' : 'ok', 6000)
+      toast(r.errors?.length ? `Sent to ${r.sent}; failed: ${r.errors.join('; ')}` : `Digest sent to ${plural(r.sent, 'channel')}`, r.errors?.length ? 'bad' : 'ok', 6000)
     } catch (x) { toast(x.message, 'bad', 6000) } finally { sending = false }
   }
 </script>

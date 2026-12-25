@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Central logs: search every app's and database's output (and, for
   // admins, the platform's) by project, environment, app, service, level,
   // text, time and trace ID; or follow new lines live. Lines that carry a
@@ -162,7 +163,7 @@
 
     <div class="card mt-4 overflow-hidden">
       <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-[12px] text-faint">
-        <span>{entries.length} line{entries.length === 1 ? '' : 's'}{more ? ' (more below)' : ''}</span>
+        <span>{plural(entries.length, 'line')}{more ? ' (more below)' : ''}</span>
         {#if f.trace}
           <span class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-muted">trace <a class="mono text-info hover:underline" href={href.traces({ trace: f.trace })}>{f.trace.slice(0, 16)}…</a>
             <button type="button" class="text-faint hover:text-ink" aria-label="Clear the trace filter" onclick={() => { f.trace = ''; search() }}>×</button></span>

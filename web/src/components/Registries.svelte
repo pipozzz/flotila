@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Registry credentials (admin): pull credentials per registry host, used
   // by every app whose image is on that host and by image watches.
   import Skeleton from './Skeleton.svelte'
@@ -39,7 +40,7 @@
     if (ed.password) body.password = ed.password
     try {
       const r = await api.putRegistry(ed.host.trim(), body)
-      toast(`${ed.isNew ? 'Added' : 'Saved'} ${r.host}${r.apps ? ` · ${r.apps} app${r.apps === 1 ? '' : 's'} updated` : ''}`)
+      toast(`${ed.isNew ? 'Added' : 'Saved'} ${r.host}${r.apps ? ` · ${plural(r.apps, 'app')} updated` : ''}`)
       open = false
       load()
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
@@ -68,7 +69,7 @@
         <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name="box" class="size-4" /></span>
         <div class="min-w-0 flex-1 basis-56">
           <p class="mono text-[13.5px] font-medium">{r.host}</p>
-          <p class="mt-0.5 truncate text-[12px] text-faint">{r.username} · {r.apps ? `${r.apps} app${r.apps === 1 ? '' : 's'}` : 'no apps yet'}</p>
+          <p class="mt-0.5 truncate text-[12px] text-faint">{r.username} · {r.apps ? `${plural(r.apps, 'app')}` : 'no apps yet'}</p>
         </div>
         <div class="ml-auto flex items-center gap-1">
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEdit(r)}><Icon name="key" class="size-3.5" />Edit</button>

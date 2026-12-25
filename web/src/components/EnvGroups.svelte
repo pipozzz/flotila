@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Env groups of a project: shared variables apps take by name (one secret,
   // many apps). A group is for every environment or for one; values are
   // write-only. Saving a group redeploys the apps whose env changed.
@@ -26,7 +27,6 @@
   $effect(() => { project; load() })
 
   const segRe = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
-  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
   const shortApp = (id) => id.split('--').slice(1).join('/')
 
   let open = $state(false)

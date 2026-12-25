@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Backup repositories (admin, Components page): the periodic restic
   // check of each repository (settings, Check now, recent runs) and key
   // rotation (progress, the new password shown once).
@@ -167,7 +168,7 @@
                     <Icon name={i < at ? 'check' : i === at ? 'rotate' : 'clock'} class="size-3 {i === at ? 'animate-spin' : ''}" />{label}{i < at ? ' (done)' : i === at ? ' (now)' : ''}
                   </li>
                 {/each}
-                {#if k.status === 'draining' && k.waiting?.length}<li class="mt-1 text-faint">Waiting for {k.waiting.length} job{k.waiting.length === 1 ? '' : 's'} started with the old password: <span class="mono" title={k.waiting.join('\n')}>{k.waiting[0]}{k.waiting.length > 1 ? ` +${k.waiting.length - 1}` : ''}</span></li>{/if}
+                {#if k.status === 'draining' && k.waiting?.length}<li class="mt-1 text-faint">Waiting for {plural(k.waiting.length, 'job')} started with the old password: <span class="mono" title={k.waiting.join('\n')}>{k.waiting[0]}{k.waiting.length > 1 ? ` +${k.waiting.length - 1}` : ''}</span></li>{/if}
                 {#if k.error}<li class="mt-1 text-bad">{k.error} <span class="text-faint">(retried{k.attempts ? `, ${k.attempts} failed` : ''})</span></li>{/if}
               </ol>
             {:else if k?.status === 'failed' && k.error}

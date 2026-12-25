@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Project settings: the project's apps by security score (GET
   // /api/projects/{p}/security, #678), lowest first, with what fails;
   // each app links to its checklist on the Security tab.
@@ -39,7 +40,7 @@
   {:else if !r.apps.length}
     <p class="mt-4 text-[13px] text-muted">No apps here yet.</p>
   {:else}
-    <p class="mt-4 text-[13px]">Average <strong class="tabular-nums">{r.score}</strong> of 100 (<span class="rounded px-1.5 py-0.5 text-[12px] font-semibold {gradeTone(r.grade)}">{r.grade}</span>) over {r.apps.length} app{r.apps.length === 1 ? '' : 's'}.</p>
+    <p class="mt-4 text-[13px]">Average <strong class="tabular-nums">{r.score}</strong> of 100 (<span class="rounded px-1.5 py-0.5 text-[12px] font-semibold {gradeTone(r.grade)}">{r.grade}</span>) over {plural(r.apps.length, 'app')}.</p>
     <div class="mt-3 overflow-x-auto rounded-lg border border-line">
       <table class="w-full text-[13px]">
         <thead class="bg-surface-2 text-left text-[12px] text-muted">

@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // System (admin): build version, data schema, migration history and the
   // backups taken before each migration, with restore (to go back to an
   // older release after an upgrade); GitHub connections; registry credentials; edge DNS.
@@ -80,7 +81,7 @@
     {#if result}
       <section role="status" class="card mt-6 border-ok/40 p-5" aria-labelledby="h-res">
         <h2 id="h-res" class="flex items-center gap-2 text-[14px] font-semibold"><span class="text-ok"><Icon name="check" /></span>Restored {result.backup}</h2>
-        <p class="mt-1 text-[13px] text-muted">{result.restored} record{result.restored === 1 ? '' : 's'} put back; the data is at schema v{result.schema}.</p>
+        <p class="mt-1 text-[13px] text-muted">{plural(result.restored, 'record')} put back; the data is at schema v{result.schema}.</p>
         {#if result.kept?.length}
           <p class="mt-3 text-[13px]">Created after the backup, so kept as they are ({result.kept.length}). Check them: they may not fit the older data.</p>
           <ul class="mono mt-2 max-h-48 space-y-0.5 overflow-y-auto rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-[12px] text-muted">

@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // One watch: its apps from the last check (current image → newest tag),
   // check now, dry run (anyone), retry failed rollouts, edit, delete.
   import ErrorState from '../components/ErrorState.svelte'
@@ -45,7 +46,7 @@
       if (mode === 'dry') { dry = r; return }
       dry = null; w = r
       const started = (r.apps ?? []).filter((a) => a.status === 'rollout' && a.detail?.endsWith('started')).length
-      toast(started ? `Started a rollout for ${started} app${started === 1 ? '' : 's'}` : r.last_error ? 'Checked, with errors' : 'Checked', r.last_error ? 'bad' : 'ok')
+      toast(started ? `Started a rollout for ${plural(started, 'app')}` : r.last_error ? 'Checked, with errors' : 'Checked', r.last_error ? 'bad' : 'ok')
     } catch (e) { error = e.message } finally { busy = '' }
   }
   async function del() {

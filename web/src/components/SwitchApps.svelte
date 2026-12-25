@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   import { untrack } from 'svelte'
   // Point the environment's apps that use another database (links,
   // ${{db.KEY}} references, the environment's env groups) at this one.
@@ -26,7 +27,7 @@
     try {
       result = await api.switchDB(id, from)
       const errs = Object.keys(result.errors ?? {}).length
-      toast(errs ? `${errs} app${errs === 1 ? '' : 's'} could not be switched` : result.apps.length ? `${result.apps.length} app${result.apps.length === 1 ? '' : 's'} now use ${name}` : `No app used ${splitId(from).name}`, errs ? 'bad' : undefined, errs ? 8000 : undefined)
+      toast(errs ? `${plural(errs, 'app')} could not be switched` : result.apps.length ? `${plural(result.apps.length, 'app')} now use ${name}` : `No app used ${splitId(from).name}`, errs ? 'bad' : undefined, errs ? 8000 : undefined)
       open = false
       await refresh()
       done?.()
@@ -58,7 +59,7 @@
 <Modal bind:open wide title="Point apps at {name}?">
   {#snippet children()}
     <div class="grid gap-3 text-ink">
-      <p class="text-[13px]">Apps of {here.project} / {here.environment} that use <b class="mono">{splitId(from).name}</b> switch to <b class="mono">{name}</b> and redeploy. {linked.length} app{linked.length === 1 ? '' : 's'} in this environment.</p>
+      <p class="text-[13px]">Apps of {here.project} / {here.environment} that use <b class="mono">{splitId(from).name}</b> switch to <b class="mono">{name}</b> and redeploy. {plural(linked.length, 'app')} in this environment.</p>
       <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>Writes made to {splitId(from).name} from now until the apps restart are not in {name}. {splitId(from).name} itself stays; delete it once you no longer need it.</span></p>
     </div>
   {/snippet}

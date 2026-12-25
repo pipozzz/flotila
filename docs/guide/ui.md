@@ -89,6 +89,18 @@ links from elsewhere (an app's env groups, a license policy, an
 environment's schedule) land on the card. The command palette finds every
 section and card by name: type "Freezes", "Budget" or "Webhooks".
 
+## The Overview
+
+The headline counts what needs your attention: apps and databases that are
+down or degraded. Below it, one line lists every app and database not
+running normally by state ("1 degraded · 1 deploying · 2 asleep"), and the
+**Fleet status** list shows the same ones in three groups: *Needs
+attention*, *In progress* (deploying, awaiting a build, restoring) and
+*Asleep, stopped or paused* (on purpose). The bars under the healthy apps
+and databases are red when one is down, amber when one is degraded, blue
+while changes are under way and green otherwise; the instances bar is green
+when every desired instance runs.
+
 ## First run and the empty Overview
 
 While nobody has an account, the sign-in page opens on the install token;

@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // The action bar of the apps selected in a list: one action on all of
   // them (POST /api/apps/bulk). Each app goes through its own route as the
   // signed-in user, so a protected environment holds it as an approval and
@@ -55,7 +56,7 @@
     try {
       result = await api.bulkApps(body())
       const s = result.summary ?? {}
-      toast(s.failed ? `${s.failed} of ${result.results.length} app(s) failed` : s['pending approval'] ? `${s['pending approval']} app(s) wait for an approval` : `${action.label}: ${s.done} app(s) done`, s.failed ? 'bad' : 'ok')
+      toast(s.failed ? `${s.failed} of ${plural(result.results.length, 'app')} failed` : s['pending approval'] ? `${plural(s['pending approval'], 'app')} wait for an approval` : `${action.label}: ${plural(s.done, 'app')} done`, s.failed ? 'bad' : 'ok')
       refresh()
     } catch (x) { toast(x.message, 'bad') } finally { busy = false }
   }

@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // The cluster's build image retention: how many of the newest build
   // images each app keeps (unless its source.keep_images says), on or off,
   // what the last hourly run deleted, and Run now.
@@ -35,7 +36,7 @@
     try {
       const r = await api.runImageRetention()
       st = { ...st, last_run: r }
-      toast(r.error ? `Retention ran with errors: ${r.error}` : `Retention deleted ${r.deleted} image${r.deleted === 1 ? '' : 's'}`, r.error ? 'bad' : 'ok')
+      toast(r.error ? `Retention ran with errors: ${r.error}` : `Retention deleted ${plural(r.deleted, 'image')}`, r.error ? 'bad' : 'ok')
     } catch (e) { error = e.message } finally { busy = '' }
   }
 </script>

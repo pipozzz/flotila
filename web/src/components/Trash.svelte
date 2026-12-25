@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Project settings: the trash. A deleted app or database stays here for
   // the project's trash_days (default 7, 0: deletes are final): stopped,
   // its record, env, files, volumes and backups kept. Restore brings it
@@ -29,7 +30,7 @@
     const n = Number(days)
     if (!(Number.isInteger(n) && n >= 0 && n <= 90)) { toast('Trash: 0-90 days', 'bad'); return }
     saving = true
-    try { await save(n, n === 0 ? 'Deletes are final now (no trash)' : `Deleted apps and databases stay ${n} day${n === 1 ? '' : 's'} in the trash`) }
+    try { await save(n, n === 0 ? 'Deletes are final now (no trash)' : `Deleted apps and databases stay ${plural(n, 'day')} in the trash`) }
     catch (x) { toast(x.message, 'bad', 6000) } finally { saving = false }
   }
 

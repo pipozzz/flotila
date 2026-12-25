@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Cluster → Volumes (admin): each node's disk against the volumes on it
   // and their growth, the largest volumes, and "measure now".
   import ErrorState from './ErrorState.svelte'
@@ -49,7 +50,7 @@
                 <p class="mt-0.5 text-[11.5px] text-faint">{bytes(d.free_bytes)} free of {bytes(d.total_bytes)}</p>
               {:else}<span class="text-faint">—</span>{/if}
             </td>
-            <td class="px-5 py-3 tabular-nums">{bytes(d.volume_bytes)}<p class="text-[11.5px] text-faint">{d.volumes} volume{d.volumes === 1 ? '' : 's'}</p></td>
+            <td class="px-5 py-3 tabular-nums">{bytes(d.volume_bytes)}<p class="text-[11.5px] text-faint">{plural(d.volumes, 'volume')}</p></td>
             <td class="px-5 py-3 tabular-nums">
               {#if d.growth_per_day > 0}<span class="text-warn">+{bytes(d.growth_per_day)} a day</span>{:else}<span class="text-muted">flat</span>{/if}
               {#if d.days_to_full != null}<p class="text-[11.5px] {d.days_to_full < 14 ? 'text-bad' : 'text-faint'}">full in about {Math.round(d.days_to_full)} days</p>{/if}

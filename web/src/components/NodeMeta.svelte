@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Cluster → a node's meta (admin): the agent's configuration keys and
   // those set through Nomad's node meta API, edited here. Placement spreads
   // services over a meta key (placement.spread). Keys flotila_* (edge, edge
@@ -166,6 +167,6 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="button" class="btn-primary" onclick={save} disabled={!view || !count || saving || invalid || (reservedTouched.length > 0 && !confirmed)}
-      title={reservedTouched.length && !confirmed ? 'Confirm the reserved keys first' : ''}>{saving ? 'Saving…' : count ? `Save ${count} change${count === 1 ? '' : 's'}` : 'Save'}</button>
+      title={reservedTouched.length && !confirmed ? 'Confirm the reserved keys first' : ''}>{saving ? 'Saving…' : count ? `Save ${plural(count, 'change')}` : 'Save'}</button>
   {/snippet}
 </Modal>

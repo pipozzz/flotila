@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Import a .env file into an app's env or an env group: paste or pick a
   // file, preview (the server parses it and compares key names with what is
   // stored: added, changed, unchanged; values never come back), then one
@@ -50,7 +51,7 @@
       const r = target.app
         ? await api.importAppEnv(target.app, text, removeMissing, target.service)
         : await api.importGroupEnv(target.project, target.group, target.environment ?? '', text, removeMissing)
-      toast(`Imported ${changes} change${changes === 1 ? '' : 's'}${target.app ? '; deploying' : r?.rollout ? ' · redeploying the apps that take the group' : ''}`)
+      toast(`Imported ${plural(changes, 'change')}${target.app ? '; deploying' : r?.rollout ? ' · redeploying the apps that take the group' : ''}`)
       open = false
       onapplied()
     } catch (err) {
@@ -77,7 +78,7 @@
       {#if preview}
         <div class="rounded-lg border border-line p-3 {stale ? 'opacity-60' : ''}" aria-live="polite">
           {#if stale}<p class="mb-2 text-[12px] text-warn">The text changed: preview again.</p>{/if}
-          <p class="text-[12.5px] text-muted">{preview.keys.length} variable{preview.keys.length === 1 ? '' : 's'}: <span class="text-ok">{counts.added} new</span>, <span class="text-warn">{counts.changed} changed</span>, {counts.unchanged} unchanged</p>
+          <p class="text-[12.5px] text-muted">{plural(preview.keys.length, 'variable')}: <span class="text-ok">{counts.added} new</span>, <span class="text-warn">{counts.changed} changed</span>, {counts.unchanged} unchanged</p>
           {#if preview.keys.length}
             <ul class="mt-2 flex flex-wrap gap-1">
               {#each preview.keys as k (k.key)}<li class="chip mono !text-[11px] {tone[k.status] ?? ''}" title="line {k.line}{k.status ? ` · ${k.status}` : ''}">{mark[k.status] ?? ''}{k.key}</li>{/each}
@@ -95,7 +96,7 @@
           {#if preview.missing?.length}
             <label class="mt-3 flex items-start gap-2 text-[12.5px]">
               <input type="checkbox" class="mt-0.5" bind:checked={removeMissing} />
-              <span>Also remove the {preview.missing.length} variable{preview.missing.length === 1 ? '' : 's'} not in the file:
+              <span>Also remove the {plural(preview.missing.length, 'variable')} not in the file:
                 {#each preview.missing as k, i (k)}<span class="mono {removeMissing ? 'text-bad line-through' : ''}">{k}</span>{i < preview.missing.length - 1 ? ', ' : ''}{/each}</span>
             </label>
           {/if}
@@ -109,7 +110,7 @@
     {#if !preview || stale}
       <button type="submit" form="envimp-form" class="btn-primary" disabled={busy || !text.trim()}>{busy ? 'Reading…' : 'Preview'}</button>
     {:else}
-      <button type="button" class="btn-primary" disabled={busy || !canApply} onclick={apply}>{busy ? 'Importing…' : `Import ${changes} change${changes === 1 ? '' : 's'}`}</button>
+      <button type="button" class="btn-primary" disabled={busy || !canApply} onclick={apply}>{busy ? 'Importing…' : `Import ${plural(changes, 'change')}`}</button>
     {/if}
   {/snippet}
 </Modal>

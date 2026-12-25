@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import { untrack, tick } from 'svelte'
@@ -2334,7 +2335,7 @@
                         <select id="s{s.key}-pool" class="input min-w-0 flex-1" bind:value={s.pl.pool}>
                           <option value="">default</option>
                           {#each pools.filter((p) => p.name !== 'default').concat(s.pl.pool && !pools.some((p) => p.name === s.pl.pool) ? [{ name: s.pl.pool, ready: 0 }] : []) as p (p.name)}
-                            <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}{p.autoscaling_groups ? ' + autoscaling' : ''}</option>
+                            <option value={p.name}>{p.name} · {plural(p.ready, 'node')}{p.autoscaling_groups ? ' + autoscaling' : ''}</option>
                           {/each}
                         </select>
                         {#if s.pl.pool}

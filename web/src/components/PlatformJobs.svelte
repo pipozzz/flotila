@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Platform jobs (admin, Components page): the backup, drill and WAL jobs
   // flotila renders from database and app records, re-registered once per
   // control-plane version when this release renders them otherwise. The
@@ -23,7 +24,7 @@
     try {
       st = await api.runRerender()
       const n = st.last_run.updated.length
-      toast(st.last_run.failed.length ? `${st.last_run.failed.length} jobs could not be re-rendered` : n ? `${n} job${n === 1 ? '' : 's'} re-registered` : 'Every platform job is current', st.last_run.failed.length ? 'bad' : 'ok')
+      toast(st.last_run.failed.length ? `${st.last_run.failed.length} jobs could not be re-rendered` : n ? `${plural(n, 'job')} re-registered` : 'Every platform job is current', st.last_run.failed.length ? 'bad' : 'ok')
     } catch (e) { error = e.message } finally { busy = false }
   }
   const r = $derived(st?.last_run)

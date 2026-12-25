@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Compare two environments of a project app by app (matched by name)
   // and database by database, and promote apps from one to the other:
   // the source's image, optionally the services' cpu and memory and the
@@ -65,7 +66,7 @@
       result = await api.promote(project, body(false))
       const r = result.results ?? []
       const failed = r.filter((x) => x.status === 'failed').length, held = r.filter((x) => x.status === 'pending approval').length
-      toast(failed ? `${failed} app(s) failed` : held ? `${held} app(s) wait for an approval` : `Promoted to ${to}`, failed ? 'bad' : 'ok')
+      toast(failed ? `${plural(failed, 'app')} failed` : held ? `${plural(held, 'app')} wait for an approval` : `Promoted to ${to}`, failed ? 'bad' : 'ok')
       await load()
     } catch (x) { toast(x.message, 'bad') } finally { busy = false }
   }

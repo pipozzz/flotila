@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Uptime: HTTP/TCP checks run by the control plane, and public status
   // pages built from them.
   import EmptyState from '../components/EmptyState.svelte'
@@ -142,7 +143,7 @@
           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
             <a href={href.statusPage(p.name)} class="min-w-0 flex-1">
               <span class="block font-medium hover:text-accent">{p.title} <span class="font-normal text-faint">· {p.project}</span>{#if p.access && p.access !== 'public'}<span class="ml-2 inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 align-middle text-[11px] font-normal text-muted"><Icon name="lock" class="size-3" />{p.access === 'password' ? 'Password' : 'Sign-in'}</span>{/if}</span>
-              <span class="text-[12px] text-faint">{p.components.length} component{p.components.length === 1 ? '' : 's'}{open ? ` · ${open} open incident${open === 1 ? '' : 's'}` : ''}</span>
+              <span class="text-[12px] text-faint">{plural(p.components.length, 'component')}{open ? ` · ${open} open incident${open === 1 ? '' : 's'}` : ''}</span>
             </a>
             <a href={publicURL(p)} target="_blank" rel="noopener" class="mono inline-flex items-center gap-1 text-[12px] text-muted hover:text-accent">{publicURL(p).replace(/^https?:\/\//, '')}<Icon name="external" class="size-3" /></a>
           </li>

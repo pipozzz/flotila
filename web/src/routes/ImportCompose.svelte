@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Import from docker-compose, Heroku (Procfile + app.json), a Render
   // Blueprint (render.yaml) or Kubernetes manifests: paste or upload the files, pick the project
   // and environment, convert (server side, changes nothing), read the
@@ -359,7 +360,7 @@ spec:
       <section class="card overflow-hidden" aria-labelledby="h-warn">
         <div class="flex items-center gap-2 border-b border-line px-5 py-3">
           <span class={result.warnings.length ? 'text-warn' : 'text-ok'}><Icon name={result.warnings.length ? 'alert' : 'check'} class="size-4" /></span>
-          <h2 id="h-warn" class="text-[14px] font-semibold">{result.warnings.length ? `${result.warnings.length} warning${result.warnings.length === 1 ? '' : 's'}` : 'Converted without warnings'}</h2>
+          <h2 id="h-warn" class="text-[14px] font-semibold">{result.warnings.length ? `${plural(result.warnings.length, 'warning')}` : 'Converted without warnings'}</h2>
           <span class="ml-auto text-[12px] text-faint">what was dropped or changed</span>
         </div>
         {#if result.warnings.length}

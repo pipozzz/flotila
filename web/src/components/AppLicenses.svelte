@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // An app's Security tab, below the vulnerabilities: the licenses of the
   // packages in its image (from the SBOM image scanning keeps) and what the
   // license rules of the guardrail policies say about each package.
@@ -68,7 +69,7 @@
       {#if chips.length}
         <div class="flex flex-wrap gap-1.5 px-4 py-3">
           {#each chips as c (c.license)}
-            <button type="button" class="chip mono max-w-72 truncate {q === c.license ? '!border-accent !text-ink' : ''}" title="{c.license}: {c.packages} package{c.packages === 1 ? '' : 's'} (show them)" onclick={() => { q = q === c.license ? '' : c.license; open = true }}>{c.license} <span class="text-faint">{c.packages}</span></button>
+            <button type="button" class="chip mono max-w-72 truncate {q === c.license ? '!border-accent !text-ink' : ''}" title="{c.license}: {plural(c.packages, 'package')} (show them)" onclick={() => { q = q === c.license ? '' : c.license; open = true }}>{c.license} <span class="text-faint">{c.packages}</span></button>
           {/each}
           {#if v.licenses.length > 12}<button type="button" class="btn-ghost h-7 px-2 text-[12px]" onclick={() => (allChips = !allChips)}>{allChips ? 'Fewer' : `+${v.licenses.length - 12} more`}</button>{/if}
         </div>

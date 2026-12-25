@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Import from an external database by URL (POST /api/dbs/{id}/import):
   // the import in progress with its output, the finished ones with row
   // counts per table, and the dialog that starts one (the project's
@@ -155,7 +156,7 @@
                 <span class="text-faint">{took(r)}</span>
                 <span class="text-faint">by {r.by}</span>
                 {#if r.backup}<span class="text-faint">backed up first</span>{/if}
-                {#if r.tables?.length}<span class="text-faint">{r.tables.length} table{r.tables.length === 1 ? '' : 's'}</span>{/if}
+                {#if r.tables?.length}<span class="text-faint">{plural(r.tables.length, 'table')}</span>{/if}
               </div>
               <p class="mono mt-1 truncate text-[12px] text-muted" title={r.source}>{r.source}</p>
               {#if r.reason}<p class="mt-1.5 text-[12.5px] {r.status === 'failed' ? 'text-bad' : r.status === 'succeeded' ? 'text-warn' : 'text-muted'}">{r.reason}</p>{/if}

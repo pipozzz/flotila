@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Project settings: stale secret reminders. Env keys of the project's
   // apps and env groups that match the patterns and have not changed for
   // max_age_days are listed here, marked on the app's env card, alerted
@@ -77,7 +78,7 @@
   {#if err}<ErrorState error={err} retry={load} what="the secret ages" compact class="mt-3" />{/if}
   {#if rep?.configured}
     <div class="mt-4 border-t border-line pt-3">
-      <p class="text-[12.5px] {rep.stale ? 'text-warn' : 'text-muted'}">{rep.stale ? `${rep.stale} key${rep.stale === 1 ? '' : 's'} older than ${rep.max_age_days} days` : `No secret is older than ${rep.max_age_days} days.`}</p>
+      <p class="text-[12.5px] {rep.stale ? 'text-warn' : 'text-muted'}">{rep.stale ? `${plural(rep.stale, 'key')} older than ${rep.max_age_days} days` : `No secret is older than ${rep.max_age_days} days.`}</p>
       {#if owners.length}
         <ul class="mt-2 grid gap-2">
           {#each owners as o (o.label)}

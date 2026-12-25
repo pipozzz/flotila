@@ -7,7 +7,8 @@
   import Copy from '../components/Copy.svelte'
   import { fleet, session, can, inEnv } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
-  import { appHealth, dbHealth, healthTone, dbKind } from '../lib/format.js'
+  import { appHealth, dbHealth, healthTone, healthLabel, dbKind } from '../lib/format.js'
+  import { plural } from '../lib/plural.js'
 
   const instances = $derived(fleet.apps.flatMap((a) => a.services))
   const running = $derived(instances.reduce((n, s) => n + s.running, 0))
@@ -18,7 +19,27 @@
     ...fleet.apps.map((a) => ({ kind: 'app', x: a, h: appHealth(a) })),
     ...fleet.dbs.map((d) => ({ kind: 'db', x: d, h: dbHealth(d) })),
   ].filter((r) => r.h !== 'healthy').toSorted((a, b) => (toneRank[healthTone[a.h]] ?? 3) - (toneRank[healthTone[b.h]] ?? 3)))
-  const bad = $derived(attention.filter((r) => healthTone[r.h] === 'bad' || healthTone[r.h] === 'warn').length)
+  // One source of truth for the headline and the list: the list's groups
+  // (problems first, then changes under way, then what is idle on purpose).
+  const groupOf = (h) => (['bad', 'warn'].includes(healthTone[h]) ? 'problem' : healthTone[h] === 'info' ? 'busy' : 'idle')
+  const groupTitle = { problem: 'Needs attention', busy: 'In progress', idle: 'Asleep, stopped or paused' }
+  const counts = $derived(attention.reduce((c, r) => ({ ...c, [groupOf(r.h)]: c[groupOf(r.h)] + 1 }), { problem: 0, busy: 0, idle: 0 }))
+  const bad = $derived(counts.problem)
+  // "1 degraded · 1 awaiting build · 2 asleep": the list's states in order.
+  const breakdown = $derived.by(() => {
+    const m = new Map()
+    for (const r of attention) m.set(r.h, (m.get(r.h) ?? 0) + 1)
+    return [...m].map(([h, n]) => `${n} ${(healthLabel[h] ?? h).toLowerCase()}`)
+  })
+  const headline = $derived(
+    bad ? `${plural(bad, 'thing needs', 'things need')} your attention.`
+    : counts.busy ? `Nothing is broken; ${plural(counts.busy, 'change is', 'changes are')} under way.`
+    : 'The whole fleet is healthy.')
+  // Stat bars coloured by what is wrong (the number stays the main signal):
+  // red for something down, amber for degraded, blue for changes under way,
+  // green otherwise (asleep, stopped and paused are on purpose).
+  const worst = (hs) => (hs.some((h) => healthTone[h] === 'bad') ? 'bg-bad' : hs.some((h) => healthTone[h] === 'warn') ? 'bg-warn' : hs.some((h) => healthTone[h] === 'info') ? 'bg-info' : 'bg-ok')
+  const instTone = (v, of) => (v >= of ? 'bg-ok' : v / of >= 0.5 ? 'bg-warn' : 'bg-bad')
 
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
@@ -77,18 +98,19 @@
 <div class="animate-rise">
   <p class="text-[13px] text-muted">{greet}, {session.me.name}</p>
   <h1 class="mt-1 text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]" style="text-wrap:balance">
-    {#if bad === 0}The whole fleet is healthy.{:else}{bad} {bad === 1 ? 'thing needs' : 'things need'} your attention.{/if}
+    {headline}
   </h1>
+  {#if attention.length}<p class="mt-1.5 flex flex-wrap gap-x-1.5 text-[13px] text-muted">{#each breakdown as b, i (b)}<span class="whitespace-nowrap">{i ? '· ' : ''}{b}</span>{/each}</p>{/if}
 </div>
 
 {#if can.admin()}<SetupChecklist />{/if}
 
 <div class="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
   {#each [
-    { label: 'Healthy apps', value: healthyApps, of: fleet.apps.length, icon: 'box' },
-    { label: 'Running instances', value: running, of: desired, icon: 'layers' },
-    { label: 'Databases', value: fleet.dbs.filter((d) => dbHealth(d) === 'healthy').length, of: fleet.dbs.length, icon: 'db' },
-    { label: 'Projects', value: fleet.projects.length, of: null, icon: 'grid', sub: `${fleet.projects.reduce((n, p) => n + p.environments.length, 0)} environments` },
+    { label: 'Healthy apps', value: healthyApps, of: fleet.apps.length, icon: 'box', tone: worst(fleet.apps.map(appHealth)) },
+    { label: 'Running instances', value: running, of: desired, icon: 'layers', tone: instTone(running, desired) },
+    { label: 'Databases', value: fleet.dbs.filter((d) => dbHealth(d) === 'healthy').length, of: fleet.dbs.length, icon: 'db', tone: worst(fleet.dbs.map(dbHealth)) },
+    { label: 'Projects', value: fleet.projects.length, of: null, icon: 'grid', sub: plural(fleet.projects.reduce((n, p) => n + p.environments.length, 0), 'environment') },
   ] as s, i}
     <div class="card animate-rise relative overflow-hidden p-4" style="animation-delay:{i * 50}ms">
       <div class="flex items-center justify-between text-muted">
@@ -101,7 +123,7 @@
       </p>
       {#if s.of}
         <div class="mt-3 h-1 overflow-hidden rounded-full bg-surface-3">
-          <div class="h-full rounded-full {s.value < s.of ? 'bg-warn' : 'bg-accent'} transition-[width] duration-700" style="width:{(s.value / s.of) * 100}%"></div>
+          <div class="h-full rounded-full {s.tone} transition-[width] duration-700" style="width:{(s.value / s.of) * 100}%"></div>
         </div>
       {:else}
         <p class="mt-3 text-xs text-faint">{s.sub}</p>
@@ -110,13 +132,13 @@
   {/each}
 </div>
 
-<div class="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+<div class="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
   <section aria-labelledby="h-projects">
     <div class="mb-3 flex items-center justify-between">
       <h2 id="h-projects" class="text-[15px] font-semibold">Projects</h2>
       {#if can.admin()}<NewProject />{/if}
     </div>
-    <div class="grid gap-4 md:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       {#each fleet.projects as p, i (p.name)}
         <article class="card animate-rise group flex flex-col p-0 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-pop" style="animation-delay:{120 + Math.min(i, 8) * 60}ms">
           <a href={href.env(p.name, p.environments[0])} class="flex items-start gap-3 p-4 pb-3">
@@ -132,13 +154,13 @@
               {@const st = envStats(p, e)}
               <li>
                 <a href={href.env(p.name, e)} class="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-surface-2/60">
-                  <span class="w-24 truncate font-medium">{e}</span>
-                  <span class="flex flex-1 gap-[3px]" aria-hidden="true">
+                  <span class="min-w-0 max-w-[55%] shrink truncate font-medium" title={e}>{e}</span>
+                  <span class="flex min-w-0 flex-1 gap-[3px] overflow-hidden" aria-hidden="true">
                     {#each st.hs as h}<span class="h-2 w-3.5 rounded-[3px] {tone[healthTone[h]]}"></span>{/each}
                     {#if !st.hs.length}<span class="text-xs text-faint">empty</span>{/if}
                   </span>
-                  {#if st.apps.some((a) => a.paused)}<span class="chip" title="Paused apps: scaled to 0 until resumed"><Icon name="pause" class="size-3" />{st.apps.filter((a) => a.paused).length} paused</span>{/if}
-                  <span class="text-xs text-faint tabular-nums">{st.apps.length} app · {st.dbs.length} db</span>
+                  {#if st.apps.some((a) => a.paused)}<span class="chip shrink-0" title="Paused apps: scaled to 0 until resumed"><Icon name="pause" class="size-3" />{st.apps.filter((a) => a.paused).length} paused</span>{/if}
+                  <span class="min-w-0 shrink-0 truncate whitespace-nowrap text-xs text-faint tabular-nums" title="{plural(st.apps.length, 'app')} · {plural(st.dbs.length, 'database')}">{plural(st.apps.length, 'app')} · {plural(st.dbs.length, 'database')}</span>
                 </a>
               </li>
             {/each}
@@ -149,7 +171,7 @@
   </section>
 
   <section aria-labelledby="h-attn" class="xl:sticky xl:top-20 xl:self-start">
-    <h2 id="h-attn" class="mb-3 text-[15px] font-semibold">Needs attention</h2>
+    <h2 id="h-attn" class="mb-3 text-[15px] font-semibold">Fleet status</h2>
     <div class="card overflow-hidden">
       {#if attention.length === 0}
         <div class="flex flex-col items-center gap-2 px-6 py-10 text-center">
@@ -158,7 +180,10 @@
         </div>
       {:else}
         <ul class="divide-y divide-line">
-          {#each attentionShown as r (r.x.id)}
+          {#each attentionShown as r, i (r.x.id)}
+            {#if i === 0 || groupOf(attentionShown[i - 1].h) !== groupOf(r.h)}
+              <li class="bg-surface-2/60 px-4 py-1.5 text-[11.5px] font-medium uppercase tracking-wide text-faint">{groupTitle[groupOf(r.h)]} <span class="tabular-nums">{counts[groupOf(r.h)]}</span></li>
+            {/if}
             <li>
               <a href={r.kind === 'app' ? href.app(r.x.id) : href.db(r.x.id)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
                 <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 text-muted"><Icon name={r.kind === 'app' ? 'box' : 'db'} /></span>

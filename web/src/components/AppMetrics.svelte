@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Custom app metrics: what the app's services expose on their metrics
   // endpoint, scraped by the cluster's Prometheus. Saved charts per app, a
   // builder (metric, function, window, service, labels, by) with a
@@ -244,7 +245,7 @@
     <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">{#each [1, 2] as i (i)}<div class="card h-52 animate-pulse"></div>{/each}</div>
   {:else if !data.charts.length}
     <div class="card px-4 py-6 text-center text-[13px] text-faint">
-      No charts yet.{#if names?.names?.length}{' '}The app exposes {names.names.length} metric{names.names.length === 1 ? '' : 's'}{#if can.deploy(id)}: add a chart to follow one{/if}.{:else}{' '}No series in the last day: is the endpoint answering?{/if}
+      No charts yet.{#if names?.names?.length}{' '}The app exposes {plural(names.names.length, 'metric')}{#if can.deploy(id)}: add a chart to follow one{/if}.{:else}{' '}No series in the last day: is the endpoint answering?{/if}
     </div>
   {:else}
     <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">

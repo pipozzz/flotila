@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // CrowdSec at the edge (admin): on/off, how it runs, the addresses blocked
   // now (unblock, block by hand) and the scenarios that fired lately.
   import ErrorState from './ErrorState.svelte'
@@ -100,7 +101,7 @@
       {/if}
       <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 px-5 py-3 text-[12.5px] text-muted">
         <span class="inline-flex items-center gap-1.5 {c.healthy ? 'text-ok' : 'text-warn'}"><Icon name={c.healthy ? 'check' : 'clock'} class="size-3.5" />Local API {c.healthy ? 'healthy' : 'starting'}</span>
-        <span><strong class="text-ink">{c.agents}</strong> of {c.edge_nodes} agent{c.edge_nodes === 1 ? '' : 's'} running</span>
+        <span><strong class="text-ink">{c.agents}</strong> of {plural(c.edge_nodes, 'agent')} running</span>
         <span><strong class="text-ink">{c.decisions ?? 0}</strong> blocked</span>
         <span>community {c.community ? 'on' : 'off'}{c.enroll_key_set ? ' · enrolled in the console' : ''}</span>
         <span class="mono">{c.collections.join(' · ')}</span>

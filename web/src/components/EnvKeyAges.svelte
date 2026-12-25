@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // An app's env keys with when each last changed (from the env history;
   // never values). Keys the project's secrets policy counts as stale are
   // marked: rotate them and set the new value.
@@ -34,5 +35,5 @@
   {:else}<span class="text-[13px] text-faint">None</span>{/each}
 </div>
 {#if stale}
-  <p class="mt-2 text-[12.5px] text-warn"><Icon name="clock" class="mr-1 inline size-3.5" />{stale} secret{stale === 1 ? '' : 's'} unchanged for more than {max} days: rotate {stale === 1 ? 'it' : 'them'} and set the new value.</p>
+  <p class="mt-2 text-[12.5px] text-warn"><Icon name="clock" class="mr-1 inline size-3.5" />{plural(stale, 'secret')} unchanged for more than {max} days: rotate {stale === 1 ? 'it' : 'them'} and set the new value.</p>
 {/if}

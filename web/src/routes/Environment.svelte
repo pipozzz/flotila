@@ -204,7 +204,7 @@
         {/each}
       </svg>
 
-      <div class="relative grid items-start gap-6 md:grid-cols-[auto_minmax(0,1fr)_minmax(220px,280px)] md:gap-x-16 lg:gap-x-24">
+      <div class="relative grid grid-cols-1 items-start gap-6 md:grid-cols-[auto_minmax(0,1fr)_minmax(220px,280px)] md:gap-x-16 lg:gap-x-24">
         <!-- Edge -->
         <div class="hidden md:block md:pt-6">
           {#if edgeApps.length}
@@ -219,7 +219,7 @@
         <!-- Apps -->
         <div>
           <p class="label mb-3">Apps · {apps.length}</p>
-          <ul class="grid gap-4 xl:grid-cols-2">
+          <ul class="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {#each apps as a, i (a.id)}
               {@const h = appHealth(a)}
               <li use:register={a.id} onmouseenter={() => (hover = a.id)} onmouseleave={() => (hover = null)}
