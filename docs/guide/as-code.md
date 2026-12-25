@@ -238,7 +238,7 @@ that shows:
 | --- | --- |
 | Database services (also pgvector, PostGIS, TimescaleDB) and their links: URLs, host/port, user, password and database variables | Data: databases and volumes start empty |
 | Image services as apps, services sharing an image and env as one app | `build:` with a local context: set a pushed image |
-| The first HTTP port, other TCP ports as extra ports | UDP ports, port ranges |
+| The first HTTP port, other TCP ports as extra ports; published UDP ports with `udp_port: auto` (a UDP-only service gets it as its own port) | Port ranges; UDP clients use the edge port the save picks, not the compose number |
 | Named volumes (filled from the image), bind mounts as empty volumes | Config files bind-mounted from the host: add them as [config files](/guide/config-files) |
 | `depends_on`, healthchecks, resources, container options | Services that listen without `ports`/`expose`: give them a port, then the URLs pointing at them become service addresses |
 | URLs of other services as service addresses | Another project's database image (Immich's or Supabase's postgres): flotila runs its own, without what that image adds |

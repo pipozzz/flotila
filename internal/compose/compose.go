@@ -926,6 +926,19 @@ func containerPort(v any) (int, string) {
 	return n, ""
 }
 
+// udpPort is the container port of a UDP port entry ("53:53/udp",
+// {target: 53, protocol: udp}); 0 for a range or a placeholder.
+func udpPort(v any) int {
+	if m, ok := v.(map[string]any); ok {
+		n, _ := strconv.Atoi(str(m["target"]))
+		return n
+	}
+	s, _, _ := strings.Cut(str(v), "/")
+	parts := strings.Split(s, ":")
+	n, _ := strconv.Atoi(parts[len(parts)-1])
+	return n
+}
+
 var (
 	hostRuleRe = regexp.MustCompile("Host\\(([^)]*)\\)")
 	quotedRe   = regexp.MustCompile("[`\"']([^`\"']+)[`\"']")
@@ -1061,16 +1074,29 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 		}
 	}
 
-	var ports []int
-	for _, p := range append(asList(s["ports"]), asList(s["expose"])...) {
+	var ports, udp []int
+	published := map[int]bool{} // UDP ports in ports (not expose)
+	for i, p := range append(asList(s["ports"]), asList(s["expose"])...) {
 		port, why := containerPort(p)
 		switch {
 		case port > 0 && !slices.Contains(ports, port):
 			ports = append(ports, port)
+		case port > 0:
+		case why == "udp":
+			u := udpPort(p)
+			switch {
+			case u == 0:
+				c.warn(n, "port %s: ranges and placeholders are not converted", str(p))
+			case u == 443:
+				c.warn(n, "port %s dropped: HTTP/3 is the edge's (it terminates TLS for the domains)", str(p))
+			case !slices.Contains(udp, u):
+				udp = append(udp, u)
+				published[u] = i < len(asList(s["ports"]))
+			}
 		case why == "range":
 			c.warn(n, "port %s: ranges and placeholders are not converted", str(p))
 		case why != "":
-			c.warn(n, "port %s: flotila routes HTTP only (%s dropped)", str(p), why)
+			c.warn(n, "port %s: protocol %s is not supported (dropped)", str(p), why)
 		}
 	}
 	switch {
@@ -1078,10 +1104,22 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 		a.svc.Port = labelPort
 	default:
 		for _, p := range ports {
-			if !nonHTTP[p] {
+			// A port open for TCP and UDP (DNS) is not HTTP.
+			if !nonHTTP[p] && !slices.Contains(udp, p) {
 				a.svc.Port = p
 				break
 			}
+		}
+	}
+	if a.svc.Port == 0 && len(udp) > 0 {
+		// A UDP server (DNS, a game server): its first UDP port is the
+		// service's port, published at the edge as udp_port.
+		a.svc.Port = udp[0]
+		if published[udp[0]] {
+			a.svc.UDPPort = app.AutoPort
+		}
+		if !slices.Contains(ports, udp[0]) {
+			ports = append([]int{udp[0]}, ports...)
 		}
 	}
 	var dropped []string
@@ -1090,36 +1128,76 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 			dropped = append(dropped, strconv.Itoa(p))
 		}
 	}
+	for _, u := range udp {
+		if u != a.svc.Port && !slices.Contains(ports, u) {
+			dropped = append(dropped, strconv.Itoa(u)+"/udp")
+		}
+	}
 	switch {
 	case a.svc.Port == 0 && len(ports) > 0:
 		c.warn(n, "ports %s are not HTTP: flotila only routes HTTP to domains, so this service runs without a port (a worker)", strings.Join(dropped, ", "))
 	case len(dropped) > 0:
 		// The others become extra ports, reachable inside the cluster by
 		// ${{<app>.<service>--port-<n>.HOSTPORT}} and at the edge with a
-		// tcp_port; debuggers' ports are dropped.
+		// tcp_port (a published UDP port gets udp_port: auto); debuggers'
+		// ports are dropped.
 		var kept, gone []string
+		add := func(name string, p int) *app.ExtraPort {
+			if debugPorts[p] || len(a.svc.ExtraPorts) >= app.MaxExtraPorts {
+				gone = append(gone, name)
+				return nil
+			}
+			a.svc.ExtraPorts = append(a.svc.ExtraPorts, app.ExtraPort{Name: "port-" + name, Port: p})
+			kept = append(kept, name)
+			return &a.svc.ExtraPorts[len(a.svc.ExtraPorts)-1]
+		}
 		for _, p := range ports {
-			switch {
-			case p == a.svc.Port:
-			case debugPorts[p] || len(a.svc.ExtraPorts) >= app.MaxExtraPorts:
-				gone = append(gone, strconv.Itoa(p))
-			default:
-				a.svc.ExtraPorts = append(a.svc.ExtraPorts, app.ExtraPort{Name: "port-" + strconv.Itoa(p), Port: p})
-				kept = append(kept, strconv.Itoa(p))
+			if p == a.svc.Port {
+				continue
+			}
+			if ep := add(strconv.Itoa(p), p); ep != nil && published[p] {
+				ep.UDPPort = app.AutoPort
 			}
 		}
+		for _, u := range udp {
+			if u == a.svc.Port || slices.Contains(ports, u) {
+				continue
+			}
+			if ep := add(strconv.Itoa(u)+"-udp", u); ep != nil && published[u] {
+				ep.UDPPort = app.AutoPort
+			}
+		}
+		how := "routes one HTTP"
+		if a.svc.UDPPort.Set() {
+			how = "serves one UDP"
+		}
 		if len(kept) > 0 {
-			c.warn(n, "flotila routes one HTTP port per service: %d is used; %s added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)", a.svc.Port, strings.Join(kept, ", "))
+			c.warn(n, "flotila %s port per service: %d is used; %s added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)", how, a.svc.Port, strings.Join(kept, ", "))
 		}
 		if len(gone) > 0 {
-			c.warn(n, "flotila routes one HTTP port per service: %d is used, %s dropped", a.svc.Port, strings.Join(gone, ", "))
+			c.warn(n, "flotila %s port per service: %d is used, %s dropped", how, a.svc.Port, strings.Join(gone, ", "))
 		}
+	}
+	if len(udp) > 0 {
+		var pub []string
+		for _, u := range udp {
+			if published[u] {
+				pub = append(pub, strconv.Itoa(u))
+			}
+		}
+		if len(pub) > 0 {
+			c.warn(n, "UDP ports %s published at the edge with udp_port: auto: a free edge port of %d-%d, not the same number (clients must use the port the save picks)", strings.Join(pub, ", "), app.TCPPortMin, app.TCPPortMax)
+		}
+	}
+	if a.svc.UDPPort.Set() && len(a.svc.Domains) > 0 {
+		c.warn(n, "domains %s dropped: a UDP service is reached at the edge's udp_port, not by domain", strings.Join(a.svc.Domains, ", "))
+		a.svc.Domains = nil
 	}
 	if a.svc.Port == 0 && len(a.svc.Domains) > 0 {
 		c.warn(n, "domains %s dropped: no HTTP port found (set port)", strings.Join(a.svc.Domains, ", "))
 		a.svc.Domains = nil
 	}
-	if a.svc.Port > 0 && len(a.svc.Domains) == 0 {
+	if a.svc.Port > 0 && len(a.svc.Domains) == 0 && !a.svc.Layer4() {
 		c.warn(n, "no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)")
 	}
 

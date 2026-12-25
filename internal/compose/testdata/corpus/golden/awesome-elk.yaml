@@ -4,8 +4,8 @@
 # - elasticsearch: healthcheck timeout 10s: flotila's must be shorter than the interval, 5s is used
 # - elasticsearch: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - kibana: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
-# - logstash: port 5000:5000/udp: flotila routes HTTP only (udp dropped)
-# - logstash: flotila routes one HTTP port per service: 5000 is used; 5044, 9600 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - logstash: flotila routes one HTTP port per service: 5044 is used; 5000, 9600 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - logstash: UDP ports 5000 published at the edge with udp_port: auto: a free edge port of 10000-10999, not the same number (clients must use the port the save picks)
 # - logstash: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - logstash: bind mount ./logstash/pipeline/logstash-nginx.config:/usr/share/logstash/pipeline/logstash-nginx.config dropped: files from the host do not exist in flotila (bake them into the image)
 # - logstash: bind mount ./logstash/nginx.log:/home/nginx.log dropped: files from the host do not exist in flotila (bake them into the image)
@@ -60,10 +60,11 @@ environments:
                 condition: started
                 service: web
             extra_ports:
-              - name: port-5044
-                port: 5044
+              - name: port-5000
+                port: 5000
+                udp_port: auto
               - name: port-9600
                 port: 9600
             name: web
-            port: 5000
+            port: 5044
 project: awesome-elk
