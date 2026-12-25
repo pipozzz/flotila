@@ -10,12 +10,16 @@
   import { tick } from 'svelte'
   import Icon from './Icon.svelte'
   import FileCopy from './FileCopy.svelte'
+  import SessionGate from './SessionGate.svelte'
   import { isMock, wsProtocols } from '../lib/api.js'
 
   let { kind, id, allocs = [], run = null, onended } = $props()
   const running = $derived(run ? [{ id: run.alloc, status: 'running' }] : allocs.filter((a) => a.status === 'running'))
   let alloc = $state('')
   let filesOpen = $state(false)
+  // A reason or an approval the project may ask for (SessionGate).
+  let ready = $state(false)
+  let reason = $state('')
   $effect(() => { if (!running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? '' })
   // The instance's running sidecars (status tasks); "app" is the app's own task.
   let task = $state('app')
@@ -31,7 +35,7 @@
   const dim = (s) => `\x1b[2m${s}\x1b[0m`
 
   async function open() {
-    if (!alloc || phase === 'loading' || phase === 'connecting' || phase === 'open') return
+    if (!alloc || !ready || phase === 'loading' || phase === 'connecting' || phase === 'open') return
     phase = 'loading'
     let Terminal, FitAddon
     try {
@@ -63,7 +67,7 @@
     term.focus()
     const q = run ? `run=${encodeURIComponent(run.job)}` : `alloc=${encodeURIComponent(target)}${task !== 'app' ? `&task=${encodeURIComponent(task)}` : ''}`
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/${kind}/${encodeURIComponent(id)}/exec?${q}`
-    ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, wsProtocols())
+    ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, wsProtocols(reason.trim()))
     ws.binaryType = 'arraybuffer'
     const sock = ws
     const enc = new TextEncoder()
@@ -105,6 +109,7 @@
   const label = $derived({ open: 'connected', connecting: 'connecting…', loading: 'loading…', closed: 'disconnected', idle: 'not connected' }[phase])
 </script>
 
+<SessionGate {kind} {id} what={run ? 'this terminal' : 'a shell'} bind:ready bind:reason />
 <div class="card overflow-hidden">
   <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
     {#if run}
@@ -132,7 +137,7 @@
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}><Icon name="x" class="size-3.5" />Close</button>
       {:else if phase === 'closed' && !run}
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}>Clear</button>
-        <button type="button" class="btn-primary h-8 text-[12.5px]" onclick={() => { dispose(); phase = 'idle'; open() }} disabled={!alloc}><Icon name="rotate" class="size-3.5" />Reconnect</button>
+        <button type="button" class="btn-primary h-8 text-[12.5px]" onclick={() => { dispose(); phase = 'idle'; open() }} disabled={!alloc || !ready}><Icon name="rotate" class="size-3.5" />Reconnect</button>
       {/if}
     </div>
   </div>
@@ -149,7 +154,7 @@
           <p class="text-[15px] font-medium text-[#e6edf3]">Shell inside the running container</p>
           <p class="max-w-md text-[13px] leading-relaxed text-[#8b96a5]">Opens bash (or sh) as the image's user. Everything you type runs for real, and the session is recorded in the audit log.</p>
         {/if}
-        <button type="button" class="btn-primary mt-1" onclick={open} disabled={!alloc || phase === 'loading'}>
+        <button type="button" class="btn-primary mt-1" onclick={open} disabled={!alloc || !ready || phase === 'loading'}>
           <Icon name="terminal" class="size-3.5" />{phase === 'loading' ? 'Loading…' : run ? 'Open terminal' : 'Open shell'}
         </button>
         {#if !running.length && !run}<p class="text-[12px] text-[#8b96a5]">No running instance to connect to.</p>{/if}

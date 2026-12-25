@@ -140,6 +140,7 @@ func cmdCp(args []string) error {
 	maxS := fs.String("max", "1G", "the largest copy (1G, 500M...)")
 	quiet := fs.Bool("q", false, "no progress line")
 	task := fs.String("task", "", "a sidecar of the app's service (default: the app's own task)")
+	sf := addSessionFlags(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -165,6 +166,17 @@ func cmdCp(args []string) error {
 	}
 	c, err := newClient()
 	if err != nil {
+		return err
+	}
+	remote := dst
+	if srcRemote {
+		remote = src
+	}
+	kind := "apps"
+	if remote.db {
+		kind = "dbs"
+	}
+	if err := c.sessionReady(kind, remote.id, sf); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

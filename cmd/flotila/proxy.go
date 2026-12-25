@@ -54,6 +54,7 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 	mgmt := fs.Bool("management", false, "a rabbitmq service's management UI and API (local port 15672)")
 	grpc := fs.Bool("grpc", false, "a qdrant service's gRPC API (local port 6334)")
 	native := fs.Bool("native", false, "a clickhouse service's native TCP protocol (local port 9000)")
+	sf := addSessionFlags(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -125,6 +126,13 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 			q.Set("service", parts[3])
 		}
 		path, what = appPath(id, "/proxy"), "app "+pos[0]
+	}
+	kind := "apps"
+	if strings.HasPrefix(path, "/api/dbs/") {
+		kind = "dbs"
+	}
+	if err := c.sessionReady(kind, id, sf); err != nil {
+		return err
 	}
 	if len(q) > 0 {
 		path += "?" + q.Encode()

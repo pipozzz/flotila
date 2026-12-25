@@ -42,7 +42,7 @@ func (s *Server) activeGrants(user string) []elevation {
 	now := time.Now()
 	var out []elevation
 	for _, r := range all {
-		if r.User == user && r.Active(now) {
+		if r.User == user && !r.Session() && r.Active(now) {
 			out = append(out, elevation{ID: r.ID, Project: r.Project, Role: r.Role, Until: r.Until})
 		}
 	}
@@ -88,8 +88,14 @@ func (s *Server) mayDecide(id identity, r *store.AccessRequest) error {
 	if id.boundRoleIn(r.Project).Allows(auth.Admin) {
 		return nil
 	}
-	if p, err := s.store.GetProject(r.Project); err == nil && p.Access != nil && p.Access.Approvers != "" && slices.Contains(id.Teams, p.Access.Approvers) {
-		return nil
+	if p, err := s.store.GetProject(r.Project); err == nil {
+		if p.Access != nil && p.Access.Approvers != "" && slices.Contains(id.Teams, p.Access.Approvers) {
+			return nil
+		}
+		// Sessions: the protected environment's approvers too.
+		if pe := p.ProtectionOf(r.Environment); r.Session() && pe != nil && pe.Approvers != "" && slices.Contains(id.Teams, pe.Approvers) {
+			return nil
+		}
 	}
 	return fmt.Errorf("access to %s: admins of the project decide", r.Project)
 }
@@ -117,22 +123,24 @@ func (s *Server) listAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // requestAccess: POST /api/access {"project","role","hours","reason",
-// "break_glass"}.
+// "break_glass"}, or for sessions in an app or database of a protected
+// environment {"kind":"session","target","minutes","reason"}.
 func (s *Server) requestAccess(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
 	if id.Via != "session" && id.Via != "token" {
 		httpErr(w, 403, errors.New("access is asked for by a user (sign in, or a user's API token)"))
 		return
 	}
-	var body struct {
-		Project    string    `json:"project"`
-		Role       auth.Role `json:"role"`
-		Hours      int       `json:"hours"`
-		Reason     string    `json:"reason"`
-		BreakGlass bool      `json:"break_glass"`
-	}
+	var body accessBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
+		return
+	}
+	if body.Kind == store.AccessSession {
+		s.requestSession(w, id, body)
+		return
+	} else if body.Kind != "" {
+		httpErr(w, 422, errors.New(`kind: "session", or none for a role`))
 		return
 	}
 	if !id.sees(body.Project) {
@@ -165,11 +173,31 @@ func (s *Server) requestAccess(w http.ResponseWriter, r *http.Request) {
 	req := &store.AccessRequest{ID: newAccessID(), User: id.Name, Project: body.Project, Role: body.Role, Hours: body.Hours,
 		Reason: body.Reason, Status: store.AccessPending, Created: now}
 	if body.BreakGlass {
-		req.BreakGlass, req.Status, req.DecidedBy, req.Decided, req.Until = true, store.AccessApproved, id.Name, now, now.Add(time.Duration(body.Hours)*time.Hour)
+		req.BreakGlass, req.Status, req.DecidedBy, req.Decided, req.Until = true, store.AccessApproved, id.Name, now, now.Add(req.Duration())
 	}
-	err = s.store.UpdateAccess(func(all map[string]*store.AccessRequest) error {
+	s.storeAccess(w, id, req, func(o *store.AccessRequest) bool {
+		return !o.Session() && o.Project == body.Project && (o.Open(now) || (o.Active(now) && o.Role == body.Role))
+	})
+}
+
+type accessBody struct {
+	Kind       string    `json:"kind"`
+	Project    string    `json:"project"`
+	Role       auth.Role `json:"role"`
+	Hours      int       `json:"hours"`
+	Target     string    `json:"target"`
+	Minutes    int       `json:"minutes"`
+	Reason     string    `json:"reason"`
+	BreakGlass bool      `json:"break_glass"`
+}
+
+// storeAccess adds a new request unless the user has one that clashes
+// (409), and answers 201.
+func (s *Server) storeAccess(w http.ResponseWriter, id identity, req *store.AccessRequest, clashes func(*store.AccessRequest) bool) {
+	now := time.Now().UTC()
+	err := s.store.UpdateAccess(func(all map[string]*store.AccessRequest) error {
 		for _, o := range all {
-			if o.User == id.Name && o.Project == body.Project && (o.Open(now) || (o.Active(now) && o.Role == body.Role)) {
+			if o.User == id.Name && clashes(o) {
 				return fmt.Errorf("%w: request %s is %s", errConflict, o.ID, o.State(now))
 			}
 		}
@@ -183,7 +211,7 @@ func (s *Server) requestAccess(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	slog.Info("access requested", "id", req.ID, "user", id.Name, "project", req.Project, "role", req.Role, "break_glass", req.BreakGlass)
+	slog.Info("access requested", "id", req.ID, "user", id.Name, "project", req.Project, "kind", req.Kind, "target", req.Target, "role", req.Role, "break_glass", req.BreakGlass)
 	w.WriteHeader(201)
 	writeJSON(w, accessView{AccessRequest: req, State: req.State(now)})
 }
@@ -234,7 +262,7 @@ func (s *Server) decideAccess(w http.ResponseWriter, r *http.Request) {
 			}
 			a.DecidedBy, a.Decided, a.Note = id.Name, now, strings.TrimSpace(body.Note)
 			if action == "approve" {
-				a.Status, a.Until = store.AccessApproved, now.Add(time.Duration(a.Hours)*time.Hour)
+				a.Status, a.Until = store.AccessApproved, now.Add(a.Duration())
 			} else {
 				a.Status = store.AccessRejected
 			}
@@ -284,7 +312,7 @@ func (s *Server) accessEvents(from time.Time) []event {
 	}
 	var out []event
 	for _, a := range all {
-		what := fmt.Sprintf("%s as %s for %dh", a.User, a.Role, a.Hours)
+		what := accessWhat(a)
 		if a.BreakGlass {
 			if !a.Created.Before(from) {
 				out = append(out, event{Key: "access/" + a.ID, Event: "access_break_glass", Name: a.Project, Project: a.Project, Time: a.Created,
@@ -305,4 +333,12 @@ func (s *Server) accessEvents(from time.Time) []event {
 		}
 	}
 	return out
+}
+
+// accessWhat says what a request asks for, for events and the inbox.
+func accessWhat(a *store.AccessRequest) string {
+	if a.Session() {
+		return fmt.Sprintf("%s: sessions in %s for %dm", a.User, a.Target, a.Minutes)
+	}
+	return fmt.Sprintf("%s as %s for %dh", a.User, a.Role, a.Hours)
 }

@@ -469,7 +469,7 @@ func (s *Server) sessionEvent(id identity, r *http.Request, alloc string, start 
 	} else {
 		detail += fmt.Sprintf("; exit code %d", code)
 	}
-	e.Detail = detail
+	e.Detail = detail + sessionNote(r)
 	s.emit(e)
 }
 

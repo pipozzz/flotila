@@ -59,6 +59,16 @@ flotila access cancel ac-4f1e9a7c20b1 # withdraw your pending request
 - **Lapsing:** a pending request nobody answers lapses after 24 hours.
   Finished requests are kept for 30 days.
 
+## Session grants
+
+The same requests carry grants for terminals, file copies, proxies and
+console writes in one app or database of a protected environment
+(`kind: session`, 15 minutes to 4 hours) when the project's
+`terminal.require_approval` is on. They need no access policy, never
+raise a role, and are decided by the same people plus the protected
+environment's approvers team. See
+[Reasons and approvals](/guide/terminal-recording#reasons-and-approvals).
+
 ## Break glass
 
 Where the policy allows it, a request with `break_glass` (the checkbox on

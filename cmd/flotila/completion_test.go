@@ -101,6 +101,8 @@ func parseFlagDefs(t *testing.T) []srcFlags {
 						}
 					case "projectFlag":
 						s.flags["p"] = true
+					case "addSessionFlags":
+						s.flags["reason"], s.flags["minutes"], s.flags["no-wait"] = true, true, false
 					}
 				case *ast.SelectorExpr:
 					if x, ok := fun.X.(*ast.Ident); ok && x.Name == "flag" && fun.Sel.Name == "NewFlagSet" {

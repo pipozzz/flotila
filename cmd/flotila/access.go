@@ -14,6 +14,9 @@ import (
 
 type cliAccess struct {
 	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	Target     string    `json:"target"`
+	Minutes    int       `json:"minutes"`
 	User       string    `json:"user"`
 	Project    string    `json:"project"`
 	Role       string    `json:"role"`
@@ -69,6 +72,9 @@ func cmdAccess(args []string) error {
 			}
 			n++
 			line := fmt.Sprintf("%s  %-9s %s as %s in %s for %dh", a.ID, a.State, a.User, a.Role, a.Project, a.Hours)
+			if a.Kind == "session" {
+				line = fmt.Sprintf("%s  %-9s %s: sessions in %s for %d min", a.ID, a.State, a.User, a.Target, a.Minutes)
+			}
 			if a.State == "approved" {
 				line += ", until " + a.Until.Local().Format("2006-01-02 15:04")
 			}
@@ -113,7 +119,11 @@ func cmdAccess(args []string) error {
 		if err := c.doJSON("POST", "/api/access/"+url.PathEscape(pos[1])+"/"+pos[0], map[string]any{"note": *note}, &a); err != nil {
 			return err
 		}
-		fmt.Printf("%s: %s as %s in %s: %s\n", a.ID, a.User, a.Role, a.Project, a.State)
+		if a.Kind == "session" {
+			fmt.Printf("%s: %s: sessions in %s: %s\n", a.ID, a.User, a.Target, a.State)
+		} else {
+			fmt.Printf("%s: %s as %s in %s: %s\n", a.ID, a.User, a.Role, a.Project, a.State)
+		}
 		return nil
 	}
 	return errors.New("access: want nothing (list), request, review, or approve|reject|revoke|cancel ID")

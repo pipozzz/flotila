@@ -8,6 +8,7 @@
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { tarFiles } from '../lib/tar.js'
+  import SessionGate from './SessionGate.svelte'
 
   let { kind, id, alloc, task = 'app', open = $bindable(false) } = $props()
   let path = $state('/tmp')
@@ -16,6 +17,9 @@
   let busy = $state('')
   let note = $state('')
   let error = $state('')
+  // A reason or an approval the project may ask for (SessionGate).
+  let ready = $state(false)
+  let reason = $state('')
 
   const size = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`)
 
@@ -24,9 +28,9 @@
     if (!path.startsWith('/')) { error = 'The path must be absolute.'; return }
     busy = 'download'
     try {
-      const st = await api.fileStat(kind, id, alloc, path, task)
+      const st = await api.fileStat(kind, id, alloc, path, task, reason.trim())
       if (!st.exists) { error = `${path} does not exist in ${alloc}.`; return }
-      await api.downloadFiles(kind, id, alloc, path, task)
+      await api.downloadFiles(kind, id, alloc, path, task, reason.trim())
       note = `Downloading ${path} (${st.type === 'dir' ? 'a directory' : 'a file'}, about ${size(st.size)}) as a .tar.`
     } catch (e) { error = e.message } finally { busy = '' }
   }
@@ -38,7 +42,7 @@
     busy = 'upload'
     try {
       const list = await Promise.all([...files].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()), mtime: Math.floor(f.lastModified / 1000) })))
-      const r = await api.uploadFiles(kind, id, alloc, dir, tarFiles(list), task)
+      const r = await api.uploadFiles(kind, id, alloc, dir, tarFiles(list), task, reason.trim())
       note = `Copied ${plural(r.entries, 'file')} (${size(r.bytes)}) into ${dir}.`
     } catch (e) { error = e.message } finally { busy = '' }
   }
@@ -46,13 +50,14 @@
 
 <Modal bind:open title="Files in {alloc}{task !== 'app' ? ` · ${task}` : ''}" wide>
   <div class="space-y-5">
+    {#if open}<SessionGate {kind} {id} what="a file copy" bind:ready bind:reason compact />{/if}
     <section class="space-y-2">
       <h3 class="text-[13px] font-semibold text-ink">Download</h3>
       <p class="text-[12.5px]">A file or a directory, as a .tar archive.</p>
       <div class="flex gap-2">
         <label class="sr-only" for="fc-path">Path in the container</label>
         <input id="fc-path" class="input mono flex-1" bind:value={path} placeholder="/app/logs" />
-        <button type="button" class="btn-primary" onclick={download} disabled={!!busy}><Icon name="download" class="size-3.5" />{busy === 'download' ? 'Downloading…' : 'Download'}</button>
+        <button type="button" class="btn-primary" onclick={download} disabled={!!busy || !ready}><Icon name="download" class="size-3.5" />{busy === 'download' ? 'Downloading…' : 'Download'}</button>
       </div>
     </section>
     <section class="space-y-2 border-t border-line pt-4">
@@ -63,7 +68,7 @@
       <div class="flex gap-2">
         <label class="sr-only" for="fc-dir">Directory in the container</label>
         <input id="fc-dir" class="input mono flex-1" bind:value={dir} placeholder="/tmp" />
-        <button type="button" class="btn-primary" onclick={upload} disabled={!!busy}><Icon name="upload" class="size-3.5" />{busy === 'upload' ? 'Uploading…' : 'Upload'}</button>
+        <button type="button" class="btn-primary" onclick={upload} disabled={!!busy || !ready}><Icon name="upload" class="size-3.5" />{busy === 'upload' ? 'Uploading…' : 'Upload'}</button>
       </div>
     </section>
     {#if note}<p class="text-[12.5px] text-ok">{note}</p>{/if}

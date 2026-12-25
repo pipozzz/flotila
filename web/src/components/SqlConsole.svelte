@@ -8,6 +8,7 @@
   // tree (ExplainPlan); analyze runs it, rolled back.
   import Icon from './Icon.svelte'
   import ExplainPlan from './ExplainPlan.svelte'
+  import SessionGate from './SessionGate.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -19,6 +20,9 @@
   const analyzable = $derived(kind === 'postgres' || kind === 'mariadb')
   let sql = $state('')
   let write = $state(false)
+  // Writes may need a reason or an approval (the project's terminal policy).
+  let gateReady = $state(true)
+  let reason = $state('')
   let busy = $state(false)
   let res = $state(null)
   let error = $state('')
@@ -29,11 +33,11 @@
 
   async function run(explain = '') {
     const q = sql.trim()
-    if (!q || busy) return
+    if (!q || busy || (write && !gateReady)) return
     busy = explain || 'run'
     error = ''
     try {
-      res = await api.dbQuery(id, explain ? { sql: q, write, explain } : { sql: q, write })
+      res = await api.dbQuery(id, explain ? { sql: q, write, explain } : { sql: q, write }, write ? reason.trim() : '')
       history = [q, ...history.filter((h) => h !== q)].slice(0, 10)
     } catch (e) {
       res = null
@@ -67,11 +71,12 @@
     {#if write}
       <p role="note" class="flex items-center gap-2 text-[12.5px] text-warn"><Icon name="alert" class="size-3.5" />
         {redis ? 'Any command runs, including ones that change or delete keys.' : 'Runs as the superuser: statements can change or drop data.'}</p>
+      <SessionGate kind="dbs" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />
     {:else}
       <p class="text-[12.5px] text-muted">{redis ? 'Read-only: only commands that read keys (GET, HGETALL, SCAN, TTL, INFO…).' : 'Read-only: runs as a role that can only read, so writes fail.'}</p>
     {/if}
     <div class="flex flex-wrap items-center gap-2">
-      <button type="button" class="btn-primary h-8 px-3 text-[12.5px]" disabled={!!busy || !sql.trim()} onclick={() => run()}><Icon name="play" class="size-3" />{busy === 'run' ? 'Running…' : 'Run'}</button>
+      <button type="button" class="btn-primary h-8 px-3 text-[12.5px]" disabled={!!busy || !sql.trim() || (write && !gateReady)} onclick={() => run()}><Icon name="play" class="size-3" />{busy === 'run' ? 'Running…' : 'Run'}</button>
       {#if !redis}
         <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" disabled={!!busy || !sql.trim()} onclick={() => run('plan')} title="The planner's plan without running the statement">
           <Icon name="branch" class="size-3" />{busy === 'plan' ? 'Explaining…' : 'Explain'}</button>

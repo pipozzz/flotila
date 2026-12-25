@@ -5898,6 +5898,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
+  const sessM = method === 'GET' && p.match(/^\/api\/(apps|dbs)\/([^/]+)\/session-access$/)
+  if (sessM) return sessionAccessMock(decodeURIComponent(sessM[2]))
   if (p === '/api/cluster/apps-domain' || /^\/api\/projects\/[^/]+\/apps-domain$/.test(p)) return appsDomainMockRoute(method, p, body, url)
   if (p === '/api/domain-settings') {
     if (method === 'PUT') {
@@ -6063,7 +6065,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (!f.cron && !(Date.parse(f.until) > Date.parse(f.from))) fail(422, `freezes[${i}]: cron and duration, or from and until (until after from)`)
     }
     let access = body.access === undefined ? pr.access : body.access?.max_hours ? body.access : undefined
-    const terminal = body.terminal === undefined ? pr.terminal : body.terminal?.require_recording ? { require_recording: true } : undefined
+    const terminal = body.terminal === undefined ? pr.terminal : body.terminal && Object.values(body.terminal).some(Boolean) ? structuredClone(body.terminal) : undefined
     const backups = body.backups === undefined ? pr.backups : body.backups?.max_pinned ? { max_pinned: body.backups.max_pinned } : undefined
     if (backups && !(backups.max_pinned >= 0 && backups.max_pinned <= 100)) fail(422, 'backups: max_pinned must be 0-100 (0: 10)')
     if (access && !(access.max_hours >= 1 && access.max_hours <= 168)) fail(422, 'access.max_hours: 1-168')
@@ -8206,11 +8208,40 @@ function accessView(a) {
   return { ...structuredClone(a), state, can_decide: a.user !== me.name && (state === 'pending' || state === 'approved') }
 }
 function syncElevations() {
-  const els = accessReqs.filter((a) => a.user === me.name && accessState(a) === 'approved').map((a) => ({ id: a.id, project: a.project, role: a.role, until: a.until }))
+  const els = accessReqs.filter((a) => a.kind !== 'session' && a.user === me.name && accessState(a) === 'approved').map((a) => ({ id: a.id, project: a.project, role: a.role, until: a.until }))
   if (els.length) me.elevations = els; else delete me.elevations
+}
+// What a session in an app or database needs (the project's terminal
+// policy); session requests are access requests of kind "session".
+function sessionAccessMock(id) {
+  const [project, env] = id.split('--')
+  const pr = projects.find((x) => x.name === project)
+  const t = pr?.terminal ?? {}
+  const prot = !!pr?.protected?.some((x) => x.environment === env)
+  const mine = accessReqs.filter((a) => a.kind === 'session' && a.user === me.name && a.target === id)
+  const grant = mine.find((a) => accessState(a) === 'approved')
+  const open = mine.find((a) => accessState(a) === 'pending')
+  return {
+    require_reason: !!t.require_reason, require_recording: !!t.require_recording, require_approval: !!t.require_approval && prot, protected: prot,
+    environment: env, min_minutes: 15, max_minutes: t.max_minutes || 240,
+    ...(grant ? { grant: { id: grant.id, until: grant.until, reason: grant.reason, decided_by: grant.decided_by } } : {}),
+    ...(open ? { request: { id: open.id, created: open.created, minutes: open.minutes, reason: open.reason } } : {}),
+  }
 }
 function accessMock(method, p, body) {
   if (method === 'GET') return { requests: accessReqs.map(accessView).sort((a, b) => b.created.localeCompare(a.created)), elevations: me.elevations ?? [] }
+  if (p === '/api/access' && body?.kind === 'session') {
+    const info = sessionAccessMock(body.target)
+    if (!info.require_approval) fail(422, `sessions in ${body.target} need no approval`)
+    if (!(body.minutes >= 15 && body.minutes <= info.max_minutes)) fail(422, `minutes: 15-${info.max_minutes}`)
+    if (!(body.reason?.trim().length >= 3)) fail(422, 'reason: 3-500 characters')
+    if (info.request || info.grant) fail(409, 'conflict: a request is pending or in force')
+    const [project, environment] = body.target.split('--')
+    const a = { id: 'ac-' + Math.random().toString(16).slice(2, 8), kind: 'session', user: me.name, project, environment, target: body.target, minutes: body.minutes, reason: body.reason.trim(), status: 'pending', created: new Date().toISOString() }
+    setTimeout(() => Object.assign(a, { status: 'approved', decided_by: 'release-lead', decided: new Date().toISOString(), until: new Date(Date.now() + a.minutes * 6e4).toISOString() }), 8000)
+    accessReqs.unshift(a)
+    return accessView(a)
+  }
   if (p === '/api/access') {
     const pr = projects.find((x) => x.name === body.project) ?? fail(404, `no project "${body.project}"`)
     if (!pr.access) fail(422, `project ${pr.name} takes no access requests (set access in its settings)`)
@@ -8235,7 +8266,7 @@ function accessMock(method, p, body) {
     if (a.user === me.name) fail(403, 'your own request: someone else decides it')
     if (state !== 'pending') fail(409, `the request is ${state}`)
     Object.assign(a, { status: action === 'approve' ? 'approved' : 'rejected', decided_by: me.name, decided: now, note: body?.note })
-    if (action === 'approve') a.until = new Date(Date.now() + a.hours * 36e5).toISOString()
+    if (action === 'approve') a.until = new Date(Date.now() + (a.kind === 'session' ? a.minutes * 6e4 : a.hours * 36e5)).toISOString()
   } else if (action === 'revoke') {
     if (state !== 'approved') fail(409, `the request is ${state}, not in force`)
     Object.assign(a, { status: 'revoked', revoked_by: me.name, revoked: now })

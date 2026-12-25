@@ -23,7 +23,7 @@ resource "flotila_project" "shop" {
   # 500 a month for the project, 350 of it for production; alerts at 80% and 100%.
   budget = { monthly = 500, environments = { production = 350 } }
   # No terminal into these apps unless it is recorded.
-  terminal = { require_recording = true }
+  terminal = { require_recording = true, require_reason = true }
   # Remind about API keys, tokens and passwords not rotated in 90 days.
   secrets = { max_age_days = 90 }
   # Images move to production after a day without alerts in staging.

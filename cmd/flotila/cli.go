@@ -672,4 +672,8 @@ func authorize(h http.Header, token string) {
 	if v := strings.TrimSpace(os.Getenv("FLOTILA_BREAK_GLASS")); v != "" {
 		h.Set("X-Flotila-Break-Glass", v)
 	}
+	// The reason of a session (exec, cp, proxy, console writes; session.go).
+	if v := strings.TrimSpace(os.Getenv(reasonEnv)); v != "" {
+		h.Set("X-Flotila-Reason", v)
+	}
 }

@@ -985,6 +985,7 @@ func cmdExec(args []string) error {
 	a := newAppFlags("exec", true)
 	inst := a.fs.String("i", "", "instance (from status; default the first running)")
 	task := a.fs.String("task", "", "a sidecar of the service (default: the app's own task)")
+	sf := addSessionFlags(a.fs)
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -994,6 +995,9 @@ func cmdExec(args []string) error {
 	}
 	c, err := newClient()
 	if err != nil {
+		return err
+	}
+	if err := c.sessionReady("apps", id, sf); err != nil {
 		return err
 	}
 	alloc := *inst

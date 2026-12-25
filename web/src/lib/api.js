@@ -28,12 +28,16 @@ export function setBreakGlass(r) {
   try { r ? sessionStorage.setItem('flotila-break-glass', r) : sessionStorage.removeItem('flotila-break-glass') } catch {}
 }
 
+const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
 // A websocket's subprotocols: browsers cannot set headers on one, so the
-// token and a break-glass reason (base64url) travel as subprotocols.
-export function wsProtocols() {
-  if (!token) return ['flotila']
-  const p = ['flotila', `bearer.${token}`]
-  if (breakGlass) p.push(`breakglass.${btoa(String.fromCharCode(...new TextEncoder().encode(breakGlass))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`)
+// token, a break-glass reason and a session's reason (base64url) travel
+// as subprotocols.
+export function wsProtocols(reason = '') {
+  const p = ['flotila']
+  if (token) p.push(`bearer.${token}`)
+  if (token && breakGlass) p.push(`breakglass.${b64url(breakGlass)}`)
+  if (reason) p.push(`reason.${b64url(reason)}`)
   return p
 }
 
@@ -83,13 +87,13 @@ function askReauth(info) {
   return asking
 }
 
-async function send(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch } = {}) {
+async function send(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch, reason } = {}) {
   if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
     // test/ui/first-run.mjs watches the demo's answers here, as it watches
     // the network against a real server.
     const seen = globalThis.__flotilaMockCall
-    try { const out = await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch, breakGlass }); seen?.(method, path, 200); return out }
+    try { const out = await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch, breakGlass, reason }); seen?.(method, path, 200); return out }
     catch (e) {
       seen?.(method, path, e.status ?? 0, e.message)
       if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body)
@@ -102,6 +106,9 @@ async function send(method, path, body, { raw = false, signal, text = false, blo
   if (token) headers.Authorization = `Bearer ${token}`
   if (token && breakGlass) headers['X-Flotila-Break-Glass'] = breakGlass
   if (ifMatch) headers['If-Match'] = ifMatch
+  // A session's reason (exec, files, console writes): base64url, as
+  // fetch sends header values in Latin-1 only.
+  if (reason) headers['X-Flotila-Reason-Base64'] = b64url(reason)
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text || blob ? body : JSON.stringify(body) })
   // A 401 for a token this tab has since dropped (the first-run setup
   // swaps the install token for the new admin's session; a poll still in
@@ -331,15 +338,19 @@ export const api = {
   s3Delete: (id, bucket, { key, prefix }) => req('DELETE', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&${key ? `key=${enc(key)}` : `prefix=${enc(prefix)}`}`),
   // Files of a running instance (flotila cp): what a path is, the path as a
   // tar download, a tar (lib/tar.js) extracted into a directory.
-  fileStat: (kind, id, alloc, path, task) => req('GET', `/api/${kind}/${enc(id)}/files/stat?${inst(alloc, task)}&path=${enc(path)}`),
-  downloadFiles: async (kind, id, alloc, path, task) => {
+  // reason: why (a project may require one; SessionGate.svelte).
+  fileStat: (kind, id, alloc, path, task, reason) => req('GET', `/api/${kind}/${enc(id)}/files/stat?${inst(alloc, task)}&path=${enc(path)}`, undefined, { reason }),
+  downloadFiles: async (kind, id, alloc, path, task, reason) => {
     const url = `/api/${kind}/${enc(id)}/files?${inst(alloc, task)}&path=${enc(path)}`
     let href = url
-    if (token || isMock) href = URL.createObjectURL(await (await req('GET', url, undefined, { raw: true })).blob())
+    if (token || isMock || reason) href = URL.createObjectURL(await (await req('GET', url, undefined, { raw: true, reason })).blob())
     Object.assign(document.createElement('a'), { href, download: `${path.split('/').filter(Boolean).pop() || 'root'}.tar` }).click()
     if (href !== url) setTimeout(() => URL.revokeObjectURL(href), 30000)
   },
-  uploadFiles: (kind, id, alloc, dir, tar, task) => req('PUT', `/api/${kind}/${enc(id)}/files?${inst(alloc, task)}&path=${enc(dir)}`, tar, { blob: true }),
+  uploadFiles: (kind, id, alloc, dir, tar, task, reason) => req('PUT', `/api/${kind}/${enc(id)}/files?${inst(alloc, task)}&path=${enc(dir)}`, tar, { blob: true, reason }),
+  // What a session (terminal, files, proxy, console writes) needs there:
+  // a reason, an approved grant; the caller's grant or open request.
+  sessionAccess: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/session-access`),
   // A download: a plain link with the session cookie; with a bearer token
   // (or the mock) fetched into a blob first.
   s3Download: async (id, bucket, key) => {
@@ -366,7 +377,7 @@ export const api = {
     req('GET', `/api/dbs/${enc(id)}/schema?${new URLSearchParams({ schema, q, limit, offset })}`),
   dbSchemaTable: (id, schema, name) => req('GET', `/api/dbs/${enc(id)}/schema/table?${new URLSearchParams({ schema, name })}`),
   // SQL console: a read-only query (or a write, admins) in the primary.
-  dbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/query`, body),
+  dbQuery: (id, body, reason) => req('POST', `/api/dbs/${enc(id)}/query`, body, { reason }),
   stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),
   // Postgres maintenance: dead rows, bloat estimates, XID age, runs; VACUUM/ANALYZE/REINDEX in the background.
   dbMaintenance: (id) => req('GET', `/api/dbs/${enc(id)}/maintenance`),

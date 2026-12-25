@@ -261,7 +261,10 @@ type apiLogExclusion struct {
 }
 
 type terminalModel struct {
-	RequireRecording types.Bool `tfsdk:"require_recording"`
+	RequireRecording types.Bool  `tfsdk:"require_recording"`
+	RequireReason    types.Bool  `tfsdk:"require_reason"`
+	RequireApproval  types.Bool  `tfsdk:"require_approval"`
+	MaxMinutes       types.Int64 `tfsdk:"max_minutes"`
 }
 
 type keyModel struct {
@@ -330,7 +333,10 @@ type apiProject struct {
 	Budget     *apiBudget     `json:"budget,omitempty"`
 	Quota      *apiQuota      `json:"quota,omitempty"`
 	Terminal   *struct {
-		RequireRecording bool `json:"require_recording,omitempty"`
+		RequireRecording bool  `json:"require_recording,omitempty"`
+		RequireReason    bool  `json:"require_reason,omitempty"`
+		RequireApproval  bool  `json:"require_approval,omitempty"`
+		MaxMinutes       int64 `json:"max_minutes,omitempty"`
 	} `json:"terminal,omitempty"`
 	Secrets *struct {
 		MaxAgeDays int64    `json:"max_age_days"`
@@ -506,9 +512,12 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"note":        schema.StringAttribute{Optional: true, Description: "Why the rule is there."},
 				}}},
 			"terminal": schema.SingleNestedAttribute{Optional: true,
-				Description: "Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Description: "Sessions inside the project's apps and databases (terminals, interactive runs, file copies, proxies, SQL console writes). Terminals are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project.",
 				Attributes: map[string]schema.Attribute{
 					"require_recording": schema.BoolAttribute{Required: true, Description: "Refuse a terminal that cannot be recorded, and end one whose recording fails."},
+					"require_reason":    schema.BoolAttribute{Optional: true, Description: "Every session says why (`flotila exec -reason`); kept in the recording, the session's event and the audit log."},
+					"require_approval":  schema.BoolAttribute{Optional: true, Description: "In protected environments a session needs an approved grant (an access request of kind session) for that user and that app or database."},
+					"max_minutes":       schema.Int64Attribute{Optional: true, Description: "The longest grant, 15-240 minutes (default 240)."},
 				}},
 		},
 	}
@@ -686,11 +695,16 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		}
 	}
 	if tm := m.Terminal; tm != nil {
-		if tm.RequireRecording.ValueBool() {
-			b["terminal"] = map[string]any{"require_recording": true}
-		} else {
-			b["terminal"] = map[string]any{} // removes it
+		t := map[string]any{}
+		for k, v := range map[string]types.Bool{"require_recording": tm.RequireRecording, "require_reason": tm.RequireReason, "require_approval": tm.RequireApproval} {
+			if v.ValueBool() {
+				t[k] = true
+			}
 		}
+		if len(t) > 0 && tm.MaxMinutes.ValueInt64() > 0 {
+			t["max_minutes"] = tm.MaxMinutes.ValueInt64()
+		}
+		b["terminal"] = t // {} removes it
 	}
 	return b
 }
@@ -922,7 +936,18 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		m.IdleDays = types.Int64Value(days)
 	}
 	if m.Terminal != nil { // only when managed here
-		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}
+		t := p.Terminal
+		if t == nil {
+			t = &struct {
+				RequireRecording bool  `json:"require_recording,omitempty"`
+				RequireReason    bool  `json:"require_reason,omitempty"`
+				RequireApproval  bool  `json:"require_approval,omitempty"`
+				MaxMinutes       int64 `json:"max_minutes,omitempty"`
+			}{}
+		}
+		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(t.RequireRecording),
+			RequireReason: optBool(t.RequireReason, m.Terminal.RequireReason), RequireApproval: optBool(t.RequireApproval, m.Terminal.RequireApproval),
+			MaxMinutes: optInt(t.MaxMinutes, m.Terminal.MaxMinutes)}
 	}
 	fillPipeline(p.Pipeline, m)
 	if m.Secrets != nil { // only when managed here

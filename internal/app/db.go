@@ -969,12 +969,6 @@ type Project struct {
 	IdleDays *int `json:"idle_days,omitempty"`
 }
 
-// TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
-// runs) in the project unless it can be recorded (server/recordings.go).
-type TerminalPolicy struct {
-	RequireRecording bool `json:"require_recording,omitempty"`
-}
-
 // ProtectedEnv is an environment whose changes need an approval from an
 // admin of the project, or a member of Approvers (a team).
 type ProtectedEnv struct {
@@ -1104,6 +1098,7 @@ func (p *Project) Validate() error {
 		errs = append(errs, err)
 	}
 	errs = append(errs, p.Access.validate()...)
+	errs = append(errs, p.Terminal.validate()...)
 	errs = append(errs, p.Budget.validate(p.Environments)...)
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {

@@ -22,6 +22,7 @@ func cmdDBQuery(args []string) error {
 	write := fs.Bool("write", false, "run as the superuser (the project's admins)")
 	explain := fs.String("explain", "", "the plan instead of the rows: plan or analyze (runs it, rolled back)")
 	asJSON := fs.Bool("json", false, "print the API's answer")
+	sf := addSessionFlags(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -46,6 +47,11 @@ func cmdDBQuery(args []string) error {
 	c, err := newClient()
 	if err != nil {
 		return err
+	}
+	if *write {
+		if err := c.sessionReady("dbs", id, sf); err != nil {
+			return err
+		}
 	}
 	body := map[string]any{"sql": sql, "write": *write}
 	if *explain != "" {

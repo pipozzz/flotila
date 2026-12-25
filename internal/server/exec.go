@@ -88,8 +88,12 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("instance %s is %s", al.ID[:8], al.ClientStatus))
 		return
 	}
+	r, ok = s.gateSession(w, r, "a terminal")
+	if !ok {
+		return
+	}
 	project, target := s.auditTarget(r)
-	rc := s.startRecording(fmt.Sprintf("%s in %s (allocation %s)", who(r).Name, target, al.ID[:8]))
+	rc := s.startRecording(fmt.Sprintf("%s in %s (allocation %s)%s", who(r).Name, target, al.ID[:8], sessionNote(r)))
 	rc.forApp(r)
 	if rc == nil && s.requireRecording(project) {
 		httpErr(w, 412, fmt.Errorf("terminals in project %s must be recorded, and the central logs that keep recordings are not running", project))
@@ -110,7 +114,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
 	start := time.Now()
 	slog.Info("audit", "user", id.Name, "via", id.Via, "method", "EXEC", "path", r.URL.Path, "alloc", al.ID[:8])
-	s.audit(id.Name, "EXEC", r, http.StatusSwitchingProtocols, "terminal in allocation "+al.ID[:8])
+	s.audit(id.Name, "EXEC", r, http.StatusSwitchingProtocols, "terminal in allocation "+al.ID[:8]+sessionNote(r))
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
