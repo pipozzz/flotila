@@ -429,6 +429,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 			return identity{}, err
 		}
 		s.touchToken(user, rec, now)
+		s.watchToken(r, user, rec, now)
 		ident := s.identityFor(u, "token", rec)
 		ident.allowIPs, ident.Scopes, ident.tokenExpires = rec.AllowIPs, rec.Scopes, rec.ExpiresAt
 		ident.cred = "token:" + user + "/" + id
@@ -645,7 +646,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordSignIn(r, u.Name, method, "ok", "")
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip)
-	s.audit(u.Name, "LOGIN", r, http.StatusOK, "password sign-in")
+	s.audit(u.Name, "LOGIN", r, http.StatusOK, "password sign-in from "+ip)
 	writeJSON(w, s.identityFor(u, "session", nil).view())
 }
 
@@ -856,6 +857,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	created, oldRole := u.Role == "", u.Role
 	if body.Role != "" && body.Role != u.Role {
 		if !body.Role.Valid() {
 			httpErr(w, 422, fmt.Errorf("role %q: one of admin, deployer, viewer", body.Role))
@@ -948,6 +950,17 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.PutUser(u); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	// What changed in who may do what, for the audit log (role
+	// escalation, anomalies.go).
+	switch {
+	case created:
+		addAuditNote(r, "created as "+string(u.Role))
+	case u.Role != oldRole:
+		addAuditNote(r, fmt.Sprintf("role %s -> %s", oldRole, u.Role))
+	}
+	if !created && (body.Bindings != nil || body.Projects != nil) {
+		addAuditNote(r, "bindings changed")
 	}
 	toks, _ := s.store.ListTokens(u.Name)
 	teams, _ := s.store.ListTeams()
@@ -1105,6 +1118,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, rec := auth.NewToken(user, body.Name)
 	rec.Projects, rec.Role, rec.ExpiresAt, rec.AllowIPs, rec.Scopes = body.Projects, body.Role, exp, allow, scopes
+	rec.CreatedIP = s.clientIP(r)
 	if err := s.store.PutToken(user, rec); err != nil {
 		httpErr(w, 500, err)
 		return

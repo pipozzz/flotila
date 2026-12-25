@@ -309,7 +309,7 @@ flotila tokens create monitor -role admin -scope read -expires 90d -allow-ip 203
 |---|---|
 | `node_down`, `service_down`, `crash_loop`, `disk_high`, `health_check_failed`, `backup_failed`, `db_replication_lag`, `db_wraparound` | the pager ([on-call](/guide/notifications#on-call-and-escalation)) |
 | `drill_failed`, `backup_check_failed`, `cert_expiring`, `memory_high`, `volume_high`, `db_connections`, `deploy_failed`, `token_expiring` | a team channel |
-| `auth_failures`, `auth_new_device`, `access_break_glass`, `root_token_used` | the admins |
+| `auth_failures`, `auth_new_device`, `access_break_glass`, `root_token_used`, `suspicious_activity` | the admins |
 
 The full list with default thresholds is under
 [Alerts](/guide/notifications#alerts); a daily or weekly

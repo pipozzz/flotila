@@ -24228,6 +24228,138 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(404, "GET", "/api/apps/"+pr+"--prod--nope/activity", nil)
 	})
 
+	run("anomalies", func(t *testing.T) {
+		root.t = t
+		// The policy: admins only; thresholds checked.
+		pol := root.must(200, "GET", "/api/security/anomalies/policy", nil)
+		if get(pol, "policy", "detectors", "mass_delete", "enabled") != true || len(get(pol, "detectors").([]any)) != len(app.AnomalyDetectors) {
+			t.Fatalf("policy: %v", pol)
+		}
+		root.must(422, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"mass_delete": map[string]any{"threshold": 1}}})
+		root.must(422, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"nope": map[string]any{"enabled": false}}})
+		root.must(422, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"root_token": map[string]any{"threshold": 3}}})
+		root.must(200, "PUT", "/api/users/itanomdep", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itanomdep", nil)
+		dtok := root.must(200, "POST", "/api/users/itanomdep/tokens", map[string]any{"name": "t"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(dtok, "token"))}
+		dep.must(403, "GET", "/api/security/anomalies", nil)
+		dep.must(403, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{}})
+		p := root.must(200, "PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"mass_delete": map[string]any{"threshold": 2, "window_min": 30}}})
+		if get(p, "policy", "detectors", "mass_delete", "threshold") != 2.0 || get(p, "policy", "detectors", "secret_reads", "threshold") != 10.0 {
+			t.Fatalf("saved: %v", p)
+		}
+		defer root.call("PUT", "/api/security/anomalies/policy", map[string]any{"detectors": map[string]any{"mass_delete": map[string]any{"threshold": 5, "window_min": 10}}})
+
+		// The first run starts at the newest event.
+		s.flushEvents()
+		s.anomaliesOnce()
+		st, idx, err := s.store.AnomalyState()
+		if err != nil || idx == 0 || st.Cursor == 0 {
+			t.Fatalf("state %+v %d %v", st, idx, err)
+		}
+
+		// A fresh admin (created by root) creates two users and deletes
+		// them with a token: role escalation and many deletes.
+		root.must(200, "PUT", "/api/users/itanom", map[string]any{"role": "admin"})
+		defer root.call("DELETE", "/api/users/itanom", nil)
+		atok := root.must(200, "POST", "/api/users/itanom/tokens", map[string]any{"name": "t"})
+		adm := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(atok, "token"))}
+		for _, u := range []string{"itanom1", "itanom2"} {
+			adm.must(200, "PUT", "/api/users/"+u, map[string]any{"role": "viewer"})
+		}
+		for _, u := range []string{"itanom1", "itanom2"} {
+			adm.must(204, "DELETE", "/api/users/"+u, nil)
+		}
+		s.flushEvents()
+		if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&limit=20", nil)); !strings.Contains(ev, "created as viewer") {
+			t.Fatalf("user creation without its note: %v", ev)
+		}
+		s.anomaliesOnce()
+		list := root.must(200, "GET", "/api/security/anomalies?open=true", nil)
+		var del, esc map[string]any
+		for _, x := range get(list, "findings").([]any) {
+			m := x.(map[string]any)
+			switch {
+			case m["detector"] == "mass_delete" && m["subject"] == "itanom (token)":
+				del = m
+			case m["detector"] == "role_escalation" && m["subject"] == "itanom":
+				esc = m
+			}
+		}
+		if del == nil || esc == nil || len(del["behind"].([]any)) != 2 || get(del, "title") != "Many deletes" {
+			t.Fatalf("findings: %v", list)
+		}
+		if b := get(del, "behind", 1); get(b, "method") != "DELETE" || get(b, "path") != "/api/users/itanom2" {
+			t.Fatalf("events behind: %v", del)
+		}
+		evs := s.anomalyEvents(time.Now().Add(-time.Minute))
+		if !slices.ContainsFunc(evs, func(e event) bool {
+			return e.Event == "suspicious_activity" && e.Key == "anomaly/"+fmt.Sprint(del["id"]) && strings.HasPrefix(e.Detail, "Many deletes: ")
+		}) {
+			t.Fatalf("notification events: %+v", evs)
+		}
+
+		// Acknowledged: no longer open.
+		open := get(list, "open").(float64)
+		root.must(404, "POST", "/api/security/anomalies/nope/ack", nil)
+		if a := root.must(200, "POST", "/api/security/anomalies/"+fmt.Sprint(del["id"])+"/ack", nil); get(a, "acked_by") != "root" {
+			t.Fatalf("ack: %v", a)
+		}
+		list = root.must(200, "GET", "/api/security/anomalies?open=true", nil)
+		if get(list, "open").(float64) != open-1 || strings.Contains(fmt.Sprint(get(list, "findings")), fmt.Sprint(del["id"])) {
+			t.Fatalf("after ack: %v", list)
+		}
+
+		// Admins' inbox has the finding (as the notify loop records it);
+		// a deployer's does not.
+		s.emit(store.Event{Time: time.Now().UTC(), Type: "suspicious_activity", Name: "itanom (token)", Detail: "it: anomaly"})
+		s.flushEvents()
+		found := func(c *itClient) bool {
+			for _, x := range get(c.must(200, "GET", "/api/me/inbox", nil), "items").([]any) {
+				if m := x.(map[string]any); m["detail"] == "it: anomaly" && m["link"] == "#/security" {
+					return true
+				}
+			}
+			return false
+		}
+		if !found(adm) || found(dep) {
+			t.Fatal("inbox: the admin's lacks the finding or the deployer's has it")
+		}
+
+		// A token used from another network than it was made from.
+		tid := fmt.Sprint(get(atok, "id"))
+		if _, err := s.store.UpdateToken("itanom", tid, func(tk *auth.Token) { tk.CreatedIP, tk.Networks = "198.51.100.7", nil }); err != nil {
+			t.Fatal(err)
+		}
+		s.tokenUse.Range(func(k, _ any) bool { // a fresh replica's view
+			if strings.HasPrefix(fmt.Sprint(k), "net:itanom/") {
+				s.tokenUse.Delete(k)
+			}
+			return true
+		})
+		adm.must(200, "GET", "/api/apps", nil)
+		var seen bool
+		for range 50 {
+			s.flushEvents()
+			ev := root.must(200, "GET", "/api/events?type=token_new_address&limit=5", nil)
+			if strings.Contains(fmt.Sprint(ev), "198.51.100.0/24") {
+				seen = true
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !seen {
+			t.Fatal("no token_new_address event")
+		}
+		if tk, err := s.store.GetToken("itanom", tid); err != nil || len(tk.Networks) != 1 {
+			t.Fatalf("token networks: %+v %v", tk, err)
+		}
+		s.anomaliesOnce()
+		if l := fmt.Sprint(root.must(200, "GET", "/api/security/anomalies", nil)); !strings.Contains(l, "token_new_address") {
+			t.Fatalf("no token finding: %v", l)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

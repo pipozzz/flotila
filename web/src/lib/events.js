@@ -7,7 +7,7 @@ export const eventGroups = [
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available', 'pipeline_promoted', 'pipeline_held'] },
   { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'access_review_due', 'root_token_used', 'terminal_session', 'file_copy'] },
-  { label: 'Security', types: ['vulnerabilities_found', 'hardening_changed', 'network_isolation_changed'] },
+  { label: 'Security', types: ['suspicious_activity', 'token_new_address', 'vulnerabilities_found', 'hardening_changed', 'network_isolation_changed'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed', 'db_refreshed', 'db_refresh_failed', 'db_imported', 'db_import_failed', 'db_updated', 'db_update_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover', 'db_update_available', 'dns_records_changed'] },
   { label: 'Cluster', types: ['node_maintenance', 'backup_key_rotation_started', 'backup_key_rotated', 'backup_key_rotation_failed', 'audit_stream_failed'] },
@@ -25,7 +25,8 @@ export function eventTone(t, e) {
   if (t === 'approval_requested' || t === 'approval_partial') return 'text-info bg-info/10'
   if (t === 'approval_decided') return /: (rejected|failed|expired)/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'access_requested') return 'text-info bg-info/10'
-  if (t === 'access_break_glass' || t === 'root_token_used') return 'text-bad bg-bad/10'
+  if (t === 'access_break_glass' || t === 'root_token_used' || t === 'suspicious_activity') return 'text-bad bg-bad/10'
+  if (t === 'token_new_address') return 'text-warn bg-warn/10'
   if (t === 'access_decided') return / rejected by /.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'terminal_session' || t === 'file_copy') return /not recorded|recording failed/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-muted bg-surface-2'
   if (t === 'update_available' || t === 'deploy_scheduled') return 'text-info bg-info/10'

@@ -4352,6 +4352,53 @@ const auditSinks = [
     has_client_key: false, has_access_key: false, has_secret_key: false, header_names: [], insecure: true, created_by: 'peter', created: agoIso(86400 * 200),
     state: { cursor: 0, sent: 410332, last_sent: agoIso(86400 * 9), attempts: 0, failing: false, lost: 120, lost_at: agoIso(86400 * 2), lag_events: 10000, lag_seconds: 86400 * 9 } },
 ]
+// Suspicious activity (admins): detectors with their settings and a few findings.
+const anomalyDetectors = [
+  { name: 'mass_delete', title: 'Many deletes', description: 'One credential deleted this many apps, databases, projects, environments, users or teams (trash purges too) within the window. GitOps prunes are left out.', threshold: 5, window_min: 10, unit: 'deletes' },
+  { name: 'secret_reads', title: 'Mass secret reads', description: 'One credential read this many secrets within the window: database credentials, dumps and their download links, temporary database credentials, file copies out of containers, apps saved as templates.', threshold: 10, window_min: 10, unit: 'reads' },
+  { name: 'token_new_address', title: 'Fresh token from a new network', description: 'An API token used from another network (/24, /48) than the one it was created from, within the window after its creation.', threshold: 0, window_min: 1440 },
+  { name: 'root_token', title: 'Root token outside break glass', description: 'The root token (FLOTILA_TOKEN) made a change without a break-glass reason while admin users exist. One finding per window.', threshold: 0, window_min: 60 },
+  { name: 'role_escalation', title: 'Role escalation', description: "A user changed their own role, bindings or team, or an account created within the window changed users, teams, invites or other users' tokens.", threshold: 0, window_min: 1440 },
+  { name: 'signin_addresses', title: 'Sign-ins from many addresses', description: 'One user signed in from this many different addresses within the window.', threshold: 4, window_min: 60, unit: 'addresses' },
+  { name: 'rate_limit_storm', title: 'Rate-limit storm', description: 'One credential hit the API rate limits in this many different minutes within the window.', threshold: 5, window_min: 10, unit: 'minutes' },
+]
+const anomalyPolicy = { detectors: Object.fromEntries(anomalyDetectors.map((d) => [d.name, { enabled: d.name !== 'signin_addresses', threshold: d.threshold || undefined, window_min: d.window_min }])) }
+const anomalyAudit = (s, user, method, path, detail, status = 200) => ({ seq: 9000 + s, time: agoIso(s), type: 'audit', user, method, path, status, detail })
+const anomalyFindings = [
+  { id: 'mass_delete-9412', detector: 'mass_delete', subject: 'ci-bot (token)', time: agoIso(1260), detail: 'ci-bot (token) deleted 5 resources within 10m0s, the last /api/dbs/shop--staging--orders',
+    events: [9408, 9409, 9410, 9411, 9412], behind: ['shop--staging--web', 'shop--staging--worker', 'shop--staging--cron', 'shop--staging--cache'].map((a, i) => anomalyAudit(1500 - i * 60, 'ci-bot', 'DELETE', `/api/apps/${a}`, 'via token')).concat([anomalyAudit(1260, 'ci-bot', 'DELETE', '/api/dbs/shop--staging--orders', 'via token')]) },
+  { id: 'token_new_address-9377', detector: 'token_new_address', subject: 'ana/k3x9q2', time: agoIso(7400), detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)',
+    events: [9377], behind: [{ seq: 9377, time: agoIso(7400), type: 'token_new_address', user: 'ana', name: 'k3x9q2', duration_s: 7800, detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)' }] },
+  { id: 'root_token-9102', detector: 'root_token', subject: 'root', time: agoIso(86400 * 2), detail: 'the root token made a change without a break-glass reason while admin users exist: PUT /api/apps/shop--prod--web',
+    events: [9102], behind: [anomalyAudit(86400 * 2, 'root', 'PUT', '/api/apps/shop--prod--web', 'via root')], acked: agoIso(86400 * 2 - 900), acked_by: 'peter' },
+]
+function anomaliesMock(method, p, body, url) {
+  const view = () => ({ policy: structuredClone(anomalyPolicy), detectors: anomalyDetectors })
+  if (p === '/api/security/anomalies/policy') {
+    if (method === 'PUT') {
+      for (const [n, d] of Object.entries(body?.detectors ?? {})) {
+        const def = anomalyDetectors.find((x) => x.name === n)
+        if (!def) throw Object.assign(new Error(`detectors: unknown detector "${n}"`), { status: 422 })
+        const cur = anomalyPolicy.detectors[n]
+        if (d.threshold != null && def.threshold && (d.threshold < 2 || d.threshold > 1000)) throw Object.assign(new Error(`detectors.${n}.threshold: 2-1000`), { status: 422 })
+        if (d.window_min != null && (d.window_min < 1 || d.window_min > 10080)) throw Object.assign(new Error(`detectors.${n}.window_min: 1-10080 (a week)`), { status: 422 })
+        Object.assign(cur, Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)))
+      }
+    }
+    return view()
+  }
+  const m = p.match(/^\/api\/security\/anomalies\/([^/]+)\/ack$/)
+  if (m && method === 'POST') {
+    const f = anomalyFindings.find((x) => x.id === decodeURIComponent(m[1]))
+    if (!f) throw Object.assign(new Error('finding not found'), { status: 404 })
+    if (body?.undo) { delete f.acked; delete f.acked_by } else { f.acked = new Date().toISOString(); f.acked_by = 'peter' }
+    return structuredClone(f)
+  }
+  const onlyOpen = url?.searchParams?.get('open') === 'true'
+  const list = anomalyFindings.filter((f) => !onlyOpen || !f.acked).map((f) => ({ ...structuredClone(f), title: anomalyDetectors.find((d) => d.name === f.detector)?.title }))
+  return { findings: list, open: anomalyFindings.filter((f) => !f.acked).length, total: anomalyFindings.length, run: agoIso(12), cursor: evLog.at(-1)?.seq ?? 0,
+    enabled: Object.values(anomalyPolicy.detectors).filter((d) => d.enabled).length, detectors: anomalyDetectors.length }
+}
 function auditStreamMock(method, p, body) {
   const latest = evLog.at(-1)?.seq ?? 0
   const view = (k) => { const v = structuredClone(k); v.state.cursor = Math.max(0, latest - v.state.lag_events); v.state.last_seq ||= v.state.cursor; return v }
@@ -5136,7 +5183,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
   }
   if (p === '/api/cluster/control-plane') {
-    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks', 'audit-stream']
+    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks', 'audit-stream', 'anomalies']
     const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', 'scheduled-deploys': 'scheduled-deploys', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
     const now = Date.now()
     return {
@@ -5724,6 +5771,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/audit-stream')) return auditStreamMock(method, p, body)
+  if (p.startsWith('/api/security/anomalies')) return anomaliesMock(method, p, body, url)
   if (p === '/api/events/verify') {
     const first = evLog[0].seq, last = evLog.at(-1).seq
     return { ok: true, from: first, to: last, checked: evLog.length, unchained: 0, head: 'c41f0b7a9e2d58e6a1f3b09d7c25e8a4f6b1d0937e2a5c8f4d6b9e1a3c7f2d05', breaks: [] }

@@ -539,6 +539,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/audit-stream/sinks/{name}", s.need(A, s.putAuditSink))        // create or change a sink
 	mux.HandleFunc("DELETE /api/audit-stream/sinks/{name}", s.need(A, s.deleteAuditSink))  // remove a sink
 	mux.HandleFunc("POST /api/audit-stream/sinks/{name}/test", s.need(A, s.testAuditSink)) // send a test event now
+	mux.HandleFunc("GET /api/security/anomalies", s.need(A, s.listAnomalies))              // suspicious activity findings with the events behind them; ?open=true&limit=
+	mux.HandleFunc("POST /api/security/anomalies/{id}/ack", s.need(A, s.ackAnomaly))       // acknowledge a finding ({"undo":true} opens it again)
+	mux.HandleFunc("GET /api/security/anomalies/policy", s.need(A, s.getAnomalyPolicy))    // the detectors with their settings and defaults
+	mux.HandleFunc("PUT /api/security/anomalies/policy", s.need(A, s.putAnomalyPolicy))    // turn detectors on/off, thresholds and windows
 	mux.HandleFunc("GET /api/projects/{project}/webhooks", s.need(A, s.listWebhooks))
 	mux.HandleFunc("GET /api/projects/{project}/webhooks/{hook}", s.need(A, s.getWebhook))
 	mux.HandleFunc("PUT /api/projects/{project}/webhooks/{hook}", s.need(A, s.putWebhook))

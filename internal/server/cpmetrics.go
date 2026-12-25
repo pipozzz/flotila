@@ -153,6 +153,7 @@ var cpLoops = map[string]*cpLoop{
 	"env-schedules":        {prefixes: []string{"env schedule", "env schedule override"}, lease: "env-schedules"},
 	"webhooks":             {prefixes: []string{"webhooks"}, lease: "webhooks"},
 	"audit-stream":         {prefixes: []string{"audit stream"}, lease: "audit-stream"},
+	"anomalies":            {prefixes: []string{"anomalies"}, lease: "anomalies"},
 	"autoscaling":          {prefixes: []string{"autoscaling"}},
 	"edge-dns":             {prefixes: []string{"edge dns"}},
 	"managed-dns":          {prefixes: []string{"managed dns"}, lease: "dns-records"},
