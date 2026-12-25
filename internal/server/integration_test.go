@@ -24703,7 +24703,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		root.must(200, "PUT", "/api/users/itsessdev", map[string]any{"role": "deployer", "projects": []string{pr}})
 		defer root.call("DELETE", "/api/users/itsessdev", nil)
-		root.must(200, "PUT", "/api/users/itsesslead", map[string]any{"role": "admin", "projects": []string{pr}})
+		root.must(200, "PUT", "/api/users/itsesslead", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": pr, "role": "admin"}}})
 		defer root.call("DELETE", "/api/users/itsesslead", nil)
 		client := func(user string) *itClient {
 			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "it"})
