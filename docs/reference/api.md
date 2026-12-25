@@ -1178,6 +1178,15 @@ GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that jo
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
                                  "service","task" (a sidecar, init or post_stop task that
                                  failed),"reason","hint","logs"}
+GET    /api/apps/{id}/progress  the latest deploy as steps for the app page's progress panel:
+                                 {"status":"none|running|waiting|succeeded|failed","active","key",
+                                 "version","image","started","finished","steps":[{"key":
+                                 "build|approval|freeze|release|rollout|verify","status":
+                                 "pending|running|waiting|done|failed|skipped","detail","started",
+                                 "finished","build","logs" (build: last lines, logs scope),
+                                 "approval","services" (rollout: [{"name","desired","placed",
+                                 "healthy","unhealthy","canary","weight","promoted"}])}],
+                                 "explain" (as above, while the rollout failed or is stuck)}
 GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
                                  access log: {"range","step_seconds","domains","route_paths"
                                  (domain + path of services with a path: only those requests),"available",

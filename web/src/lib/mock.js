@@ -1744,6 +1744,69 @@ function verificationMock(id) {
   return { ...v, status: 'verifying' }
 }
 
+// Deploy progress (GET /api/apps/{id}/progress): a deploy started in the
+// mock (a build, a PATCH) runs through its steps in about 40 s; the web
+// app of shop/production waits for its canary's promotion, plausible's
+// deploy failed (as its explain says); the rest deployed two days ago.
+const progressRuns = {}
+function noteProgressMock(id, build) {
+  const a = appDetail(id)?.app
+  if (!a) return
+  progressRuns[id] = { at: Date.now(), build: build ? buildsFor(id)[0]?.id : '', release: build && !!a.release?.length, verify: a.services.some((s) => s.verify),
+    version: (progressRuns[id]?.version ?? (canaries[id]?.version ?? 6)) + 1 }
+}
+function progressMock(id) {
+  const a = appDetail(id)?.app ?? fail(404, 'not found')
+  const iso = (t) => new Date(t).toISOString()
+  const services = (healthy) => a.services.map((s) => { const n = s.count ?? 1; return { name: s.name, desired: n, placed: n, healthy: Math.min(n, healthy(n)), unhealthy: 0 } })
+  const run = progressRuns[id]
+  if (run) {
+    const t = (Date.now() - run.at) / 1000, steps = []
+    let at = 0, active = false
+    const step = (key, secs, live, extra = {}) => {
+      const st = { key, status: 'pending', ...extra }
+      if (!active && t >= at) {
+        st.started = iso(run.at + at * 1000)
+        if (t >= at + secs) Object.assign(st, { status: 'done', finished: iso(run.at + (at + secs) * 1000) })
+        else Object.assign(st, { status: 'running' }, live((t - at) / secs))
+      }
+      if (st.status !== 'done') active = true
+      steps.push(st)
+      at += secs
+    }
+    const log = ['#1 [internal] load build definition from Dockerfile', '#5 [deps 2/4] RUN npm ci', 'added 812 packages in 21s', '#7 [build 3/4] RUN npm run build', '#9 exporting to image', '#9 pushing layers 3.1s done']
+    if (run.build) step('build', 14, (f) => ({ detail: 'building main', logs: log.slice(0, 1 + Math.floor(f * log.length)) }), { build: run.build })
+    if (run.release) step('release', 6, () => ({ detail: 'running ' + a.release.join(' ') }))
+    step('rollout', 14, (f) => ({ services: services((n) => Math.floor(f * (n + 1))) }))
+    const ro = steps.at(-1)
+    ro.services ??= services((n) => (ro.status === 'done' ? n : 0))
+    if (run.verify) step('verify', 10, () => ({ detail: 'checking the new instances' }))
+    const done = !active
+    return { status: done ? 'succeeded' : 'running', active: !done, key: 'm' + run.at, version: run.version, image: a.image, started: iso(run.at), ...(done ? { finished: iso(run.at + at * 1000) } : {}), steps }
+  }
+  if (id === 'analytics--production--plausible') {
+    const t = Date.now() - 25 * 60e3
+    return { status: 'failed', active: false, key: 'v3', version: 3, image: a.image, started: iso(t), finished: iso(t + 5 * 60e3), explain: explainMock(id, null),
+      steps: [{ key: 'rollout', status: 'failed', detail: 'Failed due to unhealthy allocations', started: iso(t), finished: iso(t + 5 * 60e3),
+        services: [{ name: 'plausible', desired: 1, placed: 1, healthy: 0, unhealthy: 1 }] }] }
+  }
+  const c = canaries[id]
+  if (c) {
+    const start = c.healthy.getTime() - 50e3, b = buildsFor(id).find((x) => x.deployed)
+    return { status: 'waiting', active: true, key: 'v' + c.version, version: c.version, image: a.image, started: iso(start - 4 * 60e3),
+      steps: [
+        ...(b ? [{ key: 'build', status: 'done', build: b.id, detail: b.ref, started: iso(start - 4 * 60e3), finished: iso(start - 90e3) }] : []),
+        ...(a.release?.length ? [{ key: 'release', status: 'done', started: iso(start - 80e3), finished: iso(start - 39e3) }] : []),
+        { key: 'rollout', status: 'waiting', detail: 'new instances healthy: waiting for promotion', started: iso(start),
+          services: a.services.filter((s) => s.deploy?.strategy === 'canary' || s.deploy?.strategy === 'blue_green').map((s) => ({ name: s.name, desired: 1, placed: 1, healthy: 1, unhealthy: 0, canary: true, weight: c.weight ?? s.deploy.weight ?? 10 })) },
+        ...(a.services.some((s) => s.verify) ? [{ key: 'verify', status: 'pending' }] : []),
+      ] }
+  }
+  const t = Date.now() - 52 * 3600e3
+  return { status: 'succeeded', active: false, key: 'v6', version: 6, image: a.image, started: iso(t), finished: iso(t + 90e3),
+    steps: [{ key: 'rollout', status: 'done', started: iso(t), finished: iso(t + 90e3), services: services((n) => n) }] }
+}
+
 function canaryMock(method, id, action, body) {
   const a = appDetail(id).app, c = canaries[id]
   const view = () => {
@@ -5425,7 +5488,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
   if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
-  if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return patchApp(decodeURIComponent(m[1]), body).res
+  if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) {
+    const r = patchApp(decodeURIComponent(m[1]), body)
+    if (r.changed) noteProgressMock(decodeURIComponent(m[1]), false)
+    return r.res
+  }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/template$/))) return appTemplateMock(decodeURIComponent(m[1]), body)
   if (method === 'POST' && (m = p.match(/^\/api\/apps\/([^/]+)\/clone$/))) return cloneAppMock(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
@@ -6111,6 +6178,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/images(?:\/([^/]+))?$/))) return imagesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/progress$/))) return progressMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
@@ -6152,7 +6220,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const list = buildsFor(decodeURIComponent(m[1]))
     const b = { id: String(Number(list[0]?.id ?? 0) + 1), ref: body?.ref || 'main', image: '', status: 'running', deployed: false, cache: body?.no_cache ? 'fresh' : 'registry' }
     list.unshift(b)
-    setTimeout(() => { b.status = 'succeeded'; b.image = 'ghcr.io/acme/shop:1.14.3' }, 6000)
+    setTimeout(() => { b.status = 'succeeded'; b.image = 'ghcr.io/acme/shop:1.14.3' }, 14000)
+    noteProgressMock(decodeURIComponent(m[1]), true)
     return { app: decodeURIComponent(m[1]), build_id: b.id }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)$/))) return appDetail(decodeURIComponent(m[1]))

@@ -538,6 +538,38 @@ Links from dashboards, the SLO list and the project's right-sizing card
 open that tab; an app link without a tab (or with one it does not have)
 opens the Overview.
 
+### Deploy progress
+
+While a change rolls out, and for a while after, the Overview starts
+with a **deploy progress** panel: one line when folded (what runs now,
+how many new instances are healthy, how long it took), the steps when
+opened:
+
+- **Build** (apps built from a repository): queued, running with the
+  last lines of its log, or failed; *Full build log* opens the
+  **Builds** tab;
+- **Approval** or **Freeze**, when the change waits for one
+  ([approvals](/guide/approvals), [freezes](/guide/freezes));
+- **Release command**, when the app has one;
+- **Rollout**: the new version's healthy instances out of the desired
+  ones per service, and for a [canary](/guide/canary) its share of the
+  traffic and whether it waits for promotion;
+- **Verification**, when a service has [`verify`](/guide/verification);
+- **Done**, or **Failed** with why (the [explanation](/guide/concepts#why-a-deploy-failed) of
+  the rollout: the kind, a hint and the last log lines) and the actions
+  your role allows: *Build again*, *Retry the release*, *Retry* (a
+  redeploy) and *Roll back…* (the **Deploys** tab).
+
+The panel is read from the server (`GET /api/apps/{id}/progress`), so a
+reload shows the same: every 2.5 s while something runs, every 15 s
+otherwise, so a deploy started elsewhere (a push, the CLI, a rollout)
+appears too. It stays 15 minutes after a successful deploy and a day after
+a failed one; **×** dismisses a finished one in this browser. A screen
+reader hears when a step changes, not every count. In the demo (`?mock`),
+the web app of shop/production waits for its canary's promotion,
+analytics/production/plausible shows a failed deploy, and a Deploy or
+Redeploy runs through the steps in about 40 seconds.
+
 ## Notes
 
 Every app and database has a **Notes** card on its overview: Markdown

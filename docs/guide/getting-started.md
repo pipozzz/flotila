@@ -513,8 +513,8 @@ flotila deploy -a hello/production/web -wait
 
 ```
 Build 20261222-102340-d4e5f6 started
-waiting for build 20261222-102340-d4e5f6.......: succeeded
-waiting for the deployment....: version 2 is live
+Build 20261222-102340-d4e5f6: waiting.......: succeeded
+Rollout: waiting....: version 2 is live
 ```
 
 Changed your mind? `flotila rollback -a hello/production/web` deploys the
