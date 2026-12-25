@@ -62,6 +62,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Git builds', link: '/guide/builds' },
+          { text: 'Deploy button', link: '/guide/deploy-button' },
           { text: 'GitHub', link: '/guide/github' },
           { text: 'GitLab and Gitea', link: '/guide/gitlab' },
           { text: 'Private registries', link: '/guide/registries' },

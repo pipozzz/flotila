@@ -4,6 +4,8 @@ An app can run an image you build elsewhere, or flotila builds it from a git
 repository: the first save builds and deploys, every push to the branch (via
 the app's webhook or a [GitHub connection](/guide/github)) builds that commit
 and deploys it, and each build stays in the app's history for a rollback.
+The [deploy button](/guide/deploy-button) (`#/new?repo=<url>`) sets such an
+app up from a repository's address, with the stack and database detected.
 
 Builds run as one-shot jobs in the `flotila-system` namespace with rootless
 BuildKit and push to the build registry: the one flotila manages (below),

@@ -71,6 +71,7 @@ type Server struct {
 	branches map[string][]string               // full name → branches
 	commits  map[string]map[string]string      // full name → ref → sha
 	files    map[string]string                 // "full name@ref:path" → content
+	public   map[string]bool                   // full names readable without a token
 	history  map[string]map[string]*fakeCommit // full name → sha → commit
 	ticks    int                               // commits made (their times)
 	Statuses []Status
@@ -86,7 +87,7 @@ type Server struct {
 
 // New returns an empty fake.
 func New() *Server {
-	s := &Server{keys: map[int64]*rsa.PublicKey{}, tokens: map[string]token{}, branches: map[string][]string{}, commits: map[string]map[string]string{}, files: map[string]string{}, history: map[string]map[string]*fakeCommit{}}
+	s := &Server{keys: map[int64]*rsa.PublicKey{}, tokens: map[string]token{}, branches: map[string][]string{}, commits: map[string]map[string]string{}, files: map[string]string{}, public: map[string]bool{}, history: map[string]map[string]*fakeCommit{}}
 	m := http.NewServeMux()
 	m.HandleFunc("POST /app-manifests/{code}/conversions", s.convert)
 	m.HandleFunc("GET /app/installations", s.app(s.listInstalls))
@@ -96,7 +97,10 @@ func New() *Server {
 	m.HandleFunc("GET /repos/{o}/{r}/branches", s.tok(s.listBranches))
 	m.HandleFunc("GET /repos/{o}/{r}/commits/{ref}", s.tok(s.commit))
 	m.HandleFunc("GET /repos/{o}/{r}/compare/{basehead}", s.tok(s.compare))
-	m.HandleFunc("GET /repos/{o}/{r}/contents/{path...}", s.tok(s.contents))
+	m.HandleFunc("GET /repos/{o}/{r}/contents/{path...}", s.read(s.contents))
+	m.HandleFunc("GET /repos/{o}/{r}/contents", s.read(s.contents))
+	m.HandleFunc("GET /repos/{o}/{r}", s.read(s.repoInfo))
+	m.HandleFunc("GET /raw/{o}/{r}/{ref}/{path...}", s.raw)
 	m.HandleFunc("POST /repos/{o}/{r}/statuses/{sha}", s.tok(s.status))
 	m.HandleFunc("POST /repos/{o}/{r}/issues/{n}/comments", s.tok(s.comment))
 	m.HandleFunc("GET /repos/{o}/{r}/issues/{n}/comments", s.tok(s.listComments))
@@ -471,12 +475,94 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request, t token) {
 }
 
 func (s *Server) contents(w http.ResponseWriter, r *http.Request, t token) {
-	c, ok := s.files[r.PathValue("o")+"/"+r.PathValue("r")+"@"+r.URL.Query().Get("ref")+":"+r.PathValue("path")]
+	full, path := r.PathValue("o")+"/"+r.PathValue("r"), strings.Trim(r.PathValue("path"), "/")
+	ref := r.URL.Query().Get("ref")
+	if ref == "" && len(s.branches[full]) > 0 {
+		ref = s.branches[full][0]
+	}
+	if c, ok := s.files[full+"@"+ref+":"+path]; ok {
+		reply(w, 200, map[string]string{"type": "file", "encoding": "base64", "path": path, "content": base64.StdEncoding.EncodeToString([]byte(c))})
+		return
+	}
+	// A directory: the entries under it.
+	prefix := full + "@" + ref + ":"
+	if path != "" {
+		prefix += path + "/"
+	}
+	seen, out := map[string]bool{}, []map[string]any{}
+	for k, c := range s.files {
+		rest, ok := strings.CutPrefix(k, prefix)
+		if !ok {
+			continue
+		}
+		name, sub, dir := strings.Cut(rest, "/")
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		e := map[string]any{"name": name, "type": "file", "size": len(c)}
+		if dir && sub != "" {
+			e["type"], e["size"] = "dir", 0
+		}
+		out = append(out, e)
+	}
+	if len(out) == 0 {
+		fail(w, 404, "Not Found")
+		return
+	}
+	slices.SortFunc(out, func(a, b map[string]any) int { return strings.Compare(a["name"].(string), b["name"].(string)) })
+	reply(w, 200, out)
+}
+
+// Public makes a repository added with Repo readable without a token
+// (contents, the repository, raw files), like a public one on GitHub.
+func (s *Server) Public(fullName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.public[fullName] = true
+}
+
+// read is tok that also lets anonymous requests read public repositories.
+func (s *Server) read(h func(http.ResponseWriter, *http.Request, token)) http.HandlerFunc {
+	authed := s.tok(h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		pub := s.public[r.PathValue("o")+"/"+r.PathValue("r")]
+		if r.Header.Get("Authorization") == "" {
+			if !pub {
+				fail(w, 404, "Not Found") // GitHub hides private repositories
+				return
+			}
+			h(w, r, token{})
+			return
+		}
+		authed(w, r)
+	}
+}
+
+func (s *Server) repoInfo(w http.ResponseWriter, r *http.Request, t token) {
+	full := r.PathValue("o") + "/" + r.PathValue("r")
+	b, ok := s.branches[full]
 	if !ok {
 		fail(w, 404, "Not Found")
 		return
 	}
-	reply(w, 200, map[string]string{"type": "file", "encoding": "base64", "path": r.PathValue("path"), "content": base64.StdEncoding.EncodeToString([]byte(c))})
+	def := "main"
+	if len(b) > 0 {
+		def = b[0]
+	}
+	reply(w, 200, map[string]any{"full_name": full, "private": !s.public[full], "default_branch": def})
+}
+
+// raw serves raw.githubusercontent.com's /owner/repo/ref/path of public
+// repositories (mounted at /raw: point github.Raw at URL+"/raw").
+func (s *Server) raw(w http.ResponseWriter, r *http.Request) {
+	full := r.PathValue("o") + "/" + r.PathValue("r")
+	c, ok := s.files[full+"@"+r.PathValue("ref")+":"+r.PathValue("path")]
+	if !s.public[full] || !ok {
+		http.Error(w, "404: Not Found", 404)
+		return
+	}
+	w.Write([]byte(c))
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request, t token) {

@@ -20,154 +20,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
-	"github.com/pipozzz/flotila/internal/yamlx"
+	"github.com/pipozzz/flotila/internal/detect"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 )
-
-// stack is what init found in a directory.
-type stack struct {
-	Kind    string // dockerfile | node | go | python | ruby | php | static | unknown
-	Port    int
-	Builder string // auto | static
-	Static  *app.StaticSite
-	DB      string // a database kind the code expects ("" none)
-	DBWhy   string // where that came from
-}
-
-var exposeRe = regexp.MustCompile(`(?mi)^\s*EXPOSE\s+(\d+)`)
-
-// detectStack looks at dir's files (no network, nothing run).
-func detectStack(dir string) stack {
-	has := func(n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
-	read := func(n string) string { b, _ := os.ReadFile(filepath.Join(dir, n)); return string(b) }
-	st := stack{Builder: app.BuilderAuto}
-	switch {
-	case has("Dockerfile"):
-		st.Kind, st.Port = "dockerfile", 8080
-		if m := exposeRe.FindStringSubmatch(read("Dockerfile")); m != nil {
-			if p, err := strconv.Atoi(m[1]); err == nil && p > 0 && p < 65536 {
-				st.Port = p
-			}
-		}
-	case has("package.json"):
-		st.Kind, st.Port = "node", 3000
-		var pkg struct {
-			Scripts map[string]string `json:"scripts"`
-			Deps    map[string]string `json:"dependencies"`
-			DevDeps map[string]string `json:"devDependencies"`
-		}
-		json.Unmarshal([]byte(read("package.json")), &pkg)
-		_, start := pkg.Scripts["start"]
-		_, build := pkg.Scripts["build"]
-		_, vite := pkg.DevDeps["vite"]
-		if _, ok := pkg.Deps["vite"]; ok {
-			vite = true
-		}
-		// A front end that only builds files: serve them.
-		if build && !start && vite {
-			st.Kind, st.Port, st.Builder = "static", 8080, app.BuilderStatic
-			st.Static = &app.StaticSite{Command: "npm ci && npm run build", Dir: "dist", SPA: true}
-		}
-	case has("go.mod"):
-		st.Kind, st.Port = "go", 8080
-	case has("requirements.txt") || has("pyproject.toml"):
-		st.Kind, st.Port = "python", 8000
-	case has("Gemfile"):
-		st.Kind, st.Port = "ruby", 3000
-	case has("composer.json"):
-		st.Kind, st.Port = "php", 8080
-	case has("index.html"):
-		st.Kind, st.Port, st.Builder = "static", 8080, app.BuilderStatic
-		st.Static = &app.StaticSite{}
-	default:
-		st.Kind, st.Port = "unknown", 8080
-	}
-	st.DB, st.DBWhy = detectDB(dir)
-	return st
-}
-
-var envDBRe = regexp.MustCompile(`(?m)^\s*(?:export\s+)?(DATABASE_URL|POSTGRES_URL|MYSQL_URL|MONGODB_URL|MONGO_URL|REDIS_URL)\s*=\s*["']?([a-z0-9+]*)`)
-
-// detectDB finds a database the code expects: a URL variable in an env
-// example file, else a database image in a compose file.
-func detectDB(dir string) (kind, why string) {
-	for _, f := range []string{".env.example", ".env.sample", ".env.template", ".env.dist"} {
-		b, err := os.ReadFile(filepath.Join(dir, f))
-		if err != nil {
-			continue
-		}
-		for _, m := range envDBRe.FindAllStringSubmatch(string(b), -1) {
-			name, scheme := m[1], m[2]
-			switch {
-			case strings.HasPrefix(scheme, "postgres") || name == "POSTGRES_URL":
-				return "postgres", name + " in " + f
-			case strings.HasPrefix(scheme, "mysql") || name == "MYSQL_URL":
-				return "mysql", name + " in " + f
-			case strings.HasPrefix(scheme, "mongodb") || strings.HasPrefix(name, "MONGO"):
-				return "mongodb", name + " in " + f
-			case strings.HasPrefix(scheme, "redis") || name == "REDIS_URL":
-				return "redis", name + " in " + f
-			case name == "DATABASE_URL":
-				return "postgres", name + " in " + f
-			}
-		}
-	}
-	for _, f := range []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"} {
-		b, err := os.ReadFile(filepath.Join(dir, f))
-		if err != nil {
-			continue
-		}
-		var doc struct {
-			Services map[string]struct {
-				Image string `json:"image"`
-			} `json:"services"`
-		}
-		if j, err := yamlx.ToJSON(b); err != nil || json.Unmarshal(j, &doc) != nil {
-			continue
-		}
-		for _, kind := range []string{"postgres", "mysql", "mariadb", "mongo", "redis", "valkey"} {
-			for name, sv := range doc.Services {
-				img := sv.Image[strings.LastIndex(sv.Image, "/")+1:]
-				if strings.HasPrefix(img, kind) {
-					if kind == "mongo" {
-						kind = "mongodb"
-					}
-					return kind, "service " + name + " (" + sv.Image + ") in " + f
-				}
-			}
-		}
-	}
-	return "", ""
-}
-
-var (
-	sshRemoteRe = regexp.MustCompile(`^(?:ssh://)?git@([A-Za-z0-9.-]+)[:/](.+?)(?:\.git)?/?$`)
-	httpsRepoRe = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._~/-]+$`)
-)
-
-// httpsRemote turns a git remote into the https URL flotila clones ("" when
-// it cannot: a local path, credentials in the URL).
-func httpsRemote(remote string) string {
-	remote = strings.TrimSpace(remote)
-	if m := sshRemoteRe.FindStringSubmatch(remote); m != nil {
-		remote = "https://" + m[1] + "/" + m[2]
-	}
-	if u, err := url.Parse(remote); err != nil || u.Scheme != "https" || u.User != nil {
-		return ""
-	}
-	remote = strings.TrimSuffix(strings.TrimSuffix(remote, "/"), ".git")
-	if !httpsRepoRe.MatchString(remote) {
-		return ""
-	}
-	return remote
-}
 
 // gitInfo is the directory's origin remote (as https) and current branch.
 func gitInfo(dir string) (repo, branch string) {
@@ -175,7 +35,7 @@ func gitInfo(dir string) (repo, branch string) {
 	if err != nil {
 		return "", ""
 	}
-	repo = httpsRemote(string(out))
+	repo = detect.HTTPSRemote(string(out))
 	if b, err := exec.Command("git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
 		branch = strings.TrimSpace(string(b))
 	}
@@ -185,24 +45,10 @@ func gitInfo(dir string) (repo, branch string) {
 	return repo, branch
 }
 
-var nameCleanRe = regexp.MustCompile(`[^a-z0-9]+`)
-
-// segment makes a flotila name from a directory name.
-func segment(s string) string {
-	s = strings.Trim(nameCleanRe.ReplaceAllString(strings.ToLower(s), "-"), "-")
-	if len(s) > 30 {
-		s = strings.Trim(s[:30], "-")
-	}
-	if s == "" || s[0] < 'a' || s[0] > 'z' {
-		s = "app-" + s
-	}
-	return strings.Trim(s, "-")
-}
-
 // initPlan is what init creates.
 type initPlan struct {
 	Project, Env, Name, Domain string
-	Stack                      stack
+	Stack                      detect.Stack
 	Repo, Ref                  string // "" Repo: built from uploads
 	DBName                     string // "" no database
 	Generated                  bool   // Domain is under the cluster's apps domain
@@ -284,7 +130,7 @@ func cmdInit(args []string) error {
 	if err != nil {
 		return err
 	}
-	st := detectStack(abs)
+	st := detect.Detect(detect.Dir(abs))
 	if *port > 0 {
 		st.Port = *port
 	}
@@ -318,7 +164,7 @@ func cmdInit(args []string) error {
 		return ask(q, def)
 	}
 	p := initPlan{Stack: st, Repo: repo, Ref: ref}
-	p.Name = pick(*name, "App name", segment(filepath.Base(abs)))
+	p.Name = pick(*name, "App name", detect.Segment(filepath.Base(abs)))
 	p.Project = pick(*project, "Project", p.Name)
 	p.Env = pick(*env, "Environment", "production")
 	for _, s := range [][2]string{{"project", p.Project}, {"environment", p.Env}, {"app", p.Name}} {

@@ -45,6 +45,7 @@ type Server struct {
 	mu       sync.Mutex
 	repos    map[string][]string               // full name → branches
 	files    map[string]string                 // "full name@ref:path" → content
+	public   map[string]bool                   // full names readable without the token
 	heads    map[string]map[string]string      // full name → branch → sha
 	history  map[string]map[string]*fakeCommit // full name → sha → commit
 	ticks    int                               // commits made (their times)
@@ -55,7 +56,7 @@ type Server struct {
 
 // New returns a fake of kind accepting token, whose user is login.
 func New(kind, token, login string) *Server {
-	return &Server{Kind: kind, Token: token, Login: login, repos: map[string][]string{}, files: map[string]string{},
+	return &Server{Kind: kind, Token: token, Login: login, repos: map[string][]string{}, files: map[string]string{}, public: map[string]bool{},
 		heads: map[string]map[string]string{}, history: map[string]map[string]*fakeCommit{}}
 }
 
@@ -188,6 +189,41 @@ func (s *Server) file(w http.ResponseWriter, full, ref, path string) {
 	reply(w, map[string]string{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(c))})
 }
 
+// Public makes a repository added with Repo readable without the token
+// (GET requests of the repository, its files and directories).
+func (s *Server) Public(full string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.public[full] = true
+}
+
+// dir lists the entries {name, file|dir} of a directory at ref, sorted.
+func (s *Server) dir(full, ref, path string) [][2]string {
+	prefix := full + "@" + ref + ":"
+	if path = strings.Trim(path, "/"); path != "" {
+		prefix += path + "/"
+	}
+	seen := map[string]string{}
+	for k := range s.files {
+		rest, ok := strings.CutPrefix(k, prefix)
+		if !ok {
+			continue
+		}
+		name, sub, isDir := strings.Cut(rest, "/")
+		if isDir && sub != "" {
+			seen[name] = "dir"
+		} else if seen[name] == "" {
+			seen[name] = "file"
+		}
+	}
+	var out [][2]string
+	for n, t := range seen {
+		out = append(out, [2]string{n, t})
+	}
+	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return out
+}
+
 // Snapshot copies what was recorded.
 func (s *Server) Snapshot() ([]Status, []Comment, []Hook) {
 	s.mu.Lock()
@@ -202,7 +238,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tok = strings.TrimPrefix(r.Header.Get("Authorization"), "token ")
 		prefix = "/api/v1"
 	}
-	if tok != s.Token {
+	anon := tok == "" && s.Token != "" && r.Method == http.MethodGet
+	if tok != s.Token && !anon {
 		fail(w, 401, "401 Unauthorized")
 		return
 	}
@@ -213,6 +250,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if anon && (path == "/user" || path == "/projects" || path == "/user/repos") {
+		fail(w, 401, "401 Unauthorized")
+		return
+	}
 	if path == "/user" {
 		if s.Kind == "gitlab" {
 			reply(w, map[string]string{"username": s.Login})
@@ -222,9 +263,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Kind == "gitlab" {
-		s.gitlab(w, r, path)
+		s.gitlab(w, r, path, anon)
 	} else {
-		s.gitea(w, r, path)
+		s.gitea(w, r, path, anon)
 	}
 }
 
@@ -237,7 +278,7 @@ func (s *Server) names() []string {
 	return out
 }
 
-func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
+func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string, anon bool) {
 	if path == "/projects" {
 		out := []map[string]any{}
 		for _, n := range s.names() {
@@ -257,11 +298,23 @@ func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
 	id, sub, _ := strings.Cut(rest, "/")
 	full, _ := url.PathUnescape(id)
 	branches, ok := s.repos[full]
-	if !ok {
+	if !ok || (anon && !s.public[full]) {
 		fail(w, 404, "404 Project Not Found")
 		return
 	}
 	switch {
+	case sub == "" && r.Method == http.MethodGet:
+		reply(w, map[string]any{"path_with_namespace": full, "default_branch": branches[0]})
+	case sub == "repository/tree":
+		var out []map[string]string
+		for _, e := range s.dir(full, r.URL.Query().Get("ref"), r.URL.Query().Get("path")) {
+			out = append(out, map[string]string{"name": e[0], "type": map[string]string{"file": "blob", "dir": "tree"}[e[1]]})
+		}
+		if out == nil {
+			fail(w, 404, "404 Tree Not Found")
+			return
+		}
+		reply(w, out)
 	case strings.HasPrefix(sub, "repository/files/"):
 		p, _ := url.PathUnescape(strings.TrimPrefix(sub, "repository/files/"))
 		s.file(w, full, r.URL.Query().Get("ref"), p)
@@ -343,7 +396,7 @@ func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
 	}
 }
 
-func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
+func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string, anon bool) {
 	if path == "/user/repos" {
 		out := []map[string]any{}
 		if r.URL.Query().Get("page") == "1" {
@@ -360,22 +413,40 @@ func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	parts := strings.SplitN(rest, "/", 3)
-	if len(parts) < 3 {
+	if len(parts) < 2 {
 		fail(w, 404, "not found")
 		return
 	}
 	owner, _ := url.PathUnescape(parts[0])
 	name, _ := url.PathUnescape(parts[1])
-	full, sub := owner+"/"+name, parts[2]
+	full, sub := owner+"/"+name, ""
+	if len(parts) == 3 {
+		sub = parts[2]
+	}
 	branches, ok := s.repos[full]
-	if !ok {
+	if !ok || (anon && !s.public[full]) {
 		fail(w, 404, "The target couldn't be found.")
 		return
 	}
 	switch {
-	case strings.HasPrefix(sub, "contents/"):
-		p, _ := url.PathUnescape(strings.TrimPrefix(sub, "contents/"))
-		s.file(w, full, r.URL.Query().Get("ref"), p)
+	case sub == "" && r.Method == http.MethodGet:
+		reply(w, map[string]any{"full_name": full, "default_branch": branches[0]})
+	case sub == "contents" || strings.HasPrefix(sub, "contents/"):
+		p, _ := url.PathUnescape(strings.TrimPrefix(strings.TrimPrefix(sub, "contents"), "/"))
+		ref := r.URL.Query().Get("ref")
+		if _, isFile := s.files[full+"@"+ref+":"+p]; isFile {
+			s.file(w, full, ref, p)
+			return
+		}
+		var out []map[string]string
+		for _, e := range s.dir(full, ref, p) {
+			out = append(out, map[string]string{"name": e[0], "type": e[1]})
+		}
+		if out == nil {
+			fail(w, 404, "The target couldn't be found.")
+			return
+		}
+		reply(w, out)
 	case sub == "branches":
 		out := []map[string]string{}
 		for _, b := range branches {

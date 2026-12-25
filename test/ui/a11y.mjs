@@ -347,6 +347,7 @@ const fixed = [
   { name: 'account', route: '#/account' },
   { name: 'inbox', route: '#/inbox' },
   { name: 'cli-auth', route: '#/cli-auth?code=BCDF-GHJK' },
+  { name: 'deploy-repo', route: '#/new?repo=https%3A%2F%2Fgithub.com%2Facme%2Fshop-config' },
   { name: 'project-settings', route: '#/p/shop/settings' },
   ...['domains', 'env', 'safety', 'previews', 'cost', 'notify', 'integrations', 'danger'].map((x) => ({ name: `project-settings-${x}`, route: `#/p/shop/settings/${x}` })),
   { name: 'app', route: `#/apps/${app}`, tabs: true },

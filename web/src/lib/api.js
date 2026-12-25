@@ -623,6 +623,8 @@ export const api = {
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
   // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
   // files: {path: text} of the local files the compose file references (env_file, configs, secrets).
+  // The deploy button: {repo, ref, path, github, git, project, environment} → what the repository needs (changes nothing).
+  detectRepo: (params) => req('GET', `/api/detect?${new URLSearchParams(params)}`),
   importCompose: (src, project, env, files) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`,
     files && Object.keys(files).length ? { compose: src, files } : src, { text: !(files && Object.keys(files).length) }),
   // A docker run command → the compose import's answer. Changes nothing.

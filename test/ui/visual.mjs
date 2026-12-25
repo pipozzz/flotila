@@ -62,6 +62,7 @@ const pages = [
   { name: 'watches', route: '#/watches' },
   { name: 'approvals', route: '#/approvals' },
   { name: 'templates', route: '#/templates' },
+  { name: 'deploy-repo', route: '#/new?repo=https%3A%2F%2Fgithub.com%2Facme%2Fshop' },
   { name: 'template-deploy', route: '#/p/shop/staging/template/actual-budget' },
   { name: 'logs', route: '#/logs' },
   { name: 'logs-context', route: '#/logs?at=2026-12-01T09:49:59.000Z&ctx=5', click: '[aria-busy] button[aria-expanded]', scroll: '#log-at' },

@@ -81,9 +81,11 @@ func (f *Forge) call(ctx context.Context, method, path string, in, out any) erro
 	if err != nil {
 		return err
 	}
-	if f.Kind == GitLab {
+	switch {
+	case f.Token == "": // a public repository, read anonymously
+	case f.Kind == GitLab:
 		req.Header.Set("PRIVATE-TOKEN", f.Token)
-	} else {
+	default:
 		req.Header.Set("Authorization", "token "+f.Token)
 	}
 	req.Header.Set("Accept", "application/json")
@@ -575,3 +577,66 @@ func (f *Forge) ParseRepo(repo string) (string, bool) {
 
 // RepoURL is the clone URL of a repository on this instance.
 func (f *Forge) RepoURL(full string) string { return f.URL + "/" + full + ".git" }
+
+// DefaultBranch is the repository's default branch.
+func (f *Forge) DefaultBranch(ctx context.Context, full string) (string, error) {
+	var res struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	err := f.call(ctx, "GET", f.repoPath(full), nil, &res)
+	if err == nil && res.DefaultBranch == "" {
+		err = errors.New("git forge: the repository has no default branch")
+	}
+	return res.DefaultBranch, err
+}
+
+// Entry is a file or directory of a repository directory.
+type Entry struct {
+	Name string `json:"name"`
+	Type string `json:"type"` // file | dir (others: symlinks, submodules)
+}
+
+// Dir lists a directory of the repository at ref ("" path: the root;
+// GitLab: the first 100 entries).
+func (f *Forge) Dir(ctx context.Context, full, path, ref string) ([]Entry, error) {
+	path = strings.Trim(path, "/")
+	if f.Kind == GitLab {
+		var res []struct {
+			Name string `json:"name"`
+			Type string `json:"type"` // blob | tree | commit
+		}
+		q := url.Values{"ref": {ref}, "per_page": {"100"}}
+		if path != "" {
+			q.Set("path", path)
+		}
+		if err := f.call(ctx, "GET", f.repoPath(full)+"/repository/tree?"+q.Encode(), nil, &res); err != nil {
+			return nil, err
+		}
+		out := make([]Entry, 0, len(res))
+		for _, e := range res {
+			t := map[string]string{"blob": "file", "tree": "dir"}[e.Type]
+			if t == "" {
+				t = e.Type
+			}
+			out = append(out, Entry{Name: e.Name, Type: t})
+		}
+		return out, nil
+	}
+	p := f.repoPath(full) + "/contents"
+	if path != "" {
+		esc := strings.Split(path, "/")
+		for i := range esc {
+			esc[i] = url.PathEscape(esc[i])
+		}
+		p += "/" + strings.Join(esc, "/")
+	}
+	var raw json.RawMessage
+	if err := f.call(ctx, "GET", p+"?ref="+url.QueryEscape(ref), nil, &raw); err != nil {
+		return nil, err
+	}
+	var out []Entry
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, fmt.Errorf("git forge: %s is not a directory", path)
+	}
+	return out, nil
+}
