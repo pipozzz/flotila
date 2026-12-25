@@ -288,6 +288,23 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("GET", appEP(a.str("app"), "/explain"+q), nil)
 		}},
+	{Name: "app_activity", Title: "App activity", ReadOnly: true, Role: auth.Viewer,
+		Description: "An app's timeline, newest first: deploys (with the settings that changed), rollbacks, builds, env changes (key names only), scaling, pauses, restarts, alerts, incidents, approvals, cron failures and notes edits. next continues with before.",
+		Props: map[string]any{"app": pApp, "kinds": pStr("comma-separated: deploy, build, env, scale, restart, alert, incident, approval, cron, notes, other"),
+			"before": pStr("the next value of the previous page"), "limit": pInt("1-200 (default 30)")}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			q := url.Values{"limit": {fmt.Sprint(a.num("limit", 30, 1, 200))}}
+			if v := a.str("kinds"); v != "" {
+				q.Set("kinds", v)
+			}
+			if v := a.str("before"); v != "" {
+				q.Set("before", v)
+			}
+			return c.api("GET", appEP(a.str("app"), "/activity?"+q.Encode()), nil)
+		}},
 	{Name: "app_traffic", Title: "App traffic", ReadOnly: true, Role: auth.Viewer,
 		Description: "Traffic of an app through the edge from its access log: requests, status classes over time, latency p50/p95/p99, top paths, status codes, referrers, user agents (and client IPs for project admins).",
 		Props:       map[string]any{"app": pApp, "range": pStr("1h, 6h, 24h (default) or 7d"), "service": pStr("one service's domains only")}, Required: []string{"app"},

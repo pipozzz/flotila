@@ -174,6 +174,7 @@ var routeScopes = map[string]string{
 	"GET /api/dbs/{name}/metrics/history":               scopeRead,
 	"GET /api/dbs/{name}/markers":                       scopeRead,
 	"GET /api/apps/{name}/markers":                      scopeRead,
+	"GET /api/apps/{name}/activity":                     scopeRead,
 	"GET /api/dbs/{name}/origin":                        scopeRead,
 	"GET /api/dbs/{name}/preview-data":                  scopeRead,
 	"GET /api/dbs/{name}/restore":                       scopeRead,

@@ -15,7 +15,7 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// cmdOpen: flotila open [APP|TERM] [-logs|-metrics|-deploys|-site] [-print]
+// cmdOpen: flotila open [APP|TERM] [-logs|-metrics|-deploys|-activity|-site] [-print]
 // opens the app's page in the UI (or its site) in the browser; a TERM
 // that is not an app ID is searched for (a project, database, domain, …).
 func cmdOpen(args []string) error {
@@ -23,6 +23,7 @@ func cmdOpen(args []string) error {
 	logs := a.fs.Bool("logs", false, "the Logs tab")
 	metrics := a.fs.Bool("metrics", false, "the Metrics tab")
 	deploys := a.fs.Bool("deploys", false, "the Deploys tab")
+	activity := a.fs.Bool("activity", false, "the Activity tab")
 	site := a.fs.Bool("site", false, "the app's first domain instead of the UI")
 	printOnly := a.fs.Bool("print", false, "print the URL instead of opening it")
 	pos, err := parseInterleaved(a.fs, args)
@@ -37,19 +38,19 @@ func cmdOpen(args []string) error {
 		return errors.New("open: one app")
 	}
 	n := 0
-	for _, b := range []bool{*logs, *metrics, *deploys, *site} {
+	for _, b := range []bool{*logs, *metrics, *deploys, *activity, *site} {
 		if b {
 			n++
 		}
 	}
 	if n > 1 {
-		return errors.New("open: one of -logs, -metrics, -deploys or -site")
+		return errors.New("open: one of -logs, -metrics, -deploys, -activity or -site")
 	}
 	// A term that is not an app's ID (project/environment/name or
 	// p--e--n) is looked up with the API's search.
 	var found *searchHit
 	if term := strings.TrimSpace(*a.app); term != "" && !looksLikeAppID(term) {
-		if found, err = resolveTerm(term, *logs || *metrics || *deploys || *site); err != nil {
+		if found, err = resolveTerm(term, *logs || *metrics || *deploys || *activity || *site); err != nil {
 			return err
 		}
 		if found.Type == "app" {
@@ -102,8 +103,10 @@ func cmdOpen(args []string) error {
 			tab = "deploys"
 		case *metrics:
 			tab = "metrics"
+		case *activity:
+			tab = "activity"
 		}
-		if id == "" && (*logs || *metrics || *deploys) {
+		if id == "" && (*logs || *metrics || *deploys || *activity) {
 			return errors.New("which app? flotila open APP (or -a, FLOTILA_APP)")
 		}
 		u = uiURL(base, id, tab)

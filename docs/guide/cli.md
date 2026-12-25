@@ -189,6 +189,16 @@ was found, and what to do. `-fix` applies the fixes that are safe as is
 approvals, freezes and policies apply. `flotila security -p PROJECT [-e ENV]`
 lists the project's apps by score, lowest first; `-json` prints the answer.
 
+### Activity
+
+`flotila activity [APP]` prints the app's [timeline](/guide/ui#activity),
+newest first and grouped by day: deploys with who, the commit or image
+and the settings that changed, rollbacks, builds, env changes (key names
+only), scaling, pauses, restarts, alerts, incidents, approvals, failed cron
+runs and notes edits. `-kinds deploy,env` keeps some kinds, `-n` sets how
+many (default 50), `-before CURSOR` continues where the last page ended
+(the command prints it) and `-json` prints the answer.
+
 ### Live usage (top)
 
 `flotila top` shows a table of services and databases that redraws every
@@ -287,7 +297,7 @@ completed; errors are never printed into the command line.
 ```sh
 flotila open                       # the UI's overview
 flotila open shop/prod/web         # the app's page (its performance charts)
-flotila open shop/prod/web -logs   # the Logs tab; -deploys: the Deploys tab
+flotila open shop/prod/web -logs   # the Logs tab; -deploys, -activity: those tabs
 flotila open -site                 # https:// and the app's first domain (FLOTILA_APP)
 flotila open shop/prod/web -print  # print the URL instead
 flotila open shop.example.com      # a search term: the page of what it names
@@ -299,7 +309,7 @@ an app ID (`project/environment/name`) is a search term
 ([`GET /api/search`](/guide/ui#search-and-command-palette)): the only
 result, or the only exact match (an app before other types), is opened:
 a project, environment, database, domain (its app), status page, check
-and so on. With `-logs`, `-deploys`, `-metrics` or `-site` only apps
+and so on. With `-logs`, `-deploys`, `-activity`, `-metrics` or `-site` only apps
 count. When several match, the command lists them and opens nothing. The browser is started
 with `xdg-open` (Linux), `open` (macOS) or `rundll32` (Windows); when that
 fails the URL is printed. `-metrics` opens the app's Metrics tab.

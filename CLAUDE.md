@@ -1254,6 +1254,15 @@ with a tooltip in `TimeChart` (metrics history, custom metrics, traffic,
 SLO burn), a Markers switch remembered in localStorage;
 `server/markers.go`, `web/src/lib/markers.svelte.js`,
 `MarkersToggle.svelte`, docs/guide/ui.md);
+app activity timeline (#731: `GET /api/apps/{id}/activity?before=&limit=&kinds=`,
+nothing stored: deploy records classified like the markers with the changed
+setting paths, env history keys, incident records and the app's events
+(builds, failed/verified deploys, approvals, alerts, cron failures, restarts,
+notes, other audited writes), ordered by (time, key) with a base64 cursor that
+also says where to resume the event log; groups as `kinds`; Activity tab
+`#/apps/<id>/activity`, `flotila activity`, `flotila open -activity`, MCP
+`app_activity`; `server/activity.go`, `Activity.svelte`,
+`cmd/flotila/activity.go`, docs/guide/ui.md#activity);
 project dashboards (`GET/PUT/DELETE /api/projects/{p}/dashboards[/{id}]`, viewers
 read, deployers save with a `version` check (409); a 12-column grid of panels
 `app.Panel`: app/database/node metrics history, saved custom charts, checks,

@@ -24149,6 +24149,85 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(409, "POST", "/api/apps/"+id+"/undo", map[string]any{})
 	})
 
+	run("app activity", func(t *testing.T) {
+		// One timeline per app: deploy records (with what changed), env
+		// history (keys only), notes edits and events naming the app,
+		// newest first, filtered by kind and paged with the cursor.
+		root.t = t
+		const pr = "itactivity"
+		id := pr + "--prod--worker"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 0})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		spec := func(cpu int, env map[string]string) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "env": env, "services": []any{
+				map[string]any{"name": "worker", "count": 0, "cpu": cpu, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec(50, map[string]string{"A": "secret-one"}))
+		root.must(200, "PUT", "/api/apps/"+id, spec(60, map[string]string{"A": "secret-two", "B": "x"}))
+		root.must(200, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": "it: runbook", "version": 0})
+		s.emit(store.Event{Time: time.Now().UTC(), Type: "build_failed", Project: pr, Name: id, Detail: "it: build 1 of main"})
+		s.flushEvents()
+
+		v := root.must(200, "GET", "/api/apps/"+id+"/activity", nil)
+		if b, _ := json.Marshal(v); strings.Contains(string(b), "secret-") {
+			t.Fatalf("an env value in the activity: %s", b)
+		}
+		seen := map[string]map[string]any{}
+		var last string
+		for _, x := range get(v, "items").([]any) {
+			m := x.(map[string]any)
+			if tm := fmt.Sprint(m["time"]); last != "" && tm > last {
+				t.Fatalf("not newest first: %v", v)
+			} else {
+				last = tm
+			}
+			if _, ok := seen[fmt.Sprint(m["kind"])]; !ok {
+				seen[fmt.Sprint(m["kind"])] = m
+			}
+		}
+		for _, k := range []string{"deploy", "env", "notes", "build_failed"} {
+			if seen[k] == nil {
+				t.Fatalf("no %s in %v", k, v)
+			}
+		}
+		if ch := fmt.Sprint(seen["deploy"]["changes"]); !strings.Contains(ch, "services[worker].cpu") || !strings.Contains(ch, "env.B") {
+			t.Fatalf("deploy changes: %v", seen["deploy"])
+		}
+		if fmt.Sprint(seen["env"]["added"]) != "[B]" || fmt.Sprint(seen["env"]["changed"]) != "[A]" {
+			t.Fatalf("env item: %v", seen["env"])
+		}
+		if seen["build_failed"]["link"] != "#/apps/"+id+"/builds" {
+			t.Fatalf("build link: %v", seen["build_failed"])
+		}
+
+		// Only env changes.
+		e := root.must(200, "GET", "/api/apps/"+id+"/activity?kinds=env", nil)
+		for _, x := range get(e, "items").([]any) {
+			if get(x, "group") != "env" {
+				t.Fatalf("filter: %v", e)
+			}
+		}
+		// Pages of one add up to the whole list.
+		total, cursor := len(get(v, "items").([]any)), ""
+		n := 0
+		for range 50 {
+			p := root.must(200, "GET", "/api/apps/"+id+"/activity?limit=1&before="+url.QueryEscape(cursor), nil)
+			n += len(get(p, "items").([]any))
+			next, _ := get(p, "next").(string)
+			if next == "" {
+				break
+			}
+			cursor = next
+		}
+		if n != total {
+			t.Fatalf("paged %d items of %d", n, total)
+		}
+		root.must(400, "GET", "/api/apps/"+id+"/activity?kinds=nope", nil)
+		root.must(400, "GET", "/api/apps/"+id+"/activity?before=x", nil)
+		root.must(404, "GET", "/api/apps/"+pr+"--prod--nope/activity", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

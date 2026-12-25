@@ -2489,6 +2489,36 @@ function deploysFor(id) {
   ]
   return (deploysMock[id] = list)
 }
+
+// The activity timeline (GET /api/apps/{id}/activity): the mock deploys
+// plus a build, env changes, an alert that resolved and a notes edit;
+// pages of ?limit= with a numeric cursor.
+function activityMock(id, q) {
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+  const link = (tab) => `#/apps/${id}/${tab}`
+  const items = deploysFor(id).map((d) => ({
+    key: 'd:' + String(d.seq).padStart(6, '0'), time: d.time, kind: 'deploy', group: 'deploy', title: `Deployed (version ${d.job_version})`,
+    by: d.by, version: d.job_version, image: d.image, commit: d.commit, link: link('deploys'),
+    changes: d.changes?.map((c) => c.path),
+  }))
+  items.push(
+    { key: 'e:1', time: at(2.5), kind: 'alert', group: 'alert', title: 'Alert latency_high resolved', resolved: true },
+    { key: 'e:2', time: at(3.2), kind: 'alert', group: 'alert', title: 'Alert latency_high', detail: 'p95 latency 1.4 s over 1 s for 5 min' },
+    { key: 'e:3', time: at(4), kind: 'build', group: 'build', title: 'Build succeeded', detail: 'build 7 of main', link: link('builds') },
+    { key: 'v:2', time: at(26), kind: 'env', group: 'env', title: 'Env changed (version 2)', by: 'ana', added: ['FEATURE_APPLE_PAY'], changed: ['STRIPE_KEY'], link: link('config') },
+    { key: 'e:4', time: at(30), kind: 'notes', group: 'notes', title: 'Notes edited', by: 'peter', link: '#/apps/' + id },
+    { key: 'e:5', time: at(54), kind: 'build_failed', group: 'build', title: 'Build failed', detail: 'build 6 of main', link: link('builds') },
+    { key: 'e:6', time: at(70), kind: 'scale', group: 'scale', title: 'Scaled (version 3)', by: 'ana', detail: 'web 2 → 3' },
+  )
+  items.sort((a, b) => b.time.localeCompare(a.time))
+  const kinds = (q.get('kinds') || '').split(',').filter(Boolean)
+  const all = items.filter((it) => !kinds.length || kinds.includes(it.group))
+  const start = Number(q.get('before') || 0)
+  const limit = Number(q.get('limit') || 50)
+  const page = all.slice(start, start + limit)
+  return { items: page, next: start + limit < all.length ? String(start + limit) : undefined,
+    groups: ['deploy', 'build', 'env', 'scale', 'restart', 'alert', 'incident', 'approval', 'cron', 'notes', 'other'] }
+}
 // Deploy markers (GET /api/{apps,dbs}/{id}/markers): the deploy history
 // above plus restarts, scaling, a failed deploy, a rollback and a pause
 // spread over 15 days, so every range shows a few.
@@ -6515,6 +6545,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const token = 'fdh_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
     return { hook, token, url: '/hooks/deploy/' + token }
   }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/activity$/))) return activityMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
