@@ -306,5 +306,14 @@ func (s *Server) sessionAccess(w http.ResponseWriter, r *http.Request) {
 	if p, err := s.store.GetProject(project); err == nil && p.Access != nil && p.Access.BreakGlass {
 		out["break_glass"] = true
 	}
+	// A lockdown (lockdown.go): admins say why, everyone else is refused.
+	if l := s.lockdown(); lockdownCovers(l, project, project != "") {
+		out["lockdown"] = true
+		if id.clusterAdmin() {
+			out["require_reason"] = true
+		} else {
+			out["lockdown_refused"] = true
+		}
+	}
 	writeJSON(w, out)
 }

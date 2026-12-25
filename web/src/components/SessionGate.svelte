@@ -30,7 +30,9 @@
   const valid = $derived(reason.trim().length >= 3 && reason.trim().length <= 500)
   const choices = $derived([15, 30, 60, 120, 240].filter((m) => m >= (info?.min_minutes ?? 15) && m <= (info?.max_minutes ?? 240)))
   $effect(() => { if (grant && !reason) reason = grant.reason })
-  $effect(() => { ready = !!info && !needGrant && (!needReason || valid) })
+  // A lockdown (server/lockdown.go): admins say why, others cannot start one.
+  const refused = $derived(!!info?.lockdown_refused)
+  $effect(() => { ready = !!info && !refused && !needGrant && (!needReason || valid) })
   $effect(() => { if (!choices.includes(minutes) && choices.length) minutes = choices[choices.length - 1] >= 60 ? 60 : choices[0] })
 
   // While a request waits, look again every 5 s.
@@ -51,7 +53,9 @@
 {#if error}
   <p class="text-[12.5px] text-bad" role="alert">{error}</p>
 {/if}
-{#if info && (needGrant || needReason || grant)}
+{#if refused}
+  <p class="rounded-xl border border-bad/40 bg-bad/10 p-3 text-[13px] text-bad {compact ? '' : 'mb-3'}" role="alert">Lockdown: {what} is for admins only until it is lifted.</p>
+{:else if info && (needGrant || needReason || grant)}
   <div class="rounded-xl border border-line bg-surface-2 p-3 text-[13px] {compact ? '' : 'mb-3'}" aria-live="polite">
     {#if grant}
       <p class="flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />Approved by {grant.decided_by || 'an approver'} until {until(grant.until)}: {grant.reason}</p>
@@ -62,7 +66,7 @@
       {#if needGrant}
         <p class="text-ink">Environment <b>{info.environment}</b> is protected: {what} needs an approval first.</p>
       {:else}
-        <p class="text-ink">This project asks why before {what}.</p>
+        <p class="text-ink">{info.lockdown ? `Lockdown: say why before ${what}.` : `This project asks why before ${what}.`}</p>
       {/if}
       <div class="mt-2 flex flex-wrap items-end gap-2">
         <div class="min-w-48 flex-1">

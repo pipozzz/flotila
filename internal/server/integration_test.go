@@ -25506,6 +25506,90 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("lockdown", func(t *testing.T) {
+		// Lockdown mode (#790): non-admins' tokens refused (unless
+		// allowed), their writes 423, a deploy hook paused, admins keep
+		// working, a terminal needs an admin and a reason, the health
+		// check fails; lifted, everything works again.
+		root.t = t
+		const pr = "itlock"
+		id := pr + "--prod--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		defer root.call("DELETE", "/api/hardening/lockdown", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		h := root.must(200, "POST", "/api/apps/"+id+"/hooks", map[string]any{"name": "ci"})
+		hookTok := fmt.Sprint(get(h, "token"))
+		root.must(200, "PUT", "/api/users/itlock", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itlock", nil)
+		mk := func(name string) (*itClient, string) {
+			tk := root.must(200, "POST", "/api/users/itlock/tokens", map[string]any{"name": name})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}, fmt.Sprint(get(tk, "id"))
+		}
+		dev, _ := mk("dev")
+		kept, keptID := mk("kept")
+		dev.must(200, "GET", "/api/apps/"+id, nil)
+
+		on := root.must(200, "POST", "/api/hardening/lockdown", map[string]any{"reason": "it: suspected leak", "allow_tokens": []string{"itlock/" + keptID}})
+		if get(on, "on") != true || get(on, "scope") != "cluster" {
+			t.Fatalf("on: %v", on)
+		}
+		if code, out := dev.call("GET", "/api/apps/"+id, nil); code != 401 || get(out, "code") != "lockdown" {
+			t.Fatalf("token during lockdown: %d %v", code, out)
+		}
+		kept.must(200, "GET", "/api/apps/"+id, nil)
+		if code, out := kept.call("GET", "/api/apps/"+id+"/exec?command=true", nil); code != 423 {
+			t.Fatalf("exec by an allowed non-admin token: %d %v", code, out)
+		}
+		resp, err := http.Post(hs.URL+"/hooks/deploy/"+hookTok, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusLocked {
+			t.Fatalf("deploy hook during lockdown: %d", resp.StatusCode)
+		}
+		// Admins keep changing things.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"labels": map[string]string{"locked": "yes"}})
+		checks := root.must(200, "GET", "/api/health/checks", nil)
+		found := false
+		for _, c := range get(checks, "checks").([]any) {
+			if get(c, "id") == "lockdown" {
+				found = get(c, "status") == "fail"
+			}
+		}
+		if !found {
+			t.Fatalf("health check: %v", checks)
+		}
+		for i := 0; ; i++ {
+			s.flushEvents()
+			if evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=lockdown_enabled", nil)); strings.Contains(evs, "suspected leak") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no lockdown_enabled event")
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+
+		off := root.must(200, "DELETE", "/api/hardening/lockdown", nil)
+		if get(off, "on") != false {
+			t.Fatalf("off: %v", off)
+		}
+		s.setLockdownCache(store.Lockdown{}) // this replica reads it at once anyway
+		dev.must(200, "GET", "/api/apps/"+id, nil)
+		resp, err = http.Post(hs.URL+"/hooks/deploy/"+hookTok, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusLocked || resp.StatusCode >= 500 {
+			t.Fatalf("deploy hook after the lockdown: %d", resp.StatusCode)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

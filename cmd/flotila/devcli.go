@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -109,6 +109,9 @@ const devUsage = `
   flotila trash purge PROJECT/ENV/NAME [-data] remove it for good now (-data: volumes)
   flotila pipeline status [-p PROJECT] [-json] each app of the release pipeline per stage:
                                                soaking, held and why, waiting for approval
+  flotila lockdown on -reason R [-scope P] [-allow USER/ID]... [-revoke-sessions] [-revoke-tokens]
+                                               stop changes while you investigate (admin)
+  flotila lockdown off | status [-json]        lift it, or show it
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-task T] [-n bytes] [-f]
   flotila logs search [-saved NAME] [-p project] [-e env] [-app NAME] [-s service]

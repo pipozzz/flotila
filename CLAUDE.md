@@ -1993,6 +1993,23 @@ history for a token at least 14 days old; `PATCH .../tokens/{id}`
 "uses 2 of 7 scopes" + Narrow to used in `TokenUsage.svelte`, `flotila
 tokens usage [ID]|narrow ID`; `server/tokenusage.go`,
 `store/tokenusage.go`, docs/guide/sign-in.md#right-sizing-token-scopes).
+lockdown mode for incident response (#790: `POST/DELETE
+/api/hardening/lockdown` cluster admin with step-up, `GET` for viewers
+(reason for admins), record `flotila/lockdown` read at most 5 s old per
+replica; `lockdownGate` in `need()`: writes of non-cluster-admins 423
+`lockdown` except own credentials (`lockdownOwnRoutes`), non-admins'
+API/CI tokens 401 unless `allow_tokens`, `lockdownSessionRoutes` (exec,
+file copy, proxy, temp credentials) only for cluster admins with an
+`X-Flotila-Reason`/break-glass reason (428), identities that are not a
+credential (hooks, pipelines, scheduled deploys) 423; loops pause:
+pipeline hold `lockdown`, GitOps status `paused`, watch rollouts and
+rollout batches, pushed builds' deploys wait; `scope` cluster or one
+project; `revoke_sessions`/`revoke_tokens`; `lockdown_enabled`
+(critical) and `lockdown_lifted` to every channel, health check
+`lockdown`, red `LockdownBanner.svelte` for everyone, Lockdown card on
+the Users page, SessionGate asks admins why, `flotila lockdown
+on|off|status`; `server/lockdown.go`, `store/lockdown.go`,
+docs/guide/hardening.md#lockdown).
 
 What is planned next: the open GitHub issues.
 

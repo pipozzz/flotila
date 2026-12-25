@@ -345,6 +345,11 @@ func TestSensitiveRouteRoles(t *testing.T) {
 			t.Errorf("%s: a write open to viewers; needs deployer (or add it to viewerWrites with the reason)", k)
 		}
 		for _, a := range adminAreas {
+			// Whether a lockdown is on is every user's banner (the
+			// reason and allowed tokens: admins only, lockdownViewOf).
+			if k == "GET /api/hardening/lockdown" {
+				continue
+			}
 			if (r.Path == a || strings.HasPrefix(r.Path, a+"/")) && r.Role != "admin" {
 				t.Errorf("%s: %s in an admin area", k, r.Role)
 			}

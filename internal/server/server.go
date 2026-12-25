@@ -37,6 +37,7 @@ type Server struct {
 	// admin (never in production: main.go refuses to start without a token).
 	dev   bool
 	hard  hardeningCache // the root token's mode, root token uses (hardening.go)
+	lock  lockdownCache  // lockdown mode (lockdown.go)
 	build render.BuildOpts
 	// sourceURL is where builds reach this replica for uploaded sources.
 	sourceURL string
@@ -492,6 +493,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/rate-limits", s.need(A, s.putRateLimits))
 	mux.HandleFunc("GET /api/hardening", s.need(A, s.getHardening)) // root token mode, admin allowlist (hardening.go)
 	mux.HandleFunc("PUT /api/hardening", s.need(A, s.putHardening))
+	mux.HandleFunc("GET /api/hardening/lockdown", s.need(V, s.getLockdown))                      // whether a lockdown is on (lockdown.go); reason for admins
+	mux.HandleFunc("POST /api/hardening/lockdown", s.need(A, s.postLockdown))                    // {"reason","scope","allow_tokens","revoke_sessions","revoke_tokens"}
+	mux.HandleFunc("DELETE /api/hardening/lockdown", s.need(A, s.deleteLockdown))                // lift it
 	mux.HandleFunc("GET /api/admin-approval", s.need(A, s.getAdminApprovalSettings))             // the two-person rule: setting, actions, admins (adminapproval.go)
 	mux.HandleFunc("PUT /api/admin-approval", s.need(A, s.putAdminApprovalSettings))             // {enabled, actions}; while on, waits for another admin itself
 	mux.HandleFunc("GET /api/admin-approvals", s.needAny(V, s.listAdminApprovals))               // requests waiting for a second admin (others' only for cluster admins)

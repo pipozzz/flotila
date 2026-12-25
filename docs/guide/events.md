@@ -26,6 +26,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `suspicious_activity` | a [suspicious activity detector](#suspicious-activity) raised a finding (`name`: the credential or user, `detail`: the detector and what it saw); admins see it in their inbox |
 | `token_new_address` | an API token was used from another network (/24, /48) than the one it was created from, in its first 7 days (`name`: the token's ID, `user`: its owner, `duration_s`: its age, `detail`: the networks); once per network |
 | `root_token_used` | the root token was used while [restricted to break-glass use](/guide/hardening#break-glass-only) (`detail`: the address, the first request and the reason; at most one a minute per address and reason on a replica) |
+| `lockdown_enabled`, `lockdown_lifted` | an admin turned the [lockdown](/guide/hardening#lockdown) on or lifted it (`detail`: the scope, the reason, how long it lasted); sent to every notification channel |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
 | `apps_domain_changed` | an admin set, changed or turned off the [apps domain](/guide/domains#the-apps-domain) (`detail`: the new domain) |
 | `hardening_changed` | an admin changed the root token's mode or the [admin allowlist](/guide/hardening#admin-ui-access) (`detail`: the new settings) |

@@ -610,6 +610,9 @@ func (s *Server) reconcileOnce() {
 		if s.frozenIn(a.Project, a.Environment, time.Now()) != nil {
 			continue // deployed when the freeze ends
 		}
+		if s.lockedFor(a.Project) != "" {
+			continue // deployed when the lockdown is lifted (lockdown.go)
+		}
 		s.recordCommit(a.ID, buildID, image, built.ID) // lead time (dora.go)
 		if src := s.buildOwner(a); src != nil {        // SLSA provenance, once per build (provenance.go)
 			b := buildView{ID: buildID, Ref: job.Meta["flotila.ref"], Image: image, allocID: built.ID, Cache: job.Meta["flotila.cache"]}

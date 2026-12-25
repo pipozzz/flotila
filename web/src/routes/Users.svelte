@@ -20,6 +20,7 @@
   import PasswordStrength from '../components/PasswordStrength.svelte'
   import { strength } from '../lib/password.js'
   import Hardening from '../components/Hardening.svelte'
+  import Lockdown from '../components/Lockdown.svelte'
   import AdminApproval from '../components/AdminApproval.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
@@ -244,6 +245,7 @@
   <PasswordPolicy users={users ?? []} onchange={(p) => { pwMin = p.min_length || 10 }} />
 
   <Hardening />
+  <Lockdown />
 
   <AdminApproval onchange={load} />
 

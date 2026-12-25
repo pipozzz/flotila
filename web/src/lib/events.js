@@ -6,7 +6,7 @@ export const eventGroups = [
   { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'build_skipped', 'base_image_updated', 'release_failed', 'deploy_scheduled', 'scheduled_deploy_done', 'scheduled_deploy_failed'] },
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available', 'pipeline_promoted', 'pipeline_held'] },
   { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided', 'admin_approval_requested', 'admin_approval_decided'] },
-  { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'access_review_due', 'root_token_used', 'admin_approval_bypassed', 'terminal_session', 'file_copy'] },
+  { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'access_review_due', 'root_token_used', 'admin_approval_bypassed', 'lockdown_enabled', 'lockdown_lifted', 'terminal_session', 'file_copy'] },
   { label: 'Security', types: ['suspicious_activity', 'token_new_address', 'vulnerabilities_found', 'hardening_changed', 'network_isolation_changed', 'job_drift', 'job_drift_restored', 'job_drift_accepted'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed', 'db_refreshed', 'db_refresh_failed', 'db_imported', 'db_import_failed', 'db_updated', 'db_update_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover', 'db_update_available', 'dns_records_changed'] },
@@ -26,7 +26,7 @@ export function eventTone(t, e) {
   if (t === 'admin_approval_decided') return /: (rejected|failed|expired)/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'approval_decided') return /: (rejected|failed|expired)/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'access_requested') return 'text-info bg-info/10'
-  if (t === 'access_break_glass' || t === 'root_token_used' || t === 'admin_approval_bypassed' || t === 'suspicious_activity') return 'text-bad bg-bad/10'
+  if (t === 'access_break_glass' || t === 'root_token_used' || t === 'lockdown_enabled' || t === 'admin_approval_bypassed' || t === 'suspicious_activity') return 'text-bad bg-bad/10'
   if (t === 'token_new_address') return 'text-warn bg-warn/10'
   if (t === 'access_decided') return / rejected by /.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'terminal_session' || t === 'file_copy') return /not recorded|recording failed/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-muted bg-surface-2'

@@ -183,6 +183,18 @@ PUT    /api/hardening            {"root_token","admin_allow","outbound_private",
                                  or ["private"], [] = none, written to the edge variable's
                                  ADMIN_ALLOW; one without the caller's address: 409
                                  {"code":"admin_lockout"} unless "confirm": true
+GET    /api/hardening/lockdown   {"on","scope","since","by","exempt","lifted_by","lifted_at"} + for
+                                 cluster admins "reason","allow_tokens","revoked_sessions",
+                                 "revoked_tokens" (viewer); see [lockdown](/guide/hardening#lockdown)
+POST   /api/hardening/lockdown   {"reason","scope":"cluster"|<project>,"allow_tokens":["<user>/<token id>"|
+                                 "ci:<project>/<rule>"],"revoke_sessions","revoke_tokens"} (cluster
+                                 admin, step-up): turns the lockdown on (or changes the one in force);
+                                 lockdown_enabled event to every channel. While on, writes of
+                                 non-admins answer 423 {"code":"lockdown"}, non-admins' API/CI
+                                 tokens 401 {"code":"lockdown"} unless allowed, terminals, file
+                                 copies, proxies and temporary credentials need an admin and a
+                                 reason (428 reason_required)
+DELETE /api/hardening/lockdown   lifts it (cluster admin, step-up); lockdown_lifted event
 GET    /api/admin-approval       {"enabled","actions":[…],"available":[{name,title,always}],"admins",
                                  "suspended","pending","updated_by","updated"} (admin): the
                                  [two-person rule](/guide/hardening#two-person-rule)

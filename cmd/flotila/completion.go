@@ -135,6 +135,7 @@ var completions = map[string]*compSpec{
 	"top":      {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
 	"trash":    {flags: "json data", args: []string{"list|restore|purge", "project"}},
 	"pipeline": {flags: "p=project json", args: []string{"status", "project"}},
+	"lockdown": {flags: "reason= scope= allow= revoke-sessions revoke-tokens json", args: []string{"on|off|status"}},
 	"seal":     {flags: "p=project key= print-key"},
 	"snapshot": {subs: map[string]*compSpec{
 		"keygen":      {flags: "o=file"},

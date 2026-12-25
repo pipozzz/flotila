@@ -287,6 +287,12 @@ func (s *Server) gitopsSync(project, by string, force bool) (*store.GitOpsState,
 			if cfg.Mode == app.GitOpsApply && changed {
 				g.Applied, g.AppliedAt = hash, now
 			}
+		case cfg.Mode == app.GitOpsApply && (changed || cfg.SelfHeal || force) && s.lockedFor(project) != "":
+			// Applied once the lockdown is lifted (lockdown.go).
+			g.Status, g.Error = "paused", "apply "+s.lockedFor(project)
+			if prevStatus != "paused" {
+				g.AddRun(store.GitOpsRun{Time: now, By: by, Result: "paused", Commit: commit, Changes: len(pl.Changes)})
+			}
 		case cfg.Mode == app.GitOpsApply && (changed || cfg.SelfHeal || force):
 			ok := s.runPlan(r, pl)
 			waiting := false
