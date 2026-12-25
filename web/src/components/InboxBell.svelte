@@ -45,7 +45,7 @@
 </script>
 
 {#if inbox.available}
-  <button bind:this={btn} type="button" class="btn-ghost relative size-8 px-0" aria-label={label} title={label}
+  <button bind:this={btn} type="button" class="btn-ghost relative size-8 px-0 max-sm:size-11" aria-label={label} title={label}
     aria-haspopup="dialog" aria-expanded={open} onclick={show}>
     <Icon name="bell" />
     {#if inbox.unread}

@@ -2530,19 +2530,19 @@
                       <option value="readwrite">Own user: read and write</option>
                       <option value="readonly">Own user: read only</option>
                     </select>
-                    <span class="min-w-0 flex-1 text-[12.5px] text-muted">{l.role === 'owner' ? 'Creates and changes tables (migrations); owns them. One owner per database.' : l.role === 'readwrite' ? 'Reads and writes rows; cannot change the schema.' : l.role === 'readonly' ? 'Only reads: for reports and dashboards.' : 'The database\'s own user, like every app with the shared user.'}</span>
+                    <span class="min-w-48 flex-1 text-[12.5px] text-muted">{l.role === 'owner' ? 'Creates and changes tables (migrations); owns them. One owner per database.' : l.role === 'readwrite' ? 'Reads and writes rows; cannot change the schema.' : l.role === 'readonly' ? 'Only reads: for reports and dashboards.' : 'The database\'s own user, like every app with the shared user.'}</span>
                   </div>
                 {/if}
                 {#if d.pooler && l.on && !l.role}
                   <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
                     <Toggle bind:checked={l.pooled} label="Through the pooler of {d.name}" />
-                    <span class="min-w-0 flex-1 text-[12.5px] text-muted">Through the pooler (PgBouncer): for many short connections. In transaction mode, session state does not carry over between transactions.</span>
+                    <span class="min-w-48 flex-1 text-[12.5px] text-muted">Through the pooler (PgBouncer): for many short connections. In transaction mode, session state does not carry over between transactions.</span>
                   </div>
                 {/if}
                 {#if d.replicas && (l.on || l.ro?.on)}
                   <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
                     <Toggle bind:checked={l.ro.on} label="Read-only URL of {d.name}" />
-                    <span class="min-w-0 flex-1 text-[12.5px] text-muted">Read-only URL: a streaming replica, for reports and heavy reads.</span>
+                    <span class="min-w-48 flex-1 text-[12.5px] text-muted">Read-only URL: a streaming replica, for reports and heavy reads.</span>
                     {#if l.ro.on}
                       <label class="sr-only" for="dbro-{d.id}">Variable for the replicas of {d.name}</label>
                       <input id="dbro-{d.id}" class="input mono h-9 w-48 text-[13px]" bind:value={l.ro.env} />
@@ -2721,14 +2721,14 @@
   </div>
 
   <div class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/80 backdrop-blur-xl lg:left-[260px]">
-    <div class="mx-auto flex max-w-[1400px] items-center gap-3 px-4 py-3 sm:px-6 lg:px-10">
+    <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6 lg:px-10">
       {#if tried && Object.keys(errors).length}
         <span class="flex items-center gap-1.5 text-[13px] text-bad"><Icon name="alert" class="size-3.5" />Fix {Object.keys(errors).length} {Object.keys(errors).length === 1 ? 'error' : 'errors'}</span>
       {:else}
         <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : mode === 'follow' ? "Saving deploys that app's current build." : mode === 'upload' ? 'Saving creates the app; the first upload builds and deploys it.' : 'Saving deploys the app (rolling update).'}</span>
       {/if}
       <a href={back} class="btn-ghost ml-auto">Cancel</a>
-      <button type="submit" class="btn-primary h-9 px-4" disabled={saving}>
+      <button type="submit" class="btn-primary h-9 px-4 max-sm:flex-1" disabled={saving}>
         <Icon name="rocket" class="size-3.5" />{saving ? (savingStep || 'Saving…') : editing && !newDb ? 'Review and deploy' : editing ? 'Save and deploy' : 'Create and deploy'}
       </button>
     </div>

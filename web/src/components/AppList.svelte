@@ -188,7 +188,7 @@
     </select>
     <details class="relative" bind:this={colsBox} onkeydown={(e) => { if (e.key === 'Escape' && colsBox.open) { colsBox.open = false; colsBox.querySelector('summary')?.focus() } }}>
       <summary class="btn-ghost h-8 cursor-pointer list-none text-[13px] [&::-webkit-details-marker]:hidden"><Icon name="eye" class="size-3.5" />Columns</summary>
-      <fieldset class="absolute left-0 z-20 mt-1 grid w-56 gap-1 rounded-lg border border-line bg-surface p-2 shadow-lg">
+      <fieldset class="absolute left-0 z-20 mt-1 grid w-56 max-sm:fixed max-sm:inset-x-4 max-sm:w-auto gap-1 rounded-lg border border-line bg-surface p-2 shadow-lg">
         <legend class="sr-only">Columns to show</legend>
         {#each COLUMNS as c (c.key)}
           <label class="flex items-center gap-2 rounded px-1.5 py-1 text-[13px] hover:bg-surface-2" title={c.title}>
@@ -210,7 +210,7 @@
   {#if extraErr}<p class="mt-2 text-[12.5px] text-warn">{extraErr}</p>{/if}
 
   <div class="card mt-3 overflow-x-auto">
-    <table class="w-full text-[13px]">
+    <table class="stack-sm w-full text-[13px]">
       <thead class="border-b border-line text-left">
         <tr class="[&>th]:label [&>th]:px-4 [&>th]:py-2.5 [&>th]:font-medium">
           <th scope="col" class="w-8 !pr-0">{#if deployable.length}<input type="checkbox" class="accent-[var(--accent)]" aria-label="Select every app" checked={allPicked} indeterminate={selected.length > 0 && !allPicked} onchange={(e) => pickAll(e.currentTarget.checked)} />{/if}</th>
@@ -237,17 +237,17 @@
                 <a href={r.kind === 'app' ? href.app(r.id) : href.db(r.id)} class="hover:text-accent">{r.name}</a>{#if v.scope && !v.columns.includes('environment')}<span class="ml-1.5 text-[12px] font-normal text-faint">{r.environment}</span>{/if}{#if !v.columns.includes('labels')}<Labels labels={r.labels} max={4} class="ml-2 align-middle" />{/if}
               </th>
               {#each shownCols as c (c.key)}
-                {#if c.key === 'type'}<td class="whitespace-nowrap px-4 py-3 text-muted">{r.type}</td>
-                {:else if c.key === 'status'}<td class="whitespace-nowrap px-4 py-3"><Health health={r.health} /></td>
-                {:else if c.key === 'instances'}<td class="px-4 py-3"><Pips running={r.running} count={r.count} /></td>
-                {:else if c.key === 'domains'}<td class="px-4 py-3 text-muted {r.kind === 'db' ? 'mono' : ''}">{r.domains.join(', ') || '—'}</td>
-                {:else if c.key === 'labels'}<td class="px-4 py-3">{#if Object.keys(r.labels).length}<Labels labels={r.labels} />{:else}<span class="text-faint">—</span>{/if}</td>
-                {:else if c.key === 'image'}<td class="mono max-w-72 truncate px-4 py-3 text-[12px] text-muted" title={r.image}>{r.image || '—'}</td>
-                {:else if c.key === 'cpu'}<td class="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{#if r.use}{r.use.cpu != null ? mhz(r.use.cpu) : '—'} <span class="text-faint">/ {mhz(r.use.cpuRes)}</span>{:else}—{/if}</td>
-                {:else if c.key === 'memory'}<td class="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{#if r.use}{r.use.mem != null ? mb(r.use.mem) : '—'} <span class="text-faint">/ {mb(r.use.memRes)}</span>{:else}—{/if}</td>
-                {:else if c.key === 'cost'}<td class="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{r.cost != null ? money(r.cost) : '—'}</td>
-                {:else if c.key === 'deployed'}<td class="whitespace-nowrap px-4 py-3 text-muted">{#if r.deployed}<time datetime={r.deployed} title={new Date(r.deployed).toLocaleString()}>{ago(r.deployed)}</time>{:else}—{/if}</td>
-                {:else if c.key === 'environment'}<td class="px-4 py-3 text-muted">{r.environment}</td>
+                {#if c.key === 'type'}<td data-label={c.label} class="whitespace-nowrap px-4 py-3 text-muted">{r.type}</td>
+                {:else if c.key === 'status'}<td data-label={c.label} class="whitespace-nowrap px-4 py-3"><Health health={r.health} /></td>
+                {:else if c.key === 'instances'}<td data-label={c.label} class="px-4 py-3"><Pips running={r.running} count={r.count} /></td>
+                {:else if c.key === 'domains'}<td data-label={c.label} class="px-4 py-3 text-muted {r.kind === 'db' ? 'mono' : ''}">{r.domains.join(', ') || '—'}</td>
+                {:else if c.key === 'labels'}<td data-label={c.label} class="px-4 py-3">{#if Object.keys(r.labels).length}<Labels labels={r.labels} />{:else}<span class="text-faint">—</span>{/if}</td>
+                {:else if c.key === 'image'}<td data-label={c.label} class="mono max-w-72 truncate px-4 py-3 text-[12px] text-muted" title={r.image}>{r.image || '—'}</td>
+                {:else if c.key === 'cpu'}<td data-label={c.label} class="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{#if r.use}{r.use.cpu != null ? mhz(r.use.cpu) : '—'} <span class="text-faint">/ {mhz(r.use.cpuRes)}</span>{:else}—{/if}</td>
+                {:else if c.key === 'memory'}<td data-label={c.label} class="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{#if r.use}{r.use.mem != null ? mb(r.use.mem) : '—'} <span class="text-faint">/ {mb(r.use.memRes)}</span>{:else}—{/if}</td>
+                {:else if c.key === 'cost'}<td data-label={c.label} class="whitespace-nowrap px-4 py-3 tabular-nums text-muted">{r.cost != null ? money(r.cost) : '—'}</td>
+                {:else if c.key === 'deployed'}<td data-label={c.label} class="whitespace-nowrap px-4 py-3 text-muted">{#if r.deployed}<time datetime={r.deployed} title={new Date(r.deployed).toLocaleString()}>{ago(r.deployed)}</time>{:else}—{/if}</td>
+                {:else if c.key === 'environment'}<td data-label={c.label} class="px-4 py-3 text-muted">{r.environment}</td>
                 {/if}
               {/each}
             </tr>

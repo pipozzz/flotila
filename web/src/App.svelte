@@ -372,7 +372,7 @@
 
     <div class="flex min-w-0 flex-1 flex-col">
       <header class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/75 px-4 backdrop-blur-xl sm:px-6">
-        <button bind:this={menuBtn} type="button" class="btn-ghost size-8 px-0 lg:hidden" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onclick={openNav}>
+        <button bind:this={menuBtn} type="button" class="btn-ghost size-8 px-0 max-sm:size-11 lg:hidden" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onclick={openNav}>
           <Icon name="menu" />
         </button>
         <div class="flex-1"></div>
@@ -386,7 +386,7 @@
             {ago !== null ? `Live · ${ago}s ago` : 'Live'}
           {/if}
         </span>
-        <button type="button" onclick={() => (paletteOpen = true)} class="btn-ghost lg:hidden" aria-label="Search"><Icon name="search" /></button>
+        <button type="button" onclick={() => (paletteOpen = true)} class="btn-ghost max-sm:min-w-11 lg:hidden" aria-label="Search"><Icon name="search" /></button>
         <InboxBell />
       </header>
 

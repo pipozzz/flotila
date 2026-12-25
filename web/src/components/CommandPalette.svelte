@@ -477,9 +477,9 @@
 <svelte:window onkeydown={globalKey} />
 
 {#if open}
-  <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh] backdrop-blur-sm" role="presentation"
+  <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh] backdrop-blur-sm max-sm:p-0" role="presentation"
     onmousedown={(e) => e.target === e.currentTarget && (open = false)}>
-    <div class="animate-rise w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={trap}>
+    <div class="animate-rise w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={trap}>
       <div class="flex items-center gap-3 border-b border-line px-4">
         <span class="text-faint"><Icon name="search" class="size-[18px]" /></span>
         {#if ctxOnly}<button type="button" tabindex="-1" class="chip shrink-0 !text-accent" title="Search everything (Backspace)" onclick={() => { ctxOnly = false; input?.focus() }}>{context[0]?.group}<Icon name="x" class="size-3" /></button>{/if}
@@ -489,7 +489,7 @@
         {#if searching}<span class="text-[11px] text-faint" aria-live="polite">searching…</span>{/if}
         <kbd class="rounded border border-line px-1.5 py-0.5 text-[11px] text-faint">esc</kbd>
       </div>
-      <div bind:this={listEl} id="cmdk-list" role="listbox" aria-label="Results" class="max-h-[50vh] overflow-y-auto p-2">
+      <div bind:this={listEl} id="cmdk-list" role="listbox" aria-label="Results" class="max-h-[50vh] overflow-y-auto p-2 max-sm:max-h-[calc(100dvh-4rem)]">
         {#each grouped as g (g.name)}
           <div role="presentation" class="px-2 pb-1 pt-2 label">{g.name}</div>
           {#each g.items as { it, i } (i)}

@@ -292,15 +292,17 @@
   <ErrorState {error} retry={reload} what="the app" />
 {:else}
   {#if error}<ErrorState {error} retry={reload} what="the app" compact class="mb-4" />{/if}
-  <div class="animate-rise">
+  <!-- On a phone the wrappers step aside (contents) so the actions can stay
+       in view under the top bar while the page scrolls. -->
+  <div class="animate-rise max-sm:contents">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(ids.project, ids.environment)} class="hover:text-ink">{sum?.project ?? ids.project}</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(ids.project, ids.environment)} class="hover:text-ink">{sum?.environment ?? ids.environment}</a><Icon name="chevron" class="size-3 text-faint" />
       <span aria-current="page" class="text-ink">{sum?.name ?? ids.name}</span>
     </nav>
-    <div class="mt-3 flex flex-wrap items-start justify-between gap-4">
-      <div class="flex min-w-0 items-center gap-4">
+    <div class="mt-3 flex flex-wrap items-start justify-between gap-4 max-sm:contents">
+      <div class="flex min-w-0 items-center gap-4 max-sm:mt-3">
         <span class="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-line bg-surface text-accent shadow-card"><Icon name="box" class="size-6" /></span>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-3">
@@ -314,7 +316,7 @@
       </div>
       <!-- One primary action (#606): Deploy for a git app (a new build),
            Redeploy for an image, Resume while paused; the rest in "⋯". -->
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 max-sm:sticky max-sm:top-14 max-sm:z-10 max-sm:-mx-4 max-sm:mt-3 max-sm:bg-bg/90 max-sm:px-4 max-sm:py-2 max-sm:backdrop-blur-xl">
         {#each (sum?.domains ?? []).slice(0, 1) as d}
           <a class="btn-outline" href="https://{d}" target="_blank" rel="noopener"><Icon name="external" class="size-3.5" />Open</a>
         {/each}
@@ -603,7 +605,7 @@
         </div>
       {/if}
     {:else}
-      <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="h-svc">
           <h2 id="h-svc" class="mb-3 text-[15px] font-semibold">Services</h2>
           <div class="space-y-4">
@@ -689,15 +691,15 @@
                 {#if mine.length}
                   <table class="w-full border-t border-line text-[12.5px]">
                     <caption class="sr-only">Instances of service {s.name}</caption>
-                    <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
+                    <thead><tr class="text-left [&>th]:label [&>th]:px-5 max-sm:[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
                     <tbody class="divide-y divide-line">
                       {#each mine as a (a.id)}
                         <tr>
-                          <td class="mono px-5 py-2">{a.id}</td>
-                          <td class="mono px-5 py-2 text-muted">{a.node}</td>
-                          <td class="px-5 py-2"><span class="flex flex-wrap items-center gap-1.5"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} />
+                          <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3">{a.id}</td>
+                          <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">{a.node}</td>
+                          <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} />
                             {#each Object.entries(a.tasks ?? {}).sort() as [t, st] (t)}<span class="chip mono !py-0 text-[11px] {st === 'failed' ? '!border-bad/40 !text-bad' : st === 'running' ? '' : 'text-faint'}" title="Task {t}: {st}">{t} · {st}</span>{/each}</span></td>
-                          <td class="mono px-5 py-2 text-muted">v{a.version}</td>
+                          <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">v{a.version}</td>
                         </tr>
                       {/each}
                     </tbody>

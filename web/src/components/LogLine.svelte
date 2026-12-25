@@ -27,12 +27,13 @@
 </script>
 
 <div {id} class="group {term ? 'px-3 hover:bg-white/[.03]' : 'border-b border-line/60 px-4 py-1 hover:bg-surface-2'} {rowTone} {highlight ? (term ? 'outline outline-1 outline-[#60a5fa]/60' : 'bg-info/[.08] ring-1 ring-inset ring-info/40') : ''}">
-  <div class="flex gap-3">
+  <!-- Search results on a phone: time, level and source on one line, the message under them. -->
+  <div class="flex gap-3 {term ? '' : 'max-sm:flex-wrap max-sm:gap-y-0.5'}">
     {#if num}<span class="w-10 shrink-0 select-none text-right {term ? 'text-[#7c8798]' : 'text-faint'}">{num}</span>{/if}
     {#if at || timeCol}<span class="shrink-0 tabular-nums {timeCol ? 'min-w-[12ch]' : ''} {faint}" title={at || undefined}>{fmtTime(at, timeMode, now)}</span>{/if}
     <span class="w-11 shrink-0 uppercase {lvTone}" title={line.inherited ? 'Continues the line above' : lv ? `Level ${lv}` : 'No level'}>{lv || '·'}</span>
     {@render meta?.()}
-    <span class="min-w-0 flex-1 {wrap ? '' : 'overflow-hidden text-ellipsis'}">
+    <span class="min-w-0 flex-1 {wrap ? '' : 'overflow-hidden text-ellipsis'} {term ? '' : 'max-sm:order-last max-sm:basis-full'}">
       {#if structured}
         <span class={flow}>{line.msg || ''}</span>{#if fieldText}<span class="{flow} {faint}">{line.msg ? '  ' : ''}{fieldText}{line.fields.length > 4 ? ` +${line.fields.length - 4}` : ''}</span>{/if}
       {:else}
