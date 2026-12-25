@@ -35,7 +35,7 @@ const (
 
 // inboxPersonal are events about one user (the event's user, or its name
 // for sign-in events), shown to that user whatever the subscriptions.
-var inboxPersonal = []string{"token_expiring", "token_expired", "invite_accepted", "auth_new_device", "auth_failures"}
+var inboxPersonal = []string{"token_expiring", "token_expired", "token_dormant", "account_dormant", "invite_accepted", "auth_new_device", "auth_failures"}
 
 // inboxLive: event types the inbox shows from the live records instead
 // (what waits for the user), so they are not listed twice.
@@ -102,7 +102,7 @@ func (v *inboxView) wants(e *store.Event) bool {
 // inboxLink is the UI page of an event's object.
 func inboxLink(e *store.Event) string {
 	switch {
-	case strings.HasPrefix(e.Type, "token_") || strings.HasPrefix(e.Type, "auth_"):
+	case strings.HasPrefix(e.Type, "token_") || strings.HasPrefix(e.Type, "auth_") || e.Type == "account_dormant":
 		return "#/account"
 	case e.Type == "invite_accepted":
 		return "#/users"

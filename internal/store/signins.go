@@ -59,6 +59,20 @@ type SignInHistory struct {
 	Since   time.Time      `json:"since"`
 	Entries []SignIn       `json:"entries"`
 	Devices []SignInDevice `json:"devices,omitempty"`
+	// LastOK: the last successful sign-in, kept after its entry is
+	// dropped (the dormant accounts policy counts from it).
+	LastOK time.Time `json:"last_ok,omitzero"`
+}
+
+// LastSuccess is the last successful sign-in known (zero: none).
+func (h *SignInHistory) LastSuccess() time.Time {
+	t := h.LastOK
+	for _, x := range h.Entries {
+		if x.Result == "ok" && x.Time.After(t) {
+			t = x.Time
+		}
+	}
+	return t
 }
 
 // Add records e (device: its device key, "" = none) at now, drops what is
@@ -85,6 +99,9 @@ func (h *SignInHistory) Add(e SignIn, device string, now time.Time) bool {
 		h.Since = now
 	}
 	e.Time = now
+	if e.Result == "ok" {
+		h.LastOK = now
+	}
 	h.Entries = append([]SignIn{e}, h.Entries...)
 	fails := 0
 	h.Entries = slices.DeleteFunc(h.Entries, func(x SignIn) bool {

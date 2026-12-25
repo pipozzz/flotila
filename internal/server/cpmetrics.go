@@ -146,6 +146,7 @@ var cpLoops = map[string]*cpLoop{
 	"digests":              {prefixes: []string{"digest"}, lease: "digest"},
 	"cost-reports":         {prefixes: []string{"cost report"}, lease: "cost-report"},
 	"idle-apps":            {prefixes: []string{"idle apps"}, lease: "idle"},
+	"dormancy":             {prefixes: []string{"dormancy"}, lease: "dormancy"},
 	"health":               {prefixes: []string{"health"}, lease: "health"},
 	"sleep":                {prefixes: []string{"sleep", "wake"}, lease: "sleep"},
 	"schedules":            {prefixes: []string{"schedule"}, lease: "schedule"},

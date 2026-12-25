@@ -309,7 +309,9 @@ project, such as `health_check_failed`, only admins), and
 they may decide them (`approval_partial`: may still approve, not having
 approved already). Removing a user removes their preferences.
 
-`token_expiring` and `token_expired` of a user's own [API tokens](/guide/sign-in#token-expiry)
+`token_expiring` and `token_expired` of a user's own [API tokens](/guide/sign-in#token-expiry),
+and `account_dormant` and `token_dormant` of the
+[dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens),
 always reach that user, preferences or not: through the `via` of a
 subscription to them (project `*`), or else by `email`. Other users do not
 get them through preferences; channels that subscribe do.

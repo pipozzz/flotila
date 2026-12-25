@@ -399,6 +399,60 @@ tokens idle for that many days, counted from creation for a token never
 used (and for tokens older than this record, from their creation), with
 Revoke.
 
+## Dormant accounts and unused tokens
+
+An admin can have flotila disable accounts and revoke API tokens nobody
+uses (Users → Dormant accounts and unused tokens, or `PUT
+/api/dormancy/policy`):
+
+- `users_days`: disable an account without activity for this many days.
+  Activity is a successful sign-in (password, passkey or single sign-on),
+  the use of any of its API tokens, its creation, and an admin enabling it
+  again after the policy disabled it (it then gets a full period).
+- `tokens_days`: revoke an API token not used for this many days (counted
+  from creation for a token never used).
+- `warn_days` (default 7): the owner is warned this many days before.
+- `include_managed`: also accounts a single sign-on provider manages
+  (provisioned by [SCIM](#scim-provisioning), or SSO without a password).
+  Off by default: the identity provider decides about those.
+- `exempt_users`, `exempt_tokens`: account names and token IDs left alone
+  (break-glass accounts, a CI token used once a quarter). An exempt
+  account's tokens still follow `tokens_days`; exempt them too if needed.
+
+Each period is 0 (off) or 7-3650 days, and `warn_days` (1-90) must be
+shorter than both.
+
+```sh
+curl -X PUT $FLOTILA/api/dormancy/policy -H "Authorization: Bearer $TOKEN" \
+  -d '{"users_days":90,"tokens_days":60,"warn_days":7,"exempt_users":["breakglass"]}'
+```
+
+A loop on the control plane (hourly, under a lease) first warns: an
+`account_dormant` or `token_dormant` event goes to the owner's inbox, to
+their email (or the `via` of their
+[personal notifications](/guide/notifications#personal-notifications)) and
+to channels that subscribe to these events, naming the day it acts. A
+warning always comes first, so saving a policy never disables anyone
+sooner than `warn_days` later, however long they have been idle. Signing in
+or using the token in the meantime cancels it. On the day, the account is
+disabled (its sessions end and its tokens are refused, as when an admin
+disables it; an admin enables it again on the Users page) or the token is
+revoked, and a second event of the same kind says so.
+
+Never acted on: the last enabled admin (when every admin is dormant, the
+most recently active one stays, and the `dormancy` health check warns),
+the root token (it is no account), CI tokens (they live minutes),
+disabled accounts and their tokens, and expired tokens (refused anyway).
+
+`GET /api/dormancy/preview` lists what the policy would act on now (the
+card shows it while you edit, before saving): accounts and tokens idle at
+least the period minus `warn_days`, each with `status` `warn` (warned on
+the next run), `warned` (waiting until `due`), `act` (disabled or revoked
+on the next run) or `kept` (exempt, managed by SSO, or the last admin).
+The card also lists the last actions. The `dormancy`
+[health check](/guide/cluster#health-checks) reports the policy and, while
+there is none, the accounts and tokens unused for 90 days.
+
 ## Token IP allowlists
 
 A token can be limited to the addresses it is used from: `allow_ips`, up

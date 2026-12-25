@@ -62,6 +62,7 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"PUT /api/sessions/policy":   nil,
 	"PUT /api/password-policy":   nil,
 	"PUT /api/tokens/settings":   nil,
+	"PUT /api/dormancy/policy":   nil,
 	"PUT /api/rate-limits":       nil,
 	"PUT /api/hardening":         nil,
 	// Users, roles and who gets in.

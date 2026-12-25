@@ -31,6 +31,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `cli_login` | someone approved a [browser login of the CLI](/guide/cli#browser-login): `name` and `user` the account the API token is for, the detail names the computer, address and expiry |
 | `secret_in_logs` | an app printed the value of a secret env key and flotila [masked it](/guide/logs#masked-secrets): once per app, key and day; `name` the app, the detail names the key (never the value) and where it was seen |
 | `token_expiring`, `token_expired` | an API token [expires](/guide/sign-in#token-expiry) in 7 days or a day, or expired (`user`: its owner) |
+| `account_dormant`, `token_dormant` | the [dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens) warned that an account will be disabled or an API token revoked, or did it (`user` and `name`: the account or the token's owner) |
 | `deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed` | a [scheduled deploy](/guide/scheduled-deploys) was created, applied (or held for an approval) or failed (`name`: the app) |
 | `pipeline_promoted`, `pipeline_held` | a [release pipeline](/guide/promote#release-pipelines) promoted an app's image to the next stage, or holds it there after its soak (`name`: the app in the next stage, `detail`: the image and why) |
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |

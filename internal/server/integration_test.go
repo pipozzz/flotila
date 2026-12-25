@@ -23990,6 +23990,122 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("dormancy policy", func(t *testing.T) {
+		// An account and a token idle for 100 days: the preview lists them,
+		// the loop warns their owner (account_dormant/token_dormant) and
+		// acts warn_days later; an exempt account is kept, a viewer may not
+		// read the policy, the health check reports it.
+		root.t = t
+		root.must(200, "PUT", "/api/users/itdormant", map[string]any{"role": "viewer", "password": "it-dormant-Passw0rd!"})
+		defer root.call("DELETE", "/api/users/itdormant", nil)
+		root.must(200, "PUT", "/api/users/itdormkeep", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itdormkeep", nil)
+		tok := root.must(200, "POST", "/api/users/itdormkeep/tokens", map[string]any{"name": "old"})
+		tokID := fmt.Sprint(get(tok, "id"))
+		// Used only once it is revoked (a use would make it active).
+		revoked := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(200, "PUT", "/api/users/itdormview", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itdormview", nil)
+		vt := root.must(200, "POST", "/api/users/itdormview/tokens", map[string]any{"name": "it"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(vt, "token"))}
+		viewer.must(403, "GET", "/api/dormancy/policy", nil)
+		viewer.must(403, "GET", "/api/dormancy/preview", nil)
+		viewer.must(403, "PUT", "/api/dormancy/policy", map[string]any{"users_days": 30, "warn_days": 7})
+
+		old := time.Now().UTC().Add(-100 * 24 * time.Hour)
+		for _, u := range []string{"itdormant", "itdormkeep"} {
+			if _, err := s.store.UpdateUser(u, func(x *auth.User) error { x.Created = old; return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.store.UpdateToken("itdormkeep", tokID, func(x *auth.Token) { x.Created, x.LastUsed = old, time.Time{} }); err != nil {
+			t.Fatal(err)
+		}
+
+		root.must(422, "PUT", "/api/dormancy/policy", map[string]any{"users_days": 3, "warn_days": 1})
+		root.must(422, "PUT", "/api/dormancy/policy", map[string]any{"users_days": 30, "warn_days": 30})
+		defer func() {
+			root.call("PUT", "/api/dormancy/policy", map[string]any{"warn_days": 7})
+			_ = s.store.PutDormancyState(&store.DormancyState{})
+		}()
+		pol := root.must(200, "PUT", "/api/dormancy/policy", map[string]any{"users_days": 30, "tokens_days": 30, "warn_days": 7,
+			"exempt_users": []string{"itdormkeep"}})
+		if get(pol, "users_days") != float64(30) || fmt.Sprint(get(pol, "exempt_users")) != "[itdormkeep]" {
+			t.Fatalf("policy: %v", pol)
+		}
+		find := func(items any, key string) map[string]any {
+			for _, x := range items.([]any) {
+				m := x.(map[string]any)
+				k := fmt.Sprint(m["kind"], "/", m["user"])
+				if m["kind"] == "token" {
+					k += "/" + fmt.Sprint(m["token"])
+				}
+				if k == key {
+					return m
+				}
+			}
+			return nil
+		}
+		pre := root.must(200, "GET", "/api/dormancy/preview", nil)
+		if u := find(get(pre, "items"), "user/itdormant"); u == nil || u["status"] != "warn" || u["idle_days"] != float64(100) {
+			t.Fatalf("preview: %v", pre)
+		}
+		if u := find(get(pre, "items"), "user/itdormkeep"); u == nil || u["status"] != "kept" || u["reason"] != "exempt" {
+			t.Fatalf("exempt in preview: %v", pre)
+		}
+		if tk := find(get(pre, "items"), "token/itdormkeep/"+tokID); tk == nil || tk["status"] != "warn" {
+			t.Fatalf("token in preview: %v", pre)
+		}
+		// A longer period in the query: not yet idle long enough.
+		if find(get(root.must(200, "GET", "/api/dormancy/preview?users_days=365&tokens_days=365", nil), "items"), "user/itdormant") != nil {
+			t.Fatal("preview with 365 days lists the account")
+		}
+
+		now := time.Now().UTC()
+		if err := s.dormancyOnce(now, true); err != nil {
+			t.Fatal(err)
+		}
+		evs := s.dormancyEvents(now.Add(-time.Minute))
+		var warned []string
+		for _, e := range evs {
+			if e.owner == "itdormant" || e.owner == "itdormkeep" {
+				warned = append(warned, e.Event+":"+e.owner)
+			}
+		}
+		slices.Sort(warned)
+		if fmt.Sprint(warned) != "[account_dormant:itdormant token_dormant:itdormkeep]" {
+			t.Fatalf("warnings: %v", evs)
+		}
+		if u, _ := s.store.GetUser("itdormant"); u.Disabled {
+			t.Fatal("disabled at the warning")
+		}
+		// After warn_days: disabled, revoked.
+		if err := s.dormancyOnce(now.Add(7*24*time.Hour+time.Minute), true); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := s.store.GetUser("itdormant"); !u.Disabled {
+			t.Fatal("the dormant account is not disabled")
+		}
+		if u, _ := s.store.GetUser("itdormkeep"); u.Disabled {
+			t.Fatal("the exempt account was disabled")
+		}
+		revoked.must(401, "GET", "/api/me", nil)
+		pol = root.must(200, "GET", "/api/dormancy/policy", nil)
+		if acts := fmt.Sprint(get(pol, "actions")); !strings.Contains(acts, "itdormant") || !strings.Contains(acts, tokID) {
+			t.Fatalf("actions: %v", pol)
+		}
+		rep := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
+		for _, c := range get(rep, "checks").([]any) {
+			if m := c.(map[string]any); m["id"] == "dormancy" {
+				if !strings.Contains(fmt.Sprint(m["finding"]), "dormancy policy on") {
+					t.Fatalf("health: %v", m)
+				}
+				return
+			}
+		}
+		t.Fatalf("no dormancy health check: %v", rep)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
