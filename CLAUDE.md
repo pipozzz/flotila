@@ -688,7 +688,17 @@ docs/guide/cli.md); personal notifications
 `via` email/contacts/contact-<n>; quiet hours held in `flotila/notify-held/<user>` and sent as
 one summary, on-call alerts bypass them; delivered by the notify loop after the claim with
 access checked at delivery; `flotila/notify-prefs/<user>`, `server/notifyprefs.go`,
-`store/notifyprefs.go`, Account page, docs/guide/notifications.md); config
+`store/notifyprefs.go`, Account page, docs/guide/notifications.md); in-app
+inbox (#722: a view, no items stored: the event log filtered by the user's
+subscriptions or a default (own deploys, decided approvals/access,
+scheduled deploys; the log's `user` = whom a notify event concerns, the
+event's `subject`/`owner` or the deployer) + own tokens/invites/sign-ins +
+what waits (approvals they may give, access to decide, unacknowledged
+incidents that paged them); read state `flotila/inbox/<user>` (last event
+read, `read_at`, 200 IDs); `GET /api/me/inbox`, `POST /api/me/inbox/read`
+(not audited); bell + dialog in the header, `#/inbox`, 30 s poll;
+`server/inbox.go`, `store/inbox.go`, `InboxBell.svelte`,
+`lib/inbox.svelte.js`, docs/guide/notifications.md#in-app-inbox); config
 files per service (a service's `files`: path, content, mode, `secret`;
 contents in `flotila/files/<app>/<svc>`, the record keeps hashes, secret
 content never returned, a PUT without it keeps it; references resolved

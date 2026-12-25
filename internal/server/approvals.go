@@ -870,7 +870,7 @@ func approvalEventsOf(all []*store.Approval, from time.Time) []event {
 				by = strings.Join(a.ApproverNames(), ", ")
 			}
 			out = append(out, event{Key: "approval/" + a.ID + "/decided", Event: "approval_decided", Name: a.Target, Project: a.Project,
-				Detail: fmt.Sprintf("%s in %s: %s (%s; asked by %s)%s", a.Summary, a.Environment, a.Status, by, a.RequestedBy, errNote(cmpOr(a.Error, a.Comment))), Time: a.Decided})
+				Detail: fmt.Sprintf("%s in %s: %s (%s; asked by %s)%s", a.Summary, a.Environment, a.Status, by, a.RequestedBy, errNote(cmpOr(a.Error, a.Comment))), Time: a.Decided, subject: a.RequestedBy})
 		}
 	}
 	return out

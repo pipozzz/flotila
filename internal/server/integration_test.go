@@ -23674,6 +23674,103 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("in-app inbox", func(t *testing.T) {
+		// A change waiting in a protected environment is in the inbox of
+		// the approver (not of the deployer who asked); an event of the
+		// deployer's own deploy is in theirs. Marking read one item and then
+		// all of them brings the unread count down; the install token has
+		// no inbox.
+		root.t = t
+		const pr = "itinbox"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(200, "PUT", "/api/users/itinboxdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itinboxdep", nil)
+		root.must(200, "PUT", "/api/users/itinboxaprv", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itinboxaprv", nil)
+		root.must(200, "PUT", "/api/teams/itinboxteam", map[string]any{"members": []string{"itinboxaprv"}})
+		defer root.call("DELETE", "/api/teams/itinboxteam", nil)
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"},
+			"protected": []any{map[string]any{"environment": "prod", "approvers": "itinboxteam"}}})
+		client := func(user string) *itClient {
+			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		dep, aprv := client("itinboxdep"), client("itinboxaprv")
+
+		if in := root.must(200, "GET", "/api/me/inbox", nil); get(in, "available") != false {
+			t.Fatalf("root's inbox: %v", in)
+		}
+		root.must(422, "POST", "/api/me/inbox/read", map[string]any{"all": true})
+		dep.must(422, "POST", "/api/me/inbox/read", map[string]any{})
+		dep.must(422, "POST", "/api/me/inbox/read", map[string]any{"ids": []string{"../x"}})
+		dep.must(400, "GET", "/api/me/inbox?limit=1000", nil)
+
+		w := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		held := dep.must(202, "PUT", "/api/apps/"+pr+"--prod--w", w)
+		apID := fmt.Sprint(get(held, "approval", "id"))
+		defer dep.call("POST", "/api/approvals/"+apID+"/reject", nil)
+		item := func(in any, id string) map[string]any {
+			for _, it := range get(in, "items").([]any) {
+				if m := it.(map[string]any); m["id"] == id {
+					return m
+				}
+			}
+			return nil
+		}
+		in := aprv.must(200, "GET", "/api/me/inbox", nil)
+		it := item(in, "approval/"+apID)
+		if it == nil || it["waiting"] != true || it["read"] != false || it["kind"] != "approval_waiting" || it["link"] != "#/approvals" {
+			t.Fatalf("approver's inbox: %v", in)
+		}
+		unread := get(in, "unread").(float64)
+		if unread < 1 {
+			t.Fatalf("unread: %v", in)
+		}
+		if item(dep.must(200, "GET", "/api/me/inbox", nil), "approval/"+apID) != nil {
+			t.Fatal("the deployer who asked has the approval in the inbox")
+		}
+		r := aprv.must(200, "POST", "/api/me/inbox/read", map[string]any{"ids": []string{"approval/" + apID}})
+		if get(r, "unread").(float64) != unread-1 {
+			t.Fatalf("after reading one: %v (was %v)", r, unread)
+		}
+		if it := item(aprv.must(200, "GET", "/api/me/inbox", nil), "approval/"+apID); it == nil || it["read"] != true {
+			t.Fatalf("read item: %v", it)
+		}
+
+		// The deployer's own deploy failing (as the notify loop records it).
+		s.emit(store.Event{Time: time.Now().UTC(), Type: "deploy_failed", Project: pr, Name: pr + "--prod--w", User: "itinboxdep", Detail: "it: crashed"},
+			store.Event{Time: time.Now().UTC(), Type: "deploy_failed", Project: pr, Name: pr + "--prod--w", User: "someone-else", Detail: "it: not mine"})
+		s.flushEvents()
+		in = dep.must(200, "GET", "/api/me/inbox", nil)
+		var mine string
+		for _, x := range get(in, "items").([]any) {
+			m := x.(map[string]any)
+			if m["detail"] == "it: not mine" {
+				t.Fatalf("someone else's deploy: %v", m)
+			}
+			if m["detail"] == "it: crashed" && m["link"] == "#/apps/"+pr+"--prod--w" && m["read"] == false {
+				mine = fmt.Sprint(m["id"])
+			}
+		}
+		if mine == "" || get(in, "unread").(float64) < 1 {
+			t.Fatalf("deployer's inbox: %v", in)
+		}
+		if item(aprv.must(200, "GET", "/api/me/inbox", nil), mine) != nil {
+			t.Fatal("the approver has the deployer's deploy without subscribing")
+		}
+		dep.must(200, "POST", "/api/me/inbox/read", map[string]any{"all": true})
+		in = dep.must(200, "GET", "/api/me/inbox", nil)
+		if get(in, "unread") != float64(0) || item(in, mine)["read"] != true {
+			t.Fatalf("after mark all read: %v", in)
+		}
+		// Marking read is no audit event.
+		s.flushEvents()
+		if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&limit=100", nil)); strings.Contains(ev, "/api/me/inbox/read") {
+			t.Fatalf("audited: %v", ev)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

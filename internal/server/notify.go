@@ -52,6 +52,10 @@ type event struct {
 	version   uint64 // deploy events: the job version (who deployed it, notifyprefs.go)
 	versioned bool   // version is set (version 0 is a job's first)
 	owner     string // token events: the user whose token it is (tokens.go)
+	// subject: the user the event concerns (who asked for an approval or
+	// access, who scheduled a deploy), recorded as the event log's user
+	// for the in-app inbox (inbox.go); unlike owner it limits nothing.
+	subject string
 
 	alertKey string     // the condition's key (alerts)
 	channels []string   // the rule's channels; empty = by subscription

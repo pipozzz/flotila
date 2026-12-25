@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -151,11 +152,18 @@ func (s *Server) audit(user, method string, r *http.Request, status int, detail 
 
 // logNotified records the events the notify loop found (deploys, builds,
 // rollouts, alerts...), once: only the replica that claimed them gets here.
+// The user is whom the event concerns: a token's owner, who asked for an
+// approval, who started a deploy (the in-app inbox reads it).
 func (s *Server) logNotified(fresh []event) {
 	evs := make([]store.Event, 0, len(fresh))
+	pr := &prefRun{s: s, deployBy: map[string]string{}}
 	for _, e := range fresh {
+		user := cmp.Or(e.owner, e.subject)
+		if user == "" && slices.Contains(mineEvents, e.Event) {
+			user = pr.deployer(e)
+		}
 		evs = append(evs, store.Event{Time: e.Time.UTC(), Type: e.Event, Project: e.Project, Name: e.Name,
-			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Lead: e.Lead, User: e.owner})
+			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Lead: e.Lead, User: user})
 	}
 	s.emit(evs...)
 }

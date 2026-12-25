@@ -221,9 +221,9 @@ func (s *Server) scheduledDeployEvents(from time.Time) []event {
 			if d.Approval != "" {
 				detail = fmt.Sprintf("scheduled deploy %s (%s) waits for approval %s", d.ID, d.Summary, d.Approval)
 			}
-			out = append(out, event{Key: key + "/done", Event: "scheduled_deploy_done", Name: d.App, Project: d.Project, Time: d.Finished, Detail: detail})
+			out = append(out, event{Key: key + "/done", Event: "scheduled_deploy_done", Name: d.App, Project: d.Project, Time: d.Finished, Detail: detail, subject: d.By})
 		case "failed":
-			out = append(out, event{Key: key + "/failed", Event: "scheduled_deploy_failed", Name: d.App, Project: d.Project, Time: d.Finished,
+			out = append(out, event{Key: key + "/failed", Event: "scheduled_deploy_failed", Name: d.App, Project: d.Project, Time: d.Finished, subject: d.By,
 				Detail: fmt.Sprintf("scheduled deploy %s (%s) failed: %s", d.ID, d.Summary, d.Error)})
 		}
 	}

@@ -8,6 +8,7 @@
 //   #/apps/<id>/edit?section=source|services|cron|dbs|env|backup  the form scrolled to a section
 //   #/users                  users (admin)
 //   #/account                own password and API tokens
+//   #/inbox                  the in-app inbox: what concerns the signed-in user
 //   #/invite/<token>         accept an invite (no sign-in)
 //   #/cli-auth?code=<code>   approve a browser login of the CLI (flotila login)
 //   #/notifications          channels (admin)
@@ -52,6 +53,7 @@ function parse(h) {
     case 'users': return { name: 'users' }
     case 'invite': return { name: 'invite', token: parts[1] ?? '' }
     case 'account': return { name: 'account' }
+    case 'inbox': return { name: 'inbox' }
     case 'cli-auth': return { name: 'cliAuth', code: new URLSearchParams(qs).get('code') ?? parts[1] ?? '' }
     case 'notifications': return { name: 'notifications' }
     case 'logs': return { name: 'logs', query: Object.fromEntries(new URLSearchParams(qs)) }
@@ -100,6 +102,7 @@ export const href = {
   editDB: (id) => `#/dbs/${encodeURIComponent(id)}/edit`,
   users: () => '#/users',
   account: () => '#/account',
+  inbox: () => '#/inbox',
   notifications: () => '#/notifications',
   // params: URLSearchParams or an object of filters
   logs: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/logs' + (q ? '?' + q : '') },

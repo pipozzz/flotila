@@ -301,7 +301,7 @@ func (s *Server) accessEvents(from time.Time) []event {
 			if a.Note != "" {
 				d += ": " + a.Note
 			}
-			out = append(out, event{Key: "access/" + a.ID + "/decided", Event: "access_decided", Name: a.Project, Project: a.Project, Time: a.Decided, Detail: d})
+			out = append(out, event{Key: "access/" + a.ID + "/decided", Event: "access_decided", Name: a.Project, Project: a.Project, Time: a.Decided, Detail: d, subject: a.User})
 		}
 	}
 	return out

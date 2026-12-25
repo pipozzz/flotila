@@ -1780,6 +1780,21 @@ PUT    /api/me/notifications   {"subscriptions","quiet"}: at most 20; via email|
                                  no quiet = none; empty removes them; 422 invalid. Own only:
                                  no admin route for another user's. See [Personal
                                  notifications](/guide/notifications#personal-notifications)
+GET    /api/me/inbox?cursor=&limit=  the caller's in-app inbox, newest first: {"items":[{"id"
+                                 (e<seq> | approval/<id> | access/<id> | incident/<id>),"seq",
+                                 "time","kind" (event type, or approval_waiting | access_waiting |
+                                 incident_paged),"project","name","detail","link" (#/... page),
+                                 "read","waiting","resolved"}],"next" (cursor for older events;
+                                 0 = none),"unread" (at most 100),"latest","available" (false:
+                                 no user account, e.g. the install token)}. Events the caller
+                                 sees, by their subscriptions or a default (own deploys,
+                                 approvals and access decided, scheduled deploys), own tokens,
+                                 invites and sign-ins; what waits (approvals they may give,
+                                 access requests to decide, unacknowledged incidents that paged
+                                 them) on the first page only. limit 1-100 (default 50). See
+                                 [In-app inbox](/guide/notifications#in-app-inbox)
+POST   /api/me/inbox/read      {"ids":[...]} (at most 100) or {"all":true}: marks items read
+                                 (not audited); {"unread"}. Read state in flotila/inbox/<user>
 GET    /ack/{token}            public: the incident with an Acknowledge button (the link in
                                  on-call messages)
 POST   /ack/{token}            acknowledges it; see

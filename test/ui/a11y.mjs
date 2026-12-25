@@ -345,6 +345,7 @@ const app = 'shop--production--web', db = 'shop--production--main'
 const fixed = [
   { name: 'overview', route: '#/' },
   { name: 'account', route: '#/account' },
+  { name: 'inbox', route: '#/inbox' },
   { name: 'cli-auth', route: '#/cli-auth?code=BCDF-GHJK' },
   { name: 'project-settings', route: '#/p/shop/settings' },
   ...['domains', 'env', 'safety', 'previews', 'cost', 'notify', 'integrations', 'danger'].map((x) => ({ name: `project-settings-${x}`, route: `#/p/shop/settings/${x}` })),
@@ -361,6 +362,7 @@ const fixed = [
 // menu: the aria-label prefix of the "⋯" menu that holds that button.
 const dialogs = [
   { name: 'command palette', page: 'overview', open: 'Search…' },
+  { name: 'inbox', page: 'overview', open: 'Inbox' },
   { name: 'keyboard shortcuts', page: 'overview', key: '?' },
   { name: 'page actions', page: 'app', key: '.' },
   { name: 'new project', page: 'overview', open: 'New project' },

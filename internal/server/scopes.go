@@ -211,6 +211,8 @@ var routeScopes = map[string]string{
 	"GET /api/me":                                       scopeRead,
 	"GET /api/me/contacts":                              scopeRead,
 	"GET /api/me/notifications":                         scopeRead,
+	"GET /api/me/inbox":                                 scopeRead,
+	"POST /api/me/inbox/read":                           scopeRead,
 	"GET /api/me/oncall/calendar":                       scopeRead,
 	"GET /api/me/passkeys":                              scopeRead,
 	"GET /api/me/sessions":                              scopeRead,
