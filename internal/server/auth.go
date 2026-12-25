@@ -374,6 +374,10 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 				return
 			}
 		}
+		// A lockdown (lockdown.go) stops changes but admins'.
+		if !s.lockdownGate(w, r, id, tp, known) {
+			return
+		}
 		id.Role, id.need = eff, role
 		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
 			if err := s.writable(); err != nil {

@@ -9,6 +9,8 @@
   import LeaveGuard from './components/LeaveGuard.svelte'
   import TwoFactorRequired from './components/TwoFactorRequired.svelte'
   import ReauthDialog from './components/ReauthDialog.svelte'
+  import LockdownBanner from './components/LockdownBanner.svelte'
+  import { loadLockdown, stopLockdown } from './lib/lockdown.svelte.js'
   import ErrorState from './components/ErrorState.svelte'
   import Login from './routes/Login.svelte'
   import Invite from './routes/Invite.svelte'
@@ -148,6 +150,8 @@
   // browser): read once per account; an app, database or environment page
   // opened is remembered as recent once it is known to the fleet.
   $effect(() => { const n = session.me?.name; if (n && !blocked) untrack(() => loadPins(n)) })
+  // Lockdown (lockdown.svelte.js): read for whoever signs in, polled.
+  $effect(() => { const on = !!session.me?.name && !blocked; untrack(() => (on ? loadLockdown() : stopLockdown())) })
   $effect(() => {
     const c = cur, loaded = fleet.loaded
     if (!loaded) return
@@ -390,6 +394,7 @@
         <InboxBell />
       </header>
 
+      <LockdownBanner />
       {#if sys.readOnly}
         <div role="status" class="border-b border-warn/30 bg-warn/10 px-4 py-2.5 text-[13px] sm:px-6 lg:px-10">
           <p class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-2 gap-y-1">

@@ -49,6 +49,22 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 	return s.startBuildWith(a, ref, false)
 }
 
+// errLockdownBuild: builds nobody started by hand (pushes, previews, base
+// image rebuilds) wait while a lockdown covers the app's project, so code
+// from a repository does not run with the app's build secrets then.
+type errLockdownBuild string
+
+func (e errLockdownBuild) Error() string { return "build not started: " + string(e) }
+
+// startPushedBuild starts a build a webhook or a loop asked for: refused
+// with errLockdownBuild during a lockdown (lockdown.go).
+func (s *Server) startPushedBuild(a *app.App, ref string) (string, error) {
+	if msg := s.lockedFor(a.Project); msg != "" {
+		return "", errLockdownBuild(msg)
+	}
+	return s.startBuild(a, ref)
+}
+
 // startBuildWith starts a build; noCache skips the registry cache import
 // (a rebuild from scratch that exports a fresh cache).
 func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, error) {
@@ -506,7 +522,12 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"status": "skipped", "reason": reason})
 		return
 	}
-	id, err := s.startBuild(a, ref)
+	id, err := s.startPushedBuild(a, ref)
+	if le, ok := errors.AsType[errLockdownBuild](err); ok {
+		w.WriteHeader(http.StatusAccepted)
+		writeJSON(w, map[string]string{"status": "ignored", "reason": le.Error()})
+		return
+	}
 	if errors.Is(err, errUploadOnly) {
 		httpErr(w, 409, err)
 		return
@@ -609,6 +630,9 @@ func (s *Server) reconcileOnce() {
 		}
 		if s.frozenIn(a.Project, a.Environment, time.Now()) != nil {
 			continue // deployed when the freeze ends
+		}
+		if s.lockedFor(a.Project) != "" {
+			continue // deployed when the lockdown is lifted (lockdown.go)
 		}
 		s.recordCommit(a.ID, buildID, image, built.ID) // lead time (dora.go)
 		if src := s.buildOwner(a); src != nil {        // SLSA provenance, once per build (provenance.go)

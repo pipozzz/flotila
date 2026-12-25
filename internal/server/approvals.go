@@ -60,6 +60,9 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 		}
 		if op == "upload" { // a source archive: not read here, the app exists
 			project, env, pe, _ := s.protection(who(r), op, r, nil)
+			if !s.lockdownGate(w, r, who(r), project, project != "") {
+				return
+			}
 			if pe != nil {
 				httpErr(w, 403, fmt.Errorf("environment %s of %s is protected: uploads are deployed by its admins", env, project))
 				return
@@ -83,6 +86,11 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 		project, env, pe, err := s.protection(who(r), op, r, body)
 		if err != nil {
 			httpErr(w, 403, err)
+			return
+		}
+		// The project a change lands in, which need() may not have known
+		// (apply, templates, clones name it in the body; lockdown.go).
+		if !s.lockdownGate(w, r, who(r), project, project != "") {
 			return
 		}
 		if !s.checkFreeze(w, r, op, body, project, env, pe != nil) {
@@ -657,6 +665,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		need := s.protectionFor(a).RequiredApprovals()
 		if a.ApprovedBy(id.Name) {
 			httpErr(w, 409, fmt.Errorf("you approved this change already (%d of %d): %s", len(a.Approvals), need, missingNote(need-len(a.Approvals))))
+			return
+		}
+		// During a lockdown of its project only a cluster admin approves
+		// (lockdown.go; the approve route itself is a viewer's write).
+		if !s.lockdownGate(w, r, id, a.Project, true) {
 			return
 		}
 		// During a deploy freeze only an admin of the project approves.

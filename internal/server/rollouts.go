@@ -415,6 +415,12 @@ func (s *Server) stepRollout(ro *store.Rollout) {
 		return // waiting between batches
 	}
 	if !started {
+		for _, t := range ro.Targets {
+			if p, _, _ := splitID(t.ID); t.Batch == batch && s.lockedFor(p) != "" {
+				ro.Message = "batch " + s.lockedFor(p) // starts when it is lifted
+				return
+			}
+		}
 		if msg := s.rolloutFrozen(ro, batch); msg != "" {
 			ro.Message = msg // starts when the deploy freeze ends
 			return

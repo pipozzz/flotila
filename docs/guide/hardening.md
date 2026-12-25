@@ -37,6 +37,7 @@ The [security model](/reference/security-model) says what these protect against.
     [jobs changed outside flotila](#jobs-changed-outside-flotila).
 12. With two or more admins, turn on the [two-person rule](#two-person-rule)
     for dangerous admin actions.
+13. Know where the [lockdown](#lockdown) switch is before you need it.
 
 ## The root token
 
@@ -171,6 +172,58 @@ Covered requests from a browser also need a recent
 [confirmation](/guide/sign-in#step-up-re-authentication), and so does
 approving one. It complements [deploy approvals](/guide/approvals), which
 hold changes of protected environments.
+
+## Lockdown
+
+When you suspect a compromise (a leaked token, a stranger in the audit
+log), one switch stops changes while you investigate: Users page →
+**Hardening** → **Lockdown**, `flotila lockdown on -reason "…"`, or
+`POST /api/hardening/lockdown {"reason":"…"}`. It needs an admin of the
+whole cluster (not a token capped below admin or limited to projects) and
+a recent [confirmation](/guide/sign-in#step-up-re-authentication) from a
+browser; it never waits for the [two-person rule](#two-person-rule).
+
+While it is on:
+
+| What | During the lockdown |
+| --- | --- |
+| Reads | keep working for everyone signed in |
+| Changes by non-admins (deployers, project admins, viewers) | refused: `423 {"code":"lockdown"}`; their own account stays theirs: a new password, second factor, passkeys, ending sessions, deleting their own tokens |
+| API tokens and CI tokens of non-admins | refused: `401 {"code":"lockdown"}`, unless `allow_tokens` lists them (`<user>/<token id>`, `ci:<project>/<rule>`); a listed one works as before, except for sessions below |
+| Terminals, file copies, proxy tunnels, temporary database credentials | admins only, and they say why (`X-Flotila-Reason`, the CLI's `-reason`, the root token's [break-glass reason](#break-glass-only)); `428 reason_required` without one. The reason is in the audit log and the session's recording |
+| Deploy hooks and registry webhooks | answered `423` with the lockdown in the message |
+| Scheduled deploys | wait and are tried again every minute (as during a [freeze](/guide/freezes)) |
+| Release pipelines | moves held with `hold: lockdown` |
+| GitOps | applies paused (status `paused`, a run in the history); plans and drift reports go on |
+| Image watches, rollouts | no new rollouts; a rollout's next batch waits |
+| Builds | pushes, preview builds and base image rebuilds start no build (the webhook answers `202 ignored`), so no repository code runs with the app's build secrets; a build that finished before the lockdown deploys once it is lifted; admins can still start one with Build now |
+| Backups, alerts, uptime checks, failover and other safety loops | keep running |
+
+The `scope` is `cluster` (the default) or one project's name: then only
+requests about that project (its apps, databases and
+`/api/projects/<project>/…`) and its background work are covered.
+
+Two options when turning it on, for a credential you think leaked:
+
+- **revoke_sessions**: ends every browser session but yours (everyone
+  signs in again);
+- **revoke_tokens**: deletes the API tokens that do not act as a cluster
+  admin (non-admins' tokens and admins' tokens capped or limited to
+  projects), except those on `allow_tokens` and the one you call with.
+
+Turning it on is a `lockdown_enabled` event sent to **every** notification
+channel as critical, whatever they subscribe to; lifting it
+(`DELETE /api/hardening/lockdown`, `flotila lockdown off`) is
+`lockdown_lifted`. Every user sees a red banner in the UI while it is on,
+the `lockdown` [health check](/guide/cluster#health-checks) fails, and
+`flotila lockdown status` prints it. The record is `flotila/lockdown`;
+each replica reads it at most 5 seconds old.
+
+```sh
+flotila lockdown on -reason "INC-42: token leaked in a CI log" -revoke-tokens -allow ci:shop/deploy
+flotila lockdown status
+flotila lockdown off
+```
 
 ## Admin UI access
 

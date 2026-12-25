@@ -387,7 +387,7 @@ func (s *Server) baseRebuild(a *app.App, rec *store.BaseImages, now time.Time) s
 		rec.RebuildError = "waits for build " + bs[0].ID
 		return ""
 	}
-	id, err := s.startBuild(a, a.Source.Ref)
+	id, err := s.startPushedBuild(a, a.Source.Ref)
 	if err != nil {
 		rec.RebuildError = err.Error()
 		slog.Warn("base updates: rebuild", "app", a.ID, "err", err)

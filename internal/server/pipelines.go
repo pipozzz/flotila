@@ -215,6 +215,7 @@ type moveFacts struct {
 	Soak               time.Duration
 	Paused             bool   // the pipeline is paused
 	Frozen             string // the target environment's freeze ("" none)
+	Locked             string // a lockdown covers the project ("" none; lockdown.go)
 	// Rec: the loop's record of this move, when about the source's image.
 	Rec *store.PipelineMove
 	// Approval: the record's approval (nil when gone or none).
@@ -284,6 +285,9 @@ func decideMove(f moveFacts, conds func() (string, string), now time.Time) moveS
 	}
 	if f.Paused {
 		return moveState{Status: "paused", Reason: "the pipeline is paused", SoakUntil: until}
+	}
+	if f.Locked != "" {
+		return moveState{Status: "held", Hold: "lockdown", Reason: f.Locked, SoakUntil: until}
 	}
 	if kind, why := conds(); kind != "" {
 		return moveState{Status: "held", Hold: kind, Reason: why, SoakUntil: until}
@@ -360,6 +364,7 @@ func (s *Server) evalPipeline(p *app.Project, st *store.PipelineState, now time.
 			frozen[stage.Environment] = frozenMsg(f, p.Name, stage.Environment)
 		}
 	}
+	locked := s.lockedFor(p.Name)
 	for _, n := range slices.Sorted(maps.Keys(names)) {
 		av := pipelineAppView{Name: n}
 		health := make([]stageHealth, len(pl.Stages))
@@ -376,7 +381,7 @@ func (s *Server) evalPipeline(p *app.Project, st *store.PipelineState, now time.
 			src, dst := byEnv[step.From.Environment][n], byEnv[step.To][n]
 			mv := &pipelineMoveView{To: step.To, Soak: step.From.Soak, src: src, dst: dst}
 			f := moveFacts{NoSource: src == nil, NoTarget: dst == nil, Health: health[i], Soak: step.From.SoakTime(),
-				Paused: pl.Paused, Frozen: frozen[step.To]}
+				Paused: pl.Paused, Frozen: frozen[step.To], Locked: locked}
 			if src != nil && dst != nil {
 				f.Same = sameImage(src, dst, av.Stages[i].Commit, av.Stages[i+1].Commit)
 			}

@@ -313,6 +313,8 @@ func (s *Server) runWatch(ctx context.Context, wt *store.Watch, act, retry bool)
 		if res.Status == "update" && wt.Action == "rollout" {
 			if rid, ok := busy[a.ID]; ok {
 				res.Detail = "waits: in rollout " + rid
+			} else if msg := s.lockedFor(a.Project); msg != "" {
+				res.Detail = "rollout " + msg
 			} else if act {
 				groups[target] = append(groups[target], a.ID)
 			} else {

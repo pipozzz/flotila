@@ -4486,6 +4486,36 @@ const hardeningView = () => {
   const admins = users.filter((u) => u.role === 'admin' && !u.disabled).length
   return { ...structuredClone(hardening), admins, root_token_restricted: hardening.root_token === 'break_glass' && admins > 0 }
 }
+// Lockdown (/api/hardening/lockdown): off, unless ?mock&lockdown.
+const lockdownDemo = typeof location !== 'undefined' && new URLSearchParams(location.search).has('lockdown')
+let lockdownRec = lockdownDemo
+  ? { on: true, scope: 'cluster', since: new Date(Date.now() - 42 * 60000).toISOString(), by: 'peter', reason: 'INC-42: a deploy token leaked in a CI log', allow_tokens: ['ci:shop/deploy'], revoked_sessions: 6, revoked_tokens: 3 }
+  : { on: false, lifted_by: 'peter', lifted_at: new Date(Date.now() - 9 * 86400e3).toISOString() }
+const lockdownView = () => {
+  const v = structuredClone(lockdownRec)
+  v.exempt = me.role === 'admin'
+  if (!v.exempt) { delete v.reason; delete v.allow_tokens; delete v.revoked_sessions; delete v.revoked_tokens }
+  return v
+}
+function lockdownMock(method, body) {
+  if (method === 'POST') {
+    const b = body ?? {}
+    const reason = (b.reason ?? '').trim()
+    if (reason.length < 3 || reason.length > 500) fail(422, 'reason: 3-500 characters')
+    const scope = (b.scope ?? '').trim() || 'cluster'
+    if (scope !== 'cluster' && !projects.some((x) => x.name === scope)) fail(422, `scope: "${scope}" is neither cluster nor a project`)
+    const allow = [...new Set((b.allow_tokens ?? []).map((t) => t.trim()).filter(Boolean))].sort()
+    const bad = allow.find((t) => !/^([a-zA-Z0-9][a-zA-Z0-9._@-]{0,63}\/[a-zA-Z0-9_-]{1,64}|ci:[a-z0-9-]{1,63}\/[a-zA-Z0-9_-]{1,64})$/.test(t))
+    if (bad) fail(422, `allow_tokens: "${bad}" is not <user>/<token id> or ci:<project>/<rule>`)
+    const first = !lockdownRec.on
+    lockdownRec = { ...(first ? { on: true, since: new Date().toISOString(), by: me.name, revoked_sessions: 0, revoked_tokens: 0 } : lockdownRec), reason, scope, allow_tokens: allow }
+    if (b.revoke_sessions) lockdownRec.revoked_sessions += 4
+    if (b.revoke_tokens) lockdownRec.revoked_tokens += 2
+  } else if (method === 'DELETE' && lockdownRec.on) {
+    lockdownRec = { on: false, lifted_by: me.name, lifted_at: new Date().toISOString() }
+  }
+  return lockdownView()
+}
 // scopes as the server writes them: known names, once, in this order.
 const mockScopeOrder = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
 function mockScopes(list) {
@@ -6028,6 +6058,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       return structuredClone(a)
     }
   }
+  if (p === '/api/hardening/lockdown') return lockdownMock(method, body)
   if (p === '/api/hardening') {
     if (method === 'PUT') {
       const b = body ?? {}
@@ -8534,6 +8565,8 @@ function sessionAccessMock(id) {
     environment: env, min_minutes: 15, max_minutes: t.max_minutes || 240,
     ...(grant ? { grant: { id: grant.id, until: grant.until, reason: grant.reason, decided_by: grant.decided_by } } : {}),
     ...(open ? { request: { id: open.id, created: open.created, minutes: open.minutes, reason: open.reason } } : {}),
+    ...(lockdownRec.on && (lockdownRec.scope === 'cluster' || lockdownRec.scope === project)
+      ? (me.role === 'admin' ? { lockdown: true, require_reason: true } : { lockdown: true, lockdown_refused: true }) : {}),
   }
 }
 function accessMock(method, p, body) {

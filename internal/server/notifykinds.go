@@ -50,7 +50,7 @@ func (e event) severity() int {
 	switch {
 	case e.Resolved, strings.HasSuffix(e.Event, "_succeeded"), e.Event == "app_sleep", e.Event == "app_wake", e.Event == "test", e.Event == "digest":
 		return 1
-	case e.Event == "node_down", e.Event == "service_down", e.Event == "check_down", e.Event == "db_failover":
+	case e.Event == "node_down", e.Event == "service_down", e.Event == "check_down", e.Event == "db_failover", e.Event == "lockdown_enabled":
 		return 4
 	case e.Event == "update_available", e.Event == "vulnerabilities_found", slices.Contains(alertEvents, e.Event):
 		return 2

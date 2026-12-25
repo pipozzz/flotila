@@ -291,7 +291,7 @@ func (s *Server) rebuildPreview(project, env, repo, ref string, ch *pushChanges)
 				continue
 			}
 		}
-		if b, err := s.startBuild(pa, ref); err != nil {
+		if b, err := s.startPushedBuild(pa, ref); err != nil {
 			builds[id] = "error: " + err.Error()
 		} else {
 			builds[id] = b

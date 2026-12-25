@@ -55,6 +55,9 @@ func cmdDBConnect(args []string) error {
 		Connection map[string]string `json:"connection"`
 	}
 	base := "/api/dbs/" + url.PathEscape(id) + "/temp-credentials"
+	if *reason != "" && os.Getenv(reasonEnv) == "" {
+		os.Setenv(reasonEnv, *reason) // also the session reason a lockdown asks admins for
+	}
 	if err := c.doJSON("POST", base, map[string]any{"role": role, "ttl_minutes": *ttl, "reason": *reason}, &cred); err != nil {
 		return err
 	}

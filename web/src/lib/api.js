@@ -45,6 +45,9 @@ let onUnauthorized = () => {}
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn)
 let onReadOnly = () => {}
 export const setReadOnlyHandler = (fn) => (onReadOnly = fn)
+// A request refused by a lockdown (code lockdown): the banner reads it again.
+let onLockdown = () => {}
+export const setLockdownHandler = (fn) => (onLockdown = fn)
 
 // 503 "read-only: …": the platform is being upgraded (or this replica is
 // older than the data). Reads work; writes come back later. Not a mistake
@@ -119,6 +122,7 @@ async function send(method, path, body, { raw = false, signal, text = false, blo
     try { data = await r.json(); msg = data.error ?? msg } catch {}
     if (r.status === 503 && /^read-only: /.test(msg)) throw readOnlyError(msg, +r.headers.get('Retry-After') || 30, data)
     if (r.status === 403 && data?.code === '2fa_required') onTwoFactor()
+    if (data?.code === 'lockdown') onLockdown()
     if (r.status === 412) throw Object.assign(new HttpError(412, msg, data), { conflict: { etag: data?.etag ?? r.headers.get('ETag') ?? '' } })
     throw new HttpError(r.status, msg, data)
   }
@@ -717,7 +721,7 @@ export const api = {
   checkMasking: (id, body) => req('POST', `/api/dbs/${enc(id)}/masking/check`, body ?? {}),
   // Temporary database credentials: creating answers {credential, password, connection} once.
   tempCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/temp-credentials`),
-  createTempCredential: (id, body) => req('POST', `/api/dbs/${enc(id)}/temp-credentials`, body),
+  createTempCredential: (id, body) => req('POST', `/api/dbs/${enc(id)}/temp-credentials`, body, { reason: body?.reason }),
   revokeTempCredential: (id, user) => req('DELETE', `/api/dbs/${enc(id)}/temp-credentials/${enc(user)}`),
   // Deploy hooks of an app: creating one answers its token and url once.
   deployHooks: (id) => req('GET', `/api/apps/${enc(id)}/hooks`),
@@ -936,6 +940,9 @@ export const api = {
   // admin_lockout: the list leaves out the caller; again with confirm.
   hardening: () => req('GET', '/api/hardening'),
   putHardening: (body) => req('PUT', '/api/hardening', body),
+  lockdown: () => req('GET', '/api/hardening/lockdown'),
+  lockdownOn: (body) => req('POST', '/api/hardening/lockdown', body),
+  lockdownOff: () => req('DELETE', '/api/hardening/lockdown'),
   // The cluster's two-factor policy { enabled, roles ([] = everyone), grace_days,
   // exempt_sso, since } (admin to change). A session past it without a second
   // factor gets 403 {code: '2fa_required'} outside enrolling.

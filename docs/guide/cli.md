@@ -588,6 +588,18 @@ when a registry calls it after a push; see
 comma-separated globs a deployed tag must match; `-secret` generates a
 signing secret, printed once.
 
+## Lockdown
+
+```sh
+flotila lockdown on -reason "INC-42: token leaked" [-scope shop] [-allow alice/3f9c2a1b] [-allow ci:shop/deploy] [-revoke-sessions] [-revoke-tokens]
+flotila lockdown status [-json]
+flotila lockdown off
+```
+
+Stops every change but cluster admins' while you investigate a suspected
+compromise; see [lockdown](/guide/hardening#lockdown). During one, an
+admin's `flotila exec`, `cp` and `proxy` need `-reason` (`db connect`: `-m`).
+
 ## API tokens
 
 ```sh
