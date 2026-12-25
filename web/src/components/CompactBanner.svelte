@@ -9,6 +9,8 @@
   const look = {
     warn: { box: 'border-warn/40 bg-warn/[.06]', icon: 'text-warn' },
     info: { box: 'border-info/30 bg-info/[.05]', icon: 'text-info' },
+    ok: { box: 'border-ok/30 bg-ok/[.05]', icon: 'text-ok' },
+    bad: { box: 'border-bad/40 bg-bad/[.05]', icon: 'text-bad' },
   }
   const t = $derived(look[tone] ?? look.info)
 </script>

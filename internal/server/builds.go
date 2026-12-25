@@ -158,11 +158,16 @@ type buildView struct {
 	Error string `json:"error,omitempty"`
 	// Reason and Files: why a push was skipped (status "skipped": no
 	// changed file matched source.watch_paths) and some of its files.
-	Reason  string   `json:"reason,omitempty"`
-	Files   []string `json:"files,omitempty"`
-	allocID string
-	config  string // the repository config file the build printed
-	version uint64 // of the build job: the order builds were started in
+	Reason string   `json:"reason,omitempty"`
+	Files  []string `json:"files,omitempty"`
+	// Started and Finished: when the build was asked for (or its task
+	// started) and when it ended.
+	Started  time.Time `json:"started,omitzero"`
+	Finished time.Time `json:"finished,omitzero"`
+	allocID  string
+	logs     []string // the last log lines (progress.go)
+	config   string   // the repository config file the build printed
+	version  uint64   // of the build job: the order builds were started in
 }
 
 // builds lists builds newest first, from the build job's version history.
@@ -210,9 +215,15 @@ func (s *Server) builds(name string) ([]buildView, error) {
 			b.config = ""
 		}
 		b.Deployed = b.Image != "" && b.Image == current
+		if v.SubmitTime != nil {
+			b.Started = time.Unix(0, *v.SubmitTime).UTC()
+		}
 		if al := byVersion[*v.Version]; al != nil {
 			b.allocID = al.ID
 			b.Status = allocBuildStatus(al)
+			if ts := al.TaskStates["build"]; ts != nil && !ts.FinishedAt.IsZero() && b.Status != "running" {
+				b.Finished = ts.FinishedAt.UTC()
+			}
 		}
 		if rc != nil && rc.Build == b.ID && rc.Error != "" && b.Status == "succeeded" {
 			b.Status, b.Error = "failed", rc.Path+": "+rc.Error

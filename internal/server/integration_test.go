@@ -10331,6 +10331,23 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("image: %v", e)
 		}
 		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/explain", nil)
+		// The progress panel's read (#710): the same deploy as steps,
+		// active or failed, with the rollout's explanation.
+		pr := root.must(200, "GET", "/api/apps/"+pull+"/progress", nil)
+		t.Logf("progress: %v", pr)
+		if st := get(pr, "status"); st != "running" && st != "waiting" && st != "failed" {
+			t.Fatalf("progress status: %v", pr)
+		}
+		var rollout any
+		for _, st := range get(pr, "steps").([]any) {
+			if get(st, "key") == "rollout" {
+				rollout = st
+			}
+		}
+		if rollout == nil || get(get(pr, "explain"), "kind") != "image_pull" {
+			t.Fatalf("progress: %v", pr)
+		}
+		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/progress", nil)
 	})
 
 	run("env history", func(t *testing.T) {

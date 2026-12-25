@@ -52,6 +52,7 @@
   import BuildImages from '../components/BuildImages.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
+  import DeployProgress from '../components/DeployProgress.svelte'
   import ActionMenu from '../components/ActionMenu.svelte'
   import EnvEdit from '../components/EnvEdit.svelte'
   import { containerSummary, hardeningLabel, hardeningSummary } from '../lib/container.js'
@@ -76,6 +77,8 @@
   let error = $state(null)
   let allocs = $state([])
   let scaling = $state([]) // autoscaled services: [{service, desired, running, events}]
+  let nudge = $state(0) // bumped after starting a deploy: the progress panel reads again
+  let progressExplains = $state(false) // the progress panel shows why the deploy failed
 
   const reload = () => api.app(id).then((d) => { detail = d; error = null }).catch((e) => (error = e))
   $effect(() => {
@@ -98,6 +101,7 @@
     return () => { alive = false; clearInterval(t) }
   })
   const hasSource = $derived(!!app?.source)
+  const onOverview = $derived(tab === 'overview' || !tabs.some((t) => t.key === tab))
   // A follower (source.from_app): its builds are that app's.
   const follows = $derived(app?.source?.from_app ?? '')
   const followers = $derived(fleet.apps.filter((a) => a.from_app === id))
@@ -155,7 +159,7 @@
     busy = true
     try {
       const r = await api.build(id, buildRef.trim(), buildFresh)
-      toast('Build started'); buildOpen = false; buildRef = ''; buildFresh = false
+      toast('Build started'); buildOpen = false; buildRef = ''; buildFresh = false; nudge++
       await loadBuilds()
       openBuild = r?.build_id ?? openBuild
       go(href.app(id, 'builds'))
@@ -178,7 +182,7 @@
   })
   async function deploy(b) {
     busy = true
-    try { await api.deploy(id, b.id); toast(`Deploying build #${b.id}`); deployOpen = false; loadBuilds(); refresh() } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+    try { await api.deploy(id, b.id); toast(`Deploying build #${b.id}`); deployOpen = false; nudge++; loadBuilds(); refresh() } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
   // Sleeping services (sleep_after): wake one now, or put it to sleep.
   async function setSleep(s, sleep) {
@@ -196,7 +200,7 @@
       if (on) await api.pauseApp(id, pauseCron); else await api.resumeApp(id)
       toast(on ? `${app.name} paused: its domains show the maintenance page` : `Resuming ${app.name}`)
       pauseOpen = false
-      reload(); refresh()
+      nudge++; reload(); refresh()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
   // Restart in place: the running instances' tasks, no new deployment.
@@ -218,7 +222,7 @@
       await api.patchApp(id, { restarted: new Date().toISOString() })
       toast(`Redeploying ${app.name}`)
       redeployOpen = false
-      reload(); refresh()
+      nudge++; reload(); refresh()
     } catch (e) { toast(e.message, e.held ? 'ok' : 'bad', e.held ? 6000 : undefined); if (e.held) redeployOpen = false } finally { busy = false }
   }
   // The app's definition as a JSON file, as on the Settings tab.
@@ -297,7 +301,8 @@
 
   <!-- The summary first, above the banners, so the first screen says where
        the app lives, whether it runs, its last deploy and its databases. -->
-  {#if tab === 'overview' || !tabs.some((t) => t.key === tab)}
+  {#if onOverview}
+    {#key id}<DeployProgress {id} {app} {nudge} bind:showing={progressExplains} onchange={() => { reload(); refresh() }} />{/key}
     <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
   {/if}
 
@@ -321,7 +326,7 @@
     </div>
   {/if}
 
-  {#key id}<DeployProblem {id} />{/key}
+  {#if !(progressExplains && onOverview)}{#key id}<DeployProblem {id} />{/key}{/if}
   <FreezeBanner {id} />
   <PendingChanges {id} />
 

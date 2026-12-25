@@ -1558,7 +1558,7 @@ func (c *client) jobVersion(id string) int64 {
 }
 
 func (c *client) waitBuild(id, build string) error {
-	fmt.Fprintf(os.Stderr, "waiting for build %s", build)
+	fmt.Fprintf(os.Stderr, "Build %s: waiting", build)
 	defer fmt.Fprintln(os.Stderr)
 	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
 		var bs []struct{ ID, Status string }
@@ -1585,7 +1585,7 @@ func (c *client) waitBuild(id, build string) error {
 // waitDeployment waits for a job version newer than before and its
 // deployment, through a release command if the app has one.
 func (c *client) waitDeployment(id string, before int64) error {
-	fmt.Fprint(os.Stderr, "waiting for the deployment")
+	fmt.Fprint(os.Stderr, "Rollout: waiting") // the step names of the UI's progress panel
 	defer fmt.Fprintln(os.Stderr)
 	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
 		var rel struct {
@@ -1593,7 +1593,7 @@ func (c *client) waitDeployment(id string, before int64) error {
 			Pending              bool
 		}
 		if c.getJSON(appPath(id, "/release"), &rel) == nil && rel.Pending && rel.Status == "failed" {
-			return fmt.Errorf("release of %s failed: %s (flotila release -a %s)", rel.Image, rel.Error, id)
+			return fmt.Errorf("release command failed for %s: %s (flotila release -a %s)", rel.Image, rel.Error, id)
 		}
 		var d struct {
 			Version    *int64 `json:"version"`
