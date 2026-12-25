@@ -82,6 +82,10 @@ const devUsage = `
                                                nodes, edge, certificates, backups,
                                                components, 2FA...; exit 0 ok, 1 warn,
                                                2 fail
+  flotila doctor -a APP [-q] [-json]           diagnose one app: instances, last deploy,
+                                               health, memory, CPU, edge, traffic,
+                                               databases, env, volumes, alerts...;
+                                               exit 1 on any failure
   flotila ci-token                             a short-lived token for this CI job from its OIDC
                                                ID token (or set FLOTILA_OIDC=true for any command)
   flotila apps [-p project]                    apps you can see, with their state

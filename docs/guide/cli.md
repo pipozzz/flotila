@@ -311,6 +311,12 @@ checks](/guide/cluster#health-checks) with a fix for each problem and
 exits 0 when all pass, 1 with warnings, 2 with failures, so a cron job or
 CI can run it. `-q` prints only what is not ok, `-json` the report.
 
+`flotila doctor -a APP` [diagnoses one app](/guide/troubleshooting#diagnose-an-app)
+instead: its instances, last deploy, health, memory, CPU, edge, traffic,
+databases, env references, volumes, alerts, image, freezes and error logs,
+each with what to do. It exits 1 when a check fails, else 0, and takes
+`-q` and `-json` too; `-a .` is the [linked](#link-a-directory) app.
+
 ## Proxy
 
 `flotila proxy` opens a local port that tunnels to a database or an app's

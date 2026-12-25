@@ -290,7 +290,12 @@ func (s *Server) getProgress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	logs := who(r).can(scopeLogs)
+	writeJSON(w, s.progress(a, who(r).can(scopeLogs)))
+}
+
+// progress reads an app's latest deploy as steps (logs: build and
+// explain log lines, the logs scope).
+func (s *Server) progress(a *app.App, logs bool) progressView {
 	in := progressIn{app: a}
 	if a.Source != nil {
 		if bs, err := s.builds(a.ID); err == nil {
@@ -344,5 +349,5 @@ func (s *Server) getProgress(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, v)
+	return v
 }

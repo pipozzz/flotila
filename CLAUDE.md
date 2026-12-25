@@ -1783,6 +1783,18 @@ that fails the local rules sets `User.WeakPassword` (`weak_password` on
 `lib/password.js` (local), Password policy card on the Users page;
 `internal/auth/password.go`, `internal/auth/hibp.go`,
 `server/passwordpolicy.go`, docs/guide/sign-in.md#passwords);
+diagnose an app (#724: `GET /api/apps/{id}/diagnose` runs checks in
+parallel, each under its own timeout (unknown on timeout or panic):
+state, instances/crash loop, the last deploy via `s.progress` + explain,
+health, OOM/memory, CPU throttling, edge per domain (`dnsVerdict`,
+`probeDomains` or the Edge page's cert cache, running instances), 5xx/p95
+against `scopeThresholds` + SLOs, linked databases, env/files/build
+secrets resolving, volumes vs node disks, alerts (`alertsAbout`), scan
+policy, freezes/approvals, error logs (logs scope only); pure `judge*`
+functions; Diagnose tab + ⋯ menu + degraded banner + palette, Copy as
+Markdown, `flotila doctor -a APP` (exit 1 on fail), MCP `diagnose_app`;
+`server/diagnose.go`, `AppDiagnose.svelte`, `lib/diagnose.js`,
+`cmd/flotila/doctor.go`, docs/guide/troubleshooting.md);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

@@ -531,7 +531,7 @@ The header has **Open** (the first domain) and one primary action:
 branch), **Redeploy** for an image (every instance replaced with the same
 image and settings), **Resume** while it is paused. The rest is in the
 **⋯** menu: *Edit settings*, *Redeploy without a build* (git apps),
-*Restart in place*, *Pause…*, *Clone…*, *Save as template…* and *Export
+*Restart in place*, *Pause…*, *Diagnose*, *Clone…*, *Save as template…* and *Export
 definition (JSON)*. The environment's header works the same way (**New
 app**; *New database*, *From a template*, *Import…*, *Dashboards*,
 *Export as code* and *Project settings* in **⋯**) and so does a
@@ -587,6 +587,17 @@ reader hears when a step changes, not every count. In the demo (`?mock`),
 the web app of shop/production waits for its canary's promotion,
 analytics/production/plausible shows a failed deploy, and a Deploy or
 Redeploy runs through the steps in about 40 seconds.
+
+### Diagnose
+
+The **Diagnose** tab (`#/apps/<id>/diagnose`) runs [one
+checklist](/guide/troubleshooting#diagnose-an-app) of what is wrong with
+the app and what to do. A degraded or failing app shows a banner linking
+to it; the command palette has *Diagnose* while the app is open. Each
+check shows its status as an icon and a word, failures first, with the
+finding, why it matters, an action link and, folded, the details;
+**Run again** re-reads, **Copy as Markdown** copies the checklist for a
+support ticket.
 
 ## The database page
 

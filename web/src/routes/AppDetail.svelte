@@ -55,6 +55,7 @@
   import DeployProgress from '../components/DeployProgress.svelte'
   import ActionMenu from '../components/ActionMenu.svelte'
   import EnvEdit from '../components/EnvEdit.svelte'
+  import AppDiagnose from '../components/AppDiagnose.svelte'
   import { containerSummary, hardeningLabel, hardeningSummary } from '../lib/container.js'
 
   let { id, tab } = $props()
@@ -109,6 +110,7 @@
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
     { key: 'metrics', label: 'Metrics', icon: 'chart', href: href.app(id, 'metrics') },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
+    { key: 'diagnose', label: 'Diagnose', icon: 'activity', href: href.app(id, 'diagnose') },
     ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
     ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
@@ -238,6 +240,7 @@
     can.deploy(id) && hasSource && !follows && !app.paused && { label: 'Redeploy without a build', icon: 'rotate', title: 'Replace every instance with the current image', onclick: () => (redeployOpen = true) },
     can.deploy(id) && !app.paused && { label: 'Restart in place', icon: 'rotate', title: 'Restart the running instances in place (no new deployment)', disabled: busy, onclick: restart },
     can.deploy(id) && !app.paused && { label: 'Pause…', icon: 'pause', title: 'Scale every service to 0 until resumed', onclick: () => (pauseOpen = true) },
+    { label: 'Diagnose', icon: 'activity', title: 'One checklist of what is wrong and what to do', href: href.app(id, 'diagnose') },
     { separator: true },
     can.deploy(id) && { label: 'Clone…', icon: 'copy', title: 'Copy this app into another environment or project', onclick: () => (cloneOpen = true) },
     { label: 'Save as template…', icon: 'template', title: 'Make a template of this app and its databases', onclick: () => (templateOpen = true) },
@@ -326,6 +329,14 @@
     </div>
   {/if}
 
+  {#if sum && ['degraded', 'down', 'stopped'].includes(appHealth(sum)) && tab !== 'diagnose'}
+    <div role="status" class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-bad/30 bg-bad/[.05] px-4 py-2.5 text-[13px]">
+      <span class="text-bad"><Icon name="activity" class="size-4" /></span>
+      <span class="min-w-0 flex-1">{appHealth(sum) === 'degraded' ? 'Some instances do not run.' : 'No instance runs.'} Diagnose checks everything at once and says what to do.</span>
+      <a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.app(id, 'diagnose')}>Diagnose</a>
+    </div>
+  {/if}
+
   {#if !(progressExplains && onOverview)}{#key id}<DeployProblem {id} />{/key}{/if}
   <FreezeBanner {id} />
   <PendingChanges {id} />
@@ -356,6 +367,8 @@
       {@const sid = splitId(id)}
       <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
       <Logs kind="apps" {id} {allocs} />
+    {:else if tab === 'diagnose'}
+      {#key id}<AppDiagnose {id} />{/key}
     {:else if tab === 'metrics'}
       <section aria-labelledby="h-m">
         <h2 id="h-m" class="mb-3 text-[15px] font-semibold">Performance</h2>

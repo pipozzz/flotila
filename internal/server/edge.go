@@ -560,8 +560,17 @@ func (s *Server) getEdgeCertificates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	node := nodes[i]
-	addr := net.JoinHostPort(node.Address, strconv.Itoa(edgeHTTPSPort(job)))
 	out["node"] = node.Name
+	out["certificates"] = s.probeDomains(ctx, node, job, domains)
+	s.certs, s.certAt = out, time.Now()
+	writeJSON(w, out)
+}
+
+// probeDomains judges the certificates the edge node serves for domains:
+// a handshake each (eight at a time), uploaded certificates by their own
+// rules, and Caddy's newest ACME error for a domain that is not ok.
+func (s *Server) probeDomains(ctx context.Context, node edgeNodeView, job *api.Job, domains []string) []certView {
+	addr := net.JoinHostPort(node.Address, strconv.Itoa(edgeHTTPSPort(job)))
 	errs := caddyCertErrors(s.edgeLog(ctx, node.Alloc, 512<<10))
 	uploaded, _ := s.store.Certificates("")
 	sites := app.CertSites(uploaded)
@@ -586,9 +595,7 @@ func (s *Server) getEdgeCertificates(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	out["certificates"] = certs
-	s.certs, s.certAt = out, time.Now()
-	writeJSON(w, out)
+	return certs
 }
 
 // ---------- settings ----------

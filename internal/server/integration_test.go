@@ -23835,6 +23835,76 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("diagnose app", func(t *testing.T) {
+		// Diagnose an app (#724): one checklist over the running app (its
+		// instances, deploy, edge, linked database), a deploy that cannot be
+		// placed failing its checks, log lines only with the logs scope.
+		root.t = t
+		check := func(rep any, id string) any {
+			for _, c := range get(rep, "checks").([]any) {
+				if get(c, "id") == id {
+					return c
+				}
+			}
+			return nil
+		}
+		valid := map[any]bool{"ok": true, "warn": true, "fail": true, "unknown": true}
+		var rep any
+		for i := 0; i < 60; i++ {
+			rep = root.must(200, "GET", "/api/apps/"+appID+"/diagnose", nil)
+			// An earlier step restarted its instances: warn, not fail.
+			if st := get(check(rep, "instances"), "status"); st == "ok" || st == "warn" {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		t.Logf("diagnose %s: %v", appID, rep)
+		for _, c := range get(rep, "checks").([]any) {
+			if !valid[get(c, "status")] || get(c, "title") == "" || get(c, "finding") == "" {
+				t.Fatalf("check: %v", c)
+			}
+		}
+		for _, id := range []string{"state", "instances", "deploy", "health", "edge", "databases", "env", "alerts", "changes"} {
+			if check(rep, id) == nil {
+				t.Fatalf("no %s check: %v", id, rep)
+			}
+		}
+		if st := get(check(rep, "instances"), "status"); (st != "ok" && st != "warn") || get(check(rep, "env"), "status") != "ok" || get(rep, "logs_hidden") == true {
+			t.Fatalf("running app: %v", rep)
+		}
+		if st := get(check(rep, "databases"), "status"); st == "fail" {
+			t.Fatalf("linked database: %v", check(rep, "databases"))
+		}
+
+		big := proj + "--staging--diagbig"
+		defer root.call("DELETE", "/api/apps/"+big, nil)
+		root.must(200, "PUT", "/api/apps/"+big, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 900000, "command": []string{"sleep", "3600"}}}})
+		for i := 0; i < 60; i++ {
+			rep = root.must(200, "GET", "/api/apps/"+big+"/diagnose", nil)
+			if get(check(rep, "instances"), "status") == "fail" && strings.Contains(fmt.Sprint(get(check(rep, "deploy"), "finding")), "memory exhausted") {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		t.Logf("diagnose %s: %v", big, rep)
+		if get(rep, "status") != "fail" || get(check(rep, "instances"), "status") != "fail" || !strings.Contains(fmt.Sprint(get(check(rep, "deploy"), "finding")), "memory exhausted") {
+			t.Fatalf("unplaceable app: %v", rep)
+		}
+		if check(rep, "edge") != nil || check(rep, "traffic") != nil || check(rep, "databases") != nil {
+			t.Fatalf("checks that do not apply are left out: %v", rep)
+		}
+
+		root.must(200, "PUT", "/api/users/itdiag", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itdiag", nil)
+		viewer := &itClient{t: t, base: root.base, token: fmt.Sprint(get(root.must(200, "POST", "/api/users/itdiag/tokens", map[string]any{"name": "diag", "scopes": []string{"read"}}), "token"))}
+		rep = viewer.must(200, "GET", "/api/apps/"+big+"/diagnose", nil)
+		if get(rep, "logs_hidden") != true || check(rep, "logs") != nil {
+			t.Fatalf("read scope: %v", rep)
+		}
+		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/diagnose", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

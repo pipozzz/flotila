@@ -55,6 +55,7 @@ const pages = [
   { name: 'environment', route: '#/p/shop/production', narrowDark: true },
   { name: 'app', route: '#/apps/shop--production--web', narrowDark: true },
   { name: 'app-metrics', route: '#/apps/shop--production--web/metrics' },
+  { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },
   { name: 'app-form', route: '#/apps/shop--production--web/edit', narrowDark: true },
   { name: 'database', route: '#/dbs/shop--production--main', narrowDark: true },
   { name: 'rollouts', route: '#/rollouts' },

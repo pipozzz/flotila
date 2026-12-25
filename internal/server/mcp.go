@@ -249,6 +249,15 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("GET", "/api/projects/"+url.PathEscape(a.str("project"))+"/security?"+q.Encode(), nil)
 		}},
+	{Name: "diagnose_app", Title: "Diagnose an app", ReadOnly: true, Role: auth.Viewer,
+		Description: "One checklist of what is wrong with an app and what to do: instances and crash loops, the last deploy and why it failed, health checks, OOM kills and memory, CPU throttling, the edge (DNS pointing at it, certificates, routes), 5xx and latency against the alert rules and SLOs, linked databases, unresolved env references and secrets, volumes near full, firing alerts, blocking image vulnerabilities, pause/sleep/maintenance, freezes and approvals, recent error logs (logs scope). Each check: ok/warn/fail/unknown, a finding, why it matters, an action and a UI link. Start here when an app misbehaves.",
+		Props:       map[string]any{"app": pApp}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			return c.api("GET", appEP(a.str("app"), "/diagnose"), nil)
+		}},
 	{Name: "app_status", Title: "App status", ReadOnly: true, Role: auth.Viewer,
 		Description: "An app's instances (service, state, health, version, node) and its latest deployment.",
 		Props:       map[string]any{"app": pApp}, Required: []string{"app"},
