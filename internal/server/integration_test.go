@@ -25236,7 +25236,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if a := root.must(200, "GET", "/api/apps/"+id, nil); fmt.Sprint(get(a, "app", "secret_keys")) != "[GREETING]" || fmt.Sprint(get(a, "app", "not_secret_keys")) != "[web:UPSTREAM]" {
 			t.Fatalf("GET: %v", a)
 		}
-		if sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil); strings.Contains(fmt.Sprint(sec), "looks like a credential") {
+		if sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil); !strings.Contains(fmt.Sprint(sec), "id:env_credentials status:pass") {
 			t.Fatalf("security after overrides: %v", sec)
 		}
 		doc := root.must(200, "GET", "/api/projects/"+pr+"/export?format=json", nil)
