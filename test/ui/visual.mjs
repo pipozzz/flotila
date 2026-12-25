@@ -45,7 +45,8 @@ if (opt.help) {
 }
 
 // The pages: name, hash route, fresh (the first-run demo, ?mock&fresh),
-// threshold (share of changed pixels in %, default 0.1), narrowDark (dark
+// threshold (share of changed pixels in %, default 0.1), scroll (a
+// selector scrolled to the top before the shot), narrowDark (dark
 // at 390 px too; the other pages are narrow in light only, which keeps the
 // baselines under about 8 MB: dark mode is the same layout in other tokens).
 const pages = [
@@ -68,6 +69,7 @@ const pages = [
   { name: 'oncall', route: '#/oncall' },
   { name: 'security', route: '#/security' },
   { name: 'access', route: '#/access' },
+  { name: 'access-review', route: '#/p/shop/settings/safety/access-review', scroll: '#ps-access-review' },
   { name: 'users', route: '#/users' },
   { name: 'notifications', route: '#/notifications' },
   { name: 'cluster', route: '#/cluster' },
@@ -275,6 +277,7 @@ async function shoot(shot) {
     }
     await quiet()
     await js(`(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0) })()`)
+    if (shot.scroll) await js(`document.querySelector(${JSON.stringify(shot.scroll)})?.scrollIntoView({ block: 'start' })`)
     await quiet()
     if (errors.length) throw new Error(`uncaught: ${errors[0].split('\n')[0]}`)
     const { data } = await s('Page.captureScreenshot', { format: 'png' })

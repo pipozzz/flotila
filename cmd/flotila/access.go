@@ -5,7 +5,10 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
+	"text/tabwriter"
 	"time"
 )
 
@@ -30,7 +33,11 @@ type cliAccess struct {
 //	flotila access [-all]                       requests (yours and those you decide)
 //	flotila access request -p PROJECT -role admin -for 2h -reason "…" [-break-glass]
 //	flotila access approve|reject|revoke|cancel ID [-m NOTE]
+//	flotila access review [-p PROJECT] [-csv] [-flag F] [-attest [-m NOTE]]
 func cmdAccess(args []string) error {
+	if len(args) > 0 && args[0] == "review" {
+		return cmdAccessReview(args[1:])
+	}
 	fs := flag.NewFlagSet("access", flag.ContinueOnError)
 	all := fs.Bool("all", false, "also finished requests (30 days)")
 	project := fs.String("p", "", "project (request)")
@@ -109,5 +116,103 @@ func cmdAccess(args []string) error {
 		fmt.Printf("%s: %s as %s in %s: %s\n", a.ID, a.User, a.Role, a.Project, a.State)
 		return nil
 	}
-	return errors.New("access: want nothing (list), request, or approve|reject|revoke|cancel ID")
+	return errors.New("access: want nothing (list), request, review, or approve|reject|revoke|cancel ID")
+}
+
+type cliAccessRow struct {
+	Kind     string    `json:"kind"`
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Role     string    `json:"role"`
+	Via      []string  `json:"via"`
+	Owner    string    `json:"owner"`
+	LastUsed time.Time `json:"last_used"`
+	Expires  time.Time `json:"expires"`
+	Flags    []string  `json:"flags"`
+}
+
+type cliAttestation struct {
+	By   string    `json:"by"`
+	At   time.Time `json:"at"`
+	Note string    `json:"note"`
+}
+
+// cmdAccessReview: who has access to a project, flagged; -csv prints the
+// export, -attest marks it as reviewed.
+func cmdAccessReview(args []string) error {
+	fs := flag.NewFlagSet("access review", flag.ContinueOnError)
+	project := fs.String("p", "", "project (default: the linked one)")
+	csvOut := fs.Bool("csv", false, "print the review as CSV")
+	only := fs.String("flag", "", "only rows with this flag (admin, unused_90d, never_expires, no_2fa, broad, disabled, sso_managed, expired)")
+	attest := fs.Bool("attest", false, "mark the project's access as reviewed")
+	note := fs.String("m", "", "a note for -attest")
+	if _, err := parseInterleaved(fs, args); err != nil {
+		return err
+	}
+	if *project == "" {
+		if l, _ := findLink(); l.Project != "" {
+			*project = l.Project
+		}
+	}
+	if *project == "" {
+		return errors.New("access review: -p PROJECT is needed (or run it in a linked directory)")
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	base := "/api/projects/" + url.PathEscape(*project) + "/access-review"
+	if *attest {
+		var out struct {
+			LastReview cliAttestation `json:"last_review"`
+		}
+		if err := c.doJSON("POST", base+"/attest", map[string]any{"note": *note}, &out); err != nil {
+			return err
+		}
+		fmt.Printf("%s: marked as reviewed by %s at %s\n", *project, out.LastReview.By, out.LastReview.At.Local().Format("2006-01-02 15:04"))
+		return nil
+	}
+	if *csvOut {
+		b, _, err := c.do("GET", base+"?format=csv", nil)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(b)
+		return err
+	}
+	var rev struct {
+		Rows       []cliAccessRow  `json:"rows"`
+		Counts     map[string]int  `json:"counts"`
+		LastReview *cliAttestation `json:"last_review"`
+		EveryDays  int             `json:"every_days"`
+		Overdue    bool            `json:"overdue"`
+	}
+	if err := c.getJSON(base, &rev); err != nil {
+		return err
+	}
+	last := "never reviewed"
+	if rev.LastReview != nil {
+		last = fmt.Sprintf("last reviewed %s by %s", rev.LastReview.At.Local().Format("2006-01-02"), rev.LastReview.By)
+	}
+	if rev.Overdue {
+		last += " (overdue)"
+	}
+	fmt.Printf("%s: %d principals, %s\n", *project, len(rev.Rows), last)
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "KIND\tNAME\tROLE\tHOW\tLAST USED\tFLAGS")
+	for _, r := range rev.Rows {
+		if *only != "" && !slices.Contains(r.Flags, *only) {
+			continue
+		}
+		used := "-"
+		if !r.LastUsed.IsZero() {
+			used = r.LastUsed.Local().Format("2006-01-02")
+		}
+		name := r.Name
+		if r.Kind == "token" && r.Owner != "" {
+			name = r.Owner + "/" + r.Name
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Kind, name, r.Role, strings.Join(r.Via, "; "), used, strings.Join(r.Flags, " "))
+	}
+	return tw.Flush()
 }

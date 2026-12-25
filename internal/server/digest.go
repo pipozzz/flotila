@@ -71,9 +71,32 @@ type digestReport struct {
 	// IdleApps: apps unused over the project's idle window (idle.go).
 	IdleApps     []digestIdle `json:"idle_apps,omitempty"`
 	IdleCurrency string       `json:"idle_currency,omitempty"`
+	// AccessReview: the project's access review is overdue (accessreview.go).
+	AccessReview *digestAccessReview `json:"access_review,omitempty"`
 	// Partial: waiting changes some (not all) of their approvers approved.
 	Partial []digestPartial `json:"approvals_partial,omitempty"`
 	Errors  []string        `json:"errors,omitempty"` // parts that could not be read
+}
+
+// digestAccessReview: an overdue access review.
+type digestAccessReview struct {
+	EveryDays int        `json:"every_days"`
+	DueAt     time.Time  `json:"due_at"`
+	LastAt    *time.Time `json:"last_at,omitempty"`
+	LastBy    string     `json:"last_by,omitempty"`
+}
+
+func digestAccessReviewOf(rec *store.AccessReviews, now time.Time) *digestAccessReview {
+	due := reviewDue(rec)
+	if due == nil || now.Before(*due) {
+		return nil
+	}
+	d := &digestAccessReview{EveryDays: rec.EveryDays, DueAt: *due}
+	if l := rec.Last(); l != nil {
+		at := l.At
+		d.LastAt, d.LastBy = &at, l.By
+	}
+	return d
 }
 
 // digestPartial: a waiting change with some of its approvals.
@@ -330,6 +353,12 @@ scan:
 		r.IdleApps, r.IdleCurrency = idle, cur
 	}
 
+	if rec, err := s.store.GetAccessReviews(project); err != nil {
+		fail("access review", err)
+	} else {
+		r.AccessReview = digestAccessReviewOf(rec, to)
+	}
+
 	if as, err := s.store.ListApprovals(); err == nil {
 		for _, a := range as {
 			if a.Project == project && a.Status == "pending" {
@@ -493,6 +522,13 @@ func (r *digestReport) lines() []string {
 			cost = fmt.Sprintf(", about %s %s a month", money2(total), r.IdleCurrency)
 		}
 		l = append(l, fmt.Sprintf("Idle apps: %d unused%s: %s", n, cost, strings.Join(u, ", ")))
+	}
+	if a := r.AccessReview; a != nil {
+		last := "never reviewed"
+		if a.LastAt != nil {
+			last = fmt.Sprintf("last reviewed %s by %s", a.LastAt.UTC().Format("2006-01-02"), a.LastBy)
+		}
+		l = append(l, fmt.Sprintf("Access review: overdue (every %d days), %s", a.EveryDays, last))
 	}
 	if r.Approvals > 0 {
 		l = append(l, fmt.Sprintf("Approvals waiting: %d", r.Approvals))

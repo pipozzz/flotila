@@ -23587,6 +23587,93 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("access review", func(t *testing.T) {
+		// Who has access to a project (#711): a binding, a team, tokens,
+		// an invite; flags; revoke through the row's own route; CSV; the
+		// reviewed mark; a project admin sees it, a deployer does not.
+		const p = "itreview"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		root.must(200, "PUT", "/api/users/itrevadm", map[string]any{"role": "viewer", "projects": []string{"itnone"}, "bindings": []any{map[string]any{"project": p, "role": "admin"}}})
+		defer root.call("DELETE", "/api/users/itrevadm", nil)
+		root.must(200, "PUT", "/api/users/itrevdep", map[string]any{"role": "viewer", "password": "it-review-pass-1", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itrevdep", nil)
+		root.must(200, "PUT", "/api/teams/itrevteam", map[string]any{"members": []string{"itrevdep"}, "bindings": []any{map[string]any{"project": p, "role": "deployer"}}})
+		defer root.call("DELETE", "/api/teams/itrevteam", nil)
+		adm := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(root.must(200, "POST", "/api/users/itrevadm/tokens", map[string]any{"name": "review"}), "token"))}
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(root.must(200, "POST", "/api/users/itrevdep/tokens", map[string]any{"name": "ci", "projects": []string{p}, "scopes": []string{"deploy"}, "expires_in": "30d"}), "token"))}
+
+		dep.must(403, "GET", "/api/projects/"+p+"/access-review", nil)
+		rev := adm.must(200, "GET", "/api/projects/"+p+"/access-review", nil)
+		rows, _ := get(rev, "rows").([]any)
+		find := func(rows []any, kind, id string) map[string]any {
+			for _, r := range rows {
+				if m := r.(map[string]any); m["kind"] == kind && m["id"] == id {
+					return m
+				}
+			}
+			return nil
+		}
+		has := func(m map[string]any, flag string) bool {
+			fl, _ := m["flags"].([]any)
+			return slices.Contains(fl, any(flag))
+		}
+		ua, ud, team := find(rows, "user", "itrevadm"), find(rows, "user", "itrevdep"), find(rows, "team", "itrevteam")
+		if ua == nil || ua["role"] != "admin" || !has(ua, "admin") || ud == nil || ud["role"] != "deployer" || !has(ud, "no_2fa") || team == nil {
+			t.Fatalf("rows: %v", rows)
+		}
+		var tokDep map[string]any
+		for _, r := range rows {
+			if m := r.(map[string]any); m["kind"] == "token" && m["owner"] == "itrevdep" {
+				tokDep = m
+			}
+			if m := r.(map[string]any); m["kind"] == "token" && m["owner"] == "itrevadm" {
+				if !has(m, "broad") || !has(m, "never_expires") || m["revoke"] == nil {
+					t.Fatalf("admin's own token: %v", m)
+				}
+			}
+		}
+		if tokDep == nil || has(tokDep, "broad") || has(tokDep, "never_expires") || tokDep["revoke"] != nil {
+			t.Fatalf("deployer's token (no revoke for a project admin who is not a cluster admin): %v", tokDep)
+		}
+		if ud["revoke"] != nil || team["revoke"] != nil {
+			t.Fatalf("a project admin gets no user or team actions: %v %v", ud["revoke"], team["revoke"])
+		}
+
+		// The cluster admin removes the team's binding through the action.
+		rev = root.must(200, "GET", "/api/projects/"+p+"/access-review", nil)
+		team = find(get(rev, "rows").([]any), "team", "itrevteam")
+		act, _ := team["revoke"].(map[string]any)
+		if act == nil || act["method"] != "PUT" || act["path"] != "/api/teams/itrevteam" {
+			t.Fatalf("team action: %v", team)
+		}
+		root.must(200, fmt.Sprint(act["method"]), fmt.Sprint(act["path"]), act["body"])
+		rows = get(root.must(200, "GET", "/api/projects/"+p+"/access-review", nil), "rows").([]any)
+		if find(rows, "team", "itrevteam") != nil || find(rows, "user", "itrevdep") != nil {
+			t.Fatalf("after removing the team's binding: %v", rows)
+		}
+
+		// CSV, attestation, settings.
+		code, csvOut := adm.call("GET", "/api/projects/"+p+"/access-review?format=csv", nil)
+		if code != 200 || !strings.HasPrefix(fmt.Sprint(csvOut), "kind,id,name,role,") || !strings.Contains(fmt.Sprint(csvOut), "itrevadm") {
+			t.Fatalf("csv %d: %v", code, csvOut)
+		}
+		dep.must(403, "POST", "/api/projects/"+p+"/access-review/attest", map[string]any{"note": "x"})
+		att := adm.must(200, "POST", "/api/projects/"+p+"/access-review/attest", map[string]any{"note": "quarterly"})
+		if get(att, "last_review", "by") != "itrevadm" || get(att, "last_review", "note") != "quarterly" {
+			t.Fatalf("attest: %v", att)
+		}
+		adm.must(422, "PUT", "/api/projects/"+p+"/access-review/settings", map[string]any{"every_days": 3})
+		set := adm.must(200, "PUT", "/api/projects/"+p+"/access-review/settings", map[string]any{"every_days": 30})
+		if get(set, "every_days") != float64(30) || get(set, "due_at") == nil {
+			t.Fatalf("settings: %v", set)
+		}
+		rev = adm.must(200, "GET", "/api/projects/"+p+"/access-review", nil)
+		if get(rev, "last_review", "by") != "itrevadm" || get(rev, "overdue") != false || get(rev, "every_days") != float64(30) {
+			t.Fatalf("review after attest: %v", rev)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -282,6 +282,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/registry", s.need(V, s.getRegistryProject))            // the project's logins in the managed build registry (no passwords)
 	mux.HandleFunc("POST /api/projects/{project}/registry/rotate", s.need(A, s.rotateRegistryProject)) // new passwords for the project's registry logins
 	mux.HandleFunc("PUT /api/projects/{project}/ci-trust/{name}", s.need(A, s.putCITrust))
+	mux.HandleFunc("GET /api/projects/{project}/access-review", s.need(A, s.getAccessReview))                  // who has access to the project, how, flagged; ?format=csv
+	mux.HandleFunc("POST /api/projects/{project}/access-review/attest", s.need(A, s.attestAccessReview))       // mark the project's access as reviewed (who, when, note)
+	mux.HandleFunc("PUT /api/projects/{project}/access-review/settings", s.need(A, s.putAccessReviewSettings)) // review reminder interval in days (0 = off)
 	mux.HandleFunc("DELETE /api/projects/{project}/ci-trust/{name}", s.need(A, s.deleteCITrust))
 	mux.HandleFunc("GET /api/projects/{project}/secret-stores", s.need(V, s.listSecretStores))
 	mux.HandleFunc("GET /api/projects/{project}/secret-stores/{store}", s.need(V, s.getSecretStore))

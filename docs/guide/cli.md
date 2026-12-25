@@ -780,6 +780,7 @@ A higher role in a project for a while ([just-in-time access](/guide/access)):
 flotila access request -p shop -role admin -for 2h -reason "rotate the prod database password"
 flotila access                          # requests: yours and those you decide (-all: finished too)
 flotila access approve ac-4f1e9a7c20b1  # or reject, revoke (end early), cancel (your pending one)
+flotila access review -p shop           # who has access, how, flagged (-flag no_2fa, -csv, -attest -m NOTE)
 ```
 
 During a [deploy freeze](/guide/freezes) writes fail with HTTP 423 and

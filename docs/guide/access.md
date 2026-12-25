@@ -73,3 +73,63 @@ Every request, approval, rejection and revocation is an API write in the
 [event log](/guide/events) (`audit`). The notify loop also records
 `access_requested`, `access_decided` and `access_break_glass`, which
 channels can pick.
+
+## Access review
+
+An access review answers "who can touch this project, how, and is any of
+it stale?" in one list, the way a SOC 2 or ISO 27001 review asks for it.
+Admins of the project (and cluster admins) open it in the project's
+settings (Deploy safety → Access review), with `flotila access review`,
+or through `GET /api/projects/{p}/access-review`:
+
+```sh
+flotila access review -p shop                 # the rows with their flags
+flotila access review -p shop -flag unused_90d
+flotila access review -p shop -csv > shop-access.csv
+flotila access review -p shop -attest -m "Q4 review: revoked 2 tokens"
+```
+
+Each row is one principal with access to the project:
+
+| Kind | What it shows |
+|---|---|
+| user | the role in the project and how it comes about: the account role, a binding, a team, an [SSO group mapping](/guide/sign-in) |
+| team | a team with a binding in the project and its members |
+| token | an API token of a user with access: owner, role cap, scopes, project limit, expiry, last use, IP allowlist |
+| ci_trust | a [CI trust rule](/guide/ci) of the project and its last exchange |
+| deploy_hook | a [deploy hook](/guide/builds) of one of the project's apps and its last call |
+| invite | a pending [invite](/guide/sign-in#invites) that would give access |
+| elevation | [just-in-time access](#ask-approve-end) in force |
+
+Rows carry flags to filter on:
+
+- `admin`: admin in the project;
+- `unused_90d`: not used for 90 days (users: no sign-in and no token use;
+  tokens, rules and hooks: no use since, or since creation);
+- `never_expires`: a token without an expiry, or a deploy hook;
+- `no_2fa`: a user who signs in with a password and has neither TOTP nor a
+  passkey;
+- `broad`: a token with neither a project limit nor scopes;
+- `disabled`: a disabled account (or a token of one);
+- `sso_managed`: a user or team managed by SSO or SCIM;
+- `expired`: a token past its expiry that still exists.
+
+Taking access away goes through the usual routes, as the reviewer: revoke
+a token, remove a user's or team's binding, delete a CI trust rule or a
+deploy hook, revoke an invite, end an elevation. The card selects rows and
+does them in one go after one confirmation; each row offers only what the
+reviewer may do (users, teams, invites and other users' tokens need a
+cluster admin). An account role is changed on the Users page; access from
+an SSO group mapping, at the identity provider.
+
+**Export and attestation.** `?format=csv` (Export CSV in the card,
+`flotila access review -csv`) downloads the rows; cells that a spreadsheet
+would read as a formula are quoted. "Mark as reviewed" (`POST
+.../access-review/attest` with an optional note) records who reviewed it
+and when, with the number of rows and flagged rows, in
+`flotila/access-reviews/<project>` (the last 20); the card shows the last
+review. A review interval (`PUT .../access-review/settings
+{"every_days"}`, 7-730 days, off by default) sends `access_review_due` to
+the [notification channels](/guide/notifications) when no review was
+marked in that time (again each interval it stays overdue) and adds a
+line to the [project digest](/guide/notifications).

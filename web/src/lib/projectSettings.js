@@ -33,6 +33,7 @@ export const settingsSections = [
     { id: 'signatures', title: 'Image signatures', find: 'cosign' },
     { id: 'pipeline', title: 'Release pipeline' },
     { id: 'access', title: 'Just-in-time access', find: 'access policy' },
+    { id: 'access-review', title: 'Access review', find: 'who has access audit attest SOC 2 tokens stale' },
     { id: 'terminal', title: 'Terminal recording' },
   ] },
   { id: 'previews', title: 'Previews', short: 'Previews', icon: 'branch', cards: [

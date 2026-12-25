@@ -25,7 +25,7 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_partial", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "db_maintenance_failed", "db_refreshed", "db_refresh_failed", "db_imported", "db_import_failed", "db_update_available", "db_updated", "db_update_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed", "auth_new_device", "auth_failures", "root_token_used", "token_expiring", "token_expired", "user_invited", "invite_accepted", "node_maintenance", "deploy_scheduled", "scheduled_deploy_done", "scheduled_deploy_failed", "app_paused", "app_resumed", "env_paused", "env_resumed", "pipeline_promoted", "pipeline_held", "app_idle", "audit_stream_failed"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_partial", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "db_maintenance_failed", "db_refreshed", "db_refresh_failed", "db_imported", "db_import_failed", "db_update_available", "db_updated", "db_update_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed", "auth_new_device", "auth_failures", "root_token_used", "token_expiring", "token_expired", "user_invited", "invite_accepted", "node_maintenance", "deploy_scheduled", "scheduled_deploy_done", "scheduled_deploy_failed", "app_paused", "app_resumed", "env_paused", "env_resumed", "pipeline_promoted", "pipeline_held", "app_idle", "audit_stream_failed", "access_review_due"}, alertEvents...)
 
 var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover", "db_rotation_failed", "db_maintenance_failed", "db_refresh_failed", "db_import_failed", "db_update_available", "db_update_failed", "access_break_glass", "gitops_failed", "auth_failures", "root_token_used", "audit_stream_failed"}, alertEvents...)
 
@@ -442,6 +442,9 @@ func (s *Server) findEvents(from time.Time) []event {
 
 	// Apps found idle (once per idle window, idle.go).
 	out = append(out, s.idleEvents(from)...)
+
+	// Projects whose access review came due (accessreview.go).
+	out = append(out, s.accessReviewEvents(from, time.Now())...)
 
 	// Rollouts that finished.
 	if ros, err := s.store.ListRollouts(); err == nil {
