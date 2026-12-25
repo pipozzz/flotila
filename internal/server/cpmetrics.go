@@ -129,6 +129,7 @@ var cpLoops = map[string]*cpLoop{
 	"verify":               {prefixes: []string{"verify"}},
 	"preview-data":         {prefixes: []string{"preview data"}},
 	"watches":              {prefixes: []string{"watches", "watch"}},
+	"base-updates":         {prefixes: []string{"base updates", "base images"}, lease: "base-checks"},
 	"uptime":               {prefixes: []string{"uptime", "edge checks"}, lease: "uptime"},
 	"status-subscriptions": {prefixes: []string{"status page", "status pages"}, lease: "status-subs"},
 	"temp-credentials":     {prefixes: []string{"temporary credentials"}, lease: "db-temp"},

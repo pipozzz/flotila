@@ -24877,6 +24877,125 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("base image updates", func(t *testing.T) {
+		// source.base_updates: a (fake) build prints its Dockerfile and
+		// BuildKit's FROM lines; the loop records the bases, a newer digest
+		// of a tag notifies (base_image_updated) and, with rebuild, starts
+		// a build.
+		root.t = t
+		const pr = "itbase"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		body := func(policy string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web", "base_updates": policy, "build_args": map[string]string{"GO": "1.24"}},
+				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body("weekly"))
+		root.must(200, "PUT", "/api/apps/"+id, body("notify"))
+		var mu sync.Mutex
+		digests := map[string]string{}
+		dg := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+		s.baseDigest = func(_ context.Context, image string) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if d, ok := digests[image]; ok {
+				return d, nil
+			}
+			return "", fmt.Errorf("%s: not found in the registry", image)
+		}
+		defer func() { s.baseDigest = nil }()
+		set := func(image, d string) { mu.Lock(); digests[image] = d; mu.Unlock() }
+		set("golang:1.24", dg("1"))
+		set("alpine:3.20", dg("2"))
+
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		df := "ARG GO=1.23\nFROM golang:${GO} AS build\nFROM alpine:3.20\nCOPY --from=build /app /app\n"
+		stdout := "flotila: builder dockerfile\n" + render.DockerfileMark + base64.StdEncoding.EncodeToString([]byte(df))
+		stderr := "#5 [build 1/1] FROM docker.io/library/golang:1.24@" + dg("1")
+		fake := api.NewBatchJob(render.BuildJobID(id), render.BuildJobID(id), "", 60)
+		fake.Namespace = ptrTo(render.SystemNamespace)
+		fake.Datacenters = []string{"*"}
+		fake.Meta = map[string]string{"flotila": "build", "flotila.app": id, "flotila.build": "20261225-100000-aaaa", "flotila.ref": "main", "flotila.image": "busybox:1.37"}
+		tg := api.NewTaskGroup("build", 1)
+		tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
+		tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
+		task := api.NewTask("build", "docker")
+		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c", "echo '" + stdout + "'; echo '" + stderr + "' >&2"}}
+		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
+		tg.AddTask(task)
+		fake.AddTaskGroup(tg)
+		if _, _, err := nc.Jobs().Register(fake, &api.WriteOptions{Namespace: render.SystemNamespace}); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			j, _, _ := nc.Jobs().Info(render.BuildJobID(id), sysq)
+			allocs, _, _ := nc.Jobs().Allocations(render.BuildJobID(id), false, sysq)
+			if slices.ContainsFunc(allocs, func(al *api.AllocationListStub) bool {
+				return j != nil && al.JobVersion == *j.Version && al.ClientStatus == "complete"
+			}) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("fake build did not finish")
+			}
+		}
+		s.reconcileOnce() // deploys busybox:1.37: later PUTs do not build
+
+		// Recorded: golang from the log's FROM line, alpine looked up.
+		var v any
+		for range 10 {
+			v = root.must(200, "POST", "/api/apps/"+id+"/base-images/check", nil)
+			if get(v, "recorded") == true {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if get(v, "build") != "20261225-100000-aaaa" || get(v, "policy") != "notify" || len(get(v, "bases").([]any)) != 2 ||
+			get(v, "bases", 0, "image") != "golang:1.24" || get(v, "bases", 0, "digest") != dg("1") || get(v, "bases", 0, "stages", 0) != "build" ||
+			get(v, "bases", 1, "image") != "alpine:3.20" || get(v, "bases", 1, "digest") != dg("2") || get(v, "updates") != 0.0 {
+			t.Fatalf("recorded: %v", v)
+		}
+
+		// A newer digest of alpine:3.20: an update, notified once.
+		started := time.Now().Add(-time.Second)
+		set("alpine:3.20", dg("3"))
+		v = root.must(200, "POST", "/api/apps/"+id+"/base-images/check", nil)
+		if get(v, "updates") != 1.0 || get(v, "bases", 1, "update") != true || get(v, "bases", 1, "latest") != dg("3") ||
+			!strings.Contains(fmt.Sprint(get(v, "detail")), "alpine:3.20 (222222222222 → 333333333333)") {
+			t.Fatalf("update: %v", v)
+		}
+		evs := s.baseEvents(started)
+		if len(evs) != 1 || evs[0].Event != "base_image_updated" || evs[0].Name != id || evs[0].Project != pr {
+			t.Fatalf("events: %+v", evs)
+		}
+		if g := root.must(200, "GET", "/api/apps/"+id+"/base-images", nil); get(g, "notified_at") != get(v, "notified_at") {
+			t.Fatalf("GET: %v", g)
+		}
+
+		// rebuild: the check starts a build of the ref, once a day.
+		root.must(200, "PUT", "/api/apps/"+id, body("rebuild"))
+		v = root.must(200, "POST", "/api/apps/"+id+"/base-images/check", nil)
+		rb := get(v, "rebuild_build")
+		if rb == nil || get(v, "rebuild_error") != nil {
+			t.Fatalf("rebuild: %v", v)
+		}
+		if bs := root.must(200, "GET", "/api/apps/"+id+"/builds", nil); get(bs, 0, "id") != rb {
+			t.Fatalf("builds: %v", bs)
+		}
+		if v = root.must(200, "POST", "/api/apps/"+id+"/base-images/check", nil); get(v, "rebuild_build") != rb {
+			t.Fatalf("rebuilt twice: %v", v)
+		}
+
+		// An image app has no base images to check.
+		img := pr + "--prod--img"
+		root.must(200, "PUT", "/api/apps/"+img, map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0}}})
+		defer root.call("DELETE", "/api/apps/"+img, nil)
+		root.must(422, "POST", "/api/apps/"+img+"/base-images/check", nil)
+		root.must(422, "GET", "/api/apps/"+img+"/base-images", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

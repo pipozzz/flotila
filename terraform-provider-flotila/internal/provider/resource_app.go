@@ -39,6 +39,7 @@ type sourceModel struct {
 	Platforms    types.List   `tfsdk:"platforms"`
 	WatchPaths   types.List   `tfsdk:"watch_paths"`
 	FromApp      types.String `tfsdk:"from_app"`
+	BaseUpdates  types.String `tfsdk:"base_updates"`
 }
 
 type linkModel struct {
@@ -661,6 +662,7 @@ type apiApp struct {
 		Platforms    []string          `json:"platforms,omitempty"`
 		WatchPaths   []string          `json:"watch_paths,omitempty"`
 		FromApp      string            `json:"from_app,omitempty"`
+		BaseUpdates  string            `json:"base_updates,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
@@ -786,6 +788,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Description: "Build a multi-platform image (an image index) for these platforms, at most 4 of linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/386, linux/ppc64le, linux/s390x, linux/riscv64; the app then runs only on nodes of their architectures. Platforms the build node does not run natively need QEMU binfmt handlers on it. Empty: the build node's platform."},
 			"dockerfile":  schema.StringAttribute{Optional: true},
 			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
+			"base_updates": schema.StringAttribute{Optional: true, Description: "What a newer digest of a base image (a FROM of the Dockerfile, recorded by each build) does: off (default), notify (the base_image_updated event) or rebuild (also starts a build of ref, at most once a day)."},
 			"config_path": schema.StringAttribute{Optional: true, Description: "A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference."},
 			"token":       schema.StringAttribute{Optional: true, Sensitive: true, Description: "For private repositories; write-only. Not with github."},
 			"github":      schema.StringAttribute{Optional: true, Description: "Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app."},
@@ -1030,7 +1033,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if v := strList(ctx, m.Source.Platforms); len(v) > 0 {
 			src["platforms"] = v
 		}
-		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp} {
+		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp, "base_updates": m.Source.BaseUpdates} {
 			if p := strPtr(v); p != nil && *p != "" {
 				src[k] = *p
 			}
@@ -1304,7 +1307,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
+			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), BaseUpdates: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
 				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), Platforms: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull()}
 		}
 		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
@@ -1335,6 +1338,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		m.Source.Dockerfile = optString(a.Source.Dockerfile, pr.Dockerfile)
 		m.Source.Context = optString(a.Source.Context, pr.Context)
 		m.Source.ConfigPath = optString(a.Source.ConfigPath, pr.ConfigPath)
+		m.Source.BaseUpdates = optString(a.Source.BaseUpdates, pr.BaseUpdates)
 	}
 
 	// Env: keys from the API, values from the prior state; a key added

@@ -2246,6 +2246,26 @@ function imagesMock(method, id, tag, body) {
   return { registry: 'registry.example.com', repository: 'registry.example.com/' + id, keep, retention: !retention.off, images: structuredClone(list),
     cache: { tag: 'buildcache', digest: 'sha256:9c1f00d2be7a4410c3d6ae1c0d6b5e98f1a3b0e4c2d1f9e8a7b6c5d4e3f2a1b0', size: 391e6, kept: 'build cache' } }
 }
+// Base images of a git app's newest build (GET /api/apps/{id}/base-images):
+// a two-stage Dockerfile whose runtime image has a newer digest.
+function baseImagesMock(method, id) {
+  const a = appDetail(id).app
+  if (!a.source) fail(422, 'app has no git source')
+  const now = Date.now()
+  const d = (c) => 'sha256:' + c.repeat(64)
+  const checked = new Date(now - (method === 'POST' ? 0 : 2 * 3600e3)).toISOString()
+  const bases = [
+    { image: 'node:22-alpine', stages: ['build'], digest: d('4'), latest: d('4'), checked, update: false },
+    { image: 'gcr.io/distroless/nodejs22-debian12:latest', stages: ['run'], digest: d('7'), latest: d('9'), checked, update: true },
+    { image: 'busybox@sha256:' + 'b'.repeat(64), stages: ['copy'], pinned: true, digest: d('b'), update: false },
+  ]
+  const policy = a.source.from_app ? 'notify' : a.source.base_updates || 'off'
+  return { app: id, policy, ...(a.source.from_app ? { from: a.source.from_app } : {}), recorded: true, build: '7', builder: 'dockerfile',
+    recorded_at: new Date(now - 26 * 3600e3).toISOString(), bases, updates: 1,
+    notes: ['FROM $RUNTIME: $RUNTIME has a variable without a value; not checked'],
+    notified_at: new Date(now - 5 * 3600e3).toISOString(), detail: 'newer base image: gcr.io/distroless/nodejs22-debian12:latest (777777777777 → 999999999999)',
+    ...(policy === 'off' ? {} : { next_check: new Date(new Date(checked).getTime() + 6 * 3600e3).toISOString() }) }
+}
 function retentionMock(method, p, body) {
   if (p.endsWith('/run')) return { ...retentionRun, last: new Date().toISOString(), deleted: 0, freed: 0 }
   if (method === 'PUT') {
@@ -6709,6 +6729,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/base-images(\/check)?$/))) return baseImagesMock(method, decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/images(?:\/([^/]+))?$/))) return imagesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/progress$/))) return progressMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/diagnose$/))) return diagnoseMock(decodeURIComponent(m[1]))

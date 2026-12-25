@@ -1849,7 +1849,21 @@ the `job_drift` alert; hashes of another control-plane version re-hashed
 from Nomad's history; `GET /api/job-drift`, `POST .../{id}/restore` (save
 path) and `/accept` (reauth), health check `job_drift`, Security page card;
 `server/jobdrift.go`, `store/jobdrift.go`, `JobDrift.svelte`,
-docs/guide/hardening.md#jobs-changed-outside-flotila).
+docs/guide/hardening.md#jobs-changed-outside-flotila);
+base image updates (#751: a git source's `base_updates` off/notify/rebuild;
+builds print the Dockerfile (`render.DockerfileMark`, the static builder's
+too) or a Railpack plan's images (`BaseImageMark`); the `base-updates` loop
+under one lease records the newest successful build's bases
+(`app.DockerfileBases`: every stage's FROM and COPY --from of an image,
+global ARGs + build_args, digests from BuildKit's `FROM ...@sha256:` log
+lines, else looked up) in `flotila/base-images/<app>`, every 6 h looks
+each tag's digest up once for all apps (`flotila/base-checks`,
+`s.baseDigest` in tests), `base_image_updated` once per set of updates,
+rebuild at most daily (not paused/frozen/while building); `GET
+/api/apps/{id}/base-images`, `POST .../check`; Base images card on the
+Builds tab, form select, Terraform `source.base_updates`;
+`app/baseimages.go`, `store/baseimages.go`, `server/baseupdates.go`,
+`BaseImages.svelte`, docs/guide/builds.md#base-image-updates).
 dormant accounts and unused tokens (`flotila/dormancy-policy` admin:
 `users_days`/`tokens_days` 0 or 7-3650, `warn_days` 1-90 below both,
 `include_managed` (SCIM or SSO without a password), exempt users/token IDs;

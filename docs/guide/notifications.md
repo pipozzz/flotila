@@ -50,7 +50,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `root_token_used` ([break-glass root token](/guide/hardening#break-glass-only), by default),
 `user_invited` and `invite_accepted` ([invites](/guide/sign-in#invites)),
 `deploy_verified` ([deploy verification](/guide/verification)),
-`rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,
+`rollout_failed`, `rollout_succeeded`, `update_available`, `base_image_updated` ([base image updates](/guide/builds#base-image-updates)), `app_sleep`,
 `app_wake` ([sleeping apps](/guide/sleeping)), `app_paused`, `app_resumed`, `env_paused`,
 `env_resumed` ([pausing apps](/guide/pausing)), `app_idle` ([idle apps](/guide/costs#idle-apps)), `access_review_due` ([access review](/guide/access#access-review)), `approval_requested`,
 `approval_partial`, `approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,

@@ -595,6 +595,7 @@ Optional:
 
 Optional:
 
+- `base_updates` (String) What a newer digest of a base image (a FROM of the Dockerfile, recorded by each build) does: off (default), notify (the base_image_updated event) or rebuild (also starts a build of ref, at most once a day).
 - `build_args` (Map of String) Plain build arguments (name = value): --build-arg for a Dockerfile, variables of the Railpack plan. Shown in deploy diffs; use build_secrets for credentials.
 - `build_secrets` (List of String) Names of the app's env keys given to the build as BuildKit secrets (RUN --mount=type=secret,id=NAME): never in the image, the job or the build log.
 - `cache` (Boolean) Builds reuse the BuildKit cache stored in the build registry (default true); false builds every layer each time.

@@ -245,6 +245,8 @@ func activityEvent(e *store.Event, a *app.App, covered time.Time) (ActivityItem,
 		set("build_failed", "Build failed", builds)
 	case "build_skipped":
 		set("build_skipped", "Build skipped", builds)
+	case "base_image_updated":
+		set("build", "Newer base image", builds)
 	case "cron_failed":
 		set("cron", "Cron run failed", "#/apps/"+id+"/cron")
 	case "approval_requested":
