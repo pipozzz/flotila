@@ -215,7 +215,7 @@ func pausedPage(w http.ResponseWriter, a *app.App, svc, host string) {
 	if sv := a.Service(svc); sv != nil && sv.Maintenance != nil && sv.Maintenance.Message != "" {
 		msg = app.PageHTML(sv.Maintenance.Message)
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	simplePageHeaders(w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Retry-After", "300")
 	w.WriteHeader(http.StatusServiceUnavailable)

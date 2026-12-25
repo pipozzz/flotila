@@ -63,6 +63,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cspHeaders, cspWatch } from './csp.mjs'
 import { parseArgs } from 'node:util'
 
 const { values: opt, positionals: only } = parseArgs({ allowPositionals: true, options: {
@@ -95,7 +96,7 @@ const server = createServer((req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '')
   const file = path === '/' ? join(dist, 'index.html') : join(dist, path)
   if (!file.startsWith(dist) || !existsSync(file)) { res.writeHead(404); res.end('not found'); return }
-  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' })
+  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream', ...cspHeaders })
   res.end(readFileSync(file))
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -403,6 +404,7 @@ async function session(theme, fresh) {
   await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('theme', '${theme}'); ${fresh ? "sessionStorage.setItem('flotila-token', 'install-token-of-the-demo')" : ''} } catch {}` })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: injected })
+  await s('Page.addScriptToEvaluateOnNewDocument', { source: cspWatch }) // a CSP violation is an error
   const js = async (expr) => {
     const r = await s('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)

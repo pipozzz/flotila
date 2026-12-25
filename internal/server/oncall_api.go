@@ -375,7 +375,7 @@ func (s *Server) incidentByToken(token string) *store.OncallIncident {
 func (s *Server) ackPage(w http.ResponseWriter, r *http.Request) {
 	in := s.incidentByToken(r.PathValue("token"))
 	page := func(code int, msg string, button bool) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		simplePageHeaders(w)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.WriteHeader(code)

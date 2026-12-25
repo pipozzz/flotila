@@ -339,6 +339,49 @@ Each app's [security checklist](/guide/security-checklist) shows which of
 these a service has, with the image's user, and turns
 `no_new_privileges` on in one click.
 
+## Browser security headers
+
+The control plane sends these on every response, with nothing to set up:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | the policy below |
+| `X-Frame-Options` | `DENY` (with `frame-ancestors 'none'`: the admin UI cannot be framed, so its buttons cannot be clickjacked) |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` (pages with secret links, such as incident acknowledgements and calendar feeds, send `no-referrer`) |
+| `Cross-Origin-Opener-Policy` | `same-origin` |
+| `Permissions-Policy` | camera, microphone, geolocation, payment and USB off |
+| `Strict-Transport-Security` | `max-age=31536000`, only when the request came over https (directly or through the edge), never over plain HTTP |
+
+The UI's policy allows scripts from the control plane only, no inline
+scripts and no `eval`:
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self';
+worker-src 'self' blob:; object-src 'none'; base-uri 'self';
+form-action 'self' https://github.com; frame-ancestors 'none'
+```
+
+- `style-src 'unsafe-inline'`: style attributes in the UI and the styles
+  the terminal (xterm.js) adds for its colours. Styles cannot run code.
+- `img-src https:`: status page logos and avatars by URL.
+- `connect-src 'self'` includes the websockets of the terminal and live
+  logs on the same address.
+- `form-action https://github.com`: creating a
+  [GitHub App](/guide/github) posts its manifest to GitHub.
+
+Routes with a policy of their own keep it: public status pages (no scripts
+at all), their widget (`/embed`, which may be framed by the page's
+`embed_origins` and so has no `X-Frame-Options`), feeds, badges and the
+storage browser's downloads. The small pages flotila shows on app domains
+(edge sign-in, paused and waking apps) allow an inline stylesheet and
+nothing else. The previous hand-written UI at `/legacy/` allows inline
+scripts, which it needs.
+
+A reverse proxy or CDN in front of the control plane should pass these
+headers through unchanged.
+
 ## Also worth doing
 
 - Restrict SSH to keys, and to your addresses at the provider's firewall.

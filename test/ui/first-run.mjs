@@ -44,6 +44,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cspHeaders, cspWatch } from './csp.mjs'
 import { parseArgs } from 'node:util'
 
 const { values: opt } = parseArgs({ options: {
@@ -86,7 +87,7 @@ if (real) {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '')
     const file = path === '/' ? join(dist, 'index.html') : join(dist, path)
     if (!file.startsWith(dist) || !existsSync(file)) { res.writeHead(404); res.end('not found'); return }
-    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' })
+    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream', ...cspHeaders })
     res.end(readFileSync(file))
   })
   await new Promise(r => server.listen(0, '127.0.0.1', r))
@@ -189,6 +190,7 @@ await s('Network.enable')
 await s('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
 await s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 // The demo's answers, reported through console.debug (see api.js).
+await s('Page.addScriptToEvaluateOnNewDocument', { source: cspWatch }) // a CSP violation is a problem
 await s('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.__flotilaMockCall = (...a) => console.debug('__flotilaMockCall', ...a)` })
 
 const js = async (expr) => {
