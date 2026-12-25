@@ -25177,6 +25177,83 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("env credentials", func(t *testing.T) {
+		// #753: values of keys the secret patterns do not name are checked
+		// against known credential formats: a warning (key and kind, never
+		// the value), masked and reminded as secrets, reported by the
+		// security checklist; secret_keys / not_secret_keys override.
+		root.t = t
+		const pr = "itcreds"
+		id := pr + "--prod--web"
+		tok := "gh" + "p_" + strings.Repeat("Zq7w", 9) // built at run time: no token in the source
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		noValue := func(what string, v any) {
+			t.Helper()
+			if b, _ := json.Marshal(v); strings.Contains(string(b), tok) || strings.Contains(string(b), "hunter2hunter2") {
+				t.Fatalf("%s returned a value: %s", what, b)
+			}
+		}
+		r := root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"env": map[string]any{"GREETING": tok, "API_TOKEN": tok, "PORT": "80"},
+			"services": []any{map[string]any{"name": "web", "count": 0, "port": 8080,
+				"env": map[string]any{"UPSTREAM": "https://u:hunter2hunter2@up.example.com/"}}}})
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		noValue("PUT", r)
+		ws := fmt.Sprint(get(r, "warnings"))
+		if !strings.Contains(ws, "GREETING looks like a GitHub token") || !strings.Contains(ws, "web:UPSTREAM looks like a password in a URL") || strings.Contains(ws, "API_TOKEN") {
+			t.Fatalf("warnings: %v", ws)
+		}
+		sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil)
+		noValue("security", sec)
+		if !strings.Contains(fmt.Sprint(sec), "env_credentials") || !strings.Contains(fmt.Sprint(sec), "GREETING (a GitHub token)") {
+			t.Fatalf("security: %v", sec)
+		}
+		ages := root.must(200, "GET", "/api/apps/"+id+"/env/ages", nil)
+		noValue("ages", ages)
+		found := false
+		for _, k := range get(ages, "keys").([]any) {
+			if km := k.(map[string]any); km["key"] == "GREETING" {
+				found = km["secret"] == true && km["credential"] == "a GitHub token"
+			}
+		}
+		if !found {
+			t.Fatalf("ages: %v", ages)
+		}
+		if pv := root.must(200, "POST", "/api/import/dotenv?app="+id, "NEW_VALUE="+tok+"\nPLAIN=x\n"); get(pv, "keys", 0, "credential") != "a GitHub token" || get(pv, "keys", 1, "credential") != nil {
+			t.Fatalf("dotenv preview: %v", pv)
+		} else {
+			noValue("preview", pv)
+		}
+
+		// Overrides: confirmed / dismissed keys warn no more.
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"secret_keys": []string{"GREETING"}, "not_secret_keys": []string{"GREETING"}})
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"secret_keys": []string{"no such key!"}})
+		r = root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"secret_keys": []string{"GREETING"}, "not_secret_keys": []string{"web:UPSTREAM"}})
+		if get(r, "warnings") != nil {
+			t.Fatalf("warnings after overrides: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); fmt.Sprint(get(a, "app", "secret_keys")) != "[GREETING]" || fmt.Sprint(get(a, "app", "not_secret_keys")) != "[web:UPSTREAM]" {
+			t.Fatalf("GET: %v", a)
+		}
+		if sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil); strings.Contains(fmt.Sprint(sec), "looks like a credential") {
+			t.Fatalf("security after overrides: %v", sec)
+		}
+		doc := root.must(200, "GET", "/api/projects/"+pr+"/export?format=json", nil)
+		if fmt.Sprint(get(doc, "environments", "prod", "apps", "web", "secret_keys")) != "[GREETING]" {
+			t.Fatalf("export: %v", doc)
+		}
+		noValue("export", doc)
+
+		// An env group's save warns too.
+		g := root.must(200, "PUT", "/api/projects/"+pr+"/env-groups/shared", map[string]any{"env": map[string]any{"SHARED_HOOK": tok}})
+		defer root.call("DELETE", "/api/projects/"+pr+"/env-groups/shared", nil)
+		noValue("group", g)
+		if !strings.Contains(fmt.Sprint(get(g, "warnings")), "SHARED_HOOK looks like a GitHub token") {
+			t.Fatalf("group: %v", g)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

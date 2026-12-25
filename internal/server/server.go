@@ -1306,6 +1306,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if m := s.appImageProjectWarning(&a); m != "" {
 		viol.Warn = append(viol.Warn, m)
 	}
+	viol.Warn = append(viol.Warn, s.appCredentialWarnings(&a)...) // credentials in env values (credentials.go)
 	dryGate, dry := dryRunOf(r)
 	if err := viol.Error(); err != nil {
 		if noSBOM && len(lic.Deny) > 0 && !dry {

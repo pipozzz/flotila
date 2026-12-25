@@ -55,6 +55,13 @@ type App struct {
 	// all. Values in either may reference other apps and databases of the
 	// environment: ${{api.URL}}, ${{db.DATABASE_URL}}.
 	EnvGroups []string `json:"env_groups,omitempty"`
+	// SecretKeys and NotSecretKeys override which env keys are secrets
+	// (credentials.go): a key ("KEY" for every service, "<service>:KEY"
+	// for one service's own env) in SecretKeys always is one (masked,
+	// stale secret reminders), one in NotSecretKeys never is, whatever
+	// the project's patterns or the credential detection say.
+	SecretKeys    []string `json:"secret_keys,omitempty"`
+	NotSecretKeys []string `json:"not_secret_keys,omitempty"`
 	// Resolved is the env as of this deploy, set by the control plane.
 	Resolved *ResolvedEnv `json:"-"`
 	// FilesResolved are the services' config files as of this deploy, set
@@ -477,6 +484,7 @@ func Legacy(id string) bool { return !strings.Contains(id, Sep) }
 // project "default" / environment "production", single-service fields into
 // a "web" service.
 func (a *App) Normalize() {
+	a.normalizeSecretKeys()
 	if a.ID == "" {
 		a.ID = a.Name // a record from before projects
 	}
@@ -912,6 +920,9 @@ func (a *App) Validate() error {
 	}
 	if len(a.EnvGroups) > MaxEnvGroups {
 		errs = append(errs, fmt.Errorf("env_groups: at most %d", MaxEnvGroups))
+	}
+	if err := a.validSecretKeys(); err != nil {
+		errs = append(errs, err)
 	}
 	for i, g := range a.EnvGroups {
 		if err := ValidSegment("env group", g); err != nil {

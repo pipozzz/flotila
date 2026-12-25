@@ -627,6 +627,8 @@ type appModel struct {
 	Env            types.Map      `tfsdk:"env"`
 	Labels         types.Map      `tfsdk:"labels"`
 	EnvGroups      types.List     `tfsdk:"env_groups"`
+	SecretKeys     types.List     `tfsdk:"secret_keys"`
+	NotSecretKeys  types.List     `tfsdk:"not_secret_keys"`
 	Databases      []linkModel    `tfsdk:"databases"`
 	Services       []serviceModel `tfsdk:"services"`
 	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
@@ -664,9 +666,11 @@ type apiApp struct {
 		FromApp      string            `json:"from_app,omitempty"`
 		BaseUpdates  string            `json:"base_updates,omitempty"`
 	} `json:"source,omitempty"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	EnvGroups []string          `json:"env_groups,omitempty"`
-	Backup    *struct {
+	Labels        map[string]string `json:"labels,omitempty"`
+	EnvGroups     []string          `json:"env_groups,omitempty"`
+	SecretKeys    []string          `json:"secret_keys,omitempty"`
+	NotSecretKeys []string          `json:"not_secret_keys,omitempty"`
+	Backup        *struct {
 		Kind      string `json:"kind"`
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily"`
@@ -805,6 +809,10 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		}}
 	attrs["env_groups"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name."}
+	attrs["secret_keys"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
+		Description: "Env keys that are secrets whatever the project's secret patterns say (masked in output, stale secret reminders): KEY, or <service>:KEY for a service's own env."}
+	attrs["not_secret_keys"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
+		Description: "Env keys that are not secrets although the project's patterns name them or their value looks like a credential (no warning, not masked)."}
 	attrs["labels"] = schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Select apps for rollouts and watches."}
 	attrs["databases"] = schema.ListNestedAttribute{Optional: true, Description: "Linked databases of the same environment.",
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -992,7 +1000,8 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		"project": m.Project.ValueString(), "environment": m.Environment.ValueString(), "name": m.Name.ValueString(),
 		// Sent even when empty: the API keeps omitted env and links.
 		"env": map[string]string{}, "databases": []any{}, "labels": strMap(ctx, m.Labels),
-		"env_groups": strList(ctx, m.EnvGroups),
+		"env_groups":  strList(ctx, m.EnvGroups),
+		"secret_keys": strList(ctx, m.SecretKeys), "not_secret_keys": strList(ctx, m.NotSecretKeys),
 	}
 	if env := strMap(ctx, m.Env); env != nil {
 		b["env"] = env
@@ -1351,6 +1360,8 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 	m.Env = mapOf(env, m.Env)
 	m.Labels = mapOf(a.Labels, m.Labels)
 	m.EnvGroups = listOf(a.EnvGroups, m.EnvGroups)
+	m.SecretKeys = listOf(a.SecretKeys, m.SecretKeys)
+	m.NotSecretKeys = listOf(a.NotSecretKeys, m.NotSecretKeys)
 	if a.Backup == nil {
 		m.Backup = nil
 	} else {

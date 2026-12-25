@@ -33,6 +33,7 @@
   import RefPicker from '../components/RefPicker.svelte'
   import RefWarn from '../components/RefWarn.svelte'
   import { loadRefs } from '../lib/refs.js'
+  import { credentialKind, namedSecret, secretKeyRe } from '../lib/credentials.js'
   import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null, section: sectionProp = '' } = $props()
@@ -387,6 +388,12 @@
     const names = gs.filter((g) => !g.environment || g.environment === where.environment).map((g) => g.name)
     groupsAvail = [...new Set(names)]
   }).catch(() => {})
+  // Env keys that are (not) secrets whatever the patterns and the
+  // credential detection say (#753).
+  let secretKeys = $state([])
+  let notSecretKeys = $state([])
+  const credHint = (k, v) => (k && !namedSecret(k) && !secretKeys.includes(k) && !notSecretKeys.includes(k) ? credentialKind(v) : '')
+  const secretKeyError = (k, list, other) => !secretKeyRe.test(k) ? 'An env key, or service:KEY.' : list.includes(k) ? 'Already listed.' : other.includes(k) ? 'Listed in the other list.' : ''
   const toggleGroup = (g) => { envGroups = envGroups.includes(g) ? envGroups.filter((x) => x !== g) : [...envGroups, g] }
   let backup = $state({ kind: '', source: '', schedule: '0 3 * * *', keep_daily: 14 })
   let hadBackup = $state(false)
@@ -434,6 +441,8 @@
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
+      secretKeys = a.secret_keys ?? []
+      notSecretKeys = a.not_secret_keys ?? []
       envMode = envKeys.length ? 'keep' : 'replace'
       srcOpen = { build: srcSet('build').length > 0, release: srcSet('release').length > 0 }
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
@@ -920,6 +929,8 @@
       if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.databases.push({ db, env: l.ro.env.trim(), replica: true, ...(role ? { role } : {}) })
     }
     b.env_groups = envGroups
+    b.secret_keys = secretKeys
+    b.not_secret_keys = notSecretKeys
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
     b.backup = backup.kind ? { kind: backup.kind, ...(backup.kind === 'volumes' ? {} : { source: backup.source.trim() }), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
@@ -967,7 +978,7 @@
       draft.clear()
       const msg = r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
       if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
-      for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
     } catch (e) {
@@ -995,7 +1006,7 @@
         window.scrollTo({ top: 0, behavior: 'smooth' })
         return false
       }
-      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
       toast(`Created ${nd.name}; saving the app…`)
       await refresh()
       links[dbId] = { on: true, env: nd.env.trim(), parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(nd.env.trim()) } }
@@ -1216,7 +1227,7 @@
     form: 'app', id: id ?? `new:${where.project}/${where.environment}`, etag: () => etag, ready: () => !loading && !loadError,
     secrets: 'environment variables, passwords, tokens or secret file contents',
     snapshot: () => ({
-      name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site,
+      name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys,
       // Parts as pairs: their "password" key is a variable name, not a secret.
       links: Object.fromEntries(Object.entries(links).map(([db, l]) => [db, { ...l, parts: Object.entries(l.parts ?? {}) }])),
       src: { ...src, token: '' },
@@ -1228,7 +1239,7 @@
       })),
     }),
     restore: (d) => {
-      ({ name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site } = { name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, ...d })
+      ({ name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys } = { name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, ...d })
       if (d.links) links = Object.fromEntries(Object.entries(d.links).map(([db, l]) => [db, { ...l, parts: { ...noParts(), ...Object.fromEntries(Array.isArray(l.parts) ? l.parts : []) } }]))
       src = { ...src, ...d.src, token: src.token }
       backup = { ...backup, ...d.backup, source: backup.source }
@@ -2642,6 +2653,11 @@
                 <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove variable" onclick={() => (envRows.length > 1 ? envRows.splice(i, 1) : (envRows[0] = { k: '', v: '' }))}><Icon name="x" /></button>
                 {#if err(`env${i}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`env${i}`)}</p>{/if}
                 {#if r.v?.includes('${{')}<div class="col-span-3 -mt-1"><RefWarn value={r.v} {refs} self={name} /></div>{/if}
+                {#if credHint(r.k, r.v)}
+                  <p class="col-span-3 -mt-1 flex flex-wrap items-center gap-x-2 text-[12px] text-warn"><Icon name="key" class="size-3" />Looks like {credHint(r.k, r.v)}: treated as a secret (masked in output, stale secret reminders).
+                    <button type="button" class="font-medium underline" onclick={() => (secretKeys = [...secretKeys, r.k])}>Confirm</button>
+                    <button type="button" class="font-medium underline" onclick={() => (notSecretKeys = [...notSecretKeys, r.k])}>Not a secret</button></p>
+                {/if}
               </div>
             {/each}
           </div>
@@ -2653,6 +2669,14 @@
         {:else if envMode === 'clear'}
           <p class="mt-3 text-[13px] text-bad">After saving, the app will have no variables of its own.</p>
         {/if}
+        <div class="mt-5 grid gap-5 sm:grid-cols-2">
+          <Field label="Secret keys" id="f-seck" hint="Always secrets: masked in output and in stale secret reminders. KEY, or service:KEY.">
+            <TagInput id="f-seck" bind:values={secretKeys} lower={false} max={200} mono placeholder="PUBLIC_ID" validate={(k) => secretKeyError(k, secretKeys, notSecretKeys)} />
+          </Field>
+          <Field label="Not secret keys" id="f-nseck" hint="Never secrets, though a pattern names them or the value looks like a credential.">
+            <TagInput id="f-nseck" bind:values={notSecretKeys} lower={false} max={200} mono placeholder="DEMO_TOKEN" validate={(k) => secretKeyError(k, notSecretKeys, secretKeys)} />
+          </Field>
+        </div>
       </section>
 
       <!-- Backup -->

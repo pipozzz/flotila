@@ -1015,6 +1015,15 @@ firing, digest line, `flotila env stale`, Terraform
 `flotila_project.secrets`; `app/stalesecrets.go`,
 `server/stalesecrets.go`, `EnvKeyAges.svelte`, `StaleSecrets.svelte`,
 docs/guide/env.md);
+credentials in env values (#753: values of keys the secret patterns
+do not name checked against credential formats by `app.CredentialKind`
+(LooksSecret's patterns) on app/env group saves and the .env preview:
+`warnings` with key + kind, never values; such keys masked, in stale
+secret reminders (`EnvKeyChange.Credential`, worked out when read, never
+stored) and the checklist's `env_credentials`; an app's `secret_keys`/
+`not_secret_keys` (KEY or `<service>:KEY`) override both, in export and
+Terraform; `app/credentials.go`, `server/credentials.go`,
+`web/src/lib/credentials.js`, docs/guide/env.md);
 Qdrant as a service kind (`qdrant`: the generated password is the API key
 `QDRANT__SERVICE__API_KEY`, gRPC port `grpc` as the Consul service
 `<id>--grpc`, links `QDRANT_URL` + `QDRANT_API_KEY`, credentials `api_key`/

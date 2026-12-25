@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/dotenv"
 )
 
@@ -33,7 +34,7 @@ func TestEnvImportPatch(t *testing.T) {
 
 func TestDotenvPreview(t *testing.T) {
 	res := dotenv.Parse([]byte("A=secret-a\nB=secret-b\nbad line\nC=secret-c\nA=secret-a2\n"))
-	out := dotenvPreview(res, map[string]string{"A": "secret-a2", "B": "other", "Z": "z"})
+	out := dotenvPreview(res, map[string]string{"A": "secret-a2", "B": "other", "Z": "z"}, noCreds)
 	b, _ := json.Marshal(out)
 	js := string(b)
 	if strings.Contains(js, "secret") {
@@ -44,8 +45,10 @@ func TestDotenvPreview(t *testing.T) {
 	if js != want {
 		t.Fatalf("got  %s\nwant %s", js, want)
 	}
-	b, _ = json.Marshal(dotenvPreview(dotenv.Parse([]byte("A=1")), nil))
+	b, _ = json.Marshal(dotenvPreview(dotenv.Parse([]byte("A=1")), nil, noCreds))
 	if string(b) != `{"duplicates":[],"errors":[],"keys":[{"key":"A","line":1}]}` {
 		t.Fatalf("no target: %s", b)
 	}
 }
+
+func noCreds(map[string]string) []app.CredentialFinding { return nil }

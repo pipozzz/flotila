@@ -17,15 +17,15 @@ func TestKeyAges(t *testing.T) {
 		"PORT":        {Time: now.Add(-500 * 24 * time.Hour)},
 	}
 	pol := &app.SecretAge{MaxAgeDays: 90}
-	all := keyAges(pol, ch, now, false)
+	all := keyAges(pol, nil, ch, now, false)
 	if len(all) != 4 || all[0].Key != "API_TOKEN" || all[0].Stale || all[2].Key != "PORT" || all[2].Secret || all[2].Stale {
 		t.Fatalf("%+v", all)
 	}
-	sec := keyAges(pol, ch, now, true)
+	sec := keyAges(pol, nil, ch, now, true)
 	if len(sec) != 3 || !sec[1].Stale || sec[1].AgeDays != 400 || !sec[1].Estimated || !sec[2].Stale || sec[2].AgeDays != 100 {
 		t.Fatalf("%+v", sec)
 	}
-	for _, k := range keyAges(nil, ch, now, false) { // no policy: ages, never stale
+	for _, k := range keyAges(nil, nil, ch, now, false) { // no policy: ages, never stale
 		if k.Stale {
 			t.Fatal(k)
 		}

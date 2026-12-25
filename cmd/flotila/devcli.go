@@ -1318,7 +1318,20 @@ func cmdEnv(args []string) error {
 		msg = groupMsg(out)
 	}
 	fmt.Printf("%s %d variable(s); %s\n", map[string]string{"set": "Set", "unset": "Removed"}[sub], len(env), msg)
+	printWarnings(out)
 	return nil
+}
+
+// printWarnings prints a write's "warnings" (policies, credentials in
+// env values: keys and kinds only) on stderr.
+func printWarnings(b []byte) {
+	var r struct {
+		Warnings []string `json:"warnings"`
+	}
+	json.Unmarshal(b, &r)
+	for _, w := range r.Warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
 }
 
 // serviceExists checks that the app at path has service svc (a PATCH of

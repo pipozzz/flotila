@@ -36,6 +36,7 @@ const (
 	SecScanned    = "image_scanned"
 	SecProvenance = "image_provenance"
 	SecOutput     = "secret_output"
+	SecEnvCreds   = "env_credentials"
 	secFixPrefix  = "services"
 )
 
@@ -92,6 +93,10 @@ type SecurityFacts struct {
 	// Output: what the masking of the app's output found (nil: the
 	// check is left out, e.g. the record could not be read).
 	Output *OutputFacts
+	// EnvRead: the app's env was read; Credentials are the keys whose
+	// values look like credentials no pattern or override names.
+	EnvRead     bool
+	Credentials []CredentialFinding
 	// Provenance: the SLSA provenance recorded for the build the app
 	// runs (nil: the check is left out, the image is not a flotila build
 	// and has no verified provenance).
@@ -155,6 +160,9 @@ func Security(a *App, f SecurityFacts) AppSecurity {
 	if f.Output != nil {
 		out.Checks = append(out.Checks, secOutput(f.Output, time.Now()))
 		out.SecretLeaks = f.Output.Leaks
+	}
+	if f.EnvRead {
+		out.Checks = append(out.Checks, secEnvCredentials(f.Credentials))
 	}
 	for i := range a.Services {
 		sv := &a.Services[i]
@@ -295,10 +303,18 @@ var secretContentRes = []struct {
 	kind string
 }{
 	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`), "a private key"},
-	{regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`), "an AWS access key"},
+	{regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`), "an AWS access key"},
 	{regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`), "a GitHub token"},
+	{regexp.MustCompile(`\bgl(pat|dt|rt|ptt|cbt|oas|ft)-[A-Za-z0-9_-]{20,}`), "a GitLab token"},
 	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`), "a Slack token"},
-	{regexp.MustCompile(`\b[sr]k_live_[A-Za-z0-9]{16,}`), "a Stripe key"},
+	{regexp.MustCompile(`https://hooks\.slack\.com/services/T[A-Za-z0-9_/]{20,}`), "a Slack webhook URL"},
+	{regexp.MustCompile(`\b[sr]k_(live|test)_[A-Za-z0-9]{16,}`), "a Stripe key"},
+	{regexp.MustCompile(`\bwhsec_[A-Za-z0-9+/=]{24,}`), "a webhook signing secret"},
+	{regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`), "a Google API key"},
+	{regexp.MustCompile(`\bsk-(ant|proj)-[A-Za-z0-9_-]{20,}`), "an AI API key"},
+	{regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`), "an npm token"},
+	{regexp.MustCompile(`\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`), "a SendGrid key"},
+	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`), "a JWT"},
 	{regexp.MustCompile(`[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{3,})@`), "a password in a URL"},
 	{regexp.MustCompile(`(?i)(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*["']?\s*[:=]\s*["']?([^\s"',;#]{8,})`), "a password or key"},
 }
@@ -450,5 +466,21 @@ func secScanned(a *App, f SecurityFacts) SecurityCheck {
 	default:
 		c.Status, c.Detail = SecPass, "no critical or high vulnerabilities"
 	}
+	return c
+}
+
+func secEnvCredentials(fs []CredentialFinding) SecurityCheck {
+	c := SecurityCheck{ID: SecEnvCreds, Title: "Credentials in env are named as secrets"}
+	if len(fs) == 0 {
+		c.Status, c.Detail = SecPass, "no env value looks like a credential the secret patterns or secret_keys do not name"
+		return c
+	}
+	var found []string
+	for _, f := range fs {
+		found = append(found, fmt.Sprintf("%s (%s)", f.Key, f.Kind))
+	}
+	c.Status = SecWarn
+	c.Detail = "looks like a credential: " + strings.Join(found, ", ") + "; masked and reminded as a secret already"
+	c.Fix = "Confirm each in the app's secret_keys (or not_secret_keys when it is not a credential), or add a matching pattern to the project's secret patterns; in flotila.yaml keep the value sealed (flotila seal)."
 	return c
 }

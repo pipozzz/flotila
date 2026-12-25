@@ -21,8 +21,10 @@
   })
   const age = (a) => (a.estimated ? '≥' : '') + (a.age_days < 1 ? 'today' : `${a.age_days}d`)
   const title = (a) => `${a.estimated ? 'At least this old: no record of a change (the env is older than its history). ' : 'Last changed '}${new Date(a.changed).toLocaleDateString('en', { dateStyle: 'medium' })}` +
-    (a.stale ? ` · older than the project's ${max}-day limit for secrets` : a.secret ? ' · a secret by the project\'s patterns' : '')
+    (a.stale ? ` · older than the project's ${max}-day limit for secrets` : a.credential && a.secret ? ` · looks like ${a.credential}: treated as a secret` : a.secret ? ' · a secret' : '')
   const stale = $derived(ages ? keys.filter((k) => ages[prefix + k]?.stale).length : 0)
+  // Credentials no pattern or secret_keys names (#753): kinds, never values.
+  const creds = $derived(ages ? keys.filter((k) => ages[prefix + k]?.credential && ages[prefix + k]?.secret) : [])
 </script>
 
 <div class="mt-3 flex flex-wrap gap-1.5">
@@ -34,6 +36,9 @@
     </span>
   {:else}<span class="text-[13px] text-faint">None</span>{/each}
 </div>
+{#if creds.length}
+  <p class="mt-2 text-[12.5px] text-muted"><Icon name="key" class="mr-1 inline size-3.5" />Treated as secrets because the values look like credentials: {#each creds as k, i (k)}<span class="mono">{k}</span> ({ages[prefix + k].credential}){i < creds.length - 1 ? ', ' : ''}{/each}. Confirm them in the app's secret keys, or list them as not secret (Edit → Environment variables).</p>
+{/if}
 {#if stale}
   <p class="mt-2 text-[12.5px] text-warn"><Icon name="clock" class="mr-1 inline size-3.5" />{plural(stale, 'secret')} unchanged for more than {max} days: rotate {stale === 1 ? 'it' : 'them'} and set the new value.</p>
 {/if}

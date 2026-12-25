@@ -402,7 +402,69 @@ Only key names and times are returned, never values. Setting the same
 value again does not count as a change; set the rotated one.
 
 Keys matched by these patterns are also the ones whose values are
-[masked](/guide/logs#masked-secrets) in the app's output.
+[masked](/guide/logs#masked-secrets) in the app's output, and so are keys
+whose values [look like credentials](#credentials-in-env-values).
+
+## Credentials in env values
+
+A value can be a credential under a key no pattern names: `GREETING`
+set to a GitHub token, `UPSTREAM` to a URL with a password. Whenever an
+app's env (its own or a service's), an env group or a
+[.env import](#import-a-env-file) is saved, flotila checks the values of
+the keys the secret patterns (the four defaults plus the project's
+`secrets.patterns`) do not name against known credential formats:
+
+- private keys (`-----BEGIN … PRIVATE KEY-----`), AWS access keys,
+  GitHub, GitLab, Slack (tokens and webhook URLs), Stripe (keys and
+  webhook secrets), Google API, Anthropic/OpenAI, npm and SendGrid keys;
+- JWTs;
+- URLs with a password (`postgres://app:pw@db/app`) and `password=…`,
+  `token: …` pairs inside a value.
+
+A value that only references a secret (`${{db.DATABASE_URL}}`,
+`${{secret:vault:…}}`) or a [sealed value](#sealed-values) before it is
+opened is never a credential.
+
+Such a key is **treated as a secret**: its value is
+[masked](/guide/logs#masked-secrets) in the app's output and it gets
+[stale secret](#stale-secrets) reminders. The save answers a warning
+naming the key and the kind of credential, never the value:
+
+```json
+{"app": "shop--production--web", "warnings": [
+  "env: the value of GREETING looks like a GitHub token: it is treated as a secret (masked in output, stale secret reminders); name it in secret_keys to confirm, or in not_secret_keys if it is not one"]}
+```
+
+The app form says the same under the value as you type, with Confirm and
+Not a secret buttons; the CLI prints it after `flotila env set` and
+`flotila env import`, the .env preview marks the key (`credential` per
+key), the app's Environment variables card lists such keys, and the
+[security checklist](/guide/security-checklist) reports them until each
+is confirmed or dismissed.
+
+Per app, two lists override the patterns and the detection:
+
+```yaml
+apps:
+  web:
+    secret_keys: [PUBLIC_ID, worker:QUEUE_URL]  # always secrets
+    not_secret_keys: [DEMO_TOKEN]               # never secrets
+```
+
+An entry is `KEY` (the app's env and every service's) or
+`<service>:KEY` (one service's own env), at most 200 per list, never in
+both. `not_secret_keys` wins over the patterns too, so such a key is
+neither masked nor reminded (a password inside a URL value is still
+masked). Both are in `flotila.yaml` export and apply, Terraform
+`flotila_app` (`secret_keys`, `not_secret_keys`) and the app form
+(Environment variables). An env group has no lists of its own: name its
+keys in the project's patterns, or in `not_secret_keys` of the apps that
+take it (masking follows the app's lists).
+
+The detection reads values only inside the control plane, when a value
+is saved or where it already reads them (masking, key ages, the
+checklist); nothing scans the cluster in the background and nothing is
+logged.
 
 ## Sealed values
 

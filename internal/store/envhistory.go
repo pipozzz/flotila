@@ -46,6 +46,9 @@ type EnvVersion struct {
 type EnvKeyChange struct {
 	Time      time.Time `json:"t"`
 	Estimated bool      `json:"est,omitempty"`
+	// Credential: the kind of credential the key's current value looks
+	// like (app.CredentialKind), worked out when read; never stored.
+	Credential string `json:"-"`
 }
 
 // EnvHistory: the app's env versions, newest first.
@@ -121,7 +124,8 @@ func moveKeyChanges(prev map[string]EnvKeyChange, added, changed, removed []stri
 }
 
 // EnvKeyChanges says when each key of the app's current env last changed
-// (key names only: never values); the services' keys as
+// and what kind of credential its value looks like (key names only:
+// never values); the services' keys as
 // "<service>:<KEY>" (app.FlatEnv).
 func (s *Store) EnvKeyChanges(id string) (map[string]EnvKeyChange, error) {
 	env, _, err := s.c.Variables().Peek(EnvPath(id), nil)
@@ -152,7 +156,19 @@ func (s *Store) EnvKeyChanges(id string) (map[string]EnvKeyChange, error) {
 	if fallback.IsZero() && len(vs) > 0 {
 		fallback = vs[0].Time
 	}
-	return keyChanges(recorded, vs, slices.Collect(maps.Keys(flat)), fallback), nil
+	return withCredentials(keyChanges(recorded, vs, slices.Collect(maps.Keys(flat)), fallback), flat), nil
+}
+
+// withCredentials notes the kind of credential each key's value looks
+// like (#753): the values stay here, only the kind goes on.
+func withCredentials(ch map[string]EnvKeyChange, env map[string]string) map[string]EnvKeyChange {
+	for k, c := range ch {
+		if kind := app.CredentialKind(env[k]); kind != "" {
+			c.Credential = kind
+			ch[k] = c
+		}
+	}
+	return ch
 }
 
 // envDiff: the keys added, changed and removed from old to cur.

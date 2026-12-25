@@ -52,6 +52,7 @@
         ? await api.importAppEnv(target.app, text, removeMissing, target.service)
         : await api.importGroupEnv(target.project, target.group, target.environment ?? '', text, removeMissing)
       toast(`Imported ${plural(changes, 'change')}${target.app ? '; deploying' : r?.rollout ? ' · redeploying the apps that take the group' : ''}`)
+      for (const w of r?.warnings ?? []) toast(w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
       open = false
       onapplied()
     } catch (err) {
@@ -81,8 +82,11 @@
           <p class="text-[12.5px] text-muted">{plural(preview.keys.length, 'variable')}: <span class="text-ok">{counts.added} new</span>, <span class="text-warn">{counts.changed} changed</span>, {counts.unchanged} unchanged</p>
           {#if preview.keys.length}
             <ul class="mt-2 flex flex-wrap gap-1">
-              {#each preview.keys as k (k.key)}<li class="chip mono !text-[11px] {tone[k.status] ?? ''}" title="line {k.line}{k.status ? ` · ${k.status}` : ''}">{mark[k.status] ?? ''}{k.key}</li>{/each}
+              {#each preview.keys as k (k.key)}<li class="chip mono !text-[11px] {tone[k.status] ?? ''}" title="line {k.line}{k.status ? ` · ${k.status}` : ''}{k.credential ? ` · looks like ${k.credential}` : ''}">{mark[k.status] ?? ''}{k.key}{#if k.credential}<Icon name="key" class="ml-1 size-3 text-warn" />{/if}</li>{/each}
             </ul>
+            {#if preview.keys.some((k) => k.credential)}
+              <p class="mt-2 text-[12px] text-warn">Looks like a credential, so treated as a secret (masked in output, stale secret reminders): {preview.keys.filter((k) => k.credential).map((k) => `${k.key} (${k.credential})`).join(', ')}.</p>
+            {/if}
           {/if}
           {#if preview.errors.length}
             <ul class="mt-3 grid gap-0.5 text-[12px] text-bad" role="alert">
