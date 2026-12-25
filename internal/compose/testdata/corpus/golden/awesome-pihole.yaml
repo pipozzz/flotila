@@ -1,11 +1,9 @@
 # warnings:
-# - dnscrypt-proxy: port 5054:5054/udp: flotila routes HTTP only (udp dropped)
-# - dnscrypt-proxy: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - dnscrypt-proxy: UDP ports 5054 published at the edge with udp_port: auto: a free edge port of 10000-10999, not the same number (clients must use the port the save picks)
 # - dnscrypt-proxy: bind mount ./dnscrypt-proxy/dnscrypt-proxy.toml:/config/dnscrypt-proxy.toml:ro dropped: files from the host do not exist in flotila (bake them into the image)
 # - pihole: cap_add dropped: no flotila equivalent
-# - pihole: port 53:53/udp: flotila routes HTTP only (udp dropped)
-# - pihole: port 67:67/udp: flotila routes HTTP only (udp dropped)
-# - pihole: flotila routes one HTTP port per service: 80 is used; 53, 443 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - pihole: flotila routes one HTTP port per service: 80 is used; 53, 443, 67-udp added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - pihole: UDP ports 53, 67 published at the edge with udp_port: auto: a free edge port of 10000-10999, not the same number (clients must use the port the save picks)
 # - pihole: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - pihole: bind mounts /etc/pihole/ became empty flotila volumes: copy the data in yourself
 # - pihole: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
@@ -20,6 +18,7 @@ environments:
         services:
           - name: web
             port: 5054
+            udp_port: auto
       pihole:
         env:
           FTLCONF_dns_listeningMode: all
@@ -36,8 +35,12 @@ environments:
             extra_ports:
               - name: port-53
                 port: 53
+                udp_port: auto
               - name: port-443
                 port: 443
+              - name: port-67-udp
+                port: 67
+                udp_port: auto
             name: web
             port: 80
             volumes:
