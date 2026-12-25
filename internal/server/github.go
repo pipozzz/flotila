@@ -415,7 +415,7 @@ func (s *Server) repoEvent(w http.ResponseWriter, r *http.Request, body []byte, 
 				builds[a.ID] = "skipped: " + reason
 				continue
 			}
-			if id, err := s.startBuild(a, bref); err != nil {
+			if id, err := s.startPushedBuild(a, bref); err != nil {
 				builds[a.ID] = "error: " + err.Error()
 			} else {
 				builds[a.ID] = id

@@ -196,7 +196,7 @@ While it is on:
 | Release pipelines | moves held with `hold: lockdown` |
 | GitOps | applies paused (status `paused`, a run in the history); plans and drift reports go on |
 | Image watches, rollouts | no new rollouts; a rollout's next batch waits |
-| Pushed builds | build, and deploy once the lockdown is lifted |
+| Builds | pushes, preview builds and base image rebuilds start no build (the webhook answers `202 ignored`), so no repository code runs with the app's build secrets; a build that finished before the lockdown deploys once it is lifted; admins can still start one with Build now |
 | Backups, alerts, uptime checks, failover and other safety loops | keep running |
 
 The `scope` is `cluster` (the default) or one project's name: then only

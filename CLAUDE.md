@@ -2003,7 +2003,7 @@ file copy, proxy, temp credentials) only for cluster admins with an
 `X-Flotila-Reason`/break-glass reason (428), identities that are not a
 credential (hooks, pipelines, scheduled deploys) 423; loops pause:
 pipeline hold `lockdown`, GitOps status `paused`, watch rollouts and
-rollout batches, pushed builds' deploys wait; `scope` cluster or one
+rollout batches, finished builds' deploys wait, pushes/previews/base image rebuilds start no build (`startPushedBuild`); `scope` cluster or one
 project; `revoke_sessions`/`revoke_tokens`; `lockdown_enabled`
 (critical) and `lockdown_lifted` to every channel, health check
 `lockdown`, red `LockdownBanner.svelte` for everyone, Lockdown card on

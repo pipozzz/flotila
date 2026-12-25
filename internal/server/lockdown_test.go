@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -229,5 +230,20 @@ func TestLockdownCoversAndHolds(t *testing.T) {
 	}
 	if _, err := normalizeAllowTokens([]string{"ci:Shop/x"}); err == nil {
 		t.Fatal("bad ci rule accepted")
+	}
+}
+
+// Builds nobody started by hand wait during a lockdown of their project;
+// other projects build.
+func TestLockdownPushedBuilds(t *testing.T) {
+	s := writableNomad(t)
+	s.setLockdownCache(store.Lockdown{On: true, Scope: "shop", At: time.Now()})
+	a := &app.App{Name: "web", Project: "shop", Source: &app.GitSource{Git: "https://example.com/r.git", Ref: "main"}}
+	if _, err := s.startPushedBuild(a, "main"); err == nil || !strings.Contains(err.Error(), "lockdown") {
+		t.Fatalf("locked project built: %v", err)
+	}
+	b := &app.App{Name: "web", Project: "blog", Source: &app.GitSource{Upload: true}}
+	if _, err := s.startPushedBuild(b, "main"); !errors.Is(err, errUploadOnly) {
+		t.Fatalf("other project not passed on to startBuild: %v", err)
 	}
 }

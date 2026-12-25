@@ -121,7 +121,7 @@
 
 <Modal bind:open={liftOpen} title="Lift the lockdown?">
   {#snippet children()}
-    <p>Changes, API tokens, terminals and automated deploys work again; waiting GitOps applies, pipeline moves, scheduled deploys and pushed builds go ahead.</p>
+    <p>Changes, API tokens, terminals and automated deploys work again; waiting GitOps applies, pipeline moves, scheduled deploys and builds finished before it go ahead (pushes made during it were not built: push again or use Build now).</p>
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost h-9" onclick={() => (liftOpen = false)}>Cancel</button>

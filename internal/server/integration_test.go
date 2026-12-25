@@ -25553,7 +25553,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		// Admins keep changing things.
 		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"labels": map[string]string{"locked": "yes"}})
-		checks := root.must(200, "GET", "/api/health/checks", nil)
+		checks := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
 		found := false
 		for _, c := range get(checks, "checks").([]any) {
 			if get(c, "id") == "lockdown" {
