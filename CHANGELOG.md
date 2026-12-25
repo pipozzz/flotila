@@ -13,6 +13,47 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-25
+
+Know who touched production and how an image was made: shells, file
+copies and proxies in protected environments can ask why and wait for an
+approval, jobs changed outside flotila are caught, and every build
+carries signed SLSA provenance.
+
+### Breaking / action needed
+
+- None for existing setups: the new terminal settings
+  (`terminal.require_reason`, `terminal.require_approval`) and
+  `signatures.require_provenance` are off until a project turns them on.
+  Job drift detection starts by taking the jobs as they are; changes made
+  with the Nomad CLI afterwards raise `job_drift`.
+
+### Added
+
+- Session reasons and approvals: with `terminal.require_reason` a shell,
+  file copy, proxy tunnel or SQL console write needs a reason (header
+  `X-Flotila-Reason`/`-Base64` or the websocket subprotocol
+  `reason.<base64url>`), kept in the recording, the event and the audit
+  note (428 `reason_required`); with `terminal.require_approval` a session
+  in a protected environment needs a grant of 15 minutes to 4 hours from
+  an approver, built on access requests (kind `session`, inbox,
+  notifications, break glass); `GET /api/{apps,dbs}/{id}/session-access`,
+  `-reason`, `-minutes`, `-no-wait` on `exec`, `cp`, `proxy` and
+  `db query -write` (#747).
+- Job drift: each job flotila registers is read back and hashed (counts
+  and Nomad's own fields left out) in `flotila/job-specs/`; a loop raises
+  `job_drift` with Nomad's diff and the token accessor for a job changed
+  outside flotila, autoscaling and auto-revert excepted;
+  `GET /api/job-drift`, restore through the save path or accept, a health
+  check and a Security page card (#748).
+- SLSA provenance: every git build gets an in-toto SLSA v1 statement
+  (repository, ref, commit, builder, the sha256 of its Dockerfile or
+  Railpack plan, build argument and secret names, platforms, times)
+  attached as a cosign attestation and signed with the project's key when
+  it signs builds; `signatures.require_provenance` checks it on deploy;
+  `GET /api/apps/{id}/builds/{build}/provenance`, a Provenance dialog on
+  the Builds tab and a Security checklist item (#749).
+
 ## [0.46.0] - 2026-12-25
 
 See before you save and find things faster: a review of what a save will
