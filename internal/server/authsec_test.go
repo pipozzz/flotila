@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -348,5 +349,45 @@ func TestSensitiveRouteRoles(t *testing.T) {
 				t.Errorf("%s: %s in an admin area", k, r.Role)
 			}
 		}
+	}
+}
+
+// TestSCIMKeepsAnAdmin: SCIM may disable or delete an admin of its provider,
+// but never the last enabled admin.
+func TestSCIMKeepsAnAdmin(t *testing.T) {
+	s, _ := setupNomad(t)
+	p := &store.SSOProvider{Name: "corp", Kind: "oidc"}
+	s.store.PutUser(&auth.User{Name: "ada", Role: auth.Admin, SCIM: "corp", Created: time.Now()})
+	s.store.PutUser(&auth.User{Name: "bob", Role: auth.Admin, SCIM: "corp", Created: time.Now()})
+	s.store.PutUser(&auth.User{Name: "off", Role: auth.Admin, Disabled: true, Created: time.Now()})
+	deactivate := func(name string) error {
+		r := httptest.NewRequest("PATCH", "/api/scim/corp/v2/Users/"+name,
+			strings.NewReader(`{"Operations":[{"op":"replace","path":"active","value":false}]}`))
+		r.SetPathValue("id", name)
+		return s.scimPatchUser(httptest.NewRecorder(), r, p)
+	}
+	del := func(name string) error {
+		r := httptest.NewRequest("DELETE", "/api/scim/corp/v2/Users/"+name, nil)
+		r.SetPathValue("id", name)
+		return s.scimDeleteUser(httptest.NewRecorder(), r, p)
+	}
+	if err := deactivate("ada"); err != nil {
+		t.Fatalf("disabling one of two admins: %v", err)
+	}
+	if u, _ := s.store.GetUser("ada"); !u.Disabled {
+		t.Fatal("ada not disabled")
+	}
+	var se *scimError
+	if err := deactivate("bob"); !errors.As(err, &se) || se.status != 409 {
+		t.Fatalf("disabling the last enabled admin: %v", err)
+	}
+	if u, _ := s.store.GetUser("bob"); u.Disabled {
+		t.Fatal("the last enabled admin was disabled")
+	}
+	if err := del("bob"); !errors.As(err, &se) || se.status != 409 {
+		t.Fatalf("deleting the last enabled admin: %v", err)
+	}
+	if err := del("ada"); err != nil {
+		t.Fatalf("deleting a disabled admin: %v", err)
 	}
 }
