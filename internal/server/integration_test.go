@@ -12837,8 +12837,15 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 					t.Helper()
 					root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "write": write})
 				}
+				// Ready when both the console and insights answer: right
+				// after the start the entrypoint's temporary server can
+				// answer one and not the other (#778).
 				for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-					if st, _ := root.call("POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+					st, _ := root.call("POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "SELECT 1"})
+					if st == 200 {
+						st, _ = root.call("GET", "/api/dbs/"+id+"/insights", nil)
+					}
+					if st == 200 {
 						break
 					}
 					if time.Now().After(deadline) {
@@ -12849,8 +12856,9 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 				q("SELECT k FROM marker WHERE id = 1", false)
 				var v any
 				for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(2 * time.Second) {
-					v = root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
-					if strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
+					var st int
+					st, v = root.call("GET", "/api/dbs/"+id+"/insights", nil)
+					if st == 200 && strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
 						break
 					}
 					if time.Now().After(deadline) {
@@ -14863,8 +14871,19 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if res.StatusCode != 422 {
 			t.Fatalf("traversal: %d %s", res.StatusCode, b)
 		}
-		if _, err := groupExecErr(nc, id, "worker", "app", "test", "-e", "/tmp/escape.txt"); err == nil {
-			t.Fatal("the traversal entry was written outside /tmp/x")
+		// Judged by the printed answer, not the exec's exit code (#778).
+		for i := 0; ; i++ {
+			out, err := groupExecErr(nc, id, "worker", "app", "sh", "-c", "if test -e /tmp/escape.txt; then echo present; else echo absent; fi")
+			if out == "present" {
+				t.Fatal("the traversal entry was written outside /tmp/x")
+			}
+			if out == "absent" {
+				break
+			}
+			if i == 4 {
+				t.Fatalf("checking for the traversal entry: %q %v", out, err)
+			}
+			time.Sleep(2 * time.Second)
 		}
 		// Another project's deployer: 403.
 		root.must(200, "PUT", "/api/users/itcpdep", map[string]any{"role": "deployer", "projects": []string{"itnone"}})
@@ -18637,12 +18656,19 @@ envVarGroups:
 		if ex := fmt.Sprint(doc); strings.Contains(ex, "s3cretq") || !strings.Contains(ex, "Q:<nil>") {
 			t.Fatalf("export %v", ex)
 		}
-		// The task gets the service's value over the app's.
+		// The task gets the service's value over the app's: in the
+		// instances of the job version the restore produced, once its
+		// deployment is healthy (#778).
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitHealthy(t, root, "apps", id, *job.Version)
 		var last any
 		for deadline, seen := time.Now().Add(2*time.Minute), false; !seen; time.Sleep(2 * time.Second) {
 			stubs, _, _ := nc.Jobs().Allocations(id, false, nil)
 			for _, al := range stubs {
-				if al.ClientStatus == "running" && al.TaskGroup == "b" {
+				if al.ClientStatus == "running" && al.TaskGroup == "b" && al.JobVersion >= *job.Version {
 					_, last = root.call("GET", "/api/apps/"+id+"/logs?alloc="+al.ID[:8], nil)
 					seen = seen || strings.Contains(fmt.Sprint(last), "a=svc q=s3cretq r=")
 				}
