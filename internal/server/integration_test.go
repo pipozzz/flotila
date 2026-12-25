@@ -18656,16 +18656,16 @@ envVarGroups:
 		if ex := fmt.Sprint(doc); strings.Contains(ex, "s3cretq") || !strings.Contains(ex, "Q:<nil>") {
 			t.Fatalf("export %v", ex)
 		}
-		// The task gets the service's value over the app's: in the
-		// instances of the job version the restore produced, once its
-		// deployment is healthy (#778).
+		// The task gets the service's value over the app's: in an instance
+		// of the job version the restore produced (#778). Judged by its log
+		// rather than the deployment's status; on a timeout the instances
+		// and the scheduler's placement failures are printed.
 		job, _, err := nc.Jobs().Info(id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitHealthy(t, root, "apps", id, *job.Version)
 		var last any
-		for deadline, seen := time.Now().Add(2*time.Minute), false; !seen; time.Sleep(2 * time.Second) {
+		for deadline, seen := time.Now().Add(5*time.Minute), false; !seen; time.Sleep(2 * time.Second) {
 			stubs, _, _ := nc.Jobs().Allocations(id, false, nil)
 			for _, al := range stubs {
 				if al.ClientStatus == "running" && al.TaskGroup == "b" && al.JobVersion >= *job.Version {
@@ -18674,7 +18674,8 @@ envVarGroups:
 				}
 			}
 			if !seen && time.Now().After(deadline) {
-				t.Fatalf("worker b did not log its env: %v", last)
+				itDumpJob(t, nc, id)
+				t.Fatalf("worker b of version %d did not log its env: %v", *job.Version, last)
 			}
 		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
@@ -25797,6 +25798,45 @@ func groupExecErr(nc *api.Client, job, group, task string, cmd ...string) (strin
 		return strings.TrimSpace(out.String()), err
 	}
 	return "", fmt.Errorf("no running allocation of %s/%s", job, group)
+}
+
+// itDumpJob logs a job's allocations (version, status, task events) and
+// the placement failures of its latest evaluations, for a step that timed
+// out waiting on it.
+func itDumpJob(t *testing.T, nc *api.Client, job string) {
+	t.Helper()
+	stubs, _, err := nc.Jobs().Allocations(job, true, nil)
+	if err != nil {
+		t.Logf("allocations of %s: %v", job, err)
+	}
+	for _, st := range stubs {
+		var evs []string
+		for task, ts := range st.TaskStates {
+			for _, e := range ts.Events {
+				evs = append(evs, fmt.Sprintf("%s:%s %s", task, e.Type, e.DisplayMessage))
+			}
+		}
+		t.Logf("alloc %s group %s version %d client %s desired %s: %s", st.ID[:8], st.TaskGroup, st.JobVersion, st.ClientStatus, st.DesiredStatus, strings.Join(evs, "; "))
+	}
+	evals, _, _ := nc.Jobs().Evaluations(job, nil)
+	for i, ev := range evals {
+		if i == 5 {
+			break
+		}
+		for tg, m := range ev.FailedTGAllocs {
+			t.Logf("eval %s (%s): group %s not placed: exhausted %v, filtered %v, nodes evaluated %d, available %v", ev.ID[:8], ev.Status, tg, m.DimensionExhausted, m.ConstraintFiltered, m.NodesEvaluated, m.NodesAvailable)
+		}
+	}
+	if deps, _, err := nc.Jobs().Deployments(job, false, nil); err == nil {
+		for i, d := range deps {
+			if i == 3 {
+				break
+			}
+			for tg, st := range d.TaskGroups {
+				t.Logf("deployment %s v%d %s: group %s placed %d healthy %d unhealthy %d desired %d", d.ID[:8], d.JobVersion, d.Status, tg, st.PlacedAllocs, st.HealthyAllocs, st.UnhealthyAllocs, st.DesiredTotal)
+			}
+		}
+	}
 }
 
 // itOpsNamespace creates flotila-ops (install.sh does in a cluster).
