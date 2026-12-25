@@ -7,6 +7,7 @@
   // Create or edit a database. Engine and name are fixed after creation.
   import Icon from '../components/Icon.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
+  import ShowAsCode from '../components/ShowAsCode.svelte'
   import DraftBanner from '../components/DraftBanner.svelte'
   import { useDraft } from '../lib/drafts.svelte.js'
   import Field from '../components/form/Field.svelte'
@@ -253,15 +254,7 @@
   })
   const err = (k) => (tried ? errors[k] ?? '' : '')
 
-  async function save(ev) {
-    ev?.preventDefault()
-    tried = true; serverError = ''
-    if (Object.keys(errors).length) {
-      // Unfold the groups holding an error, then scroll to the first one.
-      for (const [g, keys] of Object.entries(dbErrKeys)) if (keys.some((k) => errors[k])) dbOpen[g] = true
-      tick().then(() => document.querySelector('[aria-invalid="true"], p.text-bad, [id$="-err"]')?.scrollIntoView({ block: 'center', behavior: smooth() }))
-      return
-    }
+  function dbBody() {
     const b = { kind }
     if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
     if (version.trim()) b.version = version.trim()
@@ -284,6 +277,19 @@
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(+keepWeekly ? { keep_weekly: +keepWeekly } : {}), ...(+keepMonthly ? { keep_monthly: +keepMonthly } : {}), ...(copyOn ? { copy: true } : {}), ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
+    return b
+  }
+
+  async function save(ev) {
+    ev?.preventDefault()
+    tried = true; serverError = ''
+    if (Object.keys(errors).length) {
+      // Unfold the groups holding an error, then scroll to the first one.
+      for (const [g, keys] of Object.entries(dbErrKeys)) if (keys.some((k) => errors[k])) dbOpen[g] = true
+      tick().then(() => document.querySelector('[aria-invalid="true"], p.text-bad, [id$="-err"]')?.scrollIntoView({ block: 'center', behavior: smooth() }))
+      return
+    }
+    const b = dbBody()
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
     try {
@@ -841,6 +847,7 @@
   </section>
 
   <div class="mt-6 flex items-center justify-end gap-2">
+    <ShowAsCode kind="database" id={() => id ?? `${where.project}--${where.environment}--${name}`} spec={dbBody} class="btn-ghost mr-auto" />
     <a href={back} class="btn-ghost">Cancel</a>
     <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{linking ? 'Linking apps…' : saving ? 'Saving…' : editing ? 'Save' : dbKind[kind]?.service ? 'Create service' : 'Create database'}</button>
   </div>

@@ -561,6 +561,52 @@ the page scrolls to the field, focuses it and highlights it briefly.
 The groups' headers are buttons with `aria-expanded`, so they work with
 the keyboard and screen readers.
 
+## Show as code
+
+Clicked through a form once and want to script it? **Show as code** at
+the bottom of the app, database, new project, env group, alert rule and
+uptime check forms (and in the "⋯" menu of the app and database pages,
+for the saved record) opens a dialog with what the form describes in up
+to four forms, each with a copy button:
+
+- **flotila.yaml**: the shape [`flotila export`](/guide/as-code) writes,
+  with the project's own settings around the record, so
+  `flotila apply -f flotila.yaml` changes only what the form changes
+  (apps, databases and env groups the file leaves out are kept unless you
+  pass `-prune`). **Edit and plan…** opens it on the plan page, unless
+  the file has `${NAME}` placeholders or `$${` escapes (a literal `${`
+  in a value), which only the CLI reads.
+- **CLI**: the `flotila plan` / `flotila apply` commands for that file,
+  plus `flotila env set` lines where a variable can be changed alone.
+- **curl**: the API request (`PUT` to the record's route) with
+  `$FLOTILA_URL` and `$FLOTILA_TOKEN`, never a real token.
+- **Terraform**: a resource of the
+  [Terraform provider](/guide/as-code#terraform) (`flotila_app`,
+  `flotila_database`, `flotila_project`, `flotila_env_group`). Nested
+  blocks use the API's field names; settings the provider does not have
+  (an app's release command and cron entries) are named in a note.
+
+Alert rules and uptime checks are not part of `flotila.yaml`, the CLI or
+the provider: their dialog shows the API request only.
+
+**Secret values are never printed.** In `flotila.yaml` an env value
+becomes `${NAME}`, which the CLI reads from its environment (the CLI tab
+lists the `export NAME='<set me>'` lines); a saved value, or one the form
+keeps, is `null` (keep the current value). The curl request leaves saved
+and kept values out (a save without them keeps them) and has `<set me>`
+for new ones; Terraform has a `sensitive` variable for every key, since the
+provider sends the whole map. A value that is only a
+reference (<code v-pre>${{db.URL}}</code>, <code v-pre>${{secret:vault:path#key}}</code>) is kept as it is.
+A typed basic auth password is a secret like an env value (a stored one
+is its hash); secret config file contents,
+secret header values and secret request bodies of checks, git tokens and
+heartbeat tokens are left out (a save without them keeps the stored ones).
+
+The dialog is rendered by the server, `POST /api/as-code` (deployer, changes
+nothing): `{"kind": "app", "id": "shop--production--web"}` for the saved
+record, or with `"spec"` the form's body; see the
+[API reference](/reference/api).
+
 ## Review before saving
 
 Saving an existing app from its edit form first shows **Review changes**:

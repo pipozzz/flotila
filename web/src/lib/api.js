@@ -636,6 +636,7 @@ export const api = {
   // Projects as code. Export: YAML text (or JSON with format "json"). Plan and
   // apply take the file as is; apply runs only the plan it names (409 if the
   // state changed since) and stops at the first failing change (422, same shape).
+  asCode: (body) => req('POST', '/api/as-code', body), // a form's record as flotila.yaml, CLI, curl, Terraform
   exportProject: (p, format) => req('GET', `/api/projects/${enc(p)}/export${format === 'json' ? '?format=json' : ''}`, undefined, { raw: true }).then((r) => r.text()),
   plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),

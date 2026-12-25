@@ -51,6 +51,7 @@
   import PreviewData from '../components/PreviewData.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import SaveTemplate from '../components/SaveTemplate.svelte'
+  import ShowAsCode from '../components/ShowAsCode.svelte'
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
   import BuildExplain from '../components/BuildExplain.svelte'
@@ -70,6 +71,7 @@
   let { id, tab, note: noteFocus = '' } = $props()
   let templateOpen = $state(false)
   let cloneOpen = $state(false)
+  let codeOpen = $state(false)
   let pauseOpen = $state(false)
   let pauseCron = $state(false)
   let envImportOpen = $state(false)
@@ -273,6 +275,7 @@
     { separator: true },
     can.deploy(id) && { label: 'Clone…', icon: 'copy', title: 'Copy this app into another environment or project', onclick: () => (cloneOpen = true) },
     { label: 'Save as template…', icon: 'template', title: 'Make a template of this app and its databases', onclick: () => (templateOpen = true) },
+    can.deploy(id) && { label: 'Show as code…', icon: 'code', dialog: true, title: 'flotila.yaml, CLI, curl and Terraform for this app', onclick: () => (codeOpen = true) },
     { label: 'Export definition (JSON)', icon: 'download', onclick: exportJSON },
   ] : [])
   const pausedCounts = $derived(Object.entries(app?.paused_counts ?? {}).map(([s, n]) => `${s} ${n}`).join(', '))
@@ -765,6 +768,7 @@
 
 {#if app}<EnvImport bind:open={envImportOpen} target={{ app: id, ...(envImportService ? { service: envImportService } : {}) }} label={envImportService ? `${app.name} / ${envImportService}` : app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
+{#if app}<ShowAsCode kind="app" {id} button={false} bind:open={codeOpen} />{/if}
 {#if app}<CloneApp {id} {app} envKeys={detail?.env_keys ?? []} bind:open={cloneOpen} />{/if}
 
 <Modal bind:open={redeployOpen} title="Redeploy {app?.name}?">

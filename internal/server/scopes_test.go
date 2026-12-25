@@ -66,7 +66,7 @@ func TestRouteScopes(t *testing.T) {
 		if !strings.HasPrefix(p, "GET ") && sc == scopeRead {
 			switch p {
 			case "POST /api/plan", "POST /api/import/compose", "POST /api/import/docker-run", "POST /api/import/heroku", "POST /api/import/render", "POST /api/import/kubernetes", "POST /api/projects/{project}/signatures/verify",
-				"POST /api/apps/{name}/template", "POST /api/watches/{name}/check", "POST /api/seal",
+				"POST /api/apps/{name}/template", "POST /api/watches/{name}/check", "POST /api/seal", "POST /api/as-code",
 				"POST /api/me/inbox/read": // a read receipt of the caller's own inbox
 			default:
 				t.Errorf("%s changes something but has scope read", p)

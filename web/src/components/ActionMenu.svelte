@@ -6,7 +6,7 @@
   // the focus back on the button, Tab or a click outside just closes.
   //
   // items: [{ label, icon?, onclick?, href?, target?, title?, danger?,
-  //           disabled? }], or { separator: true }; falsy entries are skipped,
+  //           disabled?, dialog? (opens a dialog: aria-haspopup) }], or { separator: true }; falsy entries are skipped,
   // so a list can say `cond && {...}`.
   import Icon from './Icon.svelte'
 
@@ -87,7 +87,7 @@
           </a>
         {:else}
           <button bind:this={els[i]} type="button" role="menuitem" tabindex="-1" title={it.title}
-            aria-disabled={it.disabled ? 'true' : undefined} onclick={(e) => pick(e, it)}
+            aria-disabled={it.disabled ? 'true' : undefined} aria-haspopup={it.dialog ? 'dialog' : undefined} aria-expanded={it.dialog ? 'false' : undefined} onclick={(e) => pick(e, it)}
             class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] outline-none hover:bg-surface-2 focus:bg-surface-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 {it.danger ? 'text-bad' : 'text-ink'}">
             {#if it.icon}<Icon name={it.icon} class="size-3.5 shrink-0 {it.danger ? '' : 'text-muted'}" />{/if}<span class="flex-1">{it.label}</span>
           </button>

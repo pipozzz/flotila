@@ -2,6 +2,7 @@
   // Create or edit an uptime check (modal). onsaved(check) after a save.
   import { untrack } from 'svelte'
   import Modal from './Modal.svelte'
+  import ShowAsCode from './ShowAsCode.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
   import CheckSteps, { blankStep, fromSteps, toSteps, stepErrors, sensitive } from './CheckSteps.svelte'
@@ -81,12 +82,7 @@
     return e
   })
 
-  async function save(ev) {
-    ev.preventDefault()
-    tried = true
-    if (Object.keys(errs).length) return
-    saving = true
-    const id = check?.id ?? `${f.project}--${f.name}`
+  function checkBody() {
     const body = f.type === 'heartbeat'
       ? { type: 'heartbeat', interval_seconds: +f.interval, grace_seconds: +f.grace, paused: f.paused }
       : { type: f.type, target: f.target.trim(), interval_seconds: +f.interval, timeout_seconds: +f.timeout, paused: f.paused }
@@ -96,6 +92,16 @@
     if (f.type === 'http-steps') { delete body.target; body.steps = toSteps(f.steps) }
     if (f.type === 'dns') body.dns = { record: f.dns.record, resolver: f.dns.resolver.trim(), values: dnsValues, match: f.dns.match }
     if (https) Object.assign(body, { ignore_tls: f.ignoreTLS, cert_expiry_days: +f.certDays })
+    return body
+  }
+
+  async function save(ev) {
+    ev.preventDefault()
+    tried = true
+    if (Object.keys(errs).length) return
+    saving = true
+    const id = check?.id ?? `${f.project}--${f.name}`
+    const body = checkBody()
     try {
       const c = await api.putCheck(id, body)
       draft.clear()
@@ -278,6 +284,7 @@
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-outline" onclick={() => (open = false)}>Cancel</button>
+    <ShowAsCode kind="check" id={() => check?.id ?? `${f.project}--${f.name}`} spec={checkBody} class="btn-ghost mr-auto" />
     <button type="submit" form="check-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : check ? 'Save' : 'Add check'}</button>
   {/snippet}
 </Modal>

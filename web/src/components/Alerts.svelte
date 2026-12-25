@@ -4,6 +4,7 @@
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import ShowAsCode from './ShowAsCode.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
   import RunbookLink from './RunbookLink.svelte'
@@ -119,11 +120,7 @@
   // A rule's runbook in the table: notes as written, a URL by its host.
   const rbShort = (v) => { if (v.startsWith('notes')) return v; try { return new URL(v).host } catch { return v } }
   const toggleChan = (c) => (ed.channels = ed.channels.includes(c) ? ed.channels.filter((x) => x !== c) : [...ed.channels, c])
-  async function save(ev) {
-    ev?.preventDefault()
-    tried = true
-    if (Object.keys(errs).length) return
-    saving = true
+  function ruleBody() {
     const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels, escalation: ed.escalation, runbook: ed.runbook.trim() }
     if (edKind.unit) body.threshold = +ed.threshold
     if (ed.kind === 'metric') {
@@ -135,6 +132,14 @@
     if (edKind.scoped) Object.assign(body, { project: ed.project, environment: ed.environment, app: ed.app })
     if (ed.kind === 'volume_high' && ed.growth) body.growth = true
     if (ed.kind === 'log_match') body.log = { text: ed.logText.trim(), level: ed.logLevel, service: ed.logService.trim(), window_seconds: Math.round(+ed.logWindow * 60) }
+    return body
+  }
+  async function save(ev) {
+    ev?.preventDefault()
+    tried = true
+    if (Object.keys(errs).length) return
+    saving = true
+    const body = ruleBody()
     try {
       await api.putAlertRule(ed.name, body)
       toast(ed.isNew ? `Rule ${ed.name} added` : `Saved ${ed.name}`)
@@ -392,6 +397,7 @@
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
+    {#if ed}<ShowAsCode kind="alert_rule" id={() => ed.name} spec={ruleBody} class="btn-ghost mr-auto" />{/if}
     <button type="submit" form="rule-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : ed?.isNew ? 'Add rule' : 'Save'}</button>
   {/snippet}
 </Modal>

@@ -2,6 +2,7 @@
   // New project (admin): name, environments, description.
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import ShowAsCode from './ShowAsCode.svelte'
   import Field from './form/Field.svelte'
   import TagInput from './form/TagInput.svelte'
   import { api } from '../lib/api.js'
@@ -54,6 +55,7 @@
     </form>
   {/snippet}
   {#snippet footer()}
+    <ShowAsCode kind="project" id={() => name} spec={() => ({ description: desc.trim(), environments: envs })} class="btn-ghost mr-auto" />
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="submit" form="np-form" class="btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
   {/snippet}
