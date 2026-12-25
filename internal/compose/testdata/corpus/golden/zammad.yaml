@@ -11,25 +11,31 @@
 # - zammad-backup: user 0:0 dropped: user: not root (an image that runs as root does so without user)
 # - zammad-backup: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-backup: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-backup: POSTGRESQL_USER="zammad" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "zammad" a database user (flotila db users) and set it in the app
 # - zammad-elasticsearch: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-init: domains ${virtual_host} dropped: no HTTP port found (set port)
 # - zammad-init: user 0:0 dropped: user: not root (an image that runs as root does so without user)
 # - zammad-init: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-init: restart: on-failure: flotila restarts a service whenever it exits
 # - zammad-init: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-init: POSTGRESQL_USER="zammad" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "zammad" a database user (flotila db users) and set it in the app
 # - zammad-memcached: healthcheck: an instance is restarted after 5 failed checks in a row (Docker only marks it unhealthy)
 # - zammad-nginx: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-nginx: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-nginx: POSTGRESQL_USER="zammad" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "zammad" a database user (flotila db users) and set it in the app
 # - zammad-railsserver: domains ${virtual_host} dropped: no HTTP port found (set port)
 # - zammad-railsserver: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - zammad-railsserver: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-railsserver: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-railsserver: POSTGRESQL_USER="zammad" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "zammad" a database user (flotila db users) and set it in the app
 # - zammad-scheduler: domains ${virtual_host} dropped: no HTTP port found (set port)
 # - zammad-scheduler: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-scheduler: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-scheduler: POSTGRESQL_USER="zammad" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "zammad" a database user (flotila db users) and set it in the app
 # - zammad-websocket: domains ${virtual_host} dropped: no HTTP port found (set port)
 # - zammad-websocket: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-websocket: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-websocket: POSTGRESQL_USER="zammad" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "zammad" a database user (flotila db users) and set it in the app
 # - zammad-memcached: port 11211 taken from zammad-backup's MEMCACHE_SERVERS (the service has no ports): reachable inside the cluster only, with a TCP check
 # - zammad-nginx, zammad-backup, zammad-init, zammad-railsserver, zammad-scheduler, zammad-websocket share the image and env: one app zammad-nginx with services web, zammad-backup, zammad-init, zammad-railsserver, zammad-scheduler, zammad-websocket
 # - zammad-nginx: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
@@ -95,6 +101,7 @@ environments:
               host: POSTGRESQL_HOST
               password: POSTGRESQL_PASS
               port: POSTGRESQL_PORT
+              user: POSTGRESQL_USER
           - db: zammad-redis
         env:
           AUTOWIZARD_JSON: ${AUTOWIZARD_JSON}
@@ -118,7 +125,6 @@ environments:
           NGINX_SERVER_SCHEME: ${NGINX_SERVER_SCHEME}
           POSTGRESQL_DB_CREATE: "false"
           POSTGRESQL_OPTIONS: ?pool=50
-          POSTGRESQL_USER: zammad
           RAILS_TRUSTED_PROXIES: ${RAILS_TRUSTED_PROXIES}
           REDIS_PASSWORD: ${REDIS_PASSWORD}
           REDIS_SENTINELS: ${REDIS_SENTINELS}

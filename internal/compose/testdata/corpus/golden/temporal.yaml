@@ -5,7 +5,6 @@
 # - temporal: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - temporal: bind mounts ./dynamicconfig became empty flotila volumes: copy the data in yourself
 # - temporal: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
-# - temporal: POSTGRES_SEEDS="postgresql" mentions the database postgresql but was not converted: flotila databases have their own address; use a link (env or env_parts)
 # - temporal-admin-tools: the image name has a placeholder (temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION})
 # - temporal-ui: the image name has a placeholder (temporalio/ui:${TEMPORAL_UI_VERSION})
 # - temporal-ui: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
@@ -25,13 +24,13 @@ environments:
         databases:
           - db: postgresql
             env_parts:
+              host: POSTGRES_SEEDS
               password: POSTGRES_PWD
+              port: DB_PORT
               user: POSTGRES_USER
         env:
           DB: postgres12
-          DB_PORT: "5432"
           DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
-          POSTGRES_SEEDS: postgresql
           TEMPORAL_ADDRESS: ${{temporal.web.HOSTPORT}}
           TEMPORAL_CLI_ADDRESS: ${{temporal.web.HOSTPORT}}
         image: temporalio/auto-setup:${TEMPORAL_VERSION}

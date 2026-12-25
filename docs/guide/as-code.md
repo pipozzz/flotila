@@ -243,6 +243,7 @@ that shows:
 | `depends_on`, healthchecks, resources, container options; a service without `ports`/`expose` gets the port other services' URLs use (`http://backend:8000`), with a TCP check | Services without ports that nothing points at by URL: give them a port if others reach them |
 | URLs of other services as service addresses | Another project's database image (Immich's or Supabase's postgres): flotila runs its own, without what that image adds |
 | `${VAR}` placeholders for flotila plan | Database init scripts and `command` flags; host networking, devices, the Docker socket |
+| A distributed MinIO (`minio1`..`minioN`, one image and command) as one s3 service | Roles a database's init script makes (Supabase's `authenticator`, a custom `DB_USER`): the link uses flotila's user; give the link a `role` or add a [database user](/guide/databases) |
 
 ## From a docker run command
 
