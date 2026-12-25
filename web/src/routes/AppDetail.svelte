@@ -53,6 +53,7 @@
   import SaveTemplate from '../components/SaveTemplate.svelte'
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
+  import BuildProvenance from '../components/BuildProvenance.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
   import DeployProgress from '../components/DeployProgress.svelte'
@@ -149,6 +150,7 @@
   let openBuild = $state(null)
   let buildLog = $state([])
   let busy = $state(false)
+  let provBuild = $state(null) // the build whose provenance dialog is open
   const loadBuilds = () => api.builds(id).then((b) => (builds = b)).catch(() => {})
   $effect(() => {
     if (!hasSource) return
@@ -474,6 +476,10 @@
                     {#if b.status === 'skipped'}<span class="block text-[11.5px] text-faint" title={b.reason}>Skipped: no change under the watch paths</span>{/if}
                   </span>
                 </button>
+                {#if b.provenance}
+                  <button type="button" class="chip h-7 {b.provenance === 'signed' ? 'text-ok' : b.provenance === 'failed' ? 'text-bad' : 'text-muted'}" onclick={() => (provBuild = b.id)}
+                    title="SLSA build provenance attached to the image: {b.provenance}" aria-label="Provenance of build #{b.id} ({b.provenance})"><Icon name="shield" class="size-3" />{b.provenance === 'signed' ? 'Provenance' : b.provenance === 'failed' ? 'No provenance' : 'Unsigned'}</button>
+                {/if}
                 {#if b.status === 'succeeded' && !b.deployed && can.deploy(id)}
                   <button type="button" class="btn-outline h-7 px-2 text-[12px]" onclick={() => { deployB = b; deployOpen = true }}><Icon name="rotate" class="size-3" />Deploy</button>
                 {/if}
@@ -490,6 +496,7 @@
         </div>
       </div>
       {#if !follows}<BuildImages {id} class="mt-4" />{/if}
+      <BuildProvenance {id} bind:build={provBuild} />
     {:else if tab === 'config'}
       {#if app}
         <div class="grid gap-4 lg:grid-cols-2">
@@ -501,7 +508,7 @@
             <dl class="mt-3 space-y-2 text-[13px]">
               <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Image</dt><dd class="mono min-w-0 break-all">{app.image || '—'}</dd></div>
               {#if app.signature?.image === app.image}
-                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Signature</dt><dd class="min-w-0 text-[12.5px]"><span class="text-ok"><Icon name="shield" class="mr-1 inline size-3.5" />signed by <span class="mono">{app.signature.key}</span></span> <span class="text-faint">· runs pinned to</span> <span class="mono break-all">{app.signature.digest}</span></dd></div>
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Signature</dt><dd class="min-w-0 text-[12.5px]"><span class="text-ok"><Icon name="shield" class="mr-1 inline size-3.5" />signed by <span class="mono">{app.signature.key}</span></span> <span class="text-faint">· runs pinned to</span> <span class="mono break-all">{app.signature.digest}</span>{#if app.signature.provenance}<span class="block text-[12px] text-muted">SLSA provenance signed by <span class="mono">{app.signature.provenance.key}</span>{#if app.signature.provenance.commit}: commit <span class="mono">{app.signature.provenance.commit.slice(0, 12)}</span>{/if}</span>{/if}</dd></div>
               {/if}
               {#if follows}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builds of</dt><dd class="min-w-0"><a class="mono text-accent hover:underline" href={href.app(follows)}>{follows.replaceAll('--', '/')}</a> <span class="block text-[12px] text-faint">Each successful build of that app is deployed here too.</span></dd></div>

@@ -103,6 +103,7 @@ func (s *Server) removeBuilds(name string) error {
 	s.store.DeleteSkippedBuilds(name)
 	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
 	s.nomad.Variables().Delete(render.BuildSecretsPath(name), sysW)
+	s.store.PutVar("default", provenancePath(name), nil)
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
 	return err
 }
@@ -165,10 +166,13 @@ type buildView struct {
 	// started) and when it ended.
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
-	allocID  string
-	logs     []string // the last log lines (progress.go)
-	config   string   // the repository config file the build printed
-	version  uint64   // of the build job: the order builds were started in
+	// Provenance: the build's SLSA provenance attestation: "signed"
+	// (with the project's key), "unsigned", "failed" or "" (none).
+	Provenance string `json:"provenance,omitempty"`
+	allocID    string
+	logs       []string // the last log lines (progress.go)
+	config     string   // the repository config file the build printed
+	version    uint64   // of the build job: the order builds were started in
 }
 
 // builds lists builds newest first, from the build job's version history.
@@ -269,6 +273,16 @@ func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("builds: skipped", "app", r.PathValue("name"), "err", err)
 	}
+	if a, err := s.store.Get(r.PathValue("name")); err == nil {
+		if owner := s.buildOwner(a); owner != nil {
+			recs := s.provenanceRecords(owner.ID)
+			for i := range bs {
+				if rec, ok := recs[bs[i].ID]; ok {
+					bs[i].Provenance = rec.state()
+				}
+			}
+		}
+	}
 	bs = withSkipped(bs, skipped)
 	if bs == nil {
 		bs = []buildView{}
@@ -364,6 +378,9 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A build from before provenance (or whose attestation failed) gets
+	// one now, so require_provenance can pass.
+	s.attestBuild(r.Context(), s.buildOwner(a), *target)
 	if err := s.prepareBuild(r.Context(), a, target.Image); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -593,6 +610,13 @@ func (s *Server) reconcileOnce() {
 			continue // deployed when the freeze ends
 		}
 		s.recordCommit(a.ID, buildID, image, built.ID) // lead time (dora.go)
+		if src := s.buildOwner(a); src != nil {        // SLSA provenance, once per build (provenance.go)
+			b := buildView{ID: buildID, Ref: job.Meta["flotila.ref"], Image: image, allocID: built.ID, Cache: job.Meta["flotila.cache"]}
+			if job.SubmitTime != nil {
+				b.Started = time.Unix(0, *job.SubmitTime).UTC()
+			}
+			s.attestBuild(context.Background(), src, b)
+		}
 		if s.holdBuild(a, buildID) {
 			// Protected environment: the deploy waits for an approval;
 			// the build counts as acted on, so it is held only once.

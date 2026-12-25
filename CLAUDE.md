@@ -544,7 +544,16 @@ putApp and a build's deploy, images pinned to the verified digest
 `internal/cosign`, `registry/oci.go` with the fake `registry/regtest`,
 `server/signatures.go`, docs/guide/signatures.md; keyless Sigstore
 identities: TUF trust root, Fulcio and Rekor checks on the stdlib,
-`internal/sigstore`, `server/sigstore.go`); platform health checks (Raft, versions, nodes, disk, clocks, edge,
+`internal/sigstore`, `server/sigstore.go`; SLSA v1 provenance of every git
+build (#749): an in-toto statement (repository, ref, commit, builder + its
+input's sha256 printed as `render.BuildInputMark`, build arg/secret names
+only, platforms, BuildKit attestation manifests) attached by the reconciler
+before the deploy as a cosign attestation (`.att`, DSSE, `cosign.Attest`),
+signed with the project key when `sign_builds`, a record per build in
+`flotila/provenance/<app>`; `signatures.require_provenance` verifies it in
+`verifyImage`; `GET /api/apps/{id}/builds/{build}/provenance`, Builds tab
+dialog, checklist `image_provenance`; `internal/provenance`,
+`cosign/attest.go`, `server/provenance.go`, `BuildProvenance.svelte`); platform health checks (Raft, versions, nodes, disk, clocks, edge,
 certificates, backups, drills, components, registry, token, admins' 2FA,
 schema; `GET /api/health/checks`, `flotila doctor`, hourly run with
 `health_check_failed`, `server/health.go`, Health card on the Cluster

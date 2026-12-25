@@ -152,6 +152,7 @@ type signaturesModel struct {
 	Require      types.Bool      `tfsdk:"require"`
 	Environments types.List      `tfsdk:"environments"`
 	SignBuilds   types.Bool      `tfsdk:"sign_builds"`
+	Provenance   types.Bool      `tfsdk:"require_provenance"`
 	Keys         []keyModel      `tfsdk:"keys"`
 	Identities   []identityModel `tfsdk:"identities"`
 }
@@ -272,6 +273,7 @@ type apiSignatures struct {
 	Require      bool     `json:"require"`
 	Environments []string `json:"environments,omitempty"`
 	SignBuilds   bool     `json:"sign_builds,omitempty"`
+	Provenance   bool     `json:"require_provenance,omitempty"`
 	Keys         []struct {
 		Name      string `json:"name"`
 		PublicKey string `json:"public_key"`
@@ -426,9 +428,10 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"signatures": schema.SingleNestedAttribute{Optional: true,
 				Description: "Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
 				Attributes: map[string]schema.Attribute{
-					"require":      schema.BoolAttribute{Required: true, Description: "Refuse deploys of unsigned or untrusted images."},
-					"environments": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Environments the requirement covers; omitted: all."},
-					"sign_builds":  schema.BoolAttribute{Optional: true, Description: "flotila signs the images it builds with the project's own key (trusted too)."},
+					"require":            schema.BoolAttribute{Required: true, Description: "Refuse deploys of unsigned or untrusted images."},
+					"environments":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Environments the requirement covers; omitted: all."},
+					"sign_builds":        schema.BoolAttribute{Optional: true, Description: "flotila signs the images it builds with the project's own key (trusted too)."},
+					"require_provenance": schema.BoolAttribute{Optional: true, Description: "Where signatures are required, images also need SLSA build provenance signed by a trusted key."},
 					"keys": schema.ListNestedAttribute{Optional: true, Description: "Trusted public keys (cosign.pub).",
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 							"name":       schema.StringAttribute{Required: true},
@@ -582,7 +585,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		b["policies"] = ps
 	}
 	if sg := m.Signatures; sg != nil {
-		sp := map[string]any{"require": sg.Require.ValueBool(), "sign_builds": sg.SignBuilds.ValueBool()}
+		sp := map[string]any{"require": sg.Require.ValueBool(), "sign_builds": sg.SignBuilds.ValueBool(), "require_provenance": sg.Provenance.ValueBool()}
 		if envs := strList(ctx, sg.Environments); len(envs) > 0 {
 			sp["environments"] = envs
 		}
@@ -840,12 +843,15 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			m.Signatures = nil
 		} else {
 			prior := *m.Signatures
-			sg := &signaturesModel{Require: types.BoolValue(p.Signatures.Require), Environments: prior.Environments, SignBuilds: prior.SignBuilds}
+			sg := &signaturesModel{Require: types.BoolValue(p.Signatures.Require), Environments: prior.Environments, SignBuilds: prior.SignBuilds, Provenance: prior.Provenance}
 			if len(p.Signatures.Environments) > 0 || !prior.Environments.IsNull() {
 				sg.Environments = listOf(p.Signatures.Environments, prior.Environments)
 			}
 			if p.Signatures.SignBuilds || !prior.SignBuilds.IsNull() {
 				sg.SignBuilds = types.BoolValue(p.Signatures.SignBuilds)
+			}
+			if p.Signatures.Provenance || !prior.Provenance.IsNull() {
+				sg.Provenance = types.BoolValue(p.Signatures.Provenance)
 			}
 			for i, k := range p.Signatures.Keys {
 				km := keyModel{Name: types.StringValue(k.Name), PublicKey: types.StringValue(k.PublicKey)}

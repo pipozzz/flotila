@@ -30,6 +30,11 @@ type SignaturePolicy struct {
 	SignBuilds bool `json:"sign_builds,omitempty"`
 	// PublicKey is the project's own signing key (set by flotila).
 	PublicKey string `json:"public_key,omitempty"`
+	// RequireProvenance: where signatures are required, the image also
+	// needs SLSA v1 provenance (an in-toto attestation) signed by a
+	// trusted key: flotila's builds with sign_builds, or a CI's
+	// `cosign attest --type slsaprovenance1`.
+	RequireProvenance bool `json:"require_provenance,omitempty"`
 }
 
 // TrustedKey is a named public key.
@@ -101,6 +106,12 @@ func (sp *SignaturePolicy) validate(envs []string) []error {
 			errs = append(errs, fmt.Errorf("signatures: identity subject %q: %v", id.Subject, err))
 		}
 	}
+	if sp.RequireProvenance && !sp.Require {
+		errs = append(errs, errors.New("signatures: require_provenance needs require"))
+	}
+	if sp.RequireProvenance && len(sp.Keys) == 0 && !sp.SignBuilds && sp.PublicKey == "" {
+		errs = append(errs, errors.New("signatures: require_provenance needs a trusted key or sign_builds (keyless attestations are not checked)"))
+	}
 	if sp.Require && len(sp.Keys) == 0 && len(sp.Identities) == 0 && !sp.SignBuilds && sp.PublicKey == "" {
 		errs = append(errs, errors.New("signatures: require needs a trusted key or identity, or sign_builds"))
 	}
@@ -118,6 +129,18 @@ type ImageCheck struct {
 	Issuer   string    `json:"issuer,omitempty"`
 	Checked  time.Time `json:"checked"`
 	Error    string    `json:"error,omitempty"`
+	// Provenance: the image's verified SLSA provenance (require_provenance).
+	Provenance *ProvenanceCheck `json:"provenance,omitempty"`
+}
+
+// ProvenanceCheck is a verified provenance attestation: the key that
+// signed it and the source it names.
+type ProvenanceCheck struct {
+	Key        string `json:"key"`
+	BuilderID  string `json:"builder_id,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Build      string `json:"build,omitempty"`
 }
 
 // ImageRef is the image a's tasks run: pinned to the verified digest

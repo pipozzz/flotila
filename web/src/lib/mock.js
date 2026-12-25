@@ -2190,11 +2190,31 @@ function buildsFor(id) {
   return (builds[id] ??= [
     { id: '8', ref: '4e1f0c9a2b7d5e3f6a8c1b0d9e2f4a6c8b1d3e5f', image: '', status: 'skipped', deployed: false,
       reason: 'no changed file matches source.watch_paths (2 files changed)', files: ['docs/deploy.md', 'services/web/src/app.ts'] },
-    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry' },
+    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry', provenance: 'signed' },
     { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
-    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh' },
+    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh', provenance: 'unsigned' },
     { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
   ])
+}
+
+// A build's SLSA provenance (GET /api/apps/{id}/builds/{build}/provenance).
+function provenanceMock(id, build) {
+  const b = buildsFor(id).find((x) => x.id === build)
+  if (!b) throw Object.assign(new Error('build not found'), { status: 404 })
+  if (!b.provenance) return { app: id, build, image: b.image, attested: false, signed: false, verified: false }
+  const signed = b.provenance === 'signed'
+  const digest = 'sha256:9c3f1a07e5b2d4c6a8f0e1d3b5c7a9e2f4b6d8c0a1e3f5b7d9c2e4a6b8d0f1c3'
+  const commit = '4e1f0c9a2b7d5e3f6a8c1b0d9e2f4a6c8b1d3e5f'
+  const started = new Date(Date.now() - 2 * 3600e3)
+  const summary = { subject: b.image.replace(/:[^/:]+$/, ''), digest, builder_id: 'https://flotila.dev/builder', build_type: 'https://flotila.dev/provenance/build/v1', build,
+    repository: 'https://github.com/acme/shop', ref: b.ref, commit, builder: 'dockerfile', dockerfile: 'Dockerfile', input_name: 'Dockerfile',
+    input_digest: 'sha256:0b7e5c3a1f9d8e6c4a2b0f1e3d5c7a9b8e6d4c2a0f1b3d5e7c9a8b6d4e2f0a1c', build_args: ['NODE_ENV', 'VERSION'], build_secrets: ['NPM_TOKEN'],
+    flotila_version: '0.45.0', started: started.toISOString(), finished: new Date(started.getTime() + 94e3).toISOString() }
+  const statement = { _type: 'https://in-toto.io/Statement/v1', subject: [{ name: summary.subject, digest: { sha256: digest.slice(7) } }], predicateType: 'https://slsa.dev/provenance/v1',
+    predicate: { buildDefinition: { buildType: summary.build_type, externalParameters: { source: { repository: summary.repository, ref: b.ref }, builder: 'dockerfile', dockerfile: 'Dockerfile', buildArgs: summary.build_args, buildSecrets: summary.build_secrets },
+      resolvedDependencies: [{ uri: 'git+' + summary.repository + '@' + b.ref, digest: { gitCommit: commit } }, { name: 'Dockerfile', digest: { sha256: summary.input_digest.slice(7) } }] },
+    runDetails: { builder: { id: summary.builder_id, version: { flotila: '0.45.0', buildkit: 'v0.18.2' } }, metadata: { invocationId: build, startedOn: summary.started, finishedOn: summary.finished } } } }
+  return { app: id, build, image: b.image, digest, attested: true, signed, verified: signed, ...(signed ? { key: 'flotila' } : {}), summary, statement }
 }
 
 // Build images (GET /api/apps/{id}/images): 26 builds of a git app, the
@@ -6591,6 +6611,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     ] }))
   }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/provenance$/))) return provenanceMock(decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/logs$/)))
     return new Response(['#1 [internal] load build definition from Dockerfile', '#2 [internal] load metadata for docker.io/library/node:24-alpine',
       '#5 [build 3/6] RUN npm ci', '#5 CACHED', '#8 [build 6/6] RUN npm run build', '✓ built in 9.81s',

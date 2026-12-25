@@ -127,7 +127,17 @@ func (s *Server) verifyImage(ctx context.Context, project string, sp *app.Signat
 	if err != nil {
 		return nil, err
 	}
-	return &app.ImageCheck{Image: image, Digest: v.Digest, Key: v.Key, Identity: v.Identity, Issuer: v.Issuer, Checked: time.Now().UTC()}, nil
+	c := &app.ImageCheck{Image: image, Digest: v.Digest, Key: v.Key, Identity: v.Identity, Issuer: v.Issuer, Checked: time.Now().UTC()}
+	if sp.RequireProvenance {
+		// SLSA provenance of the same digest, signed by a trusted key
+		// (provenance.go).
+		pc, err := s.verifyProvenance(ctx, image, v.Digest, keys)
+		if err != nil {
+			return nil, fmt.Errorf("provenance required: %w", err)
+		}
+		c.Provenance = pc
+	}
+	return c, nil
 }
 
 // signBuild signs an image flotila built for a's project with the
@@ -220,5 +230,5 @@ func (s *Server) verifySignature(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"image": body.Image, "verified": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"image": body.Image, "verified": true, "digest": c.Digest, "key": c.Key, "identity": c.Identity, "issuer": c.Issuer})
+	writeJSON(w, map[string]any{"image": body.Image, "verified": true, "digest": c.Digest, "key": c.Key, "identity": c.Identity, "issuer": c.Issuer, "provenance": c.Provenance})
 }

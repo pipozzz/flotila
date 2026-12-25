@@ -789,6 +789,10 @@ const (
 	// (Unix seconds), for lead time (server/dora.go).
 	CommitTimeMark = "flotila-commit-time: "
 	RepoConfigNone = "flotila-config-none"
+	// BuildInputMark starts the build log line naming the builder and the
+	// sha256 of its input (the Dockerfile or Railpack's plan), for the
+	// build's provenance (server/provenance.go).
+	BuildInputMark = "flotila-build-input: "
 )
 
 // Railpack builds apps without a Dockerfile: the CLI (checksum-pinned
@@ -862,12 +866,14 @@ SECRET=""
 %[14]sif [ "$B" = static ]; then
   mkdir "$W/static"
   echo '%[11]s' | base64 -d > "$W/static/Dockerfile"
+  echo "%[16]sstatic $(sha256sum "$W/static/Dockerfile" | cut -d' ' -f1)"
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$W/static" \
     --output '%[7]s' $CACHE $SECRET "$@"
 fi
 if [ "$B" = dockerfile ]; then
+  echo "%[16]sdockerfile $(sha256sum "$CTX/%[6]s" | cut -d' ' -f1)"
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$CTX" \
@@ -885,13 +891,14 @@ echo "$S  $W/$F" | sha256sum -c -s -
 tar -xzf "$W/$F" -C "$W" railpack
 mkdir "$W/plan"
 "$W/railpack" prepare "$CTX" --plan-out "$W/plan/railpack-plan.json"%[15]s
+echo "%[16]srailpack $(sha256sum "$W/plan/railpack-plan.json" | cut -d' ' -f1)"
 exec buildctl-daemonless.sh build --progress=plain \
   --frontend gateway.v0 \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
-		buildArgFlags(g)+platformFlags(g), railpackEnv(g))
+		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark)
 }
 
 // cacheNote is the build log line's description of the cache flags.

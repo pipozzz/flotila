@@ -648,6 +648,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/images", s.need(V, s.listAppImages))
 	mux.HandleFunc("DELETE /api/apps/{name}/images/{tag}", s.need(A, s.deleteAppImage))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
+	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/provenance", s.need(V, s.buildProvenance)) // the build's SLSA provenance attestation and its verification
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.gate("build.deploy", s.deployBuild)))
 	mux.HandleFunc("GET /api/apps/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/apps/{name}/deploys", s.need(V, s.listDeploys))

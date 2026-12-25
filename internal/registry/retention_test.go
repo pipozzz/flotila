@@ -77,6 +77,10 @@ func TestDescribeIndex(t *testing.T) {
 	if err != nil || len(ps) != 2 || ps[1].Platform != "linux/arm/v7" || ps[1].Digest != children["linux/arm/v7"] {
 		t.Fatalf("platform manifests %+v %v", ps, err)
 	}
+	// BuildKit's attestation manifests, one per platform (provenance).
+	if att, err := c.BuildKitAttestations(ctx, repo, idx); err != nil || len(att) != 2 || slices.Contains(att, children["linux/amd64"]) {
+		t.Fatalf("buildkit attestations %v %v", att, err)
+	}
 	// A single image has none.
 	one := reg.PutImage("shop--prod--web", "b2", manifest(1))
 	if ps, err := c.PlatformManifests(ctx, repo, one); err != nil || ps != nil {

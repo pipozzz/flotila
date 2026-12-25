@@ -296,6 +296,9 @@ apps:
   images. A project that [signs builds](/guide/signatures) signs the index
   and each platform's image (`cosign sign --recursive`); deploys verify and
   pin the index's digest, and Docker on each node pulls its own platform.
+- **Provenance**: the [SLSA provenance](/guide/signatures#build-provenance)
+  of a multi-platform build is about the index's digest and lists its
+  platforms.
 - An app that [deploys another app's builds](#apps-that-deploy-another-app-s-builds)
   takes no `platforms` of its own and gets no architecture constraint: pin
   it with a [placement](/guide/placement) pool when its source app's
@@ -304,6 +307,18 @@ apps:
 Set them in the app form under *Build settings* → *Platforms*, in `flotila.yaml`, or in
 Terraform (`source.platforms`). Changing them takes effect with the next
 build: until then the running image is the earlier one.
+
+## Build provenance
+
+Every git build records where its image came from: a
+[SLSA v1 provenance](/guide/signatures#build-provenance) statement (the
+repository, ref and commit, the builder and the digest of its Dockerfile or
+Railpack plan, the names of the build arguments and secrets, the platforms,
+the times) attached to the image as a cosign attestation, signed with the
+project's key when the project [signs its builds](/guide/signatures). The
+**Builds** tab shows it per build (*Provenance*), and
+`signatures.require_provenance` makes deploys refuse images without a
+trusted one.
 
 ## Builders
 

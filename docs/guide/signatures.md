@@ -23,7 +23,8 @@ PUT /api/projects/shop
     "keys": [{"name": "github-ci", "public_key": "-----BEGIN PUBLIC KEY-----\n..."}],
     "identities": [{"issuer": "https://token.actions.githubusercontent.com",
                     "subject": "https://github\\.com/acme/web/\\.github/workflows/release\\.yml@refs/tags/v.+"}],
-    "sign_builds": true
+    "sign_builds": true,
+    "require_provenance": true
   }
 }
 ```
@@ -38,6 +39,10 @@ PUT /api/projects/shop
   apps with the project's own key, made the first time and kept where only
   the control plane reads it. That key is trusted too; its public half is
   shown as `public_key` (and in the UI, to copy).
+- `require_provenance`: where `require` applies, the image also needs
+  [SLSA provenance](#build-provenance) signed by a trusted key. Needs
+  `require` and a trusted key or `sign_builds` (keyless attestations are
+  not checked).
 
 Omitted `signatures` in a PUT keeps the policy; `{}` removes it.
 
@@ -77,6 +82,60 @@ To check an image flotila signed outside flotila:
 
 ```sh
 cosign verify --key flotila.pub --insecure-ignore-tlog IMAGE
+```
+
+## Build provenance
+
+Every git build gets a [SLSA v1 provenance](https://slsa.dev/spec/v1.0/provenance)
+statement: an [in-toto Statement](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md)
+about the image's digest (an image index for a multi-platform build) with the
+predicate type `https://slsa.dev/provenance/v1`. Once the build succeeds and
+before it is deployed, the control plane attaches it to the image the way
+`cosign attest` does: a DSSE envelope in the manifest tagged
+`sha256-<digest>.att` next to the image. When the project signs its builds
+(`sign_builds`), the envelope is signed with the project's key; otherwise it
+is stored unsigned, a record rather than a proof.
+
+The statement names:
+
+- the builder `https://flotila.dev/builder` with flotila's and BuildKit's
+  versions, the build ID as the invocation, and when the build started and
+  finished;
+- the source: the repository (without credentials), the ref asked for and
+  the commit built (`resolvedDependencies`: `git+<repository>@<ref>` with
+  `gitCommit`), or `upload` for a [local directory](/guide/builds#from-a-local-directory);
+- the builder (Dockerfile, Railpack or static site), the Dockerfile's path
+  and context, and the sha256 of the Dockerfile or Railpack's build plan the
+  build used, as the build printed it;
+- the names of the [build arguments and secrets](/guide/builds#build-arguments-and-secrets),
+  never their values; the platforms; the cache mode;
+- BuildKit's own attestation manifests in the image index as byproducts,
+  when BuildKit made them.
+
+Each build's provenance shows on the app's **Builds** tab (*Provenance*:
+signed, unsigned or failed, with the summary, the verification against the
+project's trusted keys and the statement to download), with
+`GET /api/apps/{id}/builds/{build}/provenance`, and in the app's
+[security checklist](/guide/security-checklist) (*Build provenance (SLSA)
+signed*). Builds from before provenance have none until they are deployed
+again from the Builds tab, which attaches it then.
+
+With `require_provenance`, a deploy where signatures are required needs a
+provenance attestation of the same digest signed by a trusted key: flotila's
+own builds with `sign_builds`, or a CI that attests its images with a key
+you trust:
+
+```sh
+cosign attest --yes --key cosign.key --type slsaprovenance1 \
+  --predicate provenance.json ghcr.io/acme/web:1.4.0
+```
+
+The app's signature check then records the key and the repository and
+commit the provenance names. To check flotila's provenance outside flotila:
+
+```sh
+cosign verify-attestation --key flotila.pub --insecure-ignore-tlog \
+  --type slsaprovenance1 IMAGE
 ```
 
 ## Keyless signatures

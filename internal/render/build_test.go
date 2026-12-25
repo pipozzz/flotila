@@ -38,6 +38,9 @@ func TestBuildScript(t *testing.T) {
 			"railpack-frontend:v" + RailpackVersion,
 			railpackAMD64, railpackARM64,
 			"--output 'type=image,name=reg:5000/shop--prod--web:b1,push=true'",
+			// The builder's input digest, for the build's provenance.
+			`echo "` + BuildInputMark + `dockerfile $(sha256sum "$CTX/Dockerfile" | cut -d' ' -f1)"`,
+			`echo "` + BuildInputMark + `railpack $(sha256sum "$W/plan/railpack-plan.json" | cut -d' ' -f1)"`,
 		} {
 			if !strings.Contains(script, s) {
 				t.Errorf("builder %q: script misses %q", b, s)
