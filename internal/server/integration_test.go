@@ -24996,6 +24996,75 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(422, "GET", "/api/apps/"+img+"/base-images", nil)
 	})
 
+	run("two-person rule", func(t *testing.T) {
+		// Dangerous admin actions wait for a second admin (#754): the
+		// request is stored sealed and replayed as the approver; who asked
+		// cannot approve; the root token is break glass and never held.
+		root.t = t
+		t.Cleanup(func() {
+			root.call("PUT", "/api/admin-approval", map[string]any{"enabled": false})
+			root.call("DELETE", "/api/users/itaa1", nil)
+			root.call("DELETE", "/api/users/itaa2", nil)
+			root.call("DELETE", "/api/users/itaa3", nil)
+		})
+		admin := func(name string) *itClient {
+			root.must(200, "PUT", "/api/users/"+name, map[string]any{"role": "admin"})
+			tok := root.must(200, "POST", "/api/users/"+name+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		a1, a2 := admin("itaa1"), admin("itaa2")
+		before := root.must(200, "GET", "/api/password-policy", nil)
+		defer root.call("PUT", "/api/password-policy", before)
+		st := a1.must(200, "PUT", "/api/admin-approval", map[string]any{"enabled": true, "actions": []string{"security_policies", "projects"}})
+		if get(st, "enabled") != true || fmt.Sprint(get(st, "actions")) != "[projects security_policies]" {
+			t.Fatalf("on: %v", st)
+		}
+		held := a1.must(202, "PUT", "/api/password-policy", map[string]any{"min_length": 13, "check_breached": false})
+		id := fmt.Sprint(get(held, "admin_approval", "id"))
+		if v, _ := s.store.GetVar("default", "flotila/admin-approvals/"+id); strings.Contains(fmt.Sprint(v), "min_length") {
+			t.Fatalf("body stored in plain text: %v", v)
+		}
+		if p := root.must(200, "GET", "/api/password-policy", nil); get(p, "min_length") == float64(13) {
+			t.Fatal("applied before the approval")
+		}
+		a1.must(403, "POST", "/api/admin-approvals/"+id+"/approve", map[string]any{})
+		if l := a2.must(200, "GET", "/api/admin-approvals?status=pending", nil).([]any); len(l) != 1 {
+			t.Fatalf("pending: %v", l)
+		}
+		out := a2.must(200, "POST", "/api/admin-approvals/"+id+"/approve", map[string]any{"comment": "it"})
+		if get(out, "admin_approval", "status") != "approved" || get(out, "result", "min_length") != float64(13) {
+			t.Fatalf("approved: %v", out)
+		}
+		if p := root.must(200, "GET", "/api/password-policy", nil); get(p, "min_length") != float64(13) {
+			t.Fatalf("not applied: %v", p)
+		}
+		// A new admin is always covered; rejected by the other admin.
+		held = a1.must(202, "PUT", "/api/users/itaa3", map[string]any{"role": "admin"})
+		id = fmt.Sprint(get(held, "admin_approval", "id"))
+		a2.must(200, "POST", "/api/admin-approvals/"+id+"/reject", map[string]any{"comment": "no"})
+		if _, err := s.store.GetUser("itaa3"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("itaa3 made without an approval: %v", err)
+		}
+		// The root token is break glass: the change runs, as an event.
+		root.must(200, "PUT", "/api/password-policy", before)
+		for i := 0; ; i++ {
+			s.flushEvents()
+			if evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=admin_approval_bypassed", nil)); strings.Contains(evs, "password policy") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no admin_approval_bypassed event")
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		// Turning it off waits too.
+		held = a1.must(202, "PUT", "/api/admin-approval", map[string]any{"enabled": false})
+		a2.must(200, "POST", "/api/admin-approvals/"+fmt.Sprint(get(held, "admin_approval", "id"))+"/approve", map[string]any{})
+		if st := root.must(200, "GET", "/api/admin-approval", nil); get(st, "enabled") != false {
+			t.Fatalf("off: %v", st)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

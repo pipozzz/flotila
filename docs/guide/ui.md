@@ -130,7 +130,9 @@ many apps the list shows 50 rows at a time (*Show more*, *Show all*).
 The bell at the right of the header is your inbox: its name says how many
 items are unread ("Inbox, 3 unread"), a dot with the count shows it. It
 opens a panel with the newest items: first what waits for you (approvals
-you may give, access requests to decide, incidents that paged you), then
+you may give, admin actions waiting for a [second
+admin](/guide/hardening#two-person-rule), access requests to decide,
+incidents that paged you), then
 events grouped by day, each a link to its app, database, approval,
 incident or account page. Opening an item marks it read; **Mark all read**
 marks everything; **See all** opens the whole list at `#/inbox` with older

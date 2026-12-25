@@ -53,6 +53,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `access_requested`, `access_decided`, `access_break_glass` | [just-in-time access](/guide/access) asked for, approved or rejected, or taken with break glass |
 | `terminal_session` | a terminal session ended: who, which app or database, `duration_s`, and `recording` (the ID when it was [recorded](/guide/terminal-recording)) |
 | `approval_requested`, `approval_partial`, `approval_decided` | a change in a [protected environment](/guide/approvals) waits, got one of several required approvals, or was approved, rejected or expired |
+| `admin_approval_requested`, `admin_approval_decided`, `admin_approval_bypassed` | a dangerous admin action waits for a second admin under the [two-person rule](/guide/hardening#two-person-rule), was approved, rejected, withdrawn or expired (`user`: who asked), or the root token did one without a second admin |
 | `build_skipped` | a push changed no file under a git app's [watch paths](/guide/builds#watch-paths): the commit and the reason in `detail` |
 | `file_copy` | files were copied to or from an instance ([`flotila cp`](/guide/cli#copying-files)): who, which app or database, the direction, path and bytes in `detail` (never the content), `recording` when recorded |
 | `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/database-replicas#automatic-failover) |

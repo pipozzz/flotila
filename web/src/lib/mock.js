@@ -4340,6 +4340,23 @@ const sessionPolicy = { idle_minutes: 60, max_hours: 0, reauth_minutes: 10 }
 // Step-up re-authentication: the demo asks once, for the first token made
 // in a browser session (the Account page), so the dialog can be seen.
 let reauthAsked = false, reauthAt = new Date().toISOString()
+// The two-person rule (/api/admin-approval, /api/admin-approvals).
+const adminActions = [
+  { name: 'admins', title: "Admin accounts: make, raise, change or remove an admin, another admin's tokens and second factors, admin invites, this setting", always: true },
+  { name: 'users', title: 'Delete user accounts' },
+  { name: 'projects', title: 'Delete projects and environments' },
+  { name: 'purge', title: 'Purge apps and databases (no trash, their data, emptying the trash)' },
+  { name: 'security_policies', title: 'Change the two-factor, session and password policies' },
+  { name: 'hardening', title: 'Change hardening (root token mode, admin allowlist, outbound requests)' },
+  { name: 'backups', title: 'Change the backup repository and rotate its keys' },
+]
+// Off: the demo has one admin, and turning it on needs two.
+const adminRule = { enabled: false, actions: [] }
+const adminRequests = []
+const adminRuleView = () => {
+  const admins = users.filter((u) => u.role === 'admin' && !u.disabled).length
+  return { ...structuredClone(adminRule), available: adminActions, admins, suspended: adminRule.enabled && admins < 2, pending: adminRequests.filter((a) => a.status === 'pending').length }
+}
 // Hardening (/api/hardening): the root token's mode and the admin allowlist.
 const hardening = {
   root_token: 'full', admin_allow: ['203.0.113.0/24'], admin_domain: 'admin.example.com', edge_enforces: true,
@@ -5795,6 +5812,33 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       Object.assign(rateCustom, next)
     }
     return rateView()
+  }
+  if (p === '/api/admin-approval') {
+    if (method === 'PUT') {
+      const b = body ?? {}
+      const bad = (b.actions ?? []).find((a) => !adminActions.some((x) => x.name === a))
+      if (bad) fail(422, `actions: "${bad}" is not one of ${adminActions.map((x) => x.name).join(', ')}`)
+      if (b.enabled && !adminRule.enabled && adminRuleView().admins < 2) fail(422, `the two-person rule needs at least two enabled admins (there are ${adminRuleView().admins}): add another admin first`)
+      if (b.enabled !== undefined) adminRule.enabled = !!b.enabled
+      if (b.actions) adminRule.actions = adminActions.filter((x) => !x.always && b.actions.includes(x.name)).map((x) => x.name)
+      adminRule.updated_by = 'peter'; adminRule.updated = new Date().toISOString()
+    }
+    return adminRuleView()
+  }
+  if (p === '/api/admin-approvals') return structuredClone(adminRequests)
+  {
+    const m = p.match(/^\/api\/admin-approvals\/([^/]+)(?:\/(approve|reject))?$/)
+    if (m) {
+      const a = adminRequests.find((x) => x.id === m[1])
+      if (!a) fail(404, 'no such request')
+      if (method === 'POST') {
+        if (a.status !== 'pending') fail(409, `the request is ${a.status}`)
+        if (m[2] === 'approve' && a.requested_by === 'peter') fail(403, 'you asked for this: another admin approves it')
+        Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'peter', decided: new Date().toISOString(), comment: body?.comment ?? '' })
+        if (m[2] === 'approve') { a.code = 200; return { admin_approval: structuredClone(a), result: {} } }
+      }
+      return structuredClone(a)
+    }
   }
   if (p === '/api/hardening') {
     if (method === 'PUT') {

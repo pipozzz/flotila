@@ -3415,6 +3415,34 @@ is no loop; the notify loop picks requests and decisions up as events.
   checked only then, because an earlier approval applies nothing. Partial
   approvals are events derived from the votes' times (`approval_partial`,
   keyed by approval and user), not a separate log.
+
+### Two-person rule for admin actions
+
+The rule (`server/adminapproval.go`) is a check inside `need()` before
+the handler, keyed by ServeMux pattern like `reauthRoutes`
+(`adminApprovalRoutes`), not a wrapper on each route: the dangerous
+routes are many and spread over files, and a table next to the step-up
+one is easy to review and is tested against `server.go`. A classifier
+per route decides what the request is (a `PUT /api/users/{name}` is
+covered only when it makes or touches an admin), so ordinary user edits
+do not wait. Approving replays the stored request through the whole mux
+as the approver (the identity in `hookIDKey`, the approval in the
+context so the check lets it pass), not through one handler as deploy
+approvals do: the route's role, scopes and project checks run again for
+the person who actually approved, and the handler's own checks answer
+for them. Unlike deploy approvals, the body can carry passwords, so it
+is sealed to the cluster's key (`internal/seal`, the approval ID bound
+in the payload) instead of stored as text; the key sits in another
+variable the control plane alone reads, which keeps the secret out of
+anything that lists approvals. The setting is read from the leader on
+each covered request (they are rare), so turning it on applies at once
+on every replica. Lockout is avoided by rules rather than an escape
+hatch in the API: on needs two enabled admins, fewer later suspends it,
+and the root token (already break glass) is never held but reported as
+`admin_approval_bypassed`. The admin accounts and the setting itself are
+always covered, or one admin could make a second account to approve
+with.
+
 ### Just-in-time access
 
 Elevations are requests in one variable, `flotila/access` (an item per

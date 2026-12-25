@@ -48,6 +48,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `audit_stream_failed` ([audit log streaming](/guide/events#audit-log-streaming), by default),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
 `root_token_used` ([break-glass root token](/guide/hardening#break-glass-only), by default),
+`admin_approval_requested` and `admin_approval_bypassed` (by default), `admin_approval_decided` ([two-person rule](/guide/hardening#two-person-rule)),
 `user_invited` and `invite_accepted` ([invites](/guide/sign-in#invites)),
 `deploy_verified` ([deploy verification](/guide/verification)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `base_image_updated` ([base image updates](/guide/builds#base-image-updates)), `app_sleep`,
@@ -328,14 +329,17 @@ The inbox stores nothing of its own: it is a view over the [event
 log](/guide/events) and the records that wait for you. It shows:
 
 - **What waits for you** (on top while it waits): changes you may approve
-  (not yet approved by you), access requests you may decide, and open
+  (not yet approved by you), admin actions waiting for a second admin
+  under the [two-person rule](/guide/hardening#two-person-rule) (cluster
+  admins other than who asked), access requests you may decide, and open
   incidents that paged you and nobody acknowledged yet;
 - **Events you subscribed to** under [Personal
   notifications](#personal-notifications) (the same projects, events and
   `only_mine`; `via` and quiet hours do not matter here: the inbox is not
   a push). Without any subscription, a default: your own deploys
-  (`deploy_failed`, `deploy_succeeded`, `deploy_verified`), approvals and
-  access requests of yours that were decided, your scheduled deploys;
+  (`deploy_failed`, `deploy_succeeded`, `deploy_verified`), approvals,
+  admin approvals and access requests of yours that were decided, your
+  scheduled deploys;
 - **About your account**, always: your API tokens expiring or expired,
   invites you sent that were accepted, sign-ins from a new device and runs
   of failed sign-ins;

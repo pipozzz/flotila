@@ -126,8 +126,17 @@ async function send(method, path, body, { raw = false, signal, text = false, blo
   if (r.status === 204) return null
   const data = await r.json()
   if (r.status === 202 && data?.approval) throw heldError(data)
+  if (r.status === 202 && data?.admin_approval) throw adminHeldError(data)
   return data
 }
+
+// 202 under the two-person rule: another admin approves (Users page).
+function adminHeldError(data) {
+  onAdminHeld(data.admin_approval)
+  return Object.assign(new HttpError(202, `${data.message}. It runs when another admin approves it (Users).`, data), { held: data.admin_approval })
+}
+let onAdminHeld = () => {}
+export const setAdminHeldHandler = (fn) => (onAdminHeld = fn)
 
 // 202 with an approval: a protected environment; nothing changed yet. An
 // error, so forms stay open, with .held for who wants to tell it apart.
@@ -923,6 +932,11 @@ export const api = {
   passwordPolicy: () => req('GET', '/api/password-policy'),
   putPasswordPolicy: (body) => req('PUT', '/api/password-policy', body),
   putTwoFactorPolicy: (body) => req('PUT', '/api/two-factor/policy', body),
+  adminApproval: () => req('GET', '/api/admin-approval'),
+  putAdminApproval: (body) => req('PUT', '/api/admin-approval', body),
+  adminApprovals: (status = '') => req('GET', `/api/admin-approvals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  approveAdminApproval: (id, comment = '') => req('POST', `/api/admin-approvals/${encodeURIComponent(id)}/approve`, { comment }),
+  rejectAdminApproval: (id, comment = '') => req('POST', `/api/admin-approvals/${encodeURIComponent(id)}/reject`, { comment }),
   // The dormant accounts and unused tokens policy (admin): { users_days,
   // tokens_days, warn_days, include_managed, exempt_users, exempt_tokens,
   // checked, actions }; the preview with the form's values changed.

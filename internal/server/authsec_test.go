@@ -327,6 +327,9 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		"POST /api/logs/searches": true, "DELETE /api/logs/searches/{id}": true, "POST /api/watches/{name}/check": true,
 		"POST /api/access": true, "POST /api/access/{id}/{action}": true, "POST /api/approvals/{id}/approve": true,
 		"POST /api/approvals/{id}/reject": true,
+		// Who asked withdraws their own request under the two-person rule
+		// (the handler: own only, or a cluster admin).
+		"POST /api/admin-approvals/{id}/reject": true,
 		// Anyone signed in may give their own CLI a token of their own.
 		"POST /api/cli-auth/{code}/approve": true, "POST /api/cli-auth/{code}/deny": true,
 	}

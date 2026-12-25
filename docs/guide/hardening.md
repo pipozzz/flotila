@@ -35,6 +35,8 @@ The [security model](/reference/security-model) says what these protect against.
     filesystem, dropped capabilities and no-new-privileges.
 11. Send the `job_drift` alert to a channel someone reads: it reports
     [jobs changed outside flotila](#jobs-changed-outside-flotila).
+12. With two or more admins, turn on the [two-person rule](#two-person-rule)
+    for dangerous admin actions.
 
 ## The root token
 
@@ -106,6 +108,69 @@ nomad var get -out json nomad/jobs/flotila |
 
 (Without `-force` the write is check-and-set on the variable's
 `ModifyIndex`: a change in between fails instead of being lost.)
+
+## Two-person rule
+
+Dangerous admin actions can wait for a second admin: Users page →
+**Two-person rule** (or `PUT /api/admin-approval {"enabled":true,
+"actions":[…]}`). A covered request does not run: it is stored and
+answered `202 {"admin_approval":{…},"status":"pending admin approval"}`;
+another admin approves it (the Users page, the inbox, or `POST
+/api/admin-approvals/{id}/approve`) and it runs then, through the API's own
+routes, **as that admin**: their role and token scopes are checked again,
+and the handler's own checks (a lockout of the admin allowlist, a name
+in use) answer as if they had sent it. The approve call returns the
+request's answer (a rotated backup key's new password, for one, goes to
+the approver). Who asked never approves; they may withdraw it, and
+another admin may reject it. A request expires after 24 hours.
+
+What it may cover (`actions`):
+
+| Action | Requests |
+| --- | --- |
+| `admins` (always, while it is on) | creating an admin, raising a user to admin, changing an admin's role, password, single sign-on links or disabling them, deleting an admin, an API token for another admin, resetting another admin's two-factor code or passkeys, inviting an admin, changing or turning off the rule itself |
+| `users` | deleting a user account |
+| `projects` | deleting a project or an environment |
+| `purge` | deleting an app or a database past the trash (`?purge=true`, a project without a trash, or `purge_data`), purging an entry from the trash |
+| `security_policies` | the [two-factor](/guide/sign-in#two-factor-policy), [session](/guide/sign-in#session-policy) and [password](/guide/sign-in#passwords) policies |
+| `hardening` | this page's settings (root token mode, admin allowlist, outbound requests) |
+| `backups` | changing the [backup repository](/guide/database-backups#the-backup-repository) and rotating its keys |
+
+The admin accounts are always covered, so one admin cannot get around
+the rule by making a second admin account, taking over another admin's
+(a password, an SSO link, a token) or turning the rule off. A purge is
+held only when the requester may purge (the project's admin); others get
+the usual refusal.
+
+**Not locking yourself out.** Turning it on needs two enabled admins
+(422 otherwise). If fewer than two remain later (one deleted or disabled
+with an approval), the rule is suspended rather than leaving the last
+admin unable to act: requests run at once with `two-person rule
+suspended` in the audit log, and the card says so. The **root token** is
+break glass: it is never held, and each covered request it makes is an
+`admin_approval_bypassed` event and notification (with the
+[break-glass reason](#break-glass-only) when the token is restricted),
+besides the audit log entry. A single admin who needs the rule off
+without a second admin uses the root token:
+
+```sh
+FLOTILA_BREAK_GLASS="second admin away, ticket 4711" \
+  curl -X PUT -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  -H "X-Flotila-Break-Glass: $FLOTILA_BREAK_GLASS" \
+  -d '{"enabled":false}' https://flotila.example.com/api/admin-approval
+```
+
+The stored request's body is [sealed](/guide/env#sealed-values) to the
+cluster's key in `flotila/admin-approvals/<id>` (never in plain text, it
+may carry a password) and dropped once decided; the API never returns it.
+Decided requests are listed for 30 days. `admin_approval_requested` and
+`admin_approval_bypassed` go to every channel by default,
+`admin_approval_decided` back to who asked (also in their inbox); admins
+who may approve see waiting ones in the [inbox](/guide/ui#inbox).
+Covered requests from a browser also need a recent
+[confirmation](/guide/sign-in#step-up-re-authentication), and so does
+approving one. It complements [deploy approvals](/guide/approvals), which
+hold changes of protected environments.
 
 ## Admin UI access
 

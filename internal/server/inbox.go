@@ -40,19 +40,19 @@ var inboxPersonal = []string{"token_expiring", "token_expired", "token_dormant",
 
 // inboxLive: event types the inbox shows from the live records instead
 // (what waits for the user), so they are not listed twice.
-var inboxLive = []string{"approval_requested", "approval_partial", "access_requested", "incident_opened", "incident_acknowledged", "incident_resolved"}
+var inboxLive = []string{"admin_approval_requested", "approval_requested", "approval_partial", "access_requested", "incident_opened", "incident_acknowledged", "incident_resolved"}
 
 // inboxDefault: without subscriptions, these events of the user's own
 // doing (the event's user) are shown.
-var inboxDefault = append([]string{"approval_decided", "access_decided", "scheduled_deploy_done", "scheduled_deploy_failed"}, mineEvents...)
+var inboxDefault = append([]string{"admin_approval_decided", "approval_decided", "access_decided", "scheduled_deploy_done", "scheduled_deploy_failed"}, mineEvents...)
 
-var inboxIDRe = regexp.MustCompile(`^(e[0-9]{1,20}|(approval|access|incident)/[A-Za-z0-9_.-]{1,160})$`)
+var inboxIDRe = regexp.MustCompile(`^(e[0-9]{1,20}|(approval|access|incident|admin-approval)/[A-Za-z0-9_.-]{1,160})$`)
 
 type inboxItem struct {
-	ID      string    `json:"id"`            // e<seq> | approval/<id> | access/<id> | incident/<id>
+	ID      string    `json:"id"`            // e<seq> | approval/<id> | access/<id> | incident/<id> | admin-approval/<id>
 	Seq     uint64    `json:"seq,omitempty"` // events: the event's number
 	Time    time.Time `json:"time"`
-	Kind    string    `json:"kind"` // the event type, or approval_waiting | access_waiting | incident_paged
+	Kind    string    `json:"kind"` // the event type, or approval_waiting | access_waiting | incident_paged | admin_approval_waiting
 	Project string    `json:"project,omitempty"`
 	Name    string    `json:"name,omitempty"`
 	Detail  string    `json:"detail,omitempty"`
@@ -110,7 +110,7 @@ func inboxLink(e *store.Event) string {
 		return "#/account"
 	case e.Type == "suspicious_activity":
 		return "#/security"
-	case e.Type == "invite_accepted":
+	case e.Type == "invite_accepted" || strings.HasPrefix(e.Type, "admin_approval_"):
 		return "#/users"
 	case strings.HasPrefix(e.Type, "approval_"):
 		return "#/approvals"
@@ -148,6 +148,10 @@ func (v *inboxView) waiting(st *store.InboxState, now time.Time) []inboxItem {
 			add(inboxItem{ID: "approval/" + a.ID, Time: a.Requested, Kind: "approval_waiting", Project: a.Project, Name: a.Target,
 				Detail: fmt.Sprintf("%s in %s, asked by %s", cmpOr(a.Summary, a.Action+" "+a.Target), a.Environment, a.RequestedBy), Link: "#/approvals"})
 		}
+	}
+	for _, a := range v.s.adminApprovalsWaiting(v.id, now) {
+		add(inboxItem{ID: "admin-approval/" + a.ID, Time: a.Requested, Kind: "admin_approval_waiting", Name: a.RequestedBy,
+			Detail: fmt.Sprintf("%s, asked by %s (two-person rule)", a.Summary, a.RequestedBy), Link: "#/users"})
 	}
 	if acs, err := v.s.store.ListAccess(); err == nil {
 		for _, a := range acs {
