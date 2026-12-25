@@ -202,14 +202,20 @@ func (s *Server) appsDomainDNSCheck(ctx context.Context, ad string) *appsDomainD
 
 // appsDNSVerdict sorts the lookup into a status and a sentence.
 func appsDNSVerdict(ad string, addrs []string, lerr error, edgeIPs []string) (string, string) {
-	wild := "*." + ad
+	return dnsVerdict(appsDNSCheckLabel+"."+ad, "*."+ad, addrs, lerr, edgeIPs)
+}
+
+// dnsVerdict judges the lookup of name (addrs, lerr) against the edge
+// nodes' public addresses; wild is the record to create (name itself, or
+// the wildcard name stands for): missing, unknown, ok or elsewhere.
+func dnsVerdict(name, wild string, addrs []string, lerr error, edgeIPs []string) (string, string) {
 	if len(addrs) == 0 {
 		why := "no record"
 		var de *net.DNSError
 		if lerr != nil && !(errors.As(lerr, &de) && de.IsNotFound) {
 			why = lerr.Error()
 		}
-		return "missing", fmt.Sprintf("%s does not resolve (%s): create an A record %s pointing at the edge", appsDNSCheckLabel+"."+ad, why, wild)
+		return "missing", fmt.Sprintf("%s does not resolve (%s): create an A record %s pointing at the edge", name, why, wild)
 	}
 	if len(edgeIPs) == 0 {
 		return "unknown", fmt.Sprintf("%s resolves to %s; no edge node has a public address recorded (bootstrap.sh --public-ip) to compare with", wild, strings.Join(addrs, ", "))

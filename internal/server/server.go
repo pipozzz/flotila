@@ -599,6 +599,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/deployment", s.need(V, s.deployment))
 	mux.HandleFunc("GET /api/apps/{name}/explain", s.need(V, s.explainApp))
 	mux.HandleFunc("GET /api/apps/{name}/progress", s.need(V, s.getProgress)) // the latest deploy as steps: build, approval, freeze, release, rollout, verification
+	mux.HandleFunc("GET /api/apps/{name}/diagnose", s.need(V, s.getDiagnose)) // one checklist of what is wrong with the app and what to do
 	mux.HandleFunc("GET /api/apps/{name}/traffic", s.need(V, s.getAppTraffic))
 	mux.HandleFunc("GET /api/apps/{name}/canary", s.need(V, s.getCanary))
 	mux.HandleFunc("POST /api/apps/{name}/canary/promote", s.need(D, s.promoteCanary))

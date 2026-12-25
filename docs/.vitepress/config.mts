@@ -106,6 +106,7 @@ export default defineConfig({
         text: 'Observe',
         collapsed: false,
         items: [
+          { text: 'Troubleshooting', link: '/guide/troubleshooting' },
           { text: 'Central logs', link: '/guide/logs' },
           { text: 'Log drains', link: '/guide/log-drains' },
           { text: 'Tracing', link: '/guide/tracing' },

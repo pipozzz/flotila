@@ -337,30 +337,32 @@ type dbHealthAlert struct {
 	State  string    `json:"state"` // firing, pending
 	Detail string    `json:"detail,omitempty"`
 	Since  time.Time `json:"since"`
+	// Silenced: a firing alert a silence keeps from being sent.
+	Silenced bool `json:"silenced,omitempty"`
 }
 
 // dbHealthThresholds: per kind the enabled rule with the lowest threshold
 // in the database's scope.
 func dbHealthThresholds(rules []*store.AlertRule, d *app.Database) map[string]dbHealthRule {
-	out := map[string]dbHealthRule{}
-	for _, r := range rules {
-		if r.Disabled || !slices.Contains(dbHealthKinds, r.Kind) || (r.Project != "" && r.Project != d.Project) ||
-			(r.Environment != "" && r.Environment != d.Environment) || (r.App != "" && r.App != d.Name) {
-			continue
-		}
-		if cur, ok := out[r.Kind]; !ok || r.Threshold < cur.Threshold {
-			out[r.Kind] = dbHealthRule{Rule: r.Name, Threshold: r.Threshold, ForSeconds: r.For}
-		}
+	if rules == nil {
+		return map[string]dbHealthRule{}
 	}
-	return out
+	return scopeThresholds(rules, dbHealthKinds, d.Project, d.Environment, d.Name)
 }
 
 // dbAlerts: the notify state's alerts of the kinds about database id.
 func dbAlerts(st *store.NotifyState, id string) []dbHealthAlert {
+	return alertsAbout(st, id, func(kind string) bool { return slices.Contains(dbHealthKinds, kind) })
+}
+
+// alertsAbout: the notify state's alerts about job id (its key's target
+// is the ID or starts with "<id>/") of the kinds kinds accepts, firing
+// first. Silenced firing ones carry Silenced.
+func alertsAbout(st *store.NotifyState, id string, kinds func(string) bool) []dbHealthAlert {
 	out := []dbHealthAlert{}
 	about := func(key string) (kind, rule string, ok bool) {
 		kind, rest, _ := strings.Cut(key, "/")
-		if !slices.Contains(dbHealthKinds, kind) {
+		if !kinds(kind) {
 			return "", "", false
 		}
 		target, r, named := strings.Cut(rest, "#")
@@ -374,7 +376,7 @@ func dbAlerts(st *store.NotifyState, id string) []dbHealthAlert {
 	}
 	for k, a := range st.Firing {
 		if kind, rule, ok := about(k); ok {
-			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "firing", Detail: a.Detail, Since: a.Since})
+			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "firing", Detail: a.Detail, Since: a.Since, Silenced: a.Silenced})
 		}
 	}
 	for k, t := range st.Pending {

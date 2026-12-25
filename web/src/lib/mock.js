@@ -1775,6 +1775,63 @@ function verificationMock(id) {
   return { ...v, status: 'verifying' }
 }
 
+// Diagnose (GET /api/apps/{id}/diagnose, #724): plausible is the degraded
+// app (its deploy crashed on a missing secret, a crash loop, memory near the
+// limit, a firing alert, its domain's DNS elsewhere); the others pass, with
+// the checks that apply to them.
+function diagnoseMock(id) {
+  const a = appDetail(id)?.app ?? fail(404, 'not found')
+  const link = (tab) => `#/apps/${id}${tab ? '/' + tab : ''}`
+  const doms = a.services.flatMap((s) => s.domains ?? [])
+  const total = a.services.reduce((n, s) => n + (s.count ?? 1), 0)
+  const checks = id === 'analytics--production--plausible' ? [
+    { id: 'state', title: 'State', status: 'ok', finding: 'running normally: not paused, asleep or in maintenance', link: link() },
+    { id: 'instances', title: 'Instances', status: 'fail', finding: 'crash loop: plausible keeps restarting', items: ['service plausible: 0 of 1 running, 4 crashes in 15m0s (last 1m12s ago)'],
+      why: 'an instance that exits again and again serves nothing and its restarts delay', action: 'read the last log lines (Logs tab) for the error it exits with; the Last deploy check explains a failed deploy', link: link('logs') },
+    { id: 'deploy', title: 'Last deploy', status: 'fail', finding: 'the last deploy (version 3) failed at its rollout step: Failed due to unhealthy allocations; service plausible exited with code 1 (restarted 3 times)',
+      why: 'the new version did not replace the old one; Nomad keeps (or rolled back to) the last good version where it can', action: 'set SECRET_KEY_BASE to at least 64 random bytes (Settings → Environment variables)', link: link('deploys'), docs: '/guide/concepts',
+      items: ['Loading plausible..', 'Starting dependencies..', '** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long'] },
+    { id: 'health', title: 'Health checks', status: 'ok', finding: 'every running instance passes its health check', link: link('logs'), docs: '/guide/concepts' },
+    { id: 'memory', title: 'Memory', status: 'warn', finding: 'service plausible uses 93% of its 512 MB (memory_mb)', items: ['service plausible uses 93% of its 512 MB (memory_mb)'],
+      why: 'above 100% the instance is killed', action: "raise the service's memory before it runs out (the Metrics tab's right-sizing suggests a value)", link: link('metrics'), docs: '/guide/rightsizing' },
+    { id: 'cpu', title: 'CPU', status: 'unknown', finding: 'could not check in 8s: a source did not answer', link: link('metrics') },
+    { id: 'edge', title: 'Domains at the edge', status: 'warn', finding: 'problems with DNS: stats.example.com',
+      items: ['stats.example.com: stats.example.com resolves to 198.51.100.20, not to an edge node (203.0.113.10, 203.0.113.11) (expected behind a CDN or proxy); certificate ok (61 days left); route to service plausible (0 running)'],
+      why: 'users reach the app only through a name that resolves to the edge, with a valid certificate and a route to a running instance',
+      action: "create an A record for each domain pointing at the edge's public addresses (Edge page), or let flotila manage DNS records (project settings → Domains)", link: '#/edge', docs: '/guide/domains' },
+    { id: 'traffic', title: 'Errors and latency', status: 'ok', finding: 'too few requests in the last 5 minutes to judge', link: link('traffic'), docs: '/guide/slo' },
+    { id: 'databases', title: 'Linked databases', status: 'ok', finding: '2 linked databases running and healthy', items: ['events (postgres): running, 12 of 100 connections', 'clickhouse (clickhouse): running'], docs: '/guide/databases' },
+    { id: 'env', title: 'Env references and secrets', status: 'ok', finding: 'no references to resolve', link: link('config'), docs: '/guide/env' },
+    { id: 'alerts', title: 'Alerts', status: 'fail', finding: '1 alert firing', items: ['crash_loop firing since ' + new Date(Date.now() - 20 * 60e3).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: service plausible crashed 4 times in 15m0s, last 1m12s ago; see its logs'],
+      why: 'an alert rule saw this condition last long enough to notify', action: 'each alert\'s text says what it measured; the checks above usually show the cause', link: '#/notifications', docs: '/guide/notifications' },
+    { id: 'image', title: 'Image vulnerabilities', status: 'ok', finding: 'no critical or high vulnerabilities in the last scan', link: link('security'), docs: '/guide/scanning' },
+    { id: 'changes', title: 'Freezes and approvals', status: 'ok', finding: 'no freeze in force and no change waiting for approval', docs: '/guide/approvals' },
+    { id: 'logs', title: 'Error logs', status: 'warn', finding: '38 error lines in the last 15m0s', items: ['plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', 'plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long'],
+      why: 'error lines often name the cause the other checks only see the effect of', action: 'open the search for the whole lines and their context', link: '#/logs?project=analytics&environment=production&app=plausible&level=error', docs: '/guide/logs' },
+  ] : [
+    { id: 'state', title: 'State', status: a.paused ? 'warn' : 'ok', finding: a.paused ? 'paused: no instance runs and its domains show the maintenance page' : 'running normally: not paused, asleep or in maintenance', link: link() },
+    { id: 'instances', title: 'Instances', status: 'ok', finding: `all ${total} ${total === 1 ? 'instance' : 'instances'} run`, items: a.services.map((s) => `service ${s.name}: ${s.count ?? 1} of ${s.count ?? 1} running`), link: link() },
+    { id: 'deploy', title: 'Last deploy', status: 'ok', finding: 'the last deploy (version 6) succeeded 52h0m0s ago', link: link('deploys'), docs: '/guide/concepts' },
+    { id: 'health', title: 'Health checks', status: 'ok', finding: 'every running instance passes its health check', link: link('logs'), docs: '/guide/concepts' },
+    { id: 'memory', title: 'Memory', status: 'ok', finding: 'no OOM kills in the last hour; the busiest instance uses 41% of its memory', link: link('metrics'), docs: '/guide/rightsizing' },
+    { id: 'cpu', title: 'CPU', status: 'ok', finding: 'no throttling; the busiest instance uses 18% of its reserved CPU', link: link('metrics'), docs: '/guide/rightsizing' },
+    ...(doms.length ? [
+      { id: 'edge', title: 'Domains at the edge', status: 'ok', finding: `${doms.length} ${doms.length === 1 ? 'domain' : 'domains'}: DNS points at the edge, certificates are valid, routes have instances`, items: doms.map((d) => `${d}: DNS ok; certificate ok (61 days left); route ok`), link: '#/edge', docs: '/guide/domains' },
+      { id: 'traffic', title: 'Errors and latency', status: 'ok', finding: 'errors and latency under the alert rules\' thresholds', link: link('traffic'), docs: '/guide/slo' },
+    ] : []),
+    ...(a.databases?.length ? [{ id: 'databases', title: 'Linked databases', status: 'ok', finding: `${a.databases.length} linked ${a.databases.length === 1 ? 'database' : 'databases'} running and healthy`, docs: '/guide/databases' }] : []),
+    { id: 'env', title: 'Env references and secrets', status: 'ok', finding: 'every reference resolves (env groups, ${{…}} references, external secrets, config files)', link: link('config'), docs: '/guide/env' },
+    { id: 'alerts', title: 'Alerts', status: 'ok', finding: 'no alert firing or pending', link: '#/notifications', docs: '/guide/notifications' },
+    ...(a.image ? [{ id: 'image', title: 'Image vulnerabilities', status: 'ok', finding: 'no critical or high vulnerabilities in the last scan', link: link('security'), docs: '/guide/scanning' }] : []),
+    { id: 'changes', title: 'Freezes and approvals', status: 'ok', finding: 'no freeze in force and no change waiting for approval', docs: '/guide/approvals' },
+    { id: 'logs', title: 'Error logs', status: 'ok', finding: 'no error lines in the last 15m0s', docs: '/guide/logs' },
+  ]
+  const counts = { ok: 0, warn: 0, fail: 0, unknown: 0 }
+  for (const c of checks) counts[c.status]++
+  const status = counts.fail ? 'fail' : counts.warn || counts.unknown ? 'warn' : 'ok'
+  return { app: id, project: a.project, environment: a.environment, name: a.name, checked: new Date().toISOString(), status, counts, checks }
+}
+
 // Deploy progress (GET /api/apps/{id}/progress): a deploy started in the
 // mock (a build, a PATCH) runs through its steps in about 40 s; the web
 // app of shop/production waits for its canary's promotion, plausible's
@@ -6237,6 +6294,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/images(?:\/([^/]+))?$/))) return imagesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/progress$/))) return progressMock(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/diagnose$/))) return diagnoseMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')

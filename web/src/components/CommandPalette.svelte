@@ -240,6 +240,7 @@
         })
       }
       tab('logs', 'Logs', 'logs')
+      tab('alert', 'Diagnose', 'diagnose')
       tab('rollout', 'Deploys', 'deploys')
       if (can.deploy(id)) tab('terminal', 'Shell', 'shell')
       if (a?.builds) tab('hammer', 'Builds', 'builds')

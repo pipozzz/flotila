@@ -343,15 +343,8 @@ func (s *Server) sloHistory(ctx context.Context, t sloTarget) ([]burnPoint, erro
 
 // getAppSLO: GET /api/apps/{name}/slo: each service's objectives, budget
 // and burn, and the burn history.
-func (s *Server) getAppSLO(w http.ResponseWriter, r *http.Request) {
-	a, err := s.store.Get(r.PathValue("name"))
-	if errors.Is(err, store.ErrNotFound) {
-		httpErr(w, 404, err)
-		return
-	} else if err != nil {
-		httpErr(w, 500, err)
-		return
-	}
+// appSLOTargets: an app's services with objectives and domains.
+func appSLOTargets(a *app.App) []sloTarget {
 	var targets []sloTarget
 	for _, sv := range a.Services {
 		if sv.SLO != nil && len(sv.Domains) > 0 {
@@ -362,6 +355,19 @@ func (s *Server) getAppSLO(w http.ResponseWriter, r *http.Request) {
 			targets = append(targets, t)
 		}
 	}
+	return targets
+}
+
+func (s *Server) getAppSLO(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Get(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	targets := appSLOTargets(a)
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	views, err := s.measureSLOs(ctx, targets)

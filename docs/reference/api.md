@@ -1215,6 +1215,15 @@ GET    /api/apps/{id}/progress  the latest deploy as steps for the app page's pr
                                  "approval","services" (rollout: [{"name","desired","placed",
                                  "healthy","unhealthy","canary","weight","promoted"}])}],
                                  "explain" (as above, while the rollout failed or is stuck)}
+GET    /api/apps/{id}/diagnose  one checklist of what is wrong with the app and what to do
+                                 (checks run in parallel, each with its own timeout):
+                                 {"app","project","environment","name","checked","status" (the worst:
+                                 ok|warn|fail),"counts","logs_hidden" (no logs scope: no log lines,
+                                 no error log check),"checks":[{"id":"state|instances|deploy|health|
+                                 memory|cpu|edge|traffic|databases|env|volumes|alerts|image|changes|
+                                 logs","title","status":"ok|warn|fail|unknown","finding","why",
+                                 "action","link" (a #/ address of the UI),"docs","items"}]}; checks
+                                 that do not apply (no domains, no volumes...) are left out
 GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
                                  access log: {"range","step_seconds","domains","route_paths"
                                  (domain + path of services with a path: only those requests),"available",
