@@ -728,6 +728,17 @@ export const api = {
   envAges: (id) => req('GET', `/api/apps/${enc(id)}/env/ages`),
   // Idle apps: {project, days, notify, traffic, metrics, currency, apps: [{id, status, signals, reasons, monthly_cost, suggestions, ...}], idle, unknown, idle_cost}.
   idleApps: (name, days) => req('GET', `/api/projects/${enc(name)}/idle` + (days ? `?days=${days}` : '')),
+  // Access review (admin of the project): rows with flags and revoke actions; attest; reminder interval.
+  accessReview: (name) => req('GET', `/api/projects/${enc(name)}/access-review`),
+  attestAccessReview: (name, note) => req('POST', `/api/projects/${enc(name)}/access-review/attest`, { note }),
+  accessReviewSettings: (name, everyDays) => req('PUT', `/api/projects/${enc(name)}/access-review/settings`, { every_days: everyDays }),
+  downloadAccessReview: async (name) => {
+    const href = URL.createObjectURL(await (await req('GET', `/api/projects/${enc(name)}/access-review?format=csv`, undefined, { raw: true })).blob())
+    Object.assign(document.createElement('a'), { href, download: `${name}-access-review.csv` }).click()
+    setTimeout(() => URL.revokeObjectURL(href), 30000)
+  },
+  // A row's revoke action as the server described it (an existing route).
+  accessRevoke: (a) => req(a.method, a.path, a.body),
   staleSecrets: (name, all) => req('GET', `/api/projects/${enc(name)}/stale-secrets` + (all ? '?all=true' : '')),
   restoreEnv: (id, version) => req('PATCH', `/api/apps/${enc(id)}`, { env_restore: version }),
   // CI trust rules (keyless deploys from GitHub Actions / GitLab CI).

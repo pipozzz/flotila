@@ -684,6 +684,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.DeleteDigestState(name)
 	s.store.DeleteIdleState(name)
+	s.store.DeleteAccessReviews(name)
 	s.deleteEnvSchedules(name, "")
 	s.store.DeleteLogSearches(store.LogSearchPath(name, "")) // shared saved log searches (logsearches.go)
 	// The project's dashboards (dashboards.go).

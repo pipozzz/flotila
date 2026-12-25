@@ -1728,6 +1728,18 @@ merge `patch` the UI/CLI send as an ordinary PATCH; `GET
 `ProjectSecurity.svelte`, `flotila security [-fix] [-p]`, MCP
 `app_security`; `app/security.go`, `server/security.go`,
 `cmd/flotila/security.go`, docs/guide/security-checklist.md);
+access review per project (#711: `GET /api/projects/{p}/access-review`
+for the project's admins: a row per user (role and how: account role,
+binding, team, SSO mapping), team, API token, CI trust rule, deploy hook,
+pending invite and elevation, flags admin/unused_90d/never_expires/no_2fa/
+broad/disabled/sso_managed/expired, `revoke` = the existing route the UI
+sends for selected rows after one confirmation (offered only when the
+caller may); `?format=csv` with `csvCells`; `POST .../attest` (last 20)
+and `PUT .../settings {every_days}` in `flotila/access-reviews/<project>`,
+`access_review_due` from the notify loop per due time + digest line;
+Access review card in Deploy safety, `flotila access review [-p] [-csv]
+[-flag] [-attest]`; `server/accessreview.go`, `store/accessreviews.go`,
+`AccessReview.svelte`, docs/guide/access.md#access-review);
 global services (#692: a service's `mode: global`, one instance per
 eligible node: the app's job becomes a Nomad system job under its own ID,
 so every job lookup is unchanged; all services of an app in one mode;

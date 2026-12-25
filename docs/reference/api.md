@@ -25,6 +25,22 @@ PUT    /api/projects/{p}/ci-trust/{name}  {"issuer":"github"|"gitlab"|URL,"audie
                                  only from these addresses (403 elsewhere); "scopes": what its
                                  tokens are for ([token scopes](/guide/sign-in#token-scopes))
 DELETE /api/projects/{p}/ci-trust/{name}  also revokes the tokens it gave
+GET    /api/projects/{p}/access-review  (admin of the project) who has access to the project:
+                                 {"rows":[{"kind":user|team|token|ci_trust|deploy_hook|invite|
+                                 elevation,"id","name","role","via":[…],"owner","app","members",
+                                 "teams","projects","scopes","allow_ips","created","expires",
+                                 "last_used","detail","flags":[admin|unused_90d|never_expires|
+                                 no_2fa|broad|disabled|sso_managed|expired],"revoke":{"label",
+                                 "method","path","body"}}],"counts","kinds","last_review",
+                                 "reviews","every_days","due_at","overdue"}; revoke is the
+                                 existing request that takes the row's access away, present
+                                 when the caller may send it; ?format=csv the rows as CSV,
+                                 see [Access review](/guide/access#access-review)
+POST   /api/projects/{p}/access-review/attest  {"note"} (admin of the project) marks the access
+                                 as reviewed now (who, when, note; the last 20 are kept)
+PUT    /api/projects/{p}/access-review/settings  {"every_days"} (admin of the project) remind
+                                 (access_review_due, digest line) when no review in that many
+                                 days: 7-730, 0 = off
 POST   /api/login/passkey/options  start a passwordless sign-in → {"state","options"}
                                  (PublicKeyCredentialRequestOptions, base64url fields)
 POST   /api/login/passkey        {"state","id","client_data_json","authenticator_data",

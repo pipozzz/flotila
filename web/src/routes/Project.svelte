@@ -41,6 +41,7 @@
   import StaleSecrets from '../components/StaleSecrets.svelte'
   import IdleApps from '../components/IdleApps.svelte'
   import ProjectSecurity from '../components/ProjectSecurity.svelte'
+  import AccessReview from '../components/AccessReview.svelte'
   import GitOps from '../components/GitOps.svelte'
   import SealedValues from '../components/SealedValues.svelte'
   import Icon from '../components/Icon.svelte'
@@ -460,6 +461,9 @@
         </div>
         <div id="ps-access" class="scroll-mt-16">
           <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
+        </div>
+        <div id="ps-access-review" class="scroll-mt-16">
+          {#if can.admin(project)}<AccessReview {project} />{/if}
         </div>
         <div id="ps-terminal" class="scroll-mt-16">
           <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />

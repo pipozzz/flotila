@@ -55,6 +55,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `db_refresh_failed` | a database's refresh from another one failed |
 | `db_imported` | a database was [imported](/guide/database-backups#importing-an-external-database) from an external one |
 | `db_import_failed` | a database's import from an external one failed or was cancelled |
+| `access_review_due` | a project's [access review](/guide/access#access-review) was not marked as reviewed within its interval; again each interval it stays overdue |
 | `app_idle` | an app had no requests, deploys or CPU use over the project's window ([idle apps](/guide/costs#idle-apps)); again once per window it stays idle |
 | `db_update_available` | a newer tag of a database's series was found ([minor version updates](/guide/database-replicas#minor-version-updates)) |
 | `db_updated`, `db_update_failed` | a database's minor version update finished or failed |

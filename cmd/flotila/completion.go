@@ -77,7 +77,9 @@ var completions = map[string]*compSpec{
 	"canary":      {flags: "a=app s=", args: []string{"promote|abort|weight"}},
 	"maintenance": {flags: "a=app s= m= allow=", args: []string{"on|off"}},
 	"approvals":   {flags: "all m= force", args: []string{"approve|reject"}},
-	"access":      {flags: "all p=project role=deployer|admin for= reason= break-glass m=", args: []string{"request|approve|reject|revoke|cancel"}},
+	"access": {flags: "all p=project role=deployer|admin for= reason= break-glass m=", args: []string{"request|review|approve|reject|revoke|cancel"}, subs: map[string]*compSpec{
+		"review": {flags: "p=project csv flag=admin|unused_90d|never_expires|no_2fa|broad|disabled|sso_managed|expired attest m="},
+	}},
 	"db": {subs: map[string]*compSpec{
 		"upgrade": {flags: "name= switch nowait", args: []string{"db"}},
 		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"db"}},

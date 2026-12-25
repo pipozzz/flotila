@@ -5558,6 +5558,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (d != null && !(Number.isInteger(Number(d)) && Number(d) >= 1 && Number(d) <= 90)) fail(400, 'days: 1-90')
     return mockIdle(pr, d ? Number(d) : 0)
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/access-review(?:\/(attest|settings))?$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    return mockAccessReview(pr.name, method, m[2], body, url.searchParams.get('format') === 'csv', raw)
+  }
+  if (accessRevokes.has(`${method} ${p}`)) { accessGone.add(accessRevokes.get(`${method} ${p}`)); return null }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/stale-secrets$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     return mockStaleSecrets(pr, url.searchParams.get('all') === 'true')
@@ -8198,4 +8203,69 @@ if (largeMock) {
   }
   const all = [...gen, ...evLog.map(({ seq, ...e }) => e)].sort((a, b) => a.time.localeCompare(b.time))
   evLog.splice(0, evLog.length, ...all.map((e, i) => ({ seq: 4200 + i + 1, ...e })))
+}
+
+// ---- access review (Project settings → Deploy safety) ----
+const accessGone = new Set()
+const accessRevokes = new Map() // "METHOD path" of a row's revoke → its key
+const accessRecs = {}
+function mockAccessRows(project) {
+  const act = (label, method, path, body) => ({ label, method, path, ...(body ? { body } : {}) })
+  const rows = [
+    { kind: 'user', id: 'peter', name: 'peter', role: 'admin', via: ['account role admin'], created: daysAgo(210), last_used: daysAgo(0), flags: ['admin', 'no_2fa'] },
+    { kind: 'user', id: 'eva', name: 'eva', role: 'admin', via: ['account role deployer (project limit)', 'binding admin'], projects: [project], created: daysAgo(64), last_used: daysAgo(1), flags: ['admin', 'sso_managed'],
+      revoke: act('Remove binding', 'PUT', '/api/users/eva', { bindings: [] }) },
+    { kind: 'user', id: 'marek', name: 'marek', role: 'deployer', via: ['account role viewer (project limit)', 'team ops deployer'], teams: ['ops'], created: daysAgo(12), flags: ['sso_managed'] },
+    { kind: 'user', id: 'jana', name: 'jana', role: 'viewer', via: ['account role viewer'], created: daysAgo(160), last_used: daysAgo(120), flags: ['unused_90d', 'no_2fa', 'disabled'] },
+    { kind: 'team', id: 'ops', name: 'ops', role: 'deployer', via: ['binding deployer'], members: ['marek'], detail: 'On-call engineers', flags: [],
+      revoke: act('Remove team binding', 'PUT', '/api/teams/ops', { name: 'ops', description: 'On-call engineers', members: ['marek'], bindings: [] }) },
+    { kind: 'token', id: 'github-ci/t-9f2c', name: 'deploy from Actions', role: 'deployer', owner: 'github-ci', via: ['API token of github-ci'], projects: [project], scopes: ['deploy'], created: daysAgo(150), expires: daysAgo(-30), last_used: daysAgo(0), flags: [],
+      revoke: act('Revoke token', 'DELETE', '/api/users/github-ci/tokens/t-9f2c') },
+    { kind: 'token', id: 'peter/t-01ab', name: 'laptop', role: 'admin', owner: 'peter', via: ['API token of peter'], created: daysAgo(200), last_used: daysAgo(130), flags: ['admin', 'unused_90d', 'never_expires', 'broad'],
+      revoke: act('Revoke token', 'DELETE', '/api/me/tokens/t-01ab') },
+    { kind: 'ci_trust', id: 'gha', name: 'gha', role: 'deployer', owner: 'peter', via: ['CI trust: https://token.actions.githubusercontent.com'], scopes: ['deploy'], created: daysAgo(40), last_used: daysAgo(2), detail: 'tokens for 15 minutes; repository=acme/' + project, flags: [],
+      revoke: act('Delete rule', 'DELETE', `/api/projects/${project}/ci-trust/gha`) },
+    { kind: 'deploy_hook', id: `${project}--production--web/hk-7d1e`, name: 'registry', role: 'deployer', owner: 'eva', app: `${project}--production--web`, via: [`deploy hook of ${project}--production--web`], created: daysAgo(100), flags: ['never_expires', 'unused_90d'],
+      revoke: act('Delete hook', 'DELETE', `/api/apps/${project}--production--web/hooks/hk-7d1e`) },
+    { kind: 'invite', id: 'inv-3a9b', name: 'new.dev@firma.sk', role: 'viewer', owner: 'peter', via: ['role viewer'], projects: [project], created: daysAgo(1), expires: daysAgo(-6), flags: [],
+      revoke: act('Revoke invite', 'DELETE', '/api/invites/inv-3a9b') },
+    { kind: 'elevation', id: 'ac-51c0', name: 'marek', role: 'admin', owner: 'eva', via: ['just-in-time access'], created: daysAgo(0), expires: daysAgo(-0.1), detail: 'incident 42: rotate the payment keys', flags: ['admin'],
+      revoke: act('End elevation', 'POST', '/api/access/ac-51c0/revoke') },
+  ]
+  for (const r of rows) if (r.revoke) accessRevokes.set(`${r.revoke.method} ${r.revoke.path}`, `${project}|${r.kind}|${r.id}`)
+  return rows.filter((r) => !accessGone.has(`${project}|${r.kind}|${r.id}`))
+}
+function mockAccessReview(project, method, sub, body, csv, raw) {
+  const rec = (accessRecs[project] ??= { every_days: project === 'shop' ? 90 : 0, since: daysAgo(120), reviews: project === 'shop' ? [{ by: 'eva', at: daysAgo(100), note: 'Quarterly review: removed two stale tokens', rows: 13, flagged: 6 }] : [] })
+  const due = () => {
+    if (!rec.every_days) return null
+    const from = Math.max(Date.parse(rec.since), rec.reviews[0] ? Date.parse(rec.reviews[0].at) : 0)
+    return new Date(from + rec.every_days * 864e5).toISOString()
+  }
+  const rows = mockAccessRows(project)
+  if (sub === 'settings' && method === 'PUT') {
+    const n = Number(body?.every_days)
+    if (!(n === 0 || (Number.isInteger(n) && n >= 7 && n <= 730))) fail(422, 'every_days: 0 (off) or 7-730')
+    if (n !== rec.every_days) rec.since = new Date().toISOString()
+    rec.every_days = n
+    return { every_days: n, due_at: due() }
+  }
+  if (sub === 'attest' && method === 'POST') {
+    const note = String(body?.note ?? '').trim()
+    if (note.length > 1000) fail(422, 'note: up to 1000 characters')
+    rec.reviews.unshift({ by: me.name, at: new Date().toISOString(), ...(note ? { note } : {}), rows: rows.length, flagged: rows.filter((r) => r.flags.length).length })
+    rec.reviews.length = Math.min(rec.reviews.length, 20)
+    return { last_review: rec.reviews[0], reviews: rec.reviews, every_days: rec.every_days, due_at: due() }
+  }
+  if (csv) {
+    const cell = (v) => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v }
+    const text = ['kind,id,name,role,via,owner,flags', ...rows.map((r) => [r.kind, r.id, r.name, r.role, r.via.join('; '), r.owner, r.flags.join(' ')].map(cell).join(','))].join('\n') + '\n'
+    return raw ? new Response(text, { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }) : text
+  }
+  const counts = Object.fromEntries(['admin', 'unused_90d', 'never_expires', 'no_2fa', 'broad', 'disabled', 'sso_managed', 'expired'].map((f) => [f, rows.filter((r) => r.flags.includes(f)).length]))
+  const kinds = {}
+  for (const r of rows) kinds[r.kind] = (kinds[r.kind] ?? 0) + 1
+  const d = due()
+  return { project, rows: structuredClone(rows), counts, kinds, last_review: rec.reviews[0] ?? null, reviews: structuredClone(rec.reviews), every_days: rec.every_days,
+    ...(d ? { due_at: d } : {}), overdue: !!d && Date.parse(d) <= Date.now(), generated: new Date().toISOString() }
 }

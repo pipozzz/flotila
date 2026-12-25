@@ -52,7 +52,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `deploy_verified` ([deploy verification](/guide/verification)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,
 `app_wake` ([sleeping apps](/guide/sleeping)), `app_paused`, `app_resumed`, `env_paused`,
-`env_resumed` ([pausing apps](/guide/pausing)), `app_idle` ([idle apps](/guide/costs#idle-apps)), `approval_requested`,
+`env_resumed` ([pausing apps](/guide/pausing)), `app_idle` ([idle apps](/guide/costs#idle-apps)), `access_review_due` ([access review](/guide/access#access-review)), `approval_requested`,
 `approval_partial`, `approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,
 `access_decided` ([just-in-time access](/guide/access)), `gitops_applied`,
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
