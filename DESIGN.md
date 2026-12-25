@@ -4404,6 +4404,33 @@ project's deployers save them; a user's own live under
 rules use the same fields, a search becomes an alert rule without a
 translation that could count different lines.
 
+Secret values in an app's output are masked when flotila shows it, not
+when it is collected (#723). Masking at the collector would need the
+values on every node in Vector's config and would also rewrite what log
+drains and the app's own files hold, which is the app's data; masking at
+read time keeps the values in the variables the control plane already
+reads and changes nothing but what people see. The matcher is built per
+app on the server from the variables its tasks read (env, service env,
+link variables with database passwords and the resolved env of groups,
+references and external secrets), so it can never be sent to a browser,
+and is one Aho-Corasick automaton over every value and its URL-encoded and
+base64 forms: a line costs one pass whatever the number of secrets and no
+allocation when it holds none (benchmarked at about 4 ms per 10 000
+lines). It is rebuilt when the modify index of one of those variables, the
+record or the project changes, checked at most every 10 s. Which values
+are secret reuses the stale-secret key patterns (one definition of "a
+secret key" per project) plus build secrets and URLs with a password;
+short values, booleans, numbers and the app's domains are left alone,
+because masking them would garble ordinary lines. Streams are masked line
+by line, holding back an unfinished line for a moment, so a value split
+across two reads is still found. A text search in central logs could
+otherwise tell a viewer, line count by line count, whether a guess is a
+prefix of a secret; lines whose match was only inside a masked value are
+dropped from the results, and a log exclusion preview counts on masked
+lines for the same reason. A hit is also a finding (`secret_in_logs`, a
+record per app with key names only, deduplicated per day by check-and-set
+across replicas) because the real fix is in the app.
+
 Tracing follows the same shape with VictoriaTraces as the store (the
 VictoriaLogs engine: spans are rows queried with LogsQL, so the scoping
 code and its rules carry over) and the OpenTelemetry Collector as a

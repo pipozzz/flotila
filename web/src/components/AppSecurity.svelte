@@ -4,12 +4,16 @@
   // found and how to fix it. Where a fix is safe as is (no-new-privileges,
   // the security headers preset) Fix sends its patch as an ordinary
   // PATCH, so approvals, freezes and policies apply as to any change.
+  // Keys whose values the app printed (masked in its output, #723) are
+  // listed under "Output prints no secrets"; a deployer dismisses them
+  // once the app no longer prints them.
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can, refresh } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { ago } from '../lib/format.js'
   import { statusIcon, statusTone, gradeTone, mergePatch } from '../lib/security.js'
 
   let { id, project, onchange } = $props()
@@ -20,8 +24,17 @@
   const load = () => api.appSecurity(id).then((x) => { r = x; error = null }).catch((e) => (error = e))
   $effect(() => { id; load() })
 
-  const groups = $derived(r ? [{ name: 'Image', key: '', checks: r.checks }, ...r.services.map((s) => ({ name: s.service, key: s.service, checks: s.checks }))] : [])
+  const groups = $derived(r ? [{ name: 'App and image', key: '', checks: r.checks }, ...r.services.map((s) => ({ name: s.service, key: s.service, checks: s.checks }))] : [])
   const fixable = $derived(groups.flatMap((g) => g.checks.filter((c) => c.patch && c.status !== 'pass').map((c) => ({ ...c, svc: g.key }))))
+
+  async function dismiss() {
+    busy = 'leaks'
+    try {
+      await api.dismissSecretLeaks(id)
+      toast('Dismissed: a new leak is reported again')
+      await load()
+    } catch (x) { toast(x.message, 'bad') } finally { busy = '' }
+  }
 
   async function apply(list, key) {
     busy = key
@@ -63,7 +76,19 @@
             <div class="min-w-0 flex-1 text-[13px]">
               <p><span class="font-medium">{c.title}</span><span class="sr-only">: {c.status}</span>{#if c.detail}<span class="text-muted"> · {c.detail}</span>{/if}</p>
               {#if c.status !== 'pass' && c.fix}<p class="mt-0.5 text-[12px] text-faint">{c.fix}</p>{/if}
+              {#if c.id === 'secret_output' && r.secret_leaks?.length}
+                <ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="Keys the app printed">
+                  {#each r.secret_leaks as l (l.key)}
+                    <li class="rounded-md border border-line px-2 py-0.5 text-[12px]" title="First seen {new Date(l.first_seen).toLocaleString()}, on {l.days} {l.days === 1 ? 'day' : 'days'}">
+                      <span class="mono font-medium">••••{l.key}</span><span class="text-faint"> · {l.source} · {ago(l.last_seen)}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </div>
+            {#if c.id === 'secret_output' && r.secret_leaks?.length && can.deploy(project)}
+              <button type="button" class="btn-outline h-7 shrink-0 px-2 text-[12px]" disabled={!!busy} onclick={dismiss}>{busy === 'leaks' ? 'Dismissing…' : 'Dismiss'}</button>
+            {/if}
             {#if c.patch && c.status !== 'pass' && can.deploy(project)}
               <button type="button" class="btn-outline h-7 shrink-0 px-2 text-[12px]" disabled={!!busy} onclick={() => apply([{ ...c, svc: g.key }], g.key + '/' + c.id)}
                 aria-label="Fix {c.title}{g.key ? ` for ${g.key}` : ''}">{busy === g.key + '/' + c.id ? 'Fixing…' : 'Fix'}</button>

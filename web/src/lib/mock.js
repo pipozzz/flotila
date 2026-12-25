@@ -214,6 +214,10 @@ function mockIdle(pr, days) {
 // Security checklist (server/security.go, app/security.go): the same
 // checks over the mock app; the image's user is made up from its name.
 const secGrade = (n) => (n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 40 ? 'D' : 'F')
+// Keys an app printed (server/masksecrets.go), newest first.
+const secretLeaks = {
+  'shop--production--api': [{ key: 'STRIPE_SECRET_KEY', source: 'logs', first_seen: new Date(Date.now() - 3 * 864e5).toISOString(), last_seen: new Date(Date.now() - 2 * 3600e3).toISOString(), days: 3 }],
+}
 function mockSecurity(a) {
   const ck = (id, title, status, detail, fix, patch) => ({ id, title, status, ...(detail ? { detail } : {}), ...(fix && status !== 'pass' ? { fix } : {}), ...(patch && status !== 'pass' ? { patch } : {}) })
   const img = a.image ?? ''
@@ -248,11 +252,16 @@ function mockSecurity(a) {
       : ck('edge_headers', 'HTTPS with security headers', 'warn', 'HTTPS only, but no security headers preset (HSTS, nosniff, Referrer-Policy, X-Frame-Options)', 'Turn on the security headers preset (headers.security): each header is set only when the app sends none.', sp({ headers: { security: {} } })))
     return { service: sv.name, checks: list }
   })
+  const leaks = secretLeaks[a.id] ?? []
+  checks.push(leaks.length
+    ? ck('secret_output', 'Output prints no secrets', 'fail', `printed the value of ${leaks.map((l) => l.key).join(', ')} (last ${new Date(leaks[0].last_seen).toISOString().slice(0, 16).replace('T', ' ')} UTC); flotila masks it, log drains and the app's own files do not`, 'Stop printing these values (a startup banner, debug logging of the env or of URLs with passwords), then rotate them if the output reached anyone; dismiss the finding afterwards.')
+    : logMaskSecrets[a.project] === false ? ck('secret_output', 'Output prints no secrets', 'warn', 'masking of secret values in the output is off for this project (logs.mask_secrets: false)', 'Turn masking back on in the project\'s log settings (Logs page, Exclusion filters card).')
+      : ck('secret_output', 'Output prints no secrets', 'pass', 'no secret value seen in the output in the last 30 days'))
   const all = [...checks, ...services.flatMap((x) => x.checks)]
   const n = (st) => all.filter((c) => c.status === st).length
   const score = all.length ? Math.round(100 * (n('pass') + n('warn') / 2) / all.length) : 100
   return { app: a.id, project: a.project, environment: a.environment, name: a.name, score, grade: secGrade(score), checks, services,
-    pass: n('pass'), warn: n('warn'), fail: n('fail'), fixes: all.filter((c) => c.patch).length }
+    pass: n('pass'), warn: n('warn'), fail: n('fail'), fixes: all.filter((c) => c.patch).length, ...(leaks.length ? { secret_leaks: structuredClone(leaks) } : {}) }
 }
 
 function mockStaleSecrets(pr, all) {
@@ -4205,6 +4214,7 @@ const logSample = [
   ['production', 'worker', 'worker', 'stderr', 'WARN retrying job 8812 (attempt 2)'],
   ['staging', 'web', 'web', 'stdout', '10.0.2.3 - - "GET /healthz HTTP/1.1" 200 2 "-" "kube-probe/1.31"'],
 ]
+const logMaskSecrets = {} // project -> false when masking is off
 function logExclusionsMock(method, project, preview, body) {
   const list = (logExclusions[project] ??= [])
   const check = (r) => {
@@ -4223,11 +4233,12 @@ function logExclusionsMock(method, project, preview, body) {
   }
   if (method === 'PUT') {
     if ((body.exclude ?? []).length > 20) fail(422, 'logs.exclude: at most 20 rules')
+    if (body.mask_secrets !== undefined) logMaskSecrets[project] = body.mask_secrets
     const next = (body.exclude ?? []).map((r) => { check(r); const old = list.find((x) => x.id === exclId(r)); return { ...structuredClone(r), id: exclId(r), ...(old?.status ? { status: old.status } : {}) } })
     logExclusions[project] = next
-    return { collector: 'ok', max: 20, exclude: next.map(({ status, ...r }) => r) }
+    return { collector: 'ok', max: 20, mask_secrets: logMaskSecrets[project] !== false, exclude: next.map(({ status, ...r }) => r) }
   }
-  return { collector: 'ok', max: 20, exclude: structuredClone(list) }
+  return { collector: 'ok', max: 20, mask_secrets: logMaskSecrets[project] !== false, exclude: structuredClone(list) }
 }
 const envGroups = [
   { project: 'shop', name: 'mail', description: 'Outgoing mail (Postmark)', env: { SMTP_HOST: 'smtp.postmarkapp.com', SMTP_USER: 'x', SMTP_PASSWORD: 'x' } },
@@ -5541,6 +5552,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
     return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)) }
   }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/security\/secret-leaks$/)) && method === 'DELETE') { delete secretLeaks[decodeURIComponent(m[1])]; return null }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/security$/))) return mockSecurity(appDetail(decodeURIComponent(m[1])).app)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/security$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')

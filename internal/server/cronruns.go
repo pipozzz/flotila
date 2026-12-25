@@ -293,6 +293,15 @@ func (s *Server) getCronRuns(w http.ResponseWriter, r *http.Request) {
 	if len(runs) > limit {
 		runs = runs[:limit]
 	}
+	if m := s.appMask(a.ID); m != nil { // tails of the output (masksecrets.go)
+		var all []string
+		for i := range runs {
+			var keys []string
+			runs[i].Log, keys = m.String(runs[i].Log)
+			all = append(all, keys...)
+		}
+		s.maskHit(a.ID, "cron run", slices.Compact(slices.Sorted(slices.Values(all))))
+	}
 	writeJSON(w, map[string]any{"name": c.Name, "since": h.Since, "max_duration": c.MaxDuration, "grace": c.Grace,
 		"stats": st, "runs": runs})
 }

@@ -29,6 +29,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `network_isolation_changed` | an admin changed the [network isolation](/guide/network-isolation) mode or its trusted jobs (`detail`: what changed) |
 | `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |
 | `cli_login` | someone approved a [browser login of the CLI](/guide/cli#browser-login): `name` and `user` the account the API token is for, the detail names the computer, address and expiry |
+| `secret_in_logs` | an app printed the value of a secret env key and flotila [masked it](/guide/logs#masked-secrets): once per app, key and day; `name` the app, the detail names the key (never the value) and where it was seen |
 | `token_expiring`, `token_expired` | an API token [expires](/guide/sign-in#token-expiry) in 7 days or a day, or expired (`user`: its owner) |
 | `deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed` | a [scheduled deploy](/guide/scheduled-deploys) was created, applied (or held for an approval) or failed (`name`: the app) |
 | `pipeline_promoted`, `pipeline_held` | a [release pipeline](/guide/promote#release-pipelines) promoted an app's image to the next stage, or holds it there after its soak (`name`: the app in the next stage, `detail`: the image and why) |

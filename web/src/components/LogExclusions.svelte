@@ -3,7 +3,9 @@
   // match a rule are dropped (or sampled) by the log collector before
   // central logs and log drains. Each rule shows the lines it dropped in
   // the last hour; admins of the project add, edit, try and remove rules
-  // (the whole list is saved at once).
+  // (the whole list is saved at once). The card also holds the project's
+  // masking of secret env values in its apps' output (logs.mask_secrets,
+  // on by default; admins turn it off for debugging).
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
@@ -97,6 +99,18 @@
     if (await putAll(list, `${at < 0 ? 'Added the rule' : 'Saved the rule'} · the collectors restart with it`)) open = false
   }
 
+  const masked = $derived(data?.mask_secrets !== false)
+  let masking = $state(false)
+  async function toggleMask() {
+    const next = !masked
+    masking = true
+    try {
+      await api.putLogExclusions(project, rules.map(plain), { mask_secrets: next })
+      toast(next ? 'Secret values are masked again' : 'Secret values are shown unmasked: turn masking back on when done', next ? 'ok' : 'bad')
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { masking = false }
+  }
+
   let del = $state(null)
   let delOpen = $state(false)
   async function remove() {
@@ -117,6 +131,16 @@
     {/if}
   </summary>
   <p class="border-t border-line px-4 py-2 text-[12px] text-faint">Lines of {project}’s apps that match a rule are dropped by the log collector before central logs and log drains: they are never stored or shipped. <a class="text-accent hover:underline" href="https://flotila.dev/guide/logs#exclusion-filters" target="_blank" rel="noopener">How rules match</a></p>
+  {#if data}
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-[12.5px] {masked ? '' : 'bg-warn/10'}">
+      <Icon name="lock" class="size-3.5 shrink-0 {masked ? 'text-ok' : 'text-warn'}" />
+      <span class="min-w-0 flex-1 basis-64">{#if masked}Secret env values the apps print are shown as <span class="mono">••••KEY</span> in logs, build output, runs, cron runs and recordings.{:else}Masking is off: the apps’ output shows secret env values as printed.{/if}
+        <a class="text-accent hover:underline" href="https://flotila.dev/guide/logs#masked-secrets" target="_blank" rel="noopener">What is masked</a></span>
+      {#if admin}
+        <label class="flex shrink-0 items-center gap-1.5"><input type="checkbox" checked={masked} disabled={masking} onchange={toggleMask} />Mask secret values</label>
+      {/if}
+    </div>
+  {/if}
   {#if loadError}<ErrorState error={loadError} retry={() => load()} compact class="m-3" />{/if}
   {#if data && data.collector !== 'ok' && rules.length}
     <p role="alert" class="flex items-center gap-1.5 border-t border-line bg-warn/10 px-4 py-2 text-[12.5px] text-warn">

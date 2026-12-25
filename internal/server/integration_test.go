@@ -23771,6 +23771,54 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("mask secrets in logs", func(t *testing.T) {
+		// #723: an app that prints a secret env value: the logs API shows
+		// ••••<KEY> (also for its base64 form), the Security tab names the
+		// key, and the project's logs.mask_secrets: false shows it again.
+		root.t = t
+		const p = "itmask"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		id := p + "--prod--leaky"
+		const secret = "it-mask-0123456789-secret"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"env": map[string]string{"API_TOKEN": secret, "MODE": "production-mode"},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c",
+				"while true; do echo \"boot token=$API_TOKEN b64=$(printf %s \"$API_TOKEN\" | base64) mode=$MODE\"; sleep 2; done"}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+
+		out := root.logsContaining("/api/apps/"+id+"/logs?tail=4096", "boot token=")
+		if strings.Contains(out, secret) || strings.Contains(out, base64.RawStdEncoding.EncodeToString([]byte(secret))) ||
+			!strings.Contains(out, "token=••••API_TOKEN b64=••••API_TOKEN") || !strings.Contains(out, "mode=production-mode") {
+			t.Fatalf("logs not masked: %q", out)
+		}
+		// The finding is recorded in the background.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil)
+			if get(sec, "secret_leaks", 0, "key") == "API_TOKEN" {
+				if strings.Contains(fmt.Sprint(sec), secret) {
+					t.Fatalf("security leaks the value: %v", sec)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no secret_leaks: %v", sec)
+			}
+		}
+		root.must(204, "DELETE", "/api/apps/"+id+"/security/secret-leaks", nil)
+
+		// Admins turn it off for debugging; the setting shows in the list.
+		v := root.must(200, "PUT", "/api/projects/"+p+"/log-exclusions", map[string]any{"exclude": []any{}, "mask_secrets": false})
+		if get(v, "mask_secrets") != false {
+			t.Fatalf("mask_secrets: %v", v)
+		}
+		root.logsContaining("/api/apps/"+id+"/logs?tail=4096", "token="+secret)
+		root.must(200, "PUT", "/api/projects/"+p+"/log-exclusions", map[string]any{"exclude": []any{}, "mask_secrets": true})
+		if v := root.must(200, "GET", "/api/projects/"+p+"/log-exclusions", nil); get(v, "mask_secrets") != true {
+			t.Fatalf("mask_secrets back on: %v", v)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

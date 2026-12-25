@@ -302,7 +302,7 @@ func (s *Server) getProgress(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if b := in.build; b != nil && logs && b.allocID != "" && (b.Status == "running" || b.Status == "failed") {
-			b.logs = s.lastLogLines(b.allocID, "build", progressLogLines)
+			b.logs = s.maskLines(a.ID, "build output", s.lastLogLines(b.allocID, "build", progressLogLines))
 		}
 	}
 	if p, err := s.store.GetProject(a.Project); err == nil && p.ProtectionOf(a.Environment) != nil {

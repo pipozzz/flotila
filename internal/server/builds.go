@@ -20,6 +20,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/mask"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -297,6 +298,9 @@ func (s *Server) buildLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	name := r.PathValue("name")
+	out := mask.NewWriter(w, s.appMask(name), func(keys []string) { s.maskHit(name, "build output", keys) })
+	defer out.Flush()
 	// BuildKit writes progress to stderr; our own echo goes to stdout.
 	for _, typ := range []string{"stdout", "stderr"} {
 		cancel := make(chan struct{})
@@ -309,10 +313,10 @@ func (s *Server) buildLogs(w http.ResponseWriter, r *http.Request) {
 				if !ok {
 					break loop
 				}
-				w.Write(f.Data)
+				out.Write(f.Data)
 			case err := <-errs:
 				if err != nil {
-					fmt.Fprintf(w, "\n[flotila: log error: %v]\n", err)
+					fmt.Fprintf(out, "\n[flotila: log error: %v]\n", err)
 				}
 				break loop
 			case <-timeout:
@@ -320,6 +324,7 @@ func (s *Server) buildLogs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		close(cancel)
+		out.Flush()
 	}
 }
 

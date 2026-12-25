@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Security checklist (#678): how hardened an app is, as checks per
@@ -33,6 +34,7 @@ const (
 	SecEdge      = "edge_headers"
 	SecPinned    = "image_pinned"
 	SecScanned   = "image_scanned"
+	SecOutput    = "secret_output"
 	secFixPrefix = "services"
 )
 
@@ -72,6 +74,8 @@ type AppSecurity struct {
 	Fail     int               `json:"fail"`
 	// Fixes: how many checks have a one-click patch.
 	Fixes int `json:"fixes"`
+	// SecretLeaks: the keys whose values the app printed (masked).
+	SecretLeaks []SecretLeak `json:"secret_leaks,omitempty"`
 }
 
 // SecurityFacts are what the checks know beyond the record.
@@ -84,7 +88,32 @@ type SecurityFacts struct {
 	// ScanEnabled: image scanning is on; Scan the image's last result.
 	ScanEnabled bool
 	Scan        *ScanFacts
+	// Output: what the masking of the app's output found (nil: the
+	// check is left out, e.g. the record could not be read).
+	Output *OutputFacts
 }
+
+// OutputFacts: secrets the app printed (server/masksecrets.go).
+type OutputFacts struct {
+	// Masking: the project masks its apps' output (logs.mask_secrets).
+	Masking bool
+	// Leaks: the keys whose values the app printed lately.
+	Leaks []SecretLeak
+}
+
+// SecretLeak is a key whose value the app printed: its name, where it
+// was seen last (logs, build output, run output, cron run, central logs,
+// terminal recording), when and on how many days; never the value.
+type SecretLeak struct {
+	Key    string    `json:"key"`
+	Source string    `json:"source"`
+	First  time.Time `json:"first_seen"`
+	Last   time.Time `json:"last_seen"`
+	Days   int       `json:"days"`
+}
+
+// SecretLeakWindow is how long a printed secret fails the check.
+const SecretLeakWindow = 30 * 24 * time.Hour
 
 // ScanFacts: what a scan found (counts by severity) or why it failed.
 type ScanFacts struct {
@@ -107,6 +136,10 @@ func UserIsRoot(user string) bool {
 func Security(a *App, f SecurityFacts) AppSecurity {
 	out := AppSecurity{App: a.ID, Project: a.Project, Environment: a.Environment, Name: a.Name,
 		Checks: []SecurityCheck{secPinned(a), secScanned(a, f)}, Services: []ServiceSecurity{}}
+	if f.Output != nil {
+		out.Checks = append(out.Checks, secOutput(f.Output, time.Now()))
+		out.SecretLeaks = f.Output.Leaks
+	}
 	for i := range a.Services {
 		sv := &a.Services[i]
 		ss := ServiceSecurity{Service: sv.Name, Checks: []SecurityCheck{
@@ -307,6 +340,34 @@ func secEdge(sv *Service) SecurityCheck {
 	c.Status, c.Detail = SecWarn, "HTTPS only, but no security headers preset (HSTS, nosniff, Referrer-Policy, X-Frame-Options)"
 	c.Fix = "Turn on the security headers preset (headers.security): each header is set only when the app sends none."
 	c.Patch = svcPatch(sv.Name, map[string]any{"headers": map[string]any{"security": map[string]any{}}})
+	return c
+}
+
+func secOutput(f *OutputFacts, now time.Time) SecurityCheck {
+	c := SecurityCheck{ID: SecOutput, Title: "Output prints no secrets"}
+	var recent []string
+	var last time.Time
+	for _, l := range f.Leaks {
+		if now.Sub(l.Last) <= SecretLeakWindow {
+			recent = append(recent, l.Key)
+			if l.Last.After(last) {
+				last = l.Last
+			}
+		}
+	}
+	switch {
+	case len(recent) > 0:
+		slices.Sort(recent)
+		c.Status = SecFail
+		c.Detail = fmt.Sprintf("printed the value of %s (last %s); flotila masks it, log drains and the app's own files do not",
+			strings.Join(recent, ", "), last.UTC().Format("2006-01-02 15:04 MST"))
+		c.Fix = "Stop printing these values (a startup banner, debug logging of the env or of URLs with passwords), then rotate them if the output reached anyone; dismiss the finding afterwards."
+	case !f.Masking:
+		c.Status, c.Detail = SecWarn, "masking of secret values in the output is off for this project (logs.mask_secrets: false)"
+		c.Fix = "Turn masking back on in the project's log settings (Logs page, Exclusion filters card)."
+	default:
+		c.Status, c.Detail = SecPass, "no secret value seen in the output in the last 30 days"
+	}
 	return c
 }
 

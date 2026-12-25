@@ -361,6 +361,9 @@ of the project, is **stale**:
 Only key names and times are returned, never values. Setting the same
 value again does not count as a change; set the rotated one.
 
+Keys matched by these patterns are also the ones whose values are
+[masked](/guide/logs#masked-secrets) in the app's output.
+
 ## Sealed values
 
 A [`flotila.yaml`](/guide/as-code) kept in git ([GitOps](/guide/gitops))

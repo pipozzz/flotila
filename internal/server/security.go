@@ -23,6 +23,15 @@ import (
 // securityFacts gathers what the checks need beyond the record.
 func (s *Server) securityFacts(ctx context.Context, a *app.App, set *store.ScanSettings) app.SecurityFacts {
 	f := app.SecurityFacts{ScanEnabled: set != nil && set.Enabled}
+	f.Output = &app.OutputFacts{Masking: true}
+	if a.Project != "" {
+		if p, err := s.store.GetProject(a.Project); err == nil {
+			f.Output.Masking = p.Logs.MasksSecrets()
+		}
+	}
+	if leaks, err := s.store.SecretLeaks(a.ID); err == nil {
+		f.Output.Leaks = leaks
+	}
 	if a.Image == "" {
 		return f
 	}

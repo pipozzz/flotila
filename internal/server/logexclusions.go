@@ -64,6 +64,7 @@ func (s *Server) logExclusionsOut(ctx context.Context, p *app.Project, counters 
 	if p.Logs != nil {
 		rules = p.Logs.Exclude
 	}
+	out["mask_secrets"] = p.Logs.MasksSecrets()
 	var st map[string]*exclusionCounter
 	if counters && len(rules) > 0 {
 		var err error
@@ -87,6 +88,8 @@ func (s *Server) putLogExclusions(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Exclude []app.LogExclusion `json:"exclude"`
+		// MaskSecrets: omitted keeps the stored setting.
+		MaskSecrets *bool `json:"mask_secrets"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		httpErr(w, 400, err)
@@ -97,7 +100,13 @@ func (s *Server) putLogExclusions(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	logs := &app.ProjectLogs{Exclude: in.Exclude}
+	logs := &app.ProjectLogs{Exclude: in.Exclude, MaskSecrets: in.MaskSecrets}
+	if in.MaskSecrets == nil && p.Logs != nil {
+		logs.MaskSecrets = p.Logs.MaskSecrets
+	}
+	if logs.MaskSecrets != nil && *logs.MaskSecrets {
+		logs.MaskSecrets = nil // the default
+	}
 	if logs.Empty() {
 		logs = nil
 	}
@@ -127,13 +136,18 @@ func keepLogs(in, old *app.ProjectLogs, envs []string) *app.ProjectLogs {
 		if old.Empty() {
 			return nil
 		}
-		kept := &app.ProjectLogs{}
+		kept := &app.ProjectLogs{MaskSecrets: old.MaskSecrets}
 		for _, e := range old.Exclude {
 			if e.Environment == "" || slices.Contains(envs, e.Environment) {
 				kept.Exclude = append(kept.Exclude, e)
 			}
 		}
 		in = kept
+	} else if in.MaskSecrets == nil && old != nil {
+		in.MaskSecrets = old.MaskSecrets // omitted: kept
+	}
+	if in.MaskSecrets != nil && *in.MaskSecrets {
+		in.MaskSecrets = nil // the default
 	}
 	if in.Empty() {
 		return nil
@@ -230,7 +244,13 @@ func (s *Server) previewLogExclusion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	matched, examples := 0, []string{}
+	lm := s.newLogMasker()
 	for _, m := range rows {
+		// Matched on the masked line: a rule cannot be used to guess a
+		// secret by the count (masksecrets.go).
+		e := logEntry{Message: m["_msg"], Project: project, Environment: m["environment"], App: m["app"], Namespace: "default"}
+		lm.entry(&e, "")
+		m["_msg"] = e.Message
 		if match(m["environment"], m["app"], m["group"], m["stream"], m["_msg"]) {
 			matched++
 			if len(examples) < 5 {

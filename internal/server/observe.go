@@ -14,6 +14,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/mask"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -95,6 +96,10 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	appID, source := "", "logs" // an app's output is masked (masksecrets.go)
+	if strings.HasPrefix(r.URL.Path, "/api/apps/") {
+		appID = job
+	}
 	alloc := r.URL.Query().Get("alloc")
 	// ?run=<job> reads a one-off run of this app (GET …/runs lists them);
 	// alloc may be left out (the run has one).
@@ -104,7 +109,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 404, errors.New("not a run of this app"))
 			return
 		}
-		job = *j.ID
+		job, source = *j.ID, "run output"
 		if alloc == "" {
 			alloc = s.runState(j).Alloc
 		}
@@ -116,11 +121,11 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 404, errors.New("not a cron run of this app"))
 			return
 		}
-		job = run
+		job, source = run, "cron run"
 	}
 	// ?release=true reads the app's release run (GET …/release has its alloc).
 	if r.URL.Query().Get("release") == "true" && task == "app" {
-		job = app.ReleaseJobID(job)
+		job, source = app.ReleaseJobID(job), "release command"
 	}
 	al, err := s.findAlloc(job, alloc)
 	if err != nil {
@@ -144,13 +149,16 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	if fl != nil {
 		fl.Flush()
 	}
+	out := mask.NewWriter(w, s.appMask(appID), func(keys []string) { s.maskHit(appID, source, keys) })
+	defer out.Flush()
 
 	// A finished instance: read its log files, which end, instead of the
 	// streaming API, which may send nothing before the idle timeout when
 	// the node is slow to answer (short runs, release commands).
 	if st := al.ClientStatus; !follow && (st == "complete" || st == "failed" || st == "lost") {
 		for _, typ := range []string{"stdout", "stderr"} {
-			w.Write(s.logFiles(al, task, typ, tail))
+			out.Write(s.logFiles(al, task, typ, tail))
+			out.Flush()
 		}
 		return
 	}
@@ -182,7 +190,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 						idle = time.After(3 * time.Second)
 					}
 					mu.Lock()
-					w.Write(f.Data)
+					out.Write(f.Data)
 					if fl != nil {
 						fl.Flush()
 					}
@@ -199,12 +207,39 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
-	select {
-	case <-r.Context().Done(): // client went away
-	case <-done:
+	// An unfinished line (a prompt) held back by the masking goes out
+	// when it is still unfinished one to two seconds later.
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	held := false // something was held back at the last tick
+wait:
+	for {
+		select {
+		case <-r.Context().Done(): // client went away
+			break wait
+		case <-done:
+			break wait
+		case <-tick.C:
+			if !out.Pending() {
+				held = false
+			} else if held {
+				held = false
+				mu.Lock()
+				out.Flush()
+				if fl != nil {
+					fl.Flush()
+				}
+				mu.Unlock()
+			} else {
+				held = true
+			}
+		}
 	}
 	close(cancel)
 	<-done
+	mu.Lock()
+	out.Flush()
+	mu.Unlock()
 }
 
 type metric struct {

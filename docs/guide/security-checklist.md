@@ -24,12 +24,13 @@ Per service:
 | No secrets in plain config files | no [config file](/guide/config-files) without `secret` looks like it holds a secret (a private key, a cloud or GitHub/Slack/Stripe token, a password in a URL, `password = …`, `api_key: …`) | fail; the file is named, never its content |
 | HTTPS with security headers | services with domains only: the [security headers preset](/guide/edge#response-headers) is on (the edge always redirects http to https) | warn, **one-click fix** |
 
-For the app's image:
+For the app as a whole and its image:
 
 | Check | Pass when | Otherwise |
 |---|---|---|
 | Image pinned by digest or signed | the image is `name@sha256:…`, or its [signature](/guide/signatures) was verified | warn |
 | Image scanned, no critical or high vulnerabilities | the last scan found none | fail with the counts; warn when scanning is off, the image was not scanned yet or the scan failed |
+| Output prints no secrets | no secret env value was seen (and [masked](/guide/logs#masked-secrets)) in the app's output in the last 30 days | fail with the keys (never the values); warn when the project turned masking off; **Dismiss** (deployer, `DELETE /api/apps/{id}/security/secret-leaks`) clears it once the app is fixed |
 
 The fields are described under [container options](/guide/concepts#container-options)
 and [hardening](/guide/hardening#app-containers). Sidecars are not scored.
