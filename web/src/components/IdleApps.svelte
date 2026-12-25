@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Project page: idle apps. Apps nobody uses over the project's window
   // (idle_days, default 14): no edge requests but from bots, no deploy and
   // low CPU, with what each costs a month and what to do (sleep_after,
@@ -30,7 +31,7 @@
     const n = Number(days)
     if (!(Number.isInteger(n) && n >= 0 && n <= 90)) { toast('Idle window: 0-90 days', 'bad'); return }
     saving = true
-    try { await save(n, n === 0 ? 'Idle apps: no app_idle events or digest section (the report uses 14 days)' : `Apps unused for ${n} day${n === 1 ? '' : 's'} are reported as idle`) }
+    try { await save(n, n === 0 ? 'Idle apps: no app_idle events or digest section (the report uses 14 days)' : `Apps unused for ${plural(n, 'day')} are reported as idle`) }
     catch (x) { toast(x.message, 'bad', 6000) } finally { saving = false }
   }
 

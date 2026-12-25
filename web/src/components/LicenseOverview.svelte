@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Security page: the licenses in each app's image (from the SBOMs the
   // scans keep) and what the license rules of the policies say, with a CSV
   // of each app's packages.
@@ -73,7 +74,7 @@
               </td>
               <td class="px-3 py-2.5">
                 {#if r.sbom}
-                  <p class="flex flex-wrap gap-1">{#each r.licenses.slice(0, 4) as l (l.license)}<span class="chip mono max-w-48 truncate text-[11.5px]" title="{l.license}: {l.packages} package{l.packages === 1 ? '' : 's'}">{l.license} <span class="text-faint">{l.packages}</span></span>{/each}{#if r.licenses.length > 4}<span class="text-[11.5px] text-faint" title={r.licenses.slice(4).map((l) => l.license).join(', ')}>+{r.licenses.length - 4}</span>{/if}</p>
+                  <p class="flex flex-wrap gap-1">{#each r.licenses.slice(0, 4) as l (l.license)}<span class="chip mono max-w-48 truncate text-[11.5px]" title="{l.license}: {plural(l.packages, 'package')}">{l.license} <span class="text-faint">{l.packages}</span></span>{/each}{#if r.licenses.length > 4}<span class="text-[11.5px] text-faint" title={r.licenses.slice(4).map((l) => l.license).join(', ')}>+{r.licenses.length - 4}</span>{/if}</p>
                   <p class="mt-0.5 text-[11.5px] text-faint">{r.packages} packages · scanned <span title={new Date(r.scanned).toLocaleString()}>{ago(r.scanned)}</span></p>
                 {:else}<span class="text-[12px] text-faint">not scanned yet</span>{/if}
               </td>

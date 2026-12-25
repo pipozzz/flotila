@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Git connections (admin): a GitLab or Gitea/Forgejo instance with an
   // access token. App forms list its repositories and branches; saving an
   // app adds the repository's webhook; pushes build, merge/pull requests
@@ -105,7 +106,7 @@
             <span class="ml-2 text-[12px] font-normal text-muted">{kindTitle[c.kind] ?? c.kind} · <a class="hover:text-ink" href={c.url} target="_blank" rel="noreferrer">{c.url.replace(/^https?:\/\//, '')}<Icon name="external" class="ml-0.5 inline size-3" /></a></span>
           </p>
           <p class="mt-0.5 flex flex-wrap items-center gap-x-1 text-[12px] text-faint">
-            <span>as {c.login} · {c.apps.length ? `${c.apps.length} app${c.apps.length === 1 ? '' : 's'}` : 'no apps yet'} · webhook</span>
+            <span>as {c.login} · {c.apps.length ? `${plural(c.apps.length, 'app')}` : 'no apps yet'} · webhook</span>
             <code class="mono text-muted">{c.hook_url}</code><Copy text={c.hook_url} label="Copy the webhook URL" />
           </p>
         </div>

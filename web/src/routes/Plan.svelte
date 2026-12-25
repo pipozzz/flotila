@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Plan from file: paste or upload flotila.yaml, see what would change
   // (+ create, ~ update, - delete), then apply exactly that plan.
   import Icon from '../components/Icon.svelte'
@@ -44,7 +45,7 @@
     try {
       plan = await api.apply(file, plan.plan_id, prune); applied = true
       const k = plan.changes.length
-      toast(`Applied ${k} change${k === 1 ? '' : 's'} to ${plan.project}`)
+      toast(`Applied ${plural(k, 'change')} to ${plan.project}`)
       refresh()
     } catch (err) {
       if (err.status === 409 && err.body?.plan) {
@@ -162,7 +163,7 @@
         <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
           <p class="text-[12.5px] text-faint">{blocked || 'Applies in this order and stops at the first failure. Deploys start as usual.'}</p>
           <button type="button" class="btn-primary ml-auto" disabled={stale || !!blocked || busy === 'apply'} onclick={() => (confirmOpen = true)}>
-            <Icon name="rocket" class="size-3.5" />{busy === 'apply' ? 'Applying…' : `Apply ${plan.changes.length} change${plan.changes.length === 1 ? '' : 's'}`}</button>
+            <Icon name="rocket" class="size-3.5" />{busy === 'apply' ? 'Applying…' : `Apply ${plural(plan.changes.length, 'change')}`}</button>
         </div>
       {/if}
     </section>
@@ -171,7 +172,7 @@
 
 <Modal bind:open={confirmOpen} title="Apply to {plan?.project}?">
   <span class="mono"><span class="text-ok">+{n.create}</span> · <span class="text-warn">~{n.update}</span> · <span class="text-bad">-{n.delete}</span></span>
-  {#if n.delete}<p class="mt-2 text-bad">{n.delete} app{n.delete === 1 ? '' : 's'} or database{n.delete === 1 ? '' : 's'} will be deleted. Database data stays on disk.</p>{/if}
+  {#if n.delete}<p class="mt-2 text-bad">{plural(n.delete, 'app')} or database{n.delete === 1 ? '' : 's'} will be deleted. Database data stays on disk.</p>{/if}
   <p class="mt-2">Updated apps redeploy. If the server state changes before this runs, nothing is applied and you get a new plan.</p>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (confirmOpen = false)}>Cancel</button>

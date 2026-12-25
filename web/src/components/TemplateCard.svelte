@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // One template in a gallery: monogram, title, what it creates.
   import Icon from './Icon.svelte'
   import { dbKind } from '../lib/format.js'
@@ -26,10 +27,10 @@
   </div>
   {#if t.description}<p class="mt-2.5 line-clamp-2 text-[13px] text-muted">{t.description}</p>{/if}
   <div class="mt-3 flex flex-wrap gap-1.5">
-    <span class="chip"><Icon name="box" class="size-3" />{apps} app{apps === 1 ? '' : 's'}</span>
+    <span class="chip"><Icon name="box" class="size-3" />{plural(apps, 'app')}</span>
     {#each kinds as k (k)}<span class="chip"><Icon name="db" class="size-3" />{dbKind[k]?.label ?? k}</span>{/each}
     {#if t.version}<span class="chip mono" title="Template version">v{t.version.replace(/^v/, '')}</span>{/if}
-    {#if t.params?.length}<span class="chip">{t.params.length} setting{t.params.length === 1 ? '' : 's'}</span>{/if}
+    {#if t.params?.length}<span class="chip">{plural(t.params.length, 'setting')}</span>{/if}
   </div>
 {/snippet}
 

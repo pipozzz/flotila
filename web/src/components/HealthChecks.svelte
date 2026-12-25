@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Platform health checks (admin, Cluster page): GET /api/health/checks.
   // Problems first with their hint and the docs link; ok checks folded.
   import ErrorState from './ErrorState.svelte'
@@ -29,7 +30,7 @@
     <h2 id="h-health" class="text-[14px] font-semibold">Health</h2>
     {#if rep}
       <span class="inline-flex items-center gap-1.5 text-[12.5px] font-medium {tone[rep.status]}"><Icon name={icon[rep.status]} class="size-3.5" />{label[rep.status]}</span>
-      <span class="text-[12px] text-faint">{rep.counts.ok} ok · {rep.counts.warn} warning{rep.counts.warn === 1 ? '' : 's'} · {rep.counts.fail} failing · checked {ago(rep.checked)}</span>
+      <span class="text-[12px] text-faint">{rep.counts.ok} ok · {plural(rep.counts.warn, 'warning')} · {rep.counts.fail} failing · checked {ago(rep.checked)}</span>
     {/if}
     <button type="button" class="btn-outline ml-auto h-8 text-[12.5px]" disabled={busy} onclick={() => load(true)}><Icon name="rotate" class="size-3.5 {busy ? 'animate-spin' : ''}" />Check now</button>
   </div>

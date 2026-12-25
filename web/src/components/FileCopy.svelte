@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Files of one running instance (the terminal's toolbar): download a
   // path as a .tar, upload files into a directory. The same API as
   // `flotila cp` (GET/PUT …/files); each copy is recorded like a terminal
@@ -38,7 +39,7 @@
     try {
       const list = await Promise.all([...files].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()), mtime: Math.floor(f.lastModified / 1000) })))
       const r = await api.uploadFiles(kind, id, alloc, dir, tarFiles(list), task)
-      note = `Copied ${r.entries} file${r.entries === 1 ? '' : 's'} (${size(r.bytes)}) into ${dir}.`
+      note = `Copied ${plural(r.entries, 'file')} (${size(r.bytes)}) into ${dir}.`
     } catch (e) { error = e.message } finally { busy = '' }
   }
 </script>

@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import { untrack, tick } from 'svelte'
@@ -329,7 +330,7 @@
     const add = (on, l) => { if (on) out.push(l) }
     if (g === 'retention') { add(+keepWeekly, 'weekly'); add(+keepMonthly, 'monthly'); add(copyOn, 'copy'); add(kind === 'postgres' && pitr, 'point-in-time recovery') }
     else if (g === 'extensions' && kind === 'postgres') { add(ext, extOf(ext)?.label ?? ext); add(pgExt.length, `${pgExt.length} in the database`) }
-    else if (g === 'replicas') { add(replicaKind && replicas, `${replicas} replica${replicas === 1 ? '' : 's'}`); add(kind === 'postgres' && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
+    else if (g === 'replicas') { add(replicaKind && replicas, `${plural(replicas, 'replica')}`); add(kind === 'postgres' && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
     else if (g === 'config') {
       add(redisLike(kind) && (maxmemory.trim() || maxPolicy), 'memory limit'); add(kind === 'mongodb' && slowms.trim(), 'profiler')
       add(paramKinds.includes(kind) && params.some((p) => p.name), 'parameters'); add(insightKinds.includes(kind) && insights !== (kind !== 'mariadb'), insights ? 'insights on' : 'insights off'); add(kind === 'postgres' && maintOn, 'maintenance')
@@ -810,7 +811,7 @@
           <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>
             <option value="">default</option>
             {#each pools.filter((p) => p.name !== 'default').concat(pool && !pools.some((p) => p.name === pool) ? [{ name: pool, ready: 0 }] : []) as p (p.name)}
-              <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}</option>
+              <option value={p.name}>{p.name} · {plural(p.ready, 'node')}</option>
             {/each}
           </select>
           {#if pool}<select class="input w-32" bind:value={poolPrefer} aria-label="Required or preferred"><option value={false}>required</option><option value={true}>preferred</option></select>{/if}

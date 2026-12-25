@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Cluster (admin): Nomad nodes with roles, versions and load, the Raft
   // servers' health, drain / eligibility, a join command for new client
   // nodes, and removing nodes that are gone.
@@ -110,7 +111,7 @@
       <div class="card p-4">
         <p class="label">Nodes</p>
         <p class="mt-1 text-[22px] font-semibold tracking-tight">{ready}<span class="text-[14px] font-normal text-muted"> / {nodes.length} ready</span></p>
-        <p class="mt-0.5 text-[12px] text-faint">{nodes.filter((n) => n.server).length} server{nodes.filter((n) => n.server).length === 1 ? '' : 's'} · {nodes.filter((n) => n.edge).length} edge</p>
+        <p class="mt-0.5 text-[12px] text-faint">{plural(nodes.filter((n) => n.server).length, 'server')} · {nodes.filter((n) => n.edge).length} edge</p>
       </div>
       <div class="card p-4">
         <p class="label">Raft</p>
@@ -120,7 +121,7 @@
           <p class="mt-1 flex items-center gap-2 text-[22px] font-semibold tracking-tight">
             <span class={c.healthy ? 'text-ok' : 'text-bad'}><Icon name={c.healthy ? 'check' : 'alert'} class="size-5" /></span>{c.healthy ? 'Healthy' : 'Degraded'}
           </p>
-          <p class="mt-0.5 text-[12px] text-faint">{c.servers.length} server{c.servers.length === 1 ? '' : 's'} · survives {c.failure_tolerance} failure{c.failure_tolerance === 1 ? '' : 's'}{leader ? ` · leader ${leader.name.replace(/\.global$/, '')}` : ''}</p>
+          <p class="mt-0.5 text-[12px] text-faint">{plural(c.servers.length, 'server')} · survives {plural(c.failure_tolerance, 'failure')}{leader ? ` · leader ${leader.name.replace(/\.global$/, '')}` : ''}</p>
         {/if}
       </div>
       <div class="card p-4">
@@ -215,7 +216,7 @@
               </td>
               <td class="whitespace-nowrap px-5 py-3">
                 <span class="font-medium {st.tone}">{st.label}</span>
-                <p class="mt-0.5 text-[11.5px] text-faint">{n.allocs} allocation{n.allocs === 1 ? '' : 's'}{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
+                <p class="mt-0.5 text-[11.5px] text-faint">{plural(n.allocs, 'allocation')}{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
                 {#if windowOf(n)}
                   {@const w = windowOf(n)}
                   <p class="mt-0.5 text-[11.5px] {w.status === 'active' ? 'text-warn' : 'text-info'}" title={w.reason}>{w.status === 'active' ? `maintenance until ${new Date(w.end).toLocaleString()}` : `maintenance ${new Date(w.start).toLocaleString()}`}</p>

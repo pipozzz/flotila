@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Template registries: external sources of templates (a GitHub
   // repository or a URL serving index.json). Everyone sees them; admins
   // add, edit, refresh and remove. onchange reloads the gallery.
@@ -47,7 +48,7 @@
 
   function report(r) {
     if (r.error) toast(`${r.name}: ${r.error}`, 'bad')
-    else toast(`${r.name}: ${r.templates} template${r.templates === 1 ? '' : 's'}${r.problems ? `, ${Object.keys(r.problems).length} skipped` : ''}`)
+    else toast(`${r.name}: ${plural(r.templates, 'template')}${r.problems ? `, ${Object.keys(r.problems).length} skipped` : ''}`)
   }
 
   async function save(e) {
@@ -97,13 +98,13 @@
           <p class="flex flex-wrap items-center gap-x-2 text-[13.5px]"><span class="font-medium">{r.name}</span>
             <a class="mono truncate text-[12px] text-faint hover:text-accent" href={r.url} target="_blank" rel="noreferrer">{short(r.url)}{r.ref ? `@${r.ref}` : ''}</a></p>
           <p class="mt-0.5 text-[12px] text-faint">
-            {r.templates} template{r.templates === 1 ? '' : 's'}{r.signed ? ' · signed' : ''}
+            {plural(r.templates, 'template')}{r.signed ? ' · signed' : ''}
             · {r.refreshed_at ? `refreshed ${ago(r.refreshed_at)}` : 'never fetched'}
             · {r.refresh_hours ? `every ${r.refresh_hours} h` : 'on demand'}
           </p>
           {#if r.error}<p class="mt-1 text-[12px] text-bad" role="status">Last refresh failed: {r.error}</p>{/if}
           {#if r.problems}
-            <details class="mt-1 text-[12px] text-warn"><summary class="cursor-pointer">{Object.keys(r.problems).length} template{Object.keys(r.problems).length === 1 ? '' : 's'} skipped</summary>
+            <details class="mt-1 text-[12px] text-warn"><summary class="cursor-pointer">{plural(Object.keys(r.problems).length, 'template')} skipped</summary>
               <ul class="mt-1 grid gap-0.5">{#each Object.entries(r.problems) as [n, why] (n)}<li><span class="mono">{n}</span>: {why}</li>{/each}</ul>
             </details>
           {/if}

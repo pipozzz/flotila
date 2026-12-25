@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   import ErrorState from './ErrorState.svelte'
   import { untrack } from 'svelte'
   // Backups and restore of one app or database: schedule, snapshots in the
@@ -129,7 +130,7 @@
     try {
       if (only) {
         const r = await api.restore(o.kind, o.id, pick.id, '', repo, '', '', { tables: chosen, target, replace: target === 'original' && replace, from })
-        toast(`Restore of ${r.tables.length} table${r.tables.length === 1 ? '' : 's'} started${r.pre_restore_tag ? '; the live tables are backed up first' : ''}`)
+        toast(`Restore of ${plural(r.tables.length, 'table')} started${r.pre_restore_tag ? '; the live tables are backed up first' : ''}`)
         open = false
         await poll()
         return
@@ -320,7 +321,7 @@
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
-    <button type="button" class="btn-danger" onclick={restore} disabled={busy || typed !== o.name || (only && !chosen.length)}>{busy ? 'Starting…' : only ? `Restore ${chosen.length} table${chosen.length === 1 ? '' : 's'}` : 'Restore now'}</button>
+    <button type="button" class="btn-danger" onclick={restore} disabled={busy || typed !== o.name || (only && !chosen.length)}>{busy ? 'Starting…' : only ? `Restore ${plural(chosen.length, 'table')}` : 'Restore now'}</button>
   {/snippet}
 </Modal>
 

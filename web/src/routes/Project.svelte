@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Project settings (admin) in sections (lib/projectSettings.js), each at
   // its own URL #/p/<project>/settings/<section>: description and
   // environments (add empty, copy, tear down, compare and promote), domains,
@@ -68,7 +69,6 @@
     return () => clearTimeout(t)
   })
   const p = $derived(fleet.projects.find((x) => x.name === project))
-  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
   const isPreview = (e) => /^pr-\d+$/.test(e) || e.startsWith('br-')
   const isBranchPreview = (e) => e.startsWith('br-')
   const count = (e) => (p?.apps?.[e] ?? 0) + (p?.dbs?.[e] ?? 0)
@@ -143,7 +143,7 @@
         await refresh()
         const failed = (r.created ?? []).filter((x) => x.error)
         copyResult = { env: envName, created: r.created ?? [], failed, expires: r.ephemeral?.expires, data: r.data }
-        toast(failed.length ? `${envName} created, ${failed.length} item(s) failed` : `${envName} created from ${envFrom}`, failed.length ? 'bad' : 'ok')
+        toast(failed.length ? `${envName} created, ${plural(failed.length, 'item')} failed` : `${envName} created from ${envFrom}`, failed.length ? 'bad' : 'ok')
       } else {
         await put({ environments: [...p.environments, envName] }, `Environment ${envName} added`)
         envOpen = false
@@ -188,7 +188,7 @@
       const r = await api.deleteEnv(project, delEnv, delPurge)
       const failed = (r?.deleted ?? []).filter((x) => x.error)
       await refresh()
-      toast(failed.length ? `${delEnv} removed; ${failed.length} item(s) failed: ${failed.map((x) => x.id).join(', ')}` : `Environment ${delEnv} torn down`, failed.length ? 'bad' : 'ok', failed.length ? 9000 : 3500)
+      toast(failed.length ? `${delEnv} removed; ${plural(failed.length, 'item')} failed: ${failed.map((x) => x.id).join(', ')}` : `Environment ${delEnv} torn down`, failed.length ? 'bad' : 'ok', failed.length ? 9000 : 3500)
       delEnvOpen = false
     } catch (e) { toast(e.message, 'bad') } finally { delBusy = false }
   }

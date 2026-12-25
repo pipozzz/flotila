@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Refresh of a database from another one of the project (refresh): the
   // setting, the next scheduled run, the run in progress and the recorded
   // runs; the project's admins start one now.
@@ -95,7 +96,7 @@
                 <span class="text-faint">{r.by === 'schedule' ? 'scheduled' : `by ${r.by}`}</span>
                 {#if r.snapshot}<span class="text-faint">backup <span class="mono">{r.snapshot}</span> of {when(r.snapshot_time)}</span>{/if}
                 {#if r.masked}<span class="flex items-center gap-1 text-ok"><Icon name="shield" class="size-3.5" />{r.masked} masking rule{r.masked === 1 ? '' : 's'}</span>{/if}
-                {#if r.paused?.length}<span class="text-faint">{r.paused.length} app{r.paused.length === 1 ? '' : 's'} paused</span>{/if}
+                {#if r.paused?.length}<span class="text-faint">{plural(r.paused.length, 'app')} paused</span>{/if}
               </div>
               {#if r.reason}<p class="mt-1.5 text-[12.5px] {r.status === 'failed' ? 'text-bad' : 'text-muted'}">{r.reason}</p>{/if}
             </li>

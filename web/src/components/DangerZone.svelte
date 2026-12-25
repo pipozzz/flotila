@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // Delete with a typed confirmation and an explicit choice about data.
   // trashDays > 0: the delete moves it to the project's trash (restorable
   // in project settings); canSkip (admins) may delete it for good at once.
@@ -21,13 +22,13 @@
 <section class="rounded-xl border border-bad/30 p-5" aria-labelledby="h-danger">
   <h2 id="h-danger" class="text-[14px] font-semibold text-bad">Danger zone</h2>
   <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
-    <p class="text-[13px] text-muted">Stops and removes this {what}. {trashDays > 0 ? `It stays in the project's trash for ${trashDays} day${trashDays === 1 ? '' : 's'}, restorable in project settings.` : ''} {dataLabel ? 'Data on volumes is kept unless you choose otherwise.' : ''}</p>
+    <p class="text-[13px] text-muted">Stops and removes this {what}. {trashDays > 0 ? `It stays in the project's trash for ${plural(trashDays, 'day')}, restorable in project settings.` : ''} {dataLabel ? 'Data on volumes is kept unless you choose otherwise.' : ''}</p>
     <button type="button" class="btn-danger" onclick={() => { typed = ''; purge = false; final = false; error = ''; open = true }}><Icon name="x" class="size-3.5" />Delete</button>
   </div>
 </section>
 
 <Modal bind:open title="Delete {name}?">
-  <p>{trashed ? `It goes to the project's trash for ${trashDays} day${trashDays === 1 ? '' : 's'} (Project settings → Danger zone), then it is purged.` : 'This cannot be undone.'} To confirm, type <b class="mono text-ink">{name}</b>.</p>
+  <p>{trashed ? `It goes to the project's trash for ${plural(trashDays, 'day')} (Project settings → Danger zone), then it is purged.` : 'This cannot be undone.'} To confirm, type <b class="mono text-ink">{name}</b>.</p>
   <input class="input mono mt-3" bind:value={typed} aria-label="Type the name to confirm" autocomplete="off" />
   {#if dataLabel}
     <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">

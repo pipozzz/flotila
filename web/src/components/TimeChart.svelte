@@ -12,7 +12,12 @@
   let hover = $state(null) // time under the pointer (unix s)
   let hoverPx = $state(null) // its x in the chart
 
-  const padL = 44, padR = 8, padT = 8, padB = 20
+  const padR = 8, padT = 8, padB = 20
+  const ticks = $derived([0, top / 2, top])
+  const tickLabels = $derived(ticks.map((v) => fmtValue(v, chart.unit, true)))
+  // The axis labels' width (10px tabular figures, about 6px a character):
+  // a fixed margin cut "238.4 MB" to "38.4 MB".
+  const padL = $derived(Math.max(28, Math.max(...tickLabels.map((l) => l.length)) * 6 + 10))
   const plotW = $derived(Math.max(40, w - padL - padR))
   const plotH = $derived(height - padT - padB)
   const color = (i) => `var(--s${(i % 8) + 1})`
@@ -22,6 +27,13 @@
     for (const s of chart.series) for (const p of s.points) m = Math.max(m, p[1])
     if (chart.unit === 'percent') return m > 50 ? 100 : Math.max(10, niceCeil(m * 1.15))
     if (chart.unit === 'count') return Math.max(1, Math.ceil(m * 1.15))
+    // Bytes are shown in 1024 steps: a round MiB/GiB top, not 2.5e8 bytes
+    // (238.4 MB on the axis).
+    if (chart.unit === 'bytes' || chart.unit === 'bytes_per_second') {
+      if (m <= 0) return 1024
+      const e = 1024 ** Math.max(0, Math.floor(Math.log(m * 1.15) / Math.log(1024)))
+      return niceCeil((m * 1.15) / e) * e
+    }
     return m > 0 ? niceCeil(m * 1.15) : 1
   })
   function niceCeil(v) {
@@ -40,7 +52,6 @@
     }
     return d
   }))
-  const ticks = $derived([0, top / 2, top])
   const xTicks = $derived([start, start + (end - start) / 2, end])
 
   function move(e) {
@@ -106,7 +117,7 @@
     aria-describedby="{uid}-sum" onpointermove={move} onpointerleave={leave}>
     {#each ticks as v, i (i)}
       <line x1={padL} x2={padL + plotW} y1={y(v)} y2={y(v)} stroke="var(--line)" stroke-width="1" />
-      <text x={padL - 6} y={y(v) + 3.5} text-anchor="end" class="fill-faint text-[10px] tabular-nums">{fmtValue(v, chart.unit, true)}</text>
+      <text x={padL - 6} y={y(v) + 3.5} text-anchor="end" class="fill-faint text-[10px] tabular-nums">{tickLabels[i]}</text>
     {/each}
     {#each xTicks as t, i (i)}
       <text x={x(t)} y={height - 5} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'} class="fill-faint text-[10px] tabular-nums">{fmtTime(t, end - start)}</text>

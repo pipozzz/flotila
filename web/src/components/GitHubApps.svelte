@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // GitHub App connections (admin): flotila creates the app on GitHub from a
   // manifest, the user installs it on accounts, and app forms then list its
   // repositories and branches. Pushes build, pull requests get previews,
@@ -78,7 +79,7 @@
             {:else if g.error}<span class="text-bad">{g.error}</span>
             {:else if !g.installations.length}Not installed anywhere yet: install it on an account to pick repositories.
             {:else}Installed on {#each g.installations as i, n (i.id)}{n ? ', ' : ''}<a class="text-muted hover:text-ink" href={i.url} target="_blank" rel="noreferrer">{i.account}</a>{/each}
-              · {g.apps.length ? `${g.apps.length} app${g.apps.length === 1 ? '' : 's'}` : 'no apps yet'}{/if}
+              · {g.apps.length ? `${plural(g.apps.length, 'app')}` : 'no apps yet'}{/if}
           </p>
         </div>
         <div class="ml-auto flex items-center gap-1">

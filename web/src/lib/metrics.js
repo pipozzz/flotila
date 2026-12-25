@@ -17,8 +17,8 @@ function num(v) {
 export function fmtValue(v, unit, short = false) {
   switch (unit) {
     case 'percent': return `${short ? Math.round(v) : v.toFixed(1)}%`
-    case 'bytes': return bytes(v)
-    case 'bytes_per_second': return `${bytes(v)}/s`
+    case 'bytes': return short ? bytes(v).replace('.0 ', ' ') : bytes(v)
+    case 'bytes_per_second': return `${short ? bytes(v).replace('.0 ', ' ') : bytes(v)}/s`
     case 'per_second': return `${num(v)}/s`
     case 'seconds': return v >= 1 ? `${num(v)} s` : `${num(v * 1000)} ms`
     case 'count': return short ? num(v) : String(Math.round(v * 100) / 100)
