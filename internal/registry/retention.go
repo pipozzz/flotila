@@ -100,6 +100,30 @@ func (c *Client) PlatformManifests(ctx context.Context, image, digest string) ([
 	return out, nil
 }
 
+// BuildKitAttestations lists the digests of the attestation manifests
+// BuildKit put into the index at digest (its own provenance and SBOMs);
+// nil for a single image.
+func (c *Client) BuildKitAttestations(ctx context.Context, image, digest string) ([]string, error) {
+	b, _, err := c.Manifest(ctx, image, digest)
+	if err != nil {
+		return nil, err
+	}
+	var m ociManifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("manifest %s: %w", digest, err)
+	}
+	var out []string
+	for i, e := range m.Manifests {
+		if i >= maxIndexChildren {
+			break
+		}
+		if e.Annotations["vnd.docker.reference.type"] == "attestation-manifest" && strings.HasPrefix(e.Digest, "sha256:") {
+			out = append(out, e.Digest)
+		}
+	}
+	return out, nil
+}
+
 // Describe reads the manifest the reference (tag or digest) points to.
 func (c *Client) Describe(ctx context.Context, image, ref string) (Described, error) {
 	b, _, err := c.Manifest(ctx, image, ref)

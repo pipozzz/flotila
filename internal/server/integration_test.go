@@ -24587,6 +24587,103 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("build provenance", func(t *testing.T) {
+		// SLSA provenance (#749): a (fake) build's image in an in-process
+		// registry gets an in-toto attestation signed with the project's
+		// key when the reconciler deploys it; a project that requires
+		// provenance deploys only images with a trusted one.
+		root.t = t
+		const pr = "itprov"
+		id := pr + "--prod--web"
+		reg := regtest.New()
+		defer reg.Close()
+		pol := map[string]any{"require": true, "sign_builds": true, "require_provenance": true}
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "signatures": map[string]any{"require_provenance": true, "sign_builds": true}})
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "signatures": pol})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{
+			"source":   map[string]any{"repo": "https://github.com/acme/web", "build_args": map[string]string{"VERSION": "v1-value"}},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}})
+		const buildID = "20261225-120000-abcdef"
+		img := reg.Host() + "/" + id + ":" + buildID
+		digest := reg.PutImage(id, buildID, []byte(`{"schemaVersion":2,"layers":[]}`))
+		sha := strings.Repeat("c", 40)
+		input := strings.Repeat("d", 64)
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		fake := api.NewBatchJob(render.BuildJobID(id), render.BuildJobID(id), "", 60)
+		fake.Namespace = ptrTo(render.SystemNamespace)
+		fake.Datacenters = []string{"*"}
+		fake.Meta = map[string]string{"flotila": "build", "flotila.app": id, "flotila.build": buildID, "flotila.ref": sha, "flotila.image": img}
+		tg := api.NewTaskGroup("build", 1)
+		tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
+		tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
+		task := api.NewTask("build", "docker")
+		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c",
+			"echo 'flotila: commit " + sha + "'; echo '" + render.BuildInputMark + "dockerfile " + input + "'"}}
+		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
+		tg.AddTask(task)
+		fake.AddTaskGroup(tg)
+		if _, _, err := nc.Jobs().Register(fake, &api.WriteOptions{Namespace: render.SystemNamespace}); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			j, _, _ := nc.Jobs().Info(render.BuildJobID(id), sysq)
+			allocs, _, _ := nc.Jobs().Allocations(render.BuildJobID(id), false, sysq)
+			done := false
+			for _, al := range allocs {
+				if j != nil && al.JobVersion == *j.Version && al.ClientStatus == "complete" {
+					done = true
+				}
+			}
+			if done {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("fake build did not finish")
+			}
+		}
+		s.reconcileOnce()
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "image") != img || get(a, "app", "signature", "digest") != digest ||
+			get(a, "app", "signature", "provenance", "key") != "flotila" || get(a, "app", "signature", "provenance", "commit") != sha {
+			t.Fatalf("deployed: %v", get(a, "app"))
+		}
+		bs := root.must(200, "GET", "/api/apps/"+id+"/builds", nil)
+		if get(bs, 0, "id") != buildID || get(bs, 0, "provenance") != "signed" {
+			t.Fatalf("builds: %v", bs)
+		}
+		p := root.must(200, "GET", "/api/apps/"+id+"/builds/"+buildID+"/provenance", nil)
+		if get(p, "verified") != true || get(p, "key") != "flotila" || get(p, "digest") != digest ||
+			get(p, "summary", "commit") != sha || get(p, "summary", "input_digest") != "sha256:"+input ||
+			fmt.Sprint(get(p, "summary", "build_args")) != "[VERSION]" || get(p, "statement", "predicateType") != "https://slsa.dev/provenance/v1" {
+			t.Fatalf("provenance: %v", p)
+		}
+		if strings.Contains(fmt.Sprint(p), "v1-value") {
+			t.Fatal("a build argument's value in the provenance")
+		}
+		root.must(404, "GET", "/api/apps/"+id+"/builds/20990101-000000-000000/provenance", nil)
+		if sec := root.must(200, "GET", "/api/apps/"+id+"/security", nil); !strings.Contains(fmt.Sprint(sec), "image_provenance") {
+			t.Fatalf("security: %v", sec)
+		}
+		// An image signed with the project's key but without provenance
+		// is refused.
+		img2 := reg.Host() + "/" + id + ":other"
+		reg.PutImage(id, "other", []byte(`{"schemaVersion":2,"layers":[{}]}`))
+		pa, err := s.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.prepareBuild(context.Background(), pa, img2); err == nil || !strings.Contains(err.Error(), "provenance required") {
+			t.Fatalf("no provenance: %v", err)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if items, _ := s.store.GetVar("default", provenancePath(id)); items != nil {
+			t.Fatalf("provenance records left: %v", items)
+		}
+		root.must(204, "DELETE", "/api/projects/"+pr, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

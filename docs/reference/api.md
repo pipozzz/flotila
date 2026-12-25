@@ -496,7 +496,7 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  [Deploy freezes](/guide/freezes)
                                  "signatures":{"require","environments","keys":[{"name",
                                  "public_key"}],"identities":[{"issuer","subject"}],
-                                 "sign_builds"}: the image signature policy (an
+                                 "sign_builds","require_provenance"}: the image signature policy (an
                                  admin of the project; omitted keeps it, {} removes it); the
                                  project's own key shows as "public_key", see
                                  [Image signatures](/guide/signatures)
@@ -558,8 +558,9 @@ GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} or
                                  {"verified":false,"error"}: what a deploy would find
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} (or
-                                 "identity","issuer" when keyless) or {"verified":false,"error"}:
-                                 what a deploy would find
+                                 "identity","issuer" when keyless; "provenance" {key, repository,
+                                 commit, build, builder_id} with require_provenance) or
+                                 {"verified":false,"error"}: what a deploy would find
 GET    /api/signatures/trust-root  Sigstore's trust root in use for keyless signatures:
                                  {"source":tuf|stored|embedded,"fetched","root_version","error",
                                  "certificate_authorities","logs"}; ?refresh=true (admin) updates
@@ -1934,12 +1935,21 @@ POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the 
                                  into the backup source; host path back onto that node (node: volume only)
 GET    /api/apps/{id}/restore  last restore: status + logs
 GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, error (a succeeded
-                                 build whose repository config was invalid: status failed);
+                                 build whose repository config was invalid: status failed),
+                                 provenance (signed|unsigned|failed, none before provenance);
                                  pushes skipped by source.watch_paths: status "skipped",
                                  reason, files (some of the changed paths; newest 20 kept);
                                  a follower (source.from_app): its source app's builds, deployed
                                  meaning deployed to the follower
 GET    /api/apps/{id}/builds/{id}/logs
+GET    /api/apps/{id}/builds/{id}/provenance  the build's SLSA v1 provenance as attached to
+                                 its image: {"build","image","digest","attested","signed",
+                                 "verified","key" (the trusted key that signed it),"summary":
+                                 {repository, ref, commit, builder, input_name, input_digest,
+                                 build_args (names), build_secrets (names), platforms, started,
+                                 finished, …},"statement" (the in-toto Statement),"envelope"
+                                 (DSSE),"recorded" {signed, error} or "error"}; see
+                                 [build provenance](/guide/signatures#build-provenance)
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
 GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
                                  retention (on), images newest first [{tag, digest, size, created,

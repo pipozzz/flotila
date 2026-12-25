@@ -282,6 +282,7 @@ export const api = {
 
   builds: (id) => req('GET', `/api/apps/${enc(id)}/builds`),
   build: (id, ref, noCache) => req('POST', `/api/apps/${enc(id)}/build`, { ...(ref ? { ref } : {}), ...(noCache ? { no_cache: true } : {}) }),
+  buildProvenance: (id, build) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/provenance`),
   buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),
   deploy: (id, build) => req('POST', `/api/apps/${enc(id)}/builds/${enc(build)}/deploy`),
   // Deploy history: what each deploy changed, and a diff of any two

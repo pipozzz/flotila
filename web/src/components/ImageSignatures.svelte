@@ -14,7 +14,7 @@
   const envs = $derived(p.environments.filter((e) => !/^(pr-\d+$|br-)/.test(e)))
   const cur = $derived(p.signatures ?? null)
 
-  const toForm = (s) => ({ require: !!s?.require, sign_builds: !!s?.sign_builds, environments: [...(s?.environments ?? [])], keys: (s?.keys ?? []).map((k) => ({ ...k })),
+  const toForm = (s) => ({ require: !!s?.require, sign_builds: !!s?.sign_builds, require_provenance: !!s?.require_provenance, environments: [...(s?.environments ?? [])], keys: (s?.keys ?? []).map((k) => ({ ...k })),
     identities: (s?.identities ?? []).map((x) => ({ ...x })) })
   let form = $state(toForm(null))
   let seen = $state('')
@@ -70,7 +70,7 @@
     e.preventDefault()
     busy = true
     try {
-      await save({ ...form }, form.require ? 'Signed images required' : 'Signature settings saved')
+      await save({ ...form, require_provenance: form.require && form.require_provenance }, form.require ? 'Signed images required' : 'Signature settings saved')
     } catch (err) { toast(err.message, 'bad', 6000) } finally { busy = false }
   }
 
@@ -102,6 +102,7 @@
         {/each}
         <span>{form.environments.length ? '' : '(none picked: every environment)'}</span>
       </div>
+      <label class="flex items-center gap-3 pl-14 text-[13px]"><Toggle bind:checked={form.require_provenance} label="Also require SLSA provenance" /> Also require SLSA build provenance signed by a trusted key</label>
     {/if}
     <label class="flex items-center gap-3 text-[13.5px]"><Toggle bind:checked={form.sign_builds} label="Sign the images flotila builds" /> Sign the images flotila builds with the project's key</label>
   </div>

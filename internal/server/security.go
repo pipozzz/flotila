@@ -35,6 +35,7 @@ func (s *Server) securityFacts(ctx context.Context, a *app.App, set *store.ScanS
 	if a.Image == "" {
 		return f
 	}
+	f.Provenance = s.provenanceFacts(a)
 	if res, err := s.store.ScanResult(a.Image); err == nil && res != nil {
 		f.Scan = &app.ScanFacts{Critical: res.Counts["CRITICAL"], High: res.Counts["HIGH"], Error: res.Error}
 	}

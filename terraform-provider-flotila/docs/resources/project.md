@@ -289,6 +289,7 @@ Optional:
 - `environments` (List of String) Environments the requirement covers; omitted: all.
 - `identities` (Attributes List) Trusted keyless signers (Sigstore): the OIDC issuer and a regular expression the certificate's identity must match in full. (see [below for nested schema](#nestedatt--signatures--identities))
 - `keys` (Attributes List) Trusted public keys (cosign.pub). (see [below for nested schema](#nestedatt--signatures--keys))
+- `require_provenance` (Boolean) Where signatures are required, images also need SLSA build provenance signed by a trusted key.
 - `sign_builds` (Boolean) flotila signs the images it builds with the project's own key (trusted too).
 
 <a id="nestedatt--signatures--identities"></a>

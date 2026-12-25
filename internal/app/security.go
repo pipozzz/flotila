@@ -26,16 +26,17 @@ const (
 
 // Check IDs.
 const (
-	SecNonRoot   = "non_root"
-	SecReadOnly  = "read_only"
-	SecNNP       = "no_new_privileges"
-	SecCapDrop   = "cap_drop"
-	SecSecrets   = "secret_files"
-	SecEdge      = "edge_headers"
-	SecPinned    = "image_pinned"
-	SecScanned   = "image_scanned"
-	SecOutput    = "secret_output"
-	secFixPrefix = "services"
+	SecNonRoot    = "non_root"
+	SecReadOnly   = "read_only"
+	SecNNP        = "no_new_privileges"
+	SecCapDrop    = "cap_drop"
+	SecSecrets    = "secret_files"
+	SecEdge       = "edge_headers"
+	SecPinned     = "image_pinned"
+	SecScanned    = "image_scanned"
+	SecProvenance = "image_provenance"
+	SecOutput     = "secret_output"
+	secFixPrefix  = "services"
 )
 
 // SecurityCheck is one item of the checklist.
@@ -91,6 +92,18 @@ type SecurityFacts struct {
 	// Output: what the masking of the app's output found (nil: the
 	// check is left out, e.g. the record could not be read).
 	Output *OutputFacts
+	// Provenance: the SLSA provenance recorded for the build the app
+	// runs (nil: the check is left out, the image is not a flotila build
+	// and has no verified provenance).
+	Provenance *ProvenanceFacts
+}
+
+// ProvenanceFacts: what was attested for the running build.
+type ProvenanceFacts struct {
+	// Found: a provenance attestation was made for the image; Signed
+	// with the project's key; Error why making it failed.
+	Found, Signed bool
+	Error         string
 }
 
 // OutputFacts: secrets the app printed (server/masksecrets.go).
@@ -136,6 +149,9 @@ func UserIsRoot(user string) bool {
 func Security(a *App, f SecurityFacts) AppSecurity {
 	out := AppSecurity{App: a.ID, Project: a.Project, Environment: a.Environment, Name: a.Name,
 		Checks: []SecurityCheck{secPinned(a), secScanned(a, f)}, Services: []ServiceSecurity{}}
+	if c, ok := secProvenance(a, f); ok {
+		out.Checks = append(out.Checks, c)
+	}
 	if f.Output != nil {
 		out.Checks = append(out.Checks, secOutput(f.Output, time.Now()))
 		out.SecretLeaks = f.Output.Leaks
@@ -385,6 +401,32 @@ func secPinned(a *App) SecurityCheck {
 		c.Fix = "Deploy the image by digest (image@sha256:…), or require signed images in the project's settings (Signatures)."
 	}
 	return c
+}
+
+// secProvenance: the running image has SLSA provenance (verified at
+// deploy, or recorded by flotila's build); left out for images flotila
+// did not build unless a deploy verified theirs.
+func secProvenance(a *App, f SecurityFacts) (SecurityCheck, bool) {
+	c := SecurityCheck{ID: SecProvenance, Title: "Build provenance (SLSA) signed"}
+	pf := f.Provenance
+	switch {
+	case a.Signature != nil && a.Signature.Error == "" && a.Signature.Provenance != nil:
+		c.Status, c.Detail = SecPass, "SLSA provenance verified, signed by "+a.Signature.Provenance.Key
+	case pf == nil:
+		return c, false
+	case pf.Found && pf.Signed:
+		c.Status, c.Detail = SecPass, "SLSA provenance attached to the image, signed with the project's key"
+	case pf.Found:
+		c.Status, c.Detail = SecWarn, "SLSA provenance attached to the image but not signed"
+		c.Fix = "Turn on signing of builds in the project's settings (Signatures) and build again."
+	case pf.Error != "":
+		c.Status, c.Detail = SecWarn, "making the build's provenance failed: "+pf.Error
+		c.Fix = "Build again; the Builds tab shows the provenance of each build."
+	default:
+		c.Status, c.Detail = SecWarn, "no provenance recorded for the running build (built before provenance)"
+		c.Fix = "Build again: every new build gets SLSA provenance."
+	}
+	return c, true
 }
 
 func secScanned(a *App, f SecurityFacts) SecurityCheck {
