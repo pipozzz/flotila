@@ -69,6 +69,11 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	// The two-person rule: its setting and approving a held request.
 	"PUT /api/admin-approval":                nil,
 	"POST /api/admin-approvals/{id}/approve": nil,
+	// Responses to suspicious activity and address blocks.
+	"POST /api/security/anomalies/{id}/respond":          nil,
+	"POST /api/security/anomalies/{id}/actions/{n}/undo": nil,
+	"POST /api/security/blocks":                          nil,
+	"DELETE /api/security/blocks/{id}":                   nil,
 	// Users, roles and who gets in.
 	"PUT /api/users/{name}":                 nil,
 	"DELETE /api/users/{name}":              nil,

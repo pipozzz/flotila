@@ -112,13 +112,14 @@ func (r *anomalyRun) quiet(det, subject string, set app.AnomalySetting, at time.
 	return ok && at.Sub(last) < time.Duration(set.Window)*time.Minute
 }
 
-func (r *anomalyRun) raise(det, subject string, e *store.Event, seqs []uint64, detail string) {
+func (r *anomalyRun) raise(det, subject string, e *store.Event, seqs []uint64, values []string, detail string) {
 	r.st.Quiet[det+"|"+subject] = e.Time
 	if len(seqs) > store.AnomalyFindingEvents {
 		seqs = seqs[len(seqs)-store.AnomalyFindingEvents:]
 	}
+	user, token, addrs := anomalyTargets(det, subject, e, values)
 	r.found = append(r.found, store.AnomalyFinding{ID: det + "-" + strconv.FormatUint(e.Seq, 10), Detector: det, Subject: subject,
-		Time: e.Time.UTC(), Detail: clipStr(detail, 400), Events: seqs})
+		Time: e.Time.UTC(), Detail: clipStr(detail, 400), Events: seqs, User: user, Token: token, Addresses: addrs})
 }
 
 // once raises a finding for one event (detectors without a threshold).
@@ -127,7 +128,7 @@ func (r *anomalyRun) once(det, subject string, e *store.Event, detail string) {
 	if !on || r.quiet(det, subject, set, e.Time) {
 		return
 	}
-	r.raise(det, subject, e, []uint64{e.Seq}, detail)
+	r.raise(det, subject, e, []uint64{e.Seq}, nil, detail)
 }
 
 // hit adds a match to subject's window of the detector; with a value the
@@ -164,7 +165,7 @@ func (r *anomalyRun) hit(det, subject string, e *store.Event, value string, deta
 			values = append(values, h.Value)
 		}
 	}
-	r.raise(det, subject, e, seqs, detail(len(hs), values))
+	r.raise(det, subject, e, seqs, values, detail(len(hs), values))
 }
 
 // feed runs the detectors over one event.
@@ -375,15 +376,25 @@ func (s *Server) anomaliesOnce() {
 	for _, f := range run.found {
 		slog.Warn("suspicious activity", "detector", f.Detector, "subject", f.Subject, "detail", f.Detail)
 	}
+	var added []store.AnomalyFinding
 	if err := s.store.UpdateAnomalyFindings(func(cur []store.AnomalyFinding) ([]store.AnomalyFinding, bool) {
+		added = added[:0]
 		for _, f := range run.found {
 			if !slices.ContainsFunc(cur, func(c store.AnomalyFinding) bool { return c.ID == f.ID }) {
 				cur = append(cur, f)
+				added = append(added, f)
 			}
 		}
 		return cur, true
 	}); err != nil {
 		slog.Warn("anomalies: save findings", "err", err)
+		return
+	}
+	// Automatic responses (anomalyresponse.go), by this lease's holder.
+	for _, f := range added {
+		if set, on := pol.On(f.Detector); on {
+			s.autoRespond(f, set)
+		}
 	}
 }
 
@@ -452,6 +463,8 @@ type anomalyView struct {
 	store.AnomalyFinding
 	Title  string        `json:"title"`
 	Behind []store.Event `json:"behind"` // the events, those still in the log
+	// Available: the responses that apply (anomalyresponse.go).
+	Available []string `json:"available"`
 }
 
 // listAnomalies: GET /api/security/anomalies?open=true&limit=.
@@ -493,7 +506,11 @@ func (s *Server) listAnomalies(w http.ResponseWriter, r *http.Request) {
 	out := []anomalyView{}
 	for _, f := range pick {
 		d, _ := app.AnomalyDetectorOf(f.Detector)
-		v := anomalyView{AnomalyFinding: f, Title: cmp.Or(d.Title, f.Detector), Behind: []store.Event{}}
+		targetsOf(&f)
+		v := anomalyView{AnomalyFinding: f, Title: cmp.Or(d.Title, f.Detector), Behind: []store.Event{}, Available: availableActions(f)}
+		if v.Actions == nil {
+			v.Actions = []store.AnomalyAction{}
+		}
 		if v.Events == nil {
 			v.Events = []uint64{}
 		}
@@ -580,9 +597,11 @@ func (s *Server) getAnomalyPolicy(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putAnomalyPolicy(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Detectors map[string]struct {
-			Enabled   *bool `json:"enabled"`
-			Threshold *int  `json:"threshold"`
-			Window    *int  `json:"window_min"`
+			Enabled      *bool     `json:"enabled"`
+			Threshold    *int      `json:"threshold"`
+			Window       *int      `json:"window_min"`
+			Respond      *[]string `json:"respond"`
+			BlockMinutes *int      `json:"block_min"`
 		} `json:"detectors"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
@@ -611,6 +630,12 @@ func (s *Server) putAnomalyPolicy(w http.ResponseWriter, r *http.Request) {
 		if d.Window != nil {
 			set.Window = *d.Window
 		}
+		if d.Respond != nil {
+			set.Respond = slices.Clone(*d.Respond)
+		}
+		if d.BlockMinutes != nil {
+			set.BlockMinutes = *d.BlockMinutes
+		}
 		pol.Detectors[name] = set
 	}
 	if err := pol.Validate(); err != nil {
@@ -620,6 +645,15 @@ func (s *Server) putAnomalyPolicy(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.PutAnomalyPolicy(pol); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	var auto []string
+	for _, d := range app.AnomalyDetectors {
+		if set := pol.Detectors[d.Name]; set.Enabled && len(set.Respond) > 0 {
+			auto = append(auto, d.Name+": "+strings.Join(set.Respond, "+"))
+		}
+	}
+	if len(auto) > 0 {
+		addAuditNote(r, "automatic responses "+strings.Join(auto, ", "))
 	}
 	writeJSON(w, map[string]any{"policy": pol, "detectors": app.AnomalyDetectors})
 }

@@ -4518,21 +4518,26 @@ const auditSinks = [
 ]
 // Suspicious activity (admins): detectors with their settings and a few findings.
 const anomalyDetectors = [
-  { name: 'mass_delete', title: 'Many deletes', description: 'One credential deleted this many apps, databases, projects, environments, users or teams (trash purges too) within the window. GitOps prunes are left out.', threshold: 5, window_min: 10, unit: 'deletes' },
-  { name: 'secret_reads', title: 'Mass secret reads', description: 'One credential read this many secrets within the window: database credentials, dumps and their download links, temporary database credentials, file copies out of containers, apps saved as templates.', threshold: 10, window_min: 10, unit: 'reads' },
-  { name: 'token_new_address', title: 'Fresh token from a new network', description: 'An API token used from another network (/24, /48) than the one it was created from, within the window after its creation.', threshold: 0, window_min: 1440 },
-  { name: 'root_token', title: 'Root token outside break glass', description: 'The root token (FLOTILA_TOKEN) made a change without a break-glass reason while admin users exist. One finding per window.', threshold: 0, window_min: 60 },
-  { name: 'role_escalation', title: 'Role escalation', description: "A user changed their own role, bindings or team, or an account created within the window changed users, teams, invites or other users' tokens.", threshold: 0, window_min: 1440 },
-  { name: 'signin_addresses', title: 'Sign-ins from many addresses', description: 'One user signed in from this many different addresses within the window.', threshold: 4, window_min: 60, unit: 'addresses' },
-  { name: 'rate_limit_storm', title: 'Rate-limit storm', description: 'One credential hit the API rate limits in this many different minutes within the window.', threshold: 5, window_min: 10, unit: 'minutes' },
+  { name: 'mass_delete', title: 'Many deletes', description: 'One credential deleted this many apps, databases, projects, environments, users or teams (trash purges too) within the window. GitOps prunes are left out.', threshold: 5, window_min: 10, unit: 'deletes', actions: ['end_sessions', 'disable_user'] },
+  { name: 'secret_reads', title: 'Mass secret reads', description: 'One credential read this many secrets within the window: database credentials, dumps and their download links, temporary database credentials, file copies out of containers, apps saved as templates.', threshold: 10, window_min: 10, unit: 'reads', actions: ['end_sessions', 'disable_user'] },
+  { name: 'token_new_address', title: 'Fresh token from a new network', description: 'An API token used from another network (/24, /48) than the one it was created from, within the window after its creation.', threshold: 0, window_min: 1440, actions: ['end_sessions', 'disable_user', 'revoke_token', 'block_address'] },
+  { name: 'root_token', title: 'Root token outside break glass', description: 'The root token (FLOTILA_TOKEN) made a change without a break-glass reason while admin users exist. One finding per window.', threshold: 0, window_min: 60, actions: [] },
+  { name: 'role_escalation', title: 'Role escalation', description: "A user changed their own role, bindings or team, or an account created within the window changed users, teams, invites or other users' tokens.", threshold: 0, window_min: 1440, actions: ['end_sessions', 'disable_user'] },
+  { name: 'signin_addresses', title: 'Sign-ins from many addresses', description: 'One user signed in from this many different addresses within the window.', threshold: 4, window_min: 60, unit: 'addresses', actions: ['end_sessions', 'disable_user', 'block_address'] },
+  { name: 'rate_limit_storm', title: 'Rate-limit storm', description: 'One credential hit the API rate limits in this many different minutes within the window.', threshold: 5, window_min: 10, unit: 'minutes', actions: ['end_sessions', 'disable_user', 'revoke_token', 'block_address'] },
 ]
-const anomalyPolicy = { detectors: Object.fromEntries(anomalyDetectors.map((d) => [d.name, { enabled: d.name !== 'signin_addresses', threshold: d.threshold || undefined, window_min: d.window_min }])) }
+const anomalyPolicy = { detectors: Object.fromEntries(anomalyDetectors.map((d) => [d.name, { enabled: d.name !== 'signin_addresses', threshold: d.threshold || undefined, window_min: d.window_min, respond: d.name === 'token_new_address' ? ['revoke_token'] : undefined }])) }
+const addressBlocks = [
+  { id: 'b7e1c0', prefix: '198.51.100.23/32', until: new Date(Date.now() + 3600e3 * 5).toISOString(), reason: 'suspicious activity: token_new_address', by: 'peter', at: agoIso(7000), finding: 'token_new_address-9377' },
+]
 const anomalyAudit = (s, user, method, path, detail, status = 200) => ({ seq: 9000 + s, time: agoIso(s), type: 'audit', user, method, path, status, detail })
 const anomalyFindings = [
   { id: 'mass_delete-9412', detector: 'mass_delete', subject: 'ci-bot (token)', time: agoIso(1260), detail: 'ci-bot (token) deleted 5 resources within 10m0s, the last /api/dbs/shop--staging--orders',
-    events: [9408, 9409, 9410, 9411, 9412], behind: ['shop--staging--web', 'shop--staging--worker', 'shop--staging--cron', 'shop--staging--cache'].map((a, i) => anomalyAudit(1500 - i * 60, 'ci-bot', 'DELETE', `/api/apps/${a}`, 'via token')).concat([anomalyAudit(1260, 'ci-bot', 'DELETE', '/api/dbs/shop--staging--orders', 'via token')]) },
-  { id: 'token_new_address-9377', detector: 'token_new_address', subject: 'ana/k3x9q2', time: agoIso(7400), detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)',
-    events: [9377], behind: [{ seq: 9377, time: agoIso(7400), type: 'token_new_address', user: 'ana', name: 'k3x9q2', duration_s: 7800, detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)' }] },
+    user: 'ci-bot', events: [9408, 9409, 9410, 9411, 9412], behind: ['shop--staging--web', 'shop--staging--worker', 'shop--staging--cron', 'shop--staging--cache'].map((a, i) => anomalyAudit(1500 - i * 60, 'ci-bot', 'DELETE', `/api/apps/${a}`, 'via token')).concat([anomalyAudit(1260, 'ci-bot', 'DELETE', '/api/dbs/shop--staging--orders', 'via token')]) },
+  { id: 'token_new_address-9377', detector: 'token_new_address', subject: 'ana/a3f9c2d1e0', user: 'ana', token: 'a3f9c2d1e0', addresses: ['198.51.100.23'],
+    actions: [{ n: 1, action: 'revoke_token', target: 'ana/a3f9c2d1e0', by: 'anomalies', at: agoIso(7390), auto: true },
+      { n: 2, action: 'block_address', target: '198.51.100.23/32', by: 'peter', at: agoIso(7000), until: new Date(Date.now() + 3600e3 * 5).toISOString(), block: 'b7e1c0' }], time: agoIso(7400), detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)',
+    events: [9377], behind: [{ seq: 9377, time: agoIso(7400), type: 'token_new_address', user: 'ana', name: 'a3f9c2d1e0', duration_s: 7800, detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)' }] },
   { id: 'root_token-9102', detector: 'root_token', subject: 'root', time: agoIso(86400 * 2), detail: 'the root token made a change without a break-glass reason while admin users exist: PUT /api/apps/shop--prod--web',
     events: [9102], behind: [anomalyAudit(86400 * 2, 'root', 'PUT', '/api/apps/shop--prod--web', 'via root')], acked: agoIso(86400 * 2 - 900), acked_by: 'peter' },
 ]
@@ -4564,6 +4569,40 @@ function anomaliesMock(method, p, body, url) {
     }
     return view()
   }
+  const bad = (msg, status = 422, code) => { throw Object.assign(new Error(msg), { status, body: { error: msg, code } }) }
+  const finding = (id) => anomalyFindings.find((x) => x.id === decodeURIComponent(id)) ?? bad('finding not found', 404)
+  const r = p.match(/^\/api\/security\/anomalies\/([^/]+)\/respond$/)
+  if (r && method === 'POST') {
+    const f = finding(r[1])
+    const a = { n: Math.max(0, ...(f.actions ?? []).map((x) => x.n)) + 1, action: body?.action, by: 'peter', at: new Date().toISOString() }
+    if (body?.action === 'block_address') {
+      const t = body.target || f.addresses?.[0] || bad('target: this finding names no address; give one')
+      if (/^(10\.|192\.168\.|127\.)/.test(t)) bad(`address: ${t} is or contains a private address or a trusted proxy`)
+      const prefix = t.includes('/') ? t : `${t}/32`
+      const b = { id: Math.random().toString(16).slice(2, 8), prefix, until: new Date(Date.now() + (body.minutes || 60) * 60e3).toISOString(), reason: body.reason || `suspicious activity: ${f.detector}`, by: 'peter', at: a.at, finding: f.id }
+      addressBlocks.push(b)
+      Object.assign(a, { target: prefix, until: b.until, block: b.id })
+    } else if (body?.action === 'revoke_token') {
+      if (!f.token) bad('this finding names no API token')
+      a.target = `${f.user}/${f.token}`
+    } else if (['end_sessions', 'disable_user'].includes(body?.action)) {
+      if (!f.user) bad('this finding names no user (the root token, a CI rule or a deploy hook)')
+      if (body.action === 'end_sessions' && f.user === 'peter' && !body.confirm) bad('this ends your own session too; send confirm to go on', 409, 'affects_you')
+      a.target = f.user
+    } else bad('action: one of end_sessions, disable_user, revoke_token, block_address')
+    ;(f.actions ??= []).push(a)
+    return structuredClone(f)
+  }
+  const u = p.match(/^\/api\/security\/anomalies\/([^/]+)\/actions\/(\d+)\/undo$/)
+  if (u && method === 'POST') {
+    const f = finding(u[1])
+    const a = (f.actions ?? []).find((x) => x.n === +u[2]) ?? bad('no such action', 404)
+    if (!['disable_user', 'block_address'].includes(a.action)) bad(`${a.action} cannot be undone`)
+    if (a.undone) bad(`undone already by ${a.undone_by}`, 409)
+    if (a.block) { const i = addressBlocks.findIndex((b) => b.id === a.block); if (i >= 0) addressBlocks.splice(i, 1) }
+    Object.assign(a, { undone: new Date().toISOString(), undone_by: 'peter' })
+    return structuredClone(f)
+  }
   const m = p.match(/^\/api\/security\/anomalies\/([^/]+)\/ack$/)
   if (m && method === 'POST') {
     const f = anomalyFindings.find((x) => x.id === decodeURIComponent(m[1]))
@@ -4572,9 +4611,29 @@ function anomaliesMock(method, p, body, url) {
     return structuredClone(f)
   }
   const onlyOpen = url?.searchParams?.get('open') === 'true'
-  const list = anomalyFindings.filter((f) => !onlyOpen || !f.acked).map((f) => ({ ...structuredClone(f), title: anomalyDetectors.find((d) => d.name === f.detector)?.title }))
+  const available = (f) => [...(f.user ? ['end_sessions', 'disable_user'] : []), ...(f.token ? ['revoke_token'] : []), 'block_address']
+  const list = anomalyFindings.filter((f) => !onlyOpen || !f.acked).map((f) => ({ actions: [], ...structuredClone(f), title: anomalyDetectors.find((d) => d.name === f.detector)?.title, available: available(f) }))
   return { findings: list, open: anomalyFindings.filter((f) => !f.acked).length, total: anomalyFindings.length, run: agoIso(12), cursor: evLog.at(-1)?.seq ?? 0,
     enabled: Object.values(anomalyPolicy.detectors).filter((d) => d.enabled).length, detectors: anomalyDetectors.length }
+}
+function addressBlocksMock(method, p, body) {
+  if (p === '/api/security/blocks' && method === 'GET') return { blocks: structuredClone(addressBlocks).reverse(), your_address: '203.0.113.50' }
+  if (p === '/api/security/blocks' && method === 'POST') {
+    const t = body?.address ?? ''
+    if (!/^[0-9a-f.:]+(\/\d+)?$/i.test(t)) fail(422, `address: "${t}" is not an address or a CIDR`)
+    if (t.startsWith('203.0.113.') && !body.confirm) throw Object.assign(new Error(`${t} is your own address (203.0.113.50): you would lock yourself out of the API; send confirm to block it anyway`), { status: 409, body: { code: 'affects_you' } })
+    const b = { id: Math.random().toString(16).slice(2, 8), prefix: t.includes('/') ? t : `${t}/32`, until: new Date(Date.now() + (body.minutes || 60) * 60e3).toISOString(), reason: body.reason || '', by: 'peter', at: new Date().toISOString() }
+    addressBlocks.push(b)
+    return b
+  }
+  const m = p.match(/^\/api\/security\/blocks\/([^/]+)$/)
+  if (m && method === 'DELETE') {
+    const i = addressBlocks.findIndex((b) => b.id === m[1])
+    if (i < 0) fail(404, 'no such block in force')
+    addressBlocks.splice(i, 1)
+    return null
+  }
+  fail(404, 'not found')
 }
 function auditStreamMock(method, p, body) {
   const latest = evLog.at(-1)?.seq ?? 0
@@ -5984,6 +6043,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/audit-stream')) return auditStreamMock(method, p, body)
   if (p.startsWith('/api/security/anomalies')) return anomaliesMock(method, p, body, url)
   if (p.startsWith('/api/job-drift')) return jobDriftMock(method, p)
+  if (p.startsWith('/api/security/blocks')) return addressBlocksMock(method, p, body)
   if (p === '/api/events/verify') {
     const first = evLog[0].seq, last = evLog.at(-1).seq
     return { ok: true, from: first, to: last, checked: evLog.length, unchained: 0, head: 'c41f0b7a9e2d58e6a1f3b09d7c25e8a4f6b1d0937e2a5c8f4d6b9e1a3c7f2d05', breaks: [] }

@@ -1144,16 +1144,42 @@ POST   /api/audit-stream/sinks/{name}/test  (admin) send a "test" event (seq 0) 
                                  <prefix>flotila-test.jsonl → {"ok","error","duration_ms"}
 GET    /api/security/anomalies   suspicious activity findings (admin), newest first: {"findings":[{"id",
                                  "detector","title","subject","time","detail","events","behind":[events],
-                                 "acked","acked_by"}],"open","total","run","cursor","enabled",
+                                 "acked","acked_by","user","token","addresses","actions":[{"n",
+                                 "action","target","by","at","auto","until","block","skipped",
+                                 "undone","undone_by"}],"available":[actions]}],"open","total","run","cursor","enabled",
                                  "detectors"}; ?open=true only those not acknowledged, ?limit=1-200
                                  (default 50); see [Suspicious activity](/guide/events#suspicious-activity)
 POST   /api/security/anomalies/{id}/ack  (admin) acknowledge a finding; {"undo":true} opens it
                                  again → the finding
 GET/PUT /api/security/anomalies/policy  (admin) {"policy":{"detectors":{name:{"enabled","threshold",
-                                 "window_min"}}},"detectors":[{"name","title","description",
-                                 "threshold","window_min","unit"}]}; PUT {"detectors":{name:{fields}}}
-                                 changes the named detectors' given fields (thresholds 2-1000 where
-                                 a detector has one, windows 1-10080 minutes; 422 otherwise)
+                                 "window_min","respond","block_min"}}},"detectors":[{"name","title",
+                                 "description","threshold","window_min","unit","actions"}]}; PUT
+                                 {"detectors":{name:{fields}}} changes the named detectors' given
+                                 fields (thresholds 2-1000 where a detector has one, windows 1-10080
+                                 minutes, respond: automatic responses from the detector's actions,
+                                 none by default, block_min 5-43200 for an automatic block, default
+                                 60; 422 otherwise)
+POST   /api/security/anomalies/{id}/respond  (admin, step-up) respond to a finding {"action":
+                                 "end_sessions|disable_user|revoke_token|block_address","target",
+                                 "minutes","reason","confirm"}: the finding's user or token (target,
+                                 if given, must be it); block_address blocks target (an address or
+                                 a CIDR, default the finding's first address) for minutes (5-43200,
+                                 default 60) → the finding with the action recorded; 422 when the
+                                 finding names no such target, for the last enabled admin or
+                                 yourself (disable), for private ranges, trusted proxies or a
+                                 network wider than /16 (/32 IPv6); 409 {"code":"affects_you"} for
+                                 your own sessions, the token you call with or your own address
+                                 unless confirm; see [Responding](/guide/events#responding-to-a-finding)
+POST   /api/security/anomalies/{id}/actions/{n}/undo  (admin, step-up) undo a response:
+                                 disable_user enables the user, block_address lifts the block → the
+                                 finding; 422 for responses without an undo, 409 undone already
+GET    /api/security/blocks      (admin) temporary address blocks in force: {"blocks":[{"id",
+                                 "prefix","until","reason","by","at","finding"}],"your_address"}
+POST   /api/security/blocks      (admin, step-up) {"address","minutes","reason","confirm"} block an
+                                 address or network for the API (same rules as block_address) →
+                                 201 the block; blocked requests get 403 {"code":"address_blocked"}
+                                 with Retry-After, the root token never
+DELETE /api/security/blocks/{id} (admin, step-up) lift a block → 204
 GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",
                                  "owner","kind","service","volume","node","bytes","growth_per_day",
                                  "measured","error","history":[{"day","bytes"}]}],"last_run",
