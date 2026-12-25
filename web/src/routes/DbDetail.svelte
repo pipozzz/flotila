@@ -1,5 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import PinButton from '../components/PinButton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Health from '../components/Health.svelte'
   import Tabs from '../components/Tabs.svelte'
@@ -201,6 +202,7 @@
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{sum?.name ?? ids.name}</h1>
           {#if sum}<Health health={dbHealth(sum)} size="lg" />{/if}
+          <PinButton type="database" {id} title={sum?.name ?? ids.name} label="database {sum?.name ?? ids.name}" />
         </div>
         <p class="mt-1 text-[13px] text-muted">{k.label} {sum?.version}{#if sum?.node}{' '}· node <span class="mono">{sum.node}</span>{/if}</p>
       </div>

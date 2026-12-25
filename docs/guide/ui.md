@@ -67,6 +67,30 @@ one and it shows in the sidebar while you are there, marked "not set up"
 there. What your role may open is unchanged: the Admin section is for
 admins only.
 
+## Pinned and recent items
+
+Pin what you open often: the pin button next to the name of an app, a
+database, an environment (on its page), a project (in its settings), a
+dashboard or a saved log search, or **Pin this …** in the command
+palette's group for the page you are on. Pinned items show at the top of
+the sidebar under **Pinned**, with the health of apps and databases, and
+first in the command palette; the button (or **Unpin this …**) takes them
+out again. A pin of something that was removed stays, struck out, until you
+unpin it.
+
+Pins are kept per user on the server (`flotila/user-prefs/<user>`,
+`GET/PUT /api/me/prefs`), so they follow you to every browser and device;
+at most 50. What you see decides what shows: a pin in a project you no
+longer see is left out, not deleted, and comes back with the access. The
+install token has no pins.
+
+Under **Recent** the sidebar lists the apps, databases and environments
+you opened last (5, not counting pinned ones and the page you are on);
+the palette shows 8, together with the search results you opened.
+Recent items stay in this browser (local storage): they change with every
+page, which is not worth a write to the cluster each time. **Clear recent
+items** in the palette forgets them.
+
 ## Inbox
 
 The bell at the right of the header is your inbox: its name says how many
@@ -487,9 +511,9 @@ a shell and **Redeploy** (deployers; every instance replaced like a
 deploy of the same settings, after a confirmation, through
 `PATCH {"restarted": …}`), and for a postgres, mysql, mariadb or redis
 database its SQL console. Arrow keys move, Enter opens, Esc closes.
-Opened results are kept as **recent items** in the browser's local
-storage (8, shown when the box is empty; "Clear recent items" forgets
-them).
+With the box empty it lists your [pinned items](#pinned-and-recent-items)
+first, then the **recent items** (pages and results you opened, 8, kept in
+the browser's local storage; "Clear recent items" forgets them).
 
 The same search is `flotila open TERM` in the [CLI](/guide/cli#open-in-the-browser) and
 the `search` tool of the [MCP endpoint](/guide/mcp).

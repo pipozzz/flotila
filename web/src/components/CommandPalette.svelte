@@ -19,6 +19,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import { navSections, allowed, setUp } from '../lib/nav.js'
   import { settingsPages } from '../lib/projectSettings.js'
+  import { pins, isPinned, togglePin, recents, remember, forgetRecent, reloadRecent, pinUrl, pinLabel } from '../lib/pins.svelte.js'
 
   let { open = $bindable(false), onlogout } = $props()
   let q = $state('')
@@ -47,19 +48,9 @@
     return () => clearTimeout(t)
   })
 
-  // Recent results (newest first), per browser.
-  const RECENT = 'flotila-recent'
-  const loadRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]').slice(0, 8) } catch { return [] } }
-  let recent = $state(loadRecent())
-  function remember(r) {
-    const { type, id, title, subtitle, url } = r
-    recent = [{ type, id, title, subtitle, url }, ...recent.filter((x) => !(x.type === r.type && x.id === r.id))].slice(0, 8)
-    try { localStorage.setItem(RECENT, JSON.stringify(recent)) } catch {}
-  }
-  function forgetRecent() {
-    recent = []
-    try { localStorage.removeItem(RECENT) } catch {}
-  }
+  // Recent items (newest first, per browser) and pins (per user, on the
+  // server): lib/pins.svelte.js, shared with the sidebar.
+  const recent = $derived(recents.items)
 
   const types = {
     app: { group: 'Apps', icon: 'box' },
@@ -184,12 +175,18 @@
     }
   }
   const ctx = $derived(pageContext(route.current))
+  // Pin or unpin the page's object (sidebar and palette, every browser).
+  const pinItem = (group, type, id, title, what) => pins.available && ({ group, icon: 'pin',
+    title: isPinned(type, id) ? `Unpin this ${what}` : `Pin this ${what}`, sub: isPinned(type, id) ? 'take it out of the sidebar' : 'keep it at the top of the sidebar',
+    run: () => togglePin({ type, id, title }) })
   const context = $derived.by(() => {
     const out = []
+    const pin = (...a) => { const it = pinItem(...a); if (it) out.push(it) }
     if (ctx.kind === 'app') {
       const a = ctx.app, id = ctx.id, name = a?.name ?? path(id), group = `This app: ${name}`
       const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
       const tab = (icon, title, t, focus) => it(icon, title, () => goFocus(href.app(id, t), focus))
+      pin(group, 'app', id, name, 'app')
       if (can.deploy(id)) {
         if (!a?.from_app) it('rotate', 'Roll back to the previous deploy', () => rollbackAsk(a), 'confirm first: the previous image, settings stay')
         it('rotate', 'Redeploy', () => confirmThen(redeployAsk({ id, title: name })), 'replace every instance, like a deploy')
@@ -252,6 +249,7 @@
       const d = ctx.db, id = ctx.id, name = d?.name ?? path(id), group = `This database: ${name}`
       const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
       const kind = d?.kind
+      pin(group, 'database', id, name, 'database')
       const copy = (cmd, what) => async () => {
         try { await navigator.clipboard.writeText(cmd); toast(`${what} copied`) } catch { toast('Copying is not allowed here', 'bad') }
       }
@@ -272,6 +270,8 @@
     } else if (ctx.kind === 'env' || ctx.kind === 'project') {
       const p = fleet.projects.find((x) => x.name === ctx.project)
       const envs = ctx.kind === 'env' ? [ctx.env] : p?.environments ?? []
+      if (ctx.kind === 'env') pin(`This environment: ${ctx.project} / ${ctx.env}`, 'environment', `${ctx.project}/${ctx.env}`, ctx.env, 'environment')
+      else pin(`This project: ${ctx.project}`, 'project', ctx.project, ctx.project, 'project')
       if (can.deploy(ctx.project))
         for (const e of envs) {
           const group = ctx.kind === 'env' ? `This environment: ${ctx.project} / ${e}` : `This project: ${ctx.project}`
@@ -359,18 +359,27 @@
   }
 
   const tail = ['Quick actions', 'Go to', 'Create', 'Actions']
+  // Pinned items as palette entries (the page they open).
+  const envOf = (p) => fleet.projects.find((x) => x.name === p)?.environments?.[0]
+  const pinTypes = { log_search: { icon: 'logs' }, dashboard: { icon: 'chart' } }
+  const pinned = $derived(pins.items.map((p) => {
+    const [title, subtitle] = pinLabel(p)
+    const r = { type: p.type, id: p.id, title, subtitle, url: pinUrl(p, envOf) }
+    const e = entity(r, 'Pinned')
+    return pinTypes[p.type] ? { ...e, icon: pinTypes[p.type].icon } : e
+  }))
   const results = $derived.by(() => {
     const query = q.trim().toLowerCase()
     const here = query ? context.filter((it) => score(it.title, query) > 0) : context
     let list
     if (ctxOnly) list = here
     else if (!query) {
-      list = [...here, ...recent.map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create' && p.group !== 'Project settings')]
+      list = [...here, ...pinned, ...recent.filter((r) => !isPinned(r.type, r.id)).map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create' && p.group !== 'Project settings')]
     } else {
       const found = remote.q.toLowerCase() === query && !remote.failed ? remote.results : localEntities(query)
       const local = pages.map((it) => ({ it, s: score(it.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
       const perGroup = {}
-      list = [...here, ...found.map((r) => entity(r)), ...actionsFor(found),
+      list = [...here, ...pinned.filter((it) => score(it.title, query) > 0), ...found.map((r) => entity(r)), ...actionsFor(found),
         ...local.filter(({ it }) => (perGroup[it.group] = (perGroup[it.group] ?? 0) + 1) <= 8).map((x) => x.it)]
     }
     // One block per group: this page's actions first, result groups in the
@@ -398,7 +407,7 @@
       opener = a instanceof HTMLElement && a !== document.body ? a : null
       openedAt = location.hash
       wasOpen = true
-      q = ''; recent = loadRecent(); queueMicrotask(() => input?.focus())
+      q = ''; reloadRecent(); queueMicrotask(() => input?.focus())
     } else if (wasOpen) { wasOpen = false; ctxOnly = false; restoreFocus() }
   })
   function restoreFocus() {

@@ -157,7 +157,11 @@
     const t = setInterval(() => (now = Date.now()), 15000)
     return () => clearInterval(t)
   })
-  if (status !== false) search()
+  // #/logs?saved=<id> (a pinned search): open that saved search.
+  const savedID = f.saved
+  delete f.saved
+  if (savedID) api.logSearches().then((list) => { const s = list?.find((x) => x.id === savedID); if (s) openSaved(s); else toast('That saved search no longer exists', 'bad') }).catch(() => {})
+  else if (status !== false) search()
 
   const projects = $derived(fleet.projects.map((p) => p.name))
   const envs = $derived(fleet.projects.find((p) => p.name === f.project)?.environments ?? [])

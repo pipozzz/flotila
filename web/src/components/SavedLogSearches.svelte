@@ -5,6 +5,7 @@
   // deployers); an admin turns one into a log_match alert rule.
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import PinButton from './PinButton.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
   import { api } from '../lib/api.js'
@@ -91,6 +92,7 @@
           {:else}<span class="rounded-full border border-line px-2 py-0.5 text-[11px] text-faint">yours</span>{/if}
           <span class="min-w-0 truncate text-[12px] text-faint">{s.error || summary(s)}</span>
           <span class="ml-auto flex items-center gap-1">
+            <PinButton type="log_search" id={s.id} title={s.name} label="saved search {s.name}" small />
             {#if can.admin() && alertable(s)}
               <button type="button" class="btn-ghost h-7 px-2 text-[12px]" title="A log_match alert rule counting these lines" onclick={() => openAlert(s)}><Icon name="bell" class="size-3.5" />Alert</button>
             {/if}
