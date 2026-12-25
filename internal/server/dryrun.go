@@ -281,11 +281,18 @@ func (s *Server) dryRunAnswer(w http.ResponseWriter, g *dryGate, a, old, follow 
 		}
 	}
 	env := diffEnvKeys(oldEnv, app.FlatEnv(a.Env, a.ServiceEnv()))
+	unchanged := old != nil && len(changes) == 0 && len(env.Added)+len(env.Changed)+len(env.Removed) == 0
+	impact := s.planImpact(a, old, follow)
+	if unchanged && impact.Kind == "in_place" {
+		// Settings the same: what Nomad would update in place is the
+		// platform's own (deadlines of a first deploy), nothing to tell.
+		impact = deployImpact{Kind: "none", Summary: "no instance restarts: the running job stays as it is", Release: impact.Release}
+	}
 	out := map[string]any{
 		"dry_run": true, "app": a.ID, "new": old == nil,
 		"changes": changes, "env": env,
-		"unchanged": old != nil && len(changes) == 0 && len(env.Added)+len(env.Changed)+len(env.Removed) == 0,
-		"impact":    s.planImpact(a, old, follow),
+		"unchanged": unchanged,
+		"impact":    impact,
 		"warnings":  append([]string{}, viol.Warn...),
 	}
 	if g.Approval != nil {
