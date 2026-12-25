@@ -6773,6 +6773,15 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/provenance$/))) return provenanceMock(decodeURIComponent(m[1]), decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/explain$/))) {
+    const b = buildsFor(decodeURIComponent(m[1])).find((x) => x.id === decodeURIComponent(m[2]))
+    if (!b) fail(404, 'build not found')
+    if (b.status !== 'failed') return { build: b.id, status: b.status }
+    return { build: b.id, status: 'failed', kind: 'dependencies', summary: 'installing the app\'s dependencies failed',
+      hint: 'run the same install locally from a clean checkout: a lock file out of date, a package or version that does not exist, or a private package without its token (a build secret)',
+      docs: 'https://flotila.dev/guide/builds#when-a-build-fails',
+      lines: ['#10 3.112 npm error code ETARGET', '#10 3.113 npm error notarget No matching version found for @acme/ui@^4.2.0.', '#10 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1'] }
+  }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/logs$/)))
     return new Response(['#1 [internal] load build definition from Dockerfile', '#2 [internal] load metadata for docker.io/library/node:24-alpine',
       '#5 [build 3/6] RUN npm ci', '#5 CACHED', '#8 [build 6/6] RUN npm run build', '✓ built in 9.81s',

@@ -288,6 +288,32 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("GET", appEP(a.str("app"), "/explain"+q), nil)
 		}},
+	{Name: "build_explain", Title: "Why a build failed", ReadOnly: true, Role: auth.Viewer,
+		Description: "Why a git build of an app failed, from its log and task events: kind (dockerfile_missing, stack_unknown, git, platform, build_secret, disk_full, oom, push, base_image, dependencies, compile, timeout, repo_config, start, lost, unknown), a one-line summary, a hint with a docs link and the matching log lines. kind is empty while the build has not failed. Without build: the newest failed build.",
+		Props:       map[string]any{"app": pApp, "build": pStr("build ID (default: the newest failed build)")}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			id := a.str("build")
+			if id == "" {
+				v, err := c.api("GET", appEP(a.str("app"), "/builds"), nil)
+				if err != nil {
+					return nil, err
+				}
+				bs, _ := v.([]any)
+				for _, b := range bs { // newest first
+					if m, ok := b.(map[string]any); ok && m["status"] == "failed" {
+						id, _ = m["id"].(string)
+						break
+					}
+				}
+				if id == "" {
+					return map[string]any{"kind": "", "summary": "no failed build"}, nil
+				}
+			}
+			return c.api("GET", appEP(a.str("app"), "/builds/"+url.PathEscape(id)+"/explain"), nil)
+		}},
 	{Name: "app_activity", Title: "App activity", ReadOnly: true, Role: auth.Viewer,
 		Description: "An app's timeline, newest first: deploys (with the settings that changed), rollbacks, builds, env changes (key names only), scaling, pauses, restarts, alerts, incidents, approvals, cron failures and notes edits. next continues with before.",
 		Props: map[string]any{"app": pApp, "kinds": pStr("comma-separated: deploy, build, env, scale, restart, alert, incident, approval, cron, notes, other"),

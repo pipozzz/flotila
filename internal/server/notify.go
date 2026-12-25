@@ -54,7 +54,10 @@ type event struct {
 
 	version   uint64 // deploy events: the job version (who deployed it, notifyprefs.go)
 	versioned bool   // version is set (version 0 is a job's first)
-	owner     string // token events: the user whose token it is (tokens.go)
+	// more: the rest of Detail, computed only for an event not sent yet
+	// (a build's explanation reads its log).
+	more  func() string
+	owner string // token events: the user whose token it is (tokens.go)
 	// subject: the user the event concerns (who asked for an approval or
 	// access, who scheduled a deploy), recorded as the event log's user
 	// for the in-app inbox (inbox.go); unlike owner it limits nothing.
@@ -299,6 +302,9 @@ func (s *Server) notifyOnce() {
 	var fresh []event
 	for _, e := range s.findEvents(from) {
 		if _, seen := st.Seen[e.Key]; !seen {
+			if e.more != nil {
+				e.Detail += e.more()
+			}
 			fresh = append(fresh, e)
 		}
 	}
@@ -394,8 +400,13 @@ func (s *Server) findEvents(from time.Time) []event {
 					Detail: "build " + b.ID + " of " + b.Ref + " not deployed: " + b.Error, Time: t})
 				continue
 			}
-			out = append(out, event{Key: "build/" + n + "/" + b.ID, Event: "build_" + b.Status, Name: n, Project: a.Project,
-				Detail: "build " + b.ID + " of " + b.Ref, Time: t})
+			e := event{Key: "build/" + n + "/" + b.ID, Event: "build_" + b.Status, Name: n, Project: a.Project,
+				Detail: "build " + b.ID + " of " + b.Ref, Time: t}
+			if b.Status == "failed" {
+				// Why, in one line (buildexplain.go): only for an event not sent yet.
+				e.more = func() string { return s.buildFailedLine(n, &b) }
+			}
+			out = append(out, e)
 		}
 	}
 	dbs, _ := s.store.ListDBs()

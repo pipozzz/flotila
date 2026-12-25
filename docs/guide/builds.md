@@ -370,6 +370,39 @@ project's key when the project [signs its builds](/guide/signatures). The
 `signatures.require_provenance` makes deploys refuse images without a
 trusted one.
 
+## When a build fails
+
+A failed build says why at the top of its log on the app's **Builds** tab:
+flotila reads the end of the build's log and the build task's events, puts
+the failure into one of the kinds below and gives a hint with a link to the
+part of this guide that helps. The log lines that matched are shown with it
+(at most 20, secrets masked like the build log; they need the `logs` token
+scope).
+
+| Kind | What happened | What to change |
+|---|---|---|
+| `git` | the repository could not be cloned: private (no access), gone, the ref does not exist, or the git host is unreachable | the repository connection or git token ([private repositories](#private-repositories)), `source.repo`, `source.ref` |
+| `dockerfile_missing` | the Dockerfile is not at `source.dockerfile` (relative to `source.context`) | the path, or the builder `auto` ([builders](#builders)) |
+| `stack_unknown` | no Dockerfile and Railpack found no stack it knows | a Dockerfile, `source.context` in a monorepo, a committed `package.json`/`go.mod`/... ([Railpack](#without-a-dockerfile-railpack)) |
+| `platform` | the build node cannot build a platform of `source.platforms` | QEMU binfmt handlers on the build nodes ([multi-platform builds](#multi-platform-builds)) |
+| `build_secret` | a secret or argument the Dockerfile asks for is missing | `source.build_secrets`/`build_args` ([build arguments and secrets](#build-arguments-and-secrets)) |
+| `disk_full` | the build node ran out of disk | free disk on the node, a `.dockerignore` |
+| `oom` | the build ran out of its 2 GiB of memory (exit code 137, or an out of memory error) | fewer parallel jobs, `NODE_OPTIONS=--max-old-space-size=1536` as a build argument, or build in CI |
+| `push` | the image could not be pushed to the build registry | the registry's address and login on the Components page ([the build registry](#the-build-registry)) |
+| `base_image` | a `FROM` image does not exist, needs a login or was rate-limited | the image and tag, credentials for its host under [Registries](/guide/registries) |
+| `dependencies` | installing dependencies failed (npm, pnpm, yarn, pip, poetry, Go modules, Bundler, Composer, Cargo, apt) | the lock file, the package versions, a private package's token as a build secret |
+| `compile` | the code did not compile (TypeScript, Go, Rust, Java, a bundler) | the error in the matching lines |
+| `timeout` | a download timed out | the build nodes' network and DNS, then build again |
+| `repo_config` | built, but the [config file in the repository](#config-in-the-repository) was refused | the file |
+| `start`, `lost` | the build could not start on its node, or the node went away | build again |
+| `unknown` | none of the above: the summary is the last error line of the log | read the log |
+
+The same explanation is in the `build_failed` notification (one line), in
+`flotila deploy -wait` when the build fails, in `flotila builds -a APP`
+(failed builds with why; `flotila builds -a APP BUILD` for one with its
+hint and lines), in the MCP tool `build_explain` and at
+`GET /api/apps/{id}/builds/{build}/explain`.
+
 ## Builders
 
 `source.builder` picks how the image is made:

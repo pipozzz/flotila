@@ -1950,7 +1950,19 @@ port (`serveProxy` quiet), the link's `env`/`env_parts` pointing at
 with a line, the app's env never fetched, `-env-file` under the links;
 revoked and closed when CMD exits, its exit status passed on; "Develop
 locally" hint on the app page's Databases card; `cmd/flotila/devrun.go`,
-docs/guide/cli.md#running-locally-against-the-app-s-databases).
+docs/guide/cli.md#running-locally-against-the-app-s-databases);
+build failure explanations (#788: `GET /api/apps/{id}/builds/{build}/explain`
+classifies a failed build from the tail of its log (`runLogTail`, the
+build's marker lines skipped) and the build task's events by ordered regexp
+rules `buildRules`: platform, git, dockerfile_missing, stack_unknown,
+build_secret, disk_full, oom, push, base_image, dependencies, compile,
+timeout, then events (OOM, driver failure: `start`), `lost`, `unknown` with
+the last error line; `repo_config` for a refused config file; kind, summary,
+hint, `docs` link, at most 20 matching lines masked (logs scope); cached per
+replica per build; one line in `build_failed` notifications, a card above a
+failed build's log `BuildExplain.svelte`, `flotila deploy -wait`, `flotila
+builds [BUILD]`, MCP `build_explain`; `server/buildexplain.go`,
+`cmd/flotila/builds.go`, docs/guide/builds.md#when-a-build-fails).
 
 What is planned next: the open GitHub issues.
 

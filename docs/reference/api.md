@@ -1225,6 +1225,14 @@ GET    /api/apps/{id}/packages   the SBOM of the app's image: {"image","scanned"
                                  "version","purl","target","licenses"}],"truncated"} (?q= filters)
 GET    /api/apps/{id}/sbom       the same as CycloneDX 1.5 JSON (a download); 404 before a scan
 GET    /api/apps/{id}/builds/{build}/sbom  of that build's image
+GET    /api/apps/{id}/builds/{build}/explain  why a failed build failed, from the tail of its log
+                                 and the build task's events: {"build","status","kind":
+                                 "dockerfile_missing|stack_unknown|git|platform|build_secret|disk_full|
+                                 oom|push|base_image|dependencies|compile|timeout|repo_config|start|
+                                 lost|unknown" ("" while the build has not failed),"summary","hint",
+                                 "docs" (the guide's section),"lines" (at most 20 matching log lines,
+                                 secrets masked like the build log; logs scope)}; see
+                                 [When a build fails](/guide/builds#when-a-build-fails)
 GET    /api/scans/packages?q=    apps whose image has a matching package: [{"app","project","image",
                                  "packages"}]; q = name or name@version prefix
 GET    /api/apps/{id}/licenses   the licenses of the app's image and the license policies' verdicts:
