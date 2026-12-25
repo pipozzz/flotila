@@ -60,12 +60,29 @@ services:
 	}
 }
 
-// Another project's postgres image (Immich's, Supabase's) is named as
-// such: what it adds is not there.
+// Another project's postgres image: Immich's becomes pgvector with
+// DB_VECTOR_EXTENSION on the linking apps, Supabase's stays an app with
+// its image, an unknown one is named as such.
 func TestCorpusThirdPartyDBImage(t *testing.T) {
-	_, warnings := convYAML(t, "services:\n  db: {image: ghcr.io/immich-app/postgres:16-vectorchord0.4.3}\n")
-	if !hasWarning(warnings, "is not the image flotila runs: the postgres database uses postgres:") {
-		t.Errorf("warnings: %q", warnings)
+	env, warnings := convYAML(t, `services:
+  db: {image: ghcr.io/immich-app/postgres:16-vectorchord0.4.3}
+  server: {image: ghcr.io/immich-app/immich-server:release, environment: {DB_HOSTNAME: db}}
+  supa: {image: supabase/postgres:17.6.1.136, volumes: ["data:/var/lib/postgresql/data"]}
+  other: {image: example/postgres:16}
+`)
+	if x := get(t, env, "databases", "db", "extensions", 0); x != "vector" {
+		t.Errorf("immich: extension %v", x)
+	}
+	if v := get(t, env, "apps", "server", "env", "DB_VECTOR_EXTENSION"); v != "pgvector" {
+		t.Errorf("immich server env %v", v)
+	}
+	if get(t, env, "apps", "supa", "image") != "supabase/postgres:17.6.1.136" {
+		t.Errorf("supabase's postgres stays an app: %v", env)
+	}
+	for _, w := range []string{"Immich's postgres with VectorChord", "image supabase/postgres:17.6.1.136 stays an app", "image example/postgres:16 is not the image flotila runs: the postgres database uses postgres:"} {
+		if !hasWarning(warnings, w) {
+			t.Errorf("no warning %q in %q", w, warnings)
+		}
 	}
 }
 

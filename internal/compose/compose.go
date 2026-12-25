@@ -391,46 +391,65 @@ type dbInfo struct {
 	official bool // the image flotila runs, so its tag can be kept
 	note     string
 	ext      string // a postgres extension image (app.ExtensionImages)
+	// linkEnv is env the apps linking it need for flotila's image (Immich
+	// on pgvector instead of VectorChord).
+	linkEnv map[string]string
+}
+
+// ownImageDBs are database images whose roles, schemas and extensions
+// the apps need (Supabase's postgres): flotila's database would not run
+// them, so the service stays an app with its image and volumes.
+var ownImageDBs = map[string]string{
+	"supabase/postgres": "Supabase's postgres (its roles, schemas and extensions)",
 }
 
 // dbKind tells whether an image is a database flotila runs itself.
 func dbKind(repo string) (dbInfo, bool) {
 	base := repo[strings.LastIndex(repo, "/")+1:]
+	if ownImageDBs[repo] != "" {
+		return dbInfo{}, false
+	}
+	switch {
+	case repo == "immich-app/postgres" || base == "pgvecto-rs" || base == "vchord-postgres" || base == "vectorchord":
+		return dbInfo{kind: "postgres", ext: "vector",
+			note:    "Immich's postgres with VectorChord: flotila's postgres with pgvector instead, which Immich supports (DB_VECTOR_EXTENSION=pgvector is set on the apps that link it)",
+			linkEnv: map[string]string{"DB_VECTOR_EXTENSION": "pgvector"}}, true
+	}
 	switch base {
 	case "postgres", "postgresql":
-		return dbInfo{"postgres", repo == "postgres", "", ""}, true
+		return dbInfo{"postgres", repo == "postgres", "", "", nil}, true
 	case "postgis":
-		return dbInfo{"postgres", false, "", "postgis"}, true
+		return dbInfo{"postgres", false, "", "postgis", nil}, true
 	case "pgvector":
-		return dbInfo{"postgres", false, "", "vector"}, true
+		return dbInfo{"postgres", false, "", "vector", nil}, true
 	case "timescaledb", "timescaledb-ha":
-		return dbInfo{"postgres", false, "", "timescaledb"}, true
+		return dbInfo{"postgres", false, "", "timescaledb", nil}, true
 	case "mysql":
-		return dbInfo{"mysql", repo == "mysql", "", ""}, true
+		return dbInfo{"mysql", repo == "mysql", "", "", nil}, true
 	case "mariadb":
-		return dbInfo{"mariadb", repo == "mariadb", "", ""}, true
+		return dbInfo{"mariadb", repo == "mariadb", "", "", nil}, true
 	case "mongo", "mongodb":
-		return dbInfo{"mongodb", repo == "mongo", "", ""}, true
+		return dbInfo{"mongodb", repo == "mongo", "", "", nil}, true
 	case "redis":
-		return dbInfo{"redis", repo == "redis", "", ""}, true
+		return dbInfo{"redis", repo == "redis", "", "", nil}, true
 	case "valkey":
-		return dbInfo{"valkey", repo == "valkey/valkey", "", ""}, true
+		return dbInfo{"valkey", repo == "valkey/valkey", "", "", nil}, true
 	case "clickhouse-server":
-		return dbInfo{"clickhouse", repo == "clickhouse/clickhouse-server", "", ""}, true
+		return dbInfo{"clickhouse", repo == "clickhouse/clickhouse-server", "", "", nil}, true
 	case "meilisearch":
-		return dbInfo{"meilisearch", repo == "getmeili/meilisearch", "", ""}, true
+		return dbInfo{"meilisearch", repo == "getmeili/meilisearch", "", "", nil}, true
 	case "nats":
-		return dbInfo{"nats", repo == "nats", "", ""}, true
+		return dbInfo{"nats", repo == "nats", "", "", nil}, true
 	case "rabbitmq":
-		return dbInfo{"rabbitmq", repo == "rabbitmq", "", ""}, true
+		return dbInfo{"rabbitmq", repo == "rabbitmq", "", "", nil}, true
 	case "qdrant":
-		return dbInfo{"qdrant", repo == "qdrant/qdrant", "", ""}, true
+		return dbInfo{"qdrant", repo == "qdrant/qdrant", "", "", nil}, true
 	case "redpanda":
-		return dbInfo{"redpanda", repo == "redpandadata/redpanda", "", ""}, true
+		return dbInfo{"redpanda", repo == "redpandadata/redpanda", "", "", nil}, true
 	case "garage":
-		return dbInfo{"s3", repo == "dxflrs/garage", "", ""}, true
+		return dbInfo{"s3", repo == "dxflrs/garage", "", "", nil}, true
 	case "minio":
-		return dbInfo{"s3", false, "flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)", ""}, true
+		return dbInfo{"s3", false, "flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)", "", nil}, true
 	}
 	return dbInfo{}, false
 }
@@ -462,6 +481,7 @@ type dbSvc struct {
 	compose, name, kind string
 	env                 map[string]string // the compose service's environment
 	port                string
+	linkEnv             map[string]string // dbInfo.linkEnv
 }
 
 // creds returns the database-side values an app might repeat: part →
@@ -617,7 +637,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 			name = c.uniqueAs(n, name+"-bucket")
 		}
 		d := &dbSvc{compose: n, name: name, kind: info.kind, env: c.kvMap(s["environment"]),
-			port: strconv.Itoa(app.Kinds[info.kind].Port)}
+			port: strconv.Itoa(app.Kinds[info.kind].Port), linkEnv: info.linkEnv}
 		dbs[n] = d
 		entry := map[string]any{"kind": info.kind}
 		if info.note != "" {
@@ -734,7 +754,20 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 			c.warn(n, "not a service definition: skipped")
 			continue
 		}
+		repo, _ := imageRef(str(s["image"]))
+		own := ownImageDBs[repo] != ""
+		if own {
+			c.warn(n, "image %s stays an app with its image and volumes: the apps need %s, which flotila's database would not have (no flotila backups or insights for it; back its volume up with backup.kind: volumes)", str(s["image"]), ownImageDBs[repo])
+		}
 		a := c.appService(n, s, dbs)
+		if own && a.svc.Port == 0 {
+			// Its clients reach it on the database's port; a TCP check.
+			a.svc.Port = app.Kinds["postgres"].Port
+			if a.svc.Check == nil {
+				a.svc.Check = &app.HealthCheck{Type: "tcp"}
+			}
+			c.warn(n, "port %d with a TCP check: other services reach it at ${{%s.<service>.HOST}} and .PORT (set the variables that held its host, like POSTGRES_HOST, to them)", a.svc.Port, a.app)
+		}
 		if c.hooks.Service != nil {
 			c.hooks.Service(n, &a.svc)
 		}
@@ -1862,6 +1895,14 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 			continue
 		}
 		emitted[d.name] = true
+		for _, k := range slices.Sorted(maps.Keys(d.linkEnv)) {
+			if v, ok := a.env[k]; !ok || v != d.linkEnv[k] {
+				if ok {
+					c.warn(n, "%s=%q became %q for flotila's %s", k, v, d.linkEnv[k], d.name)
+				}
+				a.env[k] = d.linkEnv[k]
+			}
+		}
 		def := app.Kinds[d.kind].EnvVar
 		switch {
 		case l.Env == def:

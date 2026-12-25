@@ -1,16 +1,4 @@
 # warnings:
-# - db: image supabase/postgres:17.6.1.136 is not the image flotila runs: the postgres database uses postgres:17-alpine, without what this image adds (extensions, plugins, init scripts)
-# - db: command dropped: flotila configures the database itself
-# - db: environment JWT_EXP, PGDATABASE, PGPASSWORD, PGPORT, POSTGRES_HOST, POSTGRES_PORT dropped: flotila sets up the database (user "app", database "db", its own password)
-# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-realtime.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/init-scripts/99-roles.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/init-scripts/99-jwt.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/migrations/97-_supabase.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-logs.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-pooler.sql do not run: create the schema from the app or restore a dump
-# - db: init scripts in /docker-entrypoint-initdb.d/migrations/99-privileges.sql do not run: create the schema from the app or restore a dump
-# - db: data in ./volumes/db/data, db-config is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
 # - api-gw: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - api-gw: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - api-gw: bind mount ./volumes/api/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro dropped: files from the host do not exist in flotila (bake them into the image)
@@ -19,38 +7,42 @@
 # - api-gw: bind mount ./volumes/api/envoy/docker-entrypoint.sh:/docker-entrypoint.sh:ro dropped: files from the host do not exist in flotila (bake them into the image)
 # - auth: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
 # - auth: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
-# - auth: GOTRUE_DB_DATABASE_URL="postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
-# - auth: GOTRUE_DB_DATABASE_URL connected as "supabase_auth_admin", a role the database's own setup makes (not its user): flotila links the user "app"; give the link a role, or make "supabase_auth_admin" a database user (flotila db users) and set it in the app
+# - db: image supabase/postgres:17.6.1.136 stays an app with its image and volumes: the apps need Supabase's postgres (its roles, schemas and extensions), which flotila's database would not have (no flotila backups or insights for it; back its volume up with backup.kind: volumes)
+# - db: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
+# - db: healthcheck: an instance is restarted after 10 failed checks in a row (Docker only marks it unhealthy)
+# - db: bind mount ./volumes/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/_supabase.sql:/docker-entrypoint-initdb.d/migrations/97-_supabase.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/pooler.sql:/docker-entrypoint-initdb.d/migrations/99-pooler.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mount ./volumes/db/privileges.sql:/docker-entrypoint-initdb.d/migrations/99-privileges.sql:Z dropped: files from the host do not exist in flotila (bake them into the image)
+# - db: bind mounts ./volumes/db/data became empty flotila volumes: copy the data in yourself
+# - db: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - db: port 5432 with a TCP check: other services reach it at ${{db.<service>.HOST}} and .PORT (set the variables that held its host, like POSTGRES_HOST, to them)
 # - functions: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
 # - functions: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - functions: bind mounts ./volumes/functions became empty flotila volumes: copy the data in yourself
 # - functions: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
-# - functions: SUPABASE_DB_URL="postgresql://postgres:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
 # - imgproxy: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
 # - imgproxy: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - imgproxy: bind mounts ./volumes/storage became empty flotila volumes: copy the data in yourself
 # - imgproxy: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - meta: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
 # - meta: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
-# - meta: PG_META_DB_USER was the postgres superuser postgres; flotila gives the app the user "app"
 # - realtime: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - realtime: bind mount ./volumes/realtime/docker-entrypoint.sh:/docker-entrypoint.sh:ro,z dropped: files from the host do not exist in flotila (bake them into the image)
-# - realtime: DB_USER="supabase_admin" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "supabase_admin" a database user (flotila db users) and set it in the app
 # - rest: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
 # - rest: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
-# - rest: PGRST_DB_URI="postgres://authenticator:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
-# - rest: PGRST_DB_URI connected as "authenticator", a role the database's own setup makes (not its user): flotila links the user "app"; give the link a role, or make "authenticator" a database user (flotila db users) and set it in the app
 # - storage: healthcheck timeout 5s: flotila's must be shorter than the interval, 2.5s is used
 # - storage: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - storage: bind mounts ./volumes/storage became empty flotila volumes: copy the data in yourself
 # - storage: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
-# - storage: DATABASE_URL="postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" became the link to db, the file's only postgres: flotila sets the whole URL
-# - storage: DATABASE_URL connected as "supabase_storage_admin", a role the database's own setup makes (not its user): flotila links the user "app"; give the link a role, or make "supabase_storage_admin" a database user (flotila db users) and set it in the app
 # - studio: healthcheck timeout 10s: flotila's must be shorter than the interval, 2.5s is used
 # - studio: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - studio: bind mounts ./volumes/snippets, ./volumes/functions became empty flotila volumes: copy the data in yourself
 # - studio: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
-# - studio: POSTGRES_USER_READ_WRITE was the postgres superuser postgres; flotila gives the app the user "app"
 # - supavisor: flotila routes one HTTP port per service: 6543 is used; 5432 added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
 # - supavisor: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - supavisor: healthcheck: an instance is restarted after 10 failed checks in a row (Docker only marks it unhealthy)
@@ -97,14 +89,12 @@ environments:
             name: web
             port: 8000
       auth:
-        databases:
-          - db: db
-            env: GOTRUE_DB_DATABASE_URL
         env:
           API_EXTERNAL_URL: ${API_EXTERNAL_URL}
           GOTRUE_API_HOST: 0.0.0.0
           GOTRUE_API_PORT: "9999"
           GOTRUE_DB_CONN_MAX_IDLE_TIME: 1s
+          GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
           GOTRUE_DB_DRIVER: postgres
           GOTRUE_DB_MAX_IDLE_POOL_SIZE: "10"
           GOTRUE_DB_MAX_POOL_SIZE: "10"
@@ -135,7 +125,8 @@ environments:
         image: supabase/gotrue:v2.200.0
         services:
           - depends_on:
-              - database: db
+              - app: db
+                service: web
             health:
               command:
                 - wget
@@ -148,13 +139,48 @@ environments:
               timeout: 2.5s
               type: command
             name: auth
+      db:
+        env:
+          JWT_EXP: ${JWT_EXPIRY}
+          PGDATABASE: ${POSTGRES_DB}
+          PGPASSWORD: ${POSTGRES_PASSWORD}
+          PGPORT: ${POSTGRES_PORT}
+          POSTGRES_DB: ${POSTGRES_DB}
+          POSTGRES_HOST: /var/run/postgresql
+          POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+          POSTGRES_PORT: ${POSTGRES_PORT}
+        image: supabase/postgres:17.6.1.136
+        services:
+          - command:
+              - postgres
+              - -c
+              - config_file=/etc/postgresql/postgresql.conf
+              - -c
+              - log_min_messages=fatal
+            health:
+              command:
+                - pg_isready
+                - -U
+                - postgres
+                - -h
+                - localhost
+              failures: 10
+              interval: 5s
+              timeout: 2.5s
+              type: command
+            name: web
+            port: 5432
+            volumes:
+              - name: data
+                path: /var/lib/postgresql/data
+              - name: db-config
+                path: /etc/postgresql-custom
+                seed: true
       functions:
-        databases:
-          - db: db
-            env: SUPABASE_DB_URL
         env:
           JWT_SECRET: ${JWT_SECRET}
           SUPABASE_ANON_KEY: ${ANON_KEY}
+          SUPABASE_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
           SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
           SUPABASE_PUBLISHABLE_KEYS: '{"default":""}'
           SUPABASE_SECRET_KEYS: '{"default":""}'
@@ -215,23 +241,21 @@ environments:
               - name: storage
                 path: /var/lib/storage
       meta:
-        databases:
-          - db: db
-            env_parts:
-              database: PG_META_DB_NAME
-              password: PG_META_DB_PASSWORD
-              user: PG_META_DB_USER
         env:
           CRYPTO_KEY: ${PG_META_CRYPTO_KEY}
           PG_META_DB_HOST: ${POSTGRES_HOST}
+          PG_META_DB_NAME: ${POSTGRES_DB}
+          PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
           PG_META_DB_PORT: ${POSTGRES_PORT}
+          PG_META_DB_USER: postgres
           PG_META_PORT: "8080"
         image: supabase/postgres-meta:v1.1.1
         services:
           - container:
               init: true
             depends_on:
-              - database: db
+              - app: db
+                service: web
             health:
               command:
                 - node
@@ -244,12 +268,6 @@ environments:
             name: web
             port: 8080
       realtime:
-        databases:
-          - db: db
-            env_parts:
-              database: DB_NAME
-              password: DB_PASSWORD
-              user: DB_USER
         env:
           API_JWT_SECRET: ${JWT_SECRET}
           APP_NAME: realtime
@@ -257,7 +275,10 @@ environments:
           DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
           DB_ENC_KEY: supabaserealtime
           DB_HOST: ${POSTGRES_HOST}
+          DB_NAME: ${POSTGRES_DB}
+          DB_PASSWORD: ${POSTGRES_PASSWORD}
           DB_PORT: ${POSTGRES_PORT}
+          DB_USER: supabase_admin
           DISABLE_HEALTHCHECK_LOGGING: "true"
           ERL_AFLAGS: -proto_dist inet_tcp
           GEN_RPC_SOCKET_IP: 127.0.0.1
@@ -273,7 +294,8 @@ environments:
           - command:
               - /app/bin/server
             depends_on:
-              - database: db
+              - app: db
+                service: web
             entrypoint:
               - /bin/sh
               - /docker-entrypoint.sh
@@ -289,9 +311,6 @@ environments:
               type: command
             name: realtime
       rest:
-        databases:
-          - db: db
-            env: PGRST_DB_URI
         env:
           PGRST_ADMIN_SERVER_HOST: localhost
           PGRST_ADMIN_SERVER_PORT: "3001"
@@ -300,13 +319,15 @@ environments:
           PGRST_DB_EXTRA_SEARCH_PATH: public
           PGRST_DB_MAX_ROWS: "1000"
           PGRST_DB_SCHEMAS: ${PGRST_DB_SCHEMAS}
+          PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
           PGRST_JWT_SECRET: ${JWT_SECRET}
         image: postgrest/postgrest:v14.18
         services:
           - command:
               - postgrest
             depends_on:
-              - database: db
+              - app: db
+                service: web
             health:
               command:
                 - postgrest
@@ -317,11 +338,10 @@ environments:
               type: command
             name: rest
       storage:
-        databases:
-          - db: db
         env:
           ANON_KEY: ${ANON_KEY}
           AUTH_JWT_SECRET: ${JWT_SECRET}
+          DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
           ENABLE_IMAGE_TRANSFORMATION: "true"
           FILE_SIZE_LIMIT: "52428800"
           FILE_STORAGE_BACKEND_PATH: /var/lib/storage
@@ -339,7 +359,8 @@ environments:
         image: supabase/storage-api:v1.112.8
         services:
           - depends_on:
-              - database: db
+              - app: db
+                service: web
               - app: imgproxy
                 condition: started
                 service: web
@@ -360,12 +381,6 @@ environments:
               - name: storage
                 path: /var/lib/storage
       studio:
-        databases:
-          - db: db
-            env_parts:
-              database: POSTGRES_DB
-              password: POSTGRES_PASSWORD
-              user: POSTGRES_USER_READ_WRITE
         env:
           AUTH_JWT_SECRET: ${JWT_SECRET}
           DEFAULT_ORGANIZATION_NAME: ${STUDIO_DEFAULT_ORGANIZATION}
@@ -378,8 +393,11 @@ environments:
           PGRST_DB_MAX_ROWS: "1000"
           PGRST_DB_SCHEMAS: ${PGRST_DB_SCHEMAS}
           PG_META_CRYPTO_KEY: ${PG_META_CRYPTO_KEY}
+          POSTGRES_DB: ${POSTGRES_DB}
           POSTGRES_HOST: ${POSTGRES_HOST}
+          POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
           POSTGRES_PORT: ${POSTGRES_PORT}
+          POSTGRES_USER_READ_WRITE: postgres
           SNIPPETS_MANAGEMENT_FOLDER: /app/snippets
           STUDIO_PG_META_URL: http://${{meta.web.HOSTPORT}}
           SUPABASE_ANON_KEY: ${ANON_KEY}
@@ -409,12 +427,6 @@ environments:
               - name: functions
                 path: /app/edge-functions
       supavisor:
-        databases:
-          - db: db
-            env: DB_URL
-            env_parts:
-              database: POSTGRES_DB
-              password: POSTGRES_PASSWORD
         env:
           API_JWT_SECRET: ${JWT_SECRET}
           CLUSTER_POSTGRES: "true"
@@ -427,7 +439,9 @@ environments:
           POOLER_POOL_MODE: transaction
           POOLER_TENANT_ID: ${POOLER_TENANT_ID}
           PORT: "4000"
+          POSTGRES_DB: ${POSTGRES_DB}
           POSTGRES_HOST: ${POSTGRES_HOST}
+          POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
           POSTGRES_PORT: ${POSTGRES_PORT}
           REGION: local
           SECRET_KEY_BASE: ${SECRET_KEY_BASE}
@@ -439,7 +453,8 @@ environments:
               - -c
               - /app/bin/migrate && /app/bin/supavisor eval "$(cat /etc/pooler/pooler.exs)" && /app/bin/server
             depends_on:
-              - database: db
+              - app: db
+                service: web
             extra_ports:
               - name: port-5432
                 port: 5432
@@ -458,7 +473,4 @@ environments:
               type: command
             name: web
             port: 6543
-    databases:
-      db:
-        kind: postgres
 project: supabase
