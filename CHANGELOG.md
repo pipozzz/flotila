@@ -13,6 +13,45 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-25
+
+Know what needs you and what is wrong: an inbox of what concerns you in
+the UI, a one-page diagnosis of an app, and secret values masked
+wherever flotila shows an app's output.
+
+### Breaking / action needed
+
+- Values of secret env keys (the project's stale-secret patterns or the
+  defaults `*_KEY`, `*_SECRET`, `*_TOKEN`, `*PASSWORD*`, build secrets,
+  linked database passwords and URLs with a password) now show as
+  `••••<KEY>` in app, run, release, build and cron output, central log
+  search and tail, deploy failure explanations and terminal playback.
+  Scripts that read a secret back from logs through the API see the
+  masked form; a project's admin can turn it off with
+  `logs.mask_secrets: false` (Logs page, log exclusions API). The stored
+  logs and log drains are unchanged.
+
+### Added
+
+- In-app inbox: a bell with an unread count and a panel of what concerns
+  you (approvals and access requests you may decide, incidents that paged
+  you, the events of your personal notification subscriptions or by
+  default your own deploys, and your account's tokens, invites and
+  sign-ins), `#/inbox`, `GET /api/me/inbox`, `POST /api/me/inbox/read`;
+  events record the user they concern (#722).
+- Secret masking in output with an Aho-Corasick matcher per app (also
+  URL-encoded and base64 forms), a `secret_in_logs` finding once per
+  app, key and day, and a "Output prints no secrets" check on the
+  Security tab; a log search no longer matches inside a masked value
+  (#723).
+- Diagnose an app: `GET /api/apps/{id}/diagnose` runs 15 checks
+  (state, instances, last deploy, health checks, memory and CPU, edge,
+  traffic and SLOs, databases, env references, volumes, alerts, image
+  policy, freezes and approvals, error logs) with a finding, why it
+  matters and what to do; a Diagnose tab, a banner on degraded apps,
+  `flotila doctor -a APP`, MCP `diagnose_app`, a troubleshooting guide
+  (#724).
+
 ## [0.42.0] - 2026-12-25
 
 Security and usability: sensitive actions ask a browser session to
