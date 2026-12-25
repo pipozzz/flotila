@@ -484,6 +484,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
 	mux.HandleFunc("PUT /api/tokens/settings", s.need(A, s.putTokenSettings))
 	mux.HandleFunc("GET /api/tokens/unused", s.need(A, s.unusedTokens))
+	mux.HandleFunc("GET /api/dormancy/policy", s.need(A, s.getDormancyPolicy)) // the dormant accounts and unused tokens policy
+	mux.HandleFunc("PUT /api/dormancy/policy", s.need(A, s.putDormancyPolicy)) // set it
+	mux.HandleFunc("GET /api/dormancy/preview", s.need(A, s.dormancyPreview))  // what it would act on now
 
 	mux.HandleFunc("GET /api/notifications", s.need(A, s.listChannels))
 	mux.HandleFunc("GET /api/alerts", s.need(A, s.listAlerts))

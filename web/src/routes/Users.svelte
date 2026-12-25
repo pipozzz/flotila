@@ -15,6 +15,7 @@
   import SessionPolicy from '../components/SessionPolicy.svelte'
   import RateLimits from '../components/RateLimits.svelte'
   import TwoFactorPolicy from '../components/TwoFactorPolicy.svelte'
+  import DormancyPolicy from '../components/DormancyPolicy.svelte'
   import PasswordPolicy from '../components/PasswordPolicy.svelte'
   import PasswordStrength from '../components/PasswordStrength.svelte'
   import { strength } from '../lib/password.js'
@@ -236,6 +237,8 @@
   <RateLimits />
 
   <TwoFactorPolicy users={users ?? []} onchange={load} />
+
+  <DormancyPolicy onchange={load} />
 
   <PasswordPolicy users={users ?? []} onchange={(p) => { pwMin = p.min_length || 10 }} />
 

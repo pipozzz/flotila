@@ -4122,6 +4122,21 @@ function mockPassword(pw = '', personal = []) {
 }
 const twoFactorPolicy = { enabled: true, roles: ['admin', 'deployer'], grace_days: 14, exempt_sso: true, since: new Date(Date.now() - 3 * 864e5).toISOString() }
 const rankOf = { viewer: 1, deployer: 2, admin: 3 }
+const dormancyPolicy = { users_days: 90, tokens_days: 60, warn_days: 7, include_managed: false, exempt_users: ['breakglass'], exempt_tokens: [],
+  checked: new Date(Date.now() - 40 * 60e3).toISOString(),
+  actions: [{ time: new Date(Date.now() - 6 * 864e5).toISOString(), kind: 'token', user: 'anna', token: '3f9a1c0b7e', token_name: 'old laptop', idle_days: 61 }] }
+function dormancyItems(q) {
+  const ud = +(q.get('users_days') ?? dormancyPolicy.users_days), td = +(q.get('tokens_days') ?? dormancyPolicy.tokens_days)
+  const w = +(q.get('warn_days') ?? dormancyPolicy.warn_days)
+  const at = (d) => new Date(Date.now() + d * 864e5).toISOString()
+  const all = [
+    { kind: 'user', user: 'jakub', role: 'viewer', idle: 87, status: 'warned', warned: at(-4), due: at(3) },
+    { kind: 'user', user: 'breakglass', role: 'admin', idle: 210, status: 'kept', reason: 'exempt' },
+    { kind: 'token', user: 'ci', token: '7c2e9b41d0', token_name: 'staging deploy', idle: 58, status: 'warn', due: at(w) },
+  ]
+  return all.filter((x) => (x.kind === 'user' ? ud > 0 && x.idle >= ud - w : td > 0 && x.idle >= td - w))
+    .map(({ idle, ...x }) => ({ ...x, idle_days: idle, last_active: at(-idle) }))
+}
 function twoFactorState(u) {
   const p = twoFactorPolicy
   if (!p.enabled || u.disabled) return {}
@@ -5439,6 +5454,20 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       Object.assign(passwordPolicy, { min_length: n, check_breached: !!body?.check_breached })
     }
     return structuredClone(passwordPolicy)
+  }
+  if (p === '/api/dormancy/policy') {
+    if (method === 'PUT') {
+      const days = (v) => Number.isInteger(v) && (v === 0 || (v >= 7 && v <= 3650))
+      if (!days(body?.users_days ?? 0) || !days(body?.tokens_days ?? 0)) fail(422, 'users_days/tokens_days: 0 (off) or 7-3650')
+      const w = body?.warn_days ?? 7
+      if (!Number.isInteger(w) || w < 1 || w > 90) fail(422, 'warn_days: 1-90')
+      Object.assign(dormancyPolicy, { users_days: body?.users_days ?? 0, tokens_days: body?.tokens_days ?? 0, warn_days: w,
+        include_managed: !!body?.include_managed, exempt_users: body?.exempt_users ?? [], exempt_tokens: body?.exempt_tokens ?? [] })
+    }
+    return structuredClone(dormancyPolicy)
+  }
+  if (p === '/api/dormancy/preview') {
+    return { policy: structuredClone(dormancyPolicy), items: dormancyItems(url.searchParams) }
   }
   if (p === '/api/two-factor/policy') {
     if (method === 'PUT') {

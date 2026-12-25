@@ -1803,6 +1803,20 @@ hand, chaos buttons as a Redis key with a TTL; the built-in template
 `hello` builds it from this repository and must match
 `examples/hello/flotila.yaml` (`TestHelloMatchesExample`); *Try the demo
 app* on the empty Overview and in Setup; docs/guide/tour.md).
+dormant accounts and unused tokens (`flotila/dormancy-policy` admin:
+`users_days`/`tokens_days` 0 or 7-3650, `warn_days` 1-90 below both,
+`include_managed` (SCIM or SSO without a password), exempt users/token IDs;
+activity = the sign-in history's `last_ok` (kept past the 90-day entries),
+any token's use, creation, or being enabled again after the loop disabled
+it; a loop hourly under a lease warns first (marks in
+`flotila/dormancy-state`, due >= warn + warn_days) through the notify loop
+as `account_dormant`/`token_dormant` with `owner` (inbox, email, channels),
+then disables (Gen++) or revokes; never the last enabled admin (the most
+recently active stays), root/CI tokens, disabled users' or expired tokens;
+`GET/PUT /api/dormancy/policy` (PUT in `reauthRoutes`), `GET
+/api/dormancy/preview` with the form's values, Users page card, health
+check `dormancy`; `server/dormancy.go`, `store/dormancy.go`,
+`DormancyPolicy.svelte`, docs/guide/sign-in.md).
 step-up re-authentication (#704: `reauthRoutes` in `server/reauth.go`, a
 table of sensitive ServeMux patterns (tokens, 2FA/passkeys, policies,
 users/teams/invites/SSO, project/environment deletes, purges, database

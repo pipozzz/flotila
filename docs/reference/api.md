@@ -424,6 +424,17 @@ PUT    /api/tokens/settings      {"max_days"} 0-3650; applies to new tokens only
 GET    /api/tokens/unused        ?days=30: every user's tokens idle that long (from creation
                                  when never used) [{"user","id","name","created","last_used",
                                  "expires_at","idle_days","expired"}] (admin)
+GET    /api/dormancy/policy      the [dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens)
+                                 {"users_days","tokens_days","warn_days","include_managed",
+                                 "exempt_users","exempt_tokens","checked","actions":[{"time",
+                                 "kind","user","token","token_name","idle_days"}]} (admin)
+PUT    /api/dormancy/policy      {"users_days","tokens_days"} 0 (off) or 7-3650, "warn_days" 1-90
+                                 (below both), "include_managed", "exempt_users": [names],
+                                 "exempt_tokens": [token IDs] (admin)
+GET    /api/dormancy/preview     ?users_days=&tokens_days=&warn_days=&include_managed= (the
+                                 stored policy with these changed) → {"policy","items":[{"kind",
+                                 "user","role","token","token_name","last_active","idle_days",
+                                 "status": warn|warned|act|kept,"warned","due","reason"}]} (admin)
 ```
 
 ```

@@ -888,6 +888,12 @@ export const api = {
   passwordPolicy: () => req('GET', '/api/password-policy'),
   putPasswordPolicy: (body) => req('PUT', '/api/password-policy', body),
   putTwoFactorPolicy: (body) => req('PUT', '/api/two-factor/policy', body),
+  // The dormant accounts and unused tokens policy (admin): { users_days,
+  // tokens_days, warn_days, include_managed, exempt_users, exempt_tokens,
+  // checked, actions }; the preview with the form's values changed.
+  dormancyPolicy: () => req('GET', '/api/dormancy/policy'),
+  putDormancyPolicy: (body) => req('PUT', '/api/dormancy/policy', body),
+  dormancyPreview: (q = {}) => req('GET', `/api/dormancy/preview?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}`),
   // Sign-in history (90 days, newest first): own /api/me/signins, a
   // user's (admin) /api/users/<name>/signins.
   signIns: (base) => req('GET', base),                             // [{time, ip, agent, method, result, reason, new_device}]

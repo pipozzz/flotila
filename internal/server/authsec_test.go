@@ -267,6 +267,7 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		{"PUT /api/sessions/policy", "admin", scopeAdmin},
 		{"PUT /api/rate-limits", "admin", scopeAdmin},
 		{"PUT /api/tokens/settings", "admin", scopeAdmin},
+		{"PUT /api/dormancy/policy", "admin", scopeAdmin},
 		{"PUT /api/projects/{project}/ci-trust/{name}", "admin", scopeAdmin},
 		{"GET /api/projects/{project}/access-review", "admin", scopeRead},
 		{"POST /api/projects/{project}/access-review/attest", "admin", scopeAdmin},
