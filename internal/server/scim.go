@@ -441,8 +441,14 @@ func (s *Server) scimUpdateUser(w http.ResponseWriter, r *http.Request, p *store
 	if err != nil {
 		return err
 	}
+	wasAdmin := u.Role == auth.Admin && !u.Disabled
 	if err := fn(u); err != nil {
 		return err
+	}
+	if wasAdmin && u.Disabled {
+		if err := s.scimKeepAnAdmin(u.Name); err != nil {
+			return err
+		}
 	}
 	u.SCIM = p.Name
 	if err := s.store.PutUser(u); err != nil {
@@ -454,9 +460,16 @@ func (s *Server) scimUpdateUser(w http.ResponseWriter, r *http.Request, p *store
 }
 
 func (s *Server) scimDeleteUser(w http.ResponseWriter, r *http.Request, p *store.SSOProvider) error {
+	ssoUserMu.Lock()
+	defer ssoUserMu.Unlock()
 	u, err := s.scimFindUser(p, r.PathValue("id"))
 	if err != nil {
 		return err
+	}
+	if u.Role == auth.Admin && !u.Disabled {
+		if err := s.scimKeepAnAdmin(u.Name); err != nil {
+			return err
+		}
 	}
 	if err := s.store.DeleteUser(u.Name); err != nil {
 		return err
@@ -466,6 +479,23 @@ func (s *Server) scimDeleteUser(w http.ResponseWriter, r *http.Request, p *store
 	}
 	writeSCIM(w, 204, nil)
 	return nil
+}
+
+// scimKeepAnAdmin refuses to disable or delete name, an enabled admin,
+// when no other enabled admin would be left: an identity provider must not
+// lock everyone out of flotila (the root token stays break glass).
+func (s *Server) scimKeepAnAdmin(name string) error {
+	us, err := s.store.ListUsers()
+	if err != nil {
+		return err
+	}
+	for _, o := range us {
+		if o.Name != name && o.Role == auth.Admin && !o.Disabled {
+			return nil
+		}
+	}
+	slog.Warn("scim: refused to disable or delete the last enabled admin", "user", name)
+	return scimErr(409, "mutability", "%s is the last enabled admin: make another admin first", name)
 }
 
 // freeUsername returns base, or base-2, base-3… when taken or reserved.

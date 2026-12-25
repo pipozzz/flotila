@@ -252,11 +252,13 @@ and the token (Bearer). A new token replaces the old one;
   `/ResourceTypes`. Changes are in the audit log as `scim:<name>`.
 
 ::: warning Admins linked to the provider
-SCIM can disable or delete **any** account linked to its provider,
-admins included. That is on purpose: the identity provider is the source
-of truth, and someone who leaves the company should lose access to
-flotila too. It also means that whoever controls the identity provider
-(or its SCIM token) can lock out flotila's admins. Keep a way in that does
+SCIM can disable or delete accounts linked to its provider, admins
+included: the identity provider is the source of truth, and someone who
+leaves the company should lose access to flotila too. It never disables
+or deletes the **last enabled admin**: that request is refused with 409
+(`mutability`) until another admin exists. Whoever controls the identity
+provider (or its SCIM token) can still disable every other admin, so keep
+a way in that does
 not depend on it: at least one local admin without SSO (with 2FA), and
 the [break-glass root token](/guide/hardening#break-glass-only).
 :::
