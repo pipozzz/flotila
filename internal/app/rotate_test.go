@@ -145,3 +145,16 @@ func TestRotateValues(t *testing.T) {
 		t.Fatal("no keys: want an error")
 	}
 }
+
+// A base64url value whose start looks like words and dashes keeps no part
+// of itself: the prefix rule needs a plain letters-and-digits rest.
+func TestRotateKeepsNoRandomPrefix(t *testing.T) {
+	v := "aB3dE-fG7hI_kL9mN-pQrStUvWxYz0123456789ab"
+	f, err := InferSecretFormat(v)
+	if err != nil || f.Prefix != "" || f.Charset != "base64url" || f.Length != len(v) {
+		t.Fatalf("got prefix %q charset %s length %d %v", f.Prefix, f.Charset, f.Length, err)
+	}
+	if f, _ := InferSecretFormat("ABCDEF12-1234-4ABC-8DEF-0123456789AB"); f.Charset != "uuid" || f.Prefix != "" {
+		t.Fatalf("upper-case uuid: %q %s", f.Prefix, f.Charset)
+	}
+}

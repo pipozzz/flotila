@@ -416,7 +416,8 @@ change:
   secrets list have **Rotate** on each key (and on an env group's keys).
   The dialog says which apps restart.
 - **CLI**: `flotila env rotate API_KEY SESSION_SECRET` (`-s worker` for a
-  service's own env, `-g shared` for an env group, `-format hex:64`).
+  service's own env, `-g shared` for an env group, `-format hex:64`,
+  `-dry-run` to see what it would restart).
 - **API**: `POST /api/apps/{id}/env/rotate {"keys": ["API_KEY"]}` and
   `POST /api/projects/{p}/env-groups/{g}/rotate?environment=e`.
 

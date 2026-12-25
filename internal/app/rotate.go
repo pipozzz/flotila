@@ -38,10 +38,14 @@ const (
 )
 
 var (
-	// rotatePrefixRe: a prefix of words ended by _ or - ("sk_", "sk_live_",
-	// "xoxb-"); the rest is the random part.
-	rotatePrefixRe = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9]{0,11}[_-]){1,3}`)
-	uuidRe         = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	// rotatePrefixRe: a prefix of up to 3 words of one case ended by _ or
+	// - ("sk_", "sk_live_", "myapp-", "APP_"); the rest is the random part.
+	// Kept only when short (12 characters), the rest at least twice as
+	// long and plain letters and digits: the start of a random base64url
+	// value can look the same, and keeping it would keep part of the old
+	// secret.
+	rotatePrefixRe = regexp.MustCompile(`^(?:(?:[a-z][a-z0-9]{0,9}|[A-Z][A-Z0-9]{0,9})[_-]){1,3}`)
+	uuidRe         = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	hexRe          = regexp.MustCompile(`^[0-9a-f]+$`)
 	upperHexRe     = regexp.MustCompile(`^[0-9A-F]+$`)
 	digitsRe       = regexp.MustCompile(`^[0-9]+$`)
@@ -118,7 +122,7 @@ func InferSecretFormat(v string) (SecretFormat, error) {
 		return SecretFormat{Charset: "uuid", Length: uuidLen}, nil
 	}
 	prefix, body := "", v
-	if p := rotatePrefixRe.FindString(v); p != "" && len(v)-len(p) >= 16 {
+	if p := rotatePrefixRe.FindString(v); p != "" && len(p) <= 12 && len(v)-len(p) >= max(16, 2*len(p)) && alnumRe.MatchString(v[len(p):]) {
 		prefix, body = p, v[len(p):]
 	}
 	if len(body) < minSecretLen {

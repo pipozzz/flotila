@@ -1524,7 +1524,8 @@ POST   /api/apps/{id}/env/rotate  {"keys":["API_KEY"],"service"?:"worker","forma
                                  sealed value, a key or certificate, a provider's credential
                                  without "format", a shape it cannot tell, not set); → as PUT,
                                  never the values; the history version has "rotated", the event
-                                 log `secret_rotated`; see [Rotate a secret](/guide/env#rotate-a-secret)
+                                 log `secret_rotated`; ?dry_run=true reviews it like a PATCH; see
+                                 [Rotate a secret](/guide/env#rotate-a-secret)
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
                                  "added","changed","removed","keys","restored","rotated"}; never
                                  values; a service's own keys as "<service>:<KEY>"

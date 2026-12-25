@@ -1161,7 +1161,7 @@ func cmdEnv(args []string) error {
 	*a.service = ""
 	a.fs.Lookup("s").Usage = "service: its own env (over the app's)"
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
-	dry := a.fs.Bool("dry-run", false, "env set|unset: show what the change would do (diff, restarts, approvals) and change nothing")
+	dry := a.fs.Bool("dry-run", false, "env set|unset|rotate: show what the change would do (diff, restarts, approvals) and change nothing")
 	format := a.fs.String("format", "", "env rotate: the new values' format, <alphabet>[:<length>] (hex, HEX, digits, alnum, base64, base64url, uuid); default: each current value's")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
@@ -1249,7 +1249,7 @@ func cmdEnv(args []string) error {
 		return nil
 	}
 	if sub == "rotate" {
-		return envRotate(c, path, isGroup, svc, *format, pos)
+		return envRotate(c, path, isGroup, svc, *format, *dry, pos)
 	}
 	if sub == "" || sub == "list" {
 		var res struct {
@@ -1348,9 +1348,12 @@ func cmdEnv(args []string) error {
 // envRotate: flotila env rotate KEY... gives the keys new generated
 // values (POST .../env/rotate or .../env-groups/{g}/rotate); the values
 // are never shown.
-func envRotate(c *client, path string, isGroup bool, svc, format string, keys []string) error {
+func envRotate(c *client, path string, isGroup bool, svc, format string, dry bool, keys []string) error {
 	if len(keys) == 0 {
 		return errors.New("env rotate: name the keys")
+	}
+	if dry && isGroup {
+		return errors.New("env rotate -dry-run: for apps (-a), not env groups")
 	}
 	for _, k := range keys {
 		if strings.Contains(k, "=") {
@@ -1378,6 +1381,13 @@ func envRotate(c *client, path string, isGroup bool, svc, format string, keys []
 	}
 	if query != "" {
 		target += "?" + query
+	}
+	if dry {
+		out, _, err := c.do("POST", target+"?dry_run=true", b)
+		if err != nil {
+			return err
+		}
+		return printReview(os.Stdout, out)
 	}
 	out, _, err := c.do("POST", target, b)
 	if err != nil {

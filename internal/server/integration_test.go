@@ -25623,6 +25623,11 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if len(h) != before+1 || fmt.Sprint(get(h[0], "rotated"), get(h[0], "changed")) != "[API_KEY] [API_KEY]" {
 			t.Fatalf("history: %v", h[0])
 		}
+		// A dry run changes nothing.
+		root.must(200, "POST", "/api/apps/"+id+"/env/rotate?dry_run=true", map[string]any{"keys": []string{"API_KEY"}})
+		if a, _ := s.store.Get(id); a.Env["API_KEY"] != nv {
+			t.Fatal("a dry run rotated")
+		}
 		// Refused with the reason, nothing changed.
 		for key, why := range map[string]string{"PEM": "key or certificate", "GH": "GitHub token", "PIN": "too short", "NOPE": "not set"} {
 			_, e := root.call("POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{key}})

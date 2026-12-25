@@ -124,16 +124,19 @@ func (s *Server) secretRotated(r *http.Request, project, name string, keys []str
 // rotateAppEnv: POST /api/apps/{name}/env/rotate {keys, service?, format?}
 // = PATCH {"env_rotate": {...}}.
 func (s *Server) rotateAppEnv(w http.ResponseWriter, r *http.Request) {
-	s.rotateVia(w, r, s.gate("app.patch", s.patchApp))
+	s.rotateVia(w, r, "/env/rotate", s.gate("app.patch", s.patchApp))
 }
 
 // rotateGroupEnv: POST /api/projects/{project}/env-groups/{group}/rotate
 // ?environment= {keys, format?} = PATCH {"env_rotate": {...}} of the group.
 func (s *Server) rotateGroupEnv(w http.ResponseWriter, r *http.Request) {
-	s.rotateVia(w, r, s.gate("group.patch", s.patchEnvGroup))
+	s.rotateVia(w, r, "/rotate", s.gate("group.patch", s.patchEnvGroup))
 }
 
-func (s *Server) rotateVia(w http.ResponseWriter, r *http.Request, h http.HandlerFunc) {
+// rotateVia sends the request on as the PATCH it stands for (method, the
+// resource's path, the query kept), so an approval holds that PATCH and
+// replays it through the PATCH handler.
+func (s *Server) rotateVia(w http.ResponseWriter, r *http.Request, suffix string, h http.HandlerFunc) {
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 	if err != nil {
 		httpErr(w, 400, err)
@@ -149,9 +152,13 @@ func (s *Server) rotateVia(w http.ResponseWriter, r *http.Request, h http.Handle
 		return
 	}
 	body, _ := json.Marshal(map[string]any{"env_rotate": in})
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	h(w, r)
+	r2 := r.Clone(r.Context())
+	r2.Method = http.MethodPatch
+	r2.URL.Path, r2.URL.RawPath = strings.TrimSuffix(r.URL.Path, suffix), ""
+	r2.RequestURI = r2.URL.RequestURI()
+	r2.Body = io.NopCloser(bytes.NewReader(body))
+	r2.ContentLength = int64(len(body))
+	h(w, r2)
 }
 
 // rotateGroup: the group env patch of an env_rotate value (no service).
