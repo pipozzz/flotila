@@ -5375,6 +5375,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatalf("run %v", done)
 			}
 		}
+		defer root.withoutMasking(appID)()
 		root.logsContaining("/api/apps/"+appID+"/logs?run="+fmt.Sprint(get(done, "job")), want)
 	})
 
@@ -14024,6 +14025,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 				t.Fatalf("run %v", done)
 			}
 		}
+		defer root.withoutMasking(appID)()
 		root.logsContaining("/api/apps/"+appID+"/logs?run="+fmt.Sprint(get(done, "job")), fmt.Sprintf("amqp=%s mgmt=%s", get(cr, "url"), get(cr, "management_url")))
 	})
 
@@ -23787,7 +23789,21 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				"while true; do echo \"boot token=$API_TOKEN b64=$(printf %s \"$API_TOKEN\" | base64) mode=$MODE\"; sleep 2; done"}}}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 
-		out := root.logsContaining("/api/apps/"+id+"/logs?tail=4096", "boot token=")
+		waitHealthy(t, root, "apps", id, 0)
+		var alloc string
+		for deadline := time.Now().Add(2 * time.Minute); alloc == ""; time.Sleep(time.Second) {
+			st, _ := root.must(200, "GET", "/api/apps/"+id+"/status", nil).([]any)
+			for i := range st {
+				if get(st, i, "status") == "running" {
+					alloc = fmt.Sprint(get(st, i, "id"))
+				}
+			}
+			if alloc == "" && time.Now().After(deadline) {
+				t.Fatalf("no running instance: %v", st)
+			}
+		}
+		logs := "/api/apps/" + id + "/logs?tail=4096&alloc=" + alloc
+		out := root.logsContaining(logs, "boot token=")
 		if strings.Contains(out, secret) || strings.Contains(out, base64.RawStdEncoding.EncodeToString([]byte(secret))) ||
 			!strings.Contains(out, "token=••••API_TOKEN b64=••••API_TOKEN") || !strings.Contains(out, "mode=production-mode") {
 			t.Fatalf("logs not masked: %q", out)
@@ -23812,7 +23828,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if get(v, "mask_secrets") != false {
 			t.Fatalf("mask_secrets: %v", v)
 		}
-		root.logsContaining("/api/apps/"+id+"/logs?tail=4096", "token="+secret)
+		root.logsContaining(logs, "token="+secret)
 		root.must(200, "PUT", "/api/projects/"+p+"/log-exclusions", map[string]any{"exclude": []any{}, "mask_secrets": true})
 		if v := root.must(200, "GET", "/api/projects/"+p+"/log-exclusions", nil); get(v, "mask_secrets") != true {
 			t.Fatalf("mask_secrets back on: %v", v)
@@ -24060,6 +24076,20 @@ func ptrTo[T any](v T) *T { return &v }
 // Commands whose output a test reads end with "sleep 1": Nomad's docker
 // logger loses the output of a container that exits within milliseconds
 // ("file already closed" on the log fifo), seen on fast local machines.
+// withoutMasking turns off the masking of secret values in the logs of the
+// app's project (#723) for a test that reads a secret back from its output;
+// the returned func turns it on again.
+func (c *itClient) withoutMasking(appID string) func() {
+	c.t.Helper()
+	path := "/api/projects/" + strings.SplitN(appID, "--", 2)[0] + "/log-exclusions"
+	ex := get(c.must(200, "GET", path, nil), "exclude")
+	if ex == nil {
+		ex = []any{}
+	}
+	c.must(200, "PUT", path, map[string]any{"exclude": ex, "mask_secrets": false})
+	return func() { c.call("PUT", path, map[string]any{"exclude": ex, "mask_secrets": true}) }
+}
+
 func (c *itClient) logsContaining(path, want string) string {
 	c.t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
