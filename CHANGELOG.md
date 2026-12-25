@@ -13,6 +13,34 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-25
+
+A small follow-up: SCIM can no longer lock everyone out, the demo app is
+released as an image, and the compose test corpus is permissively licensed.
+
+### Breaking / action needed
+
+- None. A SCIM `PATCH`/`PUT` that disables, or a `DELETE` that removes,
+  the last enabled admin now answers 409 `mutability`; make another user
+  an admin first.
+
+### Fixed
+
+- SCIM never disables or deletes the last enabled admin, so an identity
+  provider's deprovisioning cannot lock everyone out (#782).
+
+### Added
+
+- The demo app is tested in CI and each release publishes its image as
+  `ghcr.io/pipozzz/flotila-hello` (#628).
+
+### Changed
+
+- The compose import test corpus replaces its AGPL/GPL files with MIT,
+  Apache-2.0 and MPL-2.0 ones and a few written for the corpus (#780).
+- The documentation's home page screenshots are retaken with the current
+  UI (#783).
+
 ## [0.50.0] - 2026-12-25
 
 Know what to do when something fires and use flotila from any screen:
