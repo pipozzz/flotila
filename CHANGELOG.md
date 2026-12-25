@@ -13,6 +13,37 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-25
+
+Know what to do when something fires and use flotila from any screen:
+runbook links on every alert, high-contrast themes with reduced motion,
+and the main pages laid out for phones.
+
+### Breaking / action needed
+
+- None. Alert rules without a `runbook` now link to their kind's section
+  of the new runbooks guide; set `runbook` on a rule to point at your own
+  page or the app's notes. Appearance settings are stored per user in
+  `/api/me/prefs` (`appearance`).
+
+### Added
+
+- Runbooks on alerts: an alert rule's `runbook` (an http(s) URL or
+  `notes#<heading>` of the firing app or database, default the guide's
+  section for the alert) in every notification channel and message
+  template, the event log, the inbox, incidents and their acknowledge
+  page, the firing list, Diagnose and the database Health card; inbound
+  alerts keep `runbook_url`; notes headings get copyable anchors (#757).
+- High contrast and reduced motion: Account → Appearance chooses theme,
+  contrast and motion (System follows `prefers-contrast` and
+  `prefers-reduced-motion`), saved per user; high-contrast light and dark
+  themes at 7:1; build and rollout status announced to screen readers;
+  the accessibility test runs in both high-contrast themes (#758).
+- Narrow screens: the main pages at 360-430 px without sideways scrolling,
+  the app list as cards, the open tab kept in view, sticky primary
+  actions, 44 px touch targets and full-screen dialogs;
+  `test/ui/narrow.mjs` fails on any page wider than the screen (#756).
+
 ## [0.49.0] - 2026-12-25
 
 Make the dangerous moves need two people and answer suspicious activity

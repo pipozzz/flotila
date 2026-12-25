@@ -1852,6 +1852,16 @@ withdraws; 24 h expiry, suspended under 2 admins, root token never held
 (`admin_approval_bypassed`); inbox, events, `AdminApproval.svelte` on the
 Users page; `server/adminapproval.go`, `store/adminapprovals.go`,
 docs/guide/hardening.md#two-person-rule);
+runbooks on alerts (#757: an alert rule's `runbook`: an http(s) URL or
+`notes`/`notes#<heading>` of the firing app or database, default the
+alert's section of docs/guide/runbooks.md (anchors with dashes, a unit
+test per kind); carried to every channel (`Runbook:` line,
+`{{.Runbook}}` in templates, PagerDuty/Opsgenie/Teams/Pushover fields),
+events, the inbox, incidents, the firing list, Diagnose and the database
+Health card; a notes runbook without a public URL stays in the UI;
+inbound alerts keep `runbook_url`; `RunbookLink.svelte` allows only
+http(s) or in-app links; notes headings get anchors, `?note=` scrolls;
+`server/runbooks.go`, docs/guide/runbooks.md);
 high contrast and reduced motion (#758: Account → Appearance theme/contrast/
 motion, `appearance` in `GET/PUT /api/me/prefs` + localStorage for the first
 paint (`public/theme.js`); `.hc` tokens at AAA (7:1) in light and dark,
