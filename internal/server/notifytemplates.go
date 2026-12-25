@@ -48,7 +48,7 @@ const (
 
 // tmplFields are the keys of the data a template sees (documented in
 // docs/guide/notifications.md).
-var tmplFields = []string{"Kind", "Severity", "Project", "Environment", "App", "Name", "Message", "Title", "Text", "Link", "Time", "Resolved", "Rule", "Icon"}
+var tmplFields = []string{"Kind", "Severity", "Project", "Environment", "App", "Name", "Message", "Title", "Text", "Link", "Time", "Resolved", "Rule", "Icon", "Runbook"}
 
 // tmplAllowed are the functions a template may call: text/template's
 // comparison and logic builtins without call, printf, html, js and
@@ -380,7 +380,8 @@ func notifyTemplateData(e event) map[string]any {
 	}
 	return map[string]any{"Kind": e.Event, "Severity": sev, "Project": project, "Environment": env,
 		"App": strings.ReplaceAll(e.Name, app.Sep, "/"), "Name": name, "Message": e.Detail,
-		"Title": title, "Text": text, "Link": link, "Time": ts, "Resolved": e.Resolved, "Rule": e.Rule, "Icon": icon}
+		"Title": title, "Text": text, "Link": link, "Time": ts, "Resolved": e.Resolved, "Rule": e.Rule, "Icon": icon,
+		"Runbook": absoluteRunbook(e.Runbook)}
 }
 
 // renderNotifyTemplate renders src for the event in the channel kind's
@@ -480,7 +481,7 @@ func tmplSample(ev string) event {
 	case ev == "test":
 		e.Name, e.Project, e.Detail = "", "", "sent by admin; this channel works"
 	case slices.Contains(alertEvents, ev):
-		e.Rule, e.Detail = ev, "2 of 3 instances running for 5 minutes"
+		e.Rule, e.Detail, e.Runbook = ev, "2 of 3 instances running for 5 minutes", defaultRunbook(ev)
 		e.AckURL = "https://flotila.example.com/ack/0123456789abcdef"
 	case strings.HasPrefix(ev, "db_"):
 		e.Name = "shop" + app.Sep + "production" + app.Sep + "pg"

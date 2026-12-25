@@ -5,6 +5,7 @@
   // Markdown puts the checklist on the clipboard for a support ticket.
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
+  import RunbookLink from './RunbookLink.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -71,8 +72,9 @@
                 </ul>
               </details>
             {/if}
-            {#if c.status !== 'ok' && (c.link || c.docs)}
+            {#if c.status !== 'ok' && (c.link || c.docs || c.links?.length)}
               <p class="mt-1.5 flex flex-wrap gap-x-3 text-[12px]">
+                {#each c.links ?? [] as l, i (i)}<RunbookLink href={l.url} label={l.label} />{/each}
                 {#if c.link}<a class="text-accent hover:underline" href={c.link}>Open<span class="sr-only"> for {c.title}</span></a>{/if}
                 {#if c.docs}<a class="text-accent hover:underline" href={docsUrl(c.docs)} target="_blank" rel="noopener noreferrer">Guide<span class="sr-only"> for {c.title}</span></a>{/if}
               </p>

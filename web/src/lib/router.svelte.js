@@ -2,7 +2,7 @@
 //   #/                       overview
 //   #/p/<project>/<env>[?view=list&cols=…&sort=…&group=…&scope=project&q=…&saved=…]
 //                            environment map, or its list with a view (lib/listviews.js)
-//   #/apps/<id>[/<tab>]      app detail
+//   #/apps/<id>[/<tab>]      app detail (?note=<anchor>: scrolled to that heading of the notes, a runbook link)
 //   #/dbs/<id>[/<tab>]       database detail
 //   #/p/<p>/<e>/new|newdb    create app / database
 //   #/apps|dbs/<id>/edit     edit
@@ -50,8 +50,8 @@ function parse(h) {
       if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
-    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
-    case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
+    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
+    case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'users': return { name: 'users' }
     case 'invite': return { name: 'invite', token: parts[1] ?? '' }

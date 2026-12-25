@@ -383,6 +383,9 @@ type Alert struct {
 	Rule     string   `json:"rule,omitempty"`
 	Channels []string `json:"channels,omitempty"`
 	Silenced bool     `json:"silenced,omitempty"`
+	// Runbook: the rule's runbook link as it fired (a URL, or a #/ page
+	// of the UI without a public URL).
+	Runbook string `json:"runbook,omitempty"`
 }
 
 // NotifyState returns the state and its modify index (0 = not created yet).

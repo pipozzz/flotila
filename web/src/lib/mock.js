@@ -1950,7 +1950,8 @@ function diagnoseMock(id) {
     { id: 'databases', title: 'Linked databases', status: 'ok', finding: '2 linked databases running and healthy', items: ['events (postgres): running, 12 of 100 connections', 'clickhouse (clickhouse): running'], docs: '/guide/databases' },
     { id: 'env', title: 'Env references and secrets', status: 'ok', finding: 'no references to resolve', link: link('config'), docs: '/guide/env' },
     { id: 'alerts', title: 'Alerts', status: 'fail', finding: '1 alert firing', items: ['crash_loop firing since ' + new Date(Date.now() - 20 * 60e3).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: service plausible crashed 4 times in 15m0s, last 1m12s ago; see its logs'],
-      why: 'an alert rule saw this condition last long enough to notify', action: 'each alert\'s text says what it measured; the checks above usually show the cause', link: '#/notifications', docs: '/guide/notifications' },
+      why: 'an alert rule saw this condition last long enough to notify', action: 'each alert\'s text says what it measured and its runbook what to do; the checks above usually show the cause', link: '#/notifications', docs: '/guide/notifications',
+      links: [{ label: 'Runbook: crash_loop', url: 'https://flotila.dev/guide/runbooks#crash-loop' }] },
     { id: 'image', title: 'Image vulnerabilities', status: 'ok', finding: 'no critical or high vulnerabilities in the last scan', link: link('security'), docs: '/guide/scanning' },
     { id: 'changes', title: 'Freezes and approvals', status: 'ok', finding: 'no freeze in force and no change waiting for approval', docs: '/guide/approvals' },
     { id: 'logs', title: 'Error logs', status: 'warn', finding: '38 error lines in the last 15m0s', items: ['plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', 'plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long'],
@@ -3216,7 +3217,7 @@ const alertKinds = [
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
 const alertRules = [
-  { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'], escalation: 'shop--urgent' },
+  { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'], escalation: 'shop--urgent', runbook: 'notes#when-it-is-slow' },
   { name: 'memory_high', kind: 'memory_high', threshold: 85, for_seconds: 300 },
   { name: 'shop-volume-growth', kind: 'volume_high', threshold: 2, growth: true, for_seconds: 0, project: 'shop' },
   { name: 'shop-queue-backlog', kind: 'metric', threshold: 500, for_seconds: 600, project: 'shop', environment: 'production', app: 'web', metric: { metric: 'queue_depth', func: 'max', service: 'worker', by: 'queue' }, channels: ['ops-slack'] },
@@ -3239,14 +3240,14 @@ const oncallPolicies = [
 ]
 const oncallIncidents = [
   { id: 'shop--inc-7f3a91c2', project: 'shop', policy: 'shop--urgent', alert_key: 'latency_high/shop--production--web#shop-latency', rule: 'shop-latency', event: 'latency_high',
-    name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', started: new Date(Date.now() - 7 * 60e3).toISOString(), level: 0, round: 0,
+    name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', runbook: '#/apps/shop--production--web?note=when-it-is-slow', started: new Date(Date.now() - 7 * 60e3).toISOString(), level: 0, round: 0,
     next_at: new Date(Date.now() + 8 * 60e3).toISOString(), paged: [{ type: 'user', name: 'peter' }],
     log: [{ time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'opened', by: 'rule shop-latency', text: 'opened by rule shop-latency' },
       { time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'page', level: 1, target: 'peter', method: 'slack', result: 'sent', text: 'paged user peter' },
       { time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'page', level: 1, target: 'peter', method: 'email', result: 'dial tcp: i/o timeout', text: 'paged user peter' },
       { time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'page', level: 1, text: 'level 1 paged: peter' }] },
   { id: 'shop--inc-1c09d4e8', project: 'shop', policy: 'shop--urgent', alert_key: 'service_down/shop--production--worker#service_down', rule: 'service_down', event: 'service_down',
-    name: 'shop--production--worker', detail: '0 of 2 instances running', started: new Date(Date.now() - 3 * 86400e3).toISOString(), level: 0, round: 0,
+    name: 'shop--production--worker', detail: '0 of 2 instances running', runbook: 'https://flotila.dev/guide/runbooks#service-down', started: new Date(Date.now() - 3 * 86400e3).toISOString(), level: 0, round: 0,
     acked: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), acked_by: 'eva', resolved: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), paged: [{ type: 'user', name: 'eva' }],
     postmortem: 'published',
     log: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), kind: 'opened', by: 'rule service_down', text: 'opened by rule service_down' },
@@ -3538,11 +3539,11 @@ const alertHist = [
 ]
 function alertsView() {
   const rules = alertKinds.filter((k) => k.kind !== 'log_match' && k.kind !== 'metric' && !alertRules.some((r) => r.name === k.kind)).map((k) => ({ name: k.kind, kind: k.kind, threshold: k.default_threshold, for_seconds: k.default_for_seconds }))
-    .concat(alertRules).map((r) => ({ ...r, builtin: r.name === r.kind, modified: r.name === r.kind && alertRules.includes(r) }))
+    .concat(alertRules).map((r) => ({ ...r, builtin: r.name === r.kind, modified: r.name === r.kind && alertRules.includes(r), runbook_default: 'https://flotila.dev/guide/runbooks#' + r.kind.replaceAll('_', '-') }))
     .sort((a, b) => a.name.localeCompare(b.name))
   return {
     kinds: alertKinds, rules, silences: silences.filter((m) => new Date(m.until) > Date.now()),
-    firing: [{ key: 'latency_high/shop--production--web/web#shop-latency', rule: 'shop-latency', kind: 'latency_high', name: 'shop--production--web', project: 'shop', detail: alertHist[0].detail, since: alertHist[0].time }],
+    firing: [{ key: 'latency_high/shop--production--web/web#shop-latency', rule: 'shop-latency', kind: 'latency_high', name: 'shop--production--web', project: 'shop', detail: alertHist[0].detail, since: alertHist[0].time, runbook: '#/apps/shop--production--web?note=when-it-is-slow' }],
     pending: [{ key: 'memory_high/blog--production--ghost/web', rule: 'memory_high', kind: 'memory_high', since: mins(2) }],
   }
 }
@@ -8578,7 +8579,7 @@ function costReportCSV(r) {
 // Notes per app and database (Markdown, the previous 10 versions kept).
 const notesMockState = {
   'shop--production--web': {
-    text: '# Runbook\n\nOwners: **payments team** (#shop-oncall).\n\n## When checkout errors spike\n\n1. Look at the `api` logs for `stripe` timeouts.\n2. Roll back with `flotila rollback shop/production/web`.\n3. Page Eva if it lasts more than 10 minutes.\n\nDashboards: [Grafana](https://grafana.example.com/d/shop) and [Stripe status](https://status.stripe.com).',
+    text: '# Runbook\n\nOwners: **payments team** (#shop-oncall).\n\n## When checkout errors spike\n\n1. Look at the `api` logs for `stripe` timeouts.\n2. Roll back with `flotila rollback shop/production/web`.\n3. Page Eva if it lasts more than 10 minutes.\n\n## When it is slow\n\n- Check the connections of the `orders` database and slow queries.\n- Scale `web` to 4 instances while it lasts.\n\nDashboards: [Grafana](https://grafana.example.com/d/shop) and [Stripe status](https://status.stripe.com).',
     versions: [
       { version: 2, by: 'peter', updated: hoursBack(24 * 3), text: '# Runbook\n\nOwners: payments team.\n\nRoll back with `flotila rollback shop/production/web`.' },
       { version: 1, by: 'eva', updated: hoursBack(24 * 30), text: 'Owners: payments team.' },
@@ -8922,7 +8923,7 @@ function inboxItems() {
   if (freshMock) return []
   const at = (min) => new Date(Date.now() - min * 60e3).toISOString()
   const items = [
-    { id: 'incident/shop--inc-7f3a91c2', time: at(7), kind: 'incident_paged', project: 'shop', name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', link: '#/incidents/shop--inc-7f3a91c2', waiting: true },
+    { id: 'incident/shop--inc-7f3a91c2', time: at(7), kind: 'incident_paged', project: 'shop', name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', link: '#/incidents/shop--inc-7f3a91c2', waiting: true, runbook: '#/apps/shop--production--web?note=when-it-is-slow' },
     { id: 'approval/ap-5b20e7c1d9aa', time: at(6), kind: 'approval_waiting', project: 'shop', name: 'shop--production--web', detail: 'deploy build 20261219-101500-4f2a of shop/production/web in production, asked by git push', link: '#/approvals', waiting: true },
     { id: 'approval/ap-3f9c21a0b7d4', time: at(24), kind: 'approval_waiting', project: 'shop', name: 'shop--production--api', detail: 'update app shop/production/api in production, asked by dana', link: '#/approvals', waiting: true },
     { id: 'e1042', seq: 1042, time: at(41), kind: 'deploy_failed', project: 'shop', name: 'shop--staging--web', detail: 'deployment failed: task "app" failed its health check 3 times (GET /healthz: 503)', link: '#/apps/shop--staging--web' },

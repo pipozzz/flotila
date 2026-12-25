@@ -42,6 +42,9 @@ type event struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Rule: the alert rule that fired it.
 	Rule string `json:"rule,omitempty"`
+	// Runbook: an alert's runbook link (runbooks.go); a #/ address of the
+	// UI (notes without a public URL) is not printed in messages.
+	Runbook string `json:"runbook,omitempty"`
 	// On-call (oncall.go): the incident paging for this alert and the
 	// link that acknowledges it.
 	Incident string `json:"incident,omitempty"`
@@ -101,6 +104,9 @@ func (e event) builtinText() string {
 	if e.Detail != "" {
 		s += "\n" + e.Detail
 	}
+	if rb := absoluteRunbook(e.Runbook); rb != "" && !e.Resolved {
+		s += "\nRunbook: " + rb
+	}
 	if e.AckURL != "" {
 		s += "\nAcknowledge: " + e.AckURL
 	}
@@ -125,6 +131,7 @@ func notifyClient(c *store.Channel) *http.Client {
 
 // deliver sends one event to one channel.
 func deliver(c *store.Channel, e event) error {
+	e.Runbook = absoluteRunbook(e.Runbook) // a #/ address means nothing outside the UI
 	if e.custom == "" {
 		e = applyTemplate(c, e)
 	}

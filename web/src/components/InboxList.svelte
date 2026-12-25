@@ -2,6 +2,7 @@
   // The inbox's items grouped by day (what waits first), each a link to its
   // object; opening one marks it read. compact: the header panel's version.
   import Icon from './Icon.svelte'
+  import RunbookLink from './RunbookLink.svelte'
   import { ago } from '../lib/format.js'
   import { byDay, itemLabel, itemIcon, itemTone, itemName, markRead } from '../lib/inbox.svelte.js'
 
@@ -33,6 +34,7 @@
             </span>
             {#if !it.read}<span class="mt-2 size-2 shrink-0 rounded-full bg-accent"><span class="sr-only">unread</span></span>{/if}
           </a>
+          {#if it.runbook && !it.resolved}<p class="pb-1 pl-13 text-[12px]"><RunbookLink href={it.runbook} label="Runbook" /></p>{/if}
         </li>
       {/each}
     </ul>

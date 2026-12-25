@@ -43,6 +43,13 @@ type diagCheck struct {
 	Link    string   `json:"link,omitempty"`   // the UI page to act on (a #/ address)
 	Docs    string   `json:"docs,omitempty"`   // the guide's page (path on flotila.dev)
 	Items   []string `json:"items,omitempty"`  // per service, domain or database
+	// Links: what to read next (a firing alert's runbook: http(s) or #/).
+	Links []diagLink `json:"links,omitempty"`
+}
+
+type diagLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
 }
 
 type diagReport struct {
@@ -1278,6 +1285,9 @@ func judgeAlerts(a *app.App, alerts []dbHealthAlert) *diagCheck {
 			line += ": " + truncate(al.Detail, 200)
 		}
 		c.Items = append(c.Items, line)
+		if al.Runbook != "" && al.State == "firing" {
+			c.Links = append(c.Links, diagLink{Label: "Runbook: " + al.Rule, URL: al.Runbook})
+		}
 	}
 	switch {
 	case firing > 0:
@@ -1291,7 +1301,7 @@ func judgeAlerts(a *app.App, alerts []dbHealthAlert) *diagCheck {
 		return c
 	}
 	c.Why = "an alert rule saw this condition last long enough to notify"
-	c.Action = "each alert's text says what it measured; the checks above usually show the cause"
+	c.Action = "each alert's text says what it measured and its runbook what to do; the checks above usually show the cause"
 	return c
 }
 

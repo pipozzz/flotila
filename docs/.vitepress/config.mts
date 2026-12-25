@@ -119,6 +119,7 @@ export default defineConfig({
           { text: 'Uptime and status pages', link: '/guide/uptime' },
           { text: 'Status badges', link: '/guide/badges' },
           { text: 'Notifications and on-call', link: '/guide/notifications' },
+          { text: 'Alert runbooks', link: '/guide/runbooks' },
           { text: 'Events and webhooks', link: '/guide/events' },
           { text: 'Delivery metrics (DORA)', link: '/guide/dora' },
         ],

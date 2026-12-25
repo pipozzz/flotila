@@ -136,6 +136,7 @@ type condition struct {
 	For                               time.Duration // how long before it is sent
 	Rule                              string
 	Channels                          []string
+	Runbook                           string // the rule's runbook link (runbooks.go)
 }
 
 // observation is something measured: a kind's value for one target. Node
@@ -194,7 +195,9 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 	obs, unknown := s.observe(now)
 	logObs, logUnknown := s.logObservations(rules, now)
 	metricObs, metricUnknown := s.metricObservations(rules)
-	return conditions(rules, slices.Concat(obs, logObs, metricObs)), slices.Concat(unknown, logUnknown, metricUnknown)
+	conds := conditions(rules, slices.Concat(obs, logObs, metricObs))
+	s.resolveRunbooks(rules, conds)
+	return conds, slices.Concat(unknown, logUnknown, metricUnknown)
 }
 
 // observe gathers what the rules look at.
@@ -549,9 +552,9 @@ func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now 
 		}
 		silenced := muted(c.Rule, c.Key)
 		st.Firing[c.Key] = store.Alert{Event: c.Event, Name: c.Name, Project: c.Project, Detail: c.Detail, Since: since,
-			Rule: c.Rule, Channels: c.Channels, Silenced: silenced}
+			Rule: c.Rule, Channels: c.Channels, Silenced: silenced, Runbook: c.Runbook}
 		out = append(out, event{Key: "alert/" + c.Key + "/" + since.Format(time.RFC3339), Event: c.Event, Name: c.Name,
-			Project: c.Project, Detail: c.Detail, Time: now, Rule: c.Rule, alertKey: c.Key, channels: c.Channels, silenced: silenced})
+			Project: c.Project, Detail: c.Detail, Time: now, Rule: c.Rule, Runbook: c.Runbook, alertKey: c.Key, channels: c.Channels, silenced: silenced})
 		changed = true
 	}
 	known := func(k string) bool {
@@ -567,7 +570,7 @@ func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now 
 			delete(st.Firing, k)
 			out = append(out, event{Key: "resolved/" + k + "/" + a.Since.Format(time.RFC3339), Event: a.Event, Name: a.Name,
 				Project: a.Project, Detail: fmt.Sprintf("%s (for %s)", a.Detail, now.Sub(a.Since).Round(time.Second)), Time: now, Resolved: true,
-				Rule: a.Rule, alertKey: k, channels: a.Channels, silenced: a.Silenced || muted(a.Rule, k)})
+				Rule: a.Rule, Runbook: a.Runbook, alertKey: k, channels: a.Channels, silenced: a.Silenced || muted(a.Rule, k)})
 		}
 	}
 	for k := range st.Firing { // no longer pending (should not happen): drop

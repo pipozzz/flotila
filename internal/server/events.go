@@ -163,7 +163,7 @@ func (s *Server) logNotified(fresh []event) {
 			user = pr.deployer(e)
 		}
 		evs = append(evs, store.Event{Time: e.Time.UTC(), Type: e.Event, Project: e.Project, Name: e.Name,
-			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Lead: e.Lead, User: user})
+			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Runbook: e.Runbook, Lead: e.Lead, User: user})
 	}
 	s.emit(evs...)
 }

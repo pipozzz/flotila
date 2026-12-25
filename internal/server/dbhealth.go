@@ -339,6 +339,8 @@ type dbHealthAlert struct {
 	Since  time.Time `json:"since"`
 	// Silenced: a firing alert a silence keeps from being sent.
 	Silenced bool `json:"silenced,omitempty"`
+	// Runbook: a firing alert's runbook link (runbooks.go).
+	Runbook string `json:"runbook,omitempty"`
 }
 
 // dbHealthThresholds: per kind the enabled rule with the lowest threshold
@@ -376,7 +378,7 @@ func alertsAbout(st *store.NotifyState, id string, kinds func(string) bool) []db
 	}
 	for k, a := range st.Firing {
 		if kind, rule, ok := about(k); ok {
-			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "firing", Detail: a.Detail, Since: a.Since, Silenced: a.Silenced})
+			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "firing", Detail: a.Detail, Since: a.Since, Silenced: a.Silenced, Runbook: a.Runbook})
 		}
 	}
 	for k, t := range st.Pending {

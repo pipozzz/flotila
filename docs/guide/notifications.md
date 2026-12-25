@@ -31,7 +31,7 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOK
 | [Channels](#channels) | what a channel gets, [the kinds](#channel-kinds) and their settings, [message templates](#message-templates) |
 | [Personal notifications](#personal-notifications) | a user's own subscriptions and quiet hours |
 | [Digests](#digests) | a project's day or week in one message |
-| [Alerts](#alerts) | every alert and its default, [rules](#rules), [database health](#database-health), [log rules](#log-rules), [muting](#muting) |
+| [Alerts](#alerts) | every alert and its default, [rules](#rules), [runbooks](#runbooks), [database health](#database-health), [log rules](#log-rules), [muting](#muting) |
 | [On-call and escalation](#on-call-and-escalation) | schedules, escalation policies, [calendar export](#calendar-export), [inbound alerts](#inbound-alerts), [incident timelines and postmortems](#incident-timelines-and-postmortems) |
 
 ## Channels
@@ -228,6 +228,7 @@ Fields (all strings except `.Resolved`):
 | `.Link` | an alert's acknowledge link, else the project's event log (needs `FLOTILA_PUBLIC_URL` or the on-call public URL) |
 | `.Time` | RFC 3339, UTC |
 | `.Resolved`, `.Rule` | an alert that cleared; the alert rule |
+| `.Runbook` | an alert's [runbook](#runbooks) link (the rule's, or its section of the [runbooks guide](/guide/runbooks)); empty for other events and for notes without a public URL |
 
 Functions: `and`, `or`, `not`, `len`, `index`, `eq`, `ne`, `lt`, `le`, `gt`,
 `ge`, `print`, and `upper`, `lower`, `trim`, `trunc N`, `replace OLD NEW`,
@@ -455,6 +456,47 @@ built-in rule's scope or turn it off when your own rule should replace it.
 ```sh
 curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"memory_high","threshold":75,"for_seconds":600,"project":"shop","channels":["shop-team"]}'
+```
+
+### Runbooks
+
+A rule's **runbook** says what to do when it fires. It is either an
+http(s) URL (your wiki, a document in the repository) or a heading of the
+firing app's or database's [notes](/guide/ui#notes): `notes` for the notes
+as a whole, `notes#<heading>` for one heading, where the heading's anchor is
+its text in lowercase with dashes (`## On call: restart order` is
+`notes#on-call-restart-order`; the **#** next to a heading in the Notes card
+copies the reference). Notes need a rule about apps or databases (not
+`node_down`, `disk_high`, `backup_check_failed`); an alert about something
+else, such as an uptime check, gets the default link. Other schemes
+(`javascript:`, `data:`) are refused, and links open with
+`rel="noopener"`.
+
+A rule without a runbook, built-in or your own, links to its alert's
+section of the [runbooks guide](/guide/runbooks) on this site
+(`https://flotila.dev/guide/runbooks#service-down`).
+
+The link is resolved when the alert fires and goes with it everywhere:
+
+- in **notifications** of every channel kind as a `Runbook:` line of the
+  text (not in the resolution), as `.Runbook` in [message
+  templates](#message-templates), as `runbook` in the webhook's JSON, as
+  PagerDuty's `links`, an Opsgenie detail, a Teams card's button and
+  Pushover's link (when there is no acknowledge link); a notes link needs
+  `FLOTILA_PUBLIC_URL` or the on-call public URL to be sent outside the UI;
+- on the **Alerts** list (firing alerts) and in the rules table;
+- in the **inbox** next to the alert, in the **incident** it opens (and on
+  the acknowledge page);
+- on an app's **Diagnose** tab and a database's **Health** card, next to
+  the firing alert.
+
+[Inbound alerts](#inbound-alerts) bring their own: Alertmanager's and
+Grafana's `runbook_url` annotation, or `runbook` in the generic format
+(http(s) only).
+
+```sh
+curl -X PUT $FLOTILA/api/alerts/rules/shop-crash -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"crash_loop","threshold":3,"project":"shop","runbook":"notes#crash-loop"}'
 ```
 
 ### Database health

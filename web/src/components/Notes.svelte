@@ -11,7 +11,8 @@
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { kind, id, class: cls = '' } = $props() // kind: 'apps' | 'dbs'
+  // focus: a heading's anchor to scroll to (a runbook link #/apps/<id>?note=<anchor>).
+  let { kind, id, focus = '', class: cls = '' } = $props() // kind: 'apps' | 'dbs'
   const MAX = 32 << 10
   let note = $state(null)
   let error = $state('')
@@ -26,6 +27,23 @@
 
   const load = () => api.notes(kind, id).then((n) => { note = n; error = '' }).catch((e) => (error = e))
   $effect(() => { load() })
+
+  // Scroll to the heading a runbook link names, once the notes are shown.
+  let focused = $state('')
+  $effect(() => {
+    if (!focus || focused === focus || !note?.text || editing) return
+    focused = focus
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`note-${id}-${focus}`)
+      if (!el) return
+      el.scrollIntoView({ block: 'start' })
+      el.classList.add('bg-warn/10', 'rounded')
+    })
+  })
+  async function copyRef(slug) {
+    try { await navigator.clipboard.writeText(`notes#${slug}`); toast(`Copied notes#${slug}: use it as an alert rule's runbook`) }
+    catch { toast('Could not copy: the browser refused the clipboard', 'bad') }
+  }
 
   const bytes = $derived(new TextEncoder().encode(draft).length)
   function edit() { draft = note?.text ?? ''; preview = false; editing = true }
@@ -76,7 +94,7 @@
       <button type="button" class="btn-primary h-8 text-[12.5px]" disabled={busy || bytes > MAX} onclick={() => save()}>Save</button>
     </div>
   {:else if note?.text}
-    <Markdown text={note.text} class="mt-3" />
+    <Markdown text={note.text} class="mt-3" anchors="note-{id}-" onanchor={copyRef} />
   {:else}
     <p class="mt-2 text-[13px] text-faint">No notes yet. Keep a runbook, the owners and useful links here; global search finds them.</p>
   {/if}

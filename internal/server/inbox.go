@@ -61,6 +61,8 @@ type inboxItem struct {
 	// Waiting: the user is asked to act (approve, decide, acknowledge).
 	Waiting  bool `json:"waiting,omitempty"`
 	Resolved bool `json:"resolved,omitempty"` // alerts: the condition cleared
+	// Runbook: a firing alert's (or a paging incident's) runbook link.
+	Runbook string `json:"runbook,omitempty"`
 }
 
 // inboxView decides what of the log one user's inbox shows.
@@ -130,7 +132,7 @@ func inboxLink(e *store.Event) string {
 func eventItem(e store.Event, st *store.InboxState) inboxItem {
 	id := "e" + strconv.FormatUint(e.Seq, 10)
 	return inboxItem{ID: id, Seq: e.Seq, Time: e.Time, Kind: e.Type, Project: e.Project, Name: e.Name, Detail: e.Detail,
-		Link: inboxLink(&e), Read: st.IsRead(e.Seq, id, e.Time), Resolved: e.Resolved}
+		Link: inboxLink(&e), Read: st.IsRead(e.Seq, id, e.Time), Resolved: e.Resolved, Runbook: e.Runbook}
 }
 
 // waiting lists what waits for the user now, newest first.
@@ -176,7 +178,7 @@ func (v *inboxView) waiting(st *store.InboxState, now time.Time) []inboxItem {
 				}
 			}
 			add(inboxItem{ID: "incident/" + in.ID, Time: t, Kind: "incident_paged", Project: in.Project, Name: in.Name,
-				Detail: in.Detail, Link: "#/incidents/" + in.ID})
+				Detail: in.Detail, Link: "#/incidents/" + in.ID, Runbook: in.Runbook})
 		}
 	}
 	slices.SortFunc(out, func(a, b inboxItem) int { return b.Time.Compare(a.Time) })

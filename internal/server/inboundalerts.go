@@ -57,6 +57,7 @@ type inboundAlert struct {
 	Severity    string
 	Description string
 	URL         string
+	Runbook     string // the runbook_url annotation (or generic "runbook"), http(s) only
 	Labels      map[string]string
 }
 
@@ -90,6 +91,7 @@ type genericAlert struct {
 	Labels      map[string]string `json:"labels"`
 	Description string            `json:"description"`
 	URL         string            `json:"url"`
+	Runbook     string            `json:"runbook"`
 }
 
 // labelsKey is a stable key from labels (alerts without a fingerprint).
@@ -134,6 +136,7 @@ func parseInbound(format string, body []byte) ([]inboundAlert, int, error) {
 				Severity:    a.Labels["severity"],
 				Description: cmp.Or(ann["summary"], ann["description"], ann["message"], p.CommonAnnotations["summary"]),
 				URL:         cmp.Or(a.PanelURL, a.DashboardURL, a.GeneratorURL, p.ExternalURL),
+				Runbook:     cmp.Or(ann["runbook_url"], ann["runbook"], p.CommonAnnotations["runbook_url"]),
 				Labels:      a.Labels,
 			}
 			if d := ann["description"]; d != "" && d != ia.Description {
@@ -168,7 +171,7 @@ func parseInbound(format string, body []byte) ([]inboundAlert, int, error) {
 				return nil, 0, fmt.Errorf("alert %d: title or dedup_key is required", i+1)
 			}
 			out = append(out, inboundAlert{Key: cmp.Or(g.DedupKey, "title:"+g.Title), Firing: g.Status != "resolved",
-				Title: cmp.Or(g.Title, g.DedupKey), Severity: g.Severity, Description: g.Description, URL: g.URL, Labels: g.Labels})
+				Title: cmp.Or(g.Title, g.DedupKey), Severity: g.Severity, Description: g.Description, URL: g.URL, Runbook: g.Runbook, Labels: g.Labels})
 		}
 	default:
 		return nil, 0, fmt.Errorf("format %q", format)
@@ -181,6 +184,7 @@ func parseInbound(format string, body []byte) ([]inboundAlert, int, error) {
 		a := &out[i]
 		a.Key, a.Title, a.Severity, a.URL = clipInbound(a.Key, 200), clipInbound(a.Title, 200), clipInbound(a.Severity, 40), clipInbound(a.URL, 1000)
 		a.Description = clipInbound(a.Description, inboundDetailMax)
+		a.Runbook = safeRunbookURL(a.Runbook) // shown as a link: http(s) only
 		if u := strings.ToLower(a.URL); !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			a.URL = "" // shown as a link: no javascript: or data:
 		}
@@ -367,7 +371,7 @@ func (s *Server) inboundFiring(e *store.AlertEndpoint, a inboundAlert, now time.
 		}
 		in := &store.OncallIncident{ID: e.Project + app.Sep + "inc-" + randomHex(4), Project: e.Project, Policy: e.Policy,
 			AlertKey: "inbound:" + e.ID + ":" + a.Key, Event: "inbound_alert", Name: a.Title, Detail: detail,
-			Source: e.ID, Severity: a.Severity, URL: a.URL, Labels: a.Labels, Started: now, Token: randomHex(16)}
+			Source: e.ID, Severity: a.Severity, URL: a.URL, Runbook: a.Runbook, Labels: a.Labels, Started: now, Token: randomHex(16)}
 		ok, err := s.store.ClaimInbound(e, a.Key, in.ID)
 		if err != nil {
 			return "", err

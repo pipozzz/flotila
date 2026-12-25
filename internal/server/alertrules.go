@@ -25,6 +25,8 @@ type ruleView struct {
 	*store.AlertRule
 	Builtin  bool `json:"builtin"`            // one of the built-in rules (named after its kind)
 	Modified bool `json:"modified,omitempty"` // a built-in rule with stored changes
+	// RunbookDefault: the kind's page in the docs, used without a runbook.
+	RunbookDefault string `json:"runbook_default,omitempty"`
 }
 
 type alertView struct {
@@ -36,6 +38,7 @@ type alertView struct {
 	Detail   string    `json:"detail,omitempty"`
 	Since    time.Time `json:"since"`
 	Silenced bool      `json:"silenced,omitempty"`
+	Runbook  string    `json:"runbook,omitempty"` // firing: the rule's runbook link
 }
 
 // listAlerts: GET /api/alerts, the kinds, rules in force, firing and
@@ -50,7 +53,7 @@ func (s *Server) listAlerts(w http.ResponseWriter, _ *http.Request) {
 	for i, r := range rules {
 		_, builtin := kindOf(r.Name)
 		builtin = builtin && r.Kind == r.Name
-		views[i] = ruleView{AlertRule: r, Builtin: builtin}
+		views[i] = ruleView{AlertRule: r, Builtin: builtin, RunbookDefault: defaultRunbook(r.Kind)}
 		if builtin {
 			def := builtinRules()[slices.IndexFunc(alertKinds, func(k alertKind) bool { return k.Kind == r.Name })]
 			views[i].Modified = !rulesEqual(r, def)
@@ -79,7 +82,7 @@ func (s *Server) listAlerts(w http.ResponseWriter, _ *http.Request) {
 	firing, pending := []alertView{}, []alertView{}
 	for k, a := range st.Firing {
 		firing = append(firing, alertView{Key: k, Rule: a.Rule, Kind: a.Event, Name: a.Name, Project: a.Project, Detail: a.Detail,
-			Since: a.Since, Silenced: muted(a.Rule, k)})
+			Since: a.Since, Silenced: muted(a.Rule, k), Runbook: a.Runbook})
 	}
 	for k, t := range st.Pending {
 		if _, f := st.Firing[k]; f {
@@ -172,6 +175,10 @@ func (s *Server) validRule(r *store.AlertRule) error {
 	}
 	if r.Growth && r.Kind != "volume_high" {
 		return errors.New("growth is for volume_high rules")
+	}
+	r.Runbook = strings.TrimSpace(r.Runbook)
+	if err := validRunbook(r.Runbook, k.Scoped); err != nil {
+		return err
 	}
 	if r.For < 0 || r.For > 86400 {
 		return errors.New("for_seconds: 0 to 86400")

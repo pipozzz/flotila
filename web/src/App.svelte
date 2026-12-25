@@ -441,7 +441,7 @@
         {:else if cur.name === 'env'}
           {#key cur.project + '/' + cur.env}<Environment project={cur.project} env={cur.env} query={cur.query} />{/key}
         {:else if cur.name === 'app'}
-          {#key cur.id}<AppDetail id={cur.id} tab={cur.tab} />{/key}
+          {#key cur.id}<AppDetail id={cur.id} tab={cur.tab} note={cur.note} />{/key}
         {:else if cur.name === 'appForm'}
           {#key cur.id ?? cur.project + '/' + cur.env}<AppForm id={cur.id} project={cur.project} env={cur.env} section={cur.section} />{/key}
         {:else if cur.name === 'dbForm'}
@@ -523,7 +523,7 @@
         {:else if cur.name === 'cliAuth'}
           {#key cur.code}<CliAuth code={cur.code} />{/key}
         {:else if cur.name === 'db'}
-          {#key cur.id}<DbDetail id={cur.id} tab={cur.tab} />{/key}
+          {#key cur.id}<DbDetail id={cur.id} tab={cur.tab} note={cur.note} />{/key}
         {:else}
           <Overview />
         {/if}

@@ -6,6 +6,8 @@
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
+  import RunbookLink from './RunbookLink.svelte'
+  import { runbookError } from '../lib/runbooks.js'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
@@ -88,6 +90,7 @@
     ...(edKind?.unit === 'percent' && +ed.threshold > 100 ? { threshold: 'At most 100%.' } : {}),
     ...(!(+ed.minutes >= 0 && +ed.minutes <= 1440) ? { minutes: '0 to 1440 minutes.' } : {}),
     ...((ed.environment || ed.app) && !ed.project ? { project: 'An environment or app needs its project.' } : {}),
+    ...(runbookError(ed.runbook, edKind?.scoped) ? { runbook: runbookError(ed.runbook, edKind?.scoped) } : {}),
     ...(ed.kind === 'log_match' && !ed.logText.trim() && !ed.logLevel ? { log: 'A text or a level: otherwise every line counts.' } : {}),
     ...(ed.kind === 'log_match' && !(+ed.logWindow >= 1 && +ed.logWindow <= 1440) ? { logWindow: '1 to 1440 minutes.' } : {}),
     ...(ed.kind === 'log_match' && ed.logService && !ed.app ? { logService: 'A service needs the app.' } : {}),
@@ -95,13 +98,13 @@
   })
   function openNew() {
     const k = a.kinds.find((x) => x.kind === 'memory_high') ?? a.kinds[0]
-    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '', growth: false, mx: metricForm(null) }
+    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '', growth: false, runbook: '', mx: metricForm(null) }
     tried = false; open = true
   }
   function openEdit(r) {
     ed = { isNew: false, builtin: r.builtin, name: r.name, kind: r.kind, threshold: r.threshold ?? '', minutes: r.for_seconds / 60, enabled: !r.disabled,
       project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])],
-      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '', growth: !!r.growth, mx: metricForm(r.metric) }
+      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '', growth: !!r.growth, runbook: r.runbook ?? '', runbookDefault: r.runbook_default ?? '', mx: metricForm(r.metric) }
     tried = false; open = true
   }
   function metricForm(m) {
@@ -113,13 +116,15 @@
     ed.kind = k; ed.threshold = d.default_threshold ?? ''; ed.minutes = d.default_for_seconds / 60
     if (!d.scoped) { ed.project = ''; ed.environment = ''; ed.app = '' }
   }
+  // A rule's runbook in the table: notes as written, a URL by its host.
+  const rbShort = (v) => { if (v.startsWith('notes')) return v; try { return new URL(v).host } catch { return v } }
   const toggleChan = (c) => (ed.channels = ed.channels.includes(c) ? ed.channels.filter((x) => x !== c) : [...ed.channels, c])
   async function save(ev) {
     ev?.preventDefault()
     tried = true
     if (Object.keys(errs).length) return
     saving = true
-    const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels, escalation: ed.escalation }
+    const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels, escalation: ed.escalation, runbook: ed.runbook.trim() }
     if (edKind.unit) body.threshold = +ed.threshold
     if (ed.kind === 'metric') {
       const m = ed.mx, labels = parseLabels(m.labels)
@@ -170,6 +175,7 @@
           <div class="min-w-0 flex-1 basis-64">
             <p class="text-[13.5px] font-medium">{show(f.name)} <span class="ml-1 text-[12px] font-normal text-faint">since {ago(f.since)} · rule {f.rule}</span></p>
             <p class="mt-0.5 text-[12.5px] text-muted">{f.detail}</p>
+            {#if f.runbook}<RunbookLink href={f.runbook} class="mt-1 text-[12.5px]" />{/if}
           </div>
           {#if m}
             <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => unmute(m)} disabled={busy === m.id}>Muted until {until(m.until)} · Unmute</button>
@@ -199,7 +205,8 @@
               </td>
               <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : r.metric ? metricDesc(r.metric) : `for ${dur(r.for_seconds)}`}</span></td>
               <td class="px-5 py-3 text-muted">{scope(r)}</td>
-              <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}{#if r.escalation}<span class="mt-0.5 block text-[12px] text-faint"><Icon name="bell" class="mr-1 inline size-3" />pages {r.escalation.replace('--', '/')}</span>{/if}</td>
+              <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}{#if r.escalation}<span class="mt-0.5 block text-[12px] text-faint"><Icon name="bell" class="mr-1 inline size-3" />pages {r.escalation.replace('--', '/')}</span>{/if}
+                {#if r.runbook}<span class="mt-0.5 block text-[12px] text-faint" title={r.runbook}>runbook: {rbShort(r.runbook)}</span>{/if}</td>
               <td class="whitespace-nowrap px-5 py-2 text-right">
                 {#if m}
                   <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => unmute(m)} disabled={busy === m.id}>Unmute</button>
@@ -365,6 +372,11 @@
           </div>
           <p class="mt-1.5 text-[12px] text-faint">{ed.channels.length ? 'Only these channels, whatever alerts they subscribe to.' : 'None picked: every channel subscribed to this alert (and its project).'}</p>
         </div>
+        <Field label="Runbook" id="r-runbook" optional error={tried ? errs.runbook : ''}
+          hint={edKind?.scoped ? 'What to do when it fires: an http(s) URL, or notes#<heading> for a heading of the firing app\'s or database\'s notes (the # beside a heading copies it). Empty: this alert\'s section of the runbooks guide.' : 'What to do when it fires: an http(s) URL. Empty: this alert\'s section of the runbooks guide.'}>
+          <input id="r-runbook" class="input" bind:value={ed.runbook} maxlength="300" autocomplete="off" spellcheck="false"
+            placeholder={ed.runbookDefault || `https://flotila.dev/guide/runbooks#${ed.kind.replaceAll('_', '-')}`} />
+        </Field>
         <Field label="Escalation policy" id="r-esc" optional hint={ed.escalation ? 'Pages on-call people until someone acknowledges; the channels above get it too.' : 'None: only the channels above.'}>
           <select id="r-esc" class="input" bind:value={ed.escalation}>
             <option value="">None</option>
