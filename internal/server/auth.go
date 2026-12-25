@@ -46,6 +46,9 @@ type identity struct {
 	// TwoFactor: where a session's user stands under the cluster's
 	// two-factor policy (nil: not covered; twofapolicy.go).
 	TwoFactor *twoFactorState `json:"two_factor,omitempty"`
+	// WeakPassword: a session whose user signed in with a password the
+	// password rules refuse (passwordpolicy.go); the Account page nudges.
+	WeakPassword bool `json:"weak_password,omitempty"`
 	// Scopes: what an API or CI token is for (empty: everything its role
 	// allows; scopes.go).
 	Scopes []string `json:"scopes,omitempty"`
@@ -175,6 +178,7 @@ func (id identity) global() auth.Role {
 // bindings of the user and of their teams, and a token's limits.
 func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity {
 	id := identity{Name: u.Name, Role: u.Role, Via: via, base: u.Role, baseIn: u.Projects, baseAll: len(u.Projects) == 0}
+	id.WeakPassword = via == "session" && u.WeakPassword && u.Hash != ""
 	roles := map[string]auth.Role{}
 	for _, b := range u.Bindings {
 		roles[b.Project] = auth.Max(roles[b.Project], b.Role)
@@ -629,6 +633,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	u = s.markWeakPassword(u, body.Password)
 	if err := s.issueSession(w, r, u, "password"); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -706,11 +711,11 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 403, errors.New("current password is wrong"))
 		return
 	}
-	if err := auth.ValidPassword(body.New); err != nil {
+	if err := s.checkNewPassword(r.Context(), body.New, personalTerms(u)...); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
-	u.Hash, u.Gen = auth.HashPassword(body.New), u.Gen+1
+	u.Hash, u.Gen, u.WeakPassword = auth.HashPassword(body.New), u.Gen+1, false
 	if err := s.store.PutUser(u); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -745,6 +750,9 @@ type userView struct {
 	TwoFactorPolicy *twoFactorState `json:"two_factor_policy,omitempty"`
 	// SSOBindings: project roles from SSO group mappings (provider set).
 	SSOBindings []ssoBinding `json:"sso_bindings,omitempty"`
+	// WeakPassword: the last password sign-in used a password the
+	// password rules refuse (passwordpolicy.go).
+	WeakPassword bool `json:"weak_password,omitempty"`
 }
 
 func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
@@ -752,7 +760,7 @@ func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
 	if sso == nil {
 		sso = map[string]string{}
 	}
-	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys), nil, nil}
+	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys), nil, nil, u.WeakPassword && u.Hash != ""}
 	if v.Bindings == nil {
 		v.Bindings = []auth.Binding{}
 	}
@@ -862,12 +870,13 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 	if body.Password != nil {
 		if *body.Password == "" {
 			u.Hash = "" // token-only account
-		} else if err := auth.ValidPassword(*body.Password); err != nil {
+		} else if err := s.checkNewPassword(r.Context(), *body.Password, personalTerms(u)...); err != nil {
 			httpErr(w, 422, err)
 			return
 		} else {
 			u.Hash = auth.HashPassword(*body.Password)
 		}
+		u.WeakPassword = false
 		u.Gen++
 	}
 	if body.Projects != nil {

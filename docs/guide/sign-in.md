@@ -12,6 +12,51 @@ it to emergencies and rotates it).
 | deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
 | admin | + users, delete databases, restore |
 
+## Passwords
+
+Every new password is checked when it is set (a user made or changed on
+the Users page, your own on the Account page, an invite accepted, the first
+admin in setup), following NIST SP 800-63B: a minimum length and no
+composition rules, but none of these:
+
+- a password on the list of the most common ones (case does not matter,
+  nor `@` for `a`, `0` for `o` and the like): `qwertyuiop`, `Password1234`;
+- a common word or password with up to 6 digits or symbols around it:
+  `letmein2024`, `Dragon2024!`;
+- a repeat or a keyboard or alphabet sequence: `aaaaaaaaaa`, `1234567890`,
+  `abcabcabca`;
+- mostly the username, the email (the invite's or an SSO link's) or the
+  word `flotila`, with fewer than 8 other characters.
+
+The refusal (422) names the reason, never the password. The list is
+embedded in the binary as 75,000 truncated hashes (the most common passwords
+of 10+ characters and the base words of the most common ones, from the
+[SecLists](https://github.com/danielmiessler/SecLists) xato.net list, MIT
+License), so the check needs no network. Every password field in the UI has a
+strength meter that estimates locally, in the browser.
+
+Passwords are never checked at sign-in, so existing users keep signing in.
+A password sign-in whose password fails the rules marks the account
+(`weak_password` on `GET /api/me` and on the Users page; worked out at
+sign-in, the password is never kept) and the Account page asks for a new
+one; changing it clears the mark.
+
+**Password policy.** Admins set it under **Users → Password policy**
+(`PUT /api/password-policy {"min_length":12,"check_breached":true}`, stored
+in `flotila/password-policy`):
+
+- `min_length` (10-64, default 10): the shortest new password.
+- `check_breached` (off by default): also ask
+  [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords)
+  whether the password appeared in a breach. Only the first 5 characters
+  of the password's SHA-1 leave the cluster (k-anonymity, with padded
+  answers); the match is made by the control plane. The request goes
+  through the [outbound guard](/guide/hardening#outbound-requests) to
+  `api.pwnedpasswords.com`; when it fails or takes over 3 seconds, the
+  local rules alone decide.
+
+The policy is read by each replica at most every 30 seconds.
+
 ## Two-factor and single sign-on
 
 **Two-factor (TOTP).** Any user with a password turns it on under Account:

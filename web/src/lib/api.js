@@ -865,6 +865,8 @@ export const api = {
   // exempt_sso, since } (admin to change). A session past it without a second
   // factor gets 403 {code: '2fa_required'} outside enrolling.
   twoFactorPolicy: () => req('GET', '/api/two-factor/policy'),
+  passwordPolicy: () => req('GET', '/api/password-policy'),
+  putPasswordPolicy: (body) => req('PUT', '/api/password-policy', body),
   putTwoFactorPolicy: (body) => req('PUT', '/api/two-factor/policy', body),
   // Sign-in history (90 days, newest first): own /api/me/signins, a
   // user's (admin) /api/users/<name>/signins.

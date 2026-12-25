@@ -2,6 +2,7 @@
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
 import { toYAML } from "./yaml.js"
 import { allows, validLicenseID } from "./licenses.js"
+import { strength } from "./password.js"
 import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
@@ -3916,6 +3917,7 @@ const users = [
   { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, passkeys: 2, sso: { google: 'eva@firma.sk' }, bindings: [{ project: 'shop', role: 'admin' }] },
   { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk', okta: 'marek@firma.sk' }, bindings: [],
     sso_bindings: [{ project: 'shop', role: 'deployer', provider: 'okta' }] },
+  { name: 'tomas', role: 'viewer', has_password: true, tokens: 0, created: daysAgo(30), projects: ['blog'], totp: false, passkeys: 0, sso: {}, bindings: [], weak_password: true },
   { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'], totp: false, sso: {}, bindings: [] },
 ]
 const teams = [
@@ -3929,6 +3931,13 @@ const userView = (u) => {
   return v
 }
 // The two-factor policy (as twofapolicy.go): deployers and admins, 14 days.
+// The password policy and the server's refusals (the local estimate's
+// hard failures stand in for internal/auth's rules).
+const passwordPolicy = { min_length: 10, check_breached: false }
+function mockPassword(pw = '', personal = []) {
+  const s = strength(pw ?? '', { min: passwordPolicy.min_length, personal })
+  if (!s.ok) fail(422, `password: ${s.reason.replace(/\.$/, '')}`)
+}
 const twoFactorPolicy = { enabled: true, roles: ['admin', 'deployer'], grace_days: 14, exempt_sso: true, since: new Date(Date.now() - 3 * 864e5).toISOString() }
 const rankOf = { viewer: 1, deployer: 2, admin: 3 }
 function twoFactorState(u) {
@@ -4056,14 +4065,14 @@ function invitesMock(method, p, body) {
     const inv = inviteOf(decodeURIComponent(m[1]))
     const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
     return { role: inv.role, projects: inv.projects ?? [], bindings: inv.bindings ?? [], teams: inv.teams ?? [], email: inv.email ?? '', by: inv.by, expires: inv.expires,
-      require_2fa: !!inv.require_2fa, sso: ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind })),
+      require_2fa: !!inv.require_2fa, password_min_length: passwordPolicy.min_length, sso: ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind })),
       ...(inv.require_2fa ? { totp: { secret, url: `otpauth://totp/flotila:new%20user?secret=${secret}&issuer=flotila`, setup: 'demo' } } : {}) }
   }
   if ((m = p.match(/^\/api\/invites\/([^/]+)\/accept$/))) {
     const inv = inviteOf(decodeURIComponent(m[1]))
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(body?.username ?? '')) fail(422, `username "${body?.username ?? ''}": 2-31 lowercase letters, digits, dashes`)
     if (users.some((u) => u.name === body.username)) fail(409, `the username ${body.username} is taken; pick another`)
-    if ((body.password ?? '').length < 10) fail(422, 'password must be at least 10 characters')
+    mockPassword(body.password, [body.username, inv.email])
     if (inv.require_2fa && !/^\d{6}$/.test(body.totp_code ?? '')) fail(422, 'that code does not match; check the time on your phone and try the next one')
     invites.splice(invites.indexOf(inv), 1)
     users.push({ name: body.username, role: inv.role, has_password: true, tokens: 0, created: new Date().toISOString(), projects: inv.projects ?? [], totp: !!inv.require_2fa, sso: {}, bindings: inv.bindings ?? [] })
@@ -5183,7 +5192,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/me/password')) {
     if (!body?.current) fail(403, 'current password is wrong')
-    if ((body?.new ?? '').length < 10) fail(422, 'password: at least 10 characters')
+    mockPassword(body?.new, [me.name])
+    me.weak_password = false
     return null
   }
   if (p === '/api/me/reauth' && method === 'GET') {
@@ -5236,6 +5246,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       list.splice(i, 1); u.tokens = list.length
       return null
     }
+  }
+  if (p === '/api/password-policy') {
+    if (method === 'PUT') {
+      const n = body?.min_length
+      if (!Number.isInteger(n) || n < 10 || n > 64) fail(422, 'min_length: 10-64')
+      Object.assign(passwordPolicy, { min_length: n, check_breached: !!body?.check_breached })
+    }
+    return structuredClone(passwordPolicy)
   }
   if (p === '/api/two-factor/policy') {
     if (method === 'PUT') {
@@ -5352,8 +5370,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       u.role = body.role
     }
     if (body?.password != null) {
-      if (body.password.length < 10) fail(422, 'password: at least 10 characters')
-      u.has_password = true
+      if (body.password) mockPassword(body.password, [name, ...Object.values(u.sso ?? {})])
+      u.has_password = !!body.password
+      delete u.weak_password
     }
     if (body?.projects) u.projects = body.projects
     if (body?.bindings) u.bindings = checkBindings(body.bindings)
@@ -8034,7 +8053,7 @@ function setupMock(method, p, body) {
     const { username = '', password = '' } = body ?? {}
     if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(username)) fail(422, `username "${username}": 2-31 lowercase letters, digits, dashes`)
     if (['root', 'dev'].includes(username)) fail(422, `username "${username}" is reserved`)
-    if (password.length < 10) fail(422, 'password must be at least 10 characters')
+    mockPassword(password, [username])
     if (users.some((u) => u.name === username)) fail(409, `user ${username} exists: sign in as ${username}, or pick another name`)
     users.push({ name: username, role: 'admin', has_password: true, tokens: 0, created: new Date().toISOString(), projects: [], totp: false, passkeys: 0, sso: {}, bindings: [] })
     me.name = username; me.role = 'admin'

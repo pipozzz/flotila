@@ -358,7 +358,8 @@ func (s *Server) getInvite(w http.ResponseWriter, r *http.Request) {
 		bs = []auth.Binding{}
 	}
 	out := map[string]any{"role": inv.Role, "projects": orEmpty(inv.Projects), "bindings": bs, "teams": orEmpty(inv.Teams),
-		"email": inv.Email, "by": inv.By, "expires": inv.Expires, "require_2fa": inv.Require2FA}
+		"email": inv.Email, "by": inv.By, "expires": inv.Expires, "require_2fa": inv.Require2FA,
+		"password_min_length": s.passwordPolicy().MinLength}
 	sso := []map[string]string{}
 	if ps, err := s.store.ListSSO(); err == nil {
 		for _, p := range ps {
@@ -426,7 +427,7 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("username %q is reserved", name))
 		return
 	}
-	if err := auth.ValidPassword(b.Password); err != nil {
+	if err := s.checkNewPassword(r.Context(), b.Password, name, inv.Email); err != nil {
 		httpErr(w, 422, err)
 		return
 	}

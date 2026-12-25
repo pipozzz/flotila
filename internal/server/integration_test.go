@@ -23513,6 +23513,53 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		b.must(200, "POST", "/api/me/tokens", map[string]any{"name": "off"})
 	})
 
+	run("password policy", func(t *testing.T) {
+		root.t = t
+		if got := root.must(200, "GET", "/api/password-policy", nil); get(got, "min_length") != 10.0 || get(got, "check_breached") != false {
+			t.Fatalf("default policy: %v", got)
+		}
+		root.must(422, "PUT", "/api/password-policy", map[string]any{"min_length": 9})
+		defer root.call("PUT", "/api/password-policy", map[string]any{"min_length": 10})
+		// Common passwords, sequences and the username are refused, the
+		// password never repeated in the answer.
+		for _, bad := range []string{"Password1234", "qwertyuiop", "letmein2024", "1234567890", "itpwpol-2024"} {
+			out := root.must(422, "PUT", "/api/users/itpwpol", map[string]any{"role": "viewer", "password": bad})
+			if msg := fmt.Sprint(get(out, "error")); msg == "" || strings.Contains(strings.ToLower(msg), strings.ToLower(bad)) {
+				t.Fatalf("%s: %v", bad, out)
+			}
+		}
+		const pw = "Kq7#vZ2!mLx9"
+		root.must(200, "PUT", "/api/users/itpwpol", map[string]any{"role": "viewer", "password": pw})
+		defer root.call("DELETE", "/api/users/itpwpol", nil)
+		u := sessionClient(t, hs.URL)
+		u.must(200, "POST", "/api/login", map[string]any{"username": "itpwpol", "password": pw})
+		if me := u.must(200, "GET", "/api/me", nil); get(me, "weak_password") != nil {
+			t.Fatalf("strong password marked: %v", me)
+		}
+		// A longer minimum: the old password still signs in, marked weak.
+		root.must(200, "PUT", "/api/password-policy", map[string]any{"min_length": 16, "check_breached": false})
+		u2 := sessionClient(t, hs.URL)
+		u2.must(200, "POST", "/api/login", map[string]any{"username": "itpwpol", "password": pw})
+		if me := u2.must(200, "GET", "/api/me", nil); get(me, "weak_password") != true {
+			t.Fatalf("weak password not marked: %v", me)
+		}
+		var row any
+		for _, x := range root.must(200, "GET", "/api/users", nil).([]any) {
+			if get(x, "name") == "itpwpol" {
+				row = x
+			}
+		}
+		if get(row, "weak_password") != true {
+			t.Fatalf("users list: %v", row)
+		}
+		u2.must(422, "PUT", "/api/me/password", map[string]any{"current": pw, "new": "Kq7#vZ2!mLx9-ab"})
+		u2.must(204, "PUT", "/api/me/password", map[string]any{"current": pw, "new": "Kq7#vZ2!mLx9-abcd"})
+		if me := u2.must(200, "GET", "/api/me", nil); get(me, "weak_password") != nil {
+			t.Fatalf("mark not cleared: %v", me)
+		}
+		root.must(200, "PUT", "/api/password-policy", map[string]any{"min_length": 10})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

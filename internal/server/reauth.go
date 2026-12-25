@@ -60,6 +60,7 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	// Cluster sign-in and API policies.
 	"PUT /api/two-factor/policy": nil,
 	"PUT /api/sessions/policy":   nil,
+	"PUT /api/password-policy":   nil,
 	"PUT /api/tokens/settings":   nil,
 	"PUT /api/rate-limits":       nil,
 	"PUT /api/hardening":         nil,

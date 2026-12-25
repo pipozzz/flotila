@@ -1742,6 +1742,21 @@ with `framable`, badges); `uiCSP` without inline scripts (theme in
 server pages (`simplePageHeaders`); test/ui/csp.mjs reads `uiCSP` and the
 UI tests fail on a `securitypolicyviolation`; `server/secheaders.go`,
 docs/guide/hardening.md#browser-security-headers);
+password policy (#712: `auth.CheckNewPassword` on every password set
+(users, own change, invites, first admin), never at sign-in: length (policy
+`min_length` 10-64 in `flotila/password-policy`), the embedded
+`internal/auth/commonpw.bin` (32-bit truncated SHA-256 of SecLists' xato
+list, MIT, Golomb-Rice coded, ~160 KB; `FLOTILA_GEN_COMMONPW` regenerates)
+lowercased and leet-undone, a common base word with <= 6 digits/symbols
+around it, repeats and keyboard/alphabet sequences, mostly the username/email/
+"flotila"; `check_breached` asks HIBP's range API with the SHA-1's first 5
+characters through `netguard.Public` (3 s, falls back); a password sign-in
+that fails the local rules sets `User.WeakPassword` (`weak_password` on
+`/api/me` and users) for the Account page's nudge; `GET/PUT
+/api/password-policy`; strength meter `PasswordStrength.svelte` +
+`lib/password.js` (local), Password policy card on the Users page;
+`internal/auth/password.go`, `internal/auth/hibp.go`,
+`server/passwordpolicy.go`, docs/guide/sign-in.md#passwords);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

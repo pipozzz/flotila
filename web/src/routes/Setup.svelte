@@ -8,6 +8,8 @@
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
+  import PasswordStrength from '../components/PasswordStrength.svelte'
+  import { strength } from '../lib/password.js'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Copy from '../components/Copy.svelte'
@@ -90,9 +92,10 @@
   let admTried = $state(false)
   let admBusy = $state(false)
   let admError = $state('')
+  const admPw = $derived(strength(adm.password, { personal: [adm.username] }))
   const admErrs = $derived({
     ...(!/^[a-z0-9][a-z0-9-]{1,30}$/.test(adm.username) ? { username: '2-31 lowercase letters, digits and dashes.' } : ['root', 'dev'].includes(adm.username) ? { username: 'This name is reserved.' } : {}),
-    ...(adm.password.length < 10 ? { password: 'At least 10 characters.' } : adm.password.length > 256 ? { password: 'At most 256 characters.' } : {}),
+    ...(adm.password.length > 256 ? { password: 'At most 256 characters.' } : !admPw.ok ? { password: admPw.reason || 'At least 10 characters.' } : {}),
     ...(adm.confirm !== adm.password ? { confirm: 'The passwords differ.' } : {}),
   })
   async function createAdmin(e) {
@@ -258,8 +261,9 @@
                       <!-- svelte-ignore a11y_autofocus -->
                       <input id="su-user" class="input" bind:value={adm.username} autocomplete="username" autofocus aria-invalid={admTried && !!admErrs.username} />
                     </Field>
-                    <Field label="Password" id="su-pw" error={admTried ? admErrs.password : ''} hint="At least 10 characters; a password manager's is best.">
-                      <input id="su-pw" class="input" type="password" bind:value={adm.password} autocomplete="new-password" aria-invalid={admTried && !!admErrs.password} />
+                    <Field label="Password" id="su-pw" error={admTried ? admErrs.password : ''}>
+                      <input id="su-pw" class="input" type="password" bind:value={adm.password} autocomplete="new-password" aria-invalid={admTried && !!admErrs.password} aria-describedby="su-pw-strength" />
+                      <PasswordStrength value={adm.password} id="su-pw-strength" personal={[adm.username]} />
                     </Field>
                     <Field label="Password again" id="su-pw2" error={admTried ? admErrs.confirm : ''}>
                       <input id="su-pw2" class="input" type="password" bind:value={adm.confirm} autocomplete="new-password" aria-invalid={admTried && !!admErrs.confirm} />

@@ -15,6 +15,9 @@
   import SessionPolicy from '../components/SessionPolicy.svelte'
   import RateLimits from '../components/RateLimits.svelte'
   import TwoFactorPolicy from '../components/TwoFactorPolicy.svelte'
+  import PasswordPolicy from '../components/PasswordPolicy.svelte'
+  import PasswordStrength from '../components/PasswordStrength.svelte'
+  import { strength } from '../lib/password.js'
   import Hardening from '../components/Hardening.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
@@ -49,10 +52,12 @@
   let tried = $state(false)
   let saving = $state(false)
   const userRe = /^[a-z][a-z0-9-]{1,30}$/
+  let pwMin = $state(10)
+  const edPw = $derived(strength(ed?.password ?? '', { min: pwMin, personal: [ed?.name, ...Object.values(ed?.sso ?? {})] }))
   const edErr = $derived(!ed ? {} : {
     ...(ed.isNew && !userRe.test(ed.name) ? { name: '2–31 lowercase letters, digits and dashes; starts with a letter.' } : {}),
     ...(ed.isNew && users?.some((u) => u.name === ed.name) ? { name: 'This user already exists.' } : {}),
-    ...(ed.password && ed.password.length < 10 ? { password: 'At least 10 characters.' } : {}),
+    ...(ed.password && !edPw.ok ? { password: edPw.reason || `At least ${pwMin} characters.` } : {}),
     ...(bindErr ? { bindings: bindErr } : {}),
   })
   let bindErr = $state('')
@@ -167,7 +172,8 @@
                 {#if u.disabled}<span class="chip !text-[10.5px] text-bad">disabled</span>{/if}
                 {#if u.scim}<span class="chip !text-[10.5px]" title="Managed by SCIM from {provOf(u.scim)?.title || u.scim}">SCIM</span>{/if}
                 {#if u.two_factor_policy?.status === 'blocked'}<span class="chip !text-[10.5px] text-bad" title="The two-factor policy limits their sessions to setting up a second factor">2FA required</span>
-                {:else if u.two_factor_policy?.status === 'grace'}<span class="chip !text-[10.5px] text-warn" title="No second factor; the two-factor policy's grace period ends {new Date(u.two_factor_policy.deadline).toLocaleString()}">2FA due {new Date(u.two_factor_policy.deadline).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>{/if}</p>
+                {:else if u.two_factor_policy?.status === 'grace'}<span class="chip !text-[10.5px] text-warn" title="No second factor; the two-factor policy's grace period ends {new Date(u.two_factor_policy.deadline).toLocaleString()}">2FA due {new Date(u.two_factor_policy.deadline).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>{/if}
+                {#if u.weak_password}<span class="chip !text-[10.5px] text-warn" title="Their last sign-in used a password the password rules refuse; they are asked to change it">weak password</span>{/if}</p>
               <p class="mt-0.5 text-[12px] text-faint">
                 {[u.has_password ? (u.totp ? 'Password + 2FA' : 'Password') : Object.keys(u.sso ?? {}).length ? 'Single sign-on' : 'API tokens only',
                   ...Object.entries(u.sso ?? {}).map(([p, v]) => `${provOf(p)?.title || p}: ${v}`),
@@ -231,6 +237,8 @@
 
   <TwoFactorPolicy users={users ?? []} onchange={load} />
 
+  <PasswordPolicy users={users ?? []} onchange={(p) => { pwMin = p.min_length || 10 }} />
+
   <Hardening />
 
   <SsoProviders bind:providers onchange={loadProviders} />
@@ -272,7 +280,8 @@
         {/if}
         <Field label={ed.isNew ? 'Password' : 'New password'} id="u-pw" optional error={tried ? edErr.password : ''}
           hint={ed.isNew ? 'Empty = API tokens only, e.g. for CI.' : ed.hadPassword ? 'Empty = keep the current one. A new one signs them out everywhere.' : 'This user signs in with tokens only. Set one to allow sign-in.'}>
-          <input id="u-pw" class="input" type="password" autocomplete="new-password" bind:value={ed.password} placeholder="10+ characters" aria-invalid={tried && !!edErr.password} />
+          <input id="u-pw" class="input" type="password" autocomplete="new-password" bind:value={ed.password} placeholder="{pwMin}+ characters" aria-invalid={tried && !!edErr.password} aria-describedby={ed.password ? 'u-pw-strength' : undefined} />
+          {#if ed.password}<PasswordStrength value={ed.password} id="u-pw-strength" min={pwMin} personal={[ed.name, ...Object.values(ed.sso ?? {})]} />{/if}
         </Field>
         {#if linkNames.length}
           <div>

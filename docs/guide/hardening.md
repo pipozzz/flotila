@@ -12,7 +12,8 @@ The [security model](/reference/security-model) says what these protect against.
 2. Restrict the root token to [break-glass use](#break-glass-only).
 3. [Limit the admin UI](#admin-ui-access) to your addresses, or to the
    private network.
-4. Set a [two-factor policy](/guide/sign-in#two-factor-policy) and a
+4. Set a [two-factor policy](/guide/sign-in#two-factor-policy), a
+   [password policy](/guide/sign-in#passwords) and a
    [session policy](/guide/sign-in#session-policy); give automation
    [scoped](/guide/sign-in#token-scopes), [expiring](/guide/sign-in#token-expiry),
    [IP-limited](/guide/sign-in#token-ip-allowlists) tokens or
