@@ -148,7 +148,14 @@ flotila exec                               # a shell in the first running instan
 flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from status)
 flotila logs -task otel -f                 # a sidecar or init task of the service
 flotila exec -task otel                    # a shell in a running sidecar
+flotila exec -reason "INC-142: stuck queue"  # why (a project may require it)
 ```
+
+A project may ask why, or in a protected environment for an approval, before
+`exec`, `cp`, `proxy` and `db query -write`: `-reason "…"` (or
+`FLOTILA_REASON`) gives it, and without a grant the command asks for one and
+waits until it is approved (`-minutes`, `-no-wait`; see
+[Reasons and approvals](/guide/terminal-recording#reasons-and-approvals)).
 
 `flotila logs search` reads [central logs](/guide/logs) instead: lines of
 many apps (or, for admins, `-scope platform`) by `-p`, `-e`, `-app`,

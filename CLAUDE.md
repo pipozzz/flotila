@@ -583,7 +583,16 @@ terminal recording (every exec session as asciicast into the central logs,
 namespace `flotila-recordings`, `terminal_session` events as the index,
 admin playback on the Security page, retention in `flotila/recordings`,
 a project's `terminal.require_recording` refuses with 412;
-`server/recordings.go`, docs/guide/terminal-recording.md)
+`server/recordings.go`, docs/guide/terminal-recording.md; #747
+`terminal.require_reason` (428 `reason_required`) and, in protected
+environments, `require_approval` (403 `approval_required`) for exec, file
+copy, proxy and console writes via `gateSession`: the reason in
+`X-Flotila-Reason`(`-Base64`) or the subprotocol `reason.<base64url>`,
+kept in the recording title, events and audit note; grants are access
+requests of kind `session` (target, minutes 15-`max_minutes`), never
+elevations; `GET /api/{apps,dbs}/{id}/session-access`, CLI `-reason`
+waits for approval (`cmd/flotila/session.go`), `SessionGate.svelte`;
+`server/sessiongate.go`, `app/terminal.go`)
 and API tokens limited to projects and capped by role; canary and blue-green deploys per service
 (`deploy.strategy`: Nomad canaries with the `flotila.canary` tag, edge
 weights from service meta `flotila_weight` or the edge variable's

@@ -1339,8 +1339,8 @@ GET    /_flotila/auth/check|start|callback|logout   sign-in at the edge (no toke
                                  with a one-minute code → cookie flotila_sso
 PUT    /api/apps/{id}/canary/weight   {"service","weight":0-100}: its share of the traffic until
                                  promote or abort, no new version (deployer)
-GET    /api/access               just-in-time access: {"requests":[{"id","user","project","role",
-                                 "hours","reason","break_glass","status","state" (status, or
+GET    /api/access               just-in-time access: {"requests":[{"id","kind","user","project","role",
+                                 "hours","target","environment","minutes","reason","break_glass","status","state" (status, or
                                  expired),"created","decided_by","decided","note","until",
                                  "revoked_by","revoked","can_decide"}],"elevations":[…]}: your
                                  own requests and those you may decide, newest first (see
@@ -1349,7 +1349,14 @@ POST   /api/access               {"project","role":"deployer|admin","hours","rea
                                  "break_glass"} → 201 the request (approved at once with
                                  break_glass where the project allows it); 404 for a project
                                  you do not see, 422 without the project's access policy, over
-                                 max_hours or for a role you have, 409 with one pending
+                                 max_hours or for a role you have, 409 with one pending.
+                                 {"kind":"session","target":"<app or database ID>","minutes",
+                                 "reason","break_glass"}: a grant for terminals, file copies,
+                                 proxies and console writes in one app or database of a
+                                 protected environment whose project sets
+                                 terminal.require_approval (15 min up to max_minutes, default
+                                 4 h; break glass where the access policy allows it); 422 when
+                                 no approval is needed there, 409 with one pending or in force
 POST   /api/access/{id}/{action} approve or reject ({"note"}: an admin of the project without
                                  elevations, or the approvers team; not the requester), revoke
                                  (in force: a decider or the requester), cancel (the
@@ -1654,7 +1661,22 @@ GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; 
                                  &task=<name> a shell in a running sidecar of the service
                                  A recorded session first gets {"recording":"<id>"} down; 412
                                  when the project requires recording and it cannot be recorded
-                                 ([Terminal recording](/guide/terminal-recording))
+                                 ([Terminal recording](/guide/terminal-recording)).
+                                 Reason: header X-Flotila-Reason (X-Flotila-Reason-Base64:
+                                 base64url, for browsers), or the subprotocol
+                                 "reason.<base64url>" (3-500 characters, 422 otherwise); 428
+                                 code reason_required when the project's terminal.require_reason
+                                 is on and none is given; 403 code approval_required
+                                 ({"target","max_minutes","request"}) in a protected environment
+                                 with terminal.require_approval and no grant in force. The same
+                                 for files, files/stat, proxy and console writes (POST …/query
+                                 with "write")
+GET    /api/apps/{id}/session-access   what a session there needs: {"require_reason",
+                                 "require_recording","require_approval","protected",
+                                 "environment","min_minutes","max_minutes","break_glass",
+                                 "grant":{"id","until","reason","decided_by"},"request":{"id",
+                                 "created","minutes","reason"}} (deployer; the caller's own)
+GET    /api/dbs/{id}/session-access   the same for a database
 GET    /api/apps/{id}/files?path=/abs[&service=&alloc=&max=]   the path (file or directory)
                                  as a tar stream (application/x-tar) whose top entry is its
                                  base name, through exec without a terminal (deployer; dbs:

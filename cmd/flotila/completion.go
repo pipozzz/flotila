@@ -56,9 +56,9 @@ var completions = map[string]*compSpec{
 	"logs": {flags: "a=app s= f n= run= task=", subs: map[string]*compSpec{
 		"search": {flags: "saved= save= shared list scope=apps|platform|all p=project e=env app= s= level=error|warn|info q= trace= range=15m|1h|6h|24h|7d n= json"},
 	}},
-	"exec":  {flags: "a=app s= i= task="},
-	"proxy": {flags: "p= bind= i= pool member= management grpc native", args: []string{"target"}},
-	"cp":    {flags: "max= q task=", args: []string{"file", "file"}},
+	"exec":  {flags: "a=app s= i= task= reason= minutes= no-wait"},
+	"proxy": {flags: "p= bind= i= pool member= management grpc native reason= minutes= no-wait", args: []string{"target"}},
+	"cp":    {flags: "max= q task= reason= minutes= no-wait", args: []string{"file", "file"}},
 	"env": {flags: "a=app s= g= dry-run", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
 		"import": {flags: "a=app s= g= replace dry-run", args: []string{"file"}},
@@ -89,7 +89,7 @@ var completions = map[string]*compSpec{
 		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"db"}},
 		"connect": {flags: "rw ttl= m= print keep", args: []string{"db"}},
 		"schema":  {flags: "schema= q= limit= json", args: []string{"db"}},
-		"query":   {flags: "write explain=plan|analyze json", args: []string{"db"}},
+		"query":   {flags: "write explain=plan|analyze json reason= minutes= no-wait", args: []string{"db"}},
 		"backup":  {flags: "pin note=", args: []string{"db"}},
 		"pin":     {flags: "note= copy", args: []string{"db"}},
 		"unpin":   {flags: "note= copy", args: []string{"db"}},

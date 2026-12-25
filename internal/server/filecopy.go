@@ -231,6 +231,7 @@ func (s *Server) copyEvent(r *http.Request, rc *recorder, al *api.Allocation, di
 	if files > 0 {
 		detail += fmt.Sprintf(" in %d entries", files)
 	}
+	detail += sessionNote(r)
 	if runErr != nil {
 		detail += "; error: " + runErr.Error()
 	}
@@ -259,6 +260,10 @@ func (s *Server) statFiles(w http.ResponseWriter, r *http.Request) {
 	p, err := copyPath(r.URL.Query().Get("path"))
 	if err != nil {
 		httpErr(w, 422, err)
+		return
+	}
+	r, ok := s.gateSession(w, r, "a file copy")
+	if !ok {
 		return
 	}
 	al, task, ok := s.copyTarget(w, r)
@@ -308,6 +313,10 @@ func (s *Server) downloadFiles(w http.ResponseWriter, r *http.Request) {
 	max, err := copyMax(r)
 	if err != nil {
 		httpErr(w, 422, err)
+		return
+	}
+	r, ok := s.gateSession(w, r, "a file copy")
+	if !ok {
 		return
 	}
 	al, task, ok := s.copyTarget(w, r)
@@ -385,6 +394,10 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 	max, err := copyMax(r)
 	if err != nil {
 		httpErr(w, 422, err)
+		return
+	}
+	r, ok := s.gateSession(w, r, "a file copy")
+	if !ok {
 		return
 	}
 	if r.ContentLength > max {

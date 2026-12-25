@@ -155,7 +155,7 @@ func (v *inboxView) waiting(st *store.InboxState, now time.Time) []inboxItem {
 				continue
 			}
 			add(inboxItem{ID: "access/" + a.ID, Time: a.Created, Kind: "access_waiting", Project: a.Project, Name: a.User,
-				Detail: fmt.Sprintf("%s asks for %s in %s for %dh: %s", a.User, a.Role, a.Project, a.Hours, a.Reason), Link: "#/access"})
+				Detail: accessWaiting(a), Link: "#/access"})
 		}
 	}
 	if ins, err := v.s.store.ListOncallIncidents(); err == nil {
@@ -339,4 +339,11 @@ func (s *Server) markInboxRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"unread": unread})
+}
+
+func accessWaiting(a *store.AccessRequest) string {
+	if a.Session() {
+		return fmt.Sprintf("%s asks for sessions in %s for %dm: %s", a.User, a.Target, a.Minutes, a.Reason)
+	}
+	return fmt.Sprintf("%s asks for %s in %s for %dh: %s", a.User, a.Role, a.Project, a.Hours, a.Reason)
 }

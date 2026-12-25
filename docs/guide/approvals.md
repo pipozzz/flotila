@@ -148,6 +148,13 @@ when they may still approve. The [project digest](/guide/notifications#digests)
 counts the waiting changes and lists the partly approved ones with the
 approvers' names.
 
+## Terminals in protected environments
+
+A project's `terminal.require_approval` extends protection to sessions:
+terminals, file copies, proxies and SQL console writes in a protected
+environment need a short grant an approver gives, with a reason. See
+[Reasons and approvals](/guide/terminal-recording#reasons-and-approvals).
+
 ## Notes
 
 - A waiting change is replayed as it was: with `force`, a PUT replaces

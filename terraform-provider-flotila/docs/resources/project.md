@@ -38,7 +38,7 @@ resource "flotila_project" "shop" {
   # 500 a month for the project, 350 of it for production; alerts at 80% and 100%.
   budget = { monthly = 500, environments = { production = 350 } }
   # No terminal into these apps unless it is recorded.
-  terminal = { require_recording = true }
+  terminal = { require_recording = true, require_reason = true }
   # Remind about API keys, tokens and passwords not rotated in 90 days.
   secrets = { max_age_days = 90 }
   # Images move to production after a day without alerts in staging.
@@ -71,7 +71,7 @@ resource "flotila_project" "shop" {
 - `quota` (Attributes) Limits on what the project's apps and databases reserve; a save that grows a resource past its limit is refused. 0 or omitted: no limit. Omitted keeps what the project has; all limits 0 removes it. Setting it needs a global admin. (see [below for nested schema](#nestedatt--quota))
 - `secrets` (Attributes) Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--secrets))
 - `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
-- `terminal` (Attributes) Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--terminal))
+- `terminal` (Attributes) Sessions inside the project's apps and databases (terminals, interactive runs, file copies, proxies, SQL console writes). Terminals are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--terminal))
 - `trash_days` (Number) Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project.
 
 ### Read-Only
@@ -317,6 +317,12 @@ Required:
 Required:
 
 - `require_recording` (Boolean) Refuse a terminal that cannot be recorded, and end one whose recording fails.
+
+Optional:
+
+- `max_minutes` (Number) The longest grant, 15-240 minutes (default 240).
+- `require_approval` (Boolean) In protected environments a session needs an approved grant (an access request of kind session) for that user and that app or database.
+- `require_reason` (Boolean) Every session says why (`flotila exec -reason`); kept in the recording, the session's event and the audit log.
 
 ## Import
 

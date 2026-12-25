@@ -24684,6 +24684,107 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(204, "DELETE", "/api/projects/"+pr, nil)
 	})
 
+	run("session reasons and approvals", func(t *testing.T) {
+		// A project's terminal policy: sessions say why, and in a protected
+		// environment need a grant an admin of the project approves
+		// (sessiongate.go). files/stat is gated before it looks for an
+		// instance, so nothing has to run.
+		root.t = t
+		const pr = "itsess"
+		prod, stg := pr+"--prod--web", pr+"--staging--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"},
+			"protected": []any{map[string]any{"environment": "prod"}},
+			"terminal":  map[string]any{"require_reason": true, "require_approval": true, "max_minutes": 60}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, id := range []string{prod, stg} {
+			root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+				"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+			defer root.call("DELETE", "/api/apps/"+id, nil)
+		}
+		root.must(200, "PUT", "/api/users/itsessdev", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itsessdev", nil)
+		root.must(200, "PUT", "/api/users/itsesslead", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": pr, "role": "admin"}}})
+		defer root.call("DELETE", "/api/users/itsesslead", nil)
+		client := func(user string) *itClient {
+			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		dev, lead := client("itsessdev"), client("itsesslead")
+		stat := func(c *itClient, id, reason string) (int, string) {
+			t.Helper()
+			req, _ := http.NewRequest("GET", hs.URL+"/api/apps/"+id+"/files/stat?path=/tmp", nil)
+			req.Header.Set("Authorization", "Bearer "+c.token)
+			if reason != "" {
+				req.Header.Set("X-Flotila-Reason", reason)
+			}
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b)
+		}
+		gated := func(code int) bool { return code == 403 || code == 428 || code == 422 }
+		if code, body := stat(dev, stg, ""); code != 428 || !strings.Contains(body, "reason_required") {
+			t.Fatalf("no reason: %d %s", code, body)
+		}
+		if code, body := stat(dev, stg, "x"); code != 422 {
+			t.Fatalf("short reason: %d %s", code, body)
+		}
+		if code, body := stat(dev, stg, "IT: look at /tmp"); gated(code) {
+			t.Fatalf("staging with a reason: %d %s", code, body)
+		}
+		if code, body := stat(dev, prod, "IT: look at /tmp"); code != 403 || !strings.Contains(body, "approval_required") {
+			t.Fatalf("prod without a grant: %d %s", code, body)
+		}
+		if v := dev.must(200, "GET", "/api/apps/"+prod+"/session-access", nil); get(v, "require_approval") != true || get(v, "grant") != nil || get(v, "max_minutes") != 60.0 {
+			t.Fatalf("session-access: %v", v)
+		}
+		ask := map[string]any{"kind": "session", "target": prod, "minutes": 90, "reason": "IT: debug the worker"}
+		dev.must(422, "POST", "/api/access", ask) // over max_minutes
+		dev.must(422, "POST", "/api/access", map[string]any{"kind": "session", "target": stg, "minutes": 30, "reason": "IT: staging"})
+		ask["minutes"] = 30
+		req := dev.must(201, "POST", "/api/access", ask)
+		rid := fmt.Sprint(get(req, "id"))
+		if get(req, "state") != "pending" || get(req, "kind") != "session" || get(req, "environment") != "prod" {
+			t.Fatalf("request: %v", req)
+		}
+		dev.must(409, "POST", "/api/access", ask)
+		dev.must(403, "POST", "/api/access/"+rid+"/approve", nil) // not one's own
+		if code, body := stat(dev, prod, ""); code != 403 || !strings.Contains(body, rid) {
+			t.Fatalf("pending: %d %s", code, body)
+		}
+		if l := fmt.Sprint(lead.must(200, "GET", "/api/access", nil)); !strings.Contains(l, rid) {
+			t.Fatalf("the lead does not see the request: %s", l)
+		}
+		if v := lead.must(200, "POST", "/api/access/"+rid+"/approve", map[string]any{"note": "go"}); get(v, "state") != "approved" {
+			t.Fatalf("approve: %v", v)
+		}
+		// The grant: the request's reason stands in; the role is unchanged.
+		if code, body := stat(dev, prod, ""); gated(code) {
+			t.Fatalf("granted: %d %s", code, body)
+		}
+		if v := dev.must(200, "GET", "/api/apps/"+prod+"/session-access", nil); get(v, "grant") == nil {
+			t.Fatalf("no grant: %v", v)
+		}
+		if v := dev.must(200, "GET", "/api/access", nil); func() bool { e, _ := get(v, "elevations").([]any); return len(e) != 0 }() {
+			t.Fatalf("a session grant became an elevation: %v", v)
+		}
+		lead.must(200, "POST", "/api/access/"+rid+"/revoke", nil)
+		if code, _ := stat(dev, prod, "IT: again"); code != 403 {
+			t.Fatalf("revoked: %d", code)
+		}
+		// The root token needs a reason but no grant.
+		rootTok := &itClient{t: t, base: hs.URL, token: itToken}
+		if code, _ := stat(rootTok, prod, ""); code != 428 {
+			t.Fatalf("root without a reason: %d", code)
+		}
+		if code, body := stat(rootTok, prod, "IT: root"); gated(code) {
+			t.Fatalf("root: %d %s", code, body)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -681,6 +681,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
 	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))
+	mux.HandleFunc("GET /api/apps/{name}/session-access", s.need(D, s.sessionAccess)) // what a terminal, file copy or proxy here needs: reason, approval; the caller's grant
+	mux.HandleFunc("GET /api/dbs/{name}/session-access", s.need(D, s.sessionAccess))
 	mux.HandleFunc("GET /api/apps/{name}/files", s.need(D, s.downloadFiles))
 	mux.HandleFunc("PUT /api/apps/{name}/files", s.need(D, s.uploadFiles))
 	mux.HandleFunc("GET /api/apps/{name}/files/stat", s.need(D, s.statFiles))

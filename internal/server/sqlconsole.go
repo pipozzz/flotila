@@ -93,6 +93,10 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 	mode := "read-only"
 	if req.Write {
 		mode = "write"
+		var ok bool
+		if r, ok = s.gateSession(w, r, "a write from the SQL console"); !ok {
+			return
+		}
 	}
 	if req.Explain != "" {
 		s.explainDB(w, r, d, req, mode)

@@ -31,23 +31,46 @@ const AccessPendingFor = 24 * time.Hour
 // accessKeep: finished requests are kept this long (the history).
 const accessKeep = 30 * 24 * time.Hour
 
-// AccessRequest is one user's request for a role in a project.
+// AccessSession is the kind of a request for sessions (exec, file copy,
+// proxy, console writes) in one app or database of a protected
+// environment (app.TerminalPolicy.RequireApproval); "" is a role.
+const AccessSession = "session"
+
+// AccessRequest is one user's request for a role in a project, or (Kind
+// AccessSession) for sessions in one app or database.
 type AccessRequest struct {
-	ID         string    `json:"id"`
-	User       string    `json:"user"`
-	Project    string    `json:"project"`
-	Role       auth.Role `json:"role"`
-	Hours      int       `json:"hours"`
-	Reason     string    `json:"reason"`
-	BreakGlass bool      `json:"break_glass,omitempty"`
-	Status     string    `json:"status"`
-	Created    time.Time `json:"created"`
-	DecidedBy  string    `json:"decided_by,omitempty"`
-	Decided    time.Time `json:"decided,omitzero"`
-	Note       string    `json:"note,omitempty"` // the approver's
-	Until      time.Time `json:"until,omitzero"` // approved: the elevation ends
-	RevokedBy  string    `json:"revoked_by,omitempty"`
-	Revoked    time.Time `json:"revoked,omitzero"`
+	ID      string    `json:"id"`
+	Kind    string    `json:"kind,omitempty"`
+	User    string    `json:"user"`
+	Project string    `json:"project"`
+	Role    auth.Role `json:"role,omitempty"`
+	Hours   int       `json:"hours,omitempty"`
+	// Sessions: the app or database (its ID), its environment, and how
+	// long the grant lasts once approved.
+	Target      string    `json:"target,omitempty"`
+	Environment string    `json:"environment,omitempty"`
+	Minutes     int       `json:"minutes,omitempty"`
+	Reason      string    `json:"reason"`
+	BreakGlass  bool      `json:"break_glass,omitempty"`
+	Status      string    `json:"status"`
+	Created     time.Time `json:"created"`
+	DecidedBy   string    `json:"decided_by,omitempty"`
+	Decided     time.Time `json:"decided,omitzero"`
+	Note        string    `json:"note,omitempty"` // the approver's
+	Until       time.Time `json:"until,omitzero"` // approved: the elevation ends
+	RevokedBy   string    `json:"revoked_by,omitempty"`
+	Revoked     time.Time `json:"revoked,omitzero"`
+}
+
+// Session: a request for sessions, not a role.
+func (r *AccessRequest) Session() bool { return r.Kind == AccessSession }
+
+// Duration is how long the request lasts once approved.
+func (r *AccessRequest) Duration() time.Duration {
+	if r.Session() {
+		return time.Duration(r.Minutes) * time.Minute
+	}
+	return time.Duration(r.Hours) * time.Hour
 }
 
 // Active: the elevation is in force.

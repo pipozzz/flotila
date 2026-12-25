@@ -157,6 +157,10 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, errors.New("a proxy is a websocket: use `flotila proxy`"))
 		return
 	}
+	r, ok = s.gateSession(w, r, "a proxy tunnel")
+	if !ok {
+		return
+	}
 	addr, allocID, err := s.allocAddr(job, group, label, r.URL.Query().Get("alloc"))
 	if err != nil {
 		httpErr(w, 409, err)
@@ -176,7 +180,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
 	start := time.Now()
 	slog.Info("audit", "user", id.Name, "via", id.Via, "method", "PROXY", "path", r.URL.Path, "alloc", allocID[:8], "group", group)
-	s.audit(id.Name, "PROXY", r, http.StatusSwitchingProtocols, fmt.Sprintf("tunnel to %s in allocation %s", group, allocID[:8]))
+	s.audit(id.Name, "PROXY", r, http.StatusSwitchingProtocols, fmt.Sprintf("tunnel to %s in allocation %s", group, allocID[:8])+sessionNote(r))
 
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())

@@ -57,7 +57,7 @@
     busy = a.id
     try {
       await api.accessAction(a.id, how, notes[a.id]?.trim() || undefined)
-      toast({ approve: 'Approved', reject: 'Rejected', revoke: 'Revoked', cancel: 'Cancelled' }[how] + `: ${a.user} as ${a.role} in ${a.project}`)
+      toast({ approve: 'Approved', reject: 'Rejected', revoke: 'Revoked', cancel: 'Cancelled' }[how] + (a.kind === 'session' ? `: ${a.user}, sessions in ${a.target}` : `: ${a.user} as ${a.role} in ${a.project}`))
       if (a.user === me) { checkSession(); refresh() }
     } catch (e) { toast(e.message, 'bad', 6000) } finally { busy = ''; load() }
   }
@@ -102,12 +102,19 @@
     {/if}
   </section>
 
+  <!-- A role, or (kind session) terminals, file copies, proxies and console
+       writes in one app or database of a protected environment. -->
+  {#snippet asks(a, long)}
+    {#if a.kind === 'session'}sessions in <span class="mono">{a.target}</span>{#if long}{' '}for {a.minutes < 60 ? `${a.minutes} min` : `${a.minutes / 60} h`}{/if}
+    {:else}as <span class="mono">{a.role}</span> in <span class="mono">{a.project}</span>{#if long}{' '}for {a.hours} h{/if}{/if}
+  {/snippet}
+
   <h2 class="label mt-6">Waiting {#if waiting.length}<span class="chip ml-1 !text-[10.5px]">{waiting.length}</span>{/if}</h2>
   <ul class="card mt-2 divide-y divide-line overflow-hidden" aria-busy={list === null}>
     {#each waiting as a (a.id)}
       <li class="flex flex-wrap items-start gap-3 px-4 py-3.5">
         <div class="min-w-0 flex-1">
-          <p class="text-[14px] font-medium"><span class="text-ink">{a.user}</span> as <span class="mono">{a.role}</span> in <span class="mono">{a.project}</span> for {a.hours} h</p>
+          <p class="text-[14px] font-medium"><span class="text-ink">{a.user}</span> {@render asks(a, true)}</p>
           <p class="mt-0.5 text-[13px]">{a.reason}</p>
           <p class="mt-0.5 text-[12px] text-muted">asked <time datetime={a.created} title={time(a.created)}>{ago(a.created)}</time></p>
         </div>
@@ -132,7 +139,7 @@
       <li class="flex flex-wrap items-center gap-3 px-4 py-3">
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg {a.break_glass ? 'bg-bad/10 text-bad' : 'bg-ok/10 text-ok'}"><Icon name="key" class="size-4" /></span>
         <div class="min-w-0 flex-1">
-          <p class="text-[13.5px] font-medium">{a.user} as <span class="mono">{a.role}</span> in <span class="mono">{a.project}</span>{#if a.break_glass}<span class="chip ml-2 !text-[10.5px] text-bad">break glass</span>{/if}</p>
+          <p class="text-[13.5px] font-medium">{a.user} {@render asks(a, false)}{#if a.break_glass}<span class="chip ml-2 !text-[10.5px] text-bad">break glass</span>{/if}</p>
           <p class="text-[12px] text-muted">until {time(a.until)}{#if !a.break_glass}{' '}· approved by {a.decided_by}{/if} · {a.reason}</p>
         </div>
         {#if a.can_decide || a.user === me}
@@ -150,7 +157,7 @@
       {#each done as a (a.id)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[12.5px]">
           <span class="rounded-md px-1.5 py-0.5 text-[11px] font-medium {tone[a.state] ?? ''}">{a.state}</span>
-          <span>{a.user} as <span class="mono">{a.role}</span> in <span class="mono">{a.project}</span> for {a.hours} h</span>
+          <span>{a.user} {@render asks(a, true)}</span>
           <span class="text-muted">{a.reason}</span>
           <span class="ml-auto text-faint" title={time(a.created)}>{ago(a.created)}{#if a.decided_by && !a.break_glass}{' '}· {a.decided_by}{/if}{#if a.note}: {a.note}{/if}</span>
         </li>

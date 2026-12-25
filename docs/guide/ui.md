@@ -120,7 +120,7 @@ admins) are split into sections, each with its own address
 | General & environments | `general` | description, environments (add, copy, expire, tear down), compare and promote, service map, environment schedules, pinned backups |
 | Domains & certificates | `domains` | domain verification and DNS records, own certificates |
 | Env & secrets | `env` | env groups, env matrix, secret stores, sealed values, stale secrets |
-| Deploy safety | `safety` | deploy approvals (protected environments), freezes, policies, image signatures, release pipeline, just-in-time access, terminal recording |
+| Deploy safety | `safety` | deploy approvals (protected environments), freezes, policies, image signatures, release pipeline, just-in-time access, terminal sessions (recording, reasons, approvals) |
 | Previews | `previews` | pull request and branch previews |
 | Cost & usage | `cost` | quotas and usage, live usage, cost estimate and budget, monthly cost reports, right-sizing, idle apps, traffic, delivery performance (DORA) |
 | Notifications & reports | `notify` | digest, webhooks, status badges |
