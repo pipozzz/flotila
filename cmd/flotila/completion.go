@@ -76,6 +76,7 @@ var completions = map[string]*compSpec{
 	"deploy":      {flags: "a=app image= ref= dir=dir wait no-cache at= note= scheduled cancel="},
 	"promote":     {flags: "p=project resources env=keys|values no-image dry-run", args: []string{"env", "env", "app..."}},
 	"rollback":    {flags: "a=app"},
+	"builds":      {flags: "a=app n= json", args: []string{""}},
 	"undo":        {flags: "a=app dry-run json"},
 	"release":     {flags: "a=app", args: []string{"retry"}},
 	"run":         {flags: "a=app i timeout= d"},

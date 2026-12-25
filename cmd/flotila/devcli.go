@@ -35,7 +35,7 @@ import (
 var devCommands = map[string]func(args []string) error{
 	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami, "link": cmdLink, "unlink": cmdUnlink,
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
-	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "undo": cmdUndo, "release": cmdRelease,
+	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "builds": cmdBuilds, "undo": cmdUndo, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
@@ -181,6 +181,9 @@ const devUsage = `
                                                apps of TO, as PATCHes: approvals and
                                                freezes apply
   flotila rollback -a APP [BUILD]              deploy the previous (or that) build
+  flotila builds  -a APP [BUILD] [-n N] [-json] the app's builds, failed ones with why;
+                                               with BUILD: why it failed, a hint, the
+                                               matching log lines
   flotila undo [-a APP] [-dry-run] [-json]     undo the app's last change (settings, env,
                                                scale, image, pause) unless it changed since
   flotila release -a APP [retry]               the release command's last run
@@ -1627,7 +1630,11 @@ func (c *client) waitBuild(id, build string) error {
 				fmt.Fprint(os.Stderr, ": succeeded")
 				return nil
 			case "failed":
-				return fmt.Errorf("build %s failed (its log: the Builds tab in the UI)", build)
+				err := fmt.Errorf("build %s failed (its log: the Builds tab in the UI, or flotila builds -a %s %s)", build, id, build)
+				if why := c.explainBuild(id, build); why != "" {
+					err = fmt.Errorf("%w\n%s", err, why)
+				}
+				return err
 			}
 		}
 		fmt.Fprint(os.Stderr, ".")

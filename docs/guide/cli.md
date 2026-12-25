@@ -515,6 +515,8 @@ flotila deploy -dir . -wait                          # ... or this directory as 
 flotila rollback                                     # the previous successful build
 flotila rollback 20261210-141501-ab12                # or a given one
 flotila undo                                         # undo the last change (-dry-run: show it)
+flotila builds                                       # the builds, failed ones with why
+flotila builds 20261210-141501-ab12                  # why that build failed: hint, matching log lines
 ```
 
 `-dir` builds a local directory without a commit or push, with the app's
@@ -523,7 +525,9 @@ builder and its settings (see [Git builds](/guide/builds#from-a-local-directory)
 `-wait` follows the build, the [release command](/guide/concepts#release-command)
 and the deployment, and fails when one of them fails; a failed deployment
 prints [why](/guide/concepts#why-a-deploy-failed), a hint and the last log
-lines of the failing instance. `rollback` is for git
+lines of the failing instance; a failed build prints
+[why it failed](/guide/builds#when-a-build-fails), a hint and the log lines
+that matched. `rollback` is for git
 apps; an image app rolls back with `deploy -image` of the earlier tag.
 `undo` puts back what the app's last change replaced (settings, env, scale,
 image, a pause) unless the app changed since; see

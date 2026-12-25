@@ -53,6 +53,7 @@
   import SaveTemplate from '../components/SaveTemplate.svelte'
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
+  import BuildExplain from '../components/BuildExplain.svelte'
   import BuildProvenance from '../components/BuildProvenance.svelte'
   import BaseImages from '../components/BaseImages.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
@@ -167,6 +168,8 @@
   const openQueued = $derived(builds.find((b) => b.id === openBuild)?.status === 'queued')
   // A push skipped by the watch paths has no log: its reason and files instead.
   const openSkipped = $derived(builds.find((b) => b.id === openBuild && b.status === 'skipped'))
+  // A failed build: why, above its log (BuildExplain).
+  const openFailed = $derived(builds.some((b) => b.id === openBuild && b.status === 'failed'))
   $effect(() => {
     const b = openBuild
     if (!b) return
@@ -498,6 +501,7 @@
         </ol>
         <div class="card overflow-hidden">
           <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? (openSkipped ? `Push #${openBuild} (skipped)` : `Build #${openBuild} log`) : 'Select a build to see its log'}</div>
+          {#if openFailed}<BuildExplain {id} build={openBuild} />{/if}
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
         </div>
       </div>

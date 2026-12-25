@@ -25382,6 +25382,73 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("build explanations", func(t *testing.T) {
+		// A failed build is explained from its log: a fake build job prints
+		// what npm prints and fails; the secret in its output is masked.
+		root.t = t
+		const pr = "itbexp"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web"},
+			"env":      map[string]string{"NPM_TOKEN": "npm_s3cretvalue123"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}})
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		const buildID = "20261225-100000-eeee"
+		fake := api.NewBatchJob(render.BuildJobID(id), render.BuildJobID(id), "", 60)
+		fake.Namespace = ptrTo(render.SystemNamespace)
+		fake.Datacenters = []string{"*"}
+		fake.Meta = map[string]string{"flotila": "build", "flotila.app": id, "flotila.build": buildID, "flotila.ref": "main", "flotila.image": "busybox:1.37"}
+		tg := api.NewTaskGroup("build", 1)
+		tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
+		tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
+		task := api.NewTask("build", "docker")
+		task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c",
+			`echo "flotila: builder dockerfile"; echo '#10 [build 3/6] RUN npm ci' >&2; echo '#10 3.1 npm error 401 Unauthorized - GET https://npm.example.com/@acme%2fui (token npm_s3cretvalue123)' >&2; ` +
+				`echo '#10 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1' >&2; exit 1`}}
+		task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
+		tg.AddTask(task)
+		fake.AddTaskGroup(tg)
+		if _, _, err := nc.Jobs().Register(fake, &api.WriteOptions{Namespace: render.SystemNamespace}); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			_, bs := root.call("GET", "/api/apps/"+id+"/builds", nil)
+			mine := false
+			for _, b := range func() []any { l, _ := bs.([]any); return l }() {
+				if get(b, "id") == buildID && get(b, "status") == "failed" {
+					mine = true
+				}
+			}
+			if mine {
+				break
+			}
+			if time.Now().After(deadline) {
+				allocs, _, _ := nc.Jobs().Allocations(render.BuildJobID(id), false, sysq)
+				t.Fatalf("fake build did not fail: %v %v", bs, allocs)
+			}
+		}
+		var e any
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			// The log files may lag the allocation's end by a moment.
+			buildExplainCache.Delete(id + "/" + buildID)
+			e = root.must(200, "GET", "/api/apps/"+id+"/builds/"+buildID+"/explain", nil)
+			if get(e, "kind") == "dependencies" || time.Now().After(deadline) {
+				break
+			}
+		}
+		lines := fmt.Sprint(get(e, "lines"))
+		if get(e, "kind") != "dependencies" || get(e, "status") != "failed" || !strings.Contains(fmt.Sprint(get(e, "docs")), "/guide/builds#") ||
+			!strings.Contains(lines, "npm error 401") || strings.Contains(lines, "s3cretvalue123") {
+			t.Fatalf("explain: %v", e)
+		}
+		root.must(404, "GET", "/api/apps/"+id+"/builds/20991231-000000-0000/explain", nil)
+		if d := s.buildFailedLine(id, &buildView{ID: buildID, Status: "failed"}); !strings.Contains(d, "dependencies") {
+			t.Fatalf("notification line: %q", d)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
