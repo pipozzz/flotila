@@ -5183,7 +5183,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
   }
   if (p === '/api/cluster/control-plane') {
-    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks', 'audit-stream']
+    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks', 'audit-stream', 'anomalies']
     const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', 'scheduled-deploys': 'scheduled-deploys', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
     const now = Date.now()
     return {
