@@ -6,6 +6,7 @@
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
+  import Announce from '../components/Announce.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -47,6 +48,7 @@
 </script>
 
 <div class="mx-auto max-w-5xl">
+  <Announce text={r ? `Rollout ${st.label.toLowerCase()}: ${ok} of ${r.targets.length} apps done.` : ''} />
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <a href={href.rollouts()} class="hover:text-ink">Rollouts</a><Icon name="chevron" class="size-3 text-faint" />

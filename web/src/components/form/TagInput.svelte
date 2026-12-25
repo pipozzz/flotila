@@ -1,4 +1,5 @@
 <script>
+  import { smooth } from '../../lib/theme.svelte.js'
   // Chips editor: Enter, comma or space adds; Backspace on empty removes last.
   import Icon from '../Icon.svelte'
   let { values = $bindable([]), id, placeholder = '', validate = () => '', mono = false, lower = true, max = 0 } = $props()
@@ -13,7 +14,7 @@
     if (!form) return
     const guard = (e) => {
       if (draft.trim()) add()
-      if (err) { e.preventDefault(); e.stopImmediatePropagation(); inputEl.focus(); inputEl.scrollIntoView({ block: 'center', behavior: 'smooth' }) }
+      if (err) { e.preventDefault(); e.stopImmediatePropagation(); inputEl.focus(); inputEl.scrollIntoView({ block: 'center', behavior: smooth() }) }
     }
     form.addEventListener('submit', guard, true)
     return () => form.removeEventListener('submit', guard, true)

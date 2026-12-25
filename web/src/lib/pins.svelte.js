@@ -6,6 +6,7 @@
 import { api } from './api.js'
 import { href } from './router.svelte.js'
 import { toast } from './toast.svelte.js'
+import { adoptAppearance, onAppearanceChange } from './theme.svelte.js'
 
 // views: saved views of the app lists (#752, lib/listviews.js), in the
 // same record; without a user account (the install token) in localStorage.
@@ -23,6 +24,7 @@ export async function loadPins(user) {
     pins.max = r.limits?.pins ?? 50
     pins.maxViews = r.limits?.views ?? 20
     pins.views = pins.available ? (r.views ?? []) : localViews()
+    if (pins.available) adoptAppearance(r.appearance)
   } catch {
     pins.available = false
     pins.views = localViews()
@@ -93,6 +95,17 @@ export async function saveViews(change) {
   }
   return false
 }
+
+// The appearance (#758) in the same record, written without a version
+// (the server retries a concurrent write); only for a user account, the
+// install token keeps it in this browser.
+onAppearanceChange(async (a) => {
+  if (!pins.available) return
+  try {
+    const r = await api.putPrefs({ appearance: a })
+    pins.version = r.version ?? pins.version
+  } catch (e) { toast(`Appearance not saved: ${e.message}`, 'bad') }
+})
 
 // Recently opened items, newest first: { type, id, title, subtitle, url }.
 const RECENT = 'flotila-recent'

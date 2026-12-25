@@ -242,3 +242,56 @@ func TestUserPrefsViews(t *testing.T) {
 		t.Errorf("nothing left: %d %+v", code, v)
 	}
 }
+
+func TestUserPrefsAppearance(t *testing.T) {
+	nc, done := fakeVars(t)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+	if err := s.store.PutProject(&app.Project{Name: "shop", Environments: []string{"prod"}}); err != nil {
+		t.Fatal(err)
+	}
+	ana := identity{Name: "ana", Via: "session", Role: auth.Viewer, base: auth.Viewer, baseAll: true, need: auth.Viewer}
+	call := func(method, body string) (int, userPrefsView, string) {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/me/prefs", strings.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), idKey{}, ana))
+		w := httptest.NewRecorder()
+		if method == http.MethodGet {
+			s.getUserPrefs(w, r)
+		} else {
+			s.putUserPrefs(w, r)
+		}
+		var v userPrefsView
+		json.Unmarshal(w.Body.Bytes(), &v)
+		return w.Code, v, w.Body.String()
+	}
+
+	if _, v, body := call("GET", ""); v.Appearance != nil || strings.Contains(body, "appearance") {
+		t.Fatalf("nothing stored: %s", body)
+	}
+	for _, bad := range []string{`{"theme":"blue"}`, `{"contrast":"more"}`, `{"motion":"full"}`} {
+		if code, _, body := call("PUT", `{"appearance":`+bad+`}`); code != 422 {
+			t.Errorf("%s: %d %s", bad, code, body)
+		}
+	}
+	// The appearance alone makes a record; "system" is stored as empty.
+	code, v, body := call("PUT", `{"appearance":{"theme":"system","contrast":"high","motion":"reduce"}}`)
+	if code != 200 || v.Version == 0 || v.Appearance == nil || *v.Appearance != (store.Appearance{Contrast: "high", Motion: "reduce"}) {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	// Pins keep it; it keeps pins.
+	code, v, body = call("PUT", `{"pins":[{"type":"project","id":"shop"}]}`)
+	if code != 200 || v.Appearance == nil || v.Appearance.Contrast != "high" || len(v.Pins) != 1 {
+		t.Fatalf("pins next to appearance: %d %s", code, body)
+	}
+	code, v, body = call("PUT", `{"appearance":{"theme":"dark"}}`)
+	if code != 200 || len(v.Pins) != 1 || *v.Appearance != (store.Appearance{Theme: "dark"}) {
+		t.Fatalf("replace: %d %s", code, body)
+	}
+	// Back to the browser's defaults and no pins: the record goes away.
+	call("PUT", `{"pins":[]}`)
+	code, v, body = call("PUT", `{"appearance":{"theme":"system","contrast":"system","motion":"system"}}`)
+	if code != 200 || v.Version != 0 || v.Appearance != nil {
+		t.Fatalf("defaults: %d %s", code, body)
+	}
+}

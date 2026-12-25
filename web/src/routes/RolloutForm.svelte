@@ -1,4 +1,5 @@
 <script>
+  import { smooth } from '../lib/theme.svelte.js'
   // New rollout: which apps (label selector), what changes (merge patch),
   // how fast (canary, batches, pause, backup). "Preview targets" asks the
   // server for a dry run; "Start" is enabled only for the previewed settings.
@@ -89,7 +90,7 @@
   function check() {
     tried = true
     if (!Object.keys(errors).length && !document.querySelector('#r-labels[aria-invalid="true"]')) return true
-    queueMicrotask(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    queueMicrotask(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"]')?.scrollIntoView({ block: 'center', behavior: smooth() }))
     return false
   }
   async function runPreview() {
@@ -99,7 +100,7 @@
     try { const r = await api.createRollout({ ...$state.snapshot(body), dry_run: true }); preview = { key: k, targets: r.targets ?? [] } }
     catch (e) { serverError = e.message; preview = e.body?.targets ? { key: k, targets: e.body.targets } : null }
     finally { previewing = false }
-    queueMicrotask(() => document.getElementById('preview')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+    queueMicrotask(() => document.getElementById('preview')?.scrollIntoView({ block: 'start', behavior: smooth() }))
   }
   async function start() {
     if (!check() || !fresh) return
@@ -108,7 +109,7 @@
     try { const r = await api.createRollout($state.snapshot(body)); draft.clear(); toast('Rollout started'); go(href.rollout(r.id)) }
     catch (e) {
       serverError = e.message
-      if (e.body?.targets) { preview = { key: k, targets: e.body.targets }; queueMicrotask(() => document.getElementById('preview')?.scrollIntoView({ block: 'start', behavior: 'smooth' })) }
+      if (e.body?.targets) { preview = { key: k, targets: e.body.targets }; queueMicrotask(() => document.getElementById('preview')?.scrollIntoView({ block: 'start', behavior: smooth() })) }
     }
     finally { starting = false }
   }

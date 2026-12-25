@@ -38,6 +38,39 @@
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
 }
 
+/*
+ * High contrast (#758), light and dark: chosen in Account or following
+ * prefers-contrast: more (class "hc" on <html>, lib/theme.svelte.js).
+ * Pure white or black surfaces, black or white ink, borders strong enough
+ * to see, and text tokens at WCAG AAA (7:1) on every surface and on their
+ * 10-15 % tints: test/ui/a11y.mjs --theme hc-light|hc-dark checks it.
+ * Only colours, shadows and focus outlines change, never the layout.
+ */
+.hc {
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f0f0f0; --surface-3: #e4e4e4;
+  --line: #6b6b6b; --line-strong: #000000;
+  --ink: #000000; --muted: #262626; --faint: #2b2b2b;
+  --accent: #003d38; --accent-strong: #00332f; --accent-soft: #c7f5ec; --accent-ink: #ffffff;
+  --glow: 0 61 56;
+  --ok: #003d25; --warn: #4d2300; --bad: #730017; --info: #002f4f;
+  --shadow: none;
+  --shadow-lg: 0 0 0 1px #000000, 0 12px 32px -8px rgb(0 0 0 / .3);
+  --dot: #b3b3b3;
+  --focus: #000000;
+}
+.dark.hc {
+  --bg: #000000; --surface: #000000; --surface-2: #111111; --surface-3: #1c1c1c;
+  --line: #8f8f8f; --line-strong: #ffffff;
+  --ink: #ffffff; --muted: #e6e6e6; --faint: #dedede;
+  --accent: #5eead4; --accent-strong: #99f6e4; --accent-soft: #06302b; --accent-ink: #000000;
+  --glow: 94 234 212;
+  --ok: #86efb5; --warn: #fcd34d; --bad: #ffbac7; --info: #a6dcff;
+  --shadow: none;
+  --shadow-lg: 0 0 0 1px #ffffff, 0 24px 48px -12px rgb(0 0 0 / .8);
+  --dot: #3d3d3d;
+  --focus: #ffffff;
+}
+
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -72,6 +105,10 @@
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   ::selection { background: rgb(var(--glow) / .25); }
+  /* High contrast: a thicker focus ring in the ink's colour (an outline
+     takes no space, so nothing moves). */
+  .hc :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .hc ::selection { background: var(--ink); color: var(--bg); }
   code, kbd, .mono { font-family: var(--font-mono); }
 }
 
@@ -120,6 +157,18 @@
 .setting-hit { border-radius: .5rem; animation: setting-hit 1.8s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .setting-hit { animation: none !important; outline: 2px solid rgb(var(--glow) / .6); outline-offset: 2px; } }
 
+/* Reduced motion: the OS setting or the Account switch (class
+   "reduce-motion" on <html>, lib/theme.svelte.js; smooth scrolling in
+   scripts asks smooth() there). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.reduce-motion, .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+}
+.reduce-motion .setting-hit { outline: 2px solid rgb(var(--glow) / .6); outline-offset: 2px; }
+
+/* High contrast in the always-dark terminal and log boxes: their dimmed
+   text (line numbers, instance, hints) at AAA on the near-black. */
+.hc .text-\[\#7c8798\], .hc .text-\[\#8b96a8\], .hc .text-\[\#8b96a5\] { color: #d0d8e2; }
+.hc .bg-\[\#07090d\] { background-color: #000000; }

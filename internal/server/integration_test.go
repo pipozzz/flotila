@@ -25332,6 +25332,30 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("appearance prefs", func(t *testing.T) {
+		// A user's appearance (#758) is kept in /api/me/prefs next to the
+		// pins: checked, stored, kept by a pins-only PUT, and removed with
+		// the record when everything is back to "system".
+		root.t = t
+		root.must(200, "PUT", "/api/users/itappearance", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itappearance", nil)
+		tok := root.must(200, "POST", "/api/users/itappearance/tokens", map[string]any{"name": "it"})
+		u := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		u.must(422, "PUT", "/api/me/prefs", map[string]any{"appearance": map[string]any{"contrast": "max"}})
+		p := u.must(200, "PUT", "/api/me/prefs", map[string]any{"appearance": map[string]any{"theme": "dark", "contrast": "high", "motion": "system"}})
+		if a, _ := get(p, "appearance").(map[string]any); a["theme"] != "dark" || a["contrast"] != "high" || a["motion"] != nil {
+			t.Fatalf("stored: %v", p)
+		}
+		u.must(200, "PUT", "/api/me/prefs", map[string]any{"pins": []any{}})
+		if a, _ := get(u.must(200, "GET", "/api/me/prefs", nil), "appearance").(map[string]any); a["contrast"] != "high" {
+			t.Fatalf("kept by a pins PUT: %v", a)
+		}
+		p = u.must(200, "PUT", "/api/me/prefs", map[string]any{"appearance": map[string]any{"theme": "system", "contrast": "system"}})
+		if get(p, "appearance") != nil || get(p, "version") != float64(0) {
+			t.Fatalf("back to system: %v", p)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
