@@ -13,6 +13,38 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-25
+
+Get an app running from a repository link and keep it current: a deploy
+button for READMEs, list views to sort and group a large environment, and
+git apps rebuilt when their base image moves.
+
+### Breaking / action needed
+
+- None. `source.base_updates` is `off` until an app turns it on; `GET
+  /api/apps` gains a `deployed_at` field. The digests of base images come
+  from BuildKit's progress lines or a registry lookup; a build that prints
+  neither records the tag without a digest.
+
+### Added
+
+- Deploy button: `GET /api/detect?repo=&ref=&path=` (deployer) reads a
+  repository through a GitHub/GitLab/Gitea connection or anonymously for
+  public repositories and runs `flotila init`'s detection (now shared in
+  `internal/detect`); `#/new?repo=` creates the project, database and app
+  in one click, a `flotila.yaml` goes through plan/apply; a README badge
+  and a page on flotila.dev that opens your own cluster (#750).
+- App list views: columns (status, instances, domains, labels, image,
+  CPU, memory, cost, last deploy), sorting, grouping by status,
+  environment or label, the whole project at once and a filter, kept in
+  the URL; saved views per user in `GET/PUT /api/me/prefs` (#752).
+- Base image updates: a git source's `base_updates` `notify` or `rebuild`
+  records the images its Dockerfile or Railpack plan builds from, checks
+  their tags every 6 hours once per image, raises `base_image_updated` and
+  can rebuild at most once a day through approvals, freezes and policies;
+  `GET /api/apps/{id}/base-images`, a Base images card on the Builds tab,
+  Terraform `source.base_updates` (#751).
+
 ## [0.47.0] - 2026-12-25
 
 Know who touched production and how an image was made: shells, file
