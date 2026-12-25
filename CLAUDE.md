@@ -1583,7 +1583,11 @@ service, the last deploy record from `GET /api/apps/{id}/deploys`, linked
 databases, env key count; then services, domains, databases, notes; the
 charts (performance, SLOs, history, custom metrics, right-sizing) in the
 `metrics` tab `#/apps/<id>/metrics`, `flotila open -metrics`;
-docs/guide/ui.md#the-app-page); the apps domain (#602:
+docs/guide/ui.md#the-app-page; the database Overview starts with
+`DbSummary.svelte` (#708): connect, used by, backups from `GET
+/api/dbs/{id}/backups/status` (the backup job's runs, no restic,
+`server/backupstatus.go`), size, version, health chips;
+docs/guide/ui.md#the-database-page); the apps domain (#602:
 `flotila/apps-domain` (item `domain` from bootstrap.sh `--apps-domain`
 wins), `GET/PUT /api/cluster/apps-domain` admin with a DNS check of
 `flotila-dns-check.<domain>` against the edge nodes' public IPs

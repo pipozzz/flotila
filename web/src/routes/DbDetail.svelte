@@ -42,6 +42,7 @@
   import S3Browser from '../components/S3Browser.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import DbHealth from '../components/DbHealth.svelte'
+  import DbSummary from '../components/DbSummary.svelte'
   import Modal from '../components/Modal.svelte'
   import LinkApps from '../components/LinkApps.svelte'
   import { linkToApps, linkSummary, validEnv } from '../lib/dblinks.js'
@@ -210,6 +211,12 @@
       </div>
     </div>
   </div>
+
+  <!-- The summary first, above the banners (#708), like the app page's:
+       how to connect, who uses it, backups, size and version. -->
+  {#if tab === 'overview' || !tabs.some((t) => t.key === tab)}
+    <DbSummary {id} db={detail?.db} {sum} linked={detail?.linked_apps ?? []} onlink={detail ? openLink : null} class="mt-5" />
+  {/if}
 
   <FreezeBanner {id} />
   <PendingChanges {id} />

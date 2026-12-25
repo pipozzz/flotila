@@ -311,6 +311,8 @@ export const api = {
   // promote one, copy a replica's data again.
   dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),
   dbHealth: (id) => req('GET', `/api/dbs/${enc(id)}/health`),
+  // Backups at a glance (no restic): { kind, supported, schedule, retention, copy, pitr, repository, last: {job, status, time}, last_success, running, next, stale }
+  dbBackupStatus: (id) => req('GET', `/api/dbs/${enc(id)}/backups/status`),
   // S3 storage browser (s3 services): buckets, one folder level of
   // objects, totals under a prefix, upload, delete (a key or a prefix).
   s3Buckets: (id) => req('GET', `/api/dbs/${enc(id)}/buckets`),

@@ -570,6 +570,36 @@ the web app of shop/production waits for its canary's promotion,
 analytics/production/plausible shows a failed deploy, and a Deploy or
 Redeploy runs through the steps in about 40 seconds.
 
+## The database page
+
+A database's **Overview** starts with a summary too, above any banner:
+
+- **Connect**: the Consul service apps reach it through and the variable
+  a link sets (e.g. `DATABASE_URL`); deployers get the `flotila proxy`
+  command (and `flotila db connect` for PostgreSQL, MySQL and MariaDB)
+  with a copy button. No password is shown here; the Connection card
+  below loads credentials on request.
+- **Used by**: the apps linked to it, each with the variable it reads,
+  or *link one*, which opens the same dialog as **Link an app**.
+- **Backups**: the newest run (OK or failed, and when), the last good
+  one after a failure, the next scheduled run, the retention and PITR,
+  linking to the **Backups** tab. It turns to a warning when the cluster
+  has no backup repository, the newest run failed, or nothing succeeded
+  within twice the schedule's interval. Read from
+  `GET /api/dbs/{id}/backups/status`, which looks at the backup job's
+  runs and never starts restic.
+- **Size**: the volumes' measured size and growth per day
+  ([volume usage](/guide/volumes)) and, when the project has a quota,
+  how full its volume quota is.
+- **Version**: the kind and version, a [minor
+  update](/guide/database-replicas#minor-version-updates) that is available or
+  running, chips for replicas and the pooler, and for PostgreSQL, MySQL
+  and MariaDB the [health](/guide/notifications#database-health) measurements:
+  connections against `max_connections` and the largest replica lag.
+
+**Back up now** stays the header's primary action. Each part is read on
+its own: one that fails says so and leaves the others.
+
 ## Notes
 
 Every app and database has a **Notes** card on its overview: Markdown

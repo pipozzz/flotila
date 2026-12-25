@@ -23560,6 +23560,33 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(200, "PUT", "/api/password-policy", map[string]any{"min_length": 10})
 	})
 
+	run("database backup status", func(t *testing.T) {
+		// #708: the database page's summary reads the backup job's runs
+		// without restic: none yet, the next scheduled time, retention;
+		// a kind without backups says so.
+		root.t = t
+		const p = "itbkstatus"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		pg, ms := p+"--prod--pg", p+"--prod--search"
+		defer root.call("DELETE", "/api/dbs/"+pg+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/dbs/"+ms+"?purge=true&purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 5, "keep_weekly": 2}})
+		root.must(200, "PUT", "/api/dbs/"+ms, map[string]any{"kind": "meilisearch", "memory_mb": 256})
+		root.must(404, "GET", "/api/dbs/"+p+"--prod--nope/backups/status", nil)
+		v := root.must(200, "GET", "/api/dbs/"+pg+"/backups/status", nil)
+		if get(v, "supported") != true || get(v, "schedule") != "0 3 * * *" || get(v, "retention", "daily") != 5.0 || get(v, "retention", "weekly") != 2.0 || get(v, "last") != nil || get(v, "stale") != nil {
+			t.Fatalf("status %v", v)
+		}
+		if next, err := time.Parse(time.RFC3339, fmt.Sprint(get(v, "next"))); err != nil || next.Hour() != 3 || time.Until(next) > 25*time.Hour {
+			t.Fatalf("next %v", get(v, "next"))
+		}
+		v = root.must(200, "GET", "/api/dbs/"+ms+"/backups/status", nil)
+		if get(v, "supported") != false || get(v, "schedule") != nil {
+			t.Fatalf("meilisearch %v", v)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
