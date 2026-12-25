@@ -697,6 +697,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		apps = append(apps, a)
 	}
 	apps, oneshots := c.splitOneshots(apps)
+	c.inferPorts(apps, oneshots)
 	groups := c.releases(c.group(apps))
 	apps = slices.Concat(groups...)
 
@@ -1907,6 +1908,62 @@ func (c *conv) appRefs(a *appSvc, key, v string, byCompose map[string]*appSvc) s
 		return nv
 	}
 	return v
+}
+
+// inferPorts gives a service without ports the port other services reach
+// it at (PRIVATE_BACKEND_URL=http://backend:8000): many compose files run
+// internal services that listen without ports or expose. The port gets a
+// TCP check (it may not speak HTTP) and no domain, so the references
+// become service addresses and depends_on on it is kept.
+func (c *conv) inferPorts(apps, oneshots []*appSvc) {
+	for _, t := range apps {
+		if t.svc.Port != 0 || t.svc.Mode == "global" {
+			continue
+		}
+		q := regexp.QuoteMeta(t.compose)
+		urlRe := regexp.MustCompile(`//` + q + `:(\d+)(?:/|\?|$)`)
+		hostPort := regexp.MustCompile(`^` + q + `:(\d+)$`)
+		seen := map[int]string{}
+		var ports []int
+		for _, a := range slices.Concat(apps, oneshots) {
+			if a == t {
+				continue
+			}
+			for _, k := range slices.Sorted(maps.Keys(a.env)) {
+				v := a.env[k]
+				m := hostPort.FindStringSubmatch(v)
+				if m == nil {
+					m = urlRe.FindStringSubmatch(v)
+				}
+				if m == nil {
+					continue
+				}
+				p, err := strconv.Atoi(m[1])
+				if err != nil || p < 1 || p > 65535 {
+					continue
+				}
+				if _, ok := seen[p]; !ok {
+					seen[p] = a.compose + "'s " + k
+					ports = append(ports, p)
+				}
+			}
+		}
+		if len(ports) == 0 {
+			continue
+		}
+		t.svc.Port = ports[0]
+		if t.svc.Check == nil {
+			t.svc.Check = &app.HealthCheck{Type: "tcp"}
+		}
+		c.warn(t.compose, "port %d taken from %s (the service has no ports): reachable inside the cluster only, with a TCP check", ports[0], seen[ports[0]])
+		if len(ports) > 1 {
+			var more []string
+			for _, p := range ports[1:] {
+				more = append(more, strconv.Itoa(p))
+			}
+			c.warn(t.compose, "other services also reach it at %s: flotila gives a service one port (add extra_ports if it listens there too)", strings.Join(more, ", "))
+		}
+	}
 }
 
 // ---- grouping ----

@@ -30,19 +30,15 @@
 # - zammad-websocket: domains ${virtual_host} dropped: no HTTP port found (set port)
 # - zammad-websocket: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - zammad-websocket: POSTGRESQL_DB="zammad_production" became the name of the database zammad-postgresql ("zammad-postgresql")
+# - zammad-memcached: port 11211 taken from zammad-backup's MEMCACHE_SERVERS (the service has no ports): reachable inside the cluster only, with a TCP check
 # - zammad-nginx, zammad-backup, zammad-init, zammad-railsserver, zammad-scheduler, zammad-websocket share the image and env: one app zammad-nginx with services web, zammad-backup, zammad-init, zammad-railsserver, zammad-scheduler, zammad-websocket
-# - zammad-nginx: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
-# - zammad-backup: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
-# - zammad-init: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
-# - zammad-railsserver: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
-# - zammad-scheduler: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
-# - zammad-websocket: MEMCACHE_SERVERS="zammad-memcached:11211" points at the service zammad-memcached, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - zammad-nginx: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
+# - zammad-backup: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
+# - zammad-init: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
+# - zammad-railsserver: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
+# - zammad-scheduler: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
+# - zammad-websocket: MEMCACHE_SERVERS pointed at zammad-memcached on the compose network: it now takes the address of zammad-memcached's service web (${{zammad-memcached.web.HOSTPORT}}), resolved on the node
 # - zammad-nginx: depends on zammad-railsserver, which has no port (nothing registers it to wait for): dropped
-# - zammad-backup: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
-# - zammad-init: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
-# - zammad-railsserver: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
-# - zammad-scheduler: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
-# - zammad-websocket: depends on zammad-memcached, which has no port (nothing registers it to wait for): dropped
 # - zammad-backup: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
 # - zammad-backup: volume zammad-storage: shared from service web of app zammad-nginx (one volume, both run on its node)
 # - zammad-init: volume zammad-backup: shared from service web of app zammad-nginx (one volume, both run on its node)
@@ -89,7 +85,8 @@ environments:
               interval: 10s
               timeout: 5s
               type: command
-            name: zammad-memcached
+            name: web
+            port: 11211
       zammad-nginx:
         databases:
           - db: zammad-postgresql
@@ -114,7 +111,7 @@ environments:
           ELASTICSEARCH_SCHEMA: ${ELASTICSEARCH_SCHEMA}
           ELASTICSEARCH_USER: ${ELASTICSEARCH_USER}
           HOLD_DAYS: "10"
-          MEMCACHE_SERVERS: zammad-memcached:11211
+          MEMCACHE_SERVERS: ${{zammad-memcached.web.HOSTPORT}}
           NGINX_CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE}
           NGINX_PORT: ${NGINX_PORT}
           NGINX_SERVER_NAME: ${NGINX_SERVER_NAME}
@@ -193,6 +190,8 @@ environments:
             container:
               init: true
             depends_on:
+              - app: zammad-memcached
+                service: web
               - database: zammad-postgresql
               - database: zammad-redis
             name: zammad-backup
@@ -208,6 +207,8 @@ environments:
             container:
               init: true
             depends_on:
+              - app: zammad-memcached
+                service: web
               - database: zammad-postgresql
               - database: zammad-redis
             name: zammad-init
@@ -223,6 +224,8 @@ environments:
             container:
               init: true
             depends_on:
+              - app: zammad-memcached
+                service: web
               - database: zammad-postgresql
               - database: zammad-redis
             health:
@@ -248,6 +251,8 @@ environments:
             container:
               init: true
             depends_on:
+              - app: zammad-memcached
+                service: web
               - database: zammad-postgresql
               - database: zammad-redis
             name: zammad-scheduler
@@ -263,6 +268,8 @@ environments:
             container:
               init: true
             depends_on:
+              - app: zammad-memcached
+                service: web
               - database: zammad-postgresql
               - database: zammad-redis
             name: zammad-websocket

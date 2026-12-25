@@ -51,11 +51,12 @@
 # - supavisor: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - supavisor: healthcheck: an instance is restarted after 10 failed checks in a row (Docker only marks it unhealthy)
 # - supavisor: bind mount ./volumes/pooler/pooler.exs:/etc/pooler/pooler.exs:ro,z dropped: files from the host do not exist in flotila (bake them into the image)
+# - imgproxy: port 5001 taken from storage's IMGPROXY_URL (the service has no ports): reachable inside the cluster only, with a TCP check
+# - meta: port 8080 taken from studio's STUDIO_PG_META_URL (the service has no ports): reachable inside the cluster only, with a TCP check
 # - functions: SUPABASE_URL pointed at api-gw on the compose network: it now takes the address of api-gw's service web (http://${{api-gw.web.HOSTPORT}}), resolved on the node
-# - storage: IMGPROXY_URL="http://imgproxy:5001" points at the service imgproxy, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
-# - studio: STUDIO_PG_META_URL="http://meta:8080" points at the service meta, which has no port in flotila: give it one (ports) and use ${{<app>.<service>.HOSTPORT}}
+# - storage: IMGPROXY_URL pointed at imgproxy on the compose network: it now takes the address of imgproxy's service web (http://${{imgproxy.web.HOSTPORT}}), resolved on the node
+# - studio: STUDIO_PG_META_URL pointed at meta on the compose network: it now takes the address of meta's service web (http://${{meta.web.HOSTPORT}}), resolved on the node
 # - studio: SUPABASE_URL pointed at api-gw on the compose network: it now takes the address of api-gw's service web (http://${{api-gw.web.HOSTPORT}}), resolved on the node
-# - storage: depends on imgproxy, which has no port (nothing registers it to wait for): dropped
 # - volume ./volumes/functions is mounted by the apps functions, studio: flotila shares a volume only between services of one app, so each app gets its own empty volume
 # - volume ./volumes/storage is mounted by the apps imgproxy, storage: flotila shares a volume only between services of one app, so each app gets its own empty volume
 # - placeholders ${ADDITIONAL_REDIRECT_URLS}, ${ANON_KEY}, ${API_EXTERNAL_URL}, ${DASHBOARD_PASSWORD}, ${DASHBOARD_USERNAME}, ${DISABLE_SIGNUP}, ${ENABLE_ANONYMOUS_USERS}, ${ENABLE_EMAIL_AUTOCONFIRM}, ${ENABLE_EMAIL_SIGNUP}, ${ENABLE_PHONE_AUTOCONFIRM}, ${ENABLE_PHONE_SIGNUP}, ${FUNCTIONS_VERIFY_JWT}, ${GLOBAL_S3_BUCKET}, ${IMGPROXY_AUTO_WEBP}, ${JWT_EXPIRY}, ${JWT_SECRET}, ${MAILER_URLPATHS_CONFIRMATION}, ${MAILER_URLPATHS_EMAIL_CHANGE}, ${MAILER_URLPATHS_INVITE}, ${MAILER_URLPATHS_RECOVERY}, ${OPENAI_API_KEY}, ${PGRST_DB_SCHEMAS}, ${PG_META_CRYPTO_KEY}, ${POOLER_DB_POOL_SIZE}, ${POOLER_DEFAULT_POOL_SIZE}, ${POOLER_MAX_CLIENT_CONN}, ${POOLER_PROXY_PORT_TRANSACTION}, ${POOLER_TENANT_ID}, ${POSTGRES_DB}, ${POSTGRES_HOST}, ${POSTGRES_PASSWORD}, ${POSTGRES_PORT}, ${REGION}, ${S3_PROTOCOL_ACCESS_KEY_ID}, ${S3_PROTOCOL_ACCESS_KEY_SECRET}, ${SECRET_KEY_BASE}, ${SERVICE_ROLE_KEY}, ${SITE_URL}, ${SMTP_ADMIN_EMAIL}, ${SMTP_HOST}, ${SMTP_PASS}, ${SMTP_PORT}, ${SMTP_SENDER_NAME}, ${SMTP_USER}, ${STORAGE_TENANT_ID}, ${STUDIO_DEFAULT_ORGANIZATION}, ${STUDIO_DEFAULT_PROJECT}, ${SUPABASE_PUBLIC_URL}, ${SUPABASE_PUBLISHABLE_KEY}, ${SUPABASE_SECRET_KEY}, ${VAULT_ENC_KEY}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
@@ -204,7 +205,8 @@ environments:
               interval: 5s
               timeout: 2.5s
               type: command
-            name: imgproxy
+            name: web
+            port: 5001
             volumes:
               - name: storage
                 path: /var/lib/storage
@@ -235,7 +237,8 @@ environments:
               interval: 5s
               timeout: 2.5s
               type: command
-            name: meta
+            name: web
+            port: 8080
       realtime:
         databases:
           - db: db
@@ -319,7 +322,7 @@ environments:
           FILE_SIZE_LIMIT: "52428800"
           FILE_STORAGE_BACKEND_PATH: /var/lib/storage
           GLOBAL_S3_BUCKET: ${GLOBAL_S3_BUCKET}
-          IMGPROXY_URL: http://imgproxy:5001
+          IMGPROXY_URL: http://${{imgproxy.web.HOSTPORT}}
           REGION: ${REGION}
           REQUEST_ALLOW_X_FORWARDED_PATH: "true"
           S3_PROTOCOL_ACCESS_KEY_ID: ${S3_PROTOCOL_ACCESS_KEY_ID}
@@ -333,6 +336,9 @@ environments:
         services:
           - depends_on:
               - database: db
+              - app: imgproxy
+                condition: started
+                service: web
             health:
               command:
                 - wget
@@ -371,7 +377,7 @@ environments:
           POSTGRES_HOST: ${POSTGRES_HOST}
           POSTGRES_PORT: ${POSTGRES_PORT}
           SNIPPETS_MANAGEMENT_FOLDER: /app/snippets
-          STUDIO_PG_META_URL: http://meta:8080
+          STUDIO_PG_META_URL: http://${{meta.web.HOSTPORT}}
           SUPABASE_ANON_KEY: ${ANON_KEY}
           SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
           SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}

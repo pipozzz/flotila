@@ -481,11 +481,15 @@ func TestAppRefsInternal(t *testing.T) {
       WS: ws://backend/socket
       OTHER_PORT: http://backend:9100
       JOBS: http://jobs:8000
+      WORKER: http://worker/run
   backend:
     image: ghcr.io/acme/backend:1.0
     ports: ["9000"]
   jobs:
     image: ghcr.io/acme/jobs:1.0
+    depends_on: [worker]
+  worker:
+    image: ghcr.io/acme/worker:1.0
 `
 	pf, warns, err := Convert([]byte(src), "p", "production")
 	if err != nil {
@@ -498,17 +502,26 @@ func TestAppRefsInternal(t *testing.T) {
 		"BACKEND_URL":  "http://${{backend.web.HOSTPORT}}/api",
 		"WS":           "ws://${{backend.web.HOSTPORT}}/socket",
 		"OTHER_PORT":   "http://${{backend.web.HOSTPORT}}",
-		"JOBS":         "http://jobs:8000",
+		"JOBS":         "http://${{jobs.web.HOSTPORT}}",
+		"WORKER":       "http://worker/run",
 	} {
 		if env[k] != want {
 			t.Errorf("%s = %v, want %s", k, env[k], want)
 		}
 	}
 	all := strings.Join(warns, "\n")
-	for _, w := range []string{"port 9100 of backend is not its service port 9000", "service jobs, which has no port in flotila"} {
+	for _, w := range []string{"port 9100 of backend is not its service port 9000",
+		"jobs: port 8000 taken from front's JOBS (the service has no ports): reachable inside the cluster only, with a TCP check",
+		"service worker, which has no port in flotila", "depends on worker, which has no port"} {
 		if !strings.Contains(all, w) {
 			t.Errorf("no warning %q in\n%s", w, all)
 		}
+	}
+	if ty := get(t, pf.Environments["production"].Apps["jobs"], "services", 0, "health", "type"); ty != "tcp" {
+		t.Errorf("inferred port's check %v, want tcp", ty)
+	}
+	if strings.Contains(all, "jobs: no domain") {
+		t.Errorf("an internal service gets no domain warning:\n%s", all)
 	}
 }
 
