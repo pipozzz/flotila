@@ -13,6 +13,55 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-25
+
+From your laptop to the cluster with less friction: run local code
+against the app's databases, understand why a build failed, turn any
+form into code, and trim API tokens to what they use.
+
+### Breaking / action needed
+
+- None. The new `POST /api/as-code` changes nothing and works in
+  read-only mode.
+
+### Added
+
+- `flotila dev [-a APP] [-role] [-ttl] [-env-file] -- CMD`: runs a local
+  command with the app's linked postgres, mysql and mariadb databases
+  tunnelled to local ports under temporary credentials (readonly by
+  default, access policy reasons and grants as for `db connect`), the
+  link variables pointing at them; tunnels closed and credentials revoked
+  on exit or a signal; other kinds skipped with the reason; a "Develop
+  locally" hint on the app's Databases card (#787).
+- Build failure explanations: `GET /api/apps/{id}/builds/{build}/explain`
+  classifies a failed build (missing Dockerfile, Railpack detection, git
+  clone, missing QEMU platform, build secret, disk full, out of memory,
+  registry push, base image pull, dependency install, compile error,
+  timeout, repo config, not started, node lost) with a hint, a docs link
+  and the matching log lines (masked, `logs` scope); a card above the
+  failed build's log, one line in `build_failed` notifications,
+  `flotila deploy -wait`, the new `flotila builds [BUILD]` and the MCP
+  tool `build_explain` (#788).
+- Show as code: `POST /api/as-code` renders a saved app, database or
+  project, or the unsaved body of the app, database, project, env group,
+  alert rule and uptime check forms, as a `flotila.yaml` fragment (with
+  the project's settings so `apply` without `-prune` changes only that
+  record), CLI commands, `curl` with `$FLOTILA_TOKEN` and a Terraform
+  resource; secret values are never printed (`${NAME}` placeholders,
+  `null` = keep, `<set me>`, sensitive variables); "Show as code" in the
+  six forms and on the app and database pages (#789).
+- API token scope right-sizing: each token's and CI rule's used scopes
+  and projects recorded (no paths or bodies) in `flotila/token-usage/`,
+  `GET /api/tokens/{id}/usage`, used vs granted on the token lists and
+  `suggested_scopes`/`suggested_projects` after 14 days; `PATCH
+  .../tokens/{id}` only narrows (audited); "Narrow to used" in the UI,
+  `flotila tokens usage|narrow` (#791).
+
+### Changed
+
+- The `flotila-hello` image's OCI title and description are its own
+  instead of the repository's (#802).
+
 ## [0.50.1] - 2026-12-25
 
 A small follow-up: SCIM can no longer lock everyone out, the demo app is
