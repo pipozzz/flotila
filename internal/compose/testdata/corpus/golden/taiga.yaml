@@ -1,0 +1,151 @@
+# warnings:
+# - taiga-async-rabbitmq: environment RABBITMQ_DEFAULT_PASS, RABBITMQ_DEFAULT_USER, RABBITMQ_DEFAULT_VHOST, RABBITMQ_ERLANG_COOKIE dropped: flotila sets up the database (user "app", database "taiga-async-rabbitmq", its own password)
+# - taiga-async-rabbitmq: data in taiga-async-rabbitmq-data is not migrated: the flotila rabbitmq starts empty (queues start empty; export the definitions from the old management UI and import them in the new one)
+# - taiga-db: data in taiga-db-data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - taiga-events-rabbitmq: environment RABBITMQ_DEFAULT_PASS, RABBITMQ_DEFAULT_USER, RABBITMQ_DEFAULT_VHOST, RABBITMQ_ERLANG_COOKIE dropped: flotila sets up the database (user "app", database "taiga-events-rabbitmq", its own password)
+# - taiga-events-rabbitmq: data in taiga-events-rabbitmq-data is not migrated: the flotila rabbitmq starts empty (queues start empty; export the definitions from the old management UI and import them in the new one)
+# - taiga-async: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - taiga-async: RABBITMQ_PASS matches several databases (taiga-async-rabbitmq, taiga-events-rabbitmq): linked to taiga-async-rabbitmq
+# - taiga-async: RABBITMQ_USER matches several databases (taiga-async-rabbitmq, taiga-events-rabbitmq): linked to taiga-async-rabbitmq
+# - taiga-async: POSTGRES_HOST: the database's port is not fixed in flotila (not 5432), so the link also sets POSTGRES_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - taiga-async: depends on taiga-events-rabbitmq, but no env variable points at it: linked as RABBITMQ_URL (check the app reads that)
+# - taiga-back: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - taiga-back: RABBITMQ_PASS matches several databases (taiga-async-rabbitmq, taiga-events-rabbitmq): linked to taiga-async-rabbitmq
+# - taiga-back: RABBITMQ_USER matches several databases (taiga-async-rabbitmq, taiga-events-rabbitmq): linked to taiga-async-rabbitmq
+# - taiga-back: POSTGRES_HOST: the database's port is not fixed in flotila (not 5432), so the link also sets POSTGRES_PORT; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)
+# - taiga-back: depends on taiga-events-rabbitmq, but no env variable points at it: linked as RABBITMQ_URL (check the app reads that)
+# - taiga-events: RABBITMQ_PASS matches several databases (taiga-async-rabbitmq, taiga-events-rabbitmq): linked to taiga-async-rabbitmq
+# - taiga-events: RABBITMQ_USER matches several databases (taiga-async-rabbitmq, taiga-events-rabbitmq): linked to taiga-async-rabbitmq
+# - taiga-events: depends on taiga-events-rabbitmq, but no env variable points at it: linked as RABBITMQ_URL (check the app reads that)
+# - taiga-gateway: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - taiga-gateway: bind mount ./taiga-gateway/taiga.conf:/etc/nginx/conf.d/default.conf dropped: files from the host do not exist in flotila (bake them into the image)
+# - taiga-gateway: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - taiga-async, taiga-back share the image and env: one app taiga-async with services taiga-async, taiga-back
+# - taiga-gateway: depends on taiga-front, which has no port (nothing registers it to wait for): dropped
+# - taiga-gateway: depends on taiga-back, which has no port (nothing registers it to wait for): dropped
+# - taiga-gateway: depends on taiga-events, which has no port (nothing registers it to wait for): dropped
+# - taiga-back: volume taiga-media-data: shared from service taiga-async of app taiga-async (one volume, both run on its node)
+# - taiga-back: volume taiga-static-data: shared from service taiga-async of app taiga-async (one volume, both run on its node)
+# - volume taiga-media-data is mounted by the apps taiga-async, taiga-gateway: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - volume taiga-static-data is mounted by the apps taiga-async, taiga-gateway: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - placeholders ${ATTACHMENTS_MAX_AGE}, ${EMAIL_BACKEND}, ${EMAIL_DEFAULT_FROM}, ${EMAIL_HOST}, ${EMAIL_HOST_PASSWORD}, ${EMAIL_HOST_USER}, ${EMAIL_PORT}, ${EMAIL_USE_SSL}, ${EMAIL_USE_TLS}, ${ENABLE_TELEMETRY}, ${POSTGRES_PASSWORD}, ${POSTGRES_USER}, ${RABBITMQ_ERLANG_COOKIE}, ${RABBITMQ_PASS}, ${RABBITMQ_USER}, ${RABBITMQ_VHOST}, ${SECRET_KEY}, ${SUBPATH}, ${TAIGA_DOMAIN}, ${TAIGA_SCHEME}, ${WEBSOCKETS_SCHEME}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first
+# flotila project taiga, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      taiga-async:
+        databases:
+          - db: taiga-async-rabbitmq
+            env_parts:
+              password: RABBITMQ_PASS
+              user: RABBITMQ_USER
+          - db: taiga-db
+            env_parts:
+              database: POSTGRES_DB
+              host: POSTGRES_HOST
+              password: POSTGRES_PASSWORD
+              port: POSTGRES_PORT
+              user: POSTGRES_USER
+          - db: taiga-events-rabbitmq
+            env: TAIGA_EVENTS_RABBITMQ_URL
+        env:
+          DEFAULT_FROM_EMAIL: ${EMAIL_DEFAULT_FROM}
+          EMAIL_BACKEND: django.core.mail.backends.${EMAIL_BACKEND}.EmailBackend
+          EMAIL_HOST: ${EMAIL_HOST}
+          EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD}
+          EMAIL_HOST_USER: ${EMAIL_HOST_USER}
+          EMAIL_PORT: ${EMAIL_PORT}
+          EMAIL_USE_SSL: ${EMAIL_USE_SSL}
+          EMAIL_USE_TLS: ${EMAIL_USE_TLS}
+          ENABLE_TELEMETRY: ${ENABLE_TELEMETRY}
+          TAIGA_SECRET_KEY: ${SECRET_KEY}
+          TAIGA_SITES_DOMAIN: ${TAIGA_DOMAIN}
+          TAIGA_SITES_SCHEME: ${TAIGA_SCHEME}
+          TAIGA_SUBPATH: ${SUBPATH}
+        image: taigaio/taiga-back:latest
+        services:
+          - depends_on:
+              - condition: started
+                database: taiga-async-rabbitmq
+              - database: taiga-db
+              - condition: started
+                database: taiga-events-rabbitmq
+            entrypoint:
+              - /taiga-back/docker/async_entrypoint.sh
+            name: taiga-async
+            volumes:
+              - name: taiga-static-data
+                path: /taiga-back/static
+                seed: true
+              - name: taiga-media-data
+                path: /taiga-back/media
+                seed: true
+          - depends_on:
+              - condition: started
+                database: taiga-async-rabbitmq
+              - database: taiga-db
+              - condition: started
+                database: taiga-events-rabbitmq
+            name: taiga-back
+            volumes:
+              - from: taiga-async
+                name: taiga-static-data
+                path: /taiga-back/static
+              - from: taiga-async
+                name: taiga-media-data
+                path: /taiga-back/media
+      taiga-events:
+        databases:
+          - db: taiga-async-rabbitmq
+            env_parts:
+              password: RABBITMQ_PASS
+              user: RABBITMQ_USER
+          - db: taiga-events-rabbitmq
+            env: TAIGA_EVENTS_RABBITMQ_URL
+        env:
+          TAIGA_SECRET_KEY: ${SECRET_KEY}
+        image: taigaio/taiga-events:latest
+        services:
+          - depends_on:
+              - condition: started
+                database: taiga-events-rabbitmq
+            name: taiga-events
+      taiga-front:
+        env:
+          TAIGA_SUBPATH: ${SUBPATH}
+          TAIGA_URL: ${TAIGA_SCHEME}://${TAIGA_DOMAIN}
+          TAIGA_WEBSOCKETS_URL: ${WEBSOCKETS_SCHEME}://${TAIGA_DOMAIN}
+        image: taigaio/taiga-front:latest
+        services:
+          - name: taiga-front
+      taiga-gateway:
+        image: nginx:1.19-alpine
+        services:
+          - name: web
+            port: 80
+            volumes:
+              - name: taiga-static-data
+                path: /taiga/static
+                seed: true
+              - name: taiga-media-data
+                path: /taiga/media
+                seed: true
+      taiga-protected:
+        env:
+          MAX_AGE: ${ATTACHMENTS_MAX_AGE}
+          SECRET_KEY: ${SECRET_KEY}
+        image: taigaio/taiga-protected:latest
+        services:
+          - name: taiga-protected
+    databases:
+      taiga-async-rabbitmq:
+        kind: rabbitmq
+        version: 3.8-management-alpine
+      taiga-db:
+        kind: postgres
+        version: "12.3"
+      taiga-events-rabbitmq:
+        kind: rabbitmq
+        version: 3.8-management-alpine
+project: taiga

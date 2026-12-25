@@ -1,0 +1,38 @@
+# warnings:
+# - media: flotila routes one HTTP port per service: 8096 is used; 8920, 7359-udp, 1900-udp added as extra_ports (reachable inside the cluster; give one tcp_port: auto to publish it at the edge)
+# - media: UDP ports 7359, 1900 published at the edge with udp_port: auto: a free edge port of 10000-10999, not the same number (clients must use the port the save picks)
+# - media: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - media: bind mounts /srv/media/config/, /srv/media/tv, /srv/media/movies became empty flotila volumes: copy the data in yourself
+# - media: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project flotila-media, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      media:
+        env:
+          PGID: "1000"
+          PUBLIC_URL: https://media.example.com
+          PUID: "1000"
+          TZ: Etc/UTC
+        image: ghcr.io/example/media-server:10.10.7
+        services:
+          - extra_ports:
+              - name: port-8920
+                port: 8920
+              - name: port-7359-udp
+                port: 7359
+                udp_port: auto
+              - name: port-1900-udp
+                port: 1900
+                udp_port: auto
+            name: web
+            port: 8096
+            volumes:
+              - name: config
+                path: /config
+              - name: tv
+                path: /data/tvshows
+              - name: movies
+                path: /data/movies
+project: flotila-media

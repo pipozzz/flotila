@@ -1,0 +1,212 @@
+# Written for flotila (Apache-2.0): the shapes of larger self-hosted stacks
+# in one file: a shared service block whose database user is a role the
+# database's init script makes, memcached, an inline config, optional
+# command arguments, a Postgres image with VectorChord, host files, a
+# multi-line env value and a locally built image with a name.
+x-shared:
+  app-service: &app-service
+    environment: &app-environment
+      MEMCACHE_SERVERS: ${MEMCACHE_SERVERS:-memcached:11211}
+      POSTGRESQL_DB: ${POSTGRES_DB:-helpdesk_production}
+      POSTGRESQL_HOST: ${POSTGRES_HOST:-postgresql}
+      POSTGRESQL_USER: ${POSTGRES_USER:-helpdesk}
+      POSTGRESQL_PASS: ${POSTGRES_PASS:-helpdesk}
+      POSTGRESQL_PORT: ${POSTGRES_PORT:-5432}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      TZ: "${TZ:-Europe/Bratislava}"
+      VIRTUAL_HOST:
+      VIRTUAL_PORT:
+    image: ${IMAGE_REPO:-ghcr.io/example/helpdesk}:${VERSION:-3.2.1}
+    init: true
+    restart: ${RESTART:-always}
+    volumes:
+      - backup:/var/tmp/helpdesk:ro
+      - storage:/opt/helpdesk/storage
+    networks:
+      - backend
+    depends_on:
+      memcached:
+        condition: service_healthy
+      postgresql:
+        condition: service_healthy
+        restart: true
+      redis:
+        condition: service_healthy
+
+services:
+  backup:
+    <<: *app-service
+    command: ["helpdesk-backup"]
+    volumes:
+      - backup:/var/tmp/helpdesk
+      - storage:/opt/helpdesk/storage
+    user: 0:0
+
+  init:
+    <<: *app-service
+    command: ["helpdesk-init"]
+    restart: on-failure
+    user: 0:0
+
+  nginx:
+    <<: *app-service
+    command: ["helpdesk-nginx"]
+    init: false
+    networks:
+      - backend
+      - frontend
+    expose:
+      - "${NGINX_PORT:-8080}"
+    ports:
+      - "${NGINX_EXPOSE_PORT:-8080}:${NGINX_PORT:-8080}"
+    depends_on:
+      railsserver:
+        condition: service_healthy
+
+  railsserver:
+    <<: *app-service
+    command: ["helpdesk-railsserver"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:3000"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+  scheduler:
+    <<: *app-service
+    command: ["helpdesk-scheduler"]
+
+  memcached:
+    command: memcached -m 256M
+    image: memcached:${MEMCACHE_VERSION:-1.6.39-alpine}
+    restart: ${RESTART:-always}
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "11211"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgresql:
+    command: >-
+      postgres
+      -c max_connections=${POSTGRES_MAX_CONNECTIONS:-200}
+      ${POSTGRES_SHARED_BUFFERS:+-c shared_buffers=${POSTGRES_SHARED_BUFFERS}}
+      ${POSTGRES_WORK_MEM:+-c work_mem=${POSTGRES_WORK_MEM}}
+    shm_size: ${POSTGRES_SHM_SIZE:-64mb}
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASS:-${POSTGRES_PASS:-helpdesk}}
+      APP_DB: ${POSTGRES_DB:-helpdesk_production}
+      APP_DB_USER: ${POSTGRES_USER:-helpdesk}
+      APP_DB_PASS: ${POSTGRES_PASS:-helpdesk}
+    image: postgres:${POSTGRES_VERSION:-17.6-alpine}
+    restart: ${RESTART:-always}
+    networks:
+      - backend
+    volumes:
+      - postgresql-data:/var/lib/postgresql/data
+    configs:
+      - source: postgresql-initdb
+        target: /docker-entrypoint-initdb.d/10-create-role.sh
+        mode: 0555
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${APP_DB_USER} -d $${APP_DB}"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  redis:
+    image: redis:${REDIS_VERSION:-8.2-alpine}
+    restart: ${RESTART:-always}
+    networks:
+      - backend
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  search:
+    image: getmeili/meilisearch:v1.15
+    networks:
+      - backend
+    volumes:
+      - ./meili_data:/meili_data
+
+  photos:
+    image: ghcr.io/example/photos-server:${PHOTOS_VERSION:-release}
+    volumes:
+      - ${UPLOAD_LOCATION}:/data
+      - ./cache:/cache
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      PHOTOS_CONFIG: |
+        db:
+          port: 5432
+        check_tables: true
+    ports:
+      - "2283:2283"
+    networks:
+      - backend
+    depends_on:
+      - photos-db
+      - search
+    healthcheck:
+      disable: false
+
+  photos-db:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_DB: ${DB_DATABASE_NAME}
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    volumes:
+      - ${DB_DATA_LOCATION}:/var/lib/postgresql
+    shm_size: 128mb
+    networks:
+      - backend
+    healthcheck:
+      disable: false
+
+  docs:
+    container_name: docs
+    image: docs:dev
+    build:
+      context: ../
+      target: production
+      dockerfile: ./docker/Dockerfile
+    ports:
+      - 9091:9000
+    environment:
+      APP_URL: 'http://localhost:9091'
+    networks:
+      - frontend
+
+configs:
+  postgresql-initdb:
+    content: |
+      #!/bin/bash
+      set -o errexit
+      psql -v ON_ERROR_STOP=1 -U "$${POSTGRES_USER}" \
+           -v role="$${APP_DB_USER}" -v pass="$${APP_DB_PASS}" -v db="$${APP_DB}" <<'EOSQL'
+      CREATE ROLE :"role" LOGIN PASSWORD :'pass';
+      CREATE DATABASE :"db" OWNER :"role";
+      EOSQL
+
+networks:
+  backend:
+    internal: true
+  frontend:
+
+volumes:
+  backup:
+  storage:
+  postgresql-data:
+  redis-data:

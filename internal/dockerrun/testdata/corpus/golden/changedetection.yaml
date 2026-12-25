@@ -1,0 +1,19 @@
+# warnings:
+# - changedetection.io: named changedetection-io in flotila
+# - changedetection.io: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - changedetection.io: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project changedetection, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      changedetection-io:
+        image: docker.io/dgtlmoon/changedetection.io
+        services:
+          - name: web
+            port: 5000
+            volumes:
+              - name: datastore-volume
+                path: /datastore
+                seed: true
+project: changedetection

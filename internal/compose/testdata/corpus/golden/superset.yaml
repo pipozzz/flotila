@@ -1,0 +1,136 @@
+# warnings:
+# - db: env_file docker/.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - superset: env_file docker/.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - superset-init: env_file docker/.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - superset-worker: env_file docker/.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - superset-worker-beat: env_file docker/.env not read: add its variables to env (flotila import compose in a terminal reads it; in the UI upload it)
+# - db: init scripts in /docker-entrypoint-initdb.d do not run: create the schema from the app or restore a dump
+# - db: data in db_home is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: data in redis is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - superset: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - superset: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - superset: user root dropped: user: not root (an image that runs as root does so without user)
+# - superset: bind mounts ./docker became empty flotila volumes: copy the data in yourself
+# - superset: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - superset-init: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - superset-init: user root dropped: user: not root (an image that runs as root does so without user)
+# - superset-init: bind mounts ./docker became empty flotila volumes: copy the data in yourself
+# - superset-init: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - superset-init: depends on db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - superset-init: depends on redis, but no env variable points at it: linked as REDIS_URL (check the app reads that)
+# - superset-websocket: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - superset-websocket: profiles [websocket] ignored: the service is converted
+# - superset-websocket: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - superset-websocket: flotila's redis needs a password: the app gets it from REDIS_URL or from env_parts.password, not from the host/port it used
+# - superset-worker: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - superset-worker: user root dropped: user: not root (an image that runs as root does so without user)
+# - superset-worker: bind mounts ./docker became empty flotila volumes: copy the data in yourself
+# - superset-worker: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - superset-worker-beat: build: . cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - superset-worker-beat: user root dropped: user: not root (an image that runs as root does so without user)
+# - superset-worker-beat: bind mounts ./docker became empty flotila volumes: copy the data in yourself
+# - superset-worker-beat: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - superset-init: others wait for it to finish, but it has no image to run as an init task: it stays a service with count 0
+# - superset, superset-worker, superset-worker-beat share the image and env: one app superset with services web, superset-worker, superset-worker-beat
+# - superset-worker: volume ./docker: shared from service web of app superset (one volume, both run on its node)
+# - superset-worker: volume superset_home: shared from service web of app superset (one volume, both run on its node)
+# - superset-worker-beat: volume ./docker: shared from service web of app superset (one volume, both run on its node)
+# - superset-worker-beat: volume superset_home: shared from service web of app superset (one volume, both run on its node)
+# - volume ./docker is mounted by the apps superset, superset-init: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# - volume superset_home is mounted by the apps superset, superset-init: flotila shares a volume only between services of one app, so each app gets its own empty volume
+# flotila project superset, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      superset:
+        image: ""
+        services:
+          - command:
+              - /app/docker/docker-bootstrap.sh
+              - app-gunicorn
+            name: web
+            port: 8088
+            volumes:
+              - name: docker
+                path: /app/docker
+              - name: superset-home
+                path: /app/superset_home
+                seed: true
+          - command:
+              - /app/docker/docker-bootstrap.sh
+              - worker
+            health:
+              command:
+                - /bin/sh
+                - -c
+                - celery -A superset.tasks.celery_app:app inspect ping -d celery@$HOSTNAME
+              type: command
+            name: superset-worker
+            volumes:
+              - from: web
+                name: docker
+                path: /app/docker
+              - from: web
+                name: superset-home
+                path: /app/superset_home
+          - command:
+              - /app/docker/docker-bootstrap.sh
+              - beat
+            name: superset-worker-beat
+            volumes:
+              - from: web
+                name: docker
+                path: /app/docker
+              - from: web
+                name: superset-home
+                path: /app/superset_home
+      superset-init:
+        databases:
+          - db: db
+          - db: redis
+        image: ""
+        services:
+          - command:
+              - /app/docker/docker-init.sh
+            count: 0
+            depends_on:
+              - condition: started
+                database: db
+              - condition: started
+                database: redis
+            name: superset-init
+            volumes:
+              - name: docker
+                path: /app/docker
+              - name: superset-home
+                path: /app/superset_home
+                seed: true
+      superset-websocket:
+        databases:
+          - db: redis
+            env_parts:
+              host: REDIS_HOST
+              port: REDIS_PORT
+        env:
+          JWT_SECRET: dev-only-websocket-secret-change-me!
+          PORT: "8080"
+          PREVIOUS_JWT_SECRET: ""
+        image: ""
+        services:
+          - command:
+              - /app/docker/entrypoints/run-websocket.sh
+            depends_on:
+              - condition: started
+                database: redis
+            health_path: /health
+            name: web
+            port: 8080
+    databases:
+      db:
+        kind: postgres
+        version: "17"
+      redis:
+        kind: redis
+        version: "7"
+project: superset

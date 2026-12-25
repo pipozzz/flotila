@@ -1,0 +1,49 @@
+# warnings:
+# - postgres: data in db_data is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - data-connector-agent: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - data-connector-agent: healthcheck timeout 10s: flotila's must be shorter than the interval, 2.5s is used
+# - data-connector-agent: healthcheck: an instance is restarted after 5 failed checks in a row (Docker only marks it unhealthy)
+# - graphql-engine: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - graphql-engine: HASURA_GRAPHQL_METADATA_DEFAULTS pointed at data-connector-agent on the compose network: it now takes the address of data-connector-agent's service web ({"backend_configs":{"dataconnector":{"athena":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/athena"},"mariadb":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/mariadb"},"mysql":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/mysql"},"oracle":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/oracle"},"snowflake":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/snowflake"}}}}), resolved on the node
+# flotila project hasura, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      data-connector-agent:
+        env:
+          QUARKUS_LOG_LEVEL: ERROR
+          QUARKUS_OPENTELEMETRY_ENABLED: "false"
+        image: hasura/graphql-data-connector:v2.51.10
+        services:
+          - health:
+              failures: 5
+              grace: 5s
+              interval: 5s
+              timeout: 2.5s
+            health_path: /api/v1/athena/health
+            name: web
+            port: 8081
+      graphql-engine:
+        databases:
+          - db: postgres
+            env: HASURA_GRAPHQL_METADATA_DATABASE_URL
+          - db: postgres
+            env: PG_DATABASE_URL
+        env:
+          HASURA_GRAPHQL_DEV_MODE: "true"
+          HASURA_GRAPHQL_ENABLED_LOG_TYPES: startup, http-log, webhook-log, websocket-log, query-log
+          HASURA_GRAPHQL_ENABLE_CONSOLE: "true"
+          HASURA_GRAPHQL_METADATA_DEFAULTS: '{"backend_configs":{"dataconnector":{"athena":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/athena"},"mariadb":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/mariadb"},"mysql":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/mysql"},"oracle":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/oracle"},"snowflake":{"uri":"http://${{data-connector-agent.web.HOSTPORT}}/api/v1/snowflake"}}}}'
+        image: hasura/graphql-engine:v2.51.10
+        services:
+          - depends_on:
+              - app: data-connector-agent
+                service: web
+            name: web
+            port: 8080
+    databases:
+      postgres:
+        kind: postgres
+        version: "15"
+project: hasura

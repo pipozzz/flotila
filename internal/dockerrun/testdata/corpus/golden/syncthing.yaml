@@ -1,0 +1,19 @@
+# warnings:
+# - --network dropped: services reach each other by their addresses (${{app.HOSTPORT}})
+# - syncthing: bind mounts /wherever/st-sync became empty flotila volumes: copy the data in yourself
+# - syncthing: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# flotila project syncthing, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      syncthing:
+        env:
+          STGUIADDRESS: ""
+        image: syncthing/syncthing:latest
+        services:
+          - name: syncthing
+            volumes:
+              - name: st-sync
+                path: /var/syncthing
+project: syncthing

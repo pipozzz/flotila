@@ -1,0 +1,86 @@
+# warnings:
+# - db: data in db-data, ./healthchecks is not migrated: the flotila postgres starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - redis: data in ./healthchecks is not migrated: the flotila redis starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)
+# - result: build: ./result cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - result: flotila routes one HTTP port per service: 80 is used, 9229 dropped
+# - result: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - result: bind mounts ./result became empty flotila volumes: copy the data in yourself
+# - result: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - result: depends on db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - seed: build: ./seed-data cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - seed: profiles [seed] ignored: the service is converted
+# - vote: build: ./vote cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - vote: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
+# - vote: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
+# - vote: bind mounts ./vote became empty flotila volumes: copy the data in yourself
+# - vote: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
+# - vote: depends on redis, but no env variable points at it: linked as REDIS_URL (check the app reads that)
+# - worker: build: ./worker cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then
+# - worker: depends on db, but no env variable points at it: linked as DATABASE_URL (check the app reads that)
+# - worker: depends on redis, but no env variable points at it: linked as REDIS_URL (check the app reads that)
+# - seed: restart: no (a one-off task?): flotila restarts services that exit, so it gets count 0 (not running): no other service shares its image, env and links, so it is no app's release command; run it with flotila run, as an init task or as the release command
+# flotila project voting, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      result:
+        databases:
+          - db: db
+        image: ""
+        services:
+          - depends_on:
+              - database: db
+            entrypoint:
+              - nodemon
+              - --inspect=0.0.0.0
+              - server.js
+            name: web
+            port: 80
+            volumes:
+              - name: result
+                path: /usr/local/app
+      seed:
+        image: ""
+        services:
+          - count: 0
+            depends_on:
+              - app: vote
+                service: web
+            name: seed
+      vote:
+        databases:
+          - db: redis
+        image: ""
+        services:
+          - depends_on:
+              - database: redis
+            health:
+              failures: 3
+              grace: 10s
+              interval: 15s
+              timeout: 5s
+            health_path: /
+            name: web
+            port: 80
+            volumes:
+              - name: vote
+                path: /usr/local/app
+      worker:
+        databases:
+          - db: db
+          - db: redis
+        image: ""
+        services:
+          - depends_on:
+              - database: db
+              - database: redis
+            name: worker
+    databases:
+      db:
+        kind: postgres
+        version: 15-alpine
+      redis:
+        kind: redis
+        version: alpine
+project: voting

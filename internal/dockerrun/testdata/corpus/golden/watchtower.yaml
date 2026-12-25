@@ -1,0 +1,12 @@
+# warnings:
+# - watchtower: the Docker socket is not available in flotila: dropped
+# flotila project watchtower, converted from docker-compose: read the warnings,
+# then flotila plan / flotila apply.
+environments:
+  production:
+    apps:
+      watchtower:
+        image: containrrr/watchtower
+        services:
+          - name: watchtower
+project: watchtower
