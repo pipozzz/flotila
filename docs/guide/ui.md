@@ -91,6 +91,40 @@ Recent items stay in this browser (local storage): they change with every
 page, which is not worth a write to the cluster each time. **Clear recent
 items** in the palette forgets them.
 
+## List views
+
+An environment's **List** (the Map/List switch at the top) is a table of
+its apps and databases that you shape:
+
+- **Columns**: Type, Status, Instances, Domains / node, Labels,
+  Image / commit, CPU and Memory (used now / reserved, from live usage),
+  Cost / month (the estimate of what it reserves, with prices set under
+  Project settings → Cost), Last deploy and Environment. CPU, memory and
+  cost are read only while such a column shows (or the list is sorted by
+  it).
+- **Sorting**: click a column's header; again for the other way. Apps come
+  before databases, rows without a value last. Sorted by Status, the
+  worst state comes first.
+- **Grouping**: by status, by environment or by the value of a label (each
+  label key of the apps is offered), with the count of each group.
+- **Scope**: this environment, or **All environments** of the project at
+  once (each row then names its environment).
+- **Filter**: words that must all appear in the name, a domain, the image,
+  the environment or a label (`tier=web`).
+
+The view is in the address
+(`#/p/shop/production?view=list&cols=status,cpu,cost&sort=-cost&group=label:tier&scope=project&q=api`),
+so a link opens the same list, and the environment tabs keep it.
+**Save view…** keeps the current view under a name for your account
+(`views` in `GET/PUT /api/me/prefs`, next to your pins; at most 20): the
+view menu opens it on any environment's list, in any browser, and marks it
+*(changed)* once you change it, to save again or as a new view. Signed in
+with the install token, saved views stay in the browser.
+
+The checkboxes of the bulk actions work in every view: *Select every app*
+takes the apps the filter shows, across groups and environments. With
+many apps the list shows 50 rows at a time (*Show more*, *Show all*).
+
 ## Inbox
 
 The bell at the right of the header is your inbox: its name says how many
@@ -327,7 +361,7 @@ The UI stays quick with hundreds of apps and databases:
   longer reads the whole fleet once per project. The app list carries each
   app's database links, so an environment's map needs no request per app.
 - **Long tables show 50 rows** with *Show more* and *Show all* (the
-  Security page's apps and licenses), and their filters apply after a
+  Security page's apps and licenses, an environment's [list](#list-views)), and their filters apply after a
   short pause in typing. The Overview lists the first 8 things that need
   attention, the worst first, with *Show all*.
 - **Events** page back 50 at a time, and the **command palette** searches

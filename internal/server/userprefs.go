@@ -17,7 +17,9 @@ import (
 // databases, projects, environments, dashboards and saved log searches,
 // shown at the top of the sidebar and in the command palette, following
 // the user across browsers (flotila/user-prefs/<user>, store/userprefs.go).
-// Recently opened items stay in the browser.
+// Recently opened items stay in the browser. Saved views of the app lists
+// (#752) are in the same record: columns, sort, grouping, scope and filter,
+// checked here against the lists' columns (listViewColumns).
 //
 // What a user sees can change after they pinned something: a pin of a
 // project they no longer see is left out of GET (not deleted, it comes
@@ -57,15 +59,19 @@ func pinVisible(id identity, p store.Pin) bool {
 }
 
 func (s *Server) prefsView(id identity, p *store.UserPrefs, idx uint64) userPrefsView {
-	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins)}, Version: idx, Available: true,
-		Limits: map[string]int{"pins": store.UserPinsMax}}
+	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views}, Version: idx, Available: true,
+		Limits: prefsLimits()}
+}
+
+func prefsLimits() map[string]int {
+	return map[string]int{"pins": store.UserPinsMax, "views": store.UserViewsMax}
 }
 
 // getUserPrefs: GET /api/me/prefs.
 func (s *Server) getUserPrefs(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
 	if id.Via != "session" && id.Via != "token" {
-		writeJSON(w, userPrefsView{UserPrefs: &store.UserPrefs{Pins: []store.Pin{}}, Limits: map[string]int{"pins": store.UserPinsMax}})
+		writeJSON(w, userPrefsView{UserPrefs: &store.UserPrefs{Pins: []store.Pin{}, Views: []store.ListView{}}, Limits: prefsLimits()})
 		return
 	}
 	p, idx, err := s.store.UserPrefsOf(id.Name)
@@ -76,7 +82,7 @@ func (s *Server) getUserPrefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.prefsView(id, p, idx))
 }
 
-// putUserPrefs: PUT /api/me/prefs {"pins","version"}. Omitted fields keep
+// putUserPrefs: PUT /api/me/prefs {"pins","views","version"}. Omitted fields keep
 // their stored values; version (from GET) makes the write fail with 409
 // when the record moved since.
 func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
@@ -85,8 +91,9 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Pins    *[]store.Pin `json:"pins"`
-		Version uint64       `json:"version"`
+		Pins    *[]store.Pin      `json:"pins"`
+		Views   *[]store.ListView `json:"views"`
+		Version uint64            `json:"version"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -94,6 +101,13 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 	}
 	id := who(r)
 	p, idx, err := s.store.UpdateUserPrefs(user, body.Version, func(cur *store.UserPrefs) error {
+		if body.Views != nil {
+			views, err := checkViews(*body.Views, cur.Views)
+			if err != nil {
+				return err
+			}
+			cur.Views = views
+		}
 		if body.Pins == nil {
 			return nil
 		}
@@ -245,4 +259,98 @@ func notFoundOr(err error, errNo pinMissing) error {
 		return errNo
 	}
 	return err
+}
+
+// listViewColumns: the columns of the app lists a saved view may show and
+// sort by (web/src/lib/listviews.js has the same list).
+var listViewColumns = []string{"type", "status", "instances", "domains", "labels", "image", "cpu", "memory", "cost", "deployed", "environment"}
+
+var (
+	viewIDRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	viewLabelKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,62}$`)
+)
+
+const (
+	viewNameMax   = 60
+	viewFilterMax = 100
+)
+
+// checkViews checks the saved views a user sends; a view whose settings
+// did not change keeps its time.
+func checkViews(in, stored []store.ListView) ([]store.ListView, error) {
+	bad := func(format string, a ...any) error {
+		return fmt.Errorf("%w: "+format, append([]any{store.ErrPrefsInvalid}, a...)...)
+	}
+	if len(in) > store.UserViewsMax {
+		return nil, bad("at most %d saved views", store.UserViewsMax)
+	}
+	old := map[string]store.ListView{}
+	for _, v := range stored {
+		old[v.ID] = v
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	ids, names := map[string]bool{}, map[string]bool{}
+	out := []store.ListView{}
+	for i, v := range in {
+		at := fmt.Sprintf("view %d", i+1)
+		if !viewIDRe.MatchString(v.ID) {
+			return nil, bad("%s: id %q: lowercase letters, digits and -, at most 40", at, v.ID)
+		}
+		if ids[v.ID] {
+			return nil, bad("%s: id %q twice", at, v.ID)
+		}
+		ids[v.ID] = true
+		v.Name = strings.TrimSpace(v.Name)
+		if v.Name == "" || len([]rune(v.Name)) > viewNameMax || strings.ContainsAny(v.Name, "\x00\r\n\t") {
+			return nil, bad("%s: name: one line of 1-%d characters", at, viewNameMax)
+		}
+		if names[strings.ToLower(v.Name)] {
+			return nil, bad("%s: name %q twice", at, v.Name)
+		}
+		names[strings.ToLower(v.Name)] = true
+		cols := []string{}
+		for _, c := range v.Columns {
+			if !slices.Contains(listViewColumns, c) {
+				return nil, bad("%s: column %q: one of %s", at, c, strings.Join(listViewColumns, ", "))
+			}
+			if !slices.Contains(cols, c) {
+				cols = append(cols, c)
+			}
+		}
+		v.Columns = cols
+		if v.Sort != "" && v.Sort != "name" && !slices.Contains(listViewColumns, v.Sort) {
+			return nil, bad("%s: sort %q: name or a column", at, v.Sort)
+		}
+		if v.Sort == "name" {
+			v.Sort = ""
+		}
+		switch {
+		case v.Group == "", v.Group == "status", v.Group == "environment":
+		case strings.HasPrefix(v.Group, "label:") && viewLabelKeyRe.MatchString(strings.TrimPrefix(v.Group, "label:")):
+		default:
+			return nil, bad("%s: group %q: status, environment or label:<key>", at, v.Group)
+		}
+		if v.Scope != "" && v.Scope != "project" {
+			return nil, bad("%s: scope %q: empty (the environment) or project", at, v.Scope)
+		}
+		v.Filter = strings.TrimSpace(v.Filter)
+		if len([]rune(v.Filter)) > viewFilterMax || strings.ContainsAny(v.Filter, "\x00\r\n") {
+			return nil, bad("%s: filter: one line of at most %d characters", at, viewFilterMax)
+		}
+		v.At = now
+		if o, ok := old[v.ID]; ok {
+			o2 := v
+			o2.At = o.At
+			if viewsEqual(o, o2) {
+				v.At = o.At
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func viewsEqual(a, b store.ListView) bool {
+	return a.ID == b.ID && a.Name == b.Name && slices.Equal(a.Columns, b.Columns) && a.Sort == b.Sort && a.Desc == b.Desc &&
+		a.Group == b.Group && a.Scope == b.Scope && a.Filter == b.Filter && a.At.Equal(b.At)
 }

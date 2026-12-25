@@ -820,6 +820,9 @@ type appSummary struct {
 	FromApp string `json:"from_app,omitempty"`
 	// Databases: the app's links (database ID and env name).
 	Databases []appLink `json:"databases,omitempty"`
+	// DeployedAt: when the app's job was last submitted (its last deploy;
+	// the lists' "Last deploy" column, #752).
+	DeployedAt *time.Time `json:"deployed_at,omitempty"`
 }
 
 type svcSummary struct {
@@ -899,6 +902,10 @@ func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appS
 	readJob := func() {
 		if job, _, err := s.nomad.Jobs().Info(a.ID, store.Stale); err == nil && job.Status != nil {
 			sum.Status = *job.Status
+			if job.SubmitTime != nil && *job.SubmitTime > 0 {
+				t := time.Unix(0, *job.SubmitTime).UTC()
+				sum.DeployedAt = &t
+			}
 			for _, tg := range job.TaskGroups {
 				if tg.Scaling != nil && tg.Name != nil && tg.Count != nil {
 					live[*tg.Name] = *tg.Count
@@ -913,6 +920,10 @@ func (s *Server) appSummaryOf(a *app.App, jobs map[string]*api.JobListStub) appS
 		}
 	} else if j := jobs[a.ID]; j != nil {
 		sum.Status = j.Status
+		if j.SubmitTime > 0 {
+			t := time.Unix(0, j.SubmitTime).UTC()
+			sum.DeployedAt = &t
+		}
 		if j.JobSummary != nil {
 			groups = j.JobSummary.Summary
 		}

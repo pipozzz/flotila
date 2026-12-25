@@ -2,20 +2,20 @@
   // One environment as a live harbour chart: edge → apps → databases, with
   // the wiring drawn between them. Hover a node to trace its connections.
   import EmptyState from '../components/EmptyState.svelte'
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
   import PinButton from '../components/PinButton.svelte'
   import Health from '../components/Health.svelte'
   import Pips from '../components/Pips.svelte'
   import Labels from '../components/Labels.svelte'
-  import BulkActions from '../components/BulkActions.svelte'
+  import AppList from '../components/AppList.svelte'
   import ActionMenu from '../components/ActionMenu.svelte'
   import { fleet, can, inEnv } from '../lib/data.svelte.js'
-  import { href, go } from '../lib/router.svelte.js'
+  import { href, go, replaceHash } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, dbKind } from '../lib/format.js'
 
-  let { project: projectName, env: envName } = $props()
+  let { project: projectName, env: envName, query = {} } = $props()
 
   const project = $derived(fleet.projects.find((p) => p.name === projectName))
   const env = $derived(project?.environments.includes(envName) ? envName : project?.environments[0])
@@ -23,16 +23,20 @@
   const dbs = $derived(inEnv(projectName, env).dbs)
   const edgeApps = $derived(apps.filter((a) => a.domains?.length))
 
-  let view = $state((() => { try { return localStorage.getItem('envView') ?? 'canvas' } catch { return 'canvas' } })())
-  $effect(() => { try { localStorage.setItem('envView', view) } catch {} })
-
-  // Apps selected in the list for a bulk action (BulkActions.svelte).
-  let picked = $state({})
-  const deployable = $derived(apps.filter((a) => can.deploy(a.id)))
-  const selected = $derived(deployable.filter((a) => picked[a.id]))
-  $effect(() => { projectName; env; picked = {} })
-  const allPicked = $derived(deployable.length > 0 && selected.length === deployable.length)
-  function pickAll(on) { picked = on ? Object.fromEntries(deployable.map((a) => [a.id, true])) : {} }
+  // Map or List: the address's ?view= (a link opens the list with its
+  // view, AppList.svelte), else what this browser used last.
+  const stored = () => { try { return localStorage.getItem('envView') ?? 'canvas' } catch { return 'canvas' } }
+  let view = $state(query.view === 'list' ? 'list' : query.view === 'map' ? 'canvas' : stored())
+  $effect(() => { view = query.view === 'list' ? 'list' : query.view === 'map' ? 'canvas' : untrack(stored) })
+  function setView(next) {
+    view = next
+    try { localStorage.setItem('envView', next) } catch {}
+    if (next === 'canvas' && project) replaceHash(href.env(projectName, env))
+  }
+  // The list's view follows the environment tabs.
+  let listNow = $state(null)
+  const tabHref = (e) => (view === 'list' && listNow ? href.env(projectName, e, listNow) : href.env(projectName, e))
+  const listQuery = $derived(view === 'list' ? Object.fromEntries(Object.entries(query).filter(([k]) => k !== 'view')) : null)
 
   // App → linked databases: in the app list (GET /api/apps), so the map
   // needs no request per app.
@@ -114,7 +118,7 @@
     const j = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key]
     if (j === undefined) return
     e.preventDefault()
-    go(href.env(projectName, project.environments[j]))
+    go(tabHref(project.environments[j]))
     queueMicrotask(() => tabs[j]?.focus())
   }
 </script>
@@ -138,7 +142,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <div class="flex rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="View">
         {#each [['canvas', 'Map', 'canvas'], ['list', 'List', 'list']] as [v, l, ic]}
-          <button type="button" aria-pressed={view === v} onclick={() => (view = v)}
+          <button type="button" aria-pressed={view === v} onclick={() => setView(v)}
             class="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium {view === v ? 'bg-surface-3 text-ink' : 'text-muted hover:text-ink'}">
             <Icon name={ic} class="size-3.5" />{l}
           </button>
@@ -153,7 +157,7 @@
   <div role="tablist" aria-label="Environments" class="mt-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
     {#each project.environments as e, i (e)}
       {@const sel = e === env}
-      <a bind:this={tabs[i]} role="tab" href={href.env(projectName, e)} aria-selected={sel} tabindex={sel ? 0 : -1} onkeydown={(ev) => tabKey(ev, i)}
+      <a bind:this={tabs[i]} role="tab" href={tabHref(e)} aria-selected={sel} tabindex={sel ? 0 : -1} onkeydown={(ev) => tabKey(ev, i)}
         class="relative inline-flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-1 text-[13.5px] font-medium {sel ? 'text-ink' : 'text-muted hover:text-ink'}">
         {#if /^(pr-\d+$|br-)/.test(e)}<Icon name="branch" class="size-3.5 text-info" />{/if}{e}
         <span class="rounded-full bg-surface-3 px-1.5 text-[11px] tabular-nums text-muted">{counts[e]}</span>
@@ -299,38 +303,6 @@
     </div>
     <p class="mt-3 hidden text-xs text-faint md:block">Tip: hover an app or database to trace its connections. <kbd class="mono">⌘K</kbd> opens search. Select apps in the List view to redeploy, restart, pause, scale or change env of several at once.</p>
   {:else}
-    <div role="tabpanel" aria-label="List of environment {env}" class="card mt-6 overflow-x-auto">
-      <table class="w-full text-[13px]">
-        <thead class="border-b border-line text-left">
-          <tr class="[&>th]:label [&>th]:px-4 [&>th]:py-2.5 [&>th]:font-medium">
-            <th scope="col" class="w-8 !pr-0">{#if deployable.length}<input type="checkbox" class="accent-[var(--accent)]" aria-label="Select every app" checked={allPicked} indeterminate={selected.length > 0 && !allPicked} onchange={(e) => pickAll(e.currentTarget.checked)} />{/if}</th>
-            <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Instances</th><th scope="col">Domains / node</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-line">
-          {#each apps as a (a.id)}
-            <tr class="hover:bg-surface-2/60 {picked[a.id] ? 'bg-accent/[.05]' : ''}">
-              <td class="w-8 py-3 pl-4 pr-0">{#if can.deploy(a.id)}<input type="checkbox" class="accent-[var(--accent)]" aria-label="Select {a.name}" bind:checked={picked[a.id]} />{/if}</td>
-              <th scope="row" class="px-4 py-3 text-left font-medium"><a href={href.app(a.id)} class="hover:text-accent">{a.name}</a><Labels labels={a.labels} max={4} class="ml-2 align-middle" /></th>
-              <td class="px-4 py-3 text-muted">app · {a.services.length} {a.services.length === 1 ? 'service' : 'services'}</td>
-              <td class="px-4 py-3"><Health health={appHealth(a)} /></td>
-              <td class="px-4 py-3"><Pips running={a.services.reduce((n, s) => n + s.running, 0)} count={a.services.reduce((n, s) => n + s.count, 0)} /></td>
-              <td class="px-4 py-3 text-muted">{a.domains?.join(', ') || '—'}</td>
-            </tr>
-          {/each}
-          {#each dbs as d (d.id)}
-            <tr class="hover:bg-surface-2/60">
-              <td></td>
-              <th scope="row" class="px-4 py-3 text-left font-medium"><a href={href.db(d.id)} class="hover:text-accent">{d.name}</a></th>
-              <td class="px-4 py-3 text-muted">{dbKind[d.kind]?.label ?? d.kind} {d.version}</td>
-              <td class="px-4 py-3"><Health health={dbHealth(d)} /></td>
-              <td class="px-4 py-3"><Pips running={d.running} count={1} /></td>
-              <td class="mono px-4 py-3 text-muted">{d.node || '—'}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <BulkActions apps={selected} onclear={() => (picked = {})} />
+    <AppList {project} {env} query={listQuery ?? {}} bind:current={listNow} />
   {/if}
 {/if}

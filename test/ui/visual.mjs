@@ -53,6 +53,7 @@ if (opt.help) {
 const pages = [
   { name: 'overview', route: '#/', narrowDark: true },
   { name: 'environment', route: '#/p/shop/production', narrowDark: true },
+  { name: 'environment-list', route: '#/p/shop/production?view=list&cols=type,status,instances,labels,cpu,cost,deployed&group=status&scope=project' },
   { name: 'app', route: '#/apps/shop--production--web', narrowDark: true },
   { name: 'app-metrics', route: '#/apps/shop--production--web/metrics' },
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },

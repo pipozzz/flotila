@@ -439,7 +439,7 @@
             <div class="grid gap-4 lg:grid-cols-3">{#each Array(3) as _}<div class="h-48 animate-pulse rounded-xl bg-surface-2"></div>{/each}</div>
           </div>
         {:else if cur.name === 'env'}
-          {#key cur.project + '/' + cur.env}<Environment project={cur.project} env={cur.env} />{/key}
+          {#key cur.project + '/' + cur.env}<Environment project={cur.project} env={cur.env} query={cur.query} />{/key}
         {:else if cur.name === 'app'}
           {#key cur.id}<AppDetail id={cur.id} tab={cur.tab} />{/key}
         {:else if cur.name === 'appForm'}
