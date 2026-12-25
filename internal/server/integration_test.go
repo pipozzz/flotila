@@ -25637,13 +25637,13 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_rotate": map[string]any{"keys": []string{"API_KEY"}}, "env": map[string]any{"X": "1"}})
 		// With a format the provider's token is rotated anyway; a service's env.
-		root.must(200, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"PIN"}, "format": "digits:6"})
+		root.must(200, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"PIN"}, "format": "digits:8"})
 		root.must(200, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"TOKEN"}, "service": "worker"})
 		h = root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
 		if fmt.Sprint(get(h[0], "rotated")) != "[worker:TOKEN]" {
 			t.Fatalf("service history: %v", h[0])
 		}
-		if a, _ := s.store.Get(id); len(a.Env["PIN"]) != 6 || a.Service("worker").Env["TOKEN"] == strings.Repeat("Q", 32) {
+		if a, _ := s.store.Get(id); len(a.Env["PIN"]) != 8 || a.Service("worker").Env["TOKEN"] == strings.Repeat("Q", 32) {
 			t.Fatal("format or service rotation not applied")
 		}
 		s.flushEvents()
