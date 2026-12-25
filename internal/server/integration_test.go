@@ -23977,7 +23977,11 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		m = root.must(200, "GET", "/api/projects/"+pr+"/env-matrix?app=w", nil)
 		for _, r := range get(m, "keys").([]any) {
-			if k := get(r, "key"); (k == "API_KEY" || k == "worker:QUEUE") && get(r, "same") != true {
+			// API_KEY is now the same everywhere; QUEUE was copied to dev
+			// only, so dev and prod match while staging still differs.
+			k := get(r, "key")
+			if (k == "API_KEY" && get(r, "same") != true) ||
+				(k == "worker:QUEUE" && get(r, "cells", "dev", "class") != get(r, "cells", "prod", "class")) {
 				t.Fatalf("%s after the copies: %v", k, r)
 			}
 		}
