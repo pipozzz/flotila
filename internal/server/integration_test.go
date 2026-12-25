@@ -24453,6 +24453,59 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("review before saving", func(t *testing.T) {
+		// ?dry_run=true runs a save's checks and answers the diff, env keys
+		// and a Nomad plan, storing nothing (#744).
+		root.t = t
+		id := proj + "--staging--itreview"
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		w := map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "review-secret-one"},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		p := root.must(200, "PUT", "/api/apps/"+id+"?dry_run=true", w)
+		if get(p, "dry_run") != true || get(p, "new") != true || get(p, "impact", "kind") != "create" || fmt.Sprint(get(p, "env", "added")) != "[A]" || strings.Contains(fmt.Sprint(p), "review-secret") {
+			t.Fatalf("new app: %v", p)
+		}
+		root.must(404, "GET", "/api/apps/"+id, nil)
+		if code, _ := root.call("GET", "/api/apps/"+id+"/deployment", nil); code == 200 {
+			t.Fatal("a dry run registered a job")
+		}
+		root.must(200, "PUT", "/api/apps/"+id, w)
+		waitHealthy(t, root, "apps", id, 0)
+		before := root.must(200, "GET", "/api/apps/"+id, nil)
+		patch := map[string]any{"env": map[string]any{"A": "review-secret-two", "B": "x"}, "services": map[string]any{"worker": map[string]any{"cpu": 60}}}
+		p = root.must(200, "PATCH", "/api/apps/"+id+"?dry_run=true", patch)
+		if get(p, "new") != false || fmt.Sprint(get(p, "env", "added")) != "[B]" || fmt.Sprint(get(p, "env", "changed")) != "[A]" || strings.Contains(fmt.Sprint(p), "review-secret") {
+			t.Fatalf("patch: %v", p)
+		}
+		if c := fmt.Sprint(get(p, "changes")); !strings.Contains(c, "services[worker].cpu") || strings.Contains(c, "env.") {
+			t.Fatalf("patch changes: %v", c)
+		}
+		if get(p, "impact", "kind") != "restart" {
+			t.Fatalf("a cpu change restarts the instance: %v", get(p, "impact"))
+		}
+		// Count only: in place; nothing at all: unchanged.
+		if p := root.must(200, "PATCH", "/api/apps/"+id+"?dry_run=true", map[string]any{"services": map[string]any{"worker": map[string]any{"count": 2}}}); get(p, "impact", "kind") != "in_place" {
+			t.Fatalf("scale: %v", p)
+		}
+		if p := root.must(200, "PATCH", "/api/apps/"+id+"?dry_run=true", map[string]any{}); get(p, "unchanged") != true || get(p, "impact", "kind") != "none" {
+			t.Fatalf("no change: %v", p)
+		}
+		// Refused like the save: an invalid value, a stale If-Match.
+		root.must(422, "PATCH", "/api/apps/"+id+"?dry_run=true", map[string]any{"services": map[string]any{"worker": map[string]any{"count": 1000}}})
+		req, _ := http.NewRequest("PATCH", root.base+"/api/apps/"+id+"?dry_run=true", strings.NewReader(`{"labels":{"a":"b"}}`))
+		req.Header.Set("Authorization", "Bearer "+root.token)
+		req.Header.Set("If-Match", `"stale"`)
+		if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 412 {
+			t.Fatalf("stale If-Match: %v %v", res, err)
+		} else {
+			res.Body.Close()
+		}
+		after := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(after, "etag") != get(before, "etag") || fmt.Sprint(get(after, "env_keys")) != "[A]" {
+			t.Fatalf("a dry run changed the app: %v -> %v", get(before, "etag"), get(after, "etag"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

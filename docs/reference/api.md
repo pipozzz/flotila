@@ -812,6 +812,22 @@ GET    /api/apps/{id}            env values and backup source are never returned
                                  "client_cas":{"web":[{"subject","issuer","not_before","not_after",
                                  "fingerprint","self_signed","days_left"}]} for services with
                                  client_auth ([Client certificates](/guide/edge#client-certificates))
+PUT|PATCH /api/apps/{id}?dry_run=true  review a save without making it: the same request runs
+                                 through every check of the save (gate, validation, policies,
+                                 quotas, domains, routes, signatures, If-Match) and is refused
+                                 the same way (422, 409, 412, 403); nothing is stored, deployed,
+                                 built, held for approval or audited. 200 {"dry_run":true,"app",
+                                 "new","unchanged","changes":[{"path","kind","from","to"}] (the
+                                 deploy diff's settings, env left out),"env":{"added","changed",
+                                 "removed"} (keys, a service's as "<service>:<KEY>"; never values),
+                                 "impact":{"kind":"none"|"in_place"|"restart"|"create"|"replace"|
+                                 "build"|"waiting"|"unknown","summary","release","services":[{
+                                 "service","start","stop","restart","in_place","canary",
+                                 "unchanged"}]} (a Nomad plan of the job the save would register),
+                                 "warnings":[…],"approval":{"environment","required","message"}
+                                 (a protected environment would hold it),"freeze":{"message",
+                                 "until","blocks"} (blocks: the save would be 423)}; see
+                                 [Review before saving](/guide/ui#review-before-saving)
 PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":"etag_mismatch",
                                  "etag"} when the app (spec, env or service env) changed since;
                                  the answer carries the new ETag (header, and "etag" in the body).

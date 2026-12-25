@@ -76,6 +76,10 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		if isDryRun(r) {
+			s.dryRunGate(w, r, op, body, h) // reports approvals and freezes, holds nothing
+			return
+		}
 		project, env, pe, err := s.protection(who(r), op, r, body)
 		if err != nil {
 			httpErr(w, 403, err)

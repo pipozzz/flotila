@@ -309,6 +309,10 @@ export const api = {
   // etag: the "etag" of the GET the form was filled from (If-Match);
   // without it the save overwrites whatever is stored.
   putApp: (id, body, etag) => req('PUT', `/api/apps/${enc(id)}`, body, { ifMatch: etag }),
+  // A dry run of the same PUT or PATCH: { changes, env {added, changed,
+  // removed}, impact {kind, summary, services}, warnings, approval, freeze };
+  // nothing is stored. Refused like the save would be (422, 412, ...).
+  reviewApp: (id, body, etag, method = 'PUT') => req(method, `/api/apps/${enc(id)}?dry_run=true`, body, { ifMatch: etag }),
   putDB: (id, body, etag) => req('PUT', `/api/dbs/${enc(id)}`, body, { ifMatch: etag }),
   previewData: (id, kind = 'dbs') => req('GET', `/api/${kind}/${enc(id)}/preview-data`),
   // Replicas (postgres, mysql, mariadb): each member's role and lag,

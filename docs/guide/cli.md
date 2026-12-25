@@ -367,6 +367,18 @@ Each change deploys the app (as a PATCH in the UI would). `env set` and
 somebody saves the app in that moment, nothing is changed and the command
 says so (HTTP 412); run it again.
 
+`-dry-run` changes nothing and prints what the change would do: settings
+and env keys that change (never values), whether instances restart, policy
+warnings, and an approval or freeze in the way
+([review before saving](/guide/ui#review-before-saving)):
+
+```sh
+flotila env set -dry-run LOG_LEVEL=debug
+# Dry run: nothing was changed.
+#   env: ~LOG_LEVEL
+# Deploy: instances restart: web (2)
+```
+
 A service's own variables ([per-service env](/guide/env#per-service-env),
 over the app's for that service only) take `-s SERVICE`; without it,
 `flotila env` also lists them as `KEY (service worker)`:

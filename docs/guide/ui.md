@@ -442,6 +442,37 @@ the page scrolls to the field, focuses it and highlights it briefly.
 The groups' headers are buttons with `aria-expanded`, so they work with
 the keyboard and screen readers.
 
+## Review before saving
+
+Saving an existing app from its edit form first shows **Review changes**:
+the server runs the same request as a dry run
+(`PUT /api/apps/{id}?dry_run=true`) through every check a save makes
+(validation, guardrail policies, quotas, domain and route checks, image
+signatures, freezes, approvals) and stores nothing. The dialog shows:
+
+- **What happens**: from a Nomad plan of the job the save would register,
+  whether instances restart (and how many per service), are updated in
+  place, start or stop, or whether nothing deploys at all (a change outside
+  the job, such as a backup schedule).
+- **Settings**: each setting that changes, old and new value, as in the
+  [deploy history](/guide/concepts#deploy-history).
+- **Environment variables**: the keys added, changed and removed (a
+  service's own as `service:KEY`); values are never shown.
+- **Warnings** of warn policies, an **approval** a protected environment
+  would wait for, and a **freeze** in force (Save is off while the freeze
+  would refuse the change).
+
+**Back** returns to the form; **Save and deploy** (or **Send for
+approval**) saves. A check that would refuse the save shows its error on
+the form instead, before anything is saved. A form that creates a new
+database alongside saves without the review (the database must exist for
+the app's link to be checked).
+
+The CLI has the same: `flotila env set -dry-run KEY=VALUE` (and
+`env unset -dry-run`) prints what the change would do, and
+`flotila plan` reviews a whole `flotila.yaml`. Dry runs are not written
+to the audit log and work while the control plane is read-only.
+
 ## Concurrent edits
 
 Two people (or a person and a script) editing the same app, database or

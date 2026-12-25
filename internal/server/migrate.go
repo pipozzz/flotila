@@ -341,5 +341,5 @@ func readOnlyAllowed(r *http.Request) bool {
 	case "/api/plan", "/api/system/restore", "/api/logout", "/api/import/compose", "/api/import/heroku", "/api/import/render", "/api/import/kubernetes", "/api/import/dotenv", "/api/seal":
 		return true
 	}
-	return r.URL.Query().Get("dry_run") == "true"
+	return isDryRun(r) // only routes whose handlers honour it (dryrun.go)
 }
