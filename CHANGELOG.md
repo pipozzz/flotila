@@ -13,6 +13,46 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-25
+
+See what happened and notice what should not have: one activity timeline
+per app, alerts on suspicious activity in the audit log, and forms that
+keep a draft so a half-filled form is never lost.
+
+### Breaking / action needed
+
+- Audit details carry more: sign-ins end with ` from <ip>`, user and team
+  changes say what changed (`role viewer -> admin`, `bindings changed`,
+  `members changed`), and revealing database credentials is an audit
+  event with method `READ`. Tools that parse audit text may need a look.
+- API tokens record the address they were created from and the networks
+  they were used from; a fresh token used from another network raises
+  `token_new_address`.
+- `suspicious_activity` is on by default for notification channels and
+  always in admins' inbox; turn detectors off or tune them in
+  `PUT /api/security/anomalies/policy` or the Security page.
+
+### Added
+
+- App activity timeline: `GET /api/apps/{id}/activity` merges deploy
+  records (classified like the chart markers, with the settings that
+  changed), env history (key names only), incidents and the event log
+  (builds, approvals, alerts, cron failures, restarts, notes) with a
+  cursor and kind filters; an Activity tab grouped by day,
+  `flotila activity`, `flotila open -activity`, MCP `app_activity`
+  (#731).
+- Suspicious activity alerts: a loop over new events with detectors for
+  mass deletes, mass secret reads, a fresh token from another network,
+  root token use without break glass, role escalation, sign-ins from many
+  networks and rate-limit storms; findings with the events behind them in
+  `GET /api/security/anomalies`, acknowledge, a Security page card and a
+  Detectors dialog (#732).
+- Form drafts: the app, database, rollout, watch, check, template deploy
+  and preview forms keep a draft in the browser (never secret values) for
+  7 days, offered on return with Restore/Discard and a warning when the
+  record changed since; leaving a form with unsaved changes asks first
+  (#733).
+
 ## [0.44.0] - 2026-12-25
 
 Fewer ways to lose work or leave doors open: undo an app's last change,
