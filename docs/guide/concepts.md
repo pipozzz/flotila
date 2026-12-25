@@ -320,6 +320,34 @@ Changes that do not touch the job (labels, say) are not deploys and are
 not listed. Builds made before flotila recorded commits, or from an
 uploaded directory, have no commit list.
 
+## Undo the last change
+
+After you save an app (the form, an env variable, a scale, a new image, a
+pause), the UI shows **Undo** for a few seconds, and the app page's **⋯**
+menu offers **Undo last change** for as long as the app is still what its
+last deploy deployed. `flotila undo [-a APP]` and the MCP tool `undo_app`
+do the same.
+
+Undo puts back the settings the last deploy replaced: it reads the two
+newest entries of the [deploy history](#deploy-history) and sends the
+difference as an ordinary change, as you, so
+[approvals](/guide/approvals), [freezes](/guide/freezes),
+[policies](/guide/policies) and quotas apply as they do to any save. It
+never overwrites someone else's change: if the app changed after the
+change you are undoing, nothing happens and you are pointed to the
+deploy history (412 in the API).
+
+- **Env values** come back from the current env or the
+  [env history](/guide/env); they stay on the server (the API and the UI
+  show key names only). If an earlier value is no longer kept, undo says
+  which key and does nothing.
+- **Config files** come back when a file with the earlier content still
+  exists in the app; otherwise undo names the file.
+- A **pause** is undone by resuming, a resume by pausing again.
+- A **new build** of a git app is rolled back from the deploy history
+  (it redeploys the earlier build); undo leaves it alone.
+- Undoing twice toggles: the undo is itself the newest deploy.
+
 ## What the image says
 
 When you type an image into the app form and leave the field, flotila reads

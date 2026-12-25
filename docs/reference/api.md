@@ -814,7 +814,7 @@ GET    /api/apps/{id}            env values and backup source are never returned
                                  client_auth ([Client certificates](/guide/edge#client-certificates))
 PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":"etag_mismatch",
                                  "etag"} when the app (spec, env or service env) changed since;
-                                 the answer carries the new ETag.
+                                 the answer carries the new ETag (header, and "etag" in the body).
                                  create/update + deploy; omitted "env"/"backup" keep
                                  their values (GET never returns them), {} / null clear.
                                  A service's own "env" likewise: a service sent without it
@@ -1273,7 +1273,7 @@ POST   /api/apps/{id}/wake   {"service":"web"} or {} for all (deployer) → {"wo
                                  409 when nothing is asleep (or the app is paused)
 POST   /api/apps/{id}/pause  {"suspend_cron":true} (deployer): every service to 0, the edge's
                                  maintenance page on its domains → {"paused":{"at","by","cron"},
-                                 "paused_counts":{service: n}}; 409 when paused; GET of the app
+                                 "paused_counts":{service: n},"etag"}; 409 when paused; GET of the app
                                  has "paused", "paused_counts" and "resumed" ({"at","by",
                                  "paused_at"}), GET /api/apps "paused" (since); see [Pausing apps](/guide/pausing)
 POST   /api/apps/{id}/resume (deployer): the counts it had, cron entries the pause suspended
@@ -1387,6 +1387,18 @@ GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time
                                  and background work),"current","changes" (against the one
                                  before: [{path,kind: added|removed|changed,from,to}]; env.*
                                  without values)}; see [Deploy history](/guide/concepts#deploy-history)
+GET    /api/apps/{id}/undo     whether the last change can be undone: {"available","code" (why not:
+                                 none|changed_since|nothing|build|env_gone|file_gone),"reason",
+                                 "action" (patch|pause|resume),"reverts" (the newest deploy),"to"
+                                 (the deploy whose settings come back),"changes" [{path,kind,from,
+                                 to}] (env.* without values),"etag"}; see [Undo](/guide/concepts#undo-the-last-change)
+POST   /api/apps/{id}/undo     {"etag"} (or If-Match: the ETag seen after the change; none: as it is
+                                 now) → {"app","action","status" (undone|pending approval),
+                                 "approval","reverts","to","changes","etag","warnings"}: a PATCH of
+                                 what the change replaced through the same gates as PATCH, as the
+                                 caller, check-and-set; 412 etag_mismatch when the app changed
+                                 since, 409 {"error","code"} when nothing can be undone;
+                                 ?override_freeze=true like PATCH
 GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the one before):
                                  {"from","to","changes","commits":{"available","reason","back"
                                  (to is older: the commits are undone),"commits" [{sha,message,

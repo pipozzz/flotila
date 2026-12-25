@@ -8,6 +8,7 @@
   import { api } from '../lib/api.js'
   import { envKeyRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { offerUndo } from '../lib/undo.js'
   import { splitId } from '../lib/format.js'
   import { loadRefs } from '../lib/refs.js'
   import RefPicker from './RefPicker.svelte'
@@ -47,8 +48,8 @@
     if (!envKeyRe.test(k) || k.length > 64) { err = 'Letters, digits and _, not starting with a digit, at most 64.'; keyEl?.focus(); return }
     busy = true; err = ''
     try {
-      await api.patchApp(id, patch({ [k]: value }))
-      toast(`${exists ? 'Replaced' : 'Added'} ${k} on ${where}: deploying`)
+      const r = await api.patchApp(id, patch({ [k]: value }))
+      offerUndo(id, r, `${exists ? 'Replaced' : 'Added'} ${k} on ${where}: deploying`, () => onchange?.())
       open = false; value = ''
       onchange?.()
       queueMicrotask(() => addBtn?.focus())
@@ -60,8 +61,8 @@
     if (!confirm(`Remove ${name} from ${where}? It redeploys without the variable.`)) return
     busy = true
     try {
-      await api.patchApp(id, patch({ [name]: null }))
-      toast(`Removed ${name} from ${where}: deploying`)
+      const r = await api.patchApp(id, patch({ [name]: null }))
+      offerUndo(id, r, `Removed ${name} from ${where}: deploying`, () => onchange?.())
       onchange?.()
     } catch (x) { toast(x.message, x.held ? 'ok' : 'bad', 6000) } finally { busy = false }
   }

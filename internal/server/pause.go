@@ -55,7 +55,7 @@ func (s *Server) pauseApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	writeJSON(w, map[string]any{"app": rec.ID, "paused": rec.Paused, "paused_counts": rec.PausedCounts})
+	writeJSON(w, map[string]any{"app": rec.ID, "paused": rec.Paused, "paused_counts": rec.PausedCounts, "etag": s.setETag(w, "app", rec.ID, nil)})
 }
 
 // resumeApp: POST /api/apps/{name}/resume.
@@ -77,7 +77,7 @@ func (s *Server) resumeApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	writeJSON(w, map[string]any{"app": rec.ID, "resumed": rec.Resumed, "counts": rec.ResumeCounts})
+	writeJSON(w, map[string]any{"app": rec.ID, "resumed": rec.Resumed, "counts": rec.ResumeCounts, "etag": s.setETag(w, "app", rec.ID, nil)})
 }
 
 // quotaErr marks a refusal by the project's quota.

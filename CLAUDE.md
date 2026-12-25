@@ -1796,6 +1796,15 @@ functions; Diagnose tab + ⋯ menu + degraded banner + palette, Copy as
 Markdown, `flotila doctor -a APP` (exit 1 on fail), MCP `diagnose_app`;
 `server/diagnose.go`, `AppDiagnose.svelte`, `lib/diagnose.js`,
 `cmd/flotila/doctor.go`, docs/guide/troubleshooting.md);
+undo of an app's last change (#728: `GET/POST /api/apps/{id}/undo`: the
+two newest deploy records, env values from the current env or the env
+history matched by hash, config files by content hash, sent as a PATCH
+through `gated("app.patch")` as the caller with If-Match (412 → the
+deploy history); a pause/resume undone by the other; a git app's new
+build refused (rollback); PUT/PATCH/pause/resume answer `etag`; toast
+with Undo (`lib/undo.js`, `toast(…, action)`), "Undo last change" in the
+app's ⋯ menu, `flotila undo`, MCP `undo_app`; `server/undo.go`,
+docs/guide/concepts.md#undo-the-last-change);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

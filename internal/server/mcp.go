@@ -623,6 +623,20 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/resume", map[string]any{})
 		}},
+	{Name: "undo_app", Title: "Undo an app's last change", Role: auth.Deployer, Destructive: true,
+		Description: "Undo the last change of an app: the settings, env values, scale and image the newest deploy replaced come back (a pause is undone by resuming), sent as an ordinary change as you, so approvals, freezes, policies and quotas apply. With dry_run, only says whether it is possible and what would change (env values are never shown). Refused when the app changed after its last deploy, when the last change was a new build of a git app (roll back that build instead), or when an earlier env value or config file is no longer kept.",
+		Props:       map[string]any{"app": pApp, "dry_run": map[string]any{"type": "boolean", "description": "only show what would be undone"}},
+		Required:    []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			path := "/api/apps/" + url.PathEscape(a.str("app")) + "/undo"
+			if v, _ := a["dry_run"].(bool); v {
+				return c.api("GET", path, nil)
+			}
+			return c.api("POST", path, map[string]any{})
+		}},
 	{Name: "bulk_apps", Title: "Bulk action on apps", Role: auth.Deployer, Destructive: true,
 		Description: "Run one action on up to 50 apps at once: redeploy (a new job version rolled out instance by instance), restart (the running instances' tasks restart in place, no new version), pause, resume, scale (counts per service name) or env_set/env_unset. Each app goes through its own single-app route as you, so roles, approvals (a pending approval per app in a protected environment), freezes, policies and quotas apply per app. The answer has a result per app.",
 		Props: map[string]any{"apps": map[string]any{"type": "array", "description": "app IDs (project--environment--name)", "items": map[string]any{"type": "string"}},

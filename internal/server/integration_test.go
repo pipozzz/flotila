@@ -24106,6 +24106,49 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		t.Fatalf("no dormancy health check: %v", rep)
 	})
 
+	run("undo", func(t *testing.T) {
+		// Undo puts back what the last deploy replaced, env values from the
+		// history, through PATCH with If-Match.
+		root.t = t
+		id := proj + "--staging--itundo"
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		w := map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "undo-secret-one"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}}
+		root.must(200, "PUT", "/api/apps/"+id, w)
+		if p := root.must(200, "GET", "/api/apps/"+id+"/undo", nil); get(p, "available") != false || get(p, "code") != "none" {
+			t.Fatalf("undo of the first deploy: %v", p)
+		}
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"A": "undo-secret-two", "B": "x"},
+			"services": map[string]any{"worker": map[string]any{"cpu": 60}}})
+		p := root.must(200, "GET", "/api/apps/"+id+"/undo", nil)
+		if get(p, "available") != true || get(p, "action") != "patch" || strings.Contains(fmt.Sprint(p), "undo-secret") {
+			t.Fatalf("plan: %v", p)
+		}
+		if c := fmt.Sprint(get(p, "changes")); !strings.Contains(c, "env.A") || !strings.Contains(c, "env.B") || !strings.Contains(c, "services[worker].cpu") {
+			t.Fatalf("plan changes: %v", c)
+		}
+		root.must(412, "POST", "/api/apps/"+id+"/undo", map[string]any{"etag": `"not-the-etag"`})
+		r := root.must(200, "POST", "/api/apps/"+id+"/undo", map[string]any{"etag": get(p, "etag")})
+		if get(r, "status") != "undone" || strings.Contains(fmt.Sprint(r), "undo-secret") {
+			t.Fatalf("undo: %v", r)
+		}
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if fmt.Sprint(get(a, "env_keys")) != "[A]" || get(a, "app", "services").([]any)[0].(map[string]any)["cpu"] != 50.0 {
+			t.Fatalf("after undo: %v", a)
+		}
+		rs := root.must(200, "GET", "/api/apps/"+id+"/deploys", nil).([]any)
+		d := root.must(200, "GET", fmt.Sprintf("/api/apps/%s/deploys/diff?from=1&to=%v", id, get(rs[0], "seq")), nil)
+		if len(get(d, "changes").([]any)) != 0 {
+			t.Fatalf("undo did not give back deploy 1 (env value too): %v", d)
+		}
+		// A change after the deploy being undone: nothing is overwritten.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"labels": map[string]any{"team": "core"}})
+		if p := root.must(200, "GET", "/api/apps/"+id+"/undo", nil); get(p, "code") != "changed_since" {
+			t.Fatalf("after a newer change: %v", p)
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/undo", map[string]any{})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -35,7 +35,7 @@ import (
 var devCommands = map[string]func(args []string) error{
 	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami, "link": cmdLink, "unlink": cmdUnlink,
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
-	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
+	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "undo": cmdUndo, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
@@ -175,6 +175,8 @@ const devUsage = `
                                                apps of TO, as PATCHes: approvals and
                                                freezes apply
   flotila rollback -a APP [BUILD]              deploy the previous (or that) build
+  flotila undo [-a APP] [-dry-run] [-json]     undo the app's last change (settings, env,
+                                               scale, image, pause) unless it changed since
   flotila release -a APP [retry]               the release command's last run
   flotila run     -a APP [-i] [-timeout D] [-d] -- COMMAND [ARGS...]
                                                a one-off command with the app's image,

@@ -642,6 +642,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.gate("build.deploy", s.deployBuild)))
 	mux.HandleFunc("GET /api/apps/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/apps/{name}/deploys", s.need(V, s.listDeploys))
+	mux.HandleFunc("GET /api/apps/{name}/undo", s.need(V, s.getUndo))  // whether the last change can be undone, and what comes back
+	mux.HandleFunc("POST /api/apps/{name}/undo", s.need(D, s.undoApp)) // undo the last change through the gated PATCH (If-Match)
 	mux.HandleFunc("GET /api/apps/{name}/deploys/diff", s.need(V, s.deployDiff))
 	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
 	mux.HandleFunc("GET /api/apps/{name}/notes", s.need(V, s.getNote))
@@ -1348,7 +1350,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.pruneClientCAs(&a, old)
-	s.setETag(w, "app", a.ID, nil)
+	etag := s.setETag(w, "app", a.ID, nil) // also in the answer: what an undo of this change checks (undo.go)
 	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 || a.IsPaused() {
 		// A sleeping service's domains may have changed, or it woke
 		// (sleep_after removed), or a paused app's domains changed: the
@@ -1418,12 +1420,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Image == "" && follow != nil {
 		// The source has no image yet: its first build deploys here too.
-		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "waiting": "build", "from_app": follow.ID}, viol))
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "waiting": "build", "from_app": follow.ID, "etag": etag}, viol))
 		return
 	}
 	if a.Image == "" && a.Source.Upload {
 		// Built from uploads: nothing to build until the first one.
-		writeJSON(w, map[string]string{"app": a.ID, "waiting": "upload"})
+		writeJSON(w, map[string]string{"app": a.ID, "waiting": "upload", "etag": etag})
 		return
 	}
 	if a.Image == "" {
@@ -1433,7 +1435,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 502, err)
 			return
 		}
-		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "build_id": id}, viol))
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "build_id": id, "etag": etag}, viol))
 		return
 	}
 	resp, err := s.deployApp(&a)
@@ -1442,11 +1444,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if resp == nil {
-		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "release": "running"}, viol))
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "release": "running", "etag": etag}, viol))
 		return
 	}
 	slog.Info("deployed", "app", a.ID, "eval", resp.EvalID)
-	writeJSON(w, withWarnings(map[string]any{"app": a.ID, "eval_id": resp.EvalID}, viol))
+	writeJSON(w, withWarnings(map[string]any{"app": a.ID, "eval_id": resp.EvalID, "etag": etag}, viol))
 }
 
 func (s *Server) syncBackup(a *app.App) error {
