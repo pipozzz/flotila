@@ -60,6 +60,7 @@ export async function markAllRead() {
 const waitingKinds = {
   approval_waiting: { label: 'Approval waits for you', icon: 'check', tone: 'text-info bg-info/10' },
   access_waiting: { label: 'Access request waits for you', icon: 'key', tone: 'text-info bg-info/10' },
+  admin_approval_waiting: { label: 'Admin action waits for you', icon: 'check', tone: 'text-info bg-info/10' },
   incident_paged: { label: 'Incident paged you', icon: 'alert', tone: 'text-bad bg-bad/10' },
 }
 export const itemLabel = (it) => waitingKinds[it.kind]?.label ?? eventLabel(it.kind)

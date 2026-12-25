@@ -486,6 +486,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/rate-limits", s.need(A, s.putRateLimits))
 	mux.HandleFunc("GET /api/hardening", s.need(A, s.getHardening)) // root token mode, admin allowlist (hardening.go)
 	mux.HandleFunc("PUT /api/hardening", s.need(A, s.putHardening))
+	mux.HandleFunc("GET /api/admin-approval", s.need(A, s.getAdminApprovalSettings))             // the two-person rule: setting, actions, admins (adminapproval.go)
+	mux.HandleFunc("PUT /api/admin-approval", s.need(A, s.putAdminApprovalSettings))             // {enabled, actions}; while on, waits for another admin itself
+	mux.HandleFunc("GET /api/admin-approvals", s.needAny(V, s.listAdminApprovals))               // requests waiting for a second admin (others' only for cluster admins)
+	mux.HandleFunc("GET /api/admin-approvals/{id}", s.needAny(V, s.getAdminApproval))            // one request
+	mux.HandleFunc("POST /api/admin-approvals/{id}/approve", s.need(A, s.approveAdminApproval))  // another admin: the request runs now as them
+	mux.HandleFunc("POST /api/admin-approvals/{id}/reject", s.needAny(V, s.rejectAdminApproval)) // another admin rejects, who asked withdraws
 	mux.HandleFunc("GET /api/two-factor/policy", s.need(V, s.getTwoFactorPolicy))
 	mux.HandleFunc("PUT /api/two-factor/policy", s.need(A, s.putTwoFactorPolicy))
 	mux.HandleFunc("GET /api/password-policy", s.need(V, s.getPasswordPolicy)) // minimum length and the breach check

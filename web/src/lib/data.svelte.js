@@ -1,6 +1,6 @@
 // Fleet-wide state: who I am, projects, apps, databases. Refreshed every
 // 10 s while the tab is visible, so status dots stay live without a reload.
-import { api, setUnauthorizedHandler, setHeldHandler, setTwoFactorHandler } from './api.js'
+import { api, setUnauthorizedHandler, setHeldHandler, setAdminHeldHandler, setTwoFactorHandler } from './api.js'
 import { loadApprovals } from './approvals.svelte.js'
 import { toast } from './toast.svelte.js'
 
@@ -13,6 +13,8 @@ setUnauthorizedHandler(() => { session.me = null })
 setTwoFactorHandler(() => { if (session.me && session.me.two_factor?.status !== 'blocked') checkSession() })
 // A change held in a protected environment: say so, and show it as pending.
 setHeldHandler((a) => { toast(`Waits for an approval: ${a.summary}`, 'info', 6000); loadApprovals() })
+// A dangerous admin action under the two-person rule: another admin approves it.
+setAdminHeldHandler((a) => { toast(`Waits for another admin: ${a.summary}`, 'info', 8000) })
 
 export async function checkSession() {
   try { session.me = await api.me() } catch { session.me = null }

@@ -178,6 +178,23 @@ PUT    /api/hardening            {"root_token","admin_allow","outbound_private",
                                  or ["private"], [] = none, written to the edge variable's
                                  ADMIN_ALLOW; one without the caller's address: 409
                                  {"code":"admin_lockout"} unless "confirm": true
+GET    /api/admin-approval       {"enabled","actions":[…],"available":[{name,title,always}],"admins",
+                                 "suspended","pending","updated_by","updated"} (admin): the
+                                 [two-person rule](/guide/hardening#two-person-rule)
+PUT    /api/admin-approval       {"enabled","actions":["users","projects","purge",
+                                 "security_policies","hardening","backups"]} (admin); turning it on
+                                 needs two enabled admins (422); while on, this change waits for
+                                 another admin itself. A covered request answers 202
+                                 {"admin_approval":{id,action,summary,…},"status":"pending admin approval"}
+GET    /api/admin-approvals      [{id,action,route,summary,method,path,requested_by,via,requested,
+                                 expires,status,decided_by,decided,comment,code,error}] (?status=);
+                                 cluster admins see all, others their own; never the body
+GET    /api/admin-approvals/{id} one request
+POST   /api/admin-approvals/{id}/approve  {"comment"} (another cluster admin, never who asked):
+                                 the request runs now through the API as the approver:
+                                 {"admin_approval","result"} with the replayed status code
+POST   /api/admin-approvals/{id}/reject   {"comment"}: another admin rejects it, or who asked
+                                 withdraws it
 GET    /api/password-policy      {"min_length","check_breached"}: the cluster's password policy;
                                  see [passwords](/guide/sign-in#passwords)
 PUT    /api/password-policy      {"min_length": 10-64, "check_breached"} (admin); new passwords

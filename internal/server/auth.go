@@ -381,7 +381,11 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		if id.breakGlass != "" {
 			addAuditNote(r, "break glass: "+id.breakGlass)
 		}
-		h(sw, r)
+		// Dangerous admin actions under the two-person rule wait for
+		// another admin (adminapproval.go).
+		if s.adminGate(sw, r) {
+			h(sw, r)
+		}
 		// Not plans and dry runs, nor marking the inbox read (a read receipt).
 		if (!readOnlyAllowed(r) || r.URL.Path == "/api/system/restore") && r.URL.Path != "/api/me/inbox/read" {
 			s.audit(id.Name, r.Method, r, cmp.Or(sw.code, http.StatusOK), "via "+id.Via+auditNote(r))

@@ -1832,6 +1832,17 @@ build refused (rollback); PUT/PATCH/pause/resume answer `etag`; toast
 with Undo (`lib/undo.js`, `toast(…, action)`), "Undo last change" in the
 app's ⋯ menu, `flotila undo`, MCP `undo_app`; `server/undo.go`,
 docs/guide/concepts.md#undo-the-last-change);
+two-person rule (#754: `flotila/admin-approval` opt-in with 2+ enabled
+admins, `adminApprovalRoutes` by pattern checked in `need()` before the
+handler: projects/environments deleted, purges, security policies,
+hardening, backup repository/keys, user deletes, admin accounts and the
+setting always; held in `flotila/admin-approvals/<id>` with the body
+sealed (`internal/seal`), 202; another cluster admin approves: replayed
+through the mux as them (`hookIDKey` + `adminApprovedKey`), requester
+withdraws; 24 h expiry, suspended under 2 admins, root token never held
+(`admin_approval_bypassed`); inbox, events, `AdminApproval.svelte` on the
+Users page; `server/adminapproval.go`, `store/adminapprovals.go`,
+docs/guide/hardening.md#two-person-rule);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

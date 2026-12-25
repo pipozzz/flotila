@@ -157,6 +157,11 @@ environment need a short grant an approver gives, with a reason. See
 
 ## Notes
 
+- Dangerous **admin** actions (deleting projects, purging, security
+  policies, admin accounts, …) have their own approval: the
+  [two-person rule](/guide/hardening#two-person-rule), where a second
+  cluster admin approves.
+
 - A waiting change is replayed as it was: with `force`, a PUT replaces
   what changed in between (the approver sees the fields it touches).
   Prefer PATCH (`flotila env set`, the app page's quick actions) for
