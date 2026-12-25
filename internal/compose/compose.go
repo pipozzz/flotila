@@ -546,6 +546,31 @@ func kindish(key, kind string) bool {
 // name nobody set on the database service).
 var sqlKinds = map[string]bool{"postgres": true, "mysql": true, "mariadb": true, "mongodb": true, "clickhouse": true}
 
+// roleKinds are the kinds whose links can have a role of their own
+// (app.LinkUser).
+var roleKinds = map[string]bool{"postgres": true, "mysql": true, "mariadb": true}
+
+// userOf: the env name is the user of a database of this kind (DB_USER,
+// POSTGRESQL_USER), not of another kind's (REDIS_USERNAME).
+func userOf(key, kind string) bool {
+	k := strings.ToUpper(key)
+	has := func(ws ...string) bool {
+		return slices.ContainsFunc(ws, func(w string) bool { return strings.Contains(k, w) })
+	}
+	for other := range kindWords {
+		if kindish(key, other) {
+			return false
+		}
+	}
+	if has("REDIS", "VALKEY", "MONGO", "CACHE") {
+		return false
+	}
+	if kind == "postgres" && has("PG", "POSTGRES") || kind != "postgres" && has("MYSQL", "MARIA") {
+		return true
+	}
+	return has("DB", "DATABASE", "SQL")
+}
+
 // appSvc is one compose service converted to an app service, before
 // services sharing an image are grouped into one app.
 type appSvc struct {
@@ -572,14 +597,20 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 
 	// Databases first: apps refer to them.
 	dbs := map[string]*dbSvc{}
+	aliases, groupName := s3Clusters(services, order)
 	for _, n := range order {
 		s, _ := services[n].(map[string]any)
 		repo, tag := imageRef(str(s["image"]))
 		info, ok := dbKind(repo)
-		if !ok || s["image"] == nil {
+		if !ok || s["image"] == nil || aliases[n] != "" {
 			continue
 		}
-		name := c.unique(n)
+		var name string
+		if g := groupName[n]; g != "" {
+			name = c.uniqueAs(n, g)
+		} else {
+			name = c.unique(n)
+		}
 		if info.kind == "s3" && len(name) < 3 {
 			// The bucket is named like the service: 3+ characters.
 			delete(c.used, name)
@@ -679,6 +710,19 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		out.Databases[d.name] = entry
 	}
 
+	for _, n := range slices.Sorted(maps.Keys(aliases)) {
+		dbs[n] = dbs[aliases[n]]
+	}
+	for _, first := range slices.Sorted(maps.Keys(groupName)) {
+		var members []string
+		for _, n := range order {
+			if n == first || aliases[n] == first {
+				members = append(members, n)
+			}
+		}
+		c.warn(first, "%s are one distributed MinIO: one flotila s3 service %s replaces them (links to any of them point at it)", strings.Join(members, ", "), dbs[first].name)
+	}
+
 	// Apps.
 	var apps []*appSvc
 	for _, n := range order {
@@ -733,6 +777,50 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		out.Databases = nil
 	}
 	return out
+}
+
+var clusterNameRe = regexp.MustCompile(`^(.*?[a-z])-?\d+$`)
+
+// s3Clusters finds a distributed MinIO: s3 services named <prefix><n>
+// (minio1..minio4) with one image and one command. flotila runs one s3
+// service for them: aliases maps the others to the first, groupName names
+// the first's flotila service after the prefix.
+func s3Clusters(services map[string]any, order []string) (aliases, groupName map[string]string) {
+	aliases, groupName = map[string]string{}, map[string]string{}
+	first := map[string]string{} // prefix|image|command → first member
+	count := map[string]int{}
+	keyOf := map[string]string{}
+	for _, n := range order {
+		s, _ := services[n].(map[string]any)
+		if s == nil {
+			continue
+		}
+		repo, _ := imageRef(str(s["image"]))
+		info, ok := dbKind(repo)
+		m := clusterNameRe.FindStringSubmatch(n)
+		if !ok || info.kind != "s3" || m == nil {
+			continue
+		}
+		cmd, _ := json.Marshal(s["command"])
+		k := m[1] + "|" + str(s["image"]) + "|" + string(cmd)
+		keyOf[n] = k
+		count[k]++
+		if first[k] == "" {
+			first[k] = n
+		}
+	}
+	for _, n := range order {
+		k := keyOf[n]
+		if k == "" || count[k] < 2 {
+			continue
+		}
+		if f := first[k]; f != n {
+			aliases[n] = f
+		} else {
+			groupName[n] = strings.TrimSuffix(strings.SplitN(k, "|", 2)[0], "-")
+		}
+	}
+	return aliases, groupName
 }
 
 var knownDBEnv = map[string]bool{
@@ -1295,7 +1383,9 @@ func (c *conv) dependsOn(a *appSvc, dbs map[string]*dbSvc, byCompose map[string]
 			cond = "" // the default
 		}
 		if d := dbs[dep]; d != nil {
-			a.svc.DependsOn = append(a.svc.DependsOn, app.Dependency{Database: d.name, Condition: cond})
+			if !slices.ContainsFunc(a.svc.DependsOn, func(x app.Dependency) bool { return x.Database == d.name }) {
+				a.svc.DependsOn = append(a.svc.DependsOn, app.Dependency{Database: d.name, Condition: cond})
+			}
 			continue
 		}
 		t := byCompose[dep]
@@ -1457,7 +1547,7 @@ func partHint(key, db string) (part string, dbish bool) {
 		part = "user"
 	case has("PORT"):
 		part = "port"
-	case has("HOST", "SERVER", "ADDR"):
+	case has("HOST", "SERVER", "ADDR", "SEEDS"):
 		part = "host"
 	case dbish:
 		part = "database"
@@ -1610,12 +1700,14 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 				c.warn(n, "%s (left to the host) became the link to %s: flotila sets it", k, d.compose)
 			} else {
 				c.warn(n, "%s=%q became the link to %s, the file's only %s: flotila sets the whole URL", k, v, d.compose, d.kind)
+				c.urlUser(n, k, v, d)
 			}
 		}
 	}
 	// Ports, names, users, passwords: by the env name's meaning and the value
 	// the database service set.
 	var unnamed []string // database names nobody created (below)
+	var users []string   // database users nobody created (below)
 	for _, k := range keys {
 		v, ok := a.env[k]
 		if !ok || v == "" {
@@ -1627,11 +1719,14 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 		for _, dn := range order {
 			d := dbs[dn]
 			hint, dbish := partHint(key, dn)
-			if hint == "port" && v == d.port && links[d.name] != nil {
+			if hint == "port" && v == d.port && links[d.name] != nil && !slices.Contains(hits, d) {
 				hits, part = append(hits, d), "port"
 				continue
 			}
 			for p, vals := range d.creds() {
+				if slices.Contains(hits, d) {
+					break
+				}
 				if slices.Contains(vals, v) && hint == p && (dbish || kindish(key, d.kind)) {
 					hits, part = append(hits, d), p
 				}
@@ -1640,6 +1735,10 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 		if len(hits) == 0 && !isFile {
 			if hint, dbish := partHint(key, ""); hint == "database" && dbish && nameKey(key) && dbNameRe.MatchString(v) && !notDBNameRe.MatchString(v) && dbs[v] == nil {
 				unnamed = append(unnamed, k)
+				continue
+			}
+			if hint, dbish := partHint(key, ""); hint == "user" && dbish && !hasPlaceholder(v) {
+				users = append(users, k)
 				continue
 			}
 		}
@@ -1683,6 +1782,15 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 		if len(sql) == 1 && links[sql[0].name].EnvParts["database"] == "" {
 			c.warn(n, "%s=%q became the name of the database %s (%q)", k, a.env[k], sql[0].name, sql[0].name)
 			setPart(sql[0], "database", k)
+			delete(a.env, k)
+		}
+	}
+	// A user the database service did not set (an init script makes the
+	// role): the app would sign in as it with flotila's password.
+	for _, k := range users {
+		if len(sql) == 1 && links[sql[0].name].EnvParts["user"] == "" && roleKinds[sql[0].kind] && userOf(k, sql[0].kind) {
+			c.warn(n, "%s=%q is a role the database's own setup makes (not its user): it became the link's user %q; give the link a role, or make %q a database user (flotila db users) and set it in the app", k, a.env[k], app.DBUser, a.env[k])
+			setPart(sql[0], "user", k)
 			delete(a.env, k)
 		}
 	}
@@ -1746,12 +1854,14 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 	for _, l := range extra {
 		taken[l.Env] = true
 	}
+	emitted := map[string]bool{} // aliases of a distributed MinIO share a link
 	for _, dn := range order {
 		d := dbs[dn]
 		l := links[d.name]
-		if l == nil {
+		if l == nil || emitted[d.name] {
 			continue
 		}
+		emitted[d.name] = true
 		def := app.Kinds[d.kind].EnvVar
 		switch {
 		case l.Env == def:
@@ -1850,10 +1960,28 @@ func (c *conv) checkURL(svc, key, v string, d *dbSvc) {
 	if _, q, ok := strings.Cut(rest, "?"); ok && "?"+q != app.Kinds[d.kind].URLQuery {
 		c.warn(svc, "%s: URL options ?%s are lost (flotila sets the whole URL); add them in the app if needed", key, q)
 	}
+	c.urlUser(svc, key, v, d)
 	if app.RedisLike(d.kind) {
 		if _, path, ok := strings.Cut(rest, "/"); ok && path != "" && path != "0" {
 			c.warn(svc, "%s: Redis database %s became 0", key, path)
 		}
+	}
+}
+
+// urlUser warns when a connection URL signs in as a role of its own
+// (Supabase's authenticator): flotila's link has its own user.
+func (c *conv) urlUser(svc, key, v string, d *dbSvc) {
+	_, rest, ok := strings.Cut(v, "://")
+	if !ok || !roleKinds[d.kind] {
+		return
+	}
+	auth, _, ok := strings.Cut(rest, "@")
+	if !ok {
+		return
+	}
+	user, _, _ := strings.Cut(auth, ":")
+	if user != "" && !hasPlaceholder(user) && !slices.Contains(d.creds()["user"], user) && user != "root" && user != "postgres" {
+		c.warn(svc, "%s connected as %q, a role the database's own setup makes (not its user): flotila links the user %q; give the link a role, or make %q a database user (flotila db users) and set it in the app", key, user, app.DBUser, user)
 	}
 }
 
