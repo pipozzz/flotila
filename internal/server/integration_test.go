@@ -23943,7 +23943,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(422, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "SENTRY_DSN", "from": "dev"})
 		root.must(422, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "API_KEY", "from": "staging", "to": []string{"staging"}})
 		d := root.must(200, "POST", "/api/projects/"+pr+"/env-matrix/copy", map[string]any{"app": "w", "key": "API_KEY", "from": "staging", "dry_run": true})
-		if fmt.Sprint(get(d, "results", 0, "status"), get(d, "results", 1, "status")) != "planned planned" {
+		if fmt.Sprintf("%v %v", get(d, "results", 0, "status"), get(d, "results", 1, "status")) != "planned planned" {
 			t.Fatalf("dry run: %v", d)
 		}
 		// A deployer copies into a protected environment: held for approval.
