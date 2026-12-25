@@ -16,6 +16,10 @@ instance against its limit, refreshed every 3 s), a **history** of the
 metrics over a time range, and **logs** (one instance or all of them,
 tailing live; what Nomad keeps on the node, rotated files); older lines and
 search across instances and apps are in the [central logs](/guide/logs).
+JSON and logfmt lines are shown as a level, a message and fields you can
+open, with a level filter, wrap and relative times, the same on the Logs tab
+and the Logs page, which also shows the lines around a line and copies links
+to a line or a time range ([Reading log lines](/guide/logs#reading-log-lines)).
 
 Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
 client config (since Nomad 1.10.2 clients do not collect per-allocation usage

@@ -2843,15 +2843,26 @@ const logLines = [
   'GET /api/session 200 6.1ms', 'job ProcessOrder#9142 done in 212ms', 'WARN slow query 412ms: SELECT * FROM orders WHERE …',
   'GET /checkout 200 52.3ms', 'ERROR payment provider timeout after 5000ms (retry 1/3)', 'GET /static/app.css 304 0.2ms',
 ]
+// JSON and logfmt lines as apps write them (the viewers parse them, #746);
+// secrets come masked from the server as ••••KEY.
+function structuredLine(i, t = Date.now()) {
+  const ts = new Date(t).toISOString()
+  return [
+    JSON.stringify({ time: ts, level: 'info', msg: 'request served', method: 'GET', path: '/products/42', status: 200, duration_ms: 31.7, request_id: 'req-' + (9140 + i % 50) }),
+    `time=${ts} level=warn msg="slow query" duration=412ms table=orders rows=1834`,
+    JSON.stringify({ time: ts, level: 'error', msg: 'charge failed', error: 'payment provider timeout after 5000ms', attempt: 1 + i % 3, provider: { name: 'stripe', key: '••••STRIPE_KEY' } }),
+  ][i % 3]
+}
 function logStream(signal, follow) {
   let i = 0
   const stamp = () => new Date().toISOString().slice(0, 23).replace('T', ' ')
+  const next = () => (i % 4 === 3 ? structuredLine(i++) : `${stamp()} ${logLines[(i++) % logLines.length]}`)
   return new ReadableStream({
     start(ctl) {
       const e = new TextEncoder()
-      for (let k = 0; k < 40; k++) ctl.enqueue(e.encode(`${stamp()} ${logLines[(i++) % logLines.length]}\n`))
+      for (let k = 0; k < 40; k++) ctl.enqueue(e.encode(`${next()}\n`))
       if (!follow) return ctl.close()
-      const t = setInterval(() => ctl.enqueue(e.encode(`${stamp()} ${logLines[Math.floor(Math.random() * logLines.length)]}\n`)), 700)
+      const t = setInterval(() => ctl.enqueue(e.encode(`${next()}\n`)), 700)
       signal?.addEventListener('abort', () => { clearInterval(t); try { ctl.close() } catch {} })
     },
   })
@@ -2924,8 +2935,9 @@ async function mockTemplatePreview(name, body) {
 // Central logs: lines made up from the apps' services, filtered like the server.
 function mockLine(a, t, i) {
   const sv = a.services?.[i % (a.services?.length || 1)]?.name ?? a.name
-  const msg = logLines[(i * 7 + a.name.length) % logLines.length]
-  const level = /^ERROR/.test(msg) ? 'error' : /^WARN/.test(msg) ? 'warn' : 'info'
+  const j = (i * 7 + a.name.length) % (logLines.length + 3)
+  const msg = j < logLines.length ? logLines[j] : structuredLine(j, t)
+  const level = /^ERROR|"level":"error"/.test(msg) ? 'error' : /^WARN|level=warn/.test(msg) ? 'warn' : 'info'
   return { time: new Date(t).toISOString(), message: msg.replace(/^(ERROR|WARN) /, ''), level, stream: level === 'info' ? 'stdout' : 'stderr',
     project: a.project, environment: a.environment, app: a.name, service: sv, task: 'app', job: a.id, namespace: 'default', alloc: 'a1b2c3d4', node: 'fsn1-1',
     ...(sv === 'web' && i % 3 === 0 ? { trace_id: mockTraceId(Math.floor(t / 4000)) } : {}) }
@@ -2990,12 +3002,24 @@ function logMatch(e, q) {
     (!q.get('app') || e.app === q.get('app')) && (!q.get('service') || e.service === q.get('service')) && (!lv || lv.includes(e.level)) &&
     (!q.get('q') || e.message.toLowerCase().includes(q.get('q').toLowerCase())) && (!q.get('trace') || e.trace_id === q.get('trace'))
 }
+// Lines sit on a 2.3 s grid, so a line found by one search is found again
+// by the context around it (before=/after=, #746).
 function searchLogsMock(q) {
   const ranges = { '15m': 900e3, '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3 }
-  const end = q.get('before') ? Date.parse(q.get('before')) : Date.now(), start = end - (ranges[q.get('range') ?? '1h'] ?? 3600e3)
+  const d = ranges[q.get('range') ?? '1h'] ?? 3600e3, step = 2300
   const limit = +(q.get('limit') ?? 200), out = [], all = [...apps, ...dbs]
-  for (let t = end - 1000, i = 0; t > start && out.length < limit && i < 20000; t -= 2300, i++) {
-    const e = mockLine(all[i % all.length], t, i)
+  const line = (k) => mockLine(all[k % all.length], k * step, k)
+  if (q.get('after')) {
+    const from = Date.parse(q.get('after')), to = Math.min(from + d, Date.now())
+    for (let k = Math.ceil(from / step), n = 0; k * step < to && out.length < limit && n < 20000; k++, n++) {
+      const e = line(k)
+      if (logMatch(e, q)) out.push(e)
+    }
+    return { entries: out.reverse(), more: out.length === limit }
+  }
+  const end = q.get('before') ? Date.parse(q.get('before')) : Date.now(), start = end - d
+  for (let k = Math.ceil(end / step) - 1, n = 0; k * step > start && out.length < limit && n < 20000; k--, n++) {
+    const e = line(k)
     if (logMatch(e, q)) out.push(e)
   }
   return { entries: out, more: out.length === limit }

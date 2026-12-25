@@ -64,6 +64,7 @@ const pages = [
   { name: 'templates', route: '#/templates' },
   { name: 'template-deploy', route: '#/p/shop/staging/template/actual-budget' },
   { name: 'logs', route: '#/logs' },
+  { name: 'logs-context', route: '#/logs?at=2026-12-01T09:49:59.000Z&ctx=5', click: '[aria-busy] button[aria-expanded]', scroll: '#log-at' },
   { name: 'traces', route: '#/traces' },
   { name: 'uptime', route: '#/uptime' },
   { name: 'events', route: '#/events' },
