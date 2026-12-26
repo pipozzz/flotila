@@ -24,7 +24,7 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, capacity: false, lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, capacity: false, secret_scan: '', lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
   }
 
   // Node pools for the picker under the field (GET /api/pools).
@@ -64,7 +64,7 @@
     const badp = split(f.projects).find((x) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(x.replace(/^!/, '')))
     if (badp) e.projects = `${badp}: a project name, or !name to leave it out.`
     const lic = la.length || ld.length || f.lic_missing === 'deny'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || f.capacity || lic || split(f.node_pools).length || CONTAINER.some(([k]) => f['c_' + k])
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || f.capacity || f.secret_scan || lic || split(f.node_pools).length || CONTAINER.some(([k]) => f['c_' + k])
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
@@ -85,6 +85,7 @@
     const regs = f.registries.split(/[\s,]+/).filter(Boolean)
     if (regs.length) p.registries = regs
     for (const k of ['no_latest', 'digest', 'verify', 'backups', 'capacity']) if (f[k]) p[k] = true
+    if (f.secret_scan) p.secret_scan = f.secret_scan
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
     const np = split(f.node_pools)
     if (np.length) p.node_pools = np
@@ -145,6 +146,7 @@
     if (p.max_memory_max_mb) r.push(`limit at most ${p.max_memory_max_mb} MB`)
     if (p.backups) r.push('backups')
     if (p.capacity) r.push('fits the cluster')
+    if (p.secret_scan) r.push(`secret scan ${p.secret_scan}`)
     if (p.node_pools?.length) r.push(`node pools ${p.node_pools.join(', ')}`)
     if (p.licenses?.allow?.length) r.push(`licenses only ${p.licenses.allow.length > 4 ? `${p.licenses.allow.slice(0, 4).join(', ')} +${p.licenses.allow.length - 4}` : p.licenses.allow.join(', ')}`)
     if (p.licenses?.deny?.length) r.push(`no ${p.licenses.deny.length > 4 ? `${p.licenses.deny.slice(0, 4).join(', ')} +${p.licenses.deny.length - 4}` : p.licenses.deny.join(', ')}`)
@@ -271,6 +273,13 @@
           </Field>
           <Field label="Max memory per instance" id="pol-mem-{project}" error={tried ? err.max_memory_mb : ''} hint="MB">
             <input id="pol-mem-{project}" type="number" min="0" class="input" bind:value={f.max_memory_mb} placeholder="none" />
+          </Field>
+          <Field label="Secret scan of git builds" id="pol-sscan-{project}" hint="Git apps scan each build for committed credentials at least this way">
+            <select id="pol-sscan-{project}" class="input" bind:value={f.secret_scan}>
+              <option value="">No rule</option>
+              <option value="warn">Warn (report findings)</option>
+              <option value="block">Block builds with findings</option>
+            </select>
           </Field>
           <Field label="Max memory limit per instance" id="pol-mmx-{project}" error={tried ? err.max_memory_max_mb : ''} hint="MB an app may burst to (memory_max_mb, or its memory without one)">
             <input id="pol-mmx-{project}" type="number" min="0" class="input" bind:value={f.max_memory_max_mb} placeholder="none" />

@@ -61,6 +61,7 @@
   import BuildExplain from '../components/BuildExplain.svelte'
   import BuildProvenance from '../components/BuildProvenance.svelte'
   import BaseImages from '../components/BaseImages.svelte'
+  import SecretFindings from '../components/SecretFindings.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
   import TemplateUpdate from '../components/TemplateUpdate.svelte'
@@ -178,6 +179,8 @@
   const openSkipped = $derived(builds.find((b) => b.id === openBuild && b.status === 'skipped'))
   // A failed build: why, above its log (BuildExplain).
   const openFailed = $derived(builds.some((b) => b.id === openBuild && b.status === 'failed'))
+  // A build whose secret scan found credentials: the findings, above its log.
+  const openSecrets = $derived(builds.some((b) => b.id === openBuild && b.secrets && (b.secrets.findings > 0 || b.secrets.status === 'blocked')))
   $effect(() => {
     const b = openBuild
     if (!b) return
@@ -500,6 +503,10 @@
                     {#if b.status === 'skipped'}<span class="block text-[11.5px] text-faint" title={b.reason}>Skipped: no change under the watch paths</span>{/if}
                   </span>
                 </button>
+                {#if b.secrets && (b.secrets.findings > 0 || b.secrets.status === 'blocked')}
+                  <button type="button" class="chip h-7 text-bad" onclick={() => (openBuild = b.id)}
+                    title="The secret scan found credentials in the repository" aria-label="Secrets found in build #{b.id}"><Icon name="key" class="size-3" />{b.secrets.findings} {b.secrets.findings === 1 ? 'secret' : 'secrets'}</button>
+                {/if}
                 {#if b.provenance}
                   <button type="button" class="chip h-7 {b.provenance === 'signed' ? 'text-ok' : b.provenance === 'failed' ? 'text-bad' : 'text-muted'}" onclick={() => (provBuild = b.id)}
                     title="SLSA build provenance attached to the image: {b.provenance}" aria-label="Provenance of build #{b.id} ({b.provenance})"><Icon name="shield" class="size-3" />{b.provenance === 'signed' ? 'Provenance' : b.provenance === 'failed' ? 'No provenance' : 'Unsigned'}</button>
@@ -517,6 +524,7 @@
         <div class="card overflow-hidden">
           <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? (openSkipped ? `Push #${openBuild} (skipped)` : `Build #${openBuild} log`) : 'Select a build to see its log'}</div>
           {#if openFailed}<BuildExplain {id} build={openBuild} />{/if}
+          {#if openSecrets}<SecretFindings {id} build={openBuild} />{/if}
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
         </div>
       </div>

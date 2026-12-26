@@ -749,6 +749,10 @@ type GitSource struct {
 	// (the base_image_updated event) or "rebuild" (also starts a build of
 	// the ref, at most once a day; app/baseimages.go).
 	BaseUpdates string `json:"base_updates,omitempty"`
+	// SecretScan: credentials in the checked-out tree, found by a step of
+	// the build job before it builds: warn (default), block or off, and
+	// paths and findings to ignore (app/secretscan.go). Nil: warn.
+	SecretScan *SecretScan `json:"secret_scan,omitempty"`
 }
 
 // Build image retention: the default and the bounds of keep_images.
@@ -1014,6 +1018,7 @@ func (a *App) Validate() error {
 		errs = append(errs, g.validateBuildArgs()...)
 		errs = append(errs, g.validatePlatforms()...)
 		errs = append(errs, g.validateBaseUpdates()...)
+		errs = append(errs, g.validateSecretScan()...)
 	}
 	if len(a.Release) > 64 || (len(a.Release) > 0 && a.Release[0] == "") {
 		errs = append(errs, errors.New(`release: 1 to 64 arguments, e.g. ["bin/rails", "db:migrate"]`))

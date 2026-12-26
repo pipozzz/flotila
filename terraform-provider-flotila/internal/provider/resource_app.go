@@ -40,6 +40,8 @@ type sourceModel struct {
 	WatchPaths   types.List   `tfsdk:"watch_paths"`
 	FromApp      types.String `tfsdk:"from_app"`
 	BaseUpdates  types.String `tfsdk:"base_updates"`
+	SecretScan   types.String `tfsdk:"secret_scan"`
+	ScanIgnore   types.List   `tfsdk:"secret_scan_ignore"`
 }
 
 type linkModel struct {
@@ -665,6 +667,10 @@ type apiApp struct {
 		WatchPaths   []string          `json:"watch_paths,omitempty"`
 		FromApp      string            `json:"from_app,omitempty"`
 		BaseUpdates  string            `json:"base_updates,omitempty"`
+		SecretScan   *struct {
+			Mode   string   `json:"mode,omitempty"`
+			Ignore []string `json:"ignore,omitempty"`
+		} `json:"secret_scan,omitempty"`
 	} `json:"source,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	EnvGroups     []string          `json:"env_groups,omitempty"`
@@ -790,8 +796,11 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Description: "Names of the app's env keys given to the build as BuildKit secrets (RUN --mount=type=secret,id=NAME): never in the image, the job or the build log."},
 			"platforms": schema.ListAttribute{Optional: true, ElementType: types.StringType,
 				Description: "Build a multi-platform image (an image index) for these platforms, at most 4 of linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/386, linux/ppc64le, linux/s390x, linux/riscv64; the app then runs only on nodes of their architectures. Platforms the build node does not run natively need QEMU binfmt handlers on it. Empty: the build node's platform."},
-			"dockerfile":   schema.StringAttribute{Optional: true},
-			"context":      schema.StringAttribute{Optional: true, Description: "Subdirectory."},
+			"dockerfile":  schema.StringAttribute{Optional: true},
+			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
+			"secret_scan": schema.StringAttribute{Optional: true, Description: "Secret scanning of each build (the checked-out tree, before it builds): warn (default: findings reported, the secrets_found event), block (a finding fails the build) or off. Findings show a hash and the first 4 characters, never the value."},
+			"secret_scan_ignore": schema.ListAttribute{Optional: true, ElementType: types.StringType,
+				Description: "Paths (globs: `**`, `*`, `?`; without `/` in any directory, `dir/` a directory's files) left out of the secret scan, and findings' hashes (16 hex digits) that are not reported. At most 100."},
 			"base_updates": schema.StringAttribute{Optional: true, Description: "What a newer digest of a base image (a FROM of the Dockerfile, recorded by each build) does: off (default), notify (the base_image_updated event) or rebuild (also starts a build of ref, at most once a day)."},
 			"config_path":  schema.StringAttribute{Optional: true, Description: "A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference."},
 			"token":        schema.StringAttribute{Optional: true, Sensitive: true, Description: "For private repositories; write-only. Not with github."},
@@ -1041,6 +1050,16 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if v := strList(ctx, m.Source.Platforms); len(v) > 0 {
 			src["platforms"] = v
+		}
+		if mode, ign := strPtr(m.Source.SecretScan), strList(ctx, m.Source.ScanIgnore); (mode != nil && *mode != "") || len(ign) > 0 {
+			ss := map[string]any{}
+			if mode != nil && *mode != "" {
+				ss["mode"] = *mode
+			}
+			if len(ign) > 0 {
+				ss["ignore"] = ign
+			}
+			src["secret_scan"] = ss
 		}
 		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp, "base_updates": m.Source.BaseUpdates} {
 			if p := strPtr(v); p != nil && *p != "" {
@@ -1317,7 +1336,8 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			m.Source.Token = prior.Token
 		} else {
 			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), BaseUpdates: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
-				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), Platforms: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull()}
+				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), Platforms: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull(),
+				SecretScan: types.StringNull(), ScanIgnore: types.ListNull(types.StringType)}
 		}
 		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
 		m.Source.Upload = pr.Upload
@@ -1348,6 +1368,13 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		m.Source.Context = optString(a.Source.Context, pr.Context)
 		m.Source.ConfigPath = optString(a.Source.ConfigPath, pr.ConfigPath)
 		m.Source.BaseUpdates = optString(a.Source.BaseUpdates, pr.BaseUpdates)
+		var ssMode string
+		var ssIgnore []string
+		if ss := a.Source.SecretScan; ss != nil {
+			ssMode, ssIgnore = ss.Mode, ss.Ignore
+		}
+		m.Source.SecretScan = optString(ssMode, pr.SecretScan)
+		m.Source.ScanIgnore = listOf(ssIgnore, pr.ScanIgnore)
 	}
 
 	// Env: keys from the API, values from the prior state; a key added

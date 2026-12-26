@@ -43,6 +43,11 @@ func TestClassifyBuild(t *testing.T) {
 			"↳ Detected nothing",
 			"Error: failed to detect a provider: no provider matched the app",
 		}},
+		{name: "secret scan blocked", kind: "secrets", log: []string{
+			"flotila-secret: aws_access_key 0123456789abcdef 3 QUtJQQ== Y29uZmlnL3Byb2QuZW52",
+			"flotila-secret-scan: block all - 10 0 0 1 0 0 0",
+			"flotila: secret scan: the build is blocked: remove the secrets (and rotate them), or add their hashes or paths to source.secret_scan.ignore",
+		}, matched: "secret scan: the build is blocked"},
 		{name: "build secret", kind: "build_secret", log: []string{
 			"#9 [build 4/6] RUN --mount=type=secret,id=NPM_TOKEN npm ci",
 			"#9 ERROR: secret NPM_TOKEN: not found",

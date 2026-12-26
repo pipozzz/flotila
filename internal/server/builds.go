@@ -103,6 +103,9 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 	}
 	o := s.buildOpts()
 	o.NoCache, o.By = noCache, by
+	if !noCache { // a rebuild from scratch scans every file
+		o.ScanBase = s.secretScanBase(a)
+	}
 	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, o), sysW); err != nil {
 		return "", err
 	}
@@ -119,6 +122,7 @@ func (s *Server) removeBuilds(name string) error {
 	s.store.DeleteGitHubDeployment(name)
 	s.store.DeleteSkippedBuilds(name)
 	s.store.DeleteBaseImages(name)
+	s.store.DeleteSecretScans(name)
 	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
 	s.nomad.Variables().Delete(render.BuildSecretsPath(name), sysW)
 	s.store.PutVar("default", provenancePath(name), nil)
@@ -188,7 +192,10 @@ type buildView struct {
 	// (with the project's key), "unsigned", "failed" or "" (none).
 	Provenance string `json:"provenance,omitempty"`
 	// By: the user who started it ("" for pushes, hooks and loops).
-	By      string `json:"by,omitempty"`
+	By string `json:"by,omitempty"`
+	// Secrets: the build's secret scan (status and findings not ignored;
+	// nil: none recorded).
+	Secrets *buildScanState `json:"secrets,omitempty"`
 	allocID string
 	logs    []string // the last log lines (progress.go)
 	config  string   // the repository config file the build printed
@@ -296,9 +303,13 @@ func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request) {
 	if a, err := s.store.Get(r.PathValue("name")); err == nil {
 		if owner := s.buildOwner(a); owner != nil {
 			recs := s.provenanceRecords(owner.ID)
+			scans := s.scanStates(owner)
 			for i := range bs {
 				if rec, ok := recs[bs[i].ID]; ok {
 					bs[i].Provenance = rec.state()
+				}
+				if st, ok := scans[bs[i].ID]; ok {
+					bs[i].Secrets = &st
 				}
 			}
 		}
@@ -572,6 +583,7 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 			s.reconcileDrills()
 			s.reconcilePins()
 			s.reconcileRuns()
+			s.recordSecretScans()
 			s.sweepSources()
 		})
 		select {

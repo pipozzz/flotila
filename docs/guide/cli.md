@@ -537,6 +537,7 @@ flotila rollback 20261210-141501-ab12                # or a given one
 flotila undo                                         # undo the last change (-dry-run: show it)
 flotila builds                                       # the builds, failed ones with why
 flotila builds 20261210-141501-ab12                  # why that build failed: hint, matching log lines
+flotila builds findings                              # the newest build's secret scan: file, line, rule, hash
 ```
 
 `-dir` builds a local directory without a commit or push, with the app's

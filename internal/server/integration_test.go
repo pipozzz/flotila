@@ -26602,6 +26602,37 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("secret scan settings", func(t *testing.T) {
+		root.t = t
+		const proj, id = "itss", "itss--prod--web"
+		root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.call("DELETE", "/api/projects/"+proj, nil)
+		root.must(200, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"prod"},
+			"policies": []any{map[string]any{"name": "scan", "secret_scan": "block"}}})
+		body := func(ss map[string]any) map[string]any {
+			src := map[string]any{"upload": true} // no build on save
+			if ss != nil {
+				src["secret_scan"] = ss
+			}
+			return map[string]any{"source": src, "services": []any{map[string]any{"name": "web", "port": 80}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"mode": "loud"}))
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"mode": "warn", "ignore": []string{"../etc"}}))
+		root.must(422, "PUT", "/api/apps/"+id, body(nil)) // the policy asks for block, the default is warn
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"mode": "block", "ignore": []string{"testdata/", "0123456789abcdef"}}))
+		if m := fmt.Sprint(get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "source", "secret_scan", "mode")); m != "block" {
+			t.Fatalf("mode: %s", m)
+		}
+		out := root.must(200, "GET", "/api/apps/"+id+"/secret-scans", nil)
+		if get(out, "mode") != "block" || fmt.Sprint(get(out, "ignore")) != "[testdata/ 0123456789abcdef]" || len(get(out, "scans").([]any)) != 0 || len(get(out, "rules").([]any)) < 10 {
+			t.Fatalf("secret scans: %v", out)
+		}
+		root.must(404, "GET", "/api/apps/"+id+"/secret-scans?build=nope", nil)
+		root.must(200, "GET", "/api/apps/"+id+"/security", nil)
+		root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.call("DELETE", "/api/projects/"+proj, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

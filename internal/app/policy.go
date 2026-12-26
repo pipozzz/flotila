@@ -63,6 +63,9 @@ type Policy struct {
 	// unless an autoscaling group of the pool adds nodes (capacity.go,
 	// server/capacity.go). Without the rule it is always a warning.
 	Capacity bool `json:"capacity,omitempty"`
+	// SecretScan: git apps scan their builds for credentials at least in
+	// this mode (warn or block; source.secret_scan, app/secretscan.go).
+	SecretScan string `json:"secret_scan,omitempty"`
 }
 
 // ContainerPolicy: container hardening a policy asks of each service and
@@ -215,12 +218,15 @@ func (p *Policy) validate(envs []string, global bool) error {
 	if p.MaxCPU < 0 || p.MaxMemoryMB < 0 || p.MaxMemoryMaxMB < 0 {
 		errs = append(errs, errors.New(pre+"max_cpu, max_memory_mb and max_memory_max_mb: positive or 0 (no limit)"))
 	}
+	if p.SecretScan != "" && p.SecretScan != SecretScanWarn && p.SecretScan != SecretScanBlock {
+		errs = append(errs, errors.New(pre+"secret_scan: warn or block"))
+	}
 	if p.Licenses != nil {
 		if err := p.Licenses.Validate(pre); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity && p.SecretScan == "" {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)
@@ -267,6 +273,11 @@ func (p *Policy) CheckApp(a *App) []string {
 	var out, svPools []string
 	if a.Source == nil && a.Image != "" {
 		out = append(out, p.checkImage("", a.Image)...)
+	}
+	if p.SecretScan != "" && a.Source != nil && a.Source.FromApp == "" {
+		if m := a.Source.SecretScanMode(); secretScanRank(m) < secretScanRank(p.SecretScan) {
+			out = append(out, fmt.Sprintf("source.secret_scan is %s, at least %s", m, p.SecretScan))
+		}
 	}
 	for _, sv := range a.Services {
 		pre := "service " + sv.Name + ": "

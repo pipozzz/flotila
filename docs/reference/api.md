@@ -2254,6 +2254,17 @@ GET    /api/apps/{id}/builds/{id}/provenance  the build's SLSA v1 provenance as 
                                  (DSSE),"recorded" {signed, error} or "error"}; see
                                  [build provenance](/guide/signatures#build-provenance)
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
+GET    /api/apps/{id}/secret-scans   the secret scans of the newest 20 builds ([secret
+                                 scanning](/guide/builds#secret-scanning)): {"app","from" (a
+                                 follower's source),"mode" (off|warn|block),"ignore","rules"
+                                 [{name,title}],"scans" [{build,ref,recorded,status: clean|
+                                 findings|blocked|failed|none,"config" (hash of the rules and
+                                 ignore list),"summary" {mode,scope: all|changed,base,scanned,
+                                 skipped,excluded,total,ignored,truncated,unreadable},
+                                 "findings" [{file,line,rule,hash,prefix (at most 4
+                                 characters),ignored}]}]}; ?build= that build's (404 none); never
+                                 a value; 422 for an app that is not built by flotila. The build
+                                 list's builds carry "secrets" {status, findings}
 GET    /api/apps/{id}/base-images   the base images of the newest successful build (policy
                                  off|notify|rebuild from source.base_updates, build, builder,
                                  recorded_at, bases [{image, stages, pinned, digest (what the build
