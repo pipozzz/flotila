@@ -712,6 +712,63 @@ openssl x509 -req -in alice.csr -CA ca.pem -CAkey ca.key -days 90 \
 curl --cert alice.pem --key alice.key https://api.example.com/
 ```
 
+### Country rules
+
+A web service can serve only some countries, or refuse some (app → Edit →
+a service → **Edge** → Countries):
+
+```json
+"geo": {"allow": ["DE", "AT", "CH"]}
+"geo": {"deny": ["RU", "BY"]}
+```
+
+- `allow` or `deny`, not both: ISO 3166-1 alpha-2 codes (`DE`, `US`;
+  lower case is stored upper case), up to 100. Continents and other
+  groupings are not accepted: list the countries.
+- Clients refused get `403 forbidden` from the edge, after the IP
+  allowlist and before the rate limit, basic auth and sign-in.
+- The country is the client IP's in the edge's country database. Behind a
+  CDN set [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer), or every
+  visitor has the CDN's country.
+- An address the database does not know (private ranges, new allocations)
+  has no country: an `allow` list refuses it, a `deny` list serves it.
+- The app page shows the rule as a chip, the Edge page's routes too.
+
+**The country database.** Country rules need one, set by an admin on the
+Edge page (**Country database**): the URL of a MaxMind-format country
+database (`.mmdb`, or `.mmdb.gz`, which is unpacked) and the SHA-256 of
+the file at that URL. One free source is
+[DB-IP's IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
+(the *MMDB* download), licensed CC BY 4.0: credit DB-IP where your
+service's users see it, e.g. on its privacy or about page. A MaxMind
+GeoLite2-Country file works too under MaxMind's license: download the
+`.tar.gz` with your license key, extract `GeoLite2-Country.mmdb` and host
+it yourself (archives are refused).
+
+```sh
+url=https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz
+curl -fsSL "$url" | sha256sum
+```
+
+- Saving downloads the file once to check the checksum and that it is a
+  MaxMind DB, then re-registers the edge job with it (the job variables
+  `geo_db_url` and `geo_db_sha256` of `deploy/jobs/edge.nomad.hcl`): each
+  edge node downloads it as a Nomad artifact, verified against the
+  checksum, and restarts, one node at a time.
+- The edge downloads it whenever its job changes or a node starts it, so
+  the URL must stay reachable; host the file somewhere you control (an S3
+  bucket, the build registry's storage) if the source moves its files.
+- Databases change monthly: set the new file's URL and checksum to update.
+  flotila does not fetch new versions by itself.
+- Without a database a save that adds or changes country rules is refused.
+  The database cannot be removed while services have rules; were it gone
+  anyway (an edge job registered without it, by hand or by running
+  `install.sh` again), an `allow` list refuses everyone and a `deny` list
+  nobody: set it again on the Edge page.
+- The edge image needs the `caddy-maxmind-geolocation` module: edge image
+  `2.11-7` and later (update the edge on the Components page; saving the
+  database moves an edge that follows the release to it).
+
 ### Rate limiting
 
 A web service can cap how many requests each client IP sends to its

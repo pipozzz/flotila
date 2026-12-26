@@ -2188,6 +2188,20 @@ marker on env key chips, `flotila env rotate -schedule`, `secrets` in
 export/apply, Terraform `secrets.auto_rotate`; `app/autorotate.go`,
 `store/secretrotations.go`, `server/secretrotations.go`,
 `SecretRotation.svelte`, docs/guide/env.md#scheduled-rotation).
+country rules per web service (#867: a service's `geo` `allow` or
+`deny` ISO 3166-1 alpha-2 codes (`app.ValidCountry`, strict, no
+continents), meta `flotila_geo` "allow|deny <CC> ...", a `maxmind_geolocation`
+matcher (caddy-maxmind-geolocation, edge image 2.11-7) after the IP
+allowlist answering 403; the edge job's variables `geo_db_url` +
+`geo_db_sha256` add a Nomad artifact `local/geo/country.mmdb` and task meta
+`flotila_geo`, without which the template refuses allow lists and ignores
+deny lists; `PUT /api/edge/settings` `geo_db_url`/`geo_db_sha256` downloads
+and checks the file (sha256, MaxMind marker, no archives) then re-registers
+the edge through `componentJob`, removal 409 while services use it; putApp
+refuses new or changed rules without it (`edgeKnowsGeo`); Country database
+card on the Edge page, form section, chips; `app/geo.go`,
+`server/edgegeo.go`, `render/geo_test.go`, `EdgeGeo.svelte`,
+docs/guide/edge.md#country-rules).
 size presets (#834: named CPU/memory sizes in `flotila/size-presets`
 (admin), `app.DefaultSizePresets` xs-xl while none is stored, per project
 `allow` + own presets replacing the cluster's by name; records keep the

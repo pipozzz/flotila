@@ -228,6 +228,8 @@
   // CORS (app/cors.go): an origin is a scheme and a host (an optional "*." first label) and port.
   const corsOriginRe = /^https?:\/\/(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[0-9]{1,5})?$/
   const corsDefaultMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
+  // Country codes from the form's text: upper case, without repeats.
+  const geoCodes = (t) => [...new Set(t.toUpperCase().split(/[\s,]+/).filter(Boolean))]
   // Limits (app/limits.go): a size as Caddy reads it, SI (KB) or binary (KiB).
   const limSizeRe = /^\d{1,12}\s*([kmg]i?b|b)?$/i
   const limDurRe = /^(\d+(\.\d+)?(ms|s|m|h))+$/
@@ -289,6 +291,8 @@
     cache: { on: !!s.cache?.enabled, ttl: s.cache?.ttl ?? '', exclude: s.cache?.exclude ?? [] },
     lim: { on: !!s.limits, max_body: s.limits?.max_body ?? '', dial: s.limits?.dial_timeout ?? '', read: s.limits?.read_timeout ?? '', write: s.limits?.write_timeout ?? '' },
     mtls: { on: !!s.client_auth, mode: s.client_auth?.mode || 'require', ca: s.client_auth?.ca ?? '' },
+    // Country rules (app/geo.go): allow or deny ISO 3166-1 alpha-2 codes.
+    geo: { on: !!s.geo, mode: s.geo?.deny?.length ? 'deny' : 'allow', codes: (s.geo?.deny?.length ? s.geo.deny : s.geo?.allow ?? []).join(' ') },
     redirs: (s.redirects ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to, code: r.code || 301 })),
     rewrites: (s.rewrites ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to })),
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
@@ -650,6 +654,12 @@
           else if (s.mtls.on) e[`s${i}.cache`] = 'Not with client certificates: responses may depend on the certificate.'
           else if (s.cache.ttl.trim() && !/^(\d+d|(\d+(\.\d+)?(h|m|s))+)$/.test(s.cache.ttl.trim())) e[`s${i}.cache`] = 'TTL: a duration like 30s, 5m, 1h or 7d (1s to 7d).'
         }
+        const gc = geoCodes(s.geo.codes)
+        if (s.geo.on) {
+          if (!s.domains.length) e[`s${i}.geo`] = 'Country rules apply at the edge: add a domain.'
+          else if (!gc.length) e[`s${i}.geo`] = 'List at least one country code (or turn country rules off).'
+          else if (gc.some((c) => !/^[A-Z]{2}$/.test(c))) e[`s${i}.geo`] = 'Country codes are two letters (ISO 3166-1 alpha-2), like DE or US.'
+        }
         const m = s.mtls
         if (m.on) {
           if (!s.domains.length) e[`s${i}.mtls`] = 'Client certificates are checked by the edge: add a domain.'
@@ -914,6 +924,7 @@
           o.limits = Object.fromEntries(Object.entries(lim).filter(([, v]) => v))
         }
         if (s.cache.on || s.cache.ttl.trim() || s.cache.exclude.length) o.cache = { enabled: s.cache.on, ...(s.cache.ttl.trim() ? { ttl: s.cache.ttl.trim() } : {}), ...(s.cache.exclude.length ? { exclude: s.cache.exclude } : {}) }
+        if (s.geo.on) o.geo = { [s.geo.mode]: geoCodes(s.geo.codes) }
         if (s.mtls.on) o.client_auth = { ...(s.mtls.mode !== 'require' ? { mode: s.mtls.mode } : {}), ca: s.mtls.ca.trim() + '\n' }
         if (s.redirs.length) o.redirects = s.redirs.map((r) => ({ from: r.from.trim(), to: r.to.trim(), ...(+r.code !== 301 ? { code: +r.code } : {}) }))
         if (s.rewrites.length) o.rewrites = s.rewrites.map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
@@ -1091,7 +1102,7 @@
   // named like the guide's chapters. A group opens by itself when the
   // stored app sets something in it.
   const svcGroups = [
-    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'Extra ports, IP allowlist' : 'Extra ports, path, access, headers, CORS, limits, cache, client certificates, redirects, maintenance, sleeping' },
+    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'Extra ports, IP allowlist' : 'Extra ports, path, access, headers, CORS, limits, cache, countries, client certificates, redirects, maintenance, sleeping' },
     { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
     { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
     { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
@@ -1113,7 +1124,7 @@
         add(s.rl.on, 'rate limit'); add(s.waf.mode, 'firewall'); add(s.sso.on, 'sign-in'); add(s.auth.length, 'basic auth')
         add(s.maint.on || s.maint.message.trim() || s.maint.allow_ips.length, 'maintenance'); add(pageCodes.some((c) => s.pages[c].trim()), 'error pages')
         add(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on, 'response headers'); add(s.cors.on, 'CORS'); add(s.lim.on, 'limits'); add(s.cache.on, 'cache')
-        add(s.mtls.on, 'client certificates'); add(s.redirs.length || s.rewrites.length, 'redirects and rewrites'); add(s.sleep.on, 'sleep when idle')
+        add(s.geo.on, 'countries'); add(s.mtls.on, 'client certificates'); add(s.redirs.length || s.rewrites.length, 'redirects and rewrites'); add(s.sleep.on, 'sleep when idle')
       }
     } else if (g === 'scaling') { add(s.auto, 'autoscale'); add(s.sched.length, 'schedule') }
     else if (g === 'deploy') {
@@ -1180,6 +1191,7 @@
     ['Response headers', 'edge', 'hdradd', 'set remove header cache-control', (s) => s.web && !s.tcp],
     ['CORS', 'edge', 'cors', 'cross-origin origins preflight', (s) => s.web && !s.tcp],
     ['Limits and timeouts', 'edge', 'lim', 'body size upload 413 read write timeout', (s) => s.web && !s.tcp],
+    ['Countries', 'edge', 'geo', 'country geo geoblocking allow deny', (s) => s.web && !s.tcp],
     ['Client certificates', 'edge', 'mtls', 'mtls mutual tls ca certificate', (s) => s.web && !s.tcp],
     ['Redirects and rewrites', 'edge', 'rdadd', 'redirect rewrite path rules', (s) => s.web && !s.tcp],
     ['Sleep when idle', 'edge', 'sleep', 'scale to zero idle wake', (s) => s.web && !s.tcp],
@@ -1936,6 +1948,29 @@
                                     <TagInput id="s{s.key}-cachex" bind:values={s.cache.exclude} placeholder="/api/*" mono max={10} validate={(p) => (/^(\*|\/)[A-Za-z0-9._~!$&'()+,;=:@%/*-]{0,199}$/.test(p) && !p.replace(/^\*|\*$/g, '').includes('*') ? '' : 'A path like /api/* or /login.')} />
                                   </Field>
                                 </div>
+                              {/if}
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.geo.on}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">Countries <span class="text-[12px] font-normal text-faint">serve or refuse clients by country at the edge</span></summary>
+                            {#if err(`s${i}.geo`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.geo`)}</p>{/if}
+                            <div class="mt-3 grid gap-3">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-geo" bind:checked={s.geo.on} label="Country rules" />
+                                <div>
+                                  <label for="s{s.key}-geo" class="text-[13px] font-medium">Limit by the client's country</label>
+                                  <p class="mt-0.5 text-[12px] text-muted">Other clients get <span class="mono">403</span>. The country comes from the client's IP in the edge's country database, which an admin sets on the Edge page; addresses the database does not know are refused by an allow list.</p>
+                                </div>
+                              </div>
+                              {#if s.geo.on}
+                                <fieldset class="grid gap-2">
+                                  <legend class="label mb-1">Rule</legend>
+                                  <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.geo.mode} value="allow" /><span><span class="font-medium">Allow only</span> <span class="text-muted">: serve these countries, refuse the rest.</span></span></label>
+                                  <label class="flex items-start gap-2 text-[12.5px]"><input type="radio" class="mt-0.5" bind:group={s.geo.mode} value="deny" /><span><span class="font-medium">Deny</span> <span class="text-muted">: refuse these countries, serve the rest.</span></span></label>
+                                </fieldset>
+                                <Field label="Country codes" id="s{s.key}-geoc" hint="ISO 3166-1 alpha-2, separated by spaces: DE AT CH.">
+                                  <input id="s{s.key}-geoc" class="input mono" bind:value={s.geo.codes} placeholder="DE AT CH" autocomplete="off" />
+                                </Field>
                               {/if}
                             </div>
                           </details>

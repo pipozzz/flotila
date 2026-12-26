@@ -1379,6 +1379,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if geoChanged(&a, old) {
+		if err := s.edgeKnowsGeo(); err != nil {
+			code := 502
+			if err == errNoGeoDB {
+				code = 422
+			}
+			httpErr(w, code, err)
+			return
+		}
+	}
 	ps, err := s.policiesFor(a.Project)
 	if err != nil {
 		httpErr(w, 500, err)

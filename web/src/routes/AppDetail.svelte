@@ -656,6 +656,7 @@
                   {#if hardeningLabel(s.container)}<span class="chip" title="Hardening: {hardeningSummary(s.container)}"><Icon name="shield" class="size-3" />{hardeningLabel(s.container)}</span>{/if}
                   {#if containerSummary(s.container)}<span class="chip" title="Container options: {containerSummary(s.container)}"><Icon name="box" class="size-3" />{containerSummary(s.container).split(' · ').slice(0, 2).join(' · ')}</span>{/if}
                   {#if s.shutdown}<span class="chip" title="Graceful shutdown: out of the edge, {s.shutdown.delay ? `wait ${s.shutdown.delay}, ` : ''}{s.shutdown.signal || 'SIGTERM'}, killed after {s.shutdown.timeout || '5s'}"><Icon name="clock" class="size-3" />stop {[s.shutdown.delay ? `+${s.shutdown.delay}` : '', s.shutdown.signal && s.shutdown.signal !== 'SIGTERM' ? s.shutdown.signal : '', s.shutdown.timeout || ''].filter(Boolean).join(' · ') || 'default'}</span>{/if}
+                  {#if s.geo}<span class="chip" title="Countries at the edge: {s.geo.allow?.length ? `only ${s.geo.allow.join(', ')}` : `all but ${s.geo.deny.join(', ')}`}; others get 403"><Icon name="globe" class="size-3" />{s.geo.allow?.length ? 'only' : 'not'} {(s.geo.allow?.length ? s.geo.allow : s.geo.deny).join(' ')}</span>{/if}
                   {#if s.client_auth}
                     {@const cs = detail?.client_cas?.[s.name] ?? []}
                     {@const soon = cs.filter((c) => c.days_left < 14)}

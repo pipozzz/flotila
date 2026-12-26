@@ -259,6 +259,8 @@ type Service struct {
 	// ClientAuth: TLS client certificates the edge asks for and verifies
 	// (clientauth.go).
 	ClientAuth *ClientAuth `json:"client_auth,omitempty"`
+	// Geo: countries the edge serves or refuses (geo.go).
+	Geo *Geo `json:"geo,omitempty"`
 	// Redirects and Rewrites: path rules at the edge (redirects.go).
 	Redirects []EdgeRedirect `json:"redirects,omitempty"`
 	Rewrites  []EdgeRewrite  `json:"rewrites,omitempty"`
@@ -680,6 +682,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateLimits(pre)...)
 	errs = append(errs, sv.validateCache(pre)...)
 	errs = append(errs, sv.validateClientAuth(pre)...)
+	errs = append(errs, sv.validateGeo(pre)...)
 	errs = append(errs, sv.validateRouteRules(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)

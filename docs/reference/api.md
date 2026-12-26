@@ -288,7 +288,7 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers,cors (origins),
-                                 redirects,rewrites,limits,cache,client_auth (mode),client_cas (count)}],"tcp":[{port,protocol:tcp|udp,app,
+                                 redirects,rewrites,limits,cache,client_auth (mode),client_cas (count),geo}],"tcp":[{port,protocol:tcp|udp,app,
                                  service,target_port,allow_ips,running,count}]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing|
@@ -315,7 +315,10 @@ GET    /api/edge/waf             ?domain=: what the WAF matched, from the end of
                                  uri,client,id,outcome:blocked|would_block|matched,score,
                                  rules:[{id,msg,severity,data}]}]} (newest 100; admin)
 PUT    /api/edge/settings        {"acme_email","trusted_proxies","client_ip_headers","access_log":
-                                 bool} (admin; omitted = unchanged, "" = removed)
+                                 bool,"geo_db_url","geo_db_sha256"} (admin; omitted = unchanged,
+                                 "" = removed; the country database is downloaded and checked,
+                                 then the edge job re-registered; GET /api/edge answers "geo":
+                                 {geo,geo_db_url,geo_db_sha256})
 GET|PUT|DELETE /api/edge/dns  {"provider": cloudflare|route53|hetzner|digitalocean, "key_id"
                                  (Route 53), "token","names":[…],"ttl","enabled"} (admin);
                                  the credentials are checked with the provider (422) and never
@@ -1081,6 +1084,9 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  services sharing a domain must agree, 422 otherwise; the app
                                  gets X-Client-Cert-Subject/-Issuer/-Fingerprint; see
                                  [Edge](/guide/edge#client-certificates)),
+                                 "geo":{"allow":["DE","AT"]} or {"deny":["RU"]} (ISO 3166-1
+                                 alpha-2 codes; other clients get 403; 422 without the edge's
+                                 country database; see [Edge](/guide/edge#country-rules)),
                                  "placement":{"pool","prefer","spread"} (node pool, required or
                                  preferred; spread over nodes, "none" or a node meta key; see
                                  [Placement](/guide/placement)),

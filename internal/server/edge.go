@@ -184,7 +184,7 @@ func (s *Server) getEdge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"nodes": nodes, "installed": job != nil, "https_port": edgeHTTPSPort(job),
-		"settings": newEdgeSettings(items)}
+		"settings": newEdgeSettings(items), "geo": jobGeo(job)}
 	if job != nil {
 		img := s.edgeImage(r.Context())
 		out["image"], out["job_version"], out["status"] = img, job.Version, job.Status
@@ -241,6 +241,8 @@ type edgeRoute struct {
 	// and ClientCAs the number of CA certificates (client_auth).
 	ClientAuth string `json:"client_auth,omitempty"`
 	ClientCAs  int    `json:"client_cas,omitempty"`
+	// Geo: the country rule, "allow DE AT" or "deny RU" (geo).
+	Geo string `json:"geo,omitempty"`
 }
 
 type tcpRoute struct {
@@ -318,6 +320,7 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				if ca := sv.ClientAuth; ca != nil {
 					rt.ClientAuth, rt.ClientCAs = ca.Mode, len(ca.Certificates())
 				}
+				rt.Geo = sv.Geo.Edge()
 				routes = append(routes, rt)
 			}
 			if len(sv.Domains) > 0 {
@@ -620,14 +623,18 @@ func validTrustedProxies(v string) error {
 }
 
 // putEdgeSettings: PUT /api/edge/settings {"acme_email","trusted_proxies",
-// "client_ip_headers","access_log"} (omitted = unchanged, "" = removed). The edge
-// re-renders its configuration and reloads.
+// "client_ip_headers","access_log","geo_db_url","geo_db_sha256"} (omitted =
+// unchanged, "" = removed). The edge re-renders its configuration and
+// reloads; a new country database re-registers the edge job.
 func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ACMEEmail       *string `json:"acme_email"`
 		TrustedProxies  *string `json:"trusted_proxies"`
 		ClientIPHeaders *string `json:"client_ip_headers"`
 		AccessLog       *bool   `json:"access_log"`
+		// The country database (edgegeo.go): both together, URL "" removes it.
+		GeoDBURL    *string `json:"geo_db_url"`
+		GeoDBSHA256 *string `json:"geo_db_sha256"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -666,6 +673,14 @@ func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 			set[accessLogItem] = "true"
 		}
 		addAuditNote(r, fmt.Sprintf("access log %v", *body.AccessLog))
+	}
+	if body.GeoDBURL != nil {
+		code, err := s.setEdgeGeo(r.Context(), *body.GeoDBURL, deref(body.GeoDBSHA256), who(r).Name)
+		if err != nil {
+			httpErr(w, code, err)
+			return
+		}
+		addAuditNote(r, "country database "+cmp.Or(strings.TrimSpace(*body.GeoDBURL), "removed"))
 	}
 	for _, k := range []string{"ACME_EMAIL", "TRUSTED_PROXIES", "CLIENT_IP_HEADERS", accessLogItem} {
 		if v, ok := set[k]; ok {
