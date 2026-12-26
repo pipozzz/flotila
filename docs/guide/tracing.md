@@ -71,9 +71,64 @@ The client spans also draw the traced calls on each project's
 [service map](/guide/service-map): which app calls which app, database
 or external host, how often, and how many of the calls fail.
 
+## Traces of the control plane
+
+While the trace collector runs, flotila traces itself too: a slow API call
+or a stuck background loop shows up as a waterfall instead of a hunt
+through the logs. On the Traces page admins tick **Control plane** to see
+them instead of the apps' traces.
+
+- **One trace per API request**, named by its route pattern
+  (`PUT /api/apps/{id}`), with the method, the status code and the kind of
+  caller (`session`, `token`, `ci`, `hook`, …), never who.
+- **One trace per background loop run** (`loop rollouts`), with the lease
+  it took or missed.
+- **Child spans** for each Nomad API call (method and path as a template:
+  `GET /v1/job/{id}/allocations`, `GET /v1/var/flotila/apps/{path}`) and
+  each outbound HTTP request (method and host only). The control plane
+  reaches Consul only through Nomad's API, so those calls are Nomad spans.
+  Calls a request makes from goroutines of its own are not traced.
+- **Never** request or response bodies, query strings, header values,
+  variable contents, user names or error texts.
+
+**Sampling**: 10 % of the requests and loop runs are kept
+(`FLOTILA_TRACE_SAMPLE=0.25` on the control plane changes it, `0` keeps
+only the ones below), and always every request answered with a 5xx, every
+loop run that logged an error, and everything that took over a second
+(websockets and streamed answers excepted). An admin's request that fails
+with any 4xx or 5xx is kept as well, because the UI links it.
+
+**Cost**: with tracing off a request pays one atomic check. With it on,
+spans wait in memory until their request ends, then go into a bounded
+queue (512 traces) that one goroutine sends every 5 s as OTLP/HTTP JSON to
+the collector on the replica's node (the Docker bridge address,
+`FLOTILA_OTEL_HOST` in `deploy/jobs/flotila.nomad.hcl`, else the
+container's default gateway). A full queue or an unreachable collector
+drops spans, never slows a request. To send them elsewhere, set
+`FLOTILA_OTEL_ENDPOINT=http://host:4318` (any OTLP/HTTP receiver); `off`
+turns the control plane's traces off.
+
+The spans carry the resource attributes `service.name=flotila`,
+`service.version`, `service.instance.id` (the replica's allocation) and
+`flotila.component=control-plane`, and no `flotila.project`. Apps send to
+the same collector, so an app could send spans with that attribute too:
+the view filters on it, it does not prove where a span came from (apps
+cannot read it, only admins see it).
+
+**Request IDs in the UI**: an admin's API answers carry the trace ID in
+`X-Flotila-Trace` (also when the trace was not kept). A failed request
+shows *Trace* next to its error, linking the waterfall.
+
+**Continuing a trace**: a `traceparent` header (W3C) from an admin
+(session, root token or an admin's API token not limited to projects)
+makes the request part of the caller's trace, and its sampled flag keeps
+it. Anybody else's `traceparent` is ignored, so nobody can push spans into
+another trace or force sampling.
+
 ## Who sees what
 
-Admins and users without project limits see every trace. A
+Admins and users without project limits see every app's trace; only
+admins see the control plane's own. A
 project-limited user sees only the spans whose `flotila.project` resource
 attribute is one of their projects: the control plane builds every query
 itself. That attribute comes from the env flotila gives the app, so an app
@@ -101,7 +156,8 @@ control plane and point the collector at it.
 GET /api/traces?project=shop&environment=production&app=web&service=web&name=checkout&errors=true&min_ms=500&range=1h&limit=50
 GET /api/traces?…&before=<start of the last trace>     the page before it
 GET /api/traces/<trace id>?start=<the trace's start>   its spans (start narrows the search)
-GET /api/traces/status                                  {"available": true, "collector": true}
+GET /api/traces?control_plane=true&errors=true          the control plane's own traces (admins)
+GET /api/traces/status                                  {"available": true, "collector": true, "control_plane": {…}}
 ```
 
 See the [API reference](/reference/api).

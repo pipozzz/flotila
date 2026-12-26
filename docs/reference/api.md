@@ -2343,7 +2343,11 @@ GET    /api/traces              traces with a matching span, newest first: ?proj
                                  (RFC 3339) → {"traces":[{trace_id,start,duration_ms,
                                  spans,errors,services,root,root_service,project,
                                  environment,app}],"more"}; a project-limited user gets
-                                 spans of their projects only. See [Tracing](/guide/tracing)
+                                 spans of their projects only; control_plane=true (admins)
+                                 the control plane's own traces instead of the apps'.
+                                 An admin's answers carry X-Flotila-Trace (the request's
+                                 trace ID) and continue a traceparent header.
+                                 See [Tracing](/guide/tracing#traces-of-the-control-plane)
 GET    /api/traces/{id}         one trace (?start=<its start> narrows the search, else
                                  the last 7 days) → {"trace_id","start","duration_ms",
                                  "spans":[{span_id,parent_id,name,service,kind,start,
@@ -2351,7 +2355,9 @@ GET    /api/traces/{id}         one trace (?start=<its start> narrows the search
                                  attributes,resource}],"truncated"}; 404 when none of its
                                  spans are the caller's
 GET    /api/traces/status       {"available","collector","reason"}: whether the trace
-                                 store and the collectors run
+                                 store and the collectors run; for admins also
+                                 "control_plane":{enabled,sample_rate,exported,dropped}
+                                 (this replica's own tracing)
 GET    /api/profiles/status     {"available","env","reason"}: whether Pyroscope runs (the
                                  control plane can read it) and deploys give the services
                                  the PYROSCOPE_* env. See [Continuous profiling](/guide/profiling)

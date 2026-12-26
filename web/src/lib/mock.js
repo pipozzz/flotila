@@ -3074,10 +3074,70 @@ function mockTrace(id, startMs) {
   }
   return { trace_id: id, start: new Date(startMs).toISOString(), duration_ms: +total.toFixed(2), spans, truncated: false, app: a }
 }
+// The control plane's own traces (admins): API requests and loop runs with
+// their Nomad calls, one every 6 s; IDs start with "f1".
+const mockCpTraceId = (n) => 'f1' + mockHex(n * 104729 + 3, 30)
+const mockCpFails = (id) => parseInt(id.slice(2, 4), 16) % 6 === 0
+function mockCpTrace(id, startMs) {
+  let x = parseInt(id.slice(2, 10), 16) || 1
+  const rnd = () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) % 10000) / 10000
+  const fail = mockCpFails(id)
+  const res = { 'service.name': 'flotila', 'service.version': '0.55.0', 'service.instance.id': '3f9c1a2b', 'flotila.component': 'control-plane' }
+  const spans = []
+  const add = (name, parent, off, dur, extra = {}) => {
+    const sp = { span_id: mockHex(x + spans.length * 37, 16), parent_id: parent?.span_id, name, service: 'flotila', kind: 'client', offset_ms: +off.toFixed(2), duration_ms: +dur.toFixed(2),
+      start: new Date(startMs + off).toISOString(), resource: res, ...extra }
+    spans.push(sp); return sp
+  }
+  const loops = ['rollouts', 'notify', 'uptime', 'reconcile', 'schedules']
+  const routes = ['GET /api/apps', 'GET /api/apps/{id}', 'PUT /api/apps/{id}', 'GET /api/projects', 'POST /api/apps/{id}/builds']
+  const isLoop = !fail && rnd() < 0.35
+  const nomad = isLoop
+    ? ['GET /v1/var/flotila/lease/{path}', 'PUT /v1/var/flotila/lease/{path}', 'GET /v1/vars', 'GET /v1/jobs']
+    : ['GET /v1/var/flotila/sessions/{path}', 'GET /v1/var/flotila/apps/{path}', 'GET /v1/var/nomad/jobs/{path}', 'GET /v1/job/{id}', 'GET /v1/job/{id}/allocations']
+  const total = fail ? 3000 + rnd() * 2000 : 8 + rnd() * 140
+  let root
+  if (isLoop) {
+    const l = loops[Math.floor(rnd() * loops.length)]
+    root = add(`loop ${l}`, null, 0, total, { kind: 'internal', attributes: { 'flotila.loop': l, 'flotila.lease': l, 'flotila.leases_held': '1' } })
+  } else {
+    const r = fail ? 'PUT /api/apps/{id}' : routes[Math.floor(rnd() * routes.length)]
+    root = add(r, null, 0, total, { kind: 'server', error: fail, status_message: fail ? 'HTTP 500' : undefined,
+      attributes: { 'http.request.method': r.split(' ')[0], 'http.route': r, 'http.response.status_code': fail ? '500' : '200', 'flotila.user_kind': 'session' } })
+  }
+  let off = 0.5
+  for (const [k, n] of nomad.entries()) {
+    const d = fail && k === nomad.length - 1 ? total - off - 1 : 0.4 + rnd() * Math.min(total / 8, 12)
+    const err = fail && k === nomad.length - 1
+    add(`${n.split(' ')[0]} ${n.split(' ')[1]}`, root, off, d, { attributes: { 'http.request.method': n.split(' ')[0], 'url.template': n.split(' ')[1], 'peer.service': 'nomad', 'http.response.status_code': err ? '500' : '200' }, error: err, status_message: err ? 'HTTP 500' : undefined })
+    off += d + 0.3
+    if (off > total - 2) break
+  }
+  return { trace_id: id, start: new Date(startMs).toISOString(), duration_ms: +total.toFixed(2), spans, truncated: false }
+}
+// mockFailTrace: a failed control plane trace to link from ?mock&fail errors.
+function mockFailTrace() {
+  for (let n = Math.floor(Date.now() / 6000); ; n--) if (mockCpFails(mockCpTraceId(n))) return mockCpTraceId(n)
+}
+function searchCpTracesMock(q, start, end, limit) {
+  const out = []
+  for (let n = Math.floor((end - 1) / 6000); n * 6000 > start && out.length < limit && out.length < 400; n--) {
+    const t = mockCpTrace(mockCpTraceId(n), n * 6000), r = t.spans[0]
+    if (q.get('errors') === 'true' && !t.spans.some((s) => s.error)) continue
+    if (q.get('min_ms') && !t.spans.some((s) => s.duration_ms >= +q.get('min_ms'))) continue
+    if (q.get('name') && !t.spans.some((s) => s.name.toLowerCase().includes(q.get('name').toLowerCase()))) continue
+    out.push({ trace_id: t.trace_id, start: t.start, duration_ms: t.duration_ms, spans: t.spans.length, errors: t.spans.filter((s) => s.error).length, services: 1, root: r.name, root_service: 'flotila' })
+  }
+  return { traces: out, more: out.length === limit }
+}
 function searchTracesMock(q) {
   const ranges = { '15m': 900e3, '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3 }
   const end = q.get('before') ? Date.parse(q.get('before')) : Date.now(), start = end - (ranges[q.get('range') ?? '1h'] ?? 3600e3)
   const limit = +(q.get('limit') ?? 50), out = []
+  if (q.get('control_plane') === 'true') {
+    if (me.role !== 'admin') fail(422, "control_plane: the control plane's traces are for admins")
+    return searchCpTracesMock(q, start, end, limit)
+  }
   for (let n = Math.floor((end - 1) / 4000); n * 4000 > start && out.length < limit && out.length < 400; n--) {
     const t = mockTrace(mockTraceId(n), n * 4000), a = t.app, r = t.spans[0]
     if ((q.get('project') && a.project !== q.get('project')) || (q.get('environment') && a.environment !== q.get('environment')) || (q.get('app') && a.name !== q.get('app'))) continue
@@ -5403,7 +5463,11 @@ function failAs(method, path, status) {
 
 export async function handle(method, path, body, opts = {}) {
   if (slowMs) await wait(slowMs)
-  for (const r of failRules) if (r.re.test(path) || r.re.test(`${method} ${path}`)) { await wait(150); failAs(method, path, r.status) }
+  for (const r of failRules) if (r.re.test(path) || r.re.test(`${method} ${path}`)) {
+    await wait(150)
+    // An admin's failure names its trace, as X-Flotila-Trace does.
+    try { failAs(method, path, r.status) } catch (e) { if (me.role === 'admin' && !freshMock) e.trace = mockFailTrace(); throw e }
+  }
   const p = new URL(path, 'http://mock.invalid').pathname
   const key = etagKey(p)
   let m0
@@ -6961,13 +7025,16 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/profiles(\/types|\/diff)?$/))) return profilesMock(decodeURIComponent(m[1]), m[2] ?? '', url.searchParams)
   // ---- traces ----
-  if (p === '/api/traces/status') return { available: true, collector: true }
+  if (p === '/api/traces/status') return { available: true, collector: true, ...(me.role === 'admin' ? { control_plane: { enabled: true, sample_rate: 0.1, exported: 1843, dropped: 0 } } : {}) }
   if (p === '/api/traces') return searchTracesMock(url.searchParams)
   if (p.startsWith('/api/traces/')) {
     const id = decodeURIComponent(p.split('/')[3])
     if (!/^[0-9a-f]{32}$/.test(id)) fail(422, 'a trace ID is 32 hex digits')
     for (let n = Math.floor(Date.now() / 4000); n > Math.floor(Date.now() / 4000) - 2000; n--) {
       if (mockTraceId(n) === id) { const { app, ...t } = mockTrace(id, n * 4000); return t }
+    }
+    if (id.startsWith('f1') && me.role === 'admin') {
+      for (let n = Math.floor(Date.now() / 6000); n > Math.floor(Date.now() / 6000) - 2000; n--) if (mockCpTraceId(n) === id) return mockCpTrace(id, n * 6000)
     }
     fail(404, 'no such trace (or none of its spans are yours)')
   }

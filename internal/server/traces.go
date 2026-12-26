@@ -74,10 +74,14 @@ const (
 var traceIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // traceScope: the spans the caller may read (limited users: their
-// projects), as a LogsQL filter ("" = all).
+// projects; the control plane's own spans only for admins, cptraces.go),
+// as a LogsQL filter ("" = all).
 func traceScope(id identity) string {
 	if len(id.Projects) == 0 {
-		return ""
+		if cpTraceAdmin(id) {
+			return ""
+		}
+		return "-" + fComponent + ":=" + logQuote(cpComponent)
 	}
 	ps := make([]string, len(id.Projects))
 	for i, p := range id.Projects {
@@ -91,7 +95,8 @@ func traceScope(id identity) string {
 //
 //	project, environment, app, service (flotila's resource attributes),
 //	name (span name, words, any case), errors=true (spans with status
-//	error), min_ms (spans at least this long)
+//	error), min_ms (spans at least this long), control_plane=true (the
+//	control plane's own spans instead of the apps', admins only)
 func traceFilter(id identity, q url.Values) (string, error) {
 	parts := []string{"trace_id:*"}
 	if sc := traceScope(id); sc != "" {
@@ -113,6 +118,21 @@ func traceFilter(id identity, q url.Values) (string, error) {
 			return "", errors.New("name: at most 200 characters")
 		}
 		parts = append(parts, "name:i("+logQuote(text)+")")
+	}
+	switch q.Get("control_plane") {
+	case "", "false":
+		// The apps' traces: the control plane's own (sampled API requests and
+		// loop runs) only when asked for.
+		if cpTraceAdmin(id) {
+			parts = append(parts, "-"+fComponent+":="+logQuote(cpComponent))
+		}
+	case "true":
+		if !cpTraceAdmin(id) {
+			return "", errors.New("control_plane: the control plane's traces are for admins")
+		}
+		parts = append(parts, fComponent+":="+logQuote(cpComponent))
+	default:
+		return "", errors.New("control_plane: true or false")
 	}
 	switch q.Get("errors") {
 	case "", "false":
@@ -367,10 +387,14 @@ func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {
 }
 
 // tracesStatus: GET /api/traces/status, whether the store and the
-// collectors run (for the UI).
-func (s *Server) tracesStatus(w http.ResponseWriter, _ *http.Request) {
+// collectors run (for the UI); for admins also the control plane's own
+// tracing (on, sampling rate, traces sent and dropped).
+func (s *Server) tracesStatus(w http.ResponseWriter, r *http.Request) {
 	_, err := s.traceStore()
 	st := map[string]any{"available": err == nil, "collector": s.tracingOn()}
+	if cpTraceAdmin(who(r)) {
+		st["control_plane"] = cpTraceStatus()
+	}
 	if err != nil {
 		st["reason"] = err.Error()
 	}

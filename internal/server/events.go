@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -565,9 +566,10 @@ func webhookBackoff(n int) time.Duration {
 // webhooks: private networks only when an admin allows "webhooks"
 // (outbound.go). A redirect is an answer, not a place to send the event to.
 var webhookHTTP = func() *http.Client {
-	c := optIn(outWebhooks).NoRedirects(webhookTimeout)
-	c.Transport.(*http.Transport).DisableKeepAlives = true
-	return c
+	t := optIn(outWebhooks).Transport()
+	t.DisableKeepAlives = true
+	return &http.Client{Timeout: webhookTimeout, Transport: netguard.Traced(t),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }()
 
 // signWebhook is the X-Flotila-Signature value: t=<unix time>,v1=<hex

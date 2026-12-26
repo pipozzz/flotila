@@ -4,6 +4,7 @@
 // sent as a Bearer header. A 401 anywhere sends the UI back to the login
 // screen (see data.svelte.js).
 
+import { noteTrace } from './tracelinks.js'
 export const isMock = import.meta.env.VITE_MOCK === '1' || new URLSearchParams(location.search).has('mock')
 
 export class HttpError extends Error {
@@ -99,6 +100,7 @@ async function send(method, path, body, { raw = false, signal, text = false, blo
     try { const out = await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch, breakGlass, reason }); seen?.(method, path, 200); return out }
     catch (e) {
       seen?.(method, path, e.status ?? 0, e.message)
+      noteTrace(e.message, e.trace)
       if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body)
       if (e.status === 412) e.conflict = { etag: e.body?.etag ?? '' }
       throw e
@@ -120,11 +122,14 @@ async function send(method, path, body, { raw = false, signal, text = false, blo
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
+    // An admin's failed request names its trace (the control plane's own).
+    const trace = r.headers.get('X-Flotila-Trace') ?? ''
+    noteTrace(msg, trace)
     if (r.status === 503 && /^read-only: /.test(msg)) throw readOnlyError(msg, +r.headers.get('Retry-After') || 30, data)
     if (r.status === 403 && data?.code === '2fa_required') onTwoFactor()
     if (data?.code === 'lockdown') onLockdown()
     if (r.status === 412) throw Object.assign(new HttpError(412, msg, data), { conflict: { etag: data?.etag ?? r.headers.get('ETag') ?? '' } })
-    throw new HttpError(r.status, msg, data)
+    throw Object.assign(new HttpError(r.status, msg, data), trace ? { trace } : {})
   }
   if (raw) return r
   if (r.status === 204) return null

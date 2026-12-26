@@ -38,6 +38,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/cptrace"
 )
 
 // Policy says which addresses an outbound connection may reach.
@@ -348,8 +350,12 @@ func (p Policy) Transport() *http.Transport {
 // request; redirects are followed at most MaxRedirects times, never from
 // https to http (each hop is checked when it dials).
 func (p Policy) Client(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: p.Transport(), CheckRedirect: CheckRedirect}
+	return &http.Client{Timeout: timeout, Transport: Traced(p.Transport()), CheckRedirect: CheckRedirect}
 }
+
+// Traced wraps a transport with the control plane's client spans (host
+// only; cptrace).
+func Traced(t http.RoundTripper) http.RoundTripper { return cptrace.Default.Outbound(t) }
 
 // NoRedirects is a client that returns a redirect as the answer.
 func (p Policy) NoRedirects(timeout time.Duration) *http.Client {

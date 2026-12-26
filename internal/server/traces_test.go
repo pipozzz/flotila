@@ -23,7 +23,7 @@ func TestTraceFilter(t *testing.T) {
 			t.Errorf("%s: no %s", f, want)
 		}
 	}
-	if f, _ := traceFilter(admin, q("")); f != "trace_id:*" {
+	if f, _ := traceFilter(admin, q("")); f != `trace_id:* -"resource_attr:flotila.component":="control-plane"` {
 		t.Errorf("admin, no filters: %s", f)
 	}
 	// A limited user: always their projects, never another one.

@@ -60,6 +60,7 @@ import (
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/ciauth/citest"
 	"github.com/pipozzz/flotila/internal/cosign"
+	"github.com/pipozzz/flotila/internal/cptrace"
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/edgedns/cftest"
 	"github.com/pipozzz/flotila/internal/edgedns/dnstest"
@@ -25968,6 +25969,60 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(404, "GET", "/api/apps/"+id+"/template-update", nil)
 		if _, err := s.store.GetTemplateOrigin(id); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("origin left: %v", err)
+		}
+	})
+
+	run("control plane traces", func(t *testing.T) {
+		// The control plane's own spans to a fake OTLP endpoint: an admin's
+		// request with its traceparent, a loop run with real Nomad calls.
+		col := &fakeOTLP{}
+		sink := httptest.NewServer(col)
+		defer sink.Close()
+		tr := cptrace.Default
+		tr.FlushEvery = 50 * time.Millisecond
+		tr.SetRate(1)
+		tr.Configure(sink.URL)
+		tctx, tcancel := context.WithCancel(context.Background())
+		defer func() { tcancel(); tr.Configure(""); tr.SetRate(0.1) }()
+		go tr.Run(tctx)
+		req, _ := http.NewRequest("GET", hs.URL+"/api/apps", nil)
+		req.Header.Set("Authorization", "Bearer "+itToken)
+		req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("X-Flotila-Trace"); resp.StatusCode != 200 || got != "4bf92f3577b34da6a3ce929d0e0e4736" {
+			t.Fatalf("GET /api/apps: %d, X-Flotila-Trace %q", resp.StatusCode, got)
+		}
+		tcfg := api.DefaultConfig()
+		tcfg.Address = addr
+		if err := NomadClient(tcfg); err != nil {
+			t.Fatal(err)
+		}
+		tnc, err := api.NewClient(tcfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.loopRun("it-traces", func() {
+			if _, _, err := tnc.Jobs().List(&api.QueryOptions{Namespace: "*"}); err != nil {
+				t.Error(err)
+			}
+		})
+		deadline := time.Now().Add(10 * time.Second)
+		for len(col.find("GET /api/apps")) == 0 || len(col.find("GET /v1/jobs")) == 0 {
+			if time.Now().After(deadline) {
+				t.Fatalf("spans: request %d, nomad %d", len(col.find("GET /api/apps")), len(col.find("GET /v1/jobs")))
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if r := col.find("GET /api/apps")[0]; r["traceId"] != "4bf92f3577b34da6a3ce929d0e0e4736" || r["parentSpanId"] != "00f067aa0ba902b7" {
+			t.Fatalf("request span: %v", r)
+		}
+		loop, nomad := col.find("loop it-traces"), col.find("GET /v1/jobs")[0]
+		if len(loop) != 1 || nomad["parentSpanId"] != loop[0]["spanId"] {
+			t.Fatalf("loop %v, nomad call %v", loop, nomad)
 		}
 	})
 
