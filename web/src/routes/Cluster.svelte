@@ -96,9 +96,9 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1.5">
-        <h1 class="text-[26px] font-semibold tracking-tight">Cluster</h1>
-        <HelpLink key="page.cluster" />
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">Cluster</h1>
+        <HelpLink class="ml-1" key="page.cluster" />
       </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The machines flotila runs on: Nomad servers keep the state (a majority must be up), every node runs apps, edge nodes take the traffic. Drain a node before maintenance; its apps move to the others.</p>
     </div>

@@ -117,9 +117,9 @@
 <div class="mx-auto max-w-5xl">
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
-      <div class="flex items-center gap-1.5">
-        <h1 class="text-[28px] font-semibold leading-tight tracking-tight">Templates</h1>
-        <HelpLink key="page.templates" />
+      <div>
+        <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">Templates</h1>
+        <HelpLink class="ml-1" key="page.templates" />
       </div>
       <p class="mt-1 max-w-2xl text-muted">An app with its database in one step. Start one from an environment with <b class="font-medium text-ink">From template</b>, or here.</p>
     </div>

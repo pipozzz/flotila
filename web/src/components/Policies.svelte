@@ -161,9 +161,9 @@
   <div class="flex items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="shield" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1">
-        <h2 id="h-pol-{project || 'global'}" class="text-[15px] font-semibold">{title}</h2>
-        <HelpLink key="card.policies" />
+      <div>
+        <h2 id="h-pol-{project || 'global'}" class="inline text-[15px] font-semibold">{title}</h2>
+        <HelpLink class="ml-1" key="card.policies" />
       </div>
       <p class="mt-0.5 text-[13px] text-muted">{intro}</p>
     </div>

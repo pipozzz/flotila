@@ -275,9 +275,9 @@ spec:
     {#if proj && proj.environments.includes(env)}<a href={href.env(project, env)} class="hover:text-ink">{project} / {env}</a><Icon name="chevron" class="size-3 text-faint" />{/if}
     <span class="text-ink">{source.title}</span>
   </nav>
-  <div class="flex items-center gap-1.5 mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">{source.title}</h1>
-    <HelpLink key={`import.${from}`} />
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">{source.title}</h1>
+    <HelpLink class="ml-1" key={`import.${from}`} />
   </div>
   {#if from === 'heroku'}
     <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a Heroku app's <span class="mono">Procfile</span> and <span class="mono">app.json</span> into a <span class="mono">flotila.yaml</span> for one environment: one app built from the repository with Railpack, a service per process type (<span class="mono">release</span> becomes the release command), Heroku Postgres and Redis add-ons linked databases. Nothing changes until you plan and apply the result.</p>

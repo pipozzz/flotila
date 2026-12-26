@@ -78,9 +78,9 @@
 </script>
 
 <section class="mt-10" aria-labelledby="h-hardening">
-  <div class="flex items-center gap-1">
-    <h2 id="h-hardening" class="text-[18px] font-semibold tracking-tight">Hardening</h2>
-    <HelpLink key="card.hardening" />
+  <div>
+    <h2 id="h-hardening" class="inline text-[18px] font-semibold tracking-tight">Hardening</h2>
+    <HelpLink class="ml-1" key="card.hardening" />
   </div>
   <p class="mt-1 text-[13px] text-muted">Limit the root token (<code>FLOTILA_TOKEN</code>) to emergencies and keep the admin UI off the open internet. <a class="text-accent hover:underline" href="https://flotila.dev/guide/hardening" target="_blank" rel="noreferrer">Production checklist</a></p>
   {#if error}<ErrorState {error} retry={load} what="the hardening settings" compact={!!view} class="mt-4" />{/if}

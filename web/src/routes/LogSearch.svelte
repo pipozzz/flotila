@@ -184,9 +184,9 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Logs</span>
   </nav>
   <div class="mt-3">
-    <div class="flex items-center gap-1.5">
-      <h1 class="text-[26px] font-semibold tracking-tight">Logs</h1>
-      <HelpLink key="page.logs" />
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Logs</h1>
+      <HelpLink class="ml-1" key="page.logs" />
     </div>
     <p class="mt-1 text-[13.5px] text-muted">Output of every app and database, kept after their instances are gone. Newest first.</p>
   </div>

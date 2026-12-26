@@ -1269,9 +1269,9 @@
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
       <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new app'}</span>
     </nav>
-    <div class="flex items-center gap-1.5 mt-2">
-      <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New app'}</h1>
-      <HelpLink key="page.app" />
+    <div class="mt-2">
+      <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New app'}</h1>
+      <HelpLink class="ml-1" key="page.app" />
     </div>
     <p class="mt-1 text-muted">{editing ? 'Saving redeploys the app with the new configuration.' : `In ${where.project} / ${where.environment}. It deploys as soon as you save.`}</p>
   </div>
@@ -1303,9 +1303,9 @@
     <div class="min-w-0 space-y-6">
       <!-- Source -->
       <section id="sec-source" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-source">
-        <div class="flex items-center gap-1">
-          <h2 id="h-source" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Source</h2>
-          <HelpLink key="app.source" />
+        <div>
+          <h2 id="h-source" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Source</h2>
+          <HelpLink class="ml-1" key="app.source" />
         </div>
         <p class="mt-1 text-[13px] text-muted">A ready image from a registry, or a build from a Git repository on every push.</p>
         <div class="mt-5 grid gap-5">
@@ -1489,9 +1489,9 @@
       <section id="sec-services" class="scroll-mt-20" aria-labelledby="h-svc">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <div class="flex items-center gap-1">
-              <h2 id="h-svc" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Services</h2>
-              <HelpLink key="app.services" />
+            <div>
+              <h2 id="h-svc" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Services</h2>
+              <HelpLink class="ml-1" key="app.services" />
             </div>
             <p class="mt-1 text-[13px] text-muted">Every service runs the same image with the same variables, e.g. web and worker.</p>
           </div>
@@ -2455,9 +2455,9 @@
       <section id="sec-cron" class="scroll-mt-20" aria-labelledby="h-cron">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <div class="flex items-center gap-1">
-              <h2 id="h-cron" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Cron jobs</h2>
-              <HelpLink key="app.cron" />
+            <div>
+              <h2 id="h-cron" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Cron jobs</h2>
+              <HelpLink class="ml-1" key="app.cron" />
             </div>
             <p class="mt-1 text-[13px] text-muted">Commands on a schedule, with this app's image, variables and databases. A failed run is not retried.</p>
           </div>
@@ -2516,9 +2516,9 @@
 
       <!-- Databases -->
       <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
-        <div class="flex items-center gap-1">
-          <h2 id="h-dbs" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Databases and services</h2>
-          <HelpLink key="app.databases" />
+        <div>
+          <h2 id="h-dbs" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Databases and services</h2>
+          <HelpLink class="ml-1" key="app.databases" />
         </div>
         <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
         <div class="mt-4 space-y-2">
@@ -2634,9 +2634,9 @@
 
       <!-- Env -->
       <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
-        <div class="flex items-center gap-1">
-          <h2 id="h-env" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Environment variables</h2>
-          <HelpLink key="app.env" />
+        <div>
+          <h2 id="h-env" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Environment variables</h2>
+          <HelpLink class="ml-1" key="app.env" />
         </div>
         <p class="mt-1 text-[13px] text-muted">Stored encrypted in the cluster, never in the app's deploy settings. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, another app's address inside the cluster: <code class="mono">{'http://${{api.HOSTPORT}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
         {#if groupsAvail.length || envGroups.length}
@@ -2703,9 +2703,9 @@
 
       <!-- Backup -->
       <section id="sec-backup" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-bk">
-        <div class="flex items-center gap-1">
-          <h2 id="h-bk" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Backup</h2>
-          <HelpLink key="app.backup" />
+        <div>
+          <h2 id="h-bk" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Backup</h2>
+          <HelpLink class="ml-1" key="app.backup" />
         </div>
         <p class="mt-1 text-[13px] text-muted">The services' volumes, or data outside flotila. Databases created in flotila have their own backups.</p>
         <div class="mt-4">

@@ -158,9 +158,9 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1.5">
-        <h1 class="text-[26px] font-semibold tracking-tight">Notifications</h1>
-        <HelpLink key="page.notifications" />
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">Notifications</h1>
+        <HelpLink class="ml-1" key="page.notifications" />
       </div>
       <p class="mt-1 text-[13.5px] text-muted">Tell a chat, an inbox, a pager or a webhook when a deploy, build or backup fails. Checked about every 20 seconds.</p>
     </div>

@@ -71,9 +71,9 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Access</span>
   </nav>
-  <div class="flex items-center gap-1.5 mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Just-in-time access</h1>
-    <HelpLink key="page.access" />
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">Just-in-time access</h1>
+    <HelpLink class="ml-1" key="page.access" />
   </div>
   <p class="mt-1 max-w-3xl text-[13.5px] text-muted">
     Ask for a higher role in a project for a few hours, with a reason. An admin of the project (or its approvers team) approves it, and the role ends by itself.

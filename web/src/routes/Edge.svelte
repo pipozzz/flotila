@@ -67,9 +67,9 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Edge</span>
   </nav>
   <div class="mt-3">
-    <div class="flex items-center gap-1.5">
-      <h1 class="text-[26px] font-semibold tracking-tight">Edge</h1>
-      <HelpLink key="page.edge" />
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Edge</h1>
+      <HelpLink class="ml-1" key="page.edge" />
     </div>
     <p class="mt-1 text-[13.5px] text-muted">Caddy on the edge nodes takes the traffic for every domain, gets the TLS certificates and routes to the apps. It keeps working when the control plane is down.</p>
   </div>

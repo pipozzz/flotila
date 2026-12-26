@@ -44,9 +44,9 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1.5">
-        <h1 class="text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
-        <HelpLink key="page.autoscaling" />
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
+        <HelpLink class="ml-1" key="page.autoscaling" />
       </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Each group keeps a Nomad node pool between a minimum and a maximum number of nodes. It adds a Hetzner Cloud server or a DigitalOcean droplet when the pool runs out of room and removes servers it made when they sit idle. Nodes you added yourself are never removed.</p>
     </div>

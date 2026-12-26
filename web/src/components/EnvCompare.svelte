@@ -83,9 +83,9 @@
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="layers" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1">
-        <h2 id="h-cmp" class="text-[15px] font-semibold">Compare and promote</h2>
-        <HelpLink key="card.compare" />
+      <div>
+        <h2 id="h-cmp" class="inline text-[15px] font-semibold">Compare and promote</h2>
+        <HelpLink class="ml-1" key="card.compare" />
       </div>
       <p class="mt-0.5 text-[13px] text-muted">Two environments side by side, apps and databases matched by name: images, settings and env keys (values only as equal or not, never shown). Promote takes an app's image to its counterpart through a normal change, so approvals and freezes apply.</p>
     </div>

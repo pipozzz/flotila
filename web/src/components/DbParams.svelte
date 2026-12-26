@@ -25,9 +25,9 @@
 
 <section class="card overflow-hidden {cls}" aria-labelledby="h-params">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
-    <div class="flex items-center gap-1 mr-auto">
-      <h2 id="h-params" class="text-[14px] font-semibold">Configuration parameters</h2>
-      <HelpLink key="db.params" />
+    <div class="mr-auto">
+      <h2 id="h-params" class="inline text-[14px] font-semibold">Configuration parameters</h2>
+      <HelpLink class="ml-1" key="db.params" />
     </div>
     {#if can.deploy(id)}<a class="text-[12.5px] text-accent hover:underline" href={href.editDB(id)}>Change</a>{/if}
   </div>

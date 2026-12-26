@@ -108,9 +108,9 @@
     <a href={href.watches()} class="hover:text-ink">Watches</a><Icon name="chevron" class="size-3 text-faint" />
     {#if editing}<a href={href.watch(id)} class="hover:text-ink">{id}</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Edit</span>{:else}<span class="text-ink">New</span>{/if}
   </nav>
-  <div class="flex items-center gap-1.5 mt-2">
-    <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New watch'}</h1>
-    <HelpLink key="page.watches" />
+  <div class="mt-2">
+    <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New watch'}</h1>
+    <HelpLink class="ml-1" key="page.watches" />
   </div>
   <p class="mt-1 max-w-2xl text-muted">Checks the registry for newer tags of each matching app's image. Apps on <span class="mono">latest</span>, a digest or a Git build are skipped.</p>
   <DraftBanner {draft} kind="watch" />

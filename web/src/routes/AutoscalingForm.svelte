@@ -177,9 +177,9 @@
     <a href={href.groups()} class="hover:text-ink">Autoscaling</a><Icon name="chevron" class="size-3 text-faint" />
     {#if editing}<a href={href.group(id)} class="hover:text-ink">{id}</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Edit</span>{:else}<span class="text-ink">New</span>{/if}
   </nav>
-  <div class="flex items-center gap-1.5 mt-2">
-    <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New autoscaling group'}</h1>
-    <HelpLink key="page.autoscaling" />
+  <div class="mt-2">
+    <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New autoscaling group'}</h1>
+    <HelpLink class="ml-1" key="page.autoscaling" />
   </div>
   <p class="mt-1 max-w-2xl text-muted">New servers join the cluster on their own: their user data runs <span class="mono">bootstrap.sh --join</span> as a client of the pool. The cluster must have been bootstrapped with TLS (bootstrap.sh v0.3.0 or newer on the first node).</p>
 

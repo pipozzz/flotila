@@ -417,9 +417,9 @@
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
       <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new database'}</span>
     </nav>
-    <div class="flex items-center gap-1.5 mt-2">
-      <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
-      <HelpLink key="page.db" />
+    <div class="mt-2">
+      <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
+      <HelpLink class="ml-1" key="page.db" />
     </div>
     <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password (or keys); linked apps get them automatically.</p>
   </div>
@@ -434,9 +434,9 @@
   {/if}
 
   <section class="card mt-8 p-5 sm:p-6" aria-labelledby="h-eng">
-    <div class="flex items-center gap-1">
-      <h2 id="h-eng" class="text-[16px] font-semibold">Engine</h2>
-      <HelpLink key="db.engines" />
+    <div>
+      <h2 id="h-eng" class="inline text-[16px] font-semibold">Engine</h2>
+      <HelpLink class="ml-1" key="db.engines" />
     </div>
     <div class="mt-4">
       <Choice label="Engine" bind:value={kind} disabled={editing} options={Object.entries(dbKind).map(([k, v]) => ({
@@ -457,9 +457,9 @@
 
   {#if !editing}
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-links">
-    <div class="flex items-center gap-1">
-      <h2 id="h-links" class="text-[16px] font-semibold">Link to apps <span class="text-[12.5px] font-normal text-faint">optional</span></h2>
-      <HelpLink key="db.links" />
+    <div>
+      <h2 id="h-links" class="inline text-[16px] font-semibold">Link to apps <span class="text-[12.5px] font-normal text-faint">optional</span></h2>
+      <HelpLink class="ml-1" key="db.links" />
     </div>
     <p class="mt-1 text-[13px] text-muted">Apps of {where.project} / {where.environment} that get this {dbKind[kind]?.service ? 'service' : 'database'} once it is created. You can link more later from its page.</p>
     <div class="mt-4"><LinkApps db={{ name, kind, project: where.project, environment: where.environment }} bind:picks={linkPicks} idp="dl" /></div>
@@ -469,9 +469,9 @@
 
   {#if noBackup}
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">
-    <div class="flex items-center gap-1">
-      <h2 id="h-bk" class="text-[16px] font-semibold">Backups</h2>
-      <HelpLink key="db.backups" />
+    <div>
+      <h2 id="h-bk" class="inline text-[16px] font-semibold">Backups</h2>
+      <HelpLink class="ml-1" key="db.backups" />
     </div>
     <p class="mt-1 text-[13px] text-muted">{dbKind[kind].noBackup}</p>
   </section>
@@ -479,9 +479,9 @@
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">
     <div class="flex items-start justify-between gap-4">
       <div>
-        <div class="flex items-center gap-1">
-          <h2 id="h-bk" class="text-[16px] font-semibold">Backups</h2>
-          <HelpLink key="db.backups" />
+        <div>
+          <h2 id="h-bk" class="inline text-[16px] font-semibold">Backups</h2>
+          <HelpLink class="ml-1" key="db.backups" />
         </div>
         <p class="mt-1 text-[13px] text-muted">A dump into the restic repository. Restore lives on the database page.</p>
         {#if dbKind[kind]?.backupNote}<p class="mt-1 max-w-xl text-[12.5px] text-muted">{dbKind[kind].backupNote}</p>{/if}

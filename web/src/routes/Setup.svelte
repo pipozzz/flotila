@@ -203,9 +203,9 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Setup</span>
   </nav>
-  <div class="flex items-center gap-1.5 mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Set up flotila</h1>
-    <HelpLink key="page.setup" />
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">Set up flotila</h1>
+    <HelpLink class="ml-1" key="page.setup" />
   </div>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Your admin account and a first app running in a few minutes, then a short checklist that makes the cluster safe to rely on. Each step can be skipped and done later; this page and the checklist on the overview remember where you are.</p>
 

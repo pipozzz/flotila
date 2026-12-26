@@ -81,9 +81,9 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Security</span>
   </nav>
   <div class="mt-3">
-    <div class="flex items-center gap-1.5">
-      <h1 class="text-[26px] font-semibold tracking-tight">Security</h1>
-      <HelpLink key="page.security" />
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Security</h1>
+      <HelpLink class="ml-1" key="page.security" />
     </div>
     <p class="mt-1 text-[13.5px] text-muted">Known vulnerabilities in the images the apps run, from Trivy scans in the cluster. Images are scanned when they are new and again every day; a new critical vulnerability sends a <span class="mono">vulnerabilities_found</span> notification.</p>
   </div>

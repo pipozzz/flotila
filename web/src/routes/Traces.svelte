@@ -107,9 +107,9 @@
     {/if}
   </nav>
   <div class="mt-3">
-    <div class="flex items-center gap-1.5">
-      <h1 class="text-[26px] font-semibold tracking-tight">{traceId ? 'Trace' : 'Traces'}</h1>
-      <HelpLink key="page.traces" />
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">{traceId ? 'Trace' : 'Traces'}</h1>
+      <HelpLink class="ml-1" key="page.traces" />
     </div>
     <p class="mt-1 text-[13.5px] text-muted">
       {#if traceId}<span class="mono">{traceId}</span>{:else}Requests through your apps, from the OpenTelemetry spans they send. Newest first.{/if}

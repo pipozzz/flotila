@@ -95,9 +95,9 @@
   <div class="flex items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="chart" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1">
-        <h2 id="h-costs" class="text-[15px] font-semibold">Cost estimate</h2>
-        <HelpLink key="card.costs" />
+      <div>
+        <h2 id="h-costs" class="inline text-[15px] font-semibold">Cost estimate</h2>
+        <HelpLink class="ml-1" key="card.costs" />
       </div>
       <p class="mt-0.5 text-[13px] text-muted">A month at the cluster's prices: what the running instances and databases reserve, and what they actually use. An estimate for planning and showback, not a bill.</p>
     </div>

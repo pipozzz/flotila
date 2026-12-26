@@ -163,9 +163,9 @@
     <!-- Gallery -->
     <div class="mt-1.5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <div class="flex items-center gap-1.5">
-          <h1 class="text-[28px] font-semibold leading-tight tracking-tight">New from template</h1>
-          <HelpLink key="page.templates" />
+        <div>
+          <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">New from template</h1>
+          <HelpLink class="ml-1" key="page.templates" />
         </div>
         <p class="mt-1 text-muted">An app with its database in one step, labelled for rollouts. Afterwards it is an ordinary app.</p>
       </div>
@@ -191,9 +191,9 @@
       <span class="flex size-11 items-center justify-center rounded-xl text-[17px] font-bold uppercase text-white"
         style="background:linear-gradient(135deg, {tint(t.name)}, color-mix(in oklab, {tint(t.name)} 55%, black))" aria-hidden="true">{t.title.slice(0, 1)}</span>
       <div class="min-w-0">
-        <div class="flex items-center gap-1.5">
-          <h1 class="text-[26px] font-semibold leading-tight tracking-tight">New {t.title}</h1>
-          <HelpLink key="page.templates" />
+        <div>
+          <h1 class="inline text-[26px] font-semibold leading-tight tracking-tight">New {t.title}</h1>
+          <HelpLink class="ml-1" key="page.templates" />
         </div>
         <p class="text-muted">into <span class="mono">{project}/{env}</span> · {sourceLabel(t) === 'built-in' ? 'built in' : sourceLabel(t) === 'custom' ? 'custom template' : `from ${t.source}`}{t.version ? ` · v${t.version.replace(/^v/, '')}` : ''}</p>
       </div>

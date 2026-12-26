@@ -27,9 +27,9 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Inbox</span>
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
-    <div class="flex items-center gap-1.5 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Inbox</h1>
-      <HelpLink key="page.inbox" />
+    <div class="flex-1">
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Inbox</h1>
+      <HelpLink class="ml-1" key="page.inbox" />
     </div>
     <button type="button" class="btn-outline" onclick={allRead} disabled={!inbox.unread}><Icon name="check" class="size-3.5" />Mark all read</button>
   </div>

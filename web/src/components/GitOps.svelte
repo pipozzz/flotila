@@ -143,9 +143,9 @@
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="branch" class="size-5" /></span>
     <div class="mr-auto max-w-2xl">
-      <div class="flex items-center gap-1">
-        <h2 id="h-gitops" class="text-[15px] font-semibold">GitOps</h2>
-        <HelpLink key="card.gitops" />
+      <div>
+        <h2 id="h-gitops" class="inline text-[15px] font-semibold">GitOps</h2>
+        <HelpLink class="ml-1" key="card.gitops" />
       </div>
       <p class="text-[12.5px] text-muted">Keep this project’s flotila.yaml in git: every push is planned against the project and, in apply mode, applied with the same checks as <span class="mono">flotila apply</span>.</p>
     </div>

@@ -155,9 +155,9 @@
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="rollout" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1">
-        <h2 id="h-pipe" class="text-[15px] font-semibold">Release pipeline</h2>
-        <HelpLink key="card.pipeline" />
+      <div>
+        <h2 id="h-pipe" class="inline text-[15px] font-semibold">Release pipeline</h2>
+        <HelpLink class="ml-1" key="card.pipeline" />
       </div>
       <p class="mt-0.5 text-[13px] text-muted">Images move through the environments in order: once an app's deploy in a stage has stayed healthy for the soak time, with no firing alert, a passed verification and its SLO burn under the limit, its image is promoted to the next stage as <code class="mono">pipeline:{p.name}</code>. Protected environments still ask for an approval and freezes make it wait. A new deploy in a stage starts its soak again.</p>
     </div>

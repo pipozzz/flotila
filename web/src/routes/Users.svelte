@@ -145,9 +145,9 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1.5">
-        <h1 class="text-[26px] font-semibold tracking-tight">Users</h1>
-        <HelpLink key="page.users" />
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">Users</h1>
+        <HelpLink class="ml-1" key="page.users" />
       </div>
       <p class="mt-1 text-[13.5px] text-muted">Who can sign in, what they may do, and which projects they see.</p>
     </div>

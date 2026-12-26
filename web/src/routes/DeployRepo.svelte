@@ -145,9 +145,9 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <span class="text-ink" aria-current="page">Deploy a repository</span>
   </nav>
-  <div class="flex items-center gap-1.5 mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Deploy a repository</h1>
-    <HelpLink key="page.deployRepo" />
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">Deploy a repository</h1>
+    <HelpLink class="ml-1" key="page.deployRepo" />
   </div>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">flotila reads the repository's files (nothing from it runs here) and works out how to build and run it: its Dockerfile or Railpack, the port, a database the code expects. A <span class="mono">flotila.yaml</span> next to the code wins.</p>
 

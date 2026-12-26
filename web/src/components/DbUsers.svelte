@@ -65,9 +65,9 @@
 
 {#if v?.supported}
   <section class="card p-5" aria-labelledby="h-dbu">
-    <div class="flex items-center gap-1">
-      <h2 id="h-dbu" class="text-[14px] font-semibold">Database users</h2>
-      <HelpLink key="db.users" />
+    <div>
+      <h2 id="h-dbu" class="inline text-[14px] font-semibold">Database users</h2>
+      <HelpLink class="ml-1" key="db.users" />
     </div>
 
     <h3 class="mt-3 text-[12.5px] font-medium text-muted">Per app</h3>

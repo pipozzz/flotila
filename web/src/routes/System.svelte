@@ -65,9 +65,9 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">System</span>
   </nav>
-  <div class="flex items-center gap-1.5 mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">System</h1>
-    <HelpLink key="page.system" />
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">System</h1>
+    <HelpLink class="ml-1" key="page.system" />
   </div>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The flotila release this replica runs and the format of the data it keeps in Nomad. An upgrade migrates the data once, after backing it up; reads keep working during it.</p>
 

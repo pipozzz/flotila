@@ -135,9 +135,9 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <a href={href.rollouts()} class="hover:text-ink">Rollouts</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">New</span>
   </nav>
-  <div class="flex items-center gap-1.5 mt-2">
-    <h1 class="text-[28px] font-semibold leading-tight tracking-tight">New rollout</h1>
-    <HelpLink key="page.rollouts" />
+  <div class="mt-2">
+    <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">New rollout</h1>
+    <HelpLink class="ml-1" key="page.rollouts" />
   </div>
   <p class="mt-1 max-w-2xl text-muted">Apply one change to many apps. A canary goes first, then the rest in batches; the first failure stops everything and puts that app back.</p>
   <DraftBanner {draft} kind="rollout" />

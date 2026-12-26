@@ -497,9 +497,9 @@
             <div class="flex items-start gap-4">
               <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1">
-                  <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
-                  <HelpLink key="card.previews" />
+                <div>
+                  <h2 id="h-pv" class="inline text-[15px] font-semibold">Pull request previews</h2>
+                  <HelpLink class="ml-1" key="card.previews" />
                 </div>
                 <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes. Pushed branches matching the patterns below get <code class="mono">br-&lt;branch&gt;</code> the same way, torn down when the branch is deleted.</p>
               </div>

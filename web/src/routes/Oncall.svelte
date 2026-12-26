@@ -150,9 +150,9 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1.5">
-        <h1 class="text-[26px] font-semibold tracking-tight">On-call</h1>
-        <HelpLink key="page.oncall" />
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">On-call</h1>
+        <HelpLink class="ml-1" key="page.oncall" />
       </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">An alert rule with an escalation policy pages the people on call, level after level, until someone acknowledges. People are reached through the contact methods on their <a class="text-accent hover:underline" href={href.account()}>account page</a>, where they also get their own shifts as a calendar feed.</p>
     </div>
