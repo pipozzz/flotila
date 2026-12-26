@@ -76,6 +76,7 @@ export const help = {
   'db.params': { topic: 'Configuration parameters', doc: 'guide/database-engines#configuration-parameters' },
 
   // Cards
+  'ui.install': { topic: 'Install as an app', doc: 'guide/ui#install-as-an-app' },
   'tab.errors': { topic: 'Error tracking', doc: 'guide/logs#error-tracking' },
   'card.domains': { topic: 'Custom domains', doc: 'guide/domains' },
   'card.domainExpiry': { topic: 'Domain registration expiry', doc: 'guide/domains#registration-expiry' },

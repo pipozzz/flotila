@@ -186,7 +186,7 @@
                   {#if inc.source} · from {inc.source.replace('--', '/')}{/if}{#if inc.severity}{' '}· {inc.severity}{/if}{#if /^https?:\/\//i.test(inc.url ?? '')}{' '}· <a class="text-accent hover:underline" href={inc.url} target="_blank" rel="noopener noreferrer">source</a>{/if}
                 </p>
               </div>
-              <div class="flex shrink-0 gap-1.5">
+              <div class="flex shrink-0 flex-wrap gap-1.5 max-sm:w-full max-sm:pl-5.5">
                 <button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={!!open[inc.id]} onclick={() => (open[inc.id] = !open[inc.id])}><Icon name="list" class="size-3.5" />Log</button>
                 <a class="btn-ghost h-8 text-[12.5px]" href={href.incident(inc.id)}>Details</a>
                 {#if state !== 'resolved' && can.deploy(inc.project)}
@@ -227,7 +227,7 @@
                 <p class="text-[14px] font-semibold"><span class="text-muted font-normal">{sc.project} /</span> {sc.name}</p>
                 <p class="mt-0.5 text-[12px] text-faint">{sc.layers.length} {sc.layers.length === 1 ? 'layer' : 'layers'} · {sc.time_zone || 'UTC'}{sc.used_by?.length ? ` · paged by ${sc.used_by.map((p) => p.split('--')[1]).join(', ')}` : ''}</p>
               </div>
-              <div class="text-right">
+              <div class="text-right max-sm:w-full max-sm:text-left">
                 {#if sc.on_call}
                   <p class="text-[14px] font-semibold"><Icon name="bell" class="mr-1 inline size-3.5 text-accent" />{sc.on_call.user}</p>
                   <p class="text-[12px] text-faint">{sc.on_call.source} · until {when(sc.on_call.end)}</p>
@@ -256,7 +256,7 @@
                 </div>
                 <ul class="mt-2 grid gap-0.5 text-[12.5px]">
                   {#each d.shifts.slice(0, 30) as s, i (i)}
-                    <li class="flex gap-3"><span class="w-64 shrink-0 tabular-nums text-faint">{when(s.start)} – {when(s.end)}</span><span class="{s.user ? 'font-medium' : 'text-warn'}">{s.user || 'nobody'}</span><span class="text-faint">{s.source}</span></li>
+                    <li class="flex flex-wrap gap-x-3"><span class="w-64 shrink-0 tabular-nums text-faint max-sm:w-full">{when(s.start)} – {when(s.end)}</span><span class="{s.user ? 'font-medium' : 'text-warn'}">{s.user || 'nobody'}</span><span class="text-faint">{s.source}</span></li>
                   {/each}
                 </ul>
               </div>
@@ -299,7 +299,7 @@
               <p class="mt-1 text-[12px] text-faint">{p.repeat ? `starts over ${p.repeat}× · ` : ''}{p.rules?.length || p.endpoints?.length ? `used by ${[...(p.rules ?? []), ...(p.endpoints ?? []).map((e) => `endpoint ${e.replace(`${p.project}--`, '')}`)].join(', ')}` : 'no alert rule or endpoint uses it yet'}</p>
             </div>
             {#if can.admin(p.project)}
-              <div class="flex gap-1.5">
+              <div class="flex gap-1.5 max-sm:w-full">
                 <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { polEdit = p; polOpen = true }}><Icon name="settings" class="size-3.5" />Edit</button>
                 <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={() => { del = { kind: 'policy', item: p }; delOpen = true }}>Delete</button>
               </div>

@@ -140,10 +140,10 @@
               <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <input class="input h-8 w-full text-[12.5px] sm:w-52" placeholder="Comment (optional)" aria-label="Comment on {a.summary}" bind:value={comments[a.id]} maxlength="500" />
                 {#if mayDecide(a)}
-                  <button type="button" class="btn-primary h-8" disabled={busy === a.id || approvedByMe(a)} title={approvedByMe(a) ? 'You approved it already: another approver gives the next approval' : undefined} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />{approvedByMe(a) ? 'Approved' : a.stale && a.missing <= 1 ? 'Approve anyway' : 'Approve'}</button>
-                  <button type="button" class="btn-danger h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Reject</button>
+                  <button type="button" class="btn-primary h-8 max-sm:h-11 max-sm:flex-1" disabled={busy === a.id || approvedByMe(a)} title={approvedByMe(a) ? 'You approved it already: another approver gives the next approval' : undefined} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />{approvedByMe(a) ? 'Approved' : a.stale && a.missing <= 1 ? 'Approve anyway' : 'Approve'}</button>
+                  <button type="button" class="btn-danger h-8 max-sm:h-11 max-sm:flex-1" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Reject</button>
                 {:else}
-                  <button type="button" class="btn-outline h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Withdraw</button>
+                  <button type="button" class="btn-outline h-8 max-sm:h-11 max-sm:flex-1" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Withdraw</button>
                 {/if}
               </div>
             {/if}

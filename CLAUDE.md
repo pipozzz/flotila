@@ -2309,7 +2309,26 @@ a 202 held for approval end it; `.flotilaignore` read apart from
 `.dockerignore` (its `!` never re-includes); protected environments and image
 apps refused up front (`watchCheck`); Ctrl-C after the round, twice quits;
 `-once-healthy`; hints on the Builds tab and the upload app form;
-`cmd/flotila/watch.go`, docs/guide/cli.md#watch-mode).
+`cmd/flotila/watch.go`, docs/guide/cli.md#watch-mode);
+installable UI (#833: `web/public/manifest.webmanifest` (standalone, start
+`/#/`, icons 192/512/maskable + apple-touch from the logo in
+`web/public/icons/`, light/dark `theme-color` metas); the service worker
+`web/sw.js` written by the build's `flotila-sw` plugin to `dist/sw.js` with
+`self.FLOTILA_BUILD = {version, assets}` (hashed `/assets/` files, the mock
+chunk left out): caches the shell only (credentials omitted), exact paths,
+cache first; navigations to `/` network first with `/offline.html` when it
+fails; every other path (API, websockets, hooks, status pages, `/legacy/`)
+never `respondWith`; a new release's worker waits until the toast's
+"Reload to update" (`skip-waiting` message, reload on controllerchange),
+update check every 30 min; not registered in `?mock`/dev; `distHandler`
+serves `/sw.js` no-cache with `Service-Worker-Allowed: /` and the manifest
+as `application/manifest+json`, a binary without the build serves a worker
+that unregisters itself; Account → Install as an app (`beforeinstallprompt`
+or per-browser steps, `lib/pwa.js` `installHint`); phone layouts of the
+incident header, On-call rows and approval buttons; `lib/pwa.svelte.js`,
+`InstallApp.svelte`, `server/fs.go`, `test/ui/pwa.test.mjs` (rules, manifest)
+and `test/ui/pwa.mjs` (headless Chrome: registers, cache, update, offline),
+docs/guide/ui.md#install-as-an-app).
 
 What is planned next: the open GitHub issues.
 

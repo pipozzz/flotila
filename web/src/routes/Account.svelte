@@ -17,6 +17,7 @@
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
   import DesktopNotify from '../components/DesktopNotify.svelte'
   import Appearance from '../components/Appearance.svelte'
+  import InstallApp from '../components/InstallApp.svelte'
   import PasswordStrength from '../components/PasswordStrength.svelte'
   import { strength } from '../lib/password.js'
   import { api } from '../lib/api.js'
@@ -87,6 +88,7 @@
   </section>
 
   <Appearance />
+  <InstallApp />
 
   {#if me.via === 'session'}
     {#if me.weak_password}
