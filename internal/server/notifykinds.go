@@ -52,7 +52,7 @@ func (e event) severity() int {
 		return 1
 	case e.Event == "node_down", e.Event == "service_down", e.Event == "check_down", e.Event == "db_failover", e.Event == "lockdown_enabled":
 		return 4
-	case e.Event == "update_available", e.Event == "vulnerabilities_found", slices.Contains(alertEvents, e.Event):
+	case e.Event == "update_available", e.Event == "flotila_update_available", e.Event == "vulnerabilities_found", slices.Contains(alertEvents, e.Event):
 		return 2
 	}
 	return 3
@@ -113,7 +113,7 @@ func teamsCard(e event) map[string]any {
 // condition clears (one dedup key per alert); failures trigger one per
 // event; successes, sleep and wake are change events, not incidents.
 func pagerDutyEvent(c *store.Channel, e event, action string) (string, map[string]any) {
-	if action == "" && (strings.HasSuffix(e.Event, "_succeeded") || e.Event == "app_sleep" || e.Event == "app_wake" || e.Event == "update_available") {
+	if action == "" && (strings.HasSuffix(e.Event, "_succeeded") || e.Event == "app_sleep" || e.Event == "app_wake" || e.Event == "update_available" || e.Event == "flotila_update_available") {
 		return pagerDutyURL + "/v2/change/enqueue", map[string]any{"routing_key": c.Token,
 			"payload": map[string]any{"summary": trunc(e.title(), 1024), "source": "flotila",
 				"timestamp": e.Time.UTC().Format(time.RFC3339), "custom_details": e}}

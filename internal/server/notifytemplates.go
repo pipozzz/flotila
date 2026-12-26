@@ -485,7 +485,7 @@ func tmplSample(ev string) event {
 		e.AckURL = "https://flotila.example.com/ack/0123456789abcdef"
 	case strings.HasPrefix(ev, "db_"):
 		e.Name = "shop" + app.Sep + "production" + app.Sep + "pg"
-	case strings.HasPrefix(ev, "auth_") || strings.HasPrefix(ev, "token_") || ev == "user_invited" || ev == "invite_accepted" || ev == "node_maintenance" || ev == "health_check_failed":
+	case strings.HasPrefix(ev, "auth_") || strings.HasPrefix(ev, "token_") || ev == "user_invited" || ev == "invite_accepted" || ev == "node_maintenance" || ev == "health_check_failed" || ev == "flotila_update_available":
 		e.Name, e.Project = "", ""
 	}
 	return e

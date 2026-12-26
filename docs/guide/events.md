@@ -42,6 +42,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `pipeline_promoted`, `pipeline_held` | a [release pipeline](/guide/promote#release-pipelines) promoted an app's image to the next stage, or holds it there after its soak (`name`: the app in the next stage, `detail`: the image and why) |
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
+| `flotila_update_available` | the [update check](/guide/upgrading#what-s-new-and-the-update-check) found a newer flotila release, once per version (`name`: the version, `detail`: its Breaking / action needed) |
 | `audit_stream_failed` | an [audit stream sink](#audit-log-streaming) failed three times in a row (once per failure period), or events left the log before a sink got them (`name`: the sink) |
 | `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/database-backups#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
 | `backup_repository_changed` | an admin set, changed or removed the [backup repository](/guide/database-backups#the-backup-repository) (`detail`: the address, a password in it masked) |

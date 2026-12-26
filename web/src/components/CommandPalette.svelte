@@ -19,6 +19,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import { navSections, allowed, setUp } from '../lib/nav.js'
   import { settingsPages } from '../lib/projectSettings.js'
+  import { showWhatsNew } from '../lib/whatsnew.svelte.js'
   import { pins, isPinned, togglePin, recents, remember, forgetRecent, reloadRecent, pinUrl, pinLabel } from '../lib/pins.svelte.js'
 
   let { open = $bindable(false), onlogout } = $props()
@@ -336,6 +337,7 @@
         : { group: 'Actions', icon: 'activity', title: 'Reduce motion', run: () => setAppearance({ motion: 'reduce' }) },
       ...(recent.length ? [{ group: 'Actions', icon: 'x', title: 'Clear recent items', run: forgetRecent }] : []),
       { group: 'Actions', icon: 'info', title: 'Keyboard shortcuts', sub: 'press ? anywhere', run: () => { helpOpen = true } },
+      { group: 'Actions', icon: 'info', title: "What's new", sub: 'release notes of this release', run: () => showWhatsNew() },
       { group: 'Actions', icon: 'logout', title: 'Sign out', run: () => onlogout?.() },
     )
     return out

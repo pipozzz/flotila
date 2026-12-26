@@ -119,6 +119,43 @@ shows the last run with **Re-render now**, which runs it at once (also
 database's or app's backup job right away when it was rendered by an
 older release.
 
+## What's new and the update check
+
+The control plane carries this release's
+[CHANGELOG.md](https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md).
+After an upgrade every user sees a **What's new** dialog once, with the
+releases between the one they last saw and the one running, **Breaking /
+action needed** first. The release a user saw is kept with their UI
+preferences (`seen_version` in `GET /api/me/prefs`), so the dialog
+follows them across browsers; an account that never saw one starts at the
+release running and sees the next upgrade. The command palette's
+*What's new* action and the System page show the notes at any time;
+`GET /api/system/whats-new?since=0.50.0` answers the releases after a
+version.
+
+Once a day the control plane asks the GitHub releases API
+(`api.github.com/repos/pipozzz/flotila/releases`) whether a newer release
+is out: a plain request with no cookies, tokens or anything about the
+cluster, through the [outbound request guard](/guide/hardening#outbound-requests),
+by one replica under a lease. When one is, admins see *vX.Y.Z available*
+in the sidebar, the System page's **Updates** card lists each newer
+release with its Breaking / action needed text and a link to its notes,
+the `version` [health check](/guide/cluster#health-checks) names it and
+the notification channels get `flotila_update_available` once per
+version (subscribed by default). `flotila version -check` prints the same
+and exits 1 when a newer release is out:
+
+```sh
+flotila version -check
+```
+
+Admins turn the check off on the System page (`PUT /api/system/update`
+`{"enabled": false}`) or check now (`POST /api/system/update/check`).
+A control plane in dev mode never checks; set
+`FLOTILA_UPDATE_CHECK_URL=off` on the `flotila` job to stop it from
+asking at all, or point it at a mirror on a public address that answers
+the same JSON.
+
 ## Going back
 
 `GET /api/system` shows:

@@ -51,6 +51,7 @@ and says what to do about each:
 | Two-factor sign-in | an admin with a password and no TOTP or passkey (the finding says whether the [two-factor policy](/guide/sign-in#two-factor-policy) limits them or they are in its grace period) | |
 | Dormant accounts and unused tokens | without a [dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens): an account or API token unused for 90 days; with one: not applied for 3 hours, or the only enabled admin is dormant | |
 | Data schema | | the replica is read-only (schema mismatch, migration) |
+| flotila release | never (information: the release running and whether the [update check](/guide/upgrading#what-s-new-and-the-update-check) found a newer one) | |
 
 A fresh cluster warns only about what to act on: one server and one
 edge node when it has one node, and the disk; a missing backup

@@ -380,6 +380,7 @@ const dialogs = [
   { name: 'token revoke', page: 'account', open: 'Revoke' },
   { name: 'app pause', page: 'app', menu: 'More actions', open: 'Pause…' },
   { name: 'two-factor', page: 'account', open: 'Set up', twoFactor: true },
+  { name: "what's new", page: 'system', open: "What's new" },
 ]
 
 // The "⋯" menus: the page and the aria-label prefix of the menu button.

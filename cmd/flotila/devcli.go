@@ -38,7 +38,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "builds": cmdBuilds, "undo": cmdUndo, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
@@ -78,6 +78,9 @@ const devUsage = `
                                                project, database and app (git
                                                remote, or built from uploads)
   flotila logout | whoami
+  flotila version [-check] [-json]             this CLI's and the control plane's release;
+                                               -check: a newer release and its Breaking /
+                                               action needed (exit 1 when one is out)
   flotila doctor [-q] [-json]                  platform health checks (admin): Raft,
                                                nodes, edge, certificates, backups,
                                                components, 2FA...; exit 0 ok, 1 warn,

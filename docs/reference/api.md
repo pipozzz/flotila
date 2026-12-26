@@ -527,6 +527,22 @@ GET    /api/system               build version, data schema (known/stored), read
                                  true when it cannot be read; cached 15 s); the UI hides the
                                  pages of the others from its sidebar
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
+GET    /api/system/whats-new     the embedded changelog: {"version" (this replica's),"seen" (the
+                                 caller's seen_version),"since","show","releases":[{"version",
+                                 "date","intro","sections":[{"title","body" (Markdown)}]}]};
+                                 ?since=X.Y.Z: the releases after it up to this one (the newest
+                                 20; "older": how many more, "older_breaking": their Breaking /
+                                 action needed sections; 400 when not a version); without it those after the
+                                 caller's seen_version, "show" true when there are any (a
+                                 caller who never saw one gets this release, show false)
+GET    /api/system/update        the daily update check: {"enabled","configured" (false in dev
+                                 mode or FLOTILA_UPDATE_CHECK_URL=off),"version","checked","ok",
+                                 "error" (admins),"available","latest","releases":[{"version",
+                                 "name","url","published","breaking"}] (newer than this
+                                 replica's, newest first),"by","releases_url"}
+PUT    /api/system/update        {"enabled"}: turn the update check off or on (admin)
+POST   /api/system/update/check  check now (admin) → the same view; 409 while off or another
+                                 replica checks
 GET    /api/system/rerender      platform jobs re-rendered after an upgrade (admin): {"version",
                                  "done", "last_run": {"version","last","by","jobs","current",
                                  "updated":[job],"skipped":[job],"failed":["job: error"],"error"}}
@@ -2092,12 +2108,14 @@ GET    /api/me/prefs           the caller's own UI preferences: {"pins":[{"type"
                                  lists),"appearance":{"theme" (light | dark),"contrast" (high
                                  | normal),"motion" (reduce)} (absent or empty = follow the
                                  browser; omitted when nothing is set),"dismissed" (IDs of
-                                 announcements the user dismissed),"version","available" (false: no user account, e.g.
+                                 announcements the user dismissed),"seen_version" (the newest
+                                 release whose What's new the user saw),"version","available" (false: no user account, e.g.
                                  the install token; no pins),"limits":{"pins":50,"views":20}}.
                                  Pins of projects the caller does not see now are left out
                                  (kept, not deleted). In flotila/user-prefs/<user>
 PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"appearance":{…},
-                                 "version"}: replaces the pins, the views and/or the
+                                 "seen_version","version"}: replaces the pins, the views, the
+                                 seen release (X.Y.Z or empty, else 422) and/or the
                                  appearance (omitted = kept; each appearance value system or
                                  empty = follow the browser, else 422). Pins in
                                  this order; new ones must exist and be seen (else 422),

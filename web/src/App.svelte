@@ -12,6 +12,8 @@
   import LockdownBanner from './components/LockdownBanner.svelte'
   import AnnouncementBanner from './components/AnnouncementBanner.svelte'
   import { loadAnnouncements, stopAnnouncements } from './lib/announcements.svelte.js'
+  import WhatsNew from './components/WhatsNew.svelte'
+  import { whatsNew, checkWhatsNew, loadUpdate, showWhatsNew } from './lib/whatsnew.svelte.js'
   import { loadLockdown, stopLockdown } from './lib/lockdown.svelte.js'
   import ErrorState from './components/ErrorState.svelte'
   import Login from './routes/Login.svelte'
@@ -156,6 +158,8 @@
   $effect(() => { const on = !!session.me?.name && !blocked; untrack(() => (on ? loadLockdown() : stopLockdown())) })
   // Announcements (announcements.svelte.js): banners admins publish, polled.
   $effect(() => { const on = !!session.me?.name && !blocked; untrack(() => (on ? loadAnnouncements() : stopAnnouncements())) })
+  // What's new once after an upgrade; admins see a newer release in the footer.
+  $effect(() => { const n = session.me?.name; if (n && !blocked) untrack(() => { checkWhatsNew(); if (can.admin()) loadUpdate() }) })
   $effect(() => {
     const c = cur, loaded = fleet.loaded
     if (!loaded) return
@@ -357,8 +361,11 @@
         {#if sys.info}
           {@const label = `flotila ${sys.info.version} · schema v${sys.info.stored_schema}`}
           <p class="truncate px-1.5 pb-1.5 text-[11px] text-faint">
-            {#if can.admin()}<a href={href.system()} class="mono hover:text-ink" title="Release and data schema">{label}</a>{:else}<span class="mono" title="Release and data schema">{label}</span>{/if}
+            {#if can.admin()}<a href={href.system()} class="mono hover:text-ink" title="Release and data schema">{label}</a>{:else}<button type="button" class="mono hover:text-ink" onclick={() => showWhatsNew()} title="Release and data schema: what's new in this release">{label}</button>{/if}
           </p>
+          {#if can.admin() && whatsNew.update?.available}
+            <p class="truncate px-1.5 pb-1.5 text-[11px]"><a href={href.system()} class="font-medium text-info hover:underline" title="A newer flotila release is out: what it needs on the System page">{whatsNew.update.latest.version} available</a></p>
+          {/if}
         {/if}
         <div class="flex items-center gap-2.5 rounded-lg px-1.5 py-1">
           <a href={href.account()} title="Account and API tokens" aria-current={cur.name === 'account' ? 'page' : undefined}
@@ -544,4 +551,5 @@
   <LeaveGuard />
 {/if}
 <ReauthDialog />
+<WhatsNew />
 <Toasts />
