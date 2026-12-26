@@ -89,7 +89,7 @@ func (s *Server) savedQueriesFor(id identity, d *app.Database) ([]savedQueryView
 }
 
 // findSavedQuery finds a query of database d by its ID, else by its name
-// (own first, then shared, then built-in).
+// when only one has it (errAmbiguousQuery otherwise).
 func (s *Server) findSavedQuery(id identity, d *app.Database, ref string) (*savedQueryView, error) {
 	list, err := s.savedQueriesFor(id, d)
 	if err != nil {
@@ -98,11 +98,22 @@ func (s *Server) findSavedQuery(id identity, d *app.Database, ref string) (*save
 	if i := slices.IndexFunc(list, func(q savedQueryView) bool { return q.ID == ref }); i >= 0 {
 		return &list[i], nil
 	}
-	if i := slices.IndexFunc(list, func(q savedQueryView) bool { return strings.EqualFold(q.Name, strings.TrimSpace(ref)) }); i >= 0 {
-		return &list[i], nil
+	var found []int
+	for i, q := range list {
+		if strings.EqualFold(q.Name, strings.TrimSpace(ref)) {
+			found = append(found, i)
+		}
 	}
-	return nil, store.ErrNotFound
+	switch len(found) {
+	case 0:
+		return nil, store.ErrNotFound
+	case 1:
+		return &list[found[0]], nil
+	}
+	return nil, errAmbiguousQuery
 }
+
+var errAmbiguousQuery = errors.New("several saved queries have this name: give its ID (the list shows them)")
 
 func (s *Server) dbOf(w http.ResponseWriter, r *http.Request) (*app.Database, bool) {
 	d, err := s.store.GetDB(r.PathValue("name"))
@@ -286,6 +297,7 @@ func (s *Server) deleteSavedQuery(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	addAuditNote(r, "deleted saved query "+strconv.Quote(q.Name))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -306,6 +318,8 @@ func (s *Server) resolveSavedQuery(id identity, d *app.Database, req *queryReq) 
 		switch t := v.(type) {
 		case string:
 			vals[k] = t
+		case json.Number:
+			vals[k] = t.String()
 		case float64:
 			vals[k] = strconv.FormatFloat(t, 'f', -1, 64)
 		case bool:
@@ -318,6 +332,6 @@ func (s *Server) resolveSavedQuery(id identity, d *app.Database, req *queryReq) 
 	if err != nil {
 		return "", err
 	}
-	req.SQL, req.Write = text, q.Write && !q.Builtin
+	req.SQL, req.Write, req.pinModes = text, q.Write && !q.Builtin, true
 	return q.Name, nil
 }

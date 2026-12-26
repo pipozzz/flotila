@@ -32,7 +32,7 @@ FROM pg_stat_activity blocked
 JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS b(pid) ON true
 JOIN pg_stat_activity blocking ON blocking.pid = b.pid
 ORDER BY waiting DESC`),
-	lib("slow-queries", "Slow queries", "Statements by total execution time from pg_stat_statements (postgres 13 and newer, with query insights on).",
+	lib("slow-queries", "Slow queries", "Statements by total execution time from pg_stat_statements (postgres 13 and newer, with query insights on). Texts of statements other users ran show as <insufficient privilege> to the read-only role; the Insights tab shows them all.",
 		`SELECT round(total_exec_time::numeric, 1) AS total_ms, calls,
   round(mean_exec_time::numeric, 2) AS mean_ms, rows, left(query, 300) AS query
 FROM pg_stat_statements
@@ -65,11 +65,6 @@ func mysqlLibrary(kind string) []store.SavedQuery {
 				"  ROUND((DATA_LENGTH + INDEX_LENGTH) / 1048576, 1) AS total_mb\n"+
 				"FROM information_schema.TABLES\nWHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'\n"+
 				"ORDER BY DATA_LENGTH + INDEX_LENGTH DESC\nLIMIT :limit", limitParam),
-		lib("slow-queries", "Slow queries", "Statement digests by total time from performance_schema (needs it on: MySQL by default, MariaDB with query insights).",
-			"SELECT ROUND(SUM_TIMER_WAIT / 1e9, 1) AS total_ms, COUNT_STAR AS calls,\n"+
-				"  ROUND(AVG_TIMER_WAIT / 1e9, 2) AS mean_ms, SUM_ROWS_EXAMINED AS rows_examined, LEFT(DIGEST_TEXT, 300) AS query\n"+
-				"FROM performance_schema.events_statements_summary_by_digest\nWHERE SCHEMA_NAME = DATABASE()\n"+
-				"ORDER BY SUM_TIMER_WAIT DESC\nLIMIT :limit", limitParam),
 		lib("index-usage", "Index usage", "Indexes of this database by how often they were read since the start, least used first (performance_schema).",
 			"SELECT OBJECT_NAME AS `table`, INDEX_NAME AS `index`, COUNT_READ AS read_count, COUNT_WRITE AS write_count\n"+
 				"FROM performance_schema.table_io_waits_summary_by_index_usage\n"+
@@ -88,6 +83,11 @@ func mysqlLibrary(kind string) []store.SavedQuery {
 				"SELECT @@hostname AS host, @@server_id AS server_id, @@read_only AS read_only, @@gtid_executed AS gtid_executed"))
 	} else {
 		out = append(out,
+			lib("slow-queries", "Slow queries", "Statement digests by total time from performance_schema (needs it on: query insights).",
+				"SELECT ROUND(SUM_TIMER_WAIT / 1e9, 1) AS total_ms, COUNT_STAR AS calls,\n"+
+					"  ROUND(AVG_TIMER_WAIT / 1e9, 2) AS mean_ms, SUM_ROWS_EXAMINED AS rows_examined, LEFT(DIGEST_TEXT, 300) AS query\n"+
+					"FROM performance_schema.events_statements_summary_by_digest\nWHERE SCHEMA_NAME = DATABASE()\n"+
+					"ORDER BY SUM_TIMER_WAIT DESC\nLIMIT :limit", limitParam),
 			lib("replication-status", "Replication position", "The primary's server ID and GTID positions: replicas at the same position are caught up.",
 				"SELECT @@hostname AS host, @@server_id AS server_id, @@read_only AS read_only,\n  @@gtid_binlog_pos AS gtid_binlog_pos, @@gtid_current_pos AS gtid_current_pos"))
 	}

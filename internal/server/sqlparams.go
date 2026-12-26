@@ -22,8 +22,12 @@ import (
 // booleans are TRUE/FALSE, strings are quoted by the rules of the
 // database's parser (postgres E'…' with \ and ' escaped, which does not
 // depend on standard_conforming_strings; mysql/mariadb '…' with \ doubled
-// and ' doubled, safe with and without NO_BACKSLASH_ESCAPES; redis a
-// double-quoted word as splitCommand reads it).
+// and ' doubled, which stays one literal with and without
+// NO_BACKSLASH_ESCAPES; redis a
+// double-quoted word as splitCommand reads it). Where the scanner finds a
+// placeholder assumes the servers' default modes; saved runs pin them
+// (standard_conforming_strings on, sql_mode without NO_BACKSLASH_ESCAPES
+// and ANSI_QUOTES), so the text is read the same way by both.
 
 var queryParamNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,39}$`)
 
@@ -238,6 +242,9 @@ func queryLiteral(kind, typ, v string) (string, error) {
 		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
 			return "", errors.New("not a number")
+		}
+		if f == 0 {
+			f = 0 // not -0, which would print as "-0" without parentheses
 		}
 		return num(strconv.FormatFloat(f, 'f', -1, 64), f < 0), nil
 	case "bool":

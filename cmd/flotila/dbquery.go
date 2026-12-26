@@ -66,7 +66,10 @@ func cmdDBQuery(args []string) error {
 			printSavedQueries(os.Stdout, lr.Queries)
 			return nil
 		}
-		q := findCLISavedQuery(lr.Queries, *saved)
+		q, err := findCLISavedQuery(lr.Queries, *saved)
+		if err != nil {
+			return fmt.Errorf("db query: %w", err)
+		}
 		if q == nil {
 			return fmt.Errorf("db query: no saved query %q for %s (-list shows them)", *saved, id)
 		}
@@ -204,19 +207,24 @@ type cliSavedQuery struct {
 	} `json:"params"`
 }
 
-// findCLISavedQuery finds a query by ID, else by name, like the server.
-func findCLISavedQuery(list []cliSavedQuery, ref string) *cliSavedQuery {
+// findCLISavedQuery finds a query by ID, else by a name only one query
+// has, like the server.
+func findCLISavedQuery(list []cliSavedQuery, ref string) (*cliSavedQuery, error) {
 	for i := range list {
 		if list[i].ID == ref {
-			return &list[i]
+			return &list[i], nil
 		}
 	}
+	var found *cliSavedQuery
 	for i := range list {
 		if strings.EqualFold(list[i].Name, ref) {
-			return &list[i]
+			if found != nil {
+				return nil, fmt.Errorf("several saved queries are named %q: give its ID (-list -json shows them)", ref)
+			}
+			found = &list[i]
 		}
 	}
-	return nil
+	return found, nil
 }
 
 func printSavedQueries(w io.Writer, list []cliSavedQuery) {
@@ -244,11 +252,11 @@ func printSavedQueries(w io.Writer, list []cliSavedQuery) {
 			}
 			ps = append(ps, s)
 		}
-		desc := q.Description
+		desc := []rune(q.Description)
 		if len(desc) > 70 {
-			desc = desc[:67] + "..."
+			desc = append(desc[:67], []rune("...")...)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", q.Name, where, strings.Join(ps, " "), desc)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", q.Name, where, strings.Join(ps, " "), string(desc))
 	}
 	tw.Flush()
 }

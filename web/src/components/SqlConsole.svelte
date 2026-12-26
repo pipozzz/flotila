@@ -182,7 +182,7 @@
         {/each}
         {#if picked.write}
           <p role="note" class="flex items-center gap-2 text-[12.5px] text-warn"><Icon name="alert" class="size-3.5" />Runs as the superuser.</p>
-          <SessionGate kind="dbs" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />
+          {#if !write}<SessionGate kind="dbs" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />{/if}
         {/if}
         <div><button type="submit" class="btn-primary h-8 px-3 text-[12.5px]" disabled={!!busy || (picked.write && (!can.admin(id) || !gateReady))}><Icon name="play" class="size-3" />{busy === 'saved' ? 'Running…' : 'Run saved query'}</button></div>
       </form>

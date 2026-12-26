@@ -331,14 +331,19 @@ the statement (Redis: the command), whether it writes, and parameters.
 | Kind | Built-in queries |
 | --- | --- |
 | Postgres | largest tables, blocking locks, slow queries (`pg_stat_statements`, with [query insights](#query-insights) on), long-running statements, replication status, index usage |
-| MySQL | largest tables, slow queries (statement digests), index usage, blocking locks (InnoDB lock waits), replication position (GTID) |
+| MySQL | largest tables, index usage, blocking locks (InnoDB lock waits), replication position (GTID); slow queries are on the [Insights](#mysql-and-mariadb-insights) tab |
 | MariaDB | largest tables, slow queries, index usage (these two need `performance_schema`: [insights](#mysql-and-mariadb-insights) on), replication position (GTID) |
 | Redis, Valkey | memory, replication status, key space, clients, stats, memory and TTL of a key |
 
 For MySQL and MariaDB the read-only console user may also read the
-`performance_schema` tables these use (statement digests, which hold no
-literals, index use and lock waits), never the ones with whole statement
-texts.
+`performance_schema` tables these use (index use, MySQL's lock waits and
+MariaDB's statement digests, which hold no literals), never the ones with
+statement texts (MySQL's digests keep a sample statement with its
+literals, so its read-only user does not read them). A saved query runs
+with the servers' default quoting (Postgres `standard_conforming_strings`
+on; MySQL and MariaDB without `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES`),
+so parameters are found and bound the way the server reads the text.
+Explain takes the text: **Edit as new** copies it into the editor.
 
 A query runs through the console like a typed one: as the read-only role
 unless it is saved as one that writes, which only the project's admins

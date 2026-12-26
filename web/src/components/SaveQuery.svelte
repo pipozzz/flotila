@@ -3,6 +3,7 @@
   // name, description, mine or shared with the project, this database or
   // every database of its kind, writes (the project's admins), and a type
   // and default per :name parameter found in the text.
+  import { untrack } from 'svelte'
   import Modal from './Modal.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
@@ -24,9 +25,9 @@
   $effect(() => {
     if (!open) return
     const names = queryParams(kind, sql)
-    const prev = Object.fromEntries(params.map((p) => [p.name, p]))
+    const prev = untrack(() => Object.fromEntries(params.map((p) => [p.name, p])))
     params = names.map((n) => prev[n] ?? { name: n, type: 'string', default: '' })
-    writes = write && can.admin(id)
+    writes = untrack(() => write) && can.admin(id)
     error = ''
   })
 

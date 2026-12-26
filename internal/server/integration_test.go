@@ -26838,10 +26838,21 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("largest tables: %v", r)
 		}
 		run(200, pg, map[string]any{"saved": "builtin-index-usage"})
-		if r := run(200, my, map[string]any{"saved": "builtin-largest-tables"}); fmt.Sprint(get(r, "columns")) == "[]" {
+		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"write": true, "sql": "CREATE TABLE people (id int, name text); INSERT INTO people VALUES (1, 'ana')"})
+		if r := run(200, my, map[string]any{"saved": "builtin-largest-tables"}); !strings.Contains(fmt.Sprint(get(r, "rows")), "people") {
 			t.Fatalf("mariadb largest tables: %v", r)
 		}
 		run(200, my, map[string]any{"saved": "builtin-replication-status"})
+		// A saved query of mariadb binds its string as a literal too.
+		mq := root.must(200, "POST", "/api/dbs/"+my+"/queries", map[string]any{"name": "By name", "sql": "SELECT id FROM people WHERE name = :n",
+			"params": []map[string]any{{"name": "n", "type": "string"}}})
+		if r := run(200, my, map[string]any{"saved": get(mq, "id"), "params": map[string]any{"n": `x\' OR 1=1 -- `}}); len(get(r, "rows").([]any)) != 0 {
+			t.Fatalf("mariadb injection: %v", r)
+		}
+		if r := run(200, my, map[string]any{"saved": get(mq, "id"), "params": map[string]any{"n": "ana"}}); get(r, "rows", 0, 0) != "1" {
+			t.Fatalf("mariadb run: %v", r)
+		}
+		run(422, pg, map[string]any{"saved": qid, "explain": "plan"})
 		// The read-only flag holds: a saved read-only query cannot write.
 		w := root.must(200, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "Wipe", "sql": "DELETE FROM people"})
 		run(422, pg, map[string]any{"saved": get(w, "id")})
