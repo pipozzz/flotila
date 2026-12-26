@@ -27328,6 +27328,102 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("verify alerts", func(t *testing.T) {
+		root.t = t
+		// A deploy with verify.alerts (#864): an alert about the app that
+		// starts firing in the window rolls it back; one already firing
+		// before the deploy does not.
+		id := proj + "--staging--verifyalerts"
+		spec := func(v string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "env": map[string]string{"V": v}, "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32,
+					"verify": map[string]any{"alerts": map[string]any{"window": "1m", "kinds": []string{"error_rate", "crash_loop"}}}}}}
+		}
+		bad := spec("0")
+		bad["services"].([]any)[0].(map[string]any)["verify"].(map[string]any)["alerts"].(map[string]any)["window"] = "10s"
+		root.must(422, "PUT", "/api/apps/"+id, bad)
+		key := "error_rate/" + id + "/web"
+		setAlert := func(since time.Time) {
+			t.Helper()
+			for range 20 {
+				st, idx, err := s.store.NotifyState()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if st.Firing == nil {
+					st.Firing = map[string]store.Alert{}
+				}
+				if since.IsZero() {
+					delete(st.Firing, key)
+				} else {
+					st.Firing[key] = store.Alert{Event: "error_rate", Name: id, Project: proj, Detail: "9% of requests answered 5xx", Since: since}
+				}
+				if s.store.ClaimNotifyState(st, idx) == nil {
+					return
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			t.Fatal("notify state not written")
+		}
+		defer setAlert(time.Time{})
+		setAlert(time.Now().Add(-time.Hour)) // firing before the deploy: not its doing
+		root.must(200, "PUT", "/api/apps/"+id, spec("1"))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitVerify := func(want string) any {
+			t.Helper()
+			var last any
+			for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				code, v := root.call("GET", "/api/apps/"+id+"/verification", nil)
+				last = v
+				if code != 200 {
+					continue
+				}
+				switch st := get(v, "status"); st {
+				case want:
+					return v
+				case "passed", "failed", "rolled_back", "skipped", "superseded":
+					t.Fatalf("verification %v, want %s: %v", st, want, v)
+				}
+			}
+			t.Fatalf("verification not %s: %v", want, last)
+			return nil
+		}
+		v := waitVerify("passed")
+		if get(v, "services", 0, "alerts") != "1m" || get(v, "services", 0, "requests") == true || !strings.Contains(fmt.Sprint(get(v, "reason")), "no alert fired") {
+			t.Fatalf("passed: %v", v)
+		}
+		setAlert(time.Time{})
+
+		// A new version: the alert starts firing in its window.
+		root.must(200, "PUT", "/api/apps/"+id, spec("2"))
+		v = waitVerify("verifying")
+		if p := root.must(200, "GET", "/api/apps/"+id+"/progress", nil); !strings.Contains(fmt.Sprint(p), "watching alerts for 1m") {
+			t.Logf("progress: %v", p) // the progress may already have moved on
+		}
+		setAlert(time.Now().UTC())
+		v = waitVerify("rolled_back")
+		failed := get(v, "version").(float64)
+		if get(v, "alert") != "error_rate" || get(v, "rolled_back_to").(float64) <= failed || !strings.Contains(fmt.Sprint(get(v, "reason")), "alert error_rate fired") {
+			t.Fatalf("rolled back: %v", v)
+		}
+		if st, err := s.store.Get(id); err != nil || st.Env["V"] != "1" {
+			t.Fatalf("env not put back: %v %v", st, err)
+		}
+		found := false
+		for _, e := range s.verifyEvents(time.Now().Add(-time.Hour)) {
+			if e.Name == id && e.Event == "deploy_rolled_back" && strings.Contains(e.Detail, "error_rate") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no deploy_rolled_back event: %+v", s.verifyEvents(time.Now().Add(-time.Hour)))
+		}
+		e := root.must(200, "GET", fmt.Sprintf("/api/apps/%s/explain?version=%d", id, int(failed)), nil)
+		if get(e, "kind") != "verify_alert" {
+			t.Fatalf("explain: %v", e)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

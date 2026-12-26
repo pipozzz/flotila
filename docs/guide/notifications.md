@@ -54,7 +54,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `lockdown_enabled` (critical) and `lockdown_lifted` ([lockdown](/guide/hardening#lockdown): always to every channel, whatever it subscribes to),
 `admin_approval_requested` and `admin_approval_bypassed` (by default), `admin_approval_decided` ([two-person rule](/guide/hardening#two-person-rule)),
 `user_invited` and `invite_accepted` ([invites](/guide/sign-in#invites)),
-`deploy_verified` ([deploy verification](/guide/verification)),
+`deploy_verified` and `deploy_rolled_back` (by default; [deploy verification](/guide/verification#roll-back-when-alerts-fire)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `base_image_updated` ([base image updates](/guide/builds#base-image-updates)), `app_sleep`,
 `app_wake` ([sleeping apps](/guide/sleeping)), `app_paused`, `app_resumed`, `env_paused`,
 `env_resumed` ([pausing apps](/guide/pausing)), `secret_rotation_failed` ([scheduled rotation](/guide/env#scheduled-rotation), by default), `project_archived`, `project_unarchived` ([archiving a project](/guide/pausing#archiving-a-project)), `app_idle` ([idle apps](/guide/costs#idle-apps)), `template_update_available` ([template updates](/guide/templates#update-an-app-from-its-template)), `access_review_due` ([access review](/guide/access#access-review)), `approval_requested`,
@@ -359,8 +359,8 @@ kind) and where they go (`via`):
   channel;
 - `contacts`: every contact method; `contact-2`: the second one.
 
-`only_mine` narrows `deploy_failed`, `deploy_succeeded` and
-`deploy_verified` to deploys the user started (they saved the change in
+`only_mine` narrows `deploy_failed`, `deploy_succeeded`,
+`deploy_verified` and `deploy_rolled_back` to deploys the user started (they saved the change in
 the UI, the API or the CLI; deploys of pushed builds have no user).
 
 **Quiet hours** (`from`, `to` as `HH:MM` in a `time_zone`; `to` before
@@ -417,7 +417,8 @@ log](/guide/events) and the records that wait for you. It shows:
   notifications](#personal-notifications) (the same projects, events and
   `only_mine`; `via` and quiet hours do not matter here: the inbox is not
   a push). Without any subscription, a default: your own deploys
-  (`deploy_failed`, `deploy_succeeded`, `deploy_verified`), approvals,
+  (`deploy_failed`, `deploy_succeeded`, `deploy_verified`,
+  `deploy_rolled_back`), approvals,
   admin approvals and access requests of yours that were decided, your
   scheduled deploys;
 - **About your account**, always: your API tokens expiring or expired,

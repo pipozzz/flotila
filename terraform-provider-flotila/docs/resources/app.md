@@ -124,7 +124,7 @@ Optional:
 - `strip_prefix` (Boolean) Remove the path prefix before the request reaches the service (/api/users becomes /users; the prefix in X-Forwarded-Prefix).
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
 - `udp_port` (Number) Publish port as UDP on every edge node at this port (10000-10999, unique in the cluster, never another service's tcp_port) instead of HTTP: no domains or basic_auth. Without a health check of its own the service has none.
-- `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port. (see [below for nested schema](#nestedatt--services--verify))
+- `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window, and/or watch the app's alerts; too many failed rounds in a row, or an alert that fires, roll the app back to its previous config (docs: Deploy verification). A path needs port. (see [below for nested schema](#nestedatt--services--verify))
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))
 - `waf` (Attributes) Web application firewall at the edge: the OWASP Core Rule Set through Coraza (docs: Edge, Web application firewall). Needs domains and edge image 2.11-5 or later. (see [below for nested schema](#nestedatt--services--waf))
 
@@ -520,18 +520,26 @@ Optional:
 <a id="nestedatt--services--verify"></a>
 ### Nested Schema for `services.verify`
 
-Required:
-
-- `path` (String) The path to request, e.g. /healthz.
-
 Optional:
 
+- `alerts` (Attributes) Watch the app's alerts for a window after the deployment is healthy: one about the app or this service that starts firing in it, and was not pending or firing before the deploy, fails the deploy. (see [below for nested schema](#nestedatt--services--verify--alerts))
 - `body` (String) Text the response body must contain.
 - `every` (String) Time between rounds, 2s-5m (default 10s).
 - `failures` (Number) Failed rounds in a row that fail the deploy, 1-20 (default 3).
 - `for` (String) The verification window, 10s-30m (default 1m).
 - `on_failure` (String) rollback (default) or notify.
+- `path` (String) The path to request, e.g. /healthz. Without it (alerts only) no requests are made.
 - `status` (Number) The status the response must have; default any 2xx or 3xx.
+
+<a id="nestedatt--services--verify--alerts"></a>
+### Nested Schema for `services.verify.alerts`
+
+Optional:
+
+- `action` (String) rollback (default) or notify.
+- `kinds` (List of String) Alert kinds or rule names to watch (default error_rate, latency_high, crash_loop, service_down).
+- `window` (String) How long to watch, 1m-2h (default 10m).
+
 
 
 <a id="nestedatt--services--volumes"></a>

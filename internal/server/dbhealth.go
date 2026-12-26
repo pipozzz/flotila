@@ -344,6 +344,8 @@ type dbHealthAlert struct {
 	Silenced bool `json:"silenced,omitempty"`
 	// Runbook: a firing alert's runbook link (runbooks.go).
 	Runbook string `json:"runbook,omitempty"`
+	// target: the alert key's target (the job ID, "<id>/<group>", …).
+	target string
 }
 
 // dbHealthThresholds: per kind the enabled rule with the lowest threshold
@@ -365,31 +367,31 @@ func dbAlerts(st *store.NotifyState, id string) []dbHealthAlert {
 // first. Silenced firing ones carry Silenced.
 func alertsAbout(st *store.NotifyState, id string, kinds func(string) bool) []dbHealthAlert {
 	out := []dbHealthAlert{}
-	about := func(key string) (kind, rule string, ok bool) {
+	about := func(key string) (kind, rule, target string, ok bool) {
 		kind, rest, _ := strings.Cut(key, "/")
 		if !kinds(kind) {
-			return "", "", false
+			return "", "", "", false
 		}
 		target, r, named := strings.Cut(rest, "#")
 		if target != id && !strings.HasPrefix(target, id+"/") {
-			return "", "", false
+			return "", "", "", false
 		}
 		if rule = kind; named {
 			rule = r
 		}
-		return kind, rule, true
+		return kind, rule, target, true
 	}
 	for k, a := range st.Firing {
-		if kind, rule, ok := about(k); ok {
-			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "firing", Detail: a.Detail, Since: a.Since, Silenced: a.Silenced, Runbook: a.Runbook})
+		if kind, rule, target, ok := about(k); ok {
+			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "firing", Detail: a.Detail, Since: a.Since, Silenced: a.Silenced, Runbook: a.Runbook, target: target})
 		}
 	}
 	for k, t := range st.Pending {
 		if _, f := st.Firing[k]; f {
 			continue
 		}
-		if kind, rule, ok := about(k); ok {
-			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "pending", Since: t})
+		if kind, rule, target, ok := about(k); ok {
+			out = append(out, dbHealthAlert{Kind: kind, Rule: rule, State: "pending", Since: t, target: target})
 		}
 	}
 	slices.SortFunc(out, func(a, b dbHealthAlert) int {

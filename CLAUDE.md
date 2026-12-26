@@ -2461,7 +2461,22 @@ preferences' via, else email, quiet hours) + inbox, never channels;
 (source `timeline`, the notes API unchanged) and the Incident page shows
 them there; `CommentThread.svelte` in the Deploys tab, under a build's log,
 on Approvals and the Incident page, `flotila comment`; `server/comments.go`,
-`store/comments.go`, `cmd/flotila/comment.go`, docs/guide/ui.md#comments).
+`store/comments.go`, `cmd/flotila/comment.go`, docs/guide/ui.md#comments);
+rollback on alerts after a deploy (#864: a service's `verify.alerts`
+`{window 1m-2h (10m), kinds (kinds or rule names; default error_rate,
+latency_high, crash_loop, service_down), action rollback|notify}`, a
+`verify` without `path` makes no requests; the verify loop reads the notify
+state each step and `verifyAlertHit` over `alertsAbout` takes a firing,
+unsilenced alert about the app or the service whose `Since` is after the
+deployment turned healthy (`rec.Since`, not the rollout's) and not after
+the window's end, then `verifyRollback`
+like a failed check; `Verification.Alert`, per service `alerts`/
+`alerts_until`/`requests`; `deploy_rolled_back` event (default, mine,
+activity, markers, DORA failure), progress "watching alerts for 10m",
+`flotila deploy -wait` `Verify:` line, explain kinds `verify`/
+`verify_alert`; form "Watch alerts after the deploy", Verification card
+chips, Terraform `services.verify.alerts`; `app/verify.go`,
+`server/verify.go`, docs/guide/verification.md#roll-back-when-alerts-fire).
 
 What is planned next: the open GitHub issues.
 

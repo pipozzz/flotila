@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 func TestSameSpec(t *testing.T) {
@@ -64,5 +66,60 @@ func TestVerifyRequest(t *testing.T) {
 	}
 	if err := verifyRequest(context.Background(), "127.0.0.1:1", sv(app.Verify{Path: "/ok"})); err == nil {
 		t.Fatal("refused")
+	}
+}
+
+func TestVerifyAlertHit(t *testing.T) {
+	deployed := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	healthy := deployed.Add(2 * time.Minute)
+	until := healthy.Add(10 * time.Minute)
+	id := "p--e--shop"
+	st := func(firing map[string]store.Alert, pending map[string]time.Time) []dbHealthAlert {
+		return alertsAbout(&store.NotifyState{Firing: firing, Pending: pending}, id, func(string) bool { return true })
+	}
+	va := &app.VerifyAlerts{}
+	hit := func(alerts []dbHealthAlert) string {
+		if h := verifyAlertHit(alerts, id, "web", va, healthy, until); h != nil {
+			return h.Kind + "/" + h.Rule
+		}
+		return ""
+	}
+	at := func(d time.Duration) time.Time { return healthy.Add(d) }
+	for _, c := range []struct {
+		name    string
+		firing  map[string]store.Alert
+		pending map[string]time.Time
+		want    string
+	}{
+		{"none", nil, nil, ""},
+		{"error rate in the window", map[string]store.Alert{"error_rate/" + id + "/web": {Since: at(3 * time.Minute)}}, nil, "error_rate/error_rate"},
+		{"firing before the deploy", map[string]store.Alert{"error_rate/" + id + "/web": {Since: deployed.Add(-time.Hour)}}, nil, ""},
+		{"started when healthy", map[string]store.Alert{"crash_loop/" + id + "/web": {Since: healthy}}, nil, ""},
+		{"from the rollout", map[string]store.Alert{"service_down/" + id + "/web": {Since: deployed.Add(time.Second)}}, nil, ""},
+		{"just after healthy", map[string]store.Alert{"crash_loop/" + id + "/web": {Since: healthy.Add(time.Second)}}, nil, "crash_loop/crash_loop"},
+		{"at the window's end", map[string]store.Alert{"service_down/" + id + "/web": {Since: until}}, nil, "service_down/service_down"},
+		{"after the window", map[string]store.Alert{"service_down/" + id + "/web": {Since: until.Add(time.Second)}}, nil, ""},
+		{"pending only", nil, map[string]time.Time{"error_rate/" + id + "/web": at(time.Minute)}, ""},
+		{"silenced", map[string]store.Alert{"error_rate/" + id + "/web": {Since: at(time.Minute), Silenced: true}}, nil, ""},
+		{"not watched", map[string]store.Alert{"memory_high/" + id + "/web": {Since: at(time.Minute)}}, nil, ""},
+		{"another service", map[string]store.Alert{"error_rate/" + id + "/api": {Since: at(time.Minute)}}, nil, ""},
+		{"another app", map[string]store.Alert{"error_rate/p--e--shop2/web": {Since: at(time.Minute)}}, nil, ""},
+		{"named rule", map[string]store.Alert{"latency_high/" + id + "/web#slow": {Since: at(time.Minute)}}, nil, "latency_high/slow"},
+	} {
+		if got := hit(st(c.firing, c.pending)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	va = &app.VerifyAlerts{Kinds: []string{"slow"}}
+	if got := hit(st(map[string]store.Alert{"latency_high/" + id + "/web#slow": {Since: at(time.Minute)}, "error_rate/" + id + "/web": {Since: at(time.Minute)}}, nil)); got != "latency_high/slow" {
+		t.Errorf("by rule name: %q", got)
+	}
+}
+
+func TestShortDur(t *testing.T) {
+	for d, want := range map[time.Duration]string{10 * time.Minute: "10m", time.Hour: "1h", 90 * time.Minute: "1h30m", 45 * time.Second: "45s", 2*time.Hour + 10*time.Second: "2h0m10s"} {
+		if got := shortDur(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
 	}
 }

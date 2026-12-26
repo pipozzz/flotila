@@ -33,6 +33,9 @@ type Verification struct {
 	Services []VerifyService `json:"services"`
 	// RolledBackTo is the job version the rollback deployed.
 	RolledBackTo uint64 `json:"rolled_back_to,omitempty"`
+	// Alert: the alert that failed it ("<kind>" or "<kind>#<rule>"), when
+	// an alert did (verify.alerts).
+	Alert string `json:"alert,omitempty"`
 
 	Previous json.RawMessage `json:"previous,omitempty"`
 	Deployed json.RawMessage `json:"deployed,omitempty"`
@@ -52,6 +55,12 @@ type VerifyService struct {
 	Last      string    `json:"last,omitempty"`
 	LastOK    bool      `json:"last_ok"`
 	At        time.Time `json:"at,omitzero"`
+	// Alerts: the alert window (verify.alerts), e.g. "10m", and its end
+	// once the deployment is healthy.
+	Alerts      string    `json:"alerts,omitempty"`
+	AlertsUntil time.Time `json:"alerts_until,omitzero"`
+	// Requests: the service makes HTTP checks (a path is set).
+	Requests bool `json:"requests,omitempty"`
 }
 
 // Active: the verification still has work to do.

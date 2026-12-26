@@ -664,6 +664,8 @@ placement and task events and picks the most specific cause:
 | Health check (`health_check`) | it runs but its [check](#health-checks) does not pass; `check` names its type (http, tcp, grpc, command) | for the type: the path and port, listening on 0.0.0.0, the gRPC health service, or the command's exit code |
 | Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service, app or database it waited for (the explanation names what it waits for and the other apps; its log names the one that did not come up) |
 | Deadline (`deadline`) | the deployment failed on its progress deadline | a longer `start_timeout` |
+| Verification (`verify`) | the deployment was healthy, but its [verification](/guide/verification) requests failed | what the new version answers on the verification path |
+| Alert after deploy (`verify_alert`) | the deployment was healthy, but an alert about the app fired in its [alert window](/guide/verification#roll-back-when-alerts-fire) | the alert, on the Notifications page and the app's Diagnose tab |
 
 `deploy_failed` notifications carry the same line and hint, and
 `flotila deploy -wait` prints them with the last log lines. From the

@@ -1815,8 +1815,42 @@ func (c *client) waitDeployment(id string, before int64) error {
 	msg, err := c.pollDeployment(id, before, func() { fmt.Fprint(os.Stderr, ".") })
 	if err == nil {
 		fmt.Fprint(os.Stderr, ": "+msg)
+		if v := c.verifyNote(id); v != "" {
+			fmt.Fprint(os.Stderr, "\nVerify: "+v)
+		}
 	}
 	return err
+}
+
+// verifyNote: what the app's running deploy verification watches, e.g.
+// "watching alerts for 10m (... shows the result)"; "" when
+// none runs.
+func (c *client) verifyNote(id string) string {
+	var v struct {
+		Status   string `json:"status"`
+		Services []struct {
+			Alerts   string `json:"alerts"`
+			Requests bool   `json:"requests"`
+		} `json:"services"`
+	}
+	if c.getJSON(appPath(id, "/verification"), &v) != nil || (v.Status != "waiting" && v.Status != "verifying") {
+		return ""
+	}
+	var parts []string
+	requests, watch, longest := false, "", time.Duration(0)
+	for _, s := range v.Services {
+		requests = requests || s.Requests || s.Alerts == ""
+		if d, err := time.ParseDuration(s.Alerts); err == nil && d > longest {
+			watch, longest = s.Alerts, d
+		}
+	}
+	if requests {
+		parts = append(parts, "checking the new instances")
+	}
+	if watch != "" {
+		parts = append(parts, "watching alerts for "+watch)
+	}
+	return strings.Join(parts, "; ") + " (flotila activity or the app page shows the result)"
 }
 
 // pollDeployment is waitDeployment without its output but for tick after

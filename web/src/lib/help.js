@@ -57,6 +57,7 @@ export const help = {
   'svc.schedule': { topic: 'Scheduled scaling', doc: 'guide/scheduled-scaling' },
   'svc.deploy': { topic: 'Canary and blue-green deploys', doc: 'guide/canary' },
   'svc.verify': { topic: 'Deploy verification', doc: 'guide/verification' },
+  'svc.verifyAlerts': { topic: 'Roll back when alerts fire', doc: 'guide/verification#roll-back-when-alerts-fire' },
   'svc.startOrder': { topic: 'Start order', doc: 'guide/concepts#start-order' },
   'svc.shutdown': { topic: 'Graceful shutdown', doc: 'guide/concepts#graceful-shutdown' },
   'svc.health': { topic: 'Health checks', doc: 'guide/concepts#health-checks' },

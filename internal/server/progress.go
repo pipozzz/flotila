@@ -222,7 +222,7 @@ func progressFrom(in progressIn) progressView {
 					st.Status = "skipped"
 				}
 			case "verifying":
-				st.Status, st.Detail = "running", "checking the new instances"
+				st.Status, st.Detail = "running", verifyingDetail(&vr)
 			case "passed":
 				st.Status, st.Detail = "done", vr.Reason
 			case "failed":

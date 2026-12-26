@@ -1489,7 +1489,7 @@ GET    /api/apps/{id}/deployment the job version and its latest deployment
 GET    /api/dbs/{id}/deployment  the same for a database
 GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
                                  failed or is stuck: {"version","status","kind":
-                                 "placement|image_pull|oom|crash|depends_on|health_check|deadline"
+                                 "placement|image_pull|oom|crash|depends_on|health_check|deadline|verify|verify_alert"
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
                                  "service","task" (a sidecar, init or post_stop task that
                                  failed),"reason","hint","logs"}
@@ -1853,8 +1853,9 @@ GET    /api/sources/{token}    the upload, for its build job (the one-time token
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
 GET    /api/apps/{id}/verification  the latest deploy verification: {"version","status"
                                  (waiting|verifying|passed|failed|rolled_back|superseded|skipped),
-                                 "reason","services":[{"name","rounds","failed","last","last_ok"}],
-                                 "rolled_back_to"}; see [Deploy verification](/guide/verification)
+                                 "reason","services":[{"name","rounds","failed","last","last_ok",
+                                 "requests","alerts","alerts_until"}],"rolled_back_to","alert"
+                                 (the alert that failed it: verify.alerts)}; see [Deploy verification](/guide/verification)
 GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 15d:
                                  {"range","start","end","step","charts":[{"key","title",
                                  "unit","series":[{"name","points":[[unix s, value]]}],

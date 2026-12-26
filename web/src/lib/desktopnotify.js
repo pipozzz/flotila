@@ -14,7 +14,7 @@ export const KINDS = [
 ]
 
 // The event types the notifier follows in the event log.
-export const EVENT_TYPES = ['build_succeeded', 'build_failed', 'deploy_succeeded', 'deploy_failed']
+export const EVENT_TYPES = ['build_succeeded', 'build_failed', 'deploy_succeeded', 'deploy_failed', 'deploy_rolled_back']
 
 // The last part(s) of an app ID: shop--prod--web → shop/prod/web.
 export const shortName = (id) => String(id ?? '').split('--').filter(Boolean).join('/')
@@ -46,6 +46,8 @@ export function notificationFor(e, me, desktop) {
       return { kind, key: `build:${e.name}:${e.seq}`, tag: `flotila-build:${e.name}`, title: `Build failed: ${name}`, body, link, tone: 'bad' }
     case 'deploy_succeeded':
       return { kind, key, ...pair, tag: `flotila-deploy:${e.name}`, title: `Deployed: ${name}`, body: body || 'The new version is healthy.', link, tone: 'ok' }
+    case 'deploy_rolled_back': // an alert fired after the deploy (verify.alerts)
+      return { kind, key, ...pair, tag: `flotila-deploy:${e.name}`, title: `Deploy rolled back: ${name}`, body, link, tone: 'bad' }
     case 'deploy_failed':
       return /rolled back/i.test(body)
         ? { kind, key, ...pair, tag: `flotila-deploy:${e.name}`, title: `Deploy rolled back: ${name}`, body, link, tone: 'bad' }
