@@ -286,6 +286,7 @@
         frame: s.headers?.security?.frame_options || 'SAMEORIGIN', ref: s.headers?.security?.referrer_policy || 'strict-origin-when-cross-origin' } },
     cors: { on: !!s.cors, origins: s.cors?.origins ?? [], methods: s.cors?.methods ?? [], headers: s.cors?.headers ?? [], expose: s.cors?.expose ?? [],
       credentials: !!s.cors?.credentials, max_age: s.cors?.max_age || 600 },
+    cache: { on: !!s.cache?.enabled, ttl: s.cache?.ttl ?? '', exclude: s.cache?.exclude ?? [] },
     lim: { on: !!s.limits, max_body: s.limits?.max_body ?? '', dial: s.limits?.dial_timeout ?? '', read: s.limits?.read_timeout ?? '', write: s.limits?.write_timeout ?? '' },
     mtls: { on: !!s.client_auth, mode: s.client_auth?.mode || 'require', ca: s.client_auth?.ca ?? '' },
     redirs: (s.redirects ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to, code: r.code || 301 })),
@@ -644,6 +645,11 @@
           else if (l.max_body.trim() && !limSizeRe.test(l.max_body.trim())) e[`s${i}.lim`] = 'Max body: a number and a unit, like 10MB or 512KiB (1KiB to 10GiB).'
           else if ([l.dial, l.read, l.write].some((v) => v.trim() && !limDurRe.test(v.trim()))) e[`s${i}.lim`] = 'Timeouts: durations like 500ms, 30s, 5m or 1h.'
         }
+        if (s.cache.on) {
+          if (!s.domains.length) e[`s${i}.cache`] = 'The cache is at the edge: add a domain.'
+          else if (s.mtls.on) e[`s${i}.cache`] = 'Not with client certificates: responses may depend on the certificate.'
+          else if (s.cache.ttl.trim() && !/^(\d+d|(\d+(\.\d+)?(h|m|s))+)$/.test(s.cache.ttl.trim())) e[`s${i}.cache`] = 'TTL: a duration like 30s, 5m, 1h or 7d (1s to 7d).'
+        }
         const m = s.mtls
         if (m.on) {
           if (!s.domains.length) e[`s${i}.mtls`] = 'Client certificates are checked by the edge: add a domain.'
@@ -907,6 +913,7 @@
           const lim = { max_body: l.max_body.trim(), dial_timeout: l.dial.trim(), read_timeout: l.read.trim(), write_timeout: l.write.trim() }
           o.limits = Object.fromEntries(Object.entries(lim).filter(([, v]) => v))
         }
+        if (s.cache.on || s.cache.ttl.trim() || s.cache.exclude.length) o.cache = { enabled: s.cache.on, ...(s.cache.ttl.trim() ? { ttl: s.cache.ttl.trim() } : {}), ...(s.cache.exclude.length ? { exclude: s.cache.exclude } : {}) }
         if (s.mtls.on) o.client_auth = { ...(s.mtls.mode !== 'require' ? { mode: s.mtls.mode } : {}), ca: s.mtls.ca.trim() + '\n' }
         if (s.redirs.length) o.redirects = s.redirs.map((r) => ({ from: r.from.trim(), to: r.to.trim(), ...(+r.code !== 301 ? { code: +r.code } : {}) }))
         if (s.rewrites.length) o.rewrites = s.rewrites.map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
@@ -1084,7 +1091,7 @@
   // named like the guide's chapters. A group opens by itself when the
   // stored app sets something in it.
   const svcGroups = [
-    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'Extra ports, IP allowlist' : 'Extra ports, path, access, headers, CORS, limits, client certificates, redirects, maintenance, sleeping' },
+    { key: 'edge', title: 'Edge', icon: 'globe', when: (s) => s.web, sub: (s) => s.tcp ? 'Extra ports, IP allowlist' : 'Extra ports, path, access, headers, CORS, limits, cache, client certificates, redirects, maintenance, sleeping' },
     { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
     { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
     { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
@@ -1105,7 +1112,7 @@
         add(s.path.trim() && s.path.trim() !== '/', 'path'); add(s.redirect_from.length, 'redirect from'); add(s.allow_ips.length, 'IP allowlist')
         add(s.rl.on, 'rate limit'); add(s.waf.mode, 'firewall'); add(s.sso.on, 'sign-in'); add(s.auth.length, 'basic auth')
         add(s.maint.on || s.maint.message.trim() || s.maint.allow_ips.length, 'maintenance'); add(pageCodes.some((c) => s.pages[c].trim()), 'error pages')
-        add(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on, 'response headers'); add(s.cors.on, 'CORS'); add(s.lim.on, 'limits')
+        add(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on, 'response headers'); add(s.cors.on, 'CORS'); add(s.lim.on, 'limits'); add(s.cache.on, 'cache')
         add(s.mtls.on, 'client certificates'); add(s.redirs.length || s.rewrites.length, 'redirects and rewrites'); add(s.sleep.on, 'sleep when idle')
       }
     } else if (g === 'scaling') { add(s.auto, 'autoscale'); add(s.sched.length, 'schedule') }
@@ -1122,7 +1129,7 @@
   }
   // Error keys (s<i>.<key>) per group.
   const groupErrRe = {
-    edge: /^(path|access|a\d+|rl|pages|hdr|h\d+|cors|lim|mtls|rules|rd\d+|rw\d+|sleep)$/, scaling: /^(auto|am|sc\d+)$/, deploy: /^(dep|vf|deps|sdd|sdt)$/,
+    edge: /^(path|access|a\d+|rl|pages|hdr|h\d+|cors|lim|cache|mtls|rules|rd\d+|rw\d+|sleep)$/, scaling: /^(auto|am|sc\d+)$/, deploy: /^(dep|vf|deps|sdd|sdt)$/,
     health: /^(hc|mx|slo)$/, runtime: /^(memmax|gpu|disk|ctr|senv|sx\d+|scs)$/, files: /^(v\d+|f\d+|files)$/, placement: /^$/,
   }
   const groupErr = (i, g) => Object.keys(errors).some((k) => k.startsWith(`s${i}.`) && groupErrRe[g].test(k.slice(`s${i}.`.length)))
@@ -1904,6 +1911,29 @@
                                   </Field>
                                   <Field label="Write timeout" id="s{s.key}-limw" optional hint="Longest wait to send the next part of the request to the app (1s to 24h).">
                                     <input id="s{s.key}-limw" class="input mono" bind:value={s.lim.write} placeholder="60s" />
+                                  </Field>
+                                </div>
+                              {/if}
+                            </div>
+                          </details>
+                          <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.cache.on}>
+                            <summary class="cursor-pointer text-[13.5px] font-medium">HTTP cache <span class="text-[12px] font-normal text-faint">responses kept at the edge</span> <HelpLink class="ml-1" key="svc.cache" /></summary>
+                            {#if err(`s${i}.cache`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.cache`)}</p>{/if}
+                            <div class="mt-3 grid gap-3">
+                              <div class="flex items-start gap-3">
+                                <Toggle id="s{s.key}-cache" bind:checked={s.cache.on} label="HTTP cache" />
+                                <div>
+                                  <label for="s{s.key}-cache" class="text-[13px] font-medium">Cache responses at the edge</label>
+                                  <p class="mt-0.5 text-[12px] text-muted">GET and HEAD requests without cookies or credentials. The app's <span class="mono">Cache-Control</span> decides (never <span class="mono">no-store</span>, <span class="mono">private</span> or responses with <span class="mono">Set-Cookie</span>); up to 128 KiB a response. Every deploy starts with an empty cache. Responses say <span class="mono">X-Flotila-Cache: HIT</span>, <span class="mono">MISS</span> or <span class="mono">BYPASS</span>.</p>
+                                </div>
+                              </div>
+                              {#if s.cache.on}
+                                <div class="grid gap-3 sm:grid-cols-2">
+                                  <Field label="Default TTL" id="s{s.key}-cachet" optional hint="For responses that set no max-age or Expires (1s to 7d, default 5m).">
+                                    <input id="s{s.key}-cachet" class="input mono" bind:value={s.cache.ttl} placeholder="5m" />
+                                  </Field>
+                                  <Field label="Never cache" id="s{s.key}-cachex" optional hint="Paths like /api/*, /login, *.json. Exclude downloads and streams: the edge holds a response in memory while it caches it.">
+                                    <TagInput id="s{s.key}-cachex" bind:values={s.cache.exclude} placeholder="/api/*" mono max={10} validate={(p) => (/^(\*|\/)[A-Za-z0-9._~!$&'()+,;=:@%/*-]{0,199}$/.test(p) && !p.replace(/^\*|\*$/g, '').includes('*') ? '' : 'A path like /api/* or /login.')} />
                                   </Field>
                                 </div>
                               {/if}

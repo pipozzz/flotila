@@ -2476,7 +2476,25 @@ activity, markers, DORA failure), progress "watching alerts for 10m",
 `flotila deploy -wait` `Verify:` line, explain kinds `verify`/
 `verify_alert`; form "Watch alerts after the deploy", Verification card
 chips, Terraform `services.verify.alerts`; `app/verify.go`,
-`server/verify.go`, docs/guide/verification.md#roll-back-when-alerts-fire).
+`server/verify.go`, docs/guide/verification.md#roll-back-when-alerts-fire);
+HTTP cache at the edge per web service (#866: a service's `cache`
+`{enabled, ttl 1s-7d default 5m, exclude}`; the Souin `cache-handler` +
+otter storage in the edge image (`2.11-6`), a global `cache` block only
+while a service has one, the store sized by the edge job's `cache_mb` × 8
+entries of at most 128 KiB (`max_cacheable_body_bytes`), task memory
+256 + `cache_mb`; meta `flotila_cache` "<ttl> <version>" +
+`flotila_cache_exclude`, the version a digest of the rendered job without
+counts (`render.stampCache`) in the key template, so each deploy starts
+empty (no purge API); in the route after redirects, before rewrites: only
+GET/HEAD without Cookie/Authorization/Range/Upgrade/event-stream outside
+excluded paths, not during a canary or without a healthy instance;
+Set-Cookie responses marked `Souin-Cache-Control: private, no-store`
+inside the cache, `X-Flotila-Cache` HIT/MISS/BYPASS from `Cache-Status`
+by `header { match }`, the app's own dropped; putApp refuses turning it on
+while the edge job's template lacks `flotila_cache` (`edgeTemplateHas`);
+Edge page route chip, app chip, form section; `app/cache.go`,
+`render/cache.go`, `server/edgecache.go`, `render/cache_test.go`,
+docs/guide/edge.md#http-cache).
 
 What is planned next: the open GitHub issues.
 

@@ -53,6 +53,7 @@ export const help = {
   'app.services': { topic: 'Services', doc: 'guide/concepts' },
   'app.backup': { topic: 'Volume backups', doc: 'guide/concepts#volume-backups' },
   'svc.edge': { topic: 'Edge settings of a service', doc: 'guide/edge#routing' },
+  'svc.cache': { topic: 'HTTP cache at the edge', doc: 'guide/edge#http-cache' },
   'svc.scaling': { topic: 'App autoscaling', doc: 'guide/app-autoscaling' },
   'svc.schedule': { topic: 'Scheduled scaling', doc: 'guide/scheduled-scaling' },
   'svc.deploy': { topic: 'Canary and blue-green deploys', doc: 'guide/canary' },

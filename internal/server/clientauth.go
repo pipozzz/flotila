@@ -199,23 +199,36 @@ func clientAuthChanged(a, old *app.App) bool {
 // so a save that turns them on waits for the edge's update. No edge job
 // yet: the one installed later is this release's.
 func (s *Server) edgeKnowsClientAuth() error {
-	job, _, err := s.nomad.Jobs().Info(edgeJob, &api.QueryOptions{Namespace: "default"})
-	if isNotFound(err) {
-		return nil
-	}
+	ok, err := s.edgeTemplateHas("flotila_mtls")
 	if err != nil {
 		return fmt.Errorf("client_auth: the edge job: %w", err)
+	}
+	if !ok {
+		return errEdgeTooOld
+	}
+	return nil
+}
+
+// edgeTemplateHas: the running edge job's templates mention marker (a
+// service meta key its template reads), or there is no edge job yet.
+func (s *Server) edgeTemplateHas(marker string) (bool, error) {
+	job, _, err := s.nomad.Jobs().Info(edgeJob, &api.QueryOptions{Namespace: "default"})
+	if isNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
 	}
 	for _, tg := range job.TaskGroups {
 		for _, t := range tg.Tasks {
 			for _, tm := range t.Templates {
-				if tm.EmbeddedTmpl != nil && strings.Contains(*tm.EmbeddedTmpl, "flotila_mtls") {
-					return nil
+				if tm.EmbeddedTmpl != nil && strings.Contains(*tm.EmbeddedTmpl, marker) {
+					return true, nil
 				}
 			}
 		}
 	}
-	return errEdgeTooOld
+	return false, nil
 }
 
 var errEdgeTooOld = fmt.Errorf("client_auth: the edge job predates client certificates and would serve the service without them; update the edge on the Components page first")

@@ -1369,6 +1369,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if cacheTurnedOn(&a, old) {
+		if err := s.edgeKnowsCache(); err != nil {
+			code := 502
+			if err == errEdgeNoCache {
+				code = 422
+			}
+			httpErr(w, code, err)
+			return
+		}
+	}
 	ps, err := s.policiesFor(a.Project)
 	if err != nil {
 		httpErr(w, 500, err)

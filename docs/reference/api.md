@@ -288,7 +288,7 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers,cors (origins),
-                                 redirects,rewrites,limits,client_auth (mode),client_cas (count)}],"tcp":[{port,protocol:tcp|udp,app,
+                                 redirects,rewrites,limits,cache,client_auth (mode),client_cas (count)}],"tcp":[{port,protocol:tcp|udp,app,
                                  service,target_port,allow_ips,running,count}]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing|
@@ -1070,6 +1070,8 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "limits":{"max_body":"10MB","dial_timeout":"2s","read_timeout":"5m",
                                  "write_timeout":"1m"} (413 above max_body, proxy timeouts; see
                                  [Edge](/guide/edge#limits-and-timeouts)),
+                                 "cache":{"enabled":true,"ttl":"10m","exclude":["/api/*"]}
+                                 (HTTP cache at the edge; see [Edge](/guide/edge#http-cache)),
                                  "redirects":[{"from":"/blog/*","to":"https://blog.example.com/{path}",
                                  "code":301|302|307|308}], "rewrites":[{"from":"/v1/*",
                                  "to":"/api/v1/{path}"}] (path rules at the edge, at most 100
