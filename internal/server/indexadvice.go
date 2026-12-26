@@ -42,7 +42,9 @@ func adviceSQL() []string {
 		`DO $f$
 DECLARE r record; p json; opts text := 'FORMAT JSON, VERBOSE'; res jsonb := '[]';
 BEGIN
-  IF current_setting('shared_preload_libraries') !~ 'pg_stat_statements' OR to_regclass('pg_stat_statements') IS NULL THEN
+  -- the console role may not read shared_preload_libraries: the setup
+  -- (as the superuser) creates the extension only once it is loaded
+  IF to_regclass('pg_stat_statements') IS NULL THEN
     PERFORM set_config('flotila.advice', 'null', true);
     RETURN;
   END IF;
