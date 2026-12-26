@@ -144,6 +144,45 @@ sound. What it lists follows your [personal
 notifications](/guide/notifications#in-app-inbox) (or a default of your own
 deploys without any); the command palette finds it as **Inbox**.
 
+## Announcements
+
+Cluster admins tell everyone what is coming ("cluster maintenance Saturday
+22:00") with an announcement: a banner under the header of every page
+while it is active. **System → Announcements** lists them (active,
+scheduled and recently ended) and **New announcement** makes one:
+
+- a **title** (one line) and optional **details** in Markdown, rendered
+  without HTML like [notes](#notes); the banner shows the title and opens
+  the details on **More**;
+- a **level**: info, warning or critical (critical banners are announced
+  to screen readers at once); the most severe come first;
+- **shown from** (now or later) **until** a time, or until removed;
+- **who sees it**: everyone signed in, or the users who see one of some
+  projects;
+- **dismissible** (the default): the user's × hides it on every browser
+  and in the CLI, remembered in their preferences on the server; turn it
+  off for what everyone must keep seeing;
+- **also on the sign-in page** (only for everyone): its title and details
+  above the sign-in form, to anyone who opens it, so do not put anything
+  internal there;
+- **also send it to notification channels**: the channels picked, or
+  every channel, get it as `announcement_created` whatever they subscribe
+  to; channels subscribed to `announcement_created` get every one anyway.
+
+Every announcement is an `announcement_created` [event](/guide/events).
+[Scheduled node maintenance](/guide/cluster#scheduled-maintenance) and
+[upgrades](/guide/cluster#upgrades) can announce themselves (the
+**Announce it to every user** box): the banner shows from then until the
+window ends, is cancelled, or the upgrade finishes (at most a day).
+
+The [CLI](/guide/cli#announcements) checks for them before a command, at
+most once an hour per server and account, and prints on stderr the ones it
+has not shown yet (again after a day); `FLOTILA_NO_ANNOUNCEMENTS=1` turns
+that off; `flotila announcements` lists them. They are kept in
+`flotila/announcements` (at most 50, 56 KiB in all, details up to 4 KiB;
+ended ones go after 7 days, or first when the list is full); the API is in the
+[reference](/reference/api).
+
 ## Project settings
 
 A project's settings (the gear on an environment's page, for the project's

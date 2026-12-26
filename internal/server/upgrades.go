@@ -83,6 +83,8 @@ func (s *Server) startUpgrade(w http.ResponseWriter, r *http.Request) {
 		Nomad   string `json:"nomad"`
 		Consul  string `json:"consul"`
 		Version string `json:"version"`
+		// Announce: a banner to every user while it runs (announcements.go).
+		Announce bool `json:"announce"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -239,6 +241,22 @@ func (s *Server) startUpgrade(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("another upgrade was started meanwhile: %w", err))
 		return
 	}
+	if body.Announce {
+		to := "flotila " + u.Version
+		if u.Kind == "hashicorp" {
+			var parts []string
+			if u.Nomad != "" {
+				parts = append(parts, "Nomad "+u.Nomad)
+			}
+			if u.Consul != "" {
+				parts = append(parts, "Consul "+u.Consul)
+			}
+			to = strings.Join(parts, " and ")
+		}
+		s.announceFrom("upgrade:"+u.ID, "Rolling upgrade of the cluster to "+to,
+			"Nodes are upgraded one at a time; apps keep running, changes may be slower and apps with a single instance can restart.",
+			u.By, now.Add(24*time.Hour))
+	}
 	go s.upgradeOnce(context.Background())
 	w.WriteHeader(http.StatusAccepted)
 	writeJSON(w, u)
@@ -258,6 +276,9 @@ func (s *Server) cancelUpgrade(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.PutUpgrade(u); err != nil {
 		httpErr(w, 409, errors.New("the upgrade changed meanwhile; try again"))
 		return
+	}
+	if u.State == "cancelled" {
+		s.endAnnouncementsFrom("upgrade:" + u.ID)
 	}
 	writeJSON(w, u)
 }
@@ -321,6 +342,8 @@ func (s *Server) upgradeOnce(ctx context.Context) {
 	if s.advanceUpgrade(ctx, u) {
 		if err := s.store.PutUpgrade(u); err != nil {
 			slog.Debug("upgrade: write", "err", err)
+		} else if u.State != "running" {
+			s.endAnnouncementsFrom("upgrade:" + u.ID) // its banner, if one was made
 		}
 	}
 }

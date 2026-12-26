@@ -2022,6 +2022,23 @@ env history version with `rotated` (`App.EnvRotated`), `secret_rotated`
 event; Rotate on secret keys of the env card and the Stale secrets list,
 `RotateSecret.svelte`, `flotila env rotate [-g] [-s] [-format] KEY...`;
 `app/rotate.go`, `server/envrotate.go`, docs/guide/env.md#rotate-a-secret).
+announcements (#794: banners in `flotila/announcements`, one CAS list of
+at most 50, ended ones pruned after 7 days; `GET /api/announcements`
+(viewer: active, audience everyone or `projects` the caller sees, not
+dismissed; `?all=true` dismissed too, cluster admins every record),
+`POST`/`DELETE` cluster admin (title, Markdown body, level
+info/warning/critical, starts/ends, `dismissible`, `public` only without
+projects, `notify` + `channels` dispatched whatever they subscribe to),
+`POST .../{id}/dismiss` into the user prefs' `dismissed` (100, in
+`lockdownOwnRoutes`), `GET /api/announcements/public` without sign-in for
+the login page; `announcement_created` event; node maintenance and
+upgrades' `announce` make one with `Source` ended by `endAnnouncementsFrom`;
+`AnnouncementBanner.svelte` under the lockdown banner, Announcements card
+on the System page, `?mock&announce`; the CLI prints active ones on
+stderr when new (checked hourly, repeated daily, per server+token, stamp in the cache dir,
+`FLOTILA_NO_ANNOUNCEMENTS`), `flotila announcements`;
+`server/announcements.go`, `store/announcements.go`,
+`cmd/flotila/announce.go`, docs/guide/ui.md#announcements).
 
 What is planned next: the open GitHub issues.
 

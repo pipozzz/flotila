@@ -32,13 +32,13 @@
   // ---- the dialog ----
   let dlgOpen = $state(false)
   let node = $state(null)
-  let f = $state({ now: true, start: '', duration: '2h', reason: '', deadline: 600, force: false })
+  let f = $state({ now: true, start: '', duration: '2h', reason: '', deadline: 600, force: false, announce: false })
   let saving = $state(false)
   let formError = $state('')
   const others = $derived(node ? nodes.filter((o) => o.id !== node.id && o.pool === node.pool && o.status === 'ready' && o.eligible && !o.drain).length : 0)
   export function schedule(n) {
     node = n
-    f = { now: false, start: toLocalInput(new Date(Date.now() + 3600000).toISOString()), duration: '2h', reason: '', deadline: 600, force: false }
+    f = { now: false, start: toLocalInput(new Date(Date.now() + 3600000).toISOString()), duration: '2h', reason: '', deadline: 600, force: false, announce: false }
     formError = ''
     dlgOpen = true
   }
@@ -47,7 +47,7 @@
     saving = true
     formError = ''
     try {
-      const body = { duration: f.duration, reason: f.reason.trim(), deadline_seconds: +f.deadline, force: f.force }
+      const body = { duration: f.duration, reason: f.reason.trim(), deadline_seconds: +f.deadline, force: f.force, announce: f.announce }
       if (!f.now) body.start = fromLocalInput(f.start)
       const w = await api.addNodeMaintenance(node.id, body)
       dlgOpen = false
@@ -134,6 +134,7 @@
           <option value={600}>10 minutes</option><option value={1800}>30 minutes</option><option value={3600}>1 hour</option><option value={0}>Now (stop everything)</option>
         </select>
       </Field>
+      <label class="flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={f.announce} /><span>Announce it to every user<span class="block text-[12px] text-muted">A banner on every page from now until the window ends (System → Announcements).</span></span></label>
       {#if node && others === 0}
         <div class="rounded-lg border border-warn/40 bg-warn/5 p-3 text-[13px]">
           <p class="text-warn">No other eligible node in pool <span class="mono">{node.pool}</span>: its apps would have nowhere to run during the window.</p>

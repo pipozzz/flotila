@@ -1,6 +1,8 @@
 <script>
   import Logo from '../components/Logo.svelte'
   import Icon from '../components/Icon.svelte'
+  import Markdown from '../components/Markdown.svelte'
+  import { levelTone } from '../lib/announcements.svelte.js'
   import { api, isMock } from '../lib/api.js'
   import { tick } from 'svelte'
   import { session } from '../lib/data.svelte.js'
@@ -36,6 +38,10 @@
     history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '') + location.hash)
   }
   api.sso().then((p) => (providers = p ?? [])).catch(() => {})
+  // Announcements an admin marked public (#794): maintenance notices
+  // before signing in.
+  let notices = $state([])
+  api.publicAnnouncements().then((l) => (notices = l ?? [])).catch(() => {})
   // Nobody has an account yet (a fresh install): open on the install
   // token, and go on to the Setup page once signed in.
   let firstRun = $state(false)
@@ -145,6 +151,14 @@
       <div class="mb-8 flex items-center gap-3 lg:hidden"><Logo class="size-9" /><span class="text-lg font-semibold">flotila</span></div>
       <h1 class="text-2xl font-semibold tracking-tight">{needCode ? 'Two-factor code' : firstRun && mode === 'token' ? 'Welcome aboard' : 'Sign in'}</h1>
       <p class="mt-1.5 text-muted">{firstRun && mode === 'token' ? 'No users yet. Sign in with the install token to set up flotila and create your admin account.' : mode === 'token' ? 'With an API token or the install token.' : needCode ? `Enter the code from your authenticator app for ${username}.` : 'Welcome back aboard.'}</p>
+
+      {#each notices as a (a.id)}
+        {@const tone = levelTone[a.level] ?? levelTone.info}
+        <div role="status" class="mt-4 rounded-lg border {tone.box} p-3 text-[13px]">
+          <p class="flex items-start gap-2 font-semibold {tone.text}"><Icon name={tone.icon} class="mt-0.5 size-4 shrink-0" />{a.title}</p>
+          {#if a.body}<Markdown text={a.body} class="mt-1 text-ink" />{/if}
+        </div>
+      {/each}
 
       {#if providers.length && mode === 'password' && !needCode}
         <div class="mt-8 grid gap-2">

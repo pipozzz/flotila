@@ -153,6 +153,9 @@
     <p>One node at a time: servers first (the leader last), then clients. Each node installs the packages and restarts Consul and Nomad; running apps are not stopped. The next node starts once this one is ready and Raft is healthy again.</p>
     <p class="mt-2 text-[13px] text-muted">Nomad and Consul cannot go back to an older version. A failure stops the upgrade on that node.</p>
   {/if}
+  {#if confirm}
+    <label class="mt-3 flex items-start gap-2 text-[13px] text-ink"><input type="checkbox" class="mt-0.5" bind:checked={confirm.announce} /><span>Announce it to every user<span class="block text-[12px] text-muted">A banner on every page while the upgrade runs (System → Announcements).</span></span></label>
+  {/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (confirmOpen = false)}>Cancel</button>
     <button type="button" class="btn-primary" disabled={busy} onclick={start}>{busy ? 'Starting…' : 'Start upgrade'}</button>

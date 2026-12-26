@@ -946,6 +946,14 @@ export const api = {
   lockdown: () => req('GET', '/api/hardening/lockdown'),
   lockdownOn: (body) => req('POST', '/api/hardening/lockdown', body),
   lockdownOff: () => req('DELETE', '/api/hardening/lockdown'),
+  // Announcements (#794): the banners shown to the caller now (all: also
+  // dismissed ones; for cluster admins every record), the public ones of the
+  // sign-in page, and the admins' create/delete.
+  announcements: (all = false) => req('GET', `/api/announcements${all ? '?all=true' : ''}`),
+  publicAnnouncements: () => req('GET', '/api/announcements/public'),
+  createAnnouncement: (body) => req('POST', '/api/announcements', body),
+  deleteAnnouncement: (id) => req('DELETE', `/api/announcements/${enc(id)}`),
+  dismissAnnouncement: (id) => req('POST', `/api/announcements/${enc(id)}/dismiss`),
   // The cluster's two-factor policy { enabled, roles ([] = everyone), grace_days,
   // exempt_sso, since } (admin to change). A session past it without a second
   // factor gets 403 {code: '2fa_required'} outside enrolling.

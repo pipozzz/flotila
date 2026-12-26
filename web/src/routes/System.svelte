@@ -9,6 +9,7 @@
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
   import BackupRepository from '../components/BackupRepository.svelte'
+  import Announcements from '../components/Announcements.svelte'
   import BackupCopy from '../components/BackupCopy.svelte'
   import Policies from '../components/Policies.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
@@ -145,6 +146,7 @@
   {/if}
 
   <BackupRepository />
+  <Announcements />
   <GitHubApps />
   <GitConnections />
   <Registries />
