@@ -6,6 +6,7 @@
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import HelpLink from './HelpLink.svelte'
+  import CostAnomalies from './CostAnomalies.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
   import { api } from '../lib/api.js'
@@ -13,7 +14,7 @@
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { project, p = null, saveBudget = null } = $props() // saveBudget(budget, message)
+  let { project, p = null, saveBudget = null, saveCosts = null } = $props() // saveBudget(budget, message), saveCosts(costs, message)
   let c = $state(null)
   let error = $state('')
   const load = () => api.projectCosts(project).then((r) => { c = r; error = '' }).catch((e) => (error = e))
@@ -157,6 +158,7 @@
         </ul>
       {/if}
     </div>
+    <CostAnomalies {project} {money} save={saveCosts} />
     {#if envs.length > 1}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-[12.5px]">

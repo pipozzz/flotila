@@ -296,6 +296,7 @@ var routeScopes = map[string]string{
 	"GET /api/projects/{project}/env-matrix":            scopeRead,
 	"GET /api/projects/{project}/cost-reports/{month}":  scopeRead,
 	"GET /api/projects/{project}/costs":                 scopeRead,
+	"GET /api/projects/{project}/cost-anomalies":        scopeRead,
 	"GET /api/projects/{project}/digest":                scopeRead,
 	"GET /api/projects/{project}/domains":               scopeRead,
 	"GET /api/projects/{project}/dns":                   scopeRead,

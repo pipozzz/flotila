@@ -194,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/usage", s.need(V, s.getProjectUsage))
 	mux.HandleFunc("GET /api/usage", s.need(V, s.getUsage)) // live usage per service (flotila top)
 	mux.HandleFunc("GET /api/projects/{project}/costs", s.need(V, s.getProjectCosts))
+	mux.HandleFunc("GET /api/projects/{project}/cost-anomalies", s.need(V, s.getCostAnomalies)) // last 24 h against the 14 days before (costanomalies.go)
 	mux.HandleFunc("GET /api/costs/reports", s.needAny(V, s.listCostReports))
 	mux.HandleFunc("GET /api/projects/{project}/cost-reports/{month}", s.need(A, s.getCostReport))
 	mux.HandleFunc("POST /api/projects/{project}/cost-reports", s.need(A, s.generateCostReport))

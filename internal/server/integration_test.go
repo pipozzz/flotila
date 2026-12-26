@@ -27702,6 +27702,54 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("cost anomalies", func(t *testing.T) {
+		// Hourly samples kept per day in Nomad variables: 14 steady days,
+		// then an app scaled from 2 to 6 instances; the API, the loop's
+		// findings and the alert observations see it, the settings turn it
+		// off.
+		root.t = t
+		const cp = "itcostanom"
+		root.must(200, "PUT", "/api/projects/"+cp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+cp, nil)
+		root.must(200, "PUT", "/api/pricing", map[string]any{"currency": "EUR", "cpu_ghz_month": 10, "memory_gb_month": 4})
+		defer root.call("DELETE", "/api/pricing", nil)
+		web := cp + "--prod--web"
+		now := time.Now().UTC().Truncate(time.Hour)
+		for back := 15 * 24; back >= 0; back -= 2 {
+			n, c := 2.0, 73.0
+			if back < 20 {
+				n, c = 6, 219
+			}
+			if err := s.store.AddCostHour(cp, now.Add(-time.Duration(back)*time.Hour), []store.CostSample{{ID: web, Kind: "app", Env: "prod", Cost: c, Instances: n}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		defer func() { _ = s.store.PruneCostSeries(now.AddDate(1, 0, 0)) }()
+		a := root.must(200, "GET", "/api/projects/"+cp+"/cost-anomalies", nil)
+		if get(a, "report", "ready") != true || get(a, "report", "anomalies", 0, "kind") != "project" ||
+			get(a, "report", "anomalies", 1, "id") != web || get(a, "report", "anomalies", 1, "cause") != "instances" {
+			t.Fatalf("anomalies: %v", a)
+		}
+		pr, err := s.store.GetProject(cp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.store.PutCostAnomalies(&store.CostAnomalyState{}); err != nil {
+			t.Fatal(err)
+		}
+		s.costAnomaliesOnce([]*app.Project{pr}, time.Now().UTC())
+		obs, err := s.costAnomalyObservations(time.Now().UTC())
+		if err != nil || len(obs) != 2 || obs[1].target != cp+"/"+web || obs[1].ws != "web" {
+			t.Fatalf("observations: %v %+v", err, obs)
+		}
+		root.must(200, "PUT", "/api/projects/"+cp, map[string]any{"environments": []string{"prod"}, "costs": map[string]any{"anomalies": map[string]any{"enabled": false}}})
+		if a := root.must(200, "GET", "/api/projects/"+cp+"/cost-anomalies", nil); get(a, "enabled") != false || len(get(a, "report", "anomalies").([]any)) != 0 {
+			t.Fatalf("off: %v", a)
+		}
+		root.must(422, "PUT", "/api/projects/"+cp, map[string]any{"environments": []string{"prod"}, "costs": map[string]any{"anomalies": map[string]any{"min_daily": -1}}})
+		_ = s.store.PutCostAnomalies(&store.CostAnomalyState{})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

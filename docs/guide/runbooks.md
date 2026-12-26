@@ -155,6 +155,22 @@ its [budget](/guide/costs#budgets).
   environments can expire sooner.
 - Or raise the budget if the growth is expected.
 
+## Cost anomaly {#cost-anomaly}
+
+A project's, app's or database's last 24 hours cost much more than the
+days before ([cost anomalies](/guide/costs#cost-anomalies)); the alert
+names the likely cause.
+
+- `instances`: who scaled it? The app's Activity tab and deploy history
+  show the change; an [autoscaled](/guide/app-autoscaling) service may
+  have hit its maximum under load or a bad metric.
+- `resources`: a bigger reservation (the deploy diff) or new cluster
+  prices; [right-sizing](/guide/rightsizing) shows what it uses.
+- `new`: an app or database nobody expected; a forgotten copy or preview
+  environment is a usual one.
+- Expected: raise the project's `costs.anomalies.min_daily`, or wait; it
+  resolves once the median catches up (about a week).
+
 ## Stale secret {#secret-stale}
 
 An env key the project's [secrets policy](/guide/env#stale-secrets) counts

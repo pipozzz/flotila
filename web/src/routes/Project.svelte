@@ -638,7 +638,7 @@
           <LiveUsage {project} />
         </div>
         <div id="ps-costs" class="scroll-mt-16">
-          <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
+          <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} saveCosts={(costs, msg) => put({ costs }, msg)} />
         </div>
         <div id="ps-cost-reports" class="scroll-mt-16">
           <ProjectCostReports {project} />

@@ -2157,6 +2157,19 @@ project list; Danger zone card `ArchiveProject.svelte`, `ArchivedBanner`,
 Overview's Archived projects, `flotila projects [archive|unarchive|status]`,
 Terraform `archived`; `app/archive.go`, `server/archive.go`,
 docs/guide/pausing.md#archiving-a-project).
+cost anomalies (#876: the cost reports loop also keeps each hourly
+sample's apps and databases (monthly rate, instances) per UTC day in
+`flotila/cost-series/<project>/<day>` for 16 days; hourly under its lease
+`app.DetectCostAnomalies` compares the project's and each item's last 24 h
+with the median of the 14 days of 24 h before (days with >= 12 samples,
+>= 7 of them), a finding over 1.5× and >= `costs.anomalies.min_daily`
+(default 1; `enabled` default true) more a day, cause new/instances/
+resources (the project's from its top contributors); findings in
+`flotila/cost-anomalies` → `cost_anomaly` alerts resolved when gone; `GET
+/api/projects/{p}/cost-anomalies` judged live with a 15-day series;
+Anomalies block on the Cost estimate card with settings;
+`app/costanomaly.go`, `store/costseries.go`, `server/costanomalies.go`,
+`CostAnomalies.svelte`, docs/guide/costs.md#cost-anomalies).
 cron chains (#865: a cron entry's `after` `[{entry, on: success|failure|always}]`
 of the same app, `schedule` optional with it (then a parameterized job,
 `render.CronJob`, dispatched with meta `flotila_after_run`/`_entry`; with a
