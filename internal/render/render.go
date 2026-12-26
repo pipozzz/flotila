@@ -1009,12 +1009,13 @@ func cacheNote(flags string) string {
 // flotila_rw_<n> (path redirects and rewrites: space-separated tokens,
 // app.Service.RouteRuleChunks), flotila_limits ("<max_body> <dial>
 // <read> <write>", "-" for an unset one; app.Limits), flotila_mtls
-// ("<mode> <hash>"; app.ClientAuth). Nil without rules. The cache's
+// ("<mode> <hash>"; app.ClientAuth), flotila_geo ("allow|deny <CC>
+// ..."; app.Geo). Nil without rules. The cache's
 // flotila_cache and flotila_cache_exclude come later (stampCache): its
 // version is a digest of the whole rendered job.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil && len(sv.Redirects) == 0 && len(sv.Rewrites) == 0 && sv.Limits.Edge() == "" && sv.ClientAuth.Edge() == "" {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil && len(sv.Redirects) == 0 && len(sv.Rewrites) == 0 && sv.Limits.Edge() == "" && sv.ClientAuth.Edge() == "" && sv.Geo.Edge() == "" {
 		return nil
 	}
 	m := map[string]string{}
@@ -1061,6 +1062,9 @@ func edgeMeta(sv *app.Service) map[string]string {
 	}
 	if c := sv.ClientAuth.Edge(); c != "" {
 		m["flotila_mtls"] = c
+	}
+	if g := sv.Geo.Edge(); g != "" {
+		m["flotila_geo"] = g
 	}
 	rd, rw := sv.RouteRuleChunks()
 	for i, c := range rd {

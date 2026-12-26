@@ -5,6 +5,7 @@
   // CrowdSec.
   import Icon from '../components/Icon.svelte'
   import HelpLink from '../components/HelpLink.svelte'
+  import EdgeGeo from '../components/EdgeGeo.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
@@ -191,6 +192,7 @@
                     {#if r.headers}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Response headers the edge sets or removes{r.security_headers ? ', the security preset included' : ''}">{plural(r.headers, 'header')}{#if r.security_headers}<span class="ml-1 text-ok">· security</span>{/if}</span>{/if}
                     {#if r.limits}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Limits at the edge: {[r.limits.max_body && `body up to ${r.limits.max_body}`, r.limits.dial_timeout && `connect ${r.limits.dial_timeout}`, r.limits.read_timeout && `read ${r.limits.read_timeout}`, r.limits.write_timeout && `write ${r.limits.write_timeout}`].filter(Boolean).join(', ')}">{r.limits.max_body ? `body ≤ ${r.limits.max_body}` : 'timeouts'}{r.limits.max_body && (r.limits.dial_timeout || r.limits.read_timeout || r.limits.write_timeout) ? ' + timeouts' : ''}</span>{/if}
                     {#if r.cache}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="HTTP cache at the edge: default TTL {r.cache.ttl || '5m'}{r.cache.exclude?.length ? `, never ${r.cache.exclude.join(', ')}` : ''}">cache {r.cache.ttl || '5m'}</span>{/if}
+                    {#if r.geo}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Countries at the edge: {r.geo.startsWith('allow') ? 'only' : 'all but'} {r.geo.split(' ').slice(1).join(', ')}; others get 403">{r.geo.startsWith('allow') ? 'only' : 'not'} {r.geo.split(' ').slice(1).join(' ')}</span>{/if}
                     {#if r.client_auth}<span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 {r.client_auth === 'require' ? 'bg-ok/10 text-ok' : 'bg-warn/10 text-warn'}" title="Client certificates (mutual TLS): {r.client_auth === 'require' ? 'required' : 'verified when sent; the app checks X-Client-Cert-Subject'}, from {r.client_cas} CA{r.client_cas === 1 ? '' : 's'}"><Icon name="lock" class="size-3" />mTLS {r.client_auth === 'require' ? 'required' : 'optional'}</span>{/if}
                     {#if r.cors?.length}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="CORS at the edge for: {r.cors.join(', ')}">CORS {r.cors.length === 1 ? r.cors[0] : `${r.cors.length} origins`}</span>{/if}
                     {#if r.redirects?.length || r.rewrites?.length}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title={[...(r.redirects ?? []).map((x) => `${x.from} → ${x.to} (${x.code || 301})`), ...(r.rewrites ?? []).map((x) => `${x.from} ⇢ ${x.to} (rewrite)`)].join('\n')}>{[r.redirects?.length ? `${plural(r.redirects.length, 'redirect')}` : '', r.rewrites?.length ? `${plural(r.rewrites.length, 'rewrite')}` : ''].filter(Boolean).join(' · ')}</span>{/if}
@@ -256,5 +258,6 @@
   <EdgeDNS />
   {#if wafRoutes.length}<EdgeWAF domains={wafRoutes} />{/if}
   <EdgePages />
+  {#if edge}<EdgeGeo geo={edge.geo} onsaved={load} />{/if}
   <CrowdSec />
 </div>

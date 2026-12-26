@@ -31,6 +31,8 @@
 # flotila_cache ("<ttl> <version>": the HTTP cache of the service's GET
 # responses, keyed by the version, which every deploy changes) with
 # flotila_cache_exclude (paths never cached);
+# flotila_geo ("allow|deny <CC> ...": countries served or refused, 403,
+# looked up in the country database below);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -120,6 +122,21 @@ variable "cache_mb" {
   default = 128
 }
 
+# The country database for services' geo rules (app.Geo): a MaxMind-format
+# country .mmdb (or .mmdb.gz) the edge downloads when it starts, checked
+# against geo_db_sha256 (the file at the URL). Set from the Edge page.
+variable "geo_db_url" {
+  type        = string
+  default     = ""
+  description = "URL of the country database (.mmdb or .mmdb.gz) for country rules; empty: none"
+}
+
+variable "geo_db_sha256" {
+  type        = string
+  default     = ""
+  description = "SHA-256 of the file at geo_db_url"
+}
+
 variable "http_port" {
   type    = number
   default = 80
@@ -173,6 +190,23 @@ job "flotila-edge" {
       # A Consul token for the templates below (catalog reads) when Consul
       # ACLs are on; Caddy's own token (certificates) is CONSUL_HTTP_TOKEN.
       consul {}
+
+      # Services' country rules (app.Geo): the database next to the
+      # Caddyfile, and the meta its template reads to know it is there.
+      dynamic "artifact" {
+        for_each = var.geo_db_url != "" ? [1] : []
+        content {
+          source      = var.geo_db_url
+          destination = "local/geo/country.mmdb"
+          mode        = "file"
+          options {
+            checksum = "sha256:${var.geo_db_sha256}"
+          }
+        }
+      }
+      meta {
+        flotila_geo = var.geo_db_url != "" ? "1" : ""
+      }
 
       config {
         image        = var.caddy_image
@@ -497,7 +531,7 @@ job "flotila-edge" {
           handle {
         {{- end }}
             # In this order: client certificate headers, response headers,
-            # CORS, maintenance, IP allowlist,
+            # CORS, maintenance, IP allowlist, countries,
             # rate limit, body limit, WAF, sign-in or basic auth, redirects,
             # the cache, rewrites, the proxy.
             route {
@@ -606,6 +640,26 @@ job "flotila-edge" {
         {{- with $m.flotila_allow }}
               @flotila_denied{{ $i }} not client_ip {{ . }}
               respond @flotila_denied{{ $i }} "forbidden" 403
+        {{- end }}
+        {{- with $m.flotila_geo }}
+              # Countries (app.Geo): the client IP's country (TRUSTED_PROXIES
+              # apply) in the database the job's geo_db_url downloads; an
+              # unknown address is refused by an allow list. Without the
+              # database (task meta flotila_geo) or with a value that is not
+              # a list of codes, an allow list refuses everyone.
+        {{- if and (eq (env "NOMAD_META_flotila_geo") "1") (. | regexMatch "^(allow|deny)( [A-Z]{2})+$") }}
+              @flotila_geo{{ $i }} {
+                not {
+                  maxmind_geolocation {
+                    db_path /local/geo/country.mmdb
+                    {{ if . | regexMatch "^allow " }}allow{{ else }}deny{{ end }}_countries {{ . | regexReplaceAll "^(allow|deny) " "" }}
+                  }
+                }
+              }
+              respond @flotila_geo{{ $i }} "forbidden" 403
+        {{- else if not (. | regexMatch "^deny ") }}
+              respond "forbidden" 403
+        {{- end }}
         {{- end }}
         {{- if and (eq $svc "flotila") $adminAllow }}
               # flotila's own UI and API (ADMIN_ALLOW, server/hardening.go):

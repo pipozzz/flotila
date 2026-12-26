@@ -143,6 +143,7 @@ func (sv *Service) normalizeEdge() {
 	sv.normalizeCORS()
 	sv.normalizeLimits()
 	sv.normalizeCache()
+	sv.normalizeGeo()
 	if sv.ClientAuth != nil {
 		sv.ClientAuth.normalize()
 	}

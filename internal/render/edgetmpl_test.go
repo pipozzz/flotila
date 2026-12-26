@@ -95,12 +95,25 @@ func edgeCaddyfile(t *testing.T) string {
 	}
 	_, part, _ = strings.Cut(part, "data = <<-EOT\n")
 	part, _, _ = strings.Cut(part, "\n        EOT\n")
+	// A heredoc is an HCL template: ${...} and %{...} are HCL's, $${ and
+	// %%{ the literal characters. The Caddyfile template has none of HCL's.
+	if i := strings.Index(strings.NewReplacer("$${", "", "%%{", "").Replace(part), "${"); i >= 0 {
+		t.Fatalf("HCL interpolation in the Caddyfile template: %q", part[max(0, i-40):i+20])
+	}
+	if strings.Contains(strings.NewReplacer("$${", "", "%%{", "").Replace(part), "%{") {
+		t.Fatal("an HCL directive (%{) in the Caddyfile template")
+	}
+	part = strings.NewReplacer("$${", "${", "%%{", "%{").Replace(part)
 	lines := strings.Split(part, "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimPrefix(l, "        ") // <<- strips the common indent
 	}
 	return strings.Join(lines, "\n")
 }
+
+// edgeTestEnv: more of the task's environment for the template (task
+// meta: NOMAD_META_<key>); tests that set it do not run in parallel.
+var edgeTestEnv = map[string]string{}
 
 // renderEdge renders the Caddyfile over the catalog and the edge variable.
 func renderEdge(t *testing.T, cat *edgeCatalog, vars map[string]string) string {
@@ -125,6 +138,9 @@ func renderEdgeAll(t *testing.T, cat *edgeCatalog, vars, certs, cas map[string]s
 	type item struct{ Value string }
 	fns := template.FuncMap{
 		"env": func(k string) string {
+			if v, ok := edgeTestEnv[k]; ok {
+				return v
+			}
 			return map[string]string{"NOMAD_PORT_http": "80", "NOMAD_PORT_https": "443", "NOMAD_IP_metrics": "10.0.0.1", "NOMAD_PORT_metrics": "9180"}[k]
 		},
 		"nomadVarExists": func(p string) bool {

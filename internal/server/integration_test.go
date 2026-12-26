@@ -27541,6 +27541,47 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("country rules", func(t *testing.T) {
+		// geo (#867): refused without the edge's country database, and the
+		// database setting checked before the edge job is re-registered.
+		root.t = t
+		const pr = "itgeo"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		spec := func(geo map[string]any) map[string]any {
+			sv := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{"geo.it.localhost"}}
+			if geo != nil {
+				sv["geo"] = geo
+			}
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{sv}}
+		}
+		id := pr + "--prod--web"
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		if code, out := root.call("PUT", "/api/apps/"+id, spec(map[string]any{"allow": []string{"XX"}})); code != 422 || !strings.Contains(fmt.Sprint(out), "alpha-2") {
+			t.Fatalf("bad code: %d %v", code, out)
+		}
+		if code, out := root.call("PUT", "/api/apps/"+id, spec(map[string]any{"deny": []string{"ru"}})); code != 422 || !strings.Contains(fmt.Sprint(out), "country database") {
+			t.Fatalf("without a database: %d %v", code, out)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec(nil))
+		// No edge job: nothing to set the database on.
+		if code, out := root.call("PUT", "/api/edge/settings", map[string]any{"geo_db_url": "https://example.com/c.mmdb", "geo_db_sha256": strings.Repeat("a", 64)}); code != 409 {
+			t.Fatalf("database without an edge: %d %v", code, out)
+		}
+		stop := runEdge(t)
+		defer stop()
+		for body, want := range map[string]map[string]any{
+			"geo_db_sha256": {"geo_db_url": "https://example.com/c.mmdb", "geo_db_sha256": "abc"},
+			"archive":       {"geo_db_url": "https://example.com/GeoLite2-Country.tar.gz", "geo_db_sha256": strings.Repeat("a", 64)},
+		} {
+			if code, out := root.call("PUT", "/api/edge/settings", want); code != 422 || !strings.Contains(fmt.Sprint(out), body) {
+				t.Errorf("%s: %d %v", body, code, out)
+			}
+		}
+		if g := get(root.must(200, "GET", "/api/edge", nil), "geo", "geo"); g != false {
+			t.Errorf("edge geo: %v", g)
+		}
+	})
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

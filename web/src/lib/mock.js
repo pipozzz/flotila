@@ -1975,7 +1975,7 @@ function appDetail(id) {
         ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3, alerts: { window: '15m' } }, slo: { window: '28d', availability: 99.95 } } : {}),
         // Client certificates: partners call the API with certificates of two CAs.
-        ...(v.port && s.id === 'shop--production--api' ? { client_auth: { mode: 'require', ca: mockClientCA } } : {}),
+        ...(v.port && s.id === 'shop--production--api' ? { client_auth: { mode: 'require', ca: mockClientCA }, geo: { deny: ['BY', 'RU'] } } : {}),
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { slo: { availability: 99.9, latency: { percentile: 95, ms: 500 } } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'web' ? { metrics: {} } : {}),
@@ -8491,11 +8491,12 @@ function mcpMock(body) {
 const edgeSettingsMock = { acme_email: 'ops@example.com', acme_staging: false, dns_provider: 'cloudflare', dns_zones: ['firma.sk=route53'],
   wildcards: ['*.apps.example.com'], trusted_proxies: '', client_ip_headers: '', custom_storage: false, unknown_app_page: true, access_log: true,
   crowdsec: true, status_domains: ['status.example.com'], secrets: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CF_API_TOKEN', 'CROWDSEC_API_KEY'] }
+let edgeGeoMock = { geo: true, geo_db_url: 'https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz', geo_db_sha256: '6f1ed002ab5595859014ebf0951522d9a9c3aa1e6d2e4f9c6e0d9a1f5c3b7e21' }
 function edgeMock(method, p, body) {
   const now = Date.now()
   if (p === '/api/edge') {
-    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-3', image_version: '2.11-3', job_version: 14, status: 'running', https_port: 443,
-      settings: structuredClone(edgeSettingsMock),
+    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-7', image_version: '2.11-7', job_version: 14, status: 'running', https_port: 443,
+      settings: structuredClone(edgeSettingsMock), geo: structuredClone(edgeGeoMock),
       nodes: [
         { id: 'n1', name: 'edge-1', address: '10.0.0.11', public_ip: '203.0.113.11', status: 'ready', healthy: true, alloc: '7c1e2f90-aa', alloc_status: 'running', job_version: 14, started: new Date(now - 6 * 864e5).toISOString(), restarts: 0, last_event: 'Task started by client', last_event_at: new Date(now - 6 * 864e5).toISOString() },
         { id: 'n2', name: 'edge-2', address: '10.0.0.12', public_ip: '203.0.113.12', status: 'ready', healthy: true, alloc: '91b0d4e2-bb', alloc_status: 'running', job_version: 14, started: new Date(now - 2 * 864e5).toISOString(), restarts: 1, last_event: 'Template re-rendered', last_event_at: new Date(now - 40 * 6e4).toISOString() },
@@ -8509,7 +8510,7 @@ function edgeMock(method, p, body) {
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
-          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--api' ? { client_auth: 'require', client_cas: 2 } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'], limits: { max_body: '25MB', read_timeout: '2m' }, cache: { enabled: true, ttl: '10m', exclude: ['/cart/*', '/account/*'] },
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--api' ? { client_auth: 'require', client_cas: 2, geo: 'deny BY RU' } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'], limits: { max_body: '25MB', read_timeout: '2m' }, cache: { enabled: true, ttl: '10m', exclude: ['/cart/*', '/account/*'] },
             redirects: [{ from: '/blog/*', to: 'https://blog.example.com/{path}', code: 301 }, { from: '/sale', to: '/collections/winter', code: 302 }], rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}) })
       }
       break
@@ -8538,6 +8539,11 @@ function edgeMock(method, p, body) {
   if (p === '/api/edge/settings' && method === 'PUT') {
     for (const k of ['acme_email', 'trusted_proxies', 'client_ip_headers']) if (body?.[k] !== undefined) edgeSettingsMock[k] = body[k].trim()
     if (body?.access_log !== undefined) edgeSettingsMock.access_log = !!body.access_log
+    if (body?.geo_db_url !== undefined) {
+      const url = body.geo_db_url.trim()
+      if (url && !/^[0-9a-f]{64}$/.test(body.geo_db_sha256 ?? '')) fail(422, 'geo_db_sha256: the file\'s SHA-256 (64 hex characters)')
+      edgeGeoMock = url ? { geo: true, geo_db_url: url, geo_db_sha256: body.geo_db_sha256 } : { geo: false, geo_db_url: '', geo_db_sha256: '' }
+    }
     if (/\bcdn\b/.test(edgeSettingsMock.trusted_proxies)) fail(422, 'trusted_proxies: "cdn" is not an IP, CIDR range or private_ranges')
     return structuredClone(edgeSettingsMock)
   }

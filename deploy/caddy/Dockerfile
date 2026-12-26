@@ -11,6 +11,8 @@
 #    Rule Set compiled into the binary, @owasp_crs/...).
 #  - cache-handler (Souin) + the otter storage: a service's cache (cache
 #    handler, one bounded in-memory store per node).
+#  - caddy-maxmind-geolocation: a service's geo (maxmind_geolocation
+#    matcher over the country database the edge job downloads).
 #
 # Add a provider: append its module (github.com/caddy-dns/<name>[@version])
 # to DNS_MODULES, rebuild, then set ACME_DNS / DNS_ZONES (see edge job).
@@ -32,6 +34,7 @@ ARG RATELIMIT_REF=5625512f24f6
 ARG CORAZA_REF=v2.7.0
 ARG CACHE_HANDLER_REF=v0.17.0
 ARG OTTER_REF=v0.0.20
+ARG GEO_REF=v1.0.3
 RUN set -e; apk add --no-cache git; \
     git clone -q https://github.com/pteich/caddy-tlsconsul /src/tlsconsul; \
     cd /src/tlsconsul; git checkout -q "$TLSCONSUL_REF"; \
@@ -45,6 +48,7 @@ RUN set -e; with=""; \
       --with github.com/corazawaf/coraza-caddy/v2@$CORAZA_REF \
       --with github.com/caddyserver/cache-handler@$CACHE_HANDLER_REF \
       --with github.com/darkweak/storages/otter/caddy@$OTTER_REF \
+      --with github.com/porech/caddy-maxmind-geolocation@$GEO_REF \
       --with github.com/hslatman/caddy-crowdsec-bouncer/http@$CROWDSEC_REF \
       --with github.com/hslatman/caddy-crowdsec-bouncer/layer4@$CROWDSEC_REF $with
 

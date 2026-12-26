@@ -52,6 +52,7 @@ export const help = {
   'app.cron': { topic: 'Cron jobs', doc: 'guide/cron' },
   'app.services': { topic: 'Services', doc: 'guide/concepts' },
   'app.backup': { topic: 'Volume backups', doc: 'guide/concepts#volume-backups' },
+  'edge.geo': { topic: 'Country rules', doc: 'guide/edge#country-rules' },
   'svc.edge': { topic: 'Edge settings of a service', doc: 'guide/edge#routing' },
   'svc.cache': { topic: 'HTTP cache at the edge', doc: 'guide/edge#http-cache' },
   'svc.scaling': { topic: 'App autoscaling', doc: 'guide/app-autoscaling' },
