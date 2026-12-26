@@ -2538,6 +2538,15 @@ GET app `env_schema_problems`, a box on the Environment variables card,
 the form's Env schema rows (`EnvSchemaEditor.svelte`, `lib/envschema.js`);
 export/apply `env_schema`, template updates skip it; `app/envschema.go`,
 `server/envschema.go`, docs/guide/env.md#env-schema).
+release notes per deploy (#874: `GET/PUT /api/apps/{id}/deploys/{seq}/notes`:
+Markdown generated on read from the commits since the deploy before
+(`commitsBetween`) grouped by conventional commit type Features/Fixes/Other
+with authors, plus the deploy diff's settings in plain words (paths, list
+items added/removed, env keys by name, never values); a deployer's own text
+(8 KiB) in `flotila/release-notes/<app>/<seq>`, removed with the deploy
+record, empty = generated again; Release notes in an expanded row of the
+Deploys tab; `server/releasenotes.go`, `store/releasenotes.go`,
+`ReleaseNotes.svelte`, docs/guide/concepts.md#release-notes).
 
 What is planned next: the open GitHub issues.
 

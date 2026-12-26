@@ -93,6 +93,7 @@ func (s *Store) AddDeploy(app string, r *Deploy) error {
 	for i := 0; i < len(rs)+1-DeploysKeep; i++ {
 		s.c.Variables().Delete(deployPath(app, rs[i].Seq), nil)
 		s.DeleteComments(CommentPath("deploy", app, strconv.Itoa(rs[i].Seq))) // its comment thread (comments.go)
+		s.c.Variables().Delete(releaseNotePath(app, rs[i].Seq), nil)
 	}
 	return nil
 }
@@ -102,10 +103,17 @@ func (s *Store) DeleteDeploys(app string) {
 	if rs, err := s.Deploys(app); err == nil {
 		for _, r := range rs {
 			s.c.Variables().Delete(deployPath(app, r.Seq), nil)
+			s.c.Variables().Delete(releaseNotePath(app, r.Seq), nil)
 		}
 	}
 	s.c.Variables().Delete(commitsPrefix+app, nil)
 	s.deleteAppComments(app) // comments on its deploys and builds (comments.go)
+	// Release notes of deploys no longer listed (a write that raced a prune).
+	if metas, _, err := s.c.Variables().PrefixList(releaseNotesPrefix+app+"/", nil); err == nil {
+		for _, m := range metas {
+			s.c.Variables().Delete(m.Path, nil)
+		}
+	}
 }
 
 // NoteImageCommit remembers the commit an image was built from (the

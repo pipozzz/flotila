@@ -749,6 +749,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/undo", s.need(V, s.getUndo))  // whether the last change can be undone, and what comes back
 	mux.HandleFunc("POST /api/apps/{name}/undo", s.need(D, s.undoApp)) // undo the last change through the gated PATCH (If-Match)
 	mux.HandleFunc("GET /api/apps/{name}/deploys/diff", s.need(V, s.deployDiff))
+	mux.HandleFunc("GET /api/apps/{name}/deploys/{seq}/notes", s.need(V, s.getReleaseNotes)) // release notes: generated from commits and settings, or the own text
+	mux.HandleFunc("PUT /api/apps/{name}/deploys/{seq}/notes", s.need(D, s.putReleaseNotes)) // the deploy's own release notes (Markdown, 8 KiB; empty: generated)
 	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
 	mux.HandleFunc("POST /api/apps/{name}/env/rotate", s.need(D, s.rotateAppEnv)) // new generated values for env keys, like a PATCH (envrotate.go)
 	mux.HandleFunc("GET /api/apps/{name}/notes", s.need(V, s.getNote))
