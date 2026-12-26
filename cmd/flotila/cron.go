@@ -19,6 +19,10 @@ type cronRunOut struct {
 	ExitCode *int      `json:"exit_code"`
 	Error    string    `json:"error"`
 	Log      string    `json:"log"`
+	After    *struct {
+		Entry string `json:"entry"`
+		Run   string `json:"run"`
+	} `json:"after"`
 }
 
 func (r cronRunOut) took() string {
@@ -54,14 +58,18 @@ func cmdCron(args []string) error {
 	switch {
 	case len(pos) == 0:
 		var list []struct {
-			Name        string       `json:"name"`
-			Schedule    string       `json:"schedule"`
-			TimeZone    string       `json:"time_zone"`
-			Suspended   bool         `json:"suspended"`
-			MaxDuration string       `json:"max_duration"`
-			Grace       string       `json:"grace"`
-			Next        time.Time    `json:"next"`
-			Runs        []cronRunOut `json:"runs"`
+			Name        string `json:"name"`
+			Schedule    string `json:"schedule"`
+			TimeZone    string `json:"time_zone"`
+			Suspended   bool   `json:"suspended"`
+			MaxDuration string `json:"max_duration"`
+			Grace       string `json:"grace"`
+			After       []struct {
+				Entry string `json:"entry"`
+				On    string `json:"on"`
+			} `json:"after"`
+			Next time.Time    `json:"next"`
+			Runs []cronRunOut `json:"runs"`
 		}
 		if err := c.getJSON(appPath(id, "/cron"), &list); err != nil {
 			return err
@@ -77,9 +85,22 @@ func cmdCron(args []string) error {
 			if e.TimeZone != "" {
 				sched += " " + e.TimeZone
 			}
+			if len(e.After) > 0 { // a cron chain
+				var af []string
+				for _, x := range e.After {
+					af = append(af, x.Entry+" ("+x.On+")")
+				}
+				if sched != "" {
+					sched += ", "
+				}
+				sched += "after " + strings.Join(af, ", ")
+			}
 			next := "suspended"
-			if !e.Suspended && !e.Next.IsZero() {
+			switch {
+			case !e.Suspended && !e.Next.IsZero():
 				next = e.Next.Local().Format("2006-01-02 15:04")
+			case !e.Suspended:
+				next = "-"
 			}
 			last := "-"
 			if len(e.Runs) > 0 {
@@ -131,7 +152,11 @@ func cmdCron(args []string) error {
 			if r.ExitCode != nil {
 				code = fmt.Sprint(*r.ExitCode)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Started.Local().Format("2006-01-02 15:04:05"), r.Status, code, r.took(), r.Error)
+			errText := r.Error
+			if r.After != nil {
+				errText = strings.TrimSpace("after " + r.After.Entry + " " + errText)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Started.Local().Format("2006-01-02 15:04:05"), r.Status, code, r.took(), errText)
 			if *withLog && r.Log != "" {
 				tw.Flush()
 				for _, l := range strings.Split(r.Log, "\n") {

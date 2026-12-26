@@ -62,23 +62,38 @@ func (s *Server) cronRunsOnce(now time.Time) {
 			children[j.ParentID] = append(children[j.ParentID], j)
 		}
 	}
+	hists := map[string]*store.CronHistory{} // app/entry -> its history as written
 	for id, p := range parents {
 		appID, entry := p.Meta["flotila.app"], p.Meta["flotila.cron"]
 		if appID == "" || entry == "" {
 			continue
 		}
-		if err := s.recordCronRuns(appID, entry, children[id], now); err != nil {
+		h, err := s.recordCronRuns(appID, entry, children[id], now)
+		if err != nil {
 			slog.Warn("cron runs: record", "job", id, "err", err)
+			continue
+		}
+		hists[appID+"/"+entry] = h
+	}
+	// Cron chains: entries that run after others (cronchain.go), once the
+	// upstream runs are recorded.
+	for _, p := range parents {
+		if p.Meta["flotila.after"] == "" {
+			continue
+		}
+		if err := s.cronChainStep(p, hists, now); err != nil {
+			slog.Warn("cron chains", "job", p.ID, "err", err)
 		}
 	}
 }
 
 // recordCronRuns brings an entry's history up to date with the runs Nomad
-// knows (kids). It writes only when something changed.
-func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, now time.Time) error {
+// knows (kids). It writes only when something changed and returns the
+// history as it is now.
+func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, now time.Time) (*store.CronHistory, error) {
 	h, err := s.store.CronRuns(appID, entry)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	known := map[string]bool{}
 	var updates []store.CronRun
@@ -90,9 +105,10 @@ func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, no
 		}
 		run, err := s.childRun(k, true)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if run.Status == "pending" || (old != nil && old.Status == run.Status && (run.Log == "" || run.Log == old.Log)) {
+		run.After = runUpstream(k, h)
+		if run.Status == "pending" || (old != nil && old.Status == run.Status && (run.Log == "" || run.Log == old.Log) && (run.After == nil || old.After != nil)) {
 			continue
 		}
 		updates = append(updates, run)
@@ -106,20 +122,22 @@ func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, no
 		}
 	}
 	if len(updates) == 0 && !h.Since.IsZero() {
-		return nil
+		return h, nil
 	}
-	return s.store.UpdateCronRuns(appID, entry, func(h *store.CronHistory) bool {
-		if h.Since.IsZero() {
-			h.Since = now
+	err = s.store.UpdateCronRuns(appID, entry, func(nh *store.CronHistory) bool {
+		if nh.Since.IsZero() {
+			nh.Since = now
 		}
 		for _, u := range updates {
-			if old := h.Find(u.ID); old != nil && old.Final() && (old.Log != "" || u.Log == "") {
+			if old := nh.Find(u.ID); old != nil && old.Final() && (old.Log != "" || u.Log == "") && (u.After == nil || old.After != nil) {
 				continue // another replica's newer write
 			}
-			h.Put(u, now)
+			nh.Put(u, now)
 		}
+		h = nh
 		return true
 	})
+	return h, err
 }
 
 // logPending: a finished run recorded without its output, which the task's
@@ -191,7 +209,11 @@ func mergeCronRuns(live []store.CronRun, h *store.CronHistory, now time.Time) []
 			}
 			if !r.Final() {
 				if i := slices.IndexFunc(live, func(x store.CronRun) bool { return x.ID == r.ID }); i >= 0 {
+					after := r.After
 					r = live[i]
+					if r.After == nil {
+						r.After = after
+					}
 				}
 			}
 			seen[r.ID] = true

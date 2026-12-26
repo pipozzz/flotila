@@ -45,6 +45,14 @@ type CronRun struct {
 	Error    string `json:"error,omitempty"`
 	// Log: the last lines of the run's output (stdout, then stderr).
 	Log string `json:"log,omitempty"`
+	// After: the upstream entry's run that started this one (cron chains).
+	After *CronUpstream `json:"after,omitempty"`
+}
+
+// CronUpstream names a run of another entry of the app.
+type CronUpstream struct {
+	Entry string `json:"entry"`
+	Run   string `json:"run"`
 }
 
 // Final: the run ended (nothing about it changes any more).
@@ -67,6 +75,75 @@ func (r *CronRun) Duration(now time.Time) time.Duration {
 type CronHistory struct {
 	Since time.Time `json:"since"`
 	Runs  []CronRun `json:"runs"`
+	// Chain: the upstream runs this entry has handled (cron chains).
+	Chain *CronChainState `json:"chain,omitempty"`
+}
+
+// CronChainState is a downstream entry's record of its upstream runs.
+// Spec is the entry's after (app.Cron.AfterSpec) when Since was set:
+// upstream runs that ended before Since never start it (an after added
+// to an existing entry does not replay old runs). Handled: one mark per
+// upstream run, written before the dispatch, so each upstream run starts
+// the entry at most once whichever replica looks.
+type CronChainState struct {
+	Spec    string          `json:"spec"`
+	Since   time.Time       `json:"since"`
+	Handled []CronChainMark `json:"handled,omitempty"`
+}
+
+// CronChainMark is one upstream run and what it did: Job is the run it
+// started, Skipped why it started none.
+type CronChainMark struct {
+	Entry  string `json:"entry"`
+	Run    string `json:"run"`
+	Status string `json:"status"` // the upstream run's end
+	// Ended: when the upstream run ended (Since moves past it when the
+	// mark is dropped, so a dropped mark's run never starts it again).
+	Ended   time.Time `json:"ended,omitzero"`
+	At      time.Time `json:"at"`
+	Job     string    `json:"job,omitempty"`
+	Skipped string    `json:"skipped,omitempty"`
+}
+
+// MaxCronChainMarks bounds Handled (newest kept).
+const MaxCronChainMarks = 60
+
+// Mark returns the mark of an upstream run.
+func (c *CronChainState) Mark(entry, run string) *CronChainMark {
+	for i := range c.Handled {
+		if c.Handled[i].Entry == entry && c.Handled[i].Run == run {
+			return &c.Handled[i]
+		}
+	}
+	return nil
+}
+
+// MarkForJob returns the mark whose dispatch started the run job.
+func (c *CronChainState) MarkForJob(job string) *CronChainMark {
+	if c == nil {
+		return nil
+	}
+	for i := range c.Handled {
+		if c.Handled[i].Job == job {
+			return &c.Handled[i]
+		}
+	}
+	return nil
+}
+
+// Add records a mark, keeping the newest MaxCronChainMarks; Since moves
+// past the upstream runs of the marks it drops.
+func (c *CronChainState) Add(m CronChainMark) {
+	c.Handled = append(c.Handled, m)
+	slices.SortStableFunc(c.Handled, func(a, b CronChainMark) int { return b.At.Compare(a.At) })
+	if len(c.Handled) > MaxCronChainMarks {
+		for _, d := range c.Handled[MaxCronChainMarks:] {
+			if d.Ended.After(c.Since) {
+				c.Since = d.Ended.Add(time.Nanosecond)
+			}
+		}
+		c.Handled = c.Handled[:MaxCronChainMarks]
+	}
 }
 
 // Latest is the newest run (nil: none).
@@ -95,6 +172,9 @@ func (h *CronHistory) Put(r CronRun, now time.Time) {
 	}
 	if len(r.Error) > MaxCronError {
 		r.Error = r.Error[:MaxCronError]
+	}
+	if old := h.Find(r.ID); old != nil && r.After == nil {
+		r.After = old.After
 	}
 	if old := h.Find(r.ID); old != nil {
 		*old = r

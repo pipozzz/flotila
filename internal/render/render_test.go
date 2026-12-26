@@ -683,3 +683,24 @@ func TestAppJobProfiling(t *testing.T) {
 		t.Fatalf("worker env %v", worker)
 	}
 }
+
+func TestCronJobChained(t *testing.T) {
+	a := &app.App{ID: app.MakeID("shop", "production", "web"), Name: "web", Project: "shop", Environment: "production", Image: "acme/web:2"}
+	c := app.Cron{Name: "report", Command: []string{"bin/report"}, CPU: 100, MemoryMB: 128,
+		After: []app.CronAfter{{Entry: "load", On: "always"}, {Entry: "import", On: "success"}}}
+	job := CronJob(a, c)
+	if job.Periodic != nil || job.ParameterizedJob == nil || job.ParameterizedJob.Payload != "forbidden" {
+		t.Fatalf("an entry without a schedule is a parameterized job: %+v %+v", job.Periodic, job.ParameterizedJob)
+	}
+	if !slices.Contains(job.ParameterizedJob.MetaOptional, CronAfterRunMeta) || !slices.Contains(job.ParameterizedJob.MetaOptional, CronAfterEntryMeta) {
+		t.Fatalf("meta optional %v", job.ParameterizedJob.MetaOptional)
+	}
+	if job.Meta["flotila.after"] != "import:success,load:always" {
+		t.Fatalf("meta %v", job.Meta)
+	}
+	c.Schedule = "0 3 * * *"
+	job = CronJob(a, c)
+	if job.Periodic == nil || job.ParameterizedJob != nil || job.Meta["flotila.after"] == "" {
+		t.Fatal("a scheduled entry with after stays periodic")
+	}
+}

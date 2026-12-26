@@ -357,6 +357,7 @@
     key: ++seq, name: c.name ?? '', schedule: c.schedule ?? '0 3 * * *', time_zone: c.time_zone ?? '',
     command: formatCommand(c.command), entrypoint: formatCommand(c.entrypoint), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
     max_duration: c.max_duration ?? '', grace: c.grace ?? '',
+    after: (c.after ?? []).map((x) => ({ key: ++seq, entry: x.entry, on: x.on || 'success' })),
   })
   // A Go duration ("90s", "1h30m") in seconds; NaN when it is not one.
   const durSecs = (v) => {
@@ -725,7 +726,13 @@
       if (n) e[`c${i}.name`] = n
       else if (seenCron.has(c.name)) e[`c${i}.name`] = 'This name is already used.'
       seenCron.add(c.name)
-      if (c.schedule.trim().split(/\s+/).length !== 5) e[`c${i}.schedule`] = 'Five fields: minute hour day month weekday.'
+      if (!(c.after.length && !c.schedule.trim()) && c.schedule.trim().split(/\s+/).length !== 5) e[`c${i}.schedule`] = c.after.length ? 'Five fields, or empty to run only after the entries below.' : 'Five fields: minute hour day month weekday.'
+      const ups = c.after.map((x) => x.entry)
+      if (ups.some((x) => !x)) e[`c${i}.after`] = 'Choose an entry.'
+      else if (ups.includes(c.name)) e[`c${i}.after`] = 'An entry cannot run after itself.'
+      else if (new Set(ups).size !== ups.length) e[`c${i}.after`] = 'An entry is listed twice.'
+      else if (ups.some((x) => !cron.some((o) => o.name === x))) e[`c${i}.after`] = 'Not a cron entry of this app.'
+      if (c.after.length && !c.schedule.trim() && c.grace.trim()) e[`c${i}.grace`] = 'Grace needs a schedule.'
       if (!parseCommand(c.command).length) e[`c${i}.command`] = 'Enter the command to run.'
       const md = durSecs(c.max_duration), gr = durSecs(c.grace)
       if (c.max_duration.trim() && !(md >= 10 && md <= 168 * 3600)) e[`c${i}.max`] = 'A duration from 10s to 168h, e.g. 30m.'
@@ -935,6 +942,7 @@
       ...(parseCommand(c.entrypoint).length ? { entrypoint: parseCommand(c.entrypoint) } : {}),
       cpu: +c.cpu, memory_mb: +c.memory_mb, ...(c.time_zone.trim() ? { time_zone: c.time_zone.trim() } : {}), ...(c.on ? {} : { suspended: true }),
       ...(c.max_duration.trim() ? { max_duration: c.max_duration.trim() } : {}), ...(c.grace.trim() ? { grace: c.grace.trim() } : {}),
+      ...(c.after.length ? { after: c.after.map((x) => ({ entry: x.entry, on: x.on })) } : {}),
     }))
     b.release = parseCommand(release)
     b.labels = tagsToLabels(labels)
@@ -2521,10 +2529,35 @@
                   <input id="c{c.key}-tz" class="input mono" bind:value={c.time_zone} placeholder="UTC" autocomplete="off" />
                 </Field>
                 <div class="sm:col-span-2">
-                  <Field label="Schedule" id="c{c.key}-sch" error={err(`c${i}.schedule`)} hint="Cron: minute hour day month weekday.">
+                  <Field label="Schedule" id="c{c.key}-sch" error={err(`c${i}.schedule`)} hint={c.after.length ? 'Cron, or empty: the entry then runs only after the entries below.' : 'Cron: minute hour day month weekday.'}>
                     <input id="c{c.key}-sch" class="input mono" bind:value={c.schedule} placeholder="0 3 * * *" aria-invalid={!!err(`c${i}.schedule`)} />
                     <div class="mt-2 flex flex-wrap gap-1.5">
                       {#each [{ label: 'Every 15 min', cron: '*/15 * * * *' }, ...schedules] as sc}<button type="button" class="chip hover:text-ink {c.schedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (c.schedule = sc.cron)}>{sc.label}</button>{/each}
+                    </div>
+                  </Field>
+                </div>
+                <div class="sm:col-span-2">
+                  <Field label="Runs after" id="c{c.key}-after" optional error={err(`c${i}.after`)} hint="Runs once after each run of these entries ends (a chain: import → aggregate → report).">
+                    <div class="space-y-2">
+                      {#each c.after as x, j (x.key)}
+                        <div class="flex flex-wrap items-center gap-2">
+                          <select id={j === 0 ? `c${c.key}-after` : undefined} class="input mono w-44" bind:value={x.entry} aria-label="Upstream entry {j + 1}" aria-invalid={!!err(`c${i}.after`)}>
+                            <option value="">entry…</option>
+                            {#each cron.filter((o) => o.name && o.key !== c.key) as o (o.key)}<option value={o.name}>{o.name}</option>{/each}
+                          </select>
+                          <select class="input w-40" bind:value={x.on} aria-label="When {x.entry || 'it'} ends">
+                            <option value="success">succeeded</option>
+                            <option value="failure">failed</option>
+                            <option value="always">ended either way</option>
+                          </select>
+                          <button type="button" class="btn-ghost size-8 px-0 hover:!text-bad" aria-label="Remove upstream entry {x.entry}" onclick={() => c.after.splice(j, 1)}><Icon name="x" /></button>
+                        </div>
+                      {/each}
+                      {#if cron.length > 1 && c.after.length < 10}
+                        <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => c.after.push({ key: ++seq, entry: '', on: 'success' })}><Icon name="plus" class="size-3" />Run after another entry</button>
+                      {:else if cron.length < 2}
+                        <p class="text-[12.5px] text-faint">Add another cron job to chain them.</p>
+                      {/if}
                     </div>
                   </Field>
                 </div>

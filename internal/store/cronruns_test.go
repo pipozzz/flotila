@@ -69,3 +69,19 @@ func TestCronRunsPath(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestCronChainMarksEviction(t *testing.T) {
+	t0 := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	st := &CronChainState{Spec: "a:success", Since: t0}
+	for i := range MaxCronChainMarks + 5 {
+		end := t0.Add(time.Duration(i+1) * time.Minute)
+		st.Add(CronChainMark{Entry: "a", Run: fmt.Sprint(i), Ended: end, At: end.Add(time.Second)})
+	}
+	if len(st.Handled) != MaxCronChainMarks || st.Mark("a", "0") != nil || st.Mark("a", fmt.Sprint(MaxCronChainMarks+4)) == nil {
+		t.Fatalf("marks %d", len(st.Handled))
+	}
+	// the dropped runs (0-4) are before Since now: never started again
+	if !st.Since.After(t0.Add(5 * time.Minute)) {
+		t.Fatalf("since %v", st.Since)
+	}
+}

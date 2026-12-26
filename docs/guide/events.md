@@ -22,7 +22,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `secrets_found` | a git build's [secret scan](/guide/builds#secret-scanning) found credentials (files, lines and rules; never a value) and whether the build was blocked |
 | `base_image_updated` | a newer digest of a git app's base image (a `FROM` of its Dockerfile) was found ([base image updates](/guide/builds#base-image-updates)); with `rebuild` the build it started |
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
-| `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
+| `backup_failed`, `cron_failed`, `cron_chain_skipped`, `drill_succeeded`, `drill_failed` | scheduled jobs (`cron_chain_skipped`: an upstream run did not start its [chained entry](/guide/cron#chains-run-an-entry-after-another)) |
 | `auth_new_device`, `auth_failures` | a [sign-in from a new device](/guide/sign-in), five failed sign-ins to one account within 15 minutes |
 | `suspicious_activity` | a [suspicious activity detector](#suspicious-activity) raised a finding (`name`: the credential or user, `detail`: the detector and what it saw); admins see it in their inbox |
 | `token_new_address` | an API token was used from another network (/24, /48) than the one it was created from, in its first 7 days (`name`: the token's ID, `user`: its owner, `duration_s`: its age, `detail`: the networks); once per network |

@@ -83,6 +83,35 @@
     succeeded: ['text-ok', 'check', 'Succeeded'], failed: ['text-bad', 'x', 'Failed'], lost: ['text-bad', 'alert', 'Lost'],
     running: ['text-info', 'rotate', 'Running'], pending: ['text-faint', 'pause', 'Pending'],
   }
+  // Cron chains: entries after their upstream entries, indented by depth.
+  const onText = { success: 'succeeds', failure: 'fails', always: 'ends' }
+  const indent = ['', 'ml-4', 'ml-8', 'ml-12', 'ml-16']
+  const ordered = $derived.by(() => {
+    if (!entries) return []
+    const by = new Map(entries.map((e) => [e.name, e]))
+    const depth = new Map()
+    const d = (e, seen = new Set()) => {
+      if (depth.has(e.name)) return depth.get(e.name)
+      if (seen.has(e.name)) return 0
+      seen.add(e.name)
+      const v = Math.max(0, ...(e.after ?? []).map((a) => (by.has(a.entry) ? d(by.get(a.entry), seen) + 1 : 0)))
+      depth.set(e.name, v)
+      return v
+    }
+    const out = []
+    const placed = new Set()
+    const place = (e) => {
+      if (placed.has(e.name)) return
+      placed.add(e.name)
+      out.push({ c: e, depth: d(e) })
+      for (const n of entries.filter((x) => (x.after ?? []).some((a) => a.entry === e.name))) {
+        if ((n.after ?? []).every((a) => placed.has(a.entry) || !by.has(a.entry))) place(n)
+      }
+    }
+    entries.filter((e) => !(e.after ?? []).some((a) => by.has(a.entry))).forEach(place)
+    entries.forEach(place) // anything left (a cycle in an old record)
+    return out
+  })
   const when = (t) => new Date(t).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
@@ -99,15 +128,19 @@
 {:else}
   <div class="grid gap-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
     <div class="space-y-4">
-      {#each entries as c (c.name)}
+      {#each ordered as { c, depth } (c.name)}
         {@const h = hist[c.name]}
-        <section class="card overflow-hidden">
+        <section class="card overflow-hidden {indent[Math.min(depth, 4)]}" aria-label="Cron job {c.name}">
           <div class="flex items-start gap-3 px-4 py-3.5">
             <span class="mt-0.5 flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {c.suspended ? 'text-faint' : 'text-accent'}"><Icon name="clock" /></span>
             <div class="min-w-0 flex-1">
               <p class="flex items-center gap-2 text-[14px] font-semibold">{c.name}
                 {#if c.suspended}<span class="rounded-md bg-warn/15 px-1.5 py-0.5 text-[11px] font-semibold text-warn">suspended</span>{/if}</p>
-              <p class="mono mt-0.5 truncate text-[12px] text-muted">{c.schedule}{c.time_zone ? ` · ${c.time_zone}` : ' · UTC'}</p>
+              {#if c.schedule}<p class="mono mt-0.5 truncate text-[12px] text-muted">{c.schedule}{c.time_zone ? ` · ${c.time_zone}` : ' · UTC'}</p>{/if}
+              {#if c.after?.length}
+                <p class="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><Icon name="branch" class="size-3 text-faint" />{c.schedule ? 'Also runs' : 'Runs'} after
+                  {#each c.after as a, k}<span class="mono">{a.entry}</span> {onText[a.on] ?? a.on}{k < c.after.length - 1 ? ',' : ''}{/each}</p>
+              {/if}
               <p class="mono truncate text-[12px] text-faint" title={c.command.join(' ')}>$ {c.command.join(' ')}</p>
               {#if c.next}<p class="mt-1 text-[12px] text-muted">Next run {when(c.next)}</p>{/if}
               {#if c.max_duration || c.grace}
@@ -148,6 +181,10 @@
                     <span class="block text-[11.5px] text-faint">{h ? when(r.started) : ago(r.started)}{r.finished ? ` · took ${took(r.started, r.finished)}` : ''}</span>
                   </span>
                 </button>
+                {#if r.after}
+                  <button type="button" class="mb-2 ml-13 text-[11.5px] text-accent hover:underline" onclick={() => { open = { cron: r.after.entry, run: r.after.run }; if (!hist[r.after.entry]) loadHistory(r.after.entry) }}
+                    title="Open the run of {r.after.entry} that started this one">after {r.after.entry}'s run</button>
+                {/if}
               </li>
             {:else}
               <li class="px-4 py-3 text-[12.5px] text-faint">{h ? 'No runs recorded.' : 'No recent runs.'}</li>

@@ -2157,6 +2157,19 @@ project list; Danger zone card `ArchiveProject.svelte`, `ArchivedBanner`,
 Overview's Archived projects, `flotila projects [archive|unarchive|status]`,
 Terraform `archived`; `app/archive.go`, `server/archive.go`,
 docs/guide/pausing.md#archiving-a-project).
+cron chains (#865: a cron entry's `after` `[{entry, on: success|failure|always}]`
+of the same app, `schedule` optional with it (then a parameterized job,
+`render.CronJob`, dispatched with meta `flotila_after_run`/`_entry`; with a
+schedule force-run); self/unknown/cycles refused, 10 entries per chain, 5
+deep, `grace` needs a schedule (`app/cronchain.go`); the cron runs loop
+records upstream runs first, then per job with meta `flotila.after` marks
+each new final upstream run in the downstream history's `chain`
+(check-and-set before the start, at most once; `since` = the job's submit
+when the spec changed, 6 h window), paused/archived/lockdown/suspended/no
+image noted as `skipped` + `cron_chain_skipped` event; runs carry `after`
+{entry, run}; Cron tab indents chains and links the upstream run, form
+"Runs after", `flotila cron` prints it; `server/cronchain.go`,
+`store/cronruns.go`, docs/guide/cron.md#chains-run-an-entry-after-another).
 size presets (#834: named CPU/memory sizes in `flotila/size-presets`
 (admin), `app.DefaultSizePresets` xs-xl while none is stored, per project
 `allow` + own presets replacing the cluster's by name; records keep the

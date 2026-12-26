@@ -27149,6 +27149,78 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("cron chains", func(t *testing.T) {
+		// An entry without a schedule runs after another: a cycle is
+		// refused; a forced run of the upstream entry, once the loop has
+		// recorded it, dispatches the downstream one exactly once, whose
+		// recorded run names the upstream run; "run now" dispatches it too.
+		root.t = t
+		id := proj + "--staging--cronchain"
+		root.call("DELETE", "/api/apps/"+id, nil)
+		entry := func(name, schedule string, after ...map[string]any) map[string]any {
+			e := map[string]any{"name": name, "schedule": schedule, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", "echo " + name + " done"}}
+			if len(after) > 0 {
+				e["after"] = after
+			}
+			return e
+		}
+		spec := func(cron ...any) map[string]any {
+			return map[string]any{"image": "busybox:1.37",
+				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+				"cron":     cron}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec(entry("import", "0 3 * * *", map[string]any{"entry": "report"}),
+			entry("report", "", map[string]any{"entry": "import"})))
+		root.must(200, "PUT", "/api/apps/"+id, spec(entry("import", "0 3 * * *"),
+			entry("report", "", map[string]any{"entry": "import", "on": "success"})))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		ls := root.must(200, "GET", "/api/apps/"+id+"/cron", nil)
+		if get(ls, 1, "name") != "report" || get(ls, 1, "after", 0, "entry") != "import" || get(ls, 1, "after", 0, "on") != "success" || get(ls, 1, "next") != nil {
+			t.Fatalf("cron list: %v", ls)
+		}
+		job, _, err := nc.Jobs().Info(app.CronJobID(id, "report"), nil)
+		if err != nil || job.ParameterizedJob == nil || job.Periodic != nil {
+			t.Fatalf("report job: %v %+v", err, job)
+		}
+		s.cronRunsOnce(time.Now().UTC()) // starts the chain's clock
+		root.must(200, "POST", "/api/apps/"+id+"/cron/import/run", nil)
+		var run any
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.cronRunsOnce(time.Now().UTC())
+			v := root.must(200, "GET", "/api/apps/"+id+"/cron/report/runs", nil)
+			if rs, _ := get(v, "runs").([]any); len(rs) > 0 && get(rs[0], "after") != nil && get(rs[0], "status") == "succeeded" {
+				if len(rs) != 1 {
+					t.Fatalf("dispatched more than once: %v", rs)
+				}
+				run = rs[0]
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no chained run: %v", v)
+			}
+		}
+		up := get(root.must(200, "GET", "/api/apps/"+id+"/cron/import/runs", nil), "runs", 0)
+		if get(run, "after", "entry") != "import" || get(run, "after", "run") != get(up, "id") {
+			t.Fatalf("run %v after %v", run, up)
+		}
+		for range 3 { // later looks start nothing more
+			s.cronRunsOnce(time.Now().UTC())
+		}
+		if rs, _ := get(root.must(200, "GET", "/api/apps/"+id+"/cron/report/runs", nil), "runs").([]any); len(rs) != 1 {
+			t.Fatalf("runs: %v", rs)
+		}
+		if v := root.must(200, "POST", "/api/apps/"+id+"/cron/report/run", nil); get(v, "eval_id") == "" {
+			t.Fatalf("run now: %v", v)
+		}
+		// Giving it a schedule turns the parameterized job into a periodic one.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"cron": map[string]any{"report": map[string]any{"schedule": "0 4 * * *"}}})
+		if job, _, err := nc.Jobs().Info(app.CronJobID(id, "report"), nil); err != nil || job.Periodic == nil || job.ParameterizedJob != nil {
+			t.Fatalf("report job after a schedule: %v %+v", err, job)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
