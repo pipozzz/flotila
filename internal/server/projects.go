@@ -691,6 +691,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DropProjectSizes(name); err != nil {
 		slog.Warn("projects: size preset overrides not removed", "project", name, "err", err)
 	}
+	if err := s.store.DeleteSQLQueries(store.SQLQueryPath(name, "")); err != nil {
+		slog.Warn("projects: saved queries not removed", "project", name, "err", err)
+	}
 	if err := s.deleteProjectCertificates(name); err != nil {
 		httpErr(w, 500, err)
 		return

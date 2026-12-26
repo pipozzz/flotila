@@ -814,7 +814,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
 	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
 	mux.HandleFunc("DELETE /api/dbs/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
-	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB)) // SQL console; writes: admin
+	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB))                      // SQL console; writes: admin
+	mux.HandleFunc("GET /api/dbs/{name}/queries", s.need(V, s.listSavedQueries))            // saved queries + the built-in library
+	mux.HandleFunc("POST /api/dbs/{name}/queries", s.need(D, s.saveSavedQuery))             // save (own or shared); one that writes: admin
+	mux.HandleFunc("DELETE /api/dbs/{name}/queries/{query}", s.need(D, s.deleteSavedQuery)) // delete a saved query
 	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
 	mux.HandleFunc("GET /api/dbs/{name}/refresh", s.need(V, s.getRefresh))

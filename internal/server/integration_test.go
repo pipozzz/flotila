@@ -26766,6 +26766,105 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.call("DELETE", "/api/projects/"+proj, nil)
 	})
 
+	run("saved queries", func(t *testing.T) {
+		// Saved console queries (#835): typed parameters bound as
+		// literals, shared and own lists, the built-in library, run
+		// through POST /api/dbs/{id}/query with "saved".
+		root.t = t
+		const p = "itsq"
+		pg, my := p+"--prod--pg", p+"--prod--my"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{pg, my} {
+			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		}
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		for _, id := range []string{pg, my} {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			if st == 200 && st2 == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("databases do not answer: %d %d", st, st2)
+			}
+		}
+		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"write": true,
+			"sql": "CREATE TABLE people (id int, name text); INSERT INTO people VALUES (1, 'ana'), (2, 'o''brien'), (3, 'bo')"})
+		// Undeclared parameters and bad defaults are refused.
+		root.must(422, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "x", "sql": "SELECT :a"})
+		root.must(422, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "x", "sql": "SELECT :a",
+			"params": []map[string]any{{"name": "a", "type": "int", "default": "one"}}})
+		q := root.must(200, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "People", "shared": true, "scope": "kind",
+			"sql":    "SELECT id, name FROM people WHERE id >= :min AND name <> :skip ORDER BY id",
+			"params": []map[string]any{{"name": "min", "type": "int", "default": "1"}, {"name": "skip", "type": "string", "default": "none"}}})
+		qid, _ := get(q, "id").(string)
+		if qid == "" || get(q, "shared") != true || get(q, "database") != nil && get(q, "database") != "" {
+			t.Fatalf("save: %v", q)
+		}
+		var list any
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Second) {
+			list = root.must(200, "GET", "/api/dbs/"+pg+"/queries", nil)
+			if strings.Contains(fmt.Sprint(list), qid) || time.Now().After(deadline) {
+				break
+			}
+		}
+		if !strings.Contains(fmt.Sprint(list), qid) || !strings.Contains(fmt.Sprint(list), "builtin-largest-tables") {
+			t.Fatalf("list: %v", list)
+		}
+		run := func(code int, id string, body map[string]any) any {
+			t.Helper()
+			return root.must(code, "POST", "/api/dbs/"+id+"/query", body)
+		}
+		if r := run(200, pg, map[string]any{"saved": qid, "params": map[string]any{"min": 2}}); fmt.Sprint(get(r, "rows")) != "[[2 o'brien] [3 bo]]" {
+			t.Fatalf("run: %v", r)
+		}
+		// By name; a quote in a value stays inside its literal.
+		if r := run(200, pg, map[string]any{"saved": "people", "params": map[string]any{"skip": "o'brien"}}); fmt.Sprint(get(r, "rows")) != "[[1 ana] [3 bo]]" {
+			t.Fatalf("run by name: %v", r)
+		}
+		if r := run(200, pg, map[string]any{"saved": qid, "params": map[string]any{"skip": "x' OR '1'='1"}}); len(get(r, "rows").([]any)) != 3 {
+			t.Fatalf("injection: %v", r)
+		}
+		run(422, pg, map[string]any{"saved": qid, "params": map[string]any{"min": "1; DROP TABLE people"}})
+		run(422, pg, map[string]any{"saved": qid, "params": map[string]any{"nope": 1}})
+		run(422, pg, map[string]any{"saved": qid, "sql": "SELECT 1"})
+		run(422, pg, map[string]any{"saved": "no such query"})
+		if r := run(200, pg, map[string]any{"saved": "builtin-largest-tables", "params": map[string]any{"limit": 5}}); !strings.Contains(fmt.Sprint(get(r, "rows")), "people") {
+			t.Fatalf("largest tables: %v", r)
+		}
+		run(200, pg, map[string]any{"saved": "builtin-index-usage"})
+		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"write": true, "sql": "CREATE TABLE people (id int, name text); INSERT INTO people VALUES (1, 'ana')"})
+		if r := run(200, my, map[string]any{"saved": "builtin-largest-tables"}); !strings.Contains(fmt.Sprint(get(r, "rows")), "people") {
+			t.Fatalf("mariadb largest tables: %v", r)
+		}
+		run(200, my, map[string]any{"saved": "builtin-replication-status"})
+		// A saved query of mariadb binds its string as a literal too.
+		mq := root.must(200, "POST", "/api/dbs/"+my+"/queries", map[string]any{"name": "By name", "sql": "SELECT id FROM people WHERE name = :n",
+			"params": []map[string]any{{"name": "n", "type": "string"}}})
+		if r := run(200, my, map[string]any{"saved": get(mq, "id"), "params": map[string]any{"n": `x\' OR 1=1 -- `}}); len(get(r, "rows").([]any)) != 0 {
+			t.Fatalf("mariadb injection: %v", r)
+		}
+		if r := run(200, my, map[string]any{"saved": get(mq, "id"), "params": map[string]any{"n": "ana"}}); get(r, "rows", 0, 0) != "1" {
+			t.Fatalf("mariadb run: %v", r)
+		}
+		run(422, pg, map[string]any{"saved": qid, "explain": "plan"})
+		// The read-only flag holds: a saved read-only query cannot write.
+		w := root.must(200, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "Wipe", "sql": "DELETE FROM people"})
+		run(422, pg, map[string]any{"saved": get(w, "id")})
+		root.must(204, "DELETE", "/api/dbs/"+pg+"/queries/"+get(w, "id").(string), nil)
+		root.must(422, "DELETE", "/api/dbs/"+pg+"/queries/builtin-largest-tables", nil)
+		root.must(204, "DELETE", "/api/dbs/"+pg+"/queries/"+qid, nil)
+		root.must(404, "DELETE", "/api/dbs/"+pg+"/queries/"+qid, nil)
+		if r := run(200, pg, map[string]any{"sql": "SELECT count(*) FROM people"}); get(r, "rows", 0, 0) != "3" {
+			t.Fatalf("rows changed: %v", r)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

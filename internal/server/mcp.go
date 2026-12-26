@@ -481,6 +481,27 @@ var mcpTools = []*mcpTool{
 			}
 			return v, err
 		}},
+	{Name: "db_saved_query", Title: "Run a saved query", Role: auth.Deployer,
+		Description: "Saved and built-in queries of a postgres, mysql, mariadb, redis or valkey database's SQL console (largest tables, blocking locks, slow queries, replication status, index usage, and the ones users saved). Without name: the list with each query's parameters. With name (or ID): runs it through the console with params bound as typed literals; read-only queries run as the read-only role, ones that write need the project's admin.",
+		Props: map[string]any{"database": pStr("database ID: <project>--<environment>--<name> (list_databases shows them)"),
+			"name":   pStr("the saved query's name or ID; leave out to list them"),
+			"params": map[string]any{"type": "object", "description": "parameter values by name (strings, numbers or booleans); defaults fill the rest", "additionalProperties": true}},
+		Required: []string{"database"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("database"); err != nil {
+				return nil, err
+			}
+			base := "/api/dbs/" + url.PathEscape(a.str("database"))
+			name := a.str("name")
+			if name == "" {
+				return c.api("GET", base+"/queries", nil)
+			}
+			body := map[string]any{"saved": name}
+			if p, ok := a["params"].(map[string]any); ok && len(p) > 0 {
+				body["params"] = p
+			}
+			return c.api("POST", base+"/query", body)
+		}},
 	{Name: "list_events", Title: "List events", ReadOnly: true, Role: auth.Viewer,
 		Description: "The event log, newest first: deploys, builds, rollouts, alerts and changes made through the API (type audit). With after: the events after that number, oldest first.",
 		Props: map[string]any{"project": pStr(""), "type": pStr("comma-separated types, e.g. deploy_failed,build_failed,audit"),

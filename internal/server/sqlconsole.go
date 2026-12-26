@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -41,6 +44,13 @@ type queryReq struct {
 	SQL     string `json:"sql"`
 	Write   bool   `json:"write"`
 	Explain string `json:"explain,omitempty"` // "plan" or "analyze": the statement's plan instead of its rows (sqlexplain.go)
+	// Saved: a saved query's ID or name (sqlqueries.go) instead of sql,
+	// run with its own write flag and Params bound as typed literals.
+	Saved  string         `json:"saved,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+	// pinModes: a saved query's text with bound parameters, run with the
+	// parsers' default modes (sqlparams.go).
+	pinModes bool
 }
 
 type queryResult struct {
@@ -73,8 +83,24 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req queryReq
-	if err := json.NewDecoder(io.LimitReader(r.Body, consoleQueryMax+1024)).Decode(&req); err != nil {
+	dec := json.NewDecoder(io.LimitReader(r.Body, consoleQueryMax+queryParamsMax*(queryParamValMax+256)+1024))
+	dec.UseNumber() // parameter values keep their digits
+	if err := dec.Decode(&req); err != nil {
 		httpErr(w, 400, err)
+		return
+	}
+	saved := ""
+	if req.Saved != "" {
+		if req.Explain != "" {
+			httpErr(w, 422, errors.New("explain a saved query from its text (Edit as new)"))
+			return
+		}
+		if saved, err = s.resolveSavedQuery(who(r), d, &req); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	} else if len(req.Params) > 0 {
+		httpErr(w, 422, errors.New("params go with a saved query"))
 		return
 	}
 	req.SQL = strings.TrimSpace(req.SQL)
@@ -97,6 +123,9 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		if r, ok = s.gateSession(w, r, "a write from the SQL console"); !ok {
 			return
 		}
+	}
+	if saved != "" {
+		mode += ", saved " + strconv.Quote(saved)
 	}
 	if req.Explain != "" {
 		s.explainDB(w, r, d, req, mode)
@@ -243,6 +272,9 @@ func (s *Server) queryPostgres(ctx context.Context, d *app.Database, al *api.All
 	if !req.Write {
 		opts += " -c default_transaction_read_only=on"
 	}
+	if req.pinModes {
+		opts += " -c standard_conforming_strings=on"
+	}
 	// psql -c runs the text as one request: the result is the last
 	// statement's. --csv with a header; a statement without rows prints
 	// its status instead (no header), told apart by -v QUIET off below.
@@ -318,7 +350,11 @@ func (s *Server) queryMySQL(ctx context.Context, d *app.Database, al *api.Alloca
 	if err != nil {
 		return nil, err
 	}
-	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--binary-mode", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", req.SQL}
+	text := req.SQL
+	if req.pinModes {
+		text = mysqlDefaultQuoting + "; " + text
+	}
+	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--binary-mode", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", text}
 	out, cut, err := s.consoleExec(ctx, al, d.Kind, cmd)
 	if err != nil {
 		return nil, err
@@ -344,8 +380,53 @@ func (s *Server) mysqlConsoleUser(ctx context.Context, d *app.Database, al *api.
 	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", setup}); err != nil {
 		return "", "", fmt.Errorf("read-only user: %w", err)
 	}
+	s.mysqlConsoleGrants(ctx, d, al, rootPW)
 	return consoleRole, pw, nil
 }
+
+// mysqlConsoleStats are the performance_schema tables the read-only user
+// may read for the saved query library (sqllibrary.go): index use and
+// lock waits, and on MariaDB statement digests (normalized, no literals);
+// never tables with statement texts: threads, history, and MySQL's
+// digests, whose QUERY_SAMPLE_TEXT keeps a statement with its literals.
+var mysqlConsoleStats = map[string][]string{
+	"mysql":   {"table_io_waits_summary_by_index_usage", "data_lock_waits", "data_locks"},
+	"mariadb": {"events_statements_summary_by_digest", "table_io_waits_summary_by_index_usage"},
+}
+
+// consoleGrants: when the read-only user of a database instance
+// (allocation) got the performance_schema grants (ok) or last failed to.
+var consoleGrants sync.Map
+
+type consoleGrant struct {
+	ok bool
+	at time.Time
+}
+
+// mysqlConsoleGrants gives the read-only user SELECT on mysqlConsoleStats
+// once per instance; a failure is logged and tried again after 10
+// minutes, the library's queries meanwhile fail with the database's
+// message.
+func (s *Server) mysqlConsoleGrants(ctx context.Context, d *app.Database, al *api.Allocation, rootPW string) {
+	if v, ok := consoleGrants.Load(al.ID); ok && (v.(consoleGrant).ok || time.Since(v.(consoleGrant).at) < 10*time.Minute) {
+		return
+	}
+	var stmts []string
+	for _, t := range mysqlConsoleStats[d.Kind] {
+		stmts = append(stmts, fmt.Sprintf("GRANT SELECT ON performance_schema.%s TO '%s'@'localhost'", t, consoleRole))
+	}
+	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", strings.Join(stmts, "; ")}); err != nil {
+		slog.Warn("sql console: performance_schema grants", "db", d.ID, "err", err)
+		consoleGrants.Store(al.ID, consoleGrant{at: time.Now()})
+		return
+	}
+	consoleGrants.Store(al.ID, consoleGrant{ok: true, at: time.Now()})
+}
+
+// mysqlDefaultQuoting takes the modes that change how quotes and
+// backslashes read (NO_BACKSLASH_ESCAPES, ANSI_QUOTES and ANSI, which
+// includes it) out of the session's sql_mode for a saved query's run.
+const mysqlDefaultQuoting = `SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','), ',ANSI_QUOTES,', ','), ',ANSI,', ','))`
 
 // mysqlConsoleTimeout is the session's statement time limit.
 func mysqlConsoleTimeout(kind string) string {

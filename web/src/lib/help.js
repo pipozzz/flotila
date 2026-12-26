@@ -82,6 +82,7 @@ export const help = {
   'card.sizePresets': { topic: 'Size presets', doc: 'guide/concepts#size-presets' },
   'form.sizePresets': { topic: 'Size presets', doc: 'guide/concepts#size-presets' },
   'card.domainExpiry': { topic: 'Domain registration expiry', doc: 'guide/domains#registration-expiry' },
+  'card.savedQueries': { topic: 'Saved queries', doc: 'guide/database-insights#saved-queries' },
   'card.envGroups': { topic: 'Env groups', doc: 'guide/env#env-groups' },
   'card.previews': { topic: 'Pull request previews', doc: 'guide/previews' },
   'card.costs': { topic: 'Cost estimates', doc: 'guide/costs' },

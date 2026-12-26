@@ -268,6 +268,10 @@ const devUsage = `
                                                only; -write for admins), or its plan
                                                as a tree with hints (-explain; analyze
                                                runs it and rolls back)
+  flotila db query DB -saved NAME [-p name=value]... [-csv]
+                                               a saved or built-in query (largest
+                                               tables, blocking locks, slow queries…)
+                                               with typed parameters; -list lists them
   flotila db backup DB [-pin] [-note TEXT]
                                                run the backup now; -pin: retention
                                                keeps its snapshots (both repositories)

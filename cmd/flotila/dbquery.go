@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,26 +15,82 @@ import (
 )
 
 // cmdDBQuery: flotila db query DB SQL|- [-write] [-explain plan|analyze]
-// [-json] runs a statement in the SQL console (read-only unless -write),
-// or prints its plan as a tree with the expensive nodes and hints.
+// [-json] [-csv] runs a statement in the SQL console (read-only unless
+// -write), or prints its plan as a tree with the expensive nodes and
+// hints. -saved NAME [-p k=v]... runs a saved or built-in query with its
+// parameters, -list lists them.
 func cmdDBQuery(args []string) error {
 	fs := flag.NewFlagSet("db query", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	write := fs.Bool("write", false, "run as the superuser (the project's admins)")
 	explain := fs.String("explain", "", "the plan instead of the rows: plan or analyze (runs it, rolled back)")
 	asJSON := fs.Bool("json", false, "print the API's answer")
+	asCSV := fs.Bool("csv", false, "print the rows as CSV")
+	saved := fs.String("saved", "", "run a saved or built-in query by name or ID")
+	list := fs.Bool("list", false, "list the database's saved and built-in queries")
+	var params paramFlags
+	fs.Var(&params, "p", "a saved query's parameter: name=value (repeat for more)")
 	sf := addSessionFlags(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 2 {
+	if (*saved != "" || *list) && len(pos) != 1 {
+		return errors.New("db query: want DB with -saved or -list")
+	}
+	if *saved == "" && !*list && len(pos) != 2 {
 		return errors.New("db query: want DB SQL (or - to read it from stdin)")
 	}
-	id, sql := pos[0], pos[1]
+	if len(params) > 0 && *saved == "" {
+		return errors.New("db query: -p goes with -saved")
+	}
+	id := pos[0]
 	if strings.Count(id, "/") == 2 {
 		id = strings.ReplaceAll(id, "/", "--")
 	}
+	if *list || *saved != "" {
+		c, err := newClient()
+		if err != nil {
+			return err
+		}
+		var lr struct {
+			Queries []cliSavedQuery `json:"queries"`
+		}
+		if err := c.doJSON("GET", "/api/dbs/"+url.PathEscape(id)+"/queries", nil, &lr); err != nil {
+			return err
+		}
+		if *list {
+			if *asJSON {
+				return json.NewEncoder(os.Stdout).Encode(lr)
+			}
+			printSavedQueries(os.Stdout, lr.Queries)
+			return nil
+		}
+		q, err := findCLISavedQuery(lr.Queries, *saved)
+		if err != nil {
+			return fmt.Errorf("db query: %w", err)
+		}
+		if q == nil {
+			return fmt.Errorf("db query: no saved query %q for %s (-list shows them)", *saved, id)
+		}
+		if *write {
+			return errors.New("db query: a saved query runs with its own write flag; leave out -write")
+		}
+		if q.Write {
+			if err := c.sessionReady("dbs", id, sf); err != nil {
+				return err
+			}
+		}
+		body := map[string]any{"saved": q.ID}
+		if len(params) > 0 {
+			body["params"] = map[string]string(params)
+		}
+		if *explain != "" {
+			body["explain"] = *explain
+		}
+		return runConsole(c, id, body, *explain != "", *asJSON, *asCSV)
+	}
+	sql := pos[1]
 	if sql == "-" {
 		b, err := io.ReadAll(io.LimitReader(os.Stdin, 64<<10+1))
 		if err != nil {
@@ -57,15 +114,20 @@ func cmdDBQuery(args []string) error {
 	if *explain != "" {
 		body["explain"] = *explain
 	}
+	return runConsole(c, id, body, *explain != "", *asJSON, *asCSV)
+}
+
+// runConsole sends a console request and prints its answer.
+func runConsole(c *client, id string, body map[string]any, explain, asJSON, asCSV bool) error {
 	var raw json.RawMessage
 	if err := c.doJSON("POST", "/api/dbs/"+url.PathEscape(id)+"/query", body, &raw); err != nil {
 		return err
 	}
-	if *asJSON {
+	if asJSON {
 		fmt.Println(string(raw))
 		return nil
 	}
-	if *explain != "" {
+	if explain {
 		var e cliExplain
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return err
@@ -82,6 +144,15 @@ func cmdDBQuery(args []string) error {
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return err
+	}
+	if asCSV && len(res.Columns) > 0 {
+		cw := csv.NewWriter(os.Stdout)
+		cw.Write(res.Columns)
+		cw.WriteAll(res.Rows)
+		if res.Truncated {
+			fmt.Fprintln(os.Stderr, "(truncated)")
+		}
+		return cw.Error()
 	}
 	if len(res.Columns) > 0 {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
@@ -102,6 +173,92 @@ func cmdDBQuery(args []string) error {
 		fmt.Println(res.Message)
 	}
 	return nil
+}
+
+// paramFlags collects -p name=value.
+type paramFlags map[string]string
+
+func (p *paramFlags) String() string { return "" }
+
+func (p *paramFlags) Set(v string) error {
+	k, val, ok := strings.Cut(v, "=")
+	if !ok || k == "" {
+		return errors.New("want name=value")
+	}
+	if *p == nil {
+		*p = paramFlags{}
+	}
+	(*p)[k] = val
+	return nil
+}
+
+type cliSavedQuery struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Write       bool   `json:"write"`
+	Shared      bool   `json:"shared"`
+	Builtin     bool   `json:"builtin"`
+	Database    string `json:"database"`
+	Params      []struct {
+		Name    string `json:"name"`
+		Type    string `json:"type"`
+		Default string `json:"default"`
+	} `json:"params"`
+}
+
+// findCLISavedQuery finds a query by ID, else by a name only one query
+// has, like the server.
+func findCLISavedQuery(list []cliSavedQuery, ref string) (*cliSavedQuery, error) {
+	for i := range list {
+		if list[i].ID == ref {
+			return &list[i], nil
+		}
+	}
+	var found *cliSavedQuery
+	for i := range list {
+		if strings.EqualFold(list[i].Name, ref) {
+			if found != nil {
+				return nil, fmt.Errorf("several saved queries are named %q: give its ID (-list -json shows them)", ref)
+			}
+			found = &list[i]
+		}
+	}
+	return found, nil
+}
+
+func printSavedQueries(w io.Writer, list []cliSavedQuery) {
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tWHERE\tPARAMS\tDESCRIPTION")
+	for _, q := range list {
+		where := "own"
+		switch {
+		case q.Builtin:
+			where = "built-in"
+		case q.Shared:
+			where = "shared"
+		}
+		if !q.Builtin && q.Database == "" {
+			where += " (kind)"
+		}
+		if q.Write {
+			where += ", writes"
+		}
+		var ps []string
+		for _, p := range q.Params {
+			s := p.Name + ":" + p.Type
+			if p.Default != "" {
+				s += "=" + p.Default
+			}
+			ps = append(ps, s)
+		}
+		desc := []rune(q.Description)
+		if len(desc) > 70 {
+			desc = append(desc[:67], []rune("...")...)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", q.Name, where, strings.Join(ps, " "), string(desc))
+	}
+	tw.Flush()
 }
 
 type cliPlanNode struct {

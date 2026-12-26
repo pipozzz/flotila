@@ -829,8 +829,79 @@ const primaries = { 'shop--production--main': 0 }
 const replicasOf = (d) => d?.replicas ?? 0
 
 // SQL console: a few canned results; writes only when asked for.
-function mockQuery(id, { sql = '', write = false, explain = '' }) {
+// Saved queries of the console: one shared query, one of the user's own,
+// and a built-in library per kind (a short one; the server's has more).
+const sqlLibrary = {
+  postgres: [
+    { id: 'builtin-largest-tables', name: 'Largest tables', description: 'Tables and materialized views by total size (table, TOAST and indexes) with the planner\'s row estimate.', sql: 'SELECT n.nspname AS schema, c.relname AS "table", pg_size_pretty(pg_total_relation_size(c.oid)) AS total\nFROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE c.relkind IN (\'r\', \'m\', \'p\')\nORDER BY pg_total_relation_size(c.oid) DESC\nLIMIT :limit', params: [{ name: 'limit', type: 'int', default: '20', help: 'rows to show' }] },
+    { id: 'builtin-blocking-locks', name: 'Blocking locks', description: 'Sessions waiting for a lock and the sessions holding it.', sql: 'SELECT blocked.pid AS blocked_pid, blocking.pid AS blocking_pid FROM pg_stat_activity blocked JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS b(pid) ON true JOIN pg_stat_activity blocking ON blocking.pid = b.pid' },
+    { id: 'builtin-slow-queries', name: 'Slow queries', description: 'Statements by total execution time from pg_stat_statements.', sql: 'SELECT round(total_exec_time::numeric, 1) AS total_ms, calls, left(query, 300) AS query FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT :limit', params: [{ name: 'limit', type: 'int', default: '20', help: 'rows to show' }] },
+    { id: 'builtin-replication-status', name: 'Replication status', description: 'Replicas streaming from the primary and how far behind they replay.', sql: 'SELECT application_name, client_addr, state, sync_state, replay_lag FROM pg_stat_replication' },
+    { id: 'builtin-index-usage', name: 'Index usage', description: 'Indexes by how often they were scanned, least used first.', sql: 'SELECT relname AS "table", indexrelname AS index, idx_scan AS scans FROM pg_stat_user_indexes ORDER BY idx_scan LIMIT :limit', params: [{ name: 'limit', type: 'int', default: '20', help: 'rows to show' }] },
+  ],
+  mysql: [
+    { id: 'builtin-largest-tables', name: 'Largest tables', description: 'Tables of this database by data and index size.', sql: 'SELECT TABLE_NAME AS `table`, TABLE_ROWS AS rows_estimate FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY DATA_LENGTH + INDEX_LENGTH DESC LIMIT :limit', params: [{ name: 'limit', type: 'int', default: '20' }] },
+    { id: 'builtin-replication-status', name: 'Replication position', description: 'The primary\'s GTID position.', sql: 'SELECT @@server_id AS server_id, @@gtid_executed AS gtid_executed' },
+  ],
+  redis: [
+    { id: 'builtin-memory', name: 'Memory', description: 'Used and peak memory, maxmemory and its policy.', sql: 'INFO memory' },
+    { id: 'builtin-replication-status', name: 'Replication status', description: 'Role, connected replicas and their offsets.', sql: 'INFO replication' },
+    { id: 'builtin-key-ttl', name: 'TTL of a key', description: 'Seconds until the key expires.', sql: 'TTL :key', params: [{ name: 'key', type: 'string', help: 'the key' }] },
+  ],
+}
+let sqlQueries = [
+  { id: 'q1a2b3', name: 'Orders of a customer', description: 'The newest orders of one customer.', sql: 'SELECT id, total, status, created_at FROM orders\nWHERE customer_id = :customer\nORDER BY id DESC LIMIT 50', params: [{ name: 'customer', type: 'int' }], kind: 'postgres', shared: true, project: 'shop', owner: 'ana', by: 'ana', created: '2026-12-20T09:00:00Z' },
+  { id: 'q4c5d6', name: 'Signups today', sql: "SELECT count(*) FROM users WHERE created_at > now() - interval '1 day'", kind: 'postgres', database: 'shop--production--main', owner: 'me', by: 'me', created: '2026-12-21T10:00:00Z' },
+]
+function savedQueriesFor(d) {
+  const kind = d?.kind ?? 'postgres'
+  const fits = (q) => q.kind === kind && (!q.shared || q.project === d.project) && (!q.database || q.database === d.id)
+  const byName = (a, b) => a.name.localeCompare(b.name)
+  const lib = (sqlLibrary[kind] ?? sqlLibrary[kind === 'mariadb' ? 'mysql' : kind === 'valkey' ? 'redis' : ''] ?? []).map((q) => ({ ...structuredClone(q), kind, builtin: true }))
+  return [
+    ...sqlQueries.filter((q) => fits(q) && !q.shared).sort(byName).map((q) => ({ ...structuredClone(q), can_delete: true })),
+    ...sqlQueries.filter((q) => fits(q) && q.shared).sort(byName).map((q) => ({ ...structuredClone(q), can_delete: true })),
+    ...lib,
+  ]
+}
+function savedQueriesMock(method, id, qid, body) {
   const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'not found')
+  if (method === 'GET' && !qid) return { queries: savedQueriesFor(d) }
+  if (method === 'POST' && !qid) {
+    const name = (body.name ?? '').trim()
+    if (!name || name.length > 60) fail(422, 'name: 1 to 60 characters')
+    if (!(body.sql ?? '').trim()) fail(422, 'sql: a statement of at most 16 KiB')
+    const used = [...(body.sql ?? '').matchAll(/(^|[^\w:]):([A-Za-z_]\w*)/g)].map((m) => m[2])
+    for (const u of used) if (!(body.params ?? []).some((p) => p.name === u)) fail(422, `sql: :${u} is not a declared parameter`)
+    const q = { name, description: body.description ?? '', sql: body.sql.trim(), write: !!body.write, params: body.params ?? [], kind: d.kind, database: body.scope === 'kind' ? '' : d.id, shared: !!body.shared, project: body.shared ? d.project : '', owner: 'me', by: 'me', created: new Date().toISOString() }
+    const i = sqlQueries.findIndex((x) => x.name.toLowerCase() === name.toLowerCase() && !!x.shared === q.shared && x.kind === q.kind && (x.database ?? '') === q.database)
+    if (i >= 0) { q.id = sqlQueries[i].id; sqlQueries[i] = q } else { q.id = Math.random().toString(16).slice(2, 14); sqlQueries.push(q) }
+    return { ...structuredClone(q), can_delete: true }
+  }
+  if (method === 'DELETE' && qid) {
+    if (qid.startsWith('builtin-')) fail(422, 'built-in queries cannot be deleted')
+    const n = sqlQueries.length
+    sqlQueries = sqlQueries.filter((x) => x.id !== qid)
+    if (sqlQueries.length === n) fail(404, 'no such saved query')
+    return null
+  }
+}
+
+function mockQuery(id, { sql = '', write = false, explain = '', saved = '', params = {} }) {
+  const d = dbs.find((x) => x.id === id)
+  if (saved) {
+    const q = savedQueriesFor(d).find((x) => x.id === saved || x.name.toLowerCase() === saved.toLowerCase())
+    if (!q) fail(422, `no saved query "${saved}" for this database`)
+    for (const p of q.params ?? []) {
+      const v = params[p.name] ?? p.default
+      if (v === undefined || v === '') fail(422, `params: ${p.name} needs a value (${p.type})`)
+      if (p.type === 'int' && !/^-?\d+$/.test(String(v).trim())) fail(422, `params: ${p.name}: not an integer`)
+    }
+    if (q.builtin && q.id === 'builtin-largest-tables') return { columns: ['schema', 'table', 'total'], rows: [['public', 'orders', '412 MB'], ['public', 'order_items', '198 MB'], ['public', 'users', '36 MB']], ms: 11, write: false }
+    sql = 'SELECT 1'
+    write = !!q.write && !q.builtin
+  }
   const q = sql.trim()
   if (!q) fail(400, 'sql is required')
   if (explain) return mockExplain(d, q, write, explain)
@@ -7659,6 +7730,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/queries(?:\/([^/]+))?$/))) { const r = savedQueriesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body ?? {}); if (r !== undefined) return r }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/kill$/))) { redisKilled.add(`${decodeURIComponent(m[1])}/${m[2]}`); return { pid: +m[2], action: 'kill' } }
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/schema$/))) return mockSchema(decodeURIComponent(m[1]), url.searchParams)
