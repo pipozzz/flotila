@@ -12,6 +12,9 @@ hero:
       text: Get started in 15 minutes
       link: /guide/getting-started
     - theme: alt
+      text: All features
+      link: /features
+    - theme: alt
       text: How it works
       link: '#how-it-works'
     - theme: alt
@@ -198,6 +201,7 @@ with a small community.
       <figcaption><b>A database.</b> Backups, credentials on request and the apps linked to it.</figcaption>
     </figure>
   </div>
+  <p class="shots-more"><a href="/features">All features, with a screenshot of each →</a></p>
 </section>
 
 ## Maturity

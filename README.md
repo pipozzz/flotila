@@ -63,6 +63,7 @@ when flotila itself is down**.
   provider, a CLI, keyless deploys from CI, imports from docker-compose,
   Heroku and Render, 23 one-click templates and a demo app.
 
+Every feature with a screenshot: [flotila.dev/features](https://flotila.dev/features).
 The full tour: [flotila.dev](https://flotila.dev/).
 
 ## Quick start

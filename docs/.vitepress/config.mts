@@ -41,6 +41,7 @@ export default defineConfig({
   themeConfig: {
     logo: '/logo.svg',
     nav: [
+      { text: 'Features', link: '/features' },
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'API', link: '/reference/api' },
       { text: 'Design', link: '/reference/design' },
