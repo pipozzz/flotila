@@ -64,6 +64,9 @@ type App struct {
 	// the project's patterns or the credential detection say.
 	SecretKeys    []string `json:"secret_keys,omitempty"`
 	NotSecretKeys []string `json:"not_secret_keys,omitempty"`
+	// EnvSchema says which env keys the app needs and their formats
+	// (envschema.go), checked on every save.
+	EnvSchema map[string]*EnvSchemaKey `json:"env_schema,omitempty"`
 	// Resolved is the env as of this deploy, set by the control plane.
 	Resolved *ResolvedEnv `json:"-"`
 	// FilesResolved are the services' config files as of this deploy, set
@@ -498,6 +501,7 @@ func Legacy(id string) bool { return !strings.Contains(id, Sep) }
 // a "web" service.
 func (a *App) Normalize() {
 	a.normalizeSecretKeys()
+	a.normalizeEnvSchema()
 	if a.ID == "" {
 		a.ID = a.Name // a record from before projects
 	}
@@ -949,6 +953,9 @@ func (a *App) Validate() error {
 		errs = append(errs, fmt.Errorf("env_groups: at most %d", MaxEnvGroups))
 	}
 	if err := a.validSecretKeys(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := a.validEnvSchema(); err != nil {
 		errs = append(errs, err)
 	}
 	for i, g := range a.EnvGroups {

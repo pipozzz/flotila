@@ -578,6 +578,65 @@ is saved or where it already reads them (masking, key ages, the
 checklist); nothing scans the cluster in the background and nothing is
 logged.
 
+## Env schema
+
+An app can say which env keys it needs and what their values look like,
+so a missing or malformed value is found when it is saved, not when the
+deploy crashes:
+
+```yaml
+apps:
+  web:
+    env_schema:
+      STRIPE_KEY:
+        required: true
+        description: The Stripe secret key (Dashboard → Developers → API keys)
+      PORT: {type: int}
+      DEBUG: {type: bool}
+      PUBLIC_URL: {type: url, required: true}
+      SUPPORT_EMAIL: {type: email}
+      LOG_LEVEL: {type: enum, enum: [debug, info, warn, error]}
+      REGION: {type: regexp, pattern: '[a-z]{2}-[a-z]+-\d'}
+```
+
+Per key: `required`, `type` (`string`, the default; `int`; `bool`:
+true/false, 1/0, yes/no, on/off; `url` with a scheme and a host;
+`email` a bare address; `enum` one of `enum`; `regexp` the whole value
+matches the RE2 `pattern`) and a `description`. At most 200 keys.
+
+Every save of the app (PUT, PATCH, `flotila env set`, apply) checks the
+schema against the keys the app will have: its own env, its services'
+env, its [env groups](#env-groups) and the keys its database links
+give. A key set anywhere counts as present; each value the control plane
+knows is checked against the type; an env group's value the app's own
+env replaces is not. A value that references something (`${{db.URL}}`,
+`${{secret:…}}`, a [sealed value](#sealed-values)), a link's key and a
+**secret** (a key the secret patterns or `secret_keys` name, or a value
+that [looks like a credential](#credentials-in-env-values)) are checked
+for presence only, so a pattern can never be used to guess a secret.
+
+- An invalid value is a **warning** naming the key and the problem
+  (where it is set when not the app's own env), never the value:
+  `env_schema: PORT: not an integer (in service worker)`.
+- A required key set to an empty value is a warning (`is required but
+  empty`): a [clone](/guide/promote) without values or an environment
+  copy starts with empty values to fill in.
+- A save that leaves a **required** key missing is **refused** (422)
+  when the key was not already missing before the save: add the key, or
+  drop `required`. An app that already misses one (for example after a
+  key left an env group) still saves, with a warning.
+
+`enum` values are 1-500 characters without commas, each once; a
+`pattern` is at most 500 characters. A PUT without `env_schema` keeps
+the stored one (`{}` clears it); an API token changes it only with the
+`env` scope, like the env itself.
+
+The app page's Environment variables card lists missing and invalid keys
+with their descriptions, the app form edits the schema (Environment
+variables → Env schema), and `flotila.yaml` export, plan and apply carry
+`env_schema`; a plan shows the problems as the change's policy
+warnings.
+
 ## Sealed values
 
 A [`flotila.yaml`](/guide/as-code) kept in git ([GitOps](/guide/gitops))

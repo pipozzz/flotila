@@ -374,6 +374,12 @@ func canonApp(a *app.App, token string) map[string]any {
 	if len(a.NotSecretKeys) > 0 {
 		c["not_secret_keys"] = a.NotSecretKeys
 	}
+	if len(a.EnvSchema) > 0 {
+		var sch map[string]any
+		b, _ := json.Marshal(a.EnvSchema)
+		json.Unmarshal(b, &sch)
+		c["env_schema"] = sch
+	}
 	if len(a.Cron) > 0 {
 		var cron []any
 		b, _ := json.Marshal(a.Cron)
@@ -1095,6 +1101,9 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 	}
 	if _, ok := body["databases"]; !ok {
 		body["databases"] = []any{}
+	}
+	if _, ok := body["env_schema"]; !ok {
+		body["env_schema"] = map[string]any{}
 	}
 	// null env value: keep the current one.
 	envIn, ok := body["env"].(map[string]any)

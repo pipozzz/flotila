@@ -587,6 +587,16 @@
                 <a class="-mt-1 inline-flex h-7 items-center px-1 text-[12px] text-accent hover:underline" href={href.editApp(id, 'env')} aria-label="Edit the environment variables in the form">Edit</a>{/if}
             </div>
             <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.{#if can.deploy(id)} Click a name to set a new value; each change redeploys the app.{/if}</p>
+            {#if detail.env_schema_problems?.length}
+              <div role="status" class="mt-3 rounded-lg border border-warn/40 bg-warn/5 p-3 text-[12.5px]" aria-label="Env schema problems">
+                <p class="flex items-center gap-1.5 font-medium text-warn"><Icon name="alert" class="size-3.5" />{detail.env_schema_problems.length} {detail.env_schema_problems.length === 1 ? 'key does' : 'keys do'} not match the env schema</p>
+                <ul class="mt-1.5 space-y-1">
+                  {#each detail.env_schema_problems as p (p.key + p.detail)}
+                    <li><span class="mono">{p.key}</span> <span class="text-warn">{p.problem === 'missing' ? 'required, not set' : p.detail}</span>{#if p.description}<span class="text-muted"> · {p.description}</span>{/if}</li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
             <EnvEdit {id} keys={detail.env_keys ?? []} editable={can.deploy(id)} onchange={reload} />
             {#if app.services.length > 1 || Object.keys(detail.service_env_keys ?? {}).length}
               <div class="mt-4 border-t border-line pt-3">

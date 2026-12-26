@@ -970,7 +970,10 @@ GET    /api/apps/{id}            env values and backup source are never returned
                                  (a service's own env by key only, never in "app"); ETag header;
                                  "client_cas":{"web":[{"subject","issuer","not_before","not_after",
                                  "fingerprint","self_signed","days_left"}]} for services with
-                                 client_auth ([Client certificates](/guide/edge#client-certificates))
+                                 client_auth ([Client certificates](/guide/edge#client-certificates));
+                                 "env_schema_problems":[{"key","problem":"missing"|"invalid","detail",
+                                 "description"}] for an app with env_schema (keys only, never values;
+                                 [Env schema](/guide/env#env-schema))
 PUT|PATCH /api/apps/{id}?dry_run=true  review a save without making it: the same request runs
                                  through every check of the save (gate, validation, policies,
                                  quotas, domains, routes, signatures, If-Match) and is refused
@@ -1149,6 +1152,14 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  are secrets (KEY or <service>:KEY, at most 200 each); the answer's
                                  "warnings" name keys whose values look like credentials (key and
                                  kind, never the value); see [Credentials in env values](/guide/env#credentials-in-env-values)
+                                 "env_schema":{"API_KEY":{"required":true,"type":"string"|"int"|"bool"|
+                                 "url"|"email"|"enum"|"regexp","enum":[…] (enum),"pattern" (regexp, RE2,
+                                 the whole value),"description"}} (at most 200 keys): checked against
+                                 the env, service env, env groups and links on every save; problems are
+                                 "warnings" (key and problem, never the value), 422 when the save leaves
+                                 a required key missing that was not missing before; secrets checked for
+                                 presence only; omitted = kept, {} clears; a token needs the env scope
+                                 to change it; see [Env schema](/guide/env#env-schema)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
                                  + "etag" (the plan ID and the ETags of the records it changes;

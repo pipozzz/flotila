@@ -172,6 +172,11 @@ func (s *Server) planAppViolations(ps []app.Policy, want, cur *app.App) app.Viol
 	v.Deny, v.Warn = append(v.Deny, nr.Deny...), append(v.Warn, nr.Warn...)
 	cv := s.appCapacity(context.Background(), ps, want, cur) // capacity.go
 	v.Deny, v.Warn = append(v.Deny, cv.Deny...), append(v.Warn, cv.Warn...)
+	if w, err := s.checkEnvSchema(want, cur); err != nil { // envschema.go
+		v.Deny = append(v.Deny, err.Error())
+	} else {
+		v.Warn = append(v.Warn, w...)
+	}
 	return v
 }
 
