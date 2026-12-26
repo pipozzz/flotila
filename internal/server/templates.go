@@ -270,6 +270,7 @@ func (s *Server) deployTemplate(w http.ResponseWriter, r *http.Request) {
 	if !s.runPlan(r, pl) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}
+	s.recordTemplateOrigins(r, t, p.Name, b, apps)
 	writeJSON(w, out)
 }
 

@@ -25889,6 +25889,88 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("template updates", func(t *testing.T) {
+		// An app deployed from a template records its origin; a newer
+		// version is found by the check, reviewed (the user's change kept,
+		// secrets never generated again) and applied as one PATCH.
+		root.t = t
+		const p = "ittmplup"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p+"?purge=true", nil)
+		v1 := "name: ittmplup\nversion: \"1.0.0\"\nparams:\n  - {name: tag, default: v1.10}\n  - {name: key, secret: true}\n" +
+			"apps:\n  \"${name}\":\n    image: \"traefik/whoami:${tag}\"\n    env: {APP_KEY: \"${key}\", MODE: one}\n" +
+			"    services:\n      - {name: web, port: 80, memory_mb: 64}\n"
+		root.must(200, "PUT", "/api/templates/ittmplup", v1)
+		defer root.call("DELETE", "/api/templates/ittmplup", nil)
+		id := p + "--prod--blog"
+		root.must(200, "POST", "/api/templates/ittmplup/deploy", map[string]any{"project": p, "environment": "prod", "name": "blog"})
+		u := root.must(200, "GET", "/api/apps/"+id+"/template-update", nil)
+		if get(u, "version") != "1.0.0" || get(u, "available") != false || len(get(u, "changes").([]any)) != 0 || get(u, "params") != nil {
+			t.Fatalf("fresh: %v", u)
+		}
+		if fmt.Sprint(get(u, "secrets")) != "[key]" {
+			t.Fatalf("secrets: %v", u)
+		}
+		cur, _ := s.store.Get(id)
+		key := cur.Env["APP_KEY"]
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"web": map[string]any{"memory_mb": 96}}})
+
+		v2 := strings.NewReplacer(`"1.0.0"`, `"1.1.0"`, "default: v1.10", "default: v1.10.1", "MODE: one", "MODE: one, EXTRA: \"on\"",
+			"memory_mb: 64", "memory_mb: 128").Replace(v1)
+		root.must(200, "PUT", "/api/templates/ittmplup", v2)
+		s.templateUpdatesOnce(time.Now().UTC())
+		found := false
+		for _, r := range root.must(200, "GET", "/api/template-updates", nil).([]any) {
+			found = found || (get(r, "app") == id && get(r, "available") == "1.1.0")
+		}
+		if !found {
+			t.Fatal("the check found no newer version")
+		}
+		u = root.must(200, "GET", "/api/apps/"+id+"/template-update", nil)
+		byPath := map[string]any{}
+		for _, c := range get(u, "changes").([]any) {
+			byPath[fmt.Sprint(get(c, "path"))] = c
+		}
+		if get(byPath["image"], "to") != `"traefik/whoami:v1.10.1"` || get(byPath["env.EXTRA"], "hidden") != true ||
+			get(byPath["services[web].memory_mb"], "user_changed") != true || get(byPath["services[web].memory_mb"], "default") != false {
+			t.Fatalf("changes: %v", u)
+		}
+		if strings.Contains(fmt.Sprint(u), key) {
+			t.Fatal("a secret in the answer")
+		}
+		root.must(422, "POST", "/api/apps/"+id+"/template-update", map[string]any{"changes": []string{"nope"}})
+		dry := root.must(200, "POST", "/api/apps/"+id+"/template-update", map[string]any{"dry_run": true})
+		if get(dry, "status") != "planned" {
+			t.Fatalf("dry run: %v", dry)
+		}
+		res := root.must(200, "POST", "/api/apps/"+id+"/template-update", nil)
+		if get(res, "status") != "applied" {
+			t.Fatalf("apply: %v", res)
+		}
+		after, _ := s.store.Get(id)
+		if after.Image != "traefik/whoami:v1.10.1" || after.Env["APP_KEY"] != key || after.Env["EXTRA"] != "on" ||
+			after.Service("web").MemoryMB != 96 || after.Labels["template-version"] != "1.1.0" {
+			t.Fatalf("after: %s %v %d %v", after.Image, after.Env, after.Service("web").MemoryMB, after.Labels)
+		}
+		u = root.must(200, "GET", "/api/apps/"+id+"/template-update", nil)
+		if get(u, "version") != "1.1.0" || get(u, "available") != false || len(get(u, "changes").([]any)) != 0 {
+			t.Fatalf("after the update: %v", u)
+		}
+		// A viewer reads, never applies.
+		root.must(200, "PUT", "/api/users/ittmplup", map[string]any{"role": "viewer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/ittmplup", nil)
+		tok := root.must(200, "POST", "/api/users/ittmplup/tokens", map[string]any{"name": "v"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		viewer.must(200, "GET", "/api/apps/"+id+"/template-update", nil)
+		viewer.must(403, "POST", "/api/apps/"+id+"/template-update", nil)
+		// Purged with the app.
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(404, "GET", "/api/apps/"+id+"/template-update", nil)
+		if _, err := s.store.GetTemplateOrigin(id); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("origin left: %v", err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

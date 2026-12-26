@@ -95,6 +95,9 @@ const devUsage = `
   flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
                                                maintenance page (job, volumes, backups stay)
   flotila apps resume [-a] APP                 the counts it had when paused
+  flotila apps template-update [-a] APP [-apply [-change PATH]... [-all] [-backup]] [-json]
+                                               what the newer version of the app's template
+                                               changes; -apply applies those you did not change
   flotila apps bulk -action A [-env PROJECT/ENV] [APP...] [-count SVC=N]... [-set K=V]...
              [-unset K]... [-suspend-cron] [-json]
                                                one action on up to 50 apps, each as its own
@@ -538,6 +541,9 @@ func cmdApps(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "bulk" {
 		return appsBulk(args[1:])
+	}
+	if len(args) > 0 && args[0] == "template-update" {
+		return appsTemplateUpdate(args[1:])
 	}
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")

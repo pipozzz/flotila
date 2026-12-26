@@ -1180,6 +1180,23 @@ POST   /api/apps/{id}/template  {"name","title","description","env":{KEY:"input"
                                  "include_values","save","replace"} → {name, yaml, inputs, notes, saved}:
                                  the app and its databases as a template (include_values: project admin;
                                  save: admin); see [Save an app as a template](/guide/templates#save-an-app-as-a-template)
+GET    /api/apps/{id}/template-update  for an app deployed from a template (404 otherwise): {app, ref,
+                                 template, version (the app's), latest (the template's), instance,
+                                 params (non-secret, recorded; values only for a deployer with the env
+                                 scope), param_names, secrets (names), deployed_at, updated_at, pending
+                                 ({version, paths, at}: waiting for an approval or a rollout),
+                                 available, changes:[{path, kind (added|removed|changed), item, from,
+                                 to, hidden (env values: never shown), user_changed, secret (needs a
+                                 secret param: never generated, not applied), default}],
+                                 databases:[{name, from, to, note}], error}
+POST   /api/apps/{id}/template-update[?override_freeze=true]  {"changes":[path] (omitted: the default
+                                 ones),"backup","dry_run"} (deployer): one PATCH as the caller
+                                 (approvals 202, freezes, policies) → {status (applied|pending approval|
+                                 rollout|up to date|planned), changes, approval, rollout, warnings};
+                                 backup: a one-app rollout with pre-change backups of the linked
+                                 databases; see [Update an app from its template](/guide/templates#update-an-app-from-its-template)
+GET    /api/template-updates     apps from templates the caller sees: [{app, project, ref, template,
+                                 version, available, found}] (the newer version the check every 15 minutes found)
 POST   /api/apps/{id}/clone[?override_freeze=true]  {"project","environment","name" (each
                                  default: the source's),"domains":{service:[domains]},"env_values",
                                  "suspend_cron"} (deployer in both projects): a new app with the

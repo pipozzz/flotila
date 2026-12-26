@@ -5,7 +5,7 @@
   import { dbKind } from '../lib/format.js'
   import { tint, sourceLabel } from '../lib/templates.svelte.js'
 
-  let { t, href = null, children } = $props()
+  let { t, href = null, updates = 0, children } = $props()
   const kinds = $derived([...new Set(Object.values(t.databases ?? {}).map((d) => d.kind))])
   const apps = $derived(Object.keys(t.apps ?? {}).length)
   // Image with the params' defaults filled in (ghost:5-alpine, not ghost:${version}).
@@ -31,6 +31,7 @@
     {#each kinds as k (k)}<span class="chip"><Icon name="db" class="size-3" />{dbKind[k]?.label ?? k}</span>{/each}
     {#if t.version}<span class="chip mono" title="Template version">v{t.version.replace(/^v/, '')}</span>{/if}
     {#if t.params?.length}<span class="chip">{plural(t.params.length, 'setting')}</span>{/if}
+    {#if updates}<span class="chip bg-accent/10 text-accent" title="Apps deployed from an older version of this template">{updates === 1 ? '1 app can update' : `${updates} apps can update`}</span>{/if}
   </div>
 {/snippet}
 

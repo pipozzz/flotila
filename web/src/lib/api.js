@@ -767,6 +767,9 @@ export const api = {
   // description, env: {KEY: input|secret|omit}, include_values, save,
   // replace} → {name, yaml, inputs, notes, saved}.
   appTemplate: (id, body) => req('POST', `/api/apps/${enc(id)}/template`, body),
+  templateUpdate: (id) => req('GET', `/api/apps/${enc(id)}/template-update`),
+  applyTemplateUpdate: (id, body, overrideFreeze = false) => req('POST', `/api/apps/${enc(id)}/template-update${overrideFreeze ? '?override_freeze=true' : ''}`, body),
+  templateUpdates: () => req('GET', '/api/template-updates'),
   // Clone an app into another environment or project: { app, status, links, env_keys, env_values, dropped, approval? }.
   cloneApp: (id, body) => req('POST', `/api/apps/${enc(id)}/clone`, body),
   // Template registries (index.json at a URL, cached in Nomad Variables);

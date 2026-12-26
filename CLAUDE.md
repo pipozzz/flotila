@@ -2080,6 +2080,25 @@ searches an index of docs/guide and docs/reference titles, headings and
 first sentences built into the chunk `virtual:docs-index`, loaded on the
 first open (empty without docs/; the Dockerfile copies them);
 `test/ui/help.test.mjs`, docs/guide/ui.md#help-and-docs-search).
+`ClusterCapacity.svelte`, docs/guide/cluster.md#capacity);
+template updates (#796: a template deploy records per app
+`flotila/template-origins/<app>`: ref, version, instance, non-secret params
+that differ from their defaults (`RecordParams`), secret param names, and a
+hash per setting as the template made it; `ExpandForUpdate` fills secret
+params with a placeholder, never generated again; `desiredApp` of the
+expansion vs the stored app flattened into paths (`services[web].memory_mb`,
+named lists by name, entries one side lacks as one change; databases,
+files, basic_auth and a git app's image skipped), each change marked
+`user_changed` (kept unless chosen), `secret` (not applied), env values
+hidden; `GET/POST /api/apps/{id}/template-update` applies the chosen ones
+as one gated PATCH (`mergeDiff`) or with `backup` as a one-app rollout,
+then the newer version is the baseline; a loop under a lease every 15 min
+sets `available` for `template_update_available` and moves apps that
+already have everything; `GET /api/template-updates`; banner + review
+dialog on the app page, "N apps can update" in the gallery, `flotila apps
+template-update [-apply]`; `server/templateupdates.go`,
+`store/templateorigins.go`, `templates/update.go`, `TemplateUpdate.svelte`,
+docs/guide/templates.md#update-an-app-from-its-template).
 
 What is planned next: the open GitHub issues.
 
