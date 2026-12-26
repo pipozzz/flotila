@@ -13,6 +13,40 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-26
+
+Respond to a suspected compromise with one switch, and rotate a secret
+without making one up.
+
+### Breaking / action needed
+
+- None. Lockdown is off until an admin turns it on.
+
+### Added
+
+- Lockdown mode: `POST /api/hardening/lockdown {reason, scope}` (cluster
+  admin, re-auth) / `DELETE` to lift, cluster-wide or one project; while
+  on, non-admins' changes answer 423 `lockdown`, their API and CI tokens
+  401 unless in `allow_tokens`; terminals, file copies, proxies and
+  temporary database credentials only for admins with a reason; deploy
+  hooks, registry webhooks, scheduled deploys and release pipelines
+  refused or held, GitOps applies, image-watch rollouts and rollout
+  batches paused; pushes, previews and base image rebuilds start no
+  build (finished builds deploy after the lift); backups, alerts and
+  uptime checks keep running. Optionally ends other sessions and deletes
+  non-admin tokens; `lockdown_enabled`/`lockdown_lifted` to every
+  channel, the `lockdown` health check, a red banner, a Lockdown card on
+  the Users page, `flotila lockdown on|off|status` (#790).
+- Rotate generated secrets: `POST /api/apps/{id}/env/rotate` and
+  `POST /api/projects/{p}/env-groups/{g}/rotate` (deployer, `env` scope,
+  re-auth) give keys new random values of the same length, alphabet and
+  prefix (or a `format` such as `hex:64`) as one env change through the
+  normal PATCH path (approvals, freezes, policies, audit, `?dry_run`);
+  references, external and sealed secrets, keys and certificates refused
+  with the reason; history versions marked `rotated`, `secret_rotated`
+  events; Rotate in the env card and the stale secrets list, `flotila
+  env rotate` (#792).
+
 ## [0.51.0] - 2026-12-25
 
 From your laptop to the cluster with less friction: run local code
