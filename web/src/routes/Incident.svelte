@@ -1,7 +1,7 @@
 <script>
   // One incident: what it is, its timeline (opened, pages, escalations,
-  // updates, acknowledgement, resolution, notes), a note box for
-  // deployers, and its postmortem: read by everyone in the project,
+  // updates, acknowledgement, resolution), its comment thread (with the
+  // timeline's notes, CommentThread.svelte), and its postmortem: read by everyone in the project,
   // written by its admins, published to a status page of the project.
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
@@ -11,6 +11,7 @@
   import Field from '../components/form/Field.svelte'
   import Markdown from '../components/Markdown.svelte'
   import RunbookLink from '../components/RunbookLink.svelte'
+  import CommentThread from '../components/CommentThread.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -54,15 +55,6 @@
   const kindIcon = { opened: 'alert', page: 'bell', escalated: 'rollout', update: 'rotate', ack: 'check', resolved: 'check', note: 'list', postmortem: 'code' }
   const kindTone = { opened: 'text-bad', escalated: 'text-warn', ack: 'text-warn', resolved: 'text-ok', note: 'text-accent', postmortem: 'text-info' }
   const pageLine = (n) => n.target ? `paged ${n.target}${n.method ? ` by ${n.method}` : ''}: ${n.result || 'sent'}` : n.text
-
-  let note = $state('')
-  let noting = $state(false)
-  async function addNote(ev) {
-    ev.preventDefault()
-    if (!note.trim()) return
-    noting = true
-    try { inc = await api.addIncidentNote(id, note.trim()); note = '' } catch (e) { toast(e.message, 'bad') } finally { noting = false }
-  }
 
   // Postmortem.
   let editing = $state(false)
@@ -166,25 +158,17 @@
         <div class="card mt-3 px-5 py-4">
           <ol class="relative space-y-3 border-l border-line pl-5">
             {#each inc.log ?? [] as n, i (i)}
+              {#if n.kind !== 'note'}<!-- notes: in the comment thread below -->
               <li class="relative text-[12.5px]">
                 <span class="absolute -left-[27px] top-0.5 flex size-3.5 items-center justify-center rounded-full bg-surface {kindTone[n.kind] ?? 'text-faint'}"><Icon name={kindIcon[n.kind] ?? 'clock'} class="size-3" /></span>
                 <p class="text-faint tabular-nums">{when(n.time)}{#if n.by}{' '}· {n.by}{/if}{#if n.kind === 'page' && n.level}{' '}· level {n.level}{/if}</p>
-                {#if n.kind === 'note'}
-                  <p class="mt-0.5 whitespace-pre-wrap rounded-lg bg-surface-2 px-2.5 py-1.5 text-ink">{n.text}</p>
-                {:else}
-                  <p class="mt-0.5 {n.kind === 'page' && n.result && n.result !== 'sent' ? 'text-bad' : 'text-muted'}">{n.kind === 'page' ? pageLine(n) : n.text}</p>
-                {/if}
+                <p class="mt-0.5 {n.kind === 'page' && n.result && n.result !== 'sent' ? 'text-bad' : 'text-muted'}">{n.kind === 'page' ? pageLine(n) : n.text}</p>
               </li>
+              {/if}
               {#if i === 0 && inc.log_dropped}<li class="text-[12px] italic text-faint">{inc.log_dropped} older entries dropped</li>{/if}
             {/each}
           </ol>
-          {#if can.deploy(inc.project)}
-            <form class="mt-4 grid gap-2" onsubmit={addNote}>
-              <label for="in-note" class="text-[12.5px] font-medium">Add a note</label>
-              <textarea id="in-note" class="input min-h-16 text-[13px]" maxlength="2000" bind:value={note} placeholder="What you found, what you tried…"></textarea>
-              <div><button type="submit" class="btn-outline h-8 text-[12.5px]" disabled={noting || !note.trim()}>{noting ? 'Adding…' : 'Add note'}</button></div>
-            </form>
-          {/if}
+          <CommentThread kind="incident" tid={id} title="Notes and comments" class="mt-4 border-t border-line pt-4" />
         </div>
       </section>
 

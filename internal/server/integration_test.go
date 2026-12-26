@@ -27059,6 +27059,96 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
 	})
 
+	run("comments", func(t *testing.T) {
+		// A thread on one of the app's deploys: the project's viewers write,
+		// authors edit, admins delete; others are refused; a mention of a
+		// user who sees the project is a comment_mention event for them,
+		// one who does not see it is not told. An incident's thread lists
+		// its timeline notes and goes with the incident.
+		root.t = t
+		deps, _ := root.must(200, "GET", "/api/apps/"+appID+"/deploys", nil).([]any)
+		if len(deps) == 0 {
+			t.Fatal("no deploy records")
+		}
+		path := "/api/comments/deploy/" + url.PathEscape(appID+":"+fmt.Sprint(get(deps[0], "seq")))
+		const other = "itcmto"
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+		for u, b := range map[string]map[string]any{
+			"itcmtann": {"role": "viewer", "projects": []string{proj}},
+			"itcmtbob": {"role": "deployer", "projects": []string{proj}},
+			"itcmteve": {"role": "viewer", "projects": []string{other}},
+		} {
+			root.must(200, "PUT", "/api/users/"+u, b)
+			defer root.call("DELETE", "/api/users/"+u, nil)
+		}
+		client := func(user string) *itClient {
+			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		ann, bob, eve := client("itcmtann"), client("itcmtbob"), client("itcmteve")
+		c := ann.must(201, "POST", path, map[string]any{"text": "Why **this** image? @itcmtbob @itcmteve"})
+		if get(c, "id") != float64(1) || fmt.Sprint(get(c, "mentions")) != "[itcmtbob itcmteve]" {
+			t.Fatalf("comment: %v", c)
+		}
+		eve.must(403, "GET", path, nil)
+		eve.must(403, "POST", path, map[string]any{"text": "x"})
+		bob.must(403, "PATCH", path+"/1", map[string]any{"text": "mine"})
+		ann.must(200, "PATCH", path+"/1", map[string]any{"text": "Why this image? @itcmtbob"})
+		bob.must(201, "POST", path, map[string]any{"text": "The CVE fix."})
+		th := ann.must(200, "GET", path, nil)
+		cs, _ := get(th, "comments").([]any)
+		if len(cs) != 2 || get(th, "project") != proj || get(cs[0], "edited") == nil || get(cs[1], "can_edit") == true {
+			t.Fatalf("thread: %v", th)
+		}
+		ann.must(403, "DELETE", path+"/2", nil)
+		root.must(200, "DELETE", path+"/2", nil)
+		root.must(404, "POST", "/api/comments/deploy/"+url.PathEscape(appID+":99999"), map[string]any{"text": "x"})
+		root.must(422, "GET", "/api/comments/nope/x", nil)
+		root.must(422, "POST", path, map[string]any{"text": strings.Repeat("x", 3000)})
+		s.flushEvents()
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			users := func(typ string) []string {
+				evs, _ := get(root.must(200, "GET", "/api/events?type="+typ+"&project="+proj, nil), "events").([]any)
+				var out []string
+				for _, e := range evs {
+					out = append(out, fmt.Sprint(get(e, "user")))
+				}
+				return out
+			}
+			added, mentions := users("comment_added"), users("comment_mention")
+			if slices.Contains(added, "itcmtann") && slices.Contains(mentions, "itcmtbob") {
+				if slices.Contains(mentions, "itcmteve") || len(mentions) != 1 {
+					t.Fatalf("mentions told: %v", mentions)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("events: %v / %v", added, mentions)
+			}
+			time.Sleep(time.Second)
+		}
+		// An incident's timeline notes are in its thread.
+		inc := proj + "--inc-itcmt"
+		now := time.Now().UTC()
+		if err := s.store.PutOncallIncident(&store.OncallIncident{ID: inc, Project: proj, Event: "check_down", Started: now,
+			Log: []store.OncallNote{{Time: now, Kind: "note", By: "itcmtbob", Text: "looking"}}}); err != nil {
+			t.Fatal(err)
+		}
+		ann.must(201, "POST", "/api/comments/incident/"+inc, map[string]any{"text": "fixed"})
+		th = ann.must(200, "GET", "/api/comments/incident/"+inc, nil)
+		if cs, _ := get(th, "comments").([]any); len(cs) != 2 || get(cs[0], "source") != "timeline" {
+			t.Fatalf("incident thread: %v", th)
+		}
+		if err := s.store.DeleteOncallIncident(inc); err != nil {
+			t.Fatal(err)
+		}
+		if vars, _, _ := nc.Variables().PrefixList("flotila/comments/incident/"+inc+"/", nil); len(vars) != 0 {
+			t.Fatalf("thread left: %v", vars)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

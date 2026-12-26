@@ -336,6 +336,9 @@ func (s *Store) PutOncallIncident(in *OncallIncident) error {
 
 func (s *Store) DeleteOncallIncident(id string) error {
 	_, err := s.c.Variables().Delete(oncallIncidentPrefix+id, nil)
+	if err == nil {
+		s.DeleteComments(CommentPath("incident", id)) // its comment thread (comments.go)
+	}
 	return err
 }
 

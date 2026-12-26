@@ -59,6 +59,7 @@
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
   import BuildExplain from '../components/BuildExplain.svelte'
+  import CommentThread from '../components/CommentThread.svelte'
   import BuildProvenance from '../components/BuildProvenance.svelte'
   import BaseImages from '../components/BaseImages.svelte'
   import SecretFindings from '../components/SecretFindings.svelte'
@@ -529,6 +530,7 @@
           {#if openFailed}<BuildExplain {id} build={openBuild} />{/if}
           {#if openSecrets}<SecretFindings {id} build={openBuild} />{/if}
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
+          {#if openBuild && !openSkipped}<CommentThread kind="build" tid="{follows || id}:{openBuild}" class="border-t border-line px-4 py-3" />{/if}
         </div>
       </div>
       <BaseImages {id} class="mt-4" />

@@ -335,6 +335,9 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		"POST /api/cli-auth/{code}/approve": true, "POST /api/cli-auth/{code}/deny": true,
 		// Hiding a dismissible announcement for oneself (own preferences).
 		"POST /api/announcements/{id}/dismiss": true,
+		// Comments: whoever sees the target's project discusses it; edits
+		// and deletes are the author's own (or the project's admins').
+		"POST /api/comments/{kind}/{id}": true, "PATCH /api/comments/{kind}/{id}/{comment}": true, "DELETE /api/comments/{kind}/{id}/{comment}": true,
 	}
 	adminAreas := []string{"/api/users", "/api/teams", "/api/invites", "/api/sso/providers", "/api/hardening", "/api/rate-limits",
 		"/api/cluster", "/api/components", "/api/backups", "/api/registries", "/api/edge", "/api/crowdsec", "/api/audit-stream",

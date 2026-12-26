@@ -2,13 +2,14 @@
   // Deploy history of an app (GET /api/apps/{id}/deploys): what each
   // deploy changed against the one before, the commits in between (git
   // builds, loaded when a row opens) and what going back to it would
-  // change compared with the current deploy.
+  // change compared with the current deploy, and a comment thread per deploy.
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import DeployDiff from './DeployDiff.svelte'
   import DeployProblem from './DeployProblem.svelte'
   import ShareButton from './ShareButton.svelte'
+  import CommentThread from './CommentThread.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
@@ -81,6 +82,7 @@
                 {/if}
               </div>
             {/if}
+            <CommentThread kind="deploy" tid="{id}:{d.seq}" title="Why this deploy" />
           </div>
         {/if}
       </li>

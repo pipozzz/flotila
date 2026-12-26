@@ -2150,6 +2150,25 @@ GET    /api/oncall/incidents/{id}
 POST   /api/oncall/incidents/{id}/ack|resolve   (deployer) 409 when already done
 POST   /api/oncall/incidents/{id}/notes   {"text"} (deployer; 1-2000 characters) adds a note
                                  to the timeline → the incident
+GET    /api/comments/{kind}/{id}   a comment thread (viewer of the target's project): kind
+                                 deploy (id <app>:<seq>), build (<app>:<build>), approval or
+                                 incident (its ID) → {kind,id,project,label,link,count,max,
+                                 comments:[{id,by,time,edited,text (Markdown),mentions,deleted,
+                                 deleted_by,can_edit,can_delete,source}]}, oldest first; an
+                                 incident's timeline notes come as read-only entries with
+                                 source "timeline"; 404 when the caller cannot see the project;
+                                 see [Comments](/guide/ui#comments)
+POST   /api/comments/{kind}/{id}   {"text"} (viewer of the project; the deploy record or build
+                                 must exist) → 201 the comment; 1 byte to 2 KiB, at most 20
+                                 @mentions, 200 comments a thread (409 when full); @user and
+                                 @team mentions notify the named users who may see the project
+                                 (comment_mention, personal notification preferences, by email
+                                 unless subscribed otherwise); events comment_added and
+                                 comment_mention
+PATCH  /api/comments/{kind}/{id}/{comment}   {"text"} (its author) → the comment with
+                                 "edited"; mentions it adds are notified
+DELETE /api/comments/{kind}/{id}/{comment}   (its author or an admin of the project) leaves
+                                 a stub {id,by,time,deleted,deleted_by}
 GET    /api/oncall/incidents/{id}/postmortem   (viewer) {incident,project,summary,impact,
                                  root_cause (Markdown),action_items:[{text,owner,done}],
                                  status (draft|published),author,updated,published:{page,

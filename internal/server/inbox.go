@@ -36,7 +36,7 @@ const (
 
 // inboxPersonal are events about one user (the event's user, or its name
 // for sign-in events), shown to that user whatever the subscriptions.
-var inboxPersonal = []string{"token_expiring", "token_expired", "token_dormant", "account_dormant", "invite_accepted", "auth_new_device", "auth_failures"}
+var inboxPersonal = []string{"token_expiring", "token_expired", "token_dormant", "account_dormant", "invite_accepted", "auth_new_device", "auth_failures", "comment_mention"}
 
 // inboxLive: event types the inbox shows from the live records instead
 // (what waits for the user), so they are not listed twice.
@@ -84,6 +84,9 @@ func (v *inboxView) wants(e *store.Event) bool {
 		if strings.HasPrefix(e.Type, "auth_") {
 			return e.Project == "" && e.Name == name
 		}
+		if e.Type == "comment_mention" { // while the user still sees the project
+			return e.User == name && v.id.sees(e.Project)
+		}
 		return e.User == name
 	}
 	if e.Project != "" && !v.id.sees(e.Project) {
@@ -118,6 +121,8 @@ func inboxLink(e *store.Event) string {
 		return "#/approvals"
 	case strings.HasPrefix(e.Type, "access_"):
 		return "#/access"
+	case strings.HasPrefix(e.Type, "comment_"):
+		return cmpOr(commentLink(e.Name), "#/events")
 	case e.Name == "" || !strings.Contains(e.Name, app.Sep):
 		if e.Project != "" {
 			return "#/events?project=" + e.Project

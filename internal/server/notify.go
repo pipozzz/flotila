@@ -100,6 +100,8 @@ func (e event) builtinText() string {
 		icon, what = "🔔", "test notification"
 	} else if e.Event == "user_invited" || e.Event == "invite_accepted" {
 		icon = "👤"
+	} else if e.Event == "comment_mention" {
+		icon, what = "💬", "you were mentioned"
 	} else if e.Event == "flotila_update_available" {
 		icon, what = "🆕", "a new release"
 	}
