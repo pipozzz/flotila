@@ -490,6 +490,8 @@ export const api = {
   // Restore drills (backup.drill): recorded runs, start one now.
   drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
   runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),
+  appDrills: (id) => req('GET', `/api/apps/${enc(id)}/drills`),
+  runAppDrill: (id) => req('POST', `/api/apps/${enc(id)}/drills`),
   // Refresh from another database (refresh): setting, runs, start one now (admin).
   dbRefresh: (id) => req('GET', `/api/dbs/${enc(id)}/refresh`),
   runDbRefresh: (id) => req('POST', `/api/dbs/${enc(id)}/refresh`, {}),

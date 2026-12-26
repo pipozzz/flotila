@@ -903,7 +903,9 @@ In the UI: **What to back up → Service volumes** in the app form; the
 app's **Backups** tab lists the snapshots and has **Back up now**
 (`POST /api/apps/{id}/backups`); a snapshot can be
 [pinned](/guide/database-backups#pinned-backups) so retention keeps it. A [rollout](/guide/rollouts) with
-pre-change backups runs it before changing the app.
+pre-change backups runs it before changing the app. A `drill` schedule
+test-restores the latest snapshots regularly: see
+[restore drills of volume backups](/guide/volumes#restore-drills-of-volume-backups).
 
 A restore (admin) picks a snapshot, which names its service:
 

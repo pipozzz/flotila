@@ -840,6 +840,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/dbs/{name}/queries/{query}", s.need(D, s.deleteSavedQuery)) // delete a saved query
 	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
+	mux.HandleFunc("GET /api/apps/{name}/drills", s.need(V, s.getAppDrills)) // volume backups' restore drills
+	mux.HandleFunc("POST /api/apps/{name}/drills", s.need(D, s.runAppDrill)) // start a volume restore drill now
 	mux.HandleFunc("GET /api/dbs/{name}/refresh", s.need(V, s.getRefresh))
 	mux.HandleFunc("POST /api/dbs/{name}/refresh", s.need(A, s.postRefresh))   // restore the refresh source's latest backup now
 	mux.HandleFunc("GET /api/dbs/{name}/import", s.need(V, s.getImport))       // the import in progress and the last ones
@@ -1659,6 +1661,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 func (s *Server) syncBackup(a *app.App) error {
 	id := render.BackupJobID(a.ID)
 	sys := &api.WriteOptions{Namespace: render.SystemNamespace}
+	if err := s.syncVolumeDrill(a); err != nil { // voldrills.go
+		return err
+	}
 	if a.Backup == nil {
 		if err := s.purgeJob(id, sys); err != nil {
 			return err
@@ -1821,6 +1826,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	}
 	s.removePins(name)                             // pinned backups' notes (backuppins.go)
 	s.store.DeleteBackupStats(name)                // backup run statistics (backupstats.go)
+	s.store.DeleteVolumeDrills(name)               // volume restore drill runs (voldrills.go)
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteErrorGroups(name)                // error groups (errors.go)

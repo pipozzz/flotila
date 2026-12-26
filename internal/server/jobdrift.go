@@ -101,6 +101,9 @@ func appDriftTargets(a *app.App) []driftTarget {
 	}
 	if a.Backup != nil {
 		out = append(out, driftTarget{render.SystemNamespace, render.BackupJobID(a.ID), "platform", a.ID})
+		if a.Backup.Kind == app.BackupVolumes && a.Backup.Drill != nil {
+			out = append(out, driftTarget{render.SystemNamespace, render.VolumeDrillJobID(a.ID), "platform", a.ID})
+		}
 	}
 	return out
 }

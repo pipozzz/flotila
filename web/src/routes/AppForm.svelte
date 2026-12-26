@@ -428,7 +428,7 @@
   const credHint = (k, v) => (k && !namedSecret(k) && !secretKeys.includes(k) && !notSecretKeys.includes(k) ? credentialKind(v) : '')
   const secretKeyError = (k, list, other) => !secretKeyRe.test(k) ? 'An env key, or service:KEY.' : list.includes(k) ? 'Already listed.' : other.includes(k) ? 'Listed in the other list.' : ''
   const toggleGroup = (g) => { envGroups = envGroups.includes(g) ? envGroups.filter((x) => x !== g) : [...envGroups, g] }
-  let backup = $state({ kind: '', source: '', schedule: '0 3 * * *', keep_daily: 14 })
+  let backup = $state({ kind: '', source: '', schedule: '0 3 * * *', keep_daily: 14, drill: '' })
   let hadBackup = $state(false)
   let labels = $state([])
 
@@ -480,7 +480,7 @@
       schema = schemaRows(a.env_schema)
       envMode = envKeys.length ? 'keep' : 'replace'
       srcOpen = { build: srcSet('build').length > 0, release: srcSet('release').length > 0 }
-      if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
+      if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14, drill: a.backup.drill?.schedule ?? '' } }
       loading = false
       if (focusSection) tick().then(showSection)
     }).catch((e) => { loadError = e; loading = false })
@@ -999,7 +999,7 @@
     b.env_schema = schemaFromRows(schema)
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
-    b.backup = backup.kind ? { kind: backup.kind, ...(backup.kind === 'volumes' ? {} : { source: backup.source.trim() }), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
+    b.backup = backup.kind ? { kind: backup.kind, ...(backup.kind === 'volumes' ? {} : { source: backup.source.trim() }), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14, ...(backup.kind === 'volumes' && backup.drill.trim() ? { drill: { schedule: backup.drill.trim() } } : {}) } : null
     return $state.snapshot(b) // plain data, no reactive proxies
   }
 
@@ -2921,6 +2921,14 @@
               </div>
             </Field>
             <Field label="Keep daily backups" id="f-bkeep"><Stepper id="f-bkeep" bind:value={backup.keep_daily} min={1} max={365} suffix="days" /></Field>
+            {#if backup.kind === 'volumes'}
+              <Field label="Restore drill schedule" id="f-bdrill" hint="Cron. Restores the latest snapshots into a scratch directory and compares them; empty: no drill.">
+                <input id="f-bdrill" class="input mono" bind:value={backup.drill} placeholder="none" />
+                <div class="mt-2 flex flex-wrap gap-1.5">
+                  {#each [{ label: 'Weekly (Sunday 5:00)', cron: '0 5 * * 0' }, { label: 'Off', cron: '' }] as sc}<button type="button" class="chip hover:text-ink {backup.drill === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (backup.drill = sc.cron)}>{sc.label}</button>{/each}
+                </div>
+              </Field>
+            {/if}
           </div>
         {/if}
       </section>

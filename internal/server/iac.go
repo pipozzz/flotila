@@ -314,6 +314,9 @@ func canonApp(a *app.App, token string) map[string]any {
 		if a.Backup.Kind != app.BackupVolumes {
 			bk["source"] = a.Backup.Source
 		}
+		if a.Backup.Drill != nil {
+			bk["drill"] = map[string]any{"schedule": a.Backup.Drill.Schedule}
+		}
 		c["backup"] = bk
 	}
 	links := []map[string]any{}

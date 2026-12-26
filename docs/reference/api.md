@@ -2369,6 +2369,11 @@ GET    /api/apps/{id}/backups/pins  as for databases, below
 GET    /api/apps/{id}/backups/stats  as for databases, below (the project's thresholds)
 POST   /api/apps/{id}/backups/{snapshot}/pin  as for databases, below
 DELETE /api/apps/{id}/backups/{snapshot}/pin  as for databases, below
+GET    /api/apps/{id}/drills   restore drills of volume backups (backup.drill): as for
+                                 databases, below; "snapshot" and "check" per service
+                                 ("files: 3 of 3 files, … bytes restored")
+POST   /api/apps/{id}/drills   start a volume restore drill now (deployer; 422 without
+                                 backup.drill on backup kind volumes)
 POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the service, restores
                                  its volumes (--delete), starts it again (app "restoring":
                                  {service, snapshot, restore, started, by} meanwhile; 409 while one

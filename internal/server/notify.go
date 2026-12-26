@@ -518,6 +518,7 @@ func (s *Server) findEvents(from time.Time) []event {
 	}
 
 	out = append(out, s.drillEvents(from, project)...)
+	out = append(out, s.volumeDrillEvents(from, project)...)
 	out = append(out, s.failoverEvents(from)...)
 	out = append(out, s.sleepEvents(from)...)
 	out = append(out, s.pauseEvents(from)...)
