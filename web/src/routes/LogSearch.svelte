@@ -19,6 +19,7 @@
   import LogExclusions from '../components/LogExclusions.svelte'
   import LogLine from '../components/LogLine.svelte'
   import LogViewOptions from '../components/LogViewOptions.svelte'
+  import ShareButton from '../components/ShareButton.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -170,6 +171,16 @@
     ? [...fleet.apps, ...fleet.dbs].filter((a) => a.project === f.project && a.environment === f.environment).map((a) => a.name)
     : [])
   const where = (e) => e.app ? `${e.project}/${e.environment}/${e.app}` : e.job
+  // A share link of the search: the apps' lines of one project, the
+  // filters the server runs again (up to 1000 lines, newest first).
+  const shareHint = $derived(f.scope !== 'apps' ? 'Only the logs of apps and databases can be shared'
+    : !f.project ? 'Pick a project to share its lines' : !can.deploy(f.project) ? `Sharing needs the deployer role in ${f.project}` : '')
+  const shareBody = () => {
+    const q = {}
+    for (const k of ['environment', 'app', 'service', 'level', 'q', 'trace', 'range', 'before']) if (f[k]) q[k] = f[k]
+    q.limit = String(Math.min(1000, Math.max(200, entries.length)))
+    return { kind: 'logs', project: f.project, query: q }
+  }
   function only(field, value) { f[field] = value; f.at = ''; f.before = ''; search() }
   // A saved search: its filters replace the form's, then search.
   function openSaved(s) {
@@ -273,6 +284,7 @@
         {#if live}<span class="inline-flex items-center gap-1.5 text-ok"><span class="size-1.5 animate-pulse rounded-full bg-ok"></span>live</span>{/if}
         <span class="ml-auto inline-flex flex-wrap items-center gap-2">
           <LogViewOptions bind:wrap bind:time={timeMode} showLevel={false} idp="ls" />
+          {#if !live && entries.length && !f.at}<ShareButton class="btn-ghost h-7 px-2 text-[12px]" what="these log lines" body={shareBody} disabled={!!shareHint} hint={shareHint} />{/if}
           {#if !live && entries.length}<button type="button" class="btn-ghost h-7 px-2 text-[12px]" onclick={() => copyLink(viewLink())} title="A link to these lines: the same filters and time range"><Icon name="link" class="size-3.5" />Copy link</button>{/if}
         </span>
       </div>

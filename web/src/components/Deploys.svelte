@@ -8,7 +8,9 @@
   import Icon from './Icon.svelte'
   import DeployDiff from './DeployDiff.svelte'
   import DeployProblem from './DeployProblem.svelte'
+  import ShareButton from './ShareButton.svelte'
   import { api } from '../lib/api.js'
+  import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
 
   let { id } = $props()
@@ -63,6 +65,7 @@
             <DeployProblem {id} version={d.job_version} inline />
             {#if d.changes}
               <DeployDiff changes={d.changes} commits={commits[d.seq] ?? null} />
+              {#if can.deploy(id)}<div><ShareButton class="btn-outline h-7 px-2 text-[12px]" what="the diff of deploy #{d.seq}" body={() => ({ kind: 'deploy', app: id, from: d.seq - 1, to: d.seq })} /></div>{/if}
             {:else}
               <p class="text-[12.5px] text-muted">The first deploy recorded: nothing to compare with.</p>
             {/if}

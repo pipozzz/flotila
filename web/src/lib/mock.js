@@ -4749,6 +4749,7 @@ const hardening = {
   your_address: '198.51.100.23', dev: false,
   open_paths: ['/hooks/*', '/ping/*', '/badge/*', '/status/*', '/oncall/ical/*', '/ack/*', '/api/scim/*', '/healthz'],
   outbound_private: ['checks'], outbound_classes: ['webhooks', 'checks', 'contacts', 'gitops', 'log_drains'],
+  public_shares: false,
 }
 const hardeningView = () => {
   const admins = users.filter((u) => u.role === 'admin' && !u.disabled).length
@@ -6484,6 +6485,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (b.root_token !== undefined) hardening.root_token = b.root_token
       if (allow) hardening.admin_allow = allow
       if (b.outbound_private !== undefined) hardening.outbound_private = [...new Set(b.outbound_private)].sort()
+      if (b.public_shares !== undefined) hardening.public_shares = !!b.public_shares
     }
     return hardeningView()
   }
@@ -6694,6 +6696,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     ciTrust[pj] = [...list.filter((x) => x.name !== name), t].sort((a, b) => a.name.localeCompare(b.name))
     return structuredClone(t)
   }
+  if (p === '/api/shares' || p.startsWith('/api/shares/')) return sharesMock(method, null, decodeURIComponent(p.slice('/api/shares/'.length)), body)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/shares$/))) return sharesMock(method, decodeURIComponent(m[1]), '', body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/badges(?:\/([^/]+))?$/))) return badgesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if ((method === 'PUT' || method === 'PATCH') && (m = p.match(/^\/api\/apps\/([^/]+)$/)) && url.searchParams.get('dry_run') === 'true') return dryRunAppMock(method, decodeURIComponent(m[1]), body)
@@ -9011,6 +9015,38 @@ function badgesMock(method, project, id, body) {
   list.push(badge)
   const token = 'fbg_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
   return { badge: { ...badge, ...badgeValue(badge) }, url: '/badge/' + token + '.svg' }
+}
+
+// ---- share links ----
+const shareStore = [
+  { id: '5a1e0c9d3b7f', kind: 'logs', project: 'shop', app: 'shop--production--web', title: 'Logs of shop/production/web (1h)', members_only: true, created: hoursAgo(3), expires: new Date(Date.now() + 21 * 36e5).toISOString(), by: 'peter', views: 4, last_view: hoursAgo(1), size: 48211, chunks: 1 },
+  { id: '7c2d4e6f8a0b', kind: 'deploy', project: 'shop', app: 'shop--production--web', title: 'Deploy #42 of shop/production/web', members_only: true, created: hoursAgo(30), expires: new Date(Date.now() - 6 * 36e5).toISOString(), by: 'marek', views: 1, size: 2210, chunks: 1 },
+]
+function sharesMock(method, project, id, body) {
+  const now = Date.now()
+  const view = (s) => ({ ...structuredClone(s), expired: Date.parse(s.expires) <= now, public: !s.members_only && hardening.public_shares })
+  if (method === 'GET') return { shares: shareStore.filter((s) => (project ? s.project === project : s.by === me.name)).map(view), public_allowed: hardening.public_shares }
+  if (method === 'DELETE') {
+    const i = shareStore.findIndex((s) => s.id === id)
+    if (i < 0) fail(404, 'no such share')
+    shareStore.splice(i, 1)
+    return null
+  }
+  const b = body ?? {}
+  const ttl = { '1h': 1, '24h': 24, '3d': 72, '7d': 168 }[b.expires_in || '24h']
+  if (!ttl) fail(422, 'expires_in: 1h to 7d')
+  if (b.members_only === false && !hardening.public_shares) fail(422, 'members_only: public shares are off (an admin allows them under Users → Hardening); this share would need a sign-in', { code: 'public_shares_off' })
+  const a = b.app ? apps.find((x) => x.id === b.app) : null
+  if ((b.kind === 'deploy' || b.kind === 'error') && !a) fail(404, `app: no app "${b.app ?? ''}"`)
+  const proj = a?.project ?? b.project
+  if (!proj) fail(422, 'project: the project the logs or trace belong to')
+  const where = a ? `${a.project}/${a.environment}/${a.name}` : [proj, b.query?.environment, b.query?.app].filter(Boolean).join('/')
+  const title = (b.title ?? '').trim() || { logs: `Logs of ${where} (${b.query?.range || '1h'})`, trace: `Trace ${(b.trace_id ?? '').slice(0, 8)}`, deploy: `Deploy #${b.to || 'latest'} of ${where}`, error: `Error in ${where}` }[b.kind]
+  if (!title) fail(422, 'kind: logs, trace, deploy or error')
+  const share = { id: Math.random().toString(16).slice(2, 14), kind: b.kind, project: proj, app: a?.id ?? '', title, members_only: b.members_only !== false, created: new Date(now).toISOString(), expires: new Date(now + ttl * 36e5).toISOString(), by: me.name, views: 0, size: 12000, chunks: 1 }
+  shareStore.unshift(share)
+  const token = 'fsh_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+  return { share: view(share), path: '/s/' + token, url: '', truncated: false }
 }
 
 // ---- the trash (deleted apps and databases, kept for trash_days) ----

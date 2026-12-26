@@ -82,11 +82,12 @@
   // Sign-in at the edge sends people here as /?next=/_flotila/auth/start?…
   // when they have no session (and a sign_in status page as
   // /?next=/status/<page>/_auth/start): back there once signed in (kept
-  // across a single sign-on round trip).
+  // across a single sign-on round trip; a members-only share link as
+  // /?next=/s/<token>).
   {
     const q = new URLSearchParams(location.search)
     const next = q.get('next')
-    if (next?.startsWith('/_flotila/auth/start?') || /^\/status\/[a-z0-9-]+\/_auth\/start(\?domain=1)?$/.test(next ?? '')) sessionStorage.setItem('flotila_next', next)
+    if (next?.startsWith('/_flotila/auth/start?') || /^\/status\/[a-z0-9-]+\/_auth\/start(\?domain=1)?$/.test(next ?? '') || /^\/s\/fsh_[0-9a-f]{40}$/.test(next ?? '')) sessionStorage.setItem('flotila_next', next)
     if (q.has('next')) { q.delete('next'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash) }
   }
   $effect(() => {

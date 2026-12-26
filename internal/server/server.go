@@ -98,6 +98,8 @@ type Server struct {
 	sleepLoopState
 	statusPages statusCache
 	badges      badgeCache
+	pubShares   publicSharesCache // the hardening setting public_shares (shares.go)
+	shareViews  shareViews        // views counted, not yet written (shares.go)
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
@@ -321,6 +323,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/badges", s.need(A, s.listBadges))
 	mux.HandleFunc("POST /api/projects/{project}/badges", s.need(A, s.createBadge))
 	mux.HandleFunc("DELETE /api/projects/{project}/badges/{id}", s.need(A, s.deleteBadge))
+	mux.HandleFunc("GET /api/projects/{project}/shares", s.need(A, s.listProjectShares)) // share links of the project (shares.go)
+	mux.HandleFunc("POST /api/shares", s.needAny(D, s.createShare))                      // a share link: a masked snapshot of logs, a trace, a deploy diff or an error group
+	mux.HandleFunc("GET /api/shares", s.need(V, s.listShares))                           // the caller's own share links
+	mux.HandleFunc("DELETE /api/shares/{id}", s.needAny(D, s.deleteShare))               // revoke a share link (its maker or the project's admin)
 	mux.HandleFunc("GET /api/projects/{project}/trash", s.need(D, s.listTrash))
 	mux.HandleFunc("POST /api/projects/{project}/trash/{id}/restore", s.need(A, s.restoreTrash))
 	mux.HandleFunc("DELETE /api/projects/{project}/trash/{id}", s.need(A, s.deleteTrash))
@@ -652,6 +658,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /oncall/ical/{file}", s.open(s.oncallFeed)) // a user's on-call calendar, the token is the secret
 	mux.HandleFunc("GET /dl/dump/{token}", s.open(s.downloadDump))
 	mux.HandleFunc("GET /badge/{token}", s.open(s.serveBadge)) // status badges, the token is the secret
+	mux.HandleFunc("GET /s/{token}", s.open(s.serveShare))     // share links: a frozen, masked snapshot (shares.go)
 	mux.HandleFunc("GET /status/{name}", s.open(s.publicStatusPage))
 	mux.HandleFunc("GET /status/{name}/{rest...}", s.open(s.publicStatusPage))
 	mux.HandleFunc("POST /status/{name}/{rest...}", s.open(s.publicStatusPage))
@@ -1775,6 +1782,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
 	if rec != nil {
 		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)
+		s.store.DeleteSharesOf(rec.Project, name) // share links of the app (shares.go)
 	}
 	if err := s.removeBuilds(name); err != nil {
 		return nil, 502, err

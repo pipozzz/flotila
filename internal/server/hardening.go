@@ -284,6 +284,9 @@ type hardeningView struct {
 	// private networks (outbound.go); OutboundClasses: every such kind.
 	OutboundPrivate []string `json:"outbound_private"`
 	OutboundClasses []string `json:"outbound_classes"`
+	// PublicShares: share links may be opened without a sign-in
+	// (shares.go; off by default).
+	PublicShares bool `json:"public_shares"`
 }
 
 func (s *Server) hardeningState(r *http.Request) (hardeningView, error) {
@@ -299,7 +302,11 @@ func (s *Server) hardeningState(r *http.Request) (hardeningView, error) {
 	if err != nil {
 		return hardeningView{}, err
 	}
-	v := hardeningView{RootToken: mode, RootTokenRestricted: mode == rootBreakGlass && admins > 0, Admins: admins,
+	hv, err := s.store.GetVar("default", hardeningPath)
+	if err != nil {
+		return hardeningView{}, err
+	}
+	v := hardeningView{PublicShares: hv[publicSharesItem] == "true", RootToken: mode, RootTokenRestricted: mode == rootBreakGlass && admins > 0, Admins: admins,
 		AdminAllow: adminAllowView(item), Dev: s.dev, OpenPaths: adminOpenPaths,
 		OutboundPrivate: outPriv, OutboundClasses: outboundClasses}
 	if a := s.requestAddr(r); a.IsValid() {
@@ -349,11 +356,13 @@ type hardeningPut struct {
 	// OutboundPrivate: the outbound request kinds that may reach private
 	// networks (outboundClasses).
 	OutboundPrivate *[]string `json:"outbound_private"`
+	// PublicShares: allow share links without a sign-in.
+	PublicShares *bool `json:"public_shares"`
 	// Confirm: save an allowlist that leaves out the caller's address.
 	Confirm bool `json:"confirm"`
 }
 
-// PUT /api/hardening {"root_token","admin_allow","outbound_private","confirm"}
+// PUT /api/hardening {"root_token","admin_allow","outbound_private","public_shares","confirm"}
 // (admin; an omitted field stays as it is)
 func (s *Server) putHardening(w http.ResponseWriter, r *http.Request) {
 	var b hardeningPut
@@ -410,7 +419,8 @@ func (s *Server) putHardening(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if b.RootToken != nil {
-		if err := s.store.PutVar("default", hardeningPath, map[string]string{"root_token": *b.RootToken}); err != nil {
+		// Patched: the variable holds other settings (public_shares).
+		if err := s.store.SetVarItems("default", hardeningPath, map[string]string{"root_token": *b.RootToken}, false); err != nil {
 			httpErr(w, 500, err)
 			return
 		}
@@ -432,6 +442,18 @@ func (s *Server) putHardening(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notes = append(notes, "private networks for outbound "+cmp.Or(strings.Join(outPriv, " "), "none"))
+	}
+	if b.PublicShares != nil {
+		v := "false"
+		if *b.PublicShares {
+			v = "true"
+		}
+		if err := s.store.SetVarItems("default", hardeningPath, map[string]string{publicSharesItem: v}, false); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+		s.forgetPublicShares()
+		notes = append(notes, "public share links "+map[string]string{"true": "allowed", "false": "off"}[v])
 	}
 	if len(notes) > 0 {
 		note := strings.Join(notes, ", ")

@@ -22,6 +22,7 @@
   let lockout = $state('') // the 409's message, asking to confirm
   let lockoutOpen = $state(false)
   let outbound = $state([]) // kinds allowed on private networks
+  let publicShares = $state(false)
 
   // What each opt-in kind is, for the checkboxes.
   const outboundInfo = {
@@ -38,6 +39,7 @@
     access = !v.admin_allow.length ? 'all' : v.admin_allow[0] === 'private' ? 'private' : 'list'
     list = access === 'list' ? v.admin_allow.join('\n') : ''
     outbound = [...(v.outbound_private ?? [])]
+    publicShares = !!v.public_shares
   }
   const load = () => api.hardening().then((v) => { show(v); error = null }).catch((e) => { error = e })
   load()
@@ -52,7 +54,7 @@
   const allow = $derived(access === 'all' ? [] : access === 'private' ? ['private'] : entries)
   const outboundSorted = $derived([...outbound].sort())
   const outboundChanged = $derived(view && JSON.stringify(outboundSorted) !== JSON.stringify([...(view.outbound_private ?? [])].sort()))
-  const changed = $derived(view && (rootMode !== view.root_token || JSON.stringify(allow) !== JSON.stringify(view.admin_allow) || outboundChanged))
+  const changed = $derived(view && (rootMode !== view.root_token || JSON.stringify(allow) !== JSON.stringify(view.admin_allow) || outboundChanged || publicShares !== !!view.public_shares))
   const noAdmin = $derived(view && view.admins === 0)
 
   async function put(confirm = false) {
@@ -62,6 +64,7 @@
       if (rootMode !== view.root_token) body.root_token = rootMode
       if (JSON.stringify(allow) !== JSON.stringify(view.admin_allow)) body.admin_allow = allow
       if (outboundChanged) body.outbound_private = outboundSorted
+      if (publicShares !== !!view.public_shares) body.public_shares = publicShares
       show(await api.putHardening(body))
       lockoutOpen = false
       toast('Hardening saved')
@@ -157,6 +160,14 @@
           </div>
         </fieldset>
       {/if}
+
+      <fieldset>
+        <legend class="text-[13.5px] font-medium">Share links</legend>
+        <label class="mt-2 flex items-start gap-2.5 text-[13px]">
+          <input type="checkbox" class="mt-0.5 size-4" bind:checked={publicShares} />
+          <span>Allow public share links<span class="block text-[12px] text-faint">Deployers may then make links to log, trace, deploy and error snapshots that open without a sign-in (secret values masked, expiring within 7 days). Off: every link needs a sign-in as a member of its project, also the public ones made while it was on. <a class="text-accent hover:underline" href="https://flotila.dev/guide/hardening#share-links" target="_blank" rel="noreferrer">Share links</a></span></span>
+        </label>
+      </fieldset>
 
       <div class="flex flex-wrap items-center gap-3">
         <button class="btn-primary h-9" disabled={saving || !changed || !!listErr}>{saving ? 'Saving…' : 'Save'}</button>

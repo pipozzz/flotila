@@ -13,6 +13,7 @@
   import LogDrains from '../components/LogDrains.svelte'
   import CITrust from '../components/CITrust.svelte'
   import Badges from '../components/Badges.svelte'
+  import ShareLinks from '../components/ShareLinks.svelte'
   import ProjectDomains from '../components/ProjectDomains.svelte'
   import Certificates from '../components/Certificates.svelte'
   import ProjectRegistry from '../components/ProjectRegistry.svelte'
@@ -662,6 +663,9 @@
         </div>
         <div id="ps-badges" class="scroll-mt-16">
           <Badges {project} />
+        </div>
+        <div id="ps-shares" class="scroll-mt-16">
+          <ShareLinks {project} />
         </div>
       {:else if sec.id === 'integrations'}
         <div id="ps-ci" class="scroll-mt-16">

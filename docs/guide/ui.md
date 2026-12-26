@@ -183,6 +183,40 @@ that off; `flotila announcements` lists them. They are kept in
 ended ones go after 7 days, or first when the list is full); the API is in the
 [reference](/reference/api).
 
+## Share links
+
+Pasting screenshots of logs into a chat loses the text and the context. A
+share link is a frozen copy instead: **Share** on the
+[Logs](/guide/logs) page (the current search of one project, up to 1000
+lines, newest first), on a trace's waterfall (the spans of one project),
+on a deploy in an app's **Deploys** tab (that deploy's diff and commits)
+and on an error group in the **Errors** tab (its latest occurrence)
+makes one. Pick how long it works (1 hour to 7 days, default a day), an
+optional title and who may open it:
+
+- **signed-in members of the project** (the default): anyone who can see
+  the project in flotila (viewer or more); others are asked to sign in;
+- **anyone with the link**, only when an admin allows
+  [public share links](/guide/hardening#share-links).
+
+The link (`/s/fsh_…`) is shown once. It opens a read-only page without
+the rest of the UI: no scripts, no other projects, the time the snapshot
+was taken and when the link expires. The snapshot is made on the server
+by the same code as the live view, as you (so it holds only what you may
+see), with the apps' secret values masked again; the instance and node
+of each log line are left out. It never changes afterwards. `?format=json`
+on the link answers the snapshot as JSON.
+
+Making a link needs the deployer role in the project. **Account → Share
+links** lists yours with their views and expiry; **Project settings →
+Notifications & reports → Share links** lists every link of a project for
+its admins. Either revokes a link at once. Expired links are purged within
+ten minutes. A snapshot is kept compressed in
+`flotila/share-data/<hash>/<n>` (at most 512 KiB; a search that does not fit
+keeps its newest lines), the record in `flotila/shares/<hash>` keyed by the
+token's hash; a project takes at most 200 live links. From the
+[CLI](/guide/cli#share-links): `flotila share logs|trace|deploy|error`.
+
 ## Project settings
 
 A project's settings (the gear on an environment's page, for the project's

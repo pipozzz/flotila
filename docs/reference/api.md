@@ -169,9 +169,11 @@ PUT    /api/rate-limits          {"read","write","exec","auth": 0 | 10-100000 | 
 GET    /api/hardening            {"root_token":"full"|"break_glass","root_token_restricted",
                                  "admins","admin_allow":[CIDR…]|["private"],"admin_domain",
                                  "edge_enforces","your_address","dev","open_paths",
-                                 "outbound_private":[kind…],"outbound_classes":[kind…]} (admin);
-                                 see [Hardening](/guide/hardening)
-PUT    /api/hardening            {"root_token","admin_allow","outbound_private","confirm"} (admin;
+                                 "outbound_private":[kind…],"outbound_classes":[kind…],
+                                 "public_shares"} (admin); see [Hardening](/guide/hardening)
+PUT    /api/hardening            {"root_token","admin_allow","outbound_private","public_shares",
+                                 "confirm"} (admin; public_shares: share links may be opened
+                                 without a sign-in ([share links](/guide/hardening#share-links));
                                  outbound_private: kinds of outbound requests allowed to reach
                                  private networks, of webhooks, checks, contacts, gitops,
                                  log_drains ([outbound requests](/guide/hardening#outbound-requests));
@@ -1757,6 +1759,22 @@ POST   /api/projects/{p}/badges  {"kind":"app|check|page","target":app ID|check 
                                  URL only now. metric: app status|version, check 30d|7d|90d|24h|
                                  status, page status (default the first); label default generic
 DELETE /api/projects/{p}/badges/{id}  revoke (admin); the URL turns grey
+POST   /api/shares               {"kind":"logs|trace|deploy|error","project","title","expires_in":
+                                 1h-7d (default 24h),"members_only" (default true),"query" (logs:
+                                 environment, app, service, level, q, trace, range, before, after,
+                                 limit <= 1000),"trace_id","start" (trace),"app" (app ID),"from",
+                                 "to" (deploy),"group" (error)} (deployer of the project) → {"share",
+                                 "path":"/s/<token>","url","truncated"}: the link only now. The
+                                 snapshot is made by the live views as the caller, masked; 422
+                                 {"code":"public_shares_off"} for a public one while the hardening
+                                 setting is off; at most 200 live shares and 12 MiB of stored
+                                 snapshots per project; 423 while a lockdown covers the project or
+                                 it is archived (cluster admins excepted); share_created event. See [Share links](/guide/ui#share-links)
+GET    /api/shares               the caller's own shares: {"shares":[{"id","kind","project","app",
+                                 "title","members_only","created","expires","by","views",
+                                 "last_view","size","chunks","expired","public"}],"public_allowed"}
+DELETE /api/shares/{id}          revoke (its maker, or the project's admin); share_revoked event
+GET    /api/projects/{p}/shares  every share link of the project (admin), as GET /api/shares
 GET    /api/projects/{p}/trash   deleted apps and databases (deployer): {"trash_days","items":
                                  [{"id","kind":"app|db","project","environment","name","deleted",
                                  "deleted_by","expires","purge_data","status":"trashed|restoring|
@@ -1784,6 +1802,12 @@ POST   /api/projects/{p}/certificates  {"certificate": PEM chain (leaf first, ea
                                  (16 certificates, 56 KiB in all); 409: another project's
                                  certificate has the name. See [Own certificates](/guide/edge#own-certificates)
 DELETE /api/projects/{p}/certificates/{id}  remove (admin): its sites go back to ACME
+GET    /s/{token}              a share link's read-only page (?format=json: {"title","kind",
+                                 "project","created","expires","by","snapshot"}); members-only (or
+                                 public while public_shares is off): a session or token of a member
+                                 of the project, else a redirect to sign in (JSON: 401); unknown,
+                                 expired, revoked or not yours: 404. Referrer-Policy no-referrer,
+                                 no-store; see [Share links](/guide/ui#share-links)
 GET    /badge/{token}[.svg]    no sign-in (the token is the secret): a shields-style SVG with the
                                  badge's label and value, Cache-Control max-age=60; revoked or
                                  unknown tokens: the same grey "badge: unknown" with 404, see

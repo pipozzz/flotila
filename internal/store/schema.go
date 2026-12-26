@@ -87,7 +87,10 @@ func (s *Store) statePaths() ([]string, error) {
 	}
 	var out []string
 	for _, m := range metas {
-		if m.Path == schemaPath || strings.HasPrefix(m.Path, backupPrefix) {
+		// Share links and their snapshots are short-lived copies of what
+		// the views show (megabytes): not part of a state backup.
+		if m.Path == schemaPath || strings.HasPrefix(m.Path, backupPrefix) ||
+			strings.HasPrefix(m.Path, sharesPrefix) || strings.HasPrefix(m.Path, shareDataPrefix) {
 			continue
 		}
 		out = append(out, m.Path)
