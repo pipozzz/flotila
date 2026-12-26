@@ -416,6 +416,10 @@ export const api = {
   dbSchemaTable: (id, schema, name) => req('GET', `/api/dbs/${enc(id)}/schema/table?${new URLSearchParams({ schema, name })}`),
   // SQL console: a read-only query (or a write, admins) in the primary.
   dbQuery: (id, body, reason) => req('POST', `/api/dbs/${enc(id)}/query`, body, { reason }),
+  // Saved queries: own, the project's shared ones and the built-in library.
+  dbQueries: (id) => req('GET', `/api/dbs/${enc(id)}/queries`).then((r) => r.queries),
+  saveDbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/queries`, body),
+  deleteDbQuery: (id, qid) => req('DELETE', `/api/dbs/${enc(id)}/queries/${enc(qid)}`),
   stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),
   // Postgres maintenance: dead rows, bloat estimates, XID age, runs; VACUUM/ANALYZE/REINDEX in the background.
   dbMaintenance: (id) => req('GET', `/api/dbs/${enc(id)}/maintenance`),

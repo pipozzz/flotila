@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -41,6 +44,10 @@ type queryReq struct {
 	SQL     string `json:"sql"`
 	Write   bool   `json:"write"`
 	Explain string `json:"explain,omitempty"` // "plan" or "analyze": the statement's plan instead of its rows (sqlexplain.go)
+	// Saved: a saved query's ID or name (sqlqueries.go) instead of sql,
+	// run with its own write flag and Params bound as typed literals.
+	Saved  string         `json:"saved,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 type queryResult struct {
@@ -77,6 +84,16 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
+	saved := ""
+	if req.Saved != "" {
+		if saved, err = s.resolveSavedQuery(who(r), d, &req); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	} else if len(req.Params) > 0 {
+		httpErr(w, 422, errors.New("params go with a saved query"))
+		return
+	}
 	req.SQL = strings.TrimSpace(req.SQL)
 	if req.SQL == "" || len(req.SQL) > consoleQueryMax || !utf8.ValidString(req.SQL) {
 		httpErr(w, 422, fmt.Errorf("sql: a statement of at most %d KiB", consoleQueryMax>>10))
@@ -97,6 +114,9 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		if r, ok = s.gateSession(w, r, "a write from the SQL console"); !ok {
 			return
 		}
+	}
+	if saved != "" {
+		mode += ", saved " + strconv.Quote(saved)
 	}
 	if req.Explain != "" {
 		s.explainDB(w, r, d, req, mode)
@@ -344,7 +364,39 @@ func (s *Server) mysqlConsoleUser(ctx context.Context, d *app.Database, al *api.
 	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", setup}); err != nil {
 		return "", "", fmt.Errorf("read-only user: %w", err)
 	}
+	s.mysqlConsoleGrants(ctx, d, al, rootPW)
 	return consoleRole, pw, nil
+}
+
+// mysqlConsoleStats are the performance_schema tables the read-only user
+// may read for the saved query library (sqllibrary.go): statement digests
+// (normalized, no literals), index use and lock waits; never the tables
+// with whole statement texts (threads, history).
+var mysqlConsoleStats = map[string][]string{
+	"mysql":   {"events_statements_summary_by_digest", "table_io_waits_summary_by_index_usage", "data_lock_waits", "data_locks"},
+	"mariadb": {"events_statements_summary_by_digest", "table_io_waits_summary_by_index_usage"},
+}
+
+// consoleGrantsDone: database instances (allocations) whose read-only
+// user has the performance_schema grants.
+var consoleGrantsDone sync.Map
+
+// mysqlConsoleGrants gives the read-only user SELECT on mysqlConsoleStats
+// once per instance; a failure is logged, the library's queries then fail
+// with the database's message.
+func (s *Server) mysqlConsoleGrants(ctx context.Context, d *app.Database, al *api.Allocation, rootPW string) {
+	if _, done := consoleGrantsDone.Load(al.ID); done {
+		return
+	}
+	var stmts []string
+	for _, t := range mysqlConsoleStats[d.Kind] {
+		stmts = append(stmts, fmt.Sprintf("GRANT SELECT ON performance_schema.%s TO '%s'@'localhost'", t, consoleRole))
+	}
+	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", strings.Join(stmts, "; ")}); err != nil {
+		slog.Warn("sql console: performance_schema grants", "db", d.ID, "err", err)
+		return
+	}
+	consoleGrantsDone.Store(al.ID, true)
 }
 
 // mysqlConsoleTimeout is the session's statement time limit.

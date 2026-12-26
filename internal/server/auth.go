@@ -1033,6 +1033,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteLogSearches(store.LogSearchPath("", name)); err != nil {
 		slog.Warn("users: saved log searches not removed", "user", name, "err", err)
 	}
+	if err := s.store.DeleteSQLQueries(store.SQLQueryPath("", name)); err != nil {
+		slog.Warn("users: saved queries not removed", "user", name, "err", err)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -2172,6 +2172,23 @@ in the app and database forms, `SizePresets.svelte` on the Cluster page and
 in project settings `cost`; `app/sizepresets.go`, `store/sizepresets.go`,
 `server/sizepresets.go`, `cmd/flotila/sizes.go`, `lib/sizes.js`,
 docs/guide/concepts.md#size-presets).
+saved console queries (#835: `GET/POST/DELETE /api/dbs/{id}/queries`:
+name, description, text, `write`, `params` `:name` typed int/float/bool/
+string with a default; own in `flotila/sql-queries/user/<name>` or shared
+in `flotila/sql-queries/<project>` (deployer; one that writes: admin), for
+the database or every one of its kind, 50 each, CAS writes; run by POST
+`.../query` `{saved, params}` with the query's own write flag through the
+console path (role, read-only role, session gate, audit with the name);
+`queryPlaceholders` skips literals/comments/dollar quotes, `::` and
+`user:42`; values parsed and printed as literals (`(-5)`, `TRUE`, postgres
+`E'…'`, mysql `'…'` with `\` and `''`, redis a quoted word), never text;
+a built-in read-only library per kind (`sqllibrary.go`; mysql/mariadb's
+console user gets SELECT on a few performance_schema tables, never
+statement texts); Saved queries sidebar + Save query dialog + Download CSV,
+`flotila db query -saved NAME -p k=v [-csv] | -list`, MCP `db_saved_query`;
+`server/sqlqueries.go`, `server/sqlparams.go`, `store/sqlqueries.go`,
+`SaveQuery.svelte`, `lib/sqlqueries.js`,
+docs/guide/database-insights.md#saved-queries).
 CLI self-update (#831: `flotila upgrade` (alias `self-update`) installs
 `cli.recommended` of `GET /api/system` (the control plane's release, `min`
 its minor's .0, absent on non-release builds; `server/cliversions.go`),
@@ -2384,7 +2401,7 @@ docker build --build-arg VERSION=dev -t flotila:dev .
 - Fuzz targets (`func FuzzX` in `*_test.go` next to the parsers: yamlx,
   dotenv, compose, dockerrun, tarsafe, paasimport, k8simport, app (SPDX, cron, log regex), seal,
   cosign, sigstore, server (templates, escapers, log filter, tar upload,
-  Markdown)): seeds run in `go test ./...`; explore one at a time with
+  Markdown, SQL parameters)): seeds run in `go test ./...`; explore one at a time with
   `go test -run='^$' -fuzz='^FuzzX$' -fuzztime=60s ./internal/pkg`, then
   `go clean -fuzzcache`; a crasher found goes into `testdata/fuzz/FuzzX/`
   with the fix (CONTRIBUTING.md).

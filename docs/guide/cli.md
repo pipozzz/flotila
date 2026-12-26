@@ -840,6 +840,8 @@ flotila db query shop/production/main "SELECT id, email FROM users LIMIT 5"
 flotila db query shop/production/main -write "UPDATE users SET plan = 'pro' WHERE id = 42"
 flotila db query shop/production/main -explain plan "SELECT * FROM orders WHERE status = 'open'"
 flotila db query shop/production/main -explain analyze - < slow.sql
+flotila db query shop/production/main -list                      # saved and built-in queries
+flotila db query shop/production/main -saved "Largest tables" -p limit=5 -csv > tables.csv
 ```
 
 Runs one statement in the [SQL console](/guide/database-insights#sql-console):
@@ -847,7 +849,10 @@ read-only unless `-write` (the project's admins); `-` reads it from
 stdin. `-explain` prints the plan as a tree instead, the most expensive
 nodes marked `*`, nodes with a hint `!` and the hints below;
 `analyze` runs the statement (rolled back). `-json` prints the API's
-answer. See [Explain](/guide/database-insights#explain).
+answer, `-csv` the rows as CSV. See [Explain](/guide/database-insights#explain).
+`-saved NAME` runs a [saved or built-in query](/guide/database-insights#saved-queries)
+by name or ID with `-p name=value` for its parameters, with the query's
+own write flag.
 
 ## Backups and pins
 

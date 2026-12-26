@@ -21,7 +21,7 @@ flotila db schema shop/production/main orders            # columns, indexes, for
 | [MySQL and MariaDB insights](#mysql-and-mariadb-insights) | statement digests, tables, unused and redundant indexes, processes |
 | [Redis insights](#redis-insights) | memory, hit rate, clients, slow log, the [key browser](#key-browser) and the [memory limit](#memory-limit) |
 | [MongoDB insights](#mongodb-insights) | server status, collections and indexes, operations, slow queries |
-| [SQL console](#sql-console) | one statement, read-only by default, and its [plan](#explain) |
+| [SQL console](#sql-console) | one statement, read-only by default, its [plan](#explain) and [saved queries](#saved-queries) |
 | [Schema browser](#schema-browser) | schemas, tables, columns, indexes and foreign keys |
 | [Maintenance](#maintenance) | postgres dead rows, bloat, VACUUM/ANALYZE/REINDEX and the wraparound alert |
 
@@ -314,6 +314,58 @@ curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
 
 AI agents get the same through the [MCP tool](/guide/mcp) `db_explain`
 (read-only).
+
+### Saved queries
+
+The console's **Saved queries** sidebar keeps the diagnostic queries that
+would otherwise be typed again and again. Each has a name, a description,
+the statement (Redis: the command), whether it writes, and parameters.
+
+- **Mine** are the user's own, for this database or for every database of
+  its kind they can open.
+- **Shared** ones are kept with the project for everyone who sees it, for
+  this database or every database of the kind in the project; saving and
+  deleting them needs the deployer role in the project.
+- **Built-in** ones come with flotila, read-only, per kind:
+
+| Kind | Built-in queries |
+| --- | --- |
+| Postgres | largest tables, blocking locks, slow queries (`pg_stat_statements`, with [query insights](#query-insights) on), long-running statements, replication status, index usage |
+| MySQL | largest tables, slow queries (statement digests), index usage, blocking locks (InnoDB lock waits), replication position (GTID) |
+| MariaDB | largest tables, slow queries, index usage (these two need `performance_schema`: [insights](#mysql-and-mariadb-insights) on), replication position (GTID) |
+| Redis, Valkey | memory, replication status, key space, clients, stats, memory and TTL of a key |
+
+For MySQL and MariaDB the read-only console user may also read the
+`performance_schema` tables these use (statement digests, which hold no
+literals, index use and lock waits), never the ones with whole statement
+texts.
+
+A query runs through the console like a typed one: as the read-only role
+unless it is saved as one that writes, which only the project's admins
+can save and run (with the [session gate](/guide/terminal-recording) of
+console writes). The audit log has the text that ran with the query's
+name. Results download as CSV with **Download CSV**.
+
+**Parameters** are `:name` in the text (not inside strings, quoted names
+or comments; `::int` casts and keys like `user:42` are left alone), each
+declared with a type: `int`, `float`, `bool` or `string`, and an optional
+default. A value is never pasted in as text: it must parse as its type
+and goes in as a literal of the database's language (numbers printed
+again, negative ones in parentheses; booleans `TRUE`/`FALSE`; strings
+quoted with their quotes and backslashes escaped, Postgres `E'…'`, MySQL
+and MariaDB `'…'`, Redis a quoted word), so it cannot become part of the
+statement. A parameter stands for a value, not for a table or column name.
+
+```sh
+curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
+  -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  -d '{"saved":"Largest tables","params":{"limit":5}}'
+```
+
+From the command line: `flotila db query shop/production/main -saved
+"Largest tables" -p limit=5` (`-list` lists them). Saved queries live in
+`flotila/sql-queries/<project>` (shared) and
+`flotila/sql-queries/user/<name>` (own), at most 50 in each.
 
 ## Schema browser
 

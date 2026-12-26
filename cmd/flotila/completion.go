@@ -97,7 +97,7 @@ var completions = map[string]*compSpec{
 		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"db"}},
 		"connect": {flags: "rw ttl= m= print keep", args: []string{"db"}},
 		"schema":  {flags: "schema= q= limit= json", args: []string{"db"}},
-		"query":   {flags: "write explain=plan|analyze json reason= minutes= no-wait", args: []string{"db"}},
+		"query":   {flags: "write explain=plan|analyze json csv saved= p= list reason= minutes= no-wait", args: []string{"db"}},
 		"backup":  {flags: "pin note=", args: []string{"db"}},
 		"pin":     {flags: "note= copy", args: []string{"db"}},
 		"unpin":   {flags: "note= copy", args: []string{"db"}},

@@ -263,6 +263,7 @@ This page used to hold everything about databases. The sections now live here:
 - [MongoDB insights](/guide/database-insights#mongodb-insights)
 - [SQL console](/guide/database-insights#sql-console)
 - [Explain](/guide/database-insights#explain)
+- [Saved queries](/guide/database-insights#saved-queries)
 - [Schema browser](/guide/database-insights#schema-browser)
 - [Maintenance](/guide/database-insights#maintenance)
 - [Users per app](/guide/database-users#users-per-app)

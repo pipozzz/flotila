@@ -2859,6 +2859,26 @@ POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's a
                                  "write"}; analyze runs it in a transaction that is rolled back,
                                  a statement that writes needs write (403 otherwise); 422 for
                                  more than one statement; see [Explain](/guide/database-insights#explain)
+                                 With "saved": a saved query's ID or name instead of "sql" and
+                                 "params" {name: value}: its text with each :name bound as a
+                                 literal of the parameter's type (int, float, bool, string),
+                                 run with the query's own write flag (writes: the project's
+                                 admin); 422 for a missing or unknown parameter or a value
+                                 not of its type; see [Saved queries](/guide/database-insights#saved-queries)
+GET    /api/dbs/{id}/queries     (viewer) {"queries":[{"id","name","description","sql","write",
+                                 "params" [{name,type,default,help}],"kind","database" (empty:
+                                 every database of the kind),"shared","project","owner","by",
+                                 "created","builtin","can_delete"}]}: the caller's own, the
+                                 project's shared ones, then the built-in library of the kind
+POST   /api/dbs/{id}/queries     {"name","description","sql","write","params","shared","scope"
+                                 (database|kind)} (deployer; shared: in the project; write: the
+                                 project's admin) save a query; every :name in the text must
+                                 be a declared parameter and every parameter used; the same
+                                 name in the same place replaces it; at most 50 per user and
+                                 per project; in flotila/sql-queries/{project} and
+                                 flotila/sql-queries/user/{name}
+DELETE /api/dbs/{id}/queries/{query}  (deployer) delete one's own or a shared query (one that
+                                 writes: the project's admin); built-in ones 422
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes;
                                  redis: /connections/{client id}/kill (CLIENT KILL ID);
