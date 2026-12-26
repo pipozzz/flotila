@@ -26977,6 +26977,88 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		u.must(404, "DELETE", "/api/me/slack/links/TIT1-UIT1", nil)
 	})
 
+	run("share links", func(t *testing.T) {
+		// A deploy diff shared as a frozen snapshot behind /s/<token>:
+		// members only by default (a redirect to sign in without one),
+		// public only while the hardening setting allows it; revoked links
+		// are 404.
+		root.t = t
+		const pr = "itshare"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("PUT", "/api/hardening", map[string]any{"public_shares": false})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]string{"TOKEN": "share-secret-value"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.36"})
+		root.must(422, "POST", "/api/shares", map[string]any{"kind": "deploy", "app": id, "expires_in": "30d"})
+		root.must(422, "POST", "/api/shares", map[string]any{"kind": "deploy", "app": id, "members_only": false})
+		root.must(404, "POST", "/api/shares", map[string]any{"kind": "error", "app": id, "group": "0123456789abcdef"})
+		var made any
+		deadline := time.Now().Add(20 * time.Second)
+		for { // the deploy records are read stale
+			code, out := root.call("POST", "/api/shares", map[string]any{"kind": "deploy", "app": id, "expires_in": "2h"})
+			if code == 200 && strings.Contains(fmt.Sprint(get(out, "share", "title")), "#2") {
+				made = out
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("deploy share: %d %v", code, out)
+			}
+			time.Sleep(time.Second)
+		}
+		path, shareID := fmt.Sprint(get(made, "path")), fmt.Sprint(get(made, "share", "id"))
+		if !strings.HasPrefix(path, "/s/fsh_") || get(made, "share", "members_only") != true || get(made, "share", "public") != false {
+			t.Fatalf("share: %v", made)
+		}
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		anon := &itClient{t: t, base: root.base, client: noFollow}
+		if code, _ := anon.call("GET", path, nil); code != 302 {
+			t.Fatalf("anonymous view of a members-only share: %d", code)
+		}
+		page := root.must(200, "GET", path, nil)
+		if p := fmt.Sprint(page); !strings.Contains(p, "busybox:1.36") || strings.Contains(p, "share-secret-value") {
+			t.Fatalf("page: %s", p)
+		}
+		if snap := root.must(200, "GET", path+"?format=json", nil); get(snap, "kind") != "deploy" || get(snap, "snapshot", "deploy", "to", "seq") != 2.0 {
+			t.Fatalf("json: %v", snap)
+		}
+		// Public shares allowed by an admin.
+		if h := root.must(200, "PUT", "/api/hardening", map[string]any{"public_shares": true}); get(h, "public_shares") != true {
+			t.Fatalf("hardening: %v", h)
+		}
+		pub := root.must(200, "POST", "/api/shares", map[string]any{"kind": "deploy", "app": id, "members_only": false, "title": "for the ticket"})
+		pubPath := fmt.Sprint(get(pub, "path"))
+		if code, out := anon.call("GET", pubPath, nil); code != 200 || !strings.Contains(fmt.Sprint(out), "for the ticket") {
+			t.Fatalf("anonymous view of a public share: %d %v", code, out)
+		}
+		mine := root.must(200, "GET", "/api/shares", nil)
+		if get(mine, "public_allowed") != true || !strings.Contains(fmt.Sprint(get(mine, "shares")), shareID) {
+			t.Fatalf("own shares: %v", mine)
+		}
+		if ps := get(root.must(200, "GET", "/api/projects/"+pr+"/shares", nil), "shares").([]any); len(ps) != 2 {
+			t.Fatalf("project shares: %v", ps)
+		}
+		root.must(204, "DELETE", "/api/shares/"+shareID, nil)
+		if code, _ := root.call("GET", path, nil); code != 404 {
+			t.Fatalf("revoked: %d", code)
+		}
+		// Off again: the public one needs a sign-in.
+		root.must(200, "PUT", "/api/hardening", map[string]any{"public_shares": false})
+		deadline = time.Now().Add(40 * time.Second) // cached 30 s per replica
+		for {
+			code, _ := anon.call("GET", pubPath, nil)
+			if code == 302 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("public share after public_shares off: %d", code)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

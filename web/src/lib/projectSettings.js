@@ -56,6 +56,7 @@ export const settingsSections = [
     { id: 'digest', title: 'Digest' },
     { id: 'webhooks', title: 'Webhooks' },
     { id: 'badges', title: 'Status badges' },
+    { id: 'shares', title: 'Share links', find: 'snapshot logs trace deploy error public link' },
   ] },
   { id: 'integrations', title: 'Integrations', short: 'Integrations', icon: 'code', cards: [
     { id: 'ci', title: 'CI deploys without a stored token', find: 'CI trust OIDC' },

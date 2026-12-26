@@ -5,6 +5,7 @@
   import HelpLink from '../components/HelpLink.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
+  import ShareLinks from '../components/ShareLinks.svelte'
   import Copy from '../components/Copy.svelte'
   import TwoFactor from '../components/TwoFactor.svelte'
   import Passkeys from '../components/Passkeys.svelte'
@@ -161,4 +162,5 @@
     {/if}
     <OpenApiDownload />
   </section>
+  {#if hasAccount}<ShareLinks />{/if}
 </div>

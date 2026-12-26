@@ -38,6 +38,8 @@ The [security model](/reference/security-model) says what these protect against.
 12. With two or more admins, turn on the [two-person rule](#two-person-rule)
     for dangerous admin actions.
 13. Know where the [lockdown](#lockdown) switch is before you need it.
+14. Leave [public share links](#share-links) off unless your team needs to
+    send log snapshots outside the cluster's users.
 
 ## The root token
 
@@ -503,6 +505,39 @@ scripts, which it needs.
 
 A reverse proxy or CDN in front of the control plane should pass these
 headers through unchanged.
+
+## Share links
+
+Deployers can turn a log search, a trace, a deploy diff or an error group
+into a [share link](/guide/ui#share-links): a frozen snapshot behind
+`/s/<token>`, made on the server with the apps' secret values masked. By
+default a link opens only for someone signed in to flotila who is a member
+(viewer or more) of the link's project; anyone else is sent to sign in,
+and a user of other projects gets the same "not found" page as a revoked
+link.
+
+**Users → Hardening → Allow public share links** (`public_shares` in
+`PUT /api/hardening`, off by default) lets deployers make links that open
+without a sign-in: for a vendor's support ticket or a chat with people who
+have no account. While it is off a public link cannot be made (422
+`public_shares_off`), and links made public while it was on need a
+sign-in again from the moment it is turned off (each replica re-reads the
+setting within 30 seconds). Every link expires within 7 days, its token
+is kept only as a hash, and its maker or the project's admins revoke it at
+once; `share_created` and `share_revoked` are in the
+[event log](/guide/events). Revoking stays open during a
+[lockdown](#lockdown), making new links does not (423) while a lockdown
+covers the project or the project is archived, and a non-admin's API or
+CI token a lockdown refuses opens no members-only link. A deploy diff's
+snapshot leaves out the values of headers, config files, basic auth and
+anything named like a secret, as the deploy history does. Links and
+snapshots are not part of a control-plane state backup.
+
+What a snapshot can still hold: log lines and span attributes are masked
+only for values flotila knows are secret (the app's env values of secret
+keys, link passwords); a token an app prints that flotila never saw stays
+readable. Under an [admin allowlist](#admin-ui-access) the `/s/` links
+are reachable only from the allowed addresses like the rest of the UI.
 
 ## Jobs changed outside flotila
 

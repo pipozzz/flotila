@@ -8,6 +8,7 @@
   import ErrorState from './ErrorState.svelte'
   import EmptyState from './EmptyState.svelte'
   import HelpLink from './HelpLink.svelte'
+  import ShareButton from './ShareButton.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -133,6 +134,7 @@
               <div class="mt-3 flex flex-wrap items-center gap-2">
                 <a class="btn-outline h-7 px-2.5 text-[12.5px]" href={detail.logs_url}>Search the logs</a>
                 {#if detail.trace_url}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={detail.trace_url}>Open the trace</a>{/if}
+                {#if can.deploy(id)}<ShareButton class="btn-outline h-7 px-2.5 text-[12.5px]" what="this error group" body={() => ({ kind: 'error', app: id, group: g.id })} />{/if}
                 {#if can.deploy(id)}
                   <span class="ml-auto flex gap-2">
                     {#if detail.status !== 'resolved'}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} onclick={() => act(g, 'resolve')}>Resolve</button>{/if}

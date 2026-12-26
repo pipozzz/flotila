@@ -694,6 +694,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteSQLQueries(store.SQLQueryPath(name, "")); err != nil {
 		slog.Warn("projects: saved queries not removed", "project", name, "err", err)
 	}
+	s.store.DeleteSharesOf(name, "") // share links (shares.go)
 	if err := s.deleteProjectCertificates(name); err != nil {
 		httpErr(w, 500, err)
 		return

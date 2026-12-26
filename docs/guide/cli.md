@@ -230,6 +230,25 @@ back and `-json` prints the answer. `-diff` prints what each write
 changed ([change sets](/guide/events#what-changed-in-each-write); secret
 values only as changed).
 
+### Share links
+
+`flotila share` makes a [share link](/guide/ui#share-links) and prints it
+(once):
+
+```sh
+flotila share logs -a shop/prod/web -level error -range 6h   # an app's error lines
+flotila share logs -p shop -q timeout -limit 1000            # a whole project
+flotila share trace 4bf92f3577b34da6a3ce929d0e0e4736 -p shop
+flotila share deploy -a shop/prod/web -to 42                 # deploy #42 against #41
+flotila share error 0123456789abcdef -a shop/prod/web
+flotila share list [-p shop]                                 # yours, or the project's (admin)
+flotila share revoke 5a1e0c9d3b7f
+```
+
+`-expires` sets how long it works (`1h` to `7d`, default `24h`), `-title`
+the page's heading, `-public` makes it open without a sign-in (only while
+an admin allows public links), `-json` prints the answer.
+
 ### Live usage (top)
 
 `flotila top` shows a table of services and databases that redraws every

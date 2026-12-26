@@ -12,7 +12,8 @@
   import ErrorState from '../components/ErrorState.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
   import { api } from '../lib/api.js'
-  import { fleet } from '../lib/data.svelte.js'
+  import { fleet, can } from '../lib/data.svelte.js'
+  import ShareButton from '../components/ShareButton.svelte'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
@@ -98,6 +99,17 @@
   })
   const total = $derived(Math.max(detail?.duration_ms ?? 0, 0.001))
   const services = $derived([...new Set((detail?.spans ?? []).map((s) => s.service).filter(Boolean))])
+  // A share link of the trace: the spans of one project (the root span's,
+  // else the one with most spans); the server leaves the others out.
+  const shareProject = $derived.by(() => {
+    const spans = detail?.spans ?? []
+    const root = spans.find((s) => !s.parent_id && s.project)
+    if (f.project || root) return f.project || root.project
+    const n = {}
+    for (const s of spans) if (s.project) n[s.project] = (n[s.project] ?? 0) + 1
+    return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+  })
+  const shareHint = $derived(!shareProject ? 'No spans of a project to share' : !can.deploy(shareProject) ? `Sharing needs the deployer role in ${shareProject}` : '')
   // The control plane's own tracing (admins only).
   const cpt = $derived(status?.control_plane)
   const cpOn = $derived(f.control_plane === 'true')
@@ -148,7 +160,10 @@
           <span><span class="text-ink tabular-nums">{detail.spans.length}</span> span{detail.spans.length === 1 ? '' : 's'}{detail.truncated ? ' (first 5000)' : ''}</span>
           <span>{services.join(', ')}</span>
           <span>{time(detail.start)}</span>
-          <a class="btn-outline ml-auto h-8 px-3 text-[12.5px]" href={href.logs({ trace: traceId, range: '7d' })}><Icon name="logs" class="size-3.5" />Log lines of this trace</a>
+          <span class="ml-auto flex flex-wrap gap-2">
+            <ShareButton class="btn-outline h-8 px-3 text-[12.5px]" what="this trace{shareProject ? ` (spans of ${shareProject})` : ''}" body={() => ({ kind: 'trace', project: shareProject, trace_id: traceId, start: traceStart || detail.start })} disabled={!!shareHint} hint={shareHint} />
+            <a class="btn-outline h-8 px-3 text-[12.5px]" href={href.logs({ trace: traceId, range: '7d' })}><Icon name="logs" class="size-3.5" />Log lines of this trace</a>
+          </span>
         </div>
         <div class="card mt-4 overflow-hidden">
           <div class="grid grid-cols-[minmax(220px,2fr)_3fr_80px] border-b border-line px-4 py-2 text-[12px] text-faint">

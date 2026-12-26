@@ -136,6 +136,7 @@ var completions = map[string]*compSpec{
 	"events":     {flags: "p=project type= name= field= n= before= diff json"},
 	"activity":   {flags: "a=app kinds=deploy|build|env|scale|restart|alert|incident|approval|cron|notes|other n= before= json", args: []string{"app"}},
 	"errors":     {flags: "a=app status=open|resolved|ignored|all json", args: []string{"show|resolve|ignore|reopen"}},
+	"share":      {flags: "a=app p=project e=env service= level=error|warn|info q= trace= range=15m|1h|6h|24h|7d limit= start= from= to= expires= public title= json", args: []string{"logs|trace|deploy|error|list|revoke"}},
 	"image": {subs: map[string]*compSpec{
 		"inspect": {flags: "p=project json"},
 	}},

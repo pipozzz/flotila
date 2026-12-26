@@ -2384,6 +2384,37 @@ incident header, On-call rows and approval buttons; `lib/pwa.svelte.js`,
 `InstallApp.svelte`, `server/fs.go`, `test/ui/pwa.test.mjs` (rules, manifest)
 and `test/ui/pwa.mjs` (headless Chrome: registers, cache, update, offline),
 docs/guide/ui.md#install-as-an-app).
+share links (#836: `POST /api/shares` (deployer of the project, `needAny`,
+scope `logs`) snapshots a log search (`query` = the search's filters, the
+share's project forced, apps scope, <= 1000 lines), a trace (spans of the
+share's project only, `maskSpan`), a deploy diff or an error group by
+running the live handlers in-process as the caller (`shareCall`:
+searchLogs, getTrace, deployDiff, getAppError), never client content;
+alloc/node dropped, texts masked again with `maskString`, a deploy diff's
+secret-looking values blanked (`scrubDeployChanges`); 423 under a lockdown
+of the project or an archive (cluster admins excepted); JSON gzip'd +
+base64 in 48 KiB chunks `flotila/share-data/<hash>/<n>` (512 KiB, logs/spans
+halved to fit, `truncated`; 200 links and 256 chunks per project; not in
+`statePaths` backups), record `flotila/shares/<sha256 of token>`
+(token `fsh_<40 hex>` shown once), 1h-7d, `members_only` default; public
+only while `flotila/hardening` item `public_shares` (cached 30 s, root_token
+now patched, not overwritten) is on, else 422 `public_shares_off`, and off
+again = sign-in again; `GET /s/{token}` through `s.open`: an html/template
+page under `pageCSP`, no-referrer, no-store; members = session/token with
+viewer in the project, else redirect `/?next=/s/<token>` (App.svelte
+allows it), others (2FA-blocked sessions, tokens a lockdown refuses) 404
+like revoked; views counted in memory, written CAS at most once a minute
+per replica (`countShareView`, flushed by the loop); revoke open in a
+lockdown (`lockdownOwnRoutes`); `GET /api/shares`
+own, `GET /api/projects/{p}/shares` admin, `DELETE /api/shares/{id}` maker
+or project admin; `share_created`/`share_revoked`; purge loop `shares`
+under a lease every 10 min (expired + orphaned data); removed with the
+project or app; Share buttons on Logs, a trace, Deploys and Errors
+(`ShareButton.svelte`), `ShareLinks.svelte` on Account and project
+settings `notify`, Hardening toggle, `flotila share logs|trace|deploy|
+error|list|revoke`; `store/shares.go`, `server/shares.go`,
+`cmd/flotila/share.go`, docs/guide/ui.md#share-links,
+docs/guide/hardening.md#share-links).
 
 What is planned next: the open GitHub issues.
 

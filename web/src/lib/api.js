@@ -853,6 +853,12 @@ export const api = {
   badges: (project) => req('GET', `/api/projects/${enc(project)}/badges`),
   createBadge: (project, body) => req('POST', `/api/projects/${enc(project)}/badges`, body),
   deleteBadge: (project, id) => req('DELETE', `/api/projects/${enc(project)}/badges/${enc(id)}`),
+  // Share links: a frozen, masked snapshot of logs, a trace, a deploy diff or an error group
+  // behind /s/<token> (shown once). {shares, public_allowed}.
+  createShare: (body) => req('POST', '/api/shares', body),
+  myShares: () => req('GET', '/api/shares'),
+  projectShares: (project) => req('GET', `/api/projects/${enc(project)}/shares`),
+  deleteShare: (id) => req('DELETE', `/api/shares/${enc(id)}`),
   // Uploaded TLS certificates (admin of the project): facts only, never the key.
   certificates: (project) => req('GET', `/api/projects/${enc(project)}/certificates`),
   uploadCertificate: (project, body) => req('POST', `/api/projects/${enc(project)}/certificates`, body),

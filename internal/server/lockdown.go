@@ -152,6 +152,7 @@ var lockdownOwnRoutes = map[string]bool{
 	"POST /api/me/inbox/read":              true,
 	"PUT /api/me/prefs":                    true,
 	"POST /api/announcements/{id}/dismiss": true,
+	"DELETE /api/shares/{id}":              true, // revoking a link that leaks
 }
 
 // credentialAllowed: the request's API or CI token is on allow_tokens.

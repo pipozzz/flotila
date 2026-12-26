@@ -29,6 +29,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `root_token_used` | the root token was used while [restricted to break-glass use](/guide/hardening#break-glass-only) (`detail`: the address, the first request and the reason; at most one a minute per address and reason on a replica) |
 | `announcement_created` | an admin (or a node maintenance window or upgrade) published an [announcement](/guide/ui#announcements) (`detail`: the level and title) |
 | `lockdown_enabled`, `lockdown_lifted` | an admin turned the [lockdown](/guide/hardening#lockdown) on or lifted it (`detail`: the scope, the reason, how long it lasted); sent to every notification channel |
+| `share_created`, `share_revoked` | a deployer made a [share link](/guide/ui#share-links) or someone revoked one: `name` the link's ID, the detail its kind, title, who may open it and its expiry |
 | `secret_rotated` | env keys of an app or env group got [new generated values](/guide/env#rotate-a-secret): `name` the app or group, the detail the keys (never values) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
 | `apps_domain_changed` | an admin set, changed or turned off the [apps domain](/guide/domains#the-apps-domain) (`detail`: the new domain) |
