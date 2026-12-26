@@ -53,6 +53,8 @@
   import { toast } from '../lib/toast.svelte.js'
   import ActionMenu from '../components/ActionMenu.svelte'
   import ShowAsCode from '../components/ShowAsCode.svelte'
+  import DbConnect from '../components/DbConnect.svelte'
+  import { connectKinds } from '../lib/connstrings.js'
 
   let { id, tab, note = '' } = $props()
   const sum = $derived(fleet.dbs.find((d) => d.id === id))
@@ -171,11 +173,16 @@
   // The header (#606): Back up now as the one primary action while backups
   // are on (else Edit), the rest in "⋯".
   let codeOpen = $state(false)
+  // Connect (#797): connection strings for clients and frameworks.
+  let connectOpen = $state(false)
+  let tempKey = $state(0)
+  const canConnect = $derived(can.deploy(id) && connectKinds.includes(sum?.kind ?? detail?.db?.kind))
   const canBackup = $derived(can.deploy(id) && !k.noBackup && !!detail?.db?.backup)
   const menu = $derived([
     can.deploy(id) && canBackup && { label: 'Edit settings', icon: 'settings', href: href.editDB(id) },
     !k.noBackup && { label: detail?.db?.backup ? 'Snapshots and restore' : 'Backups', icon: 'shield', href: href.db(id, 'backups') },
     tabs.some((t) => t.key === 'console') && { label: 'Query console', icon: 'code', href: href.db(id, 'console') },
+    canConnect && { label: 'Connect…', icon: 'link', dialog: true, title: 'Connection strings for clients and frameworks', onclick: () => (connectOpen = true) },
     { label: 'Copy the proxy command', icon: 'terminal', title: proxyCmd, onclick: () => navigator.clipboard?.writeText(proxyCmd).then(() => toast('Copied: ' + proxyCmd), () => toast('Could not copy', 'bad')) },
     can.deploy(id) && { label: 'Show as code…', icon: 'code', dialog: true, title: 'flotila.yaml, CLI, curl and Terraform for this database', onclick: () => (codeOpen = true) },
     { label: 'Copy the ID', icon: 'copy', title: id, onclick: () => navigator.clipboard?.writeText(id).then(() => toast('Copied ' + id), () => toast('Could not copy', 'bad')) },
@@ -216,6 +223,7 @@
         {:else if can.deploy(id)}<a class="btn-outline" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
         <ActionMenu label="More actions for {sum?.name ?? ids.name}" items={menu} />
         <ShowAsCode kind="database" {id} button={false} bind:open={codeOpen} />
+        <DbConnect {id} kind={sum?.kind ?? detail?.db?.kind} pooler={!!detail?.db?.pooler} {creds} bind:open={connectOpen} onmade={() => tempKey++} />
       </div>
     </div>
   </div>
@@ -383,7 +391,10 @@
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">
             <h2 id="h-conn" class="text-[14px] font-semibold">Connection</h2>
+            <div class="flex items-center gap-1">
+            {#if canConnect}<button type="button" class="btn-outline h-7 text-[12px]" aria-haspopup="dialog" aria-expanded={connectOpen} onclick={() => (connectOpen = true)}><Icon name="link" class="size-3.5" />Connect…</button>{/if}
             {#if creds}<button bind:this={revealBtn} type="button" class="btn-ghost h-7 text-[12px]" aria-pressed={reveal} onclick={() => (reveal = !reveal)}><Icon name="eye" class="size-3.5" />{reveal ? 'Hide' : 'Reveal'}</button>{/if}
+            </div>
           </div>
           {#if creds}
             <dl class="mt-3 space-y-2 text-[13px]">
@@ -417,7 +428,7 @@
         <DbUsers db={id} />
         {#if (sum?.kind ?? detail?.db?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
         {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}<DbParams {id} />{/if}
-        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}<TempCredentials db={id} />{/if}
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
         <section class="card p-5" aria-labelledby="h-bk">
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
           {#if k.noBackup}
