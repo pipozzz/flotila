@@ -2,6 +2,7 @@
   // The in-app inbox as a page (#/inbox): everything the header's bell
   // lists, with older events on demand.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import InboxList from '../components/InboxList.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import EmptyState from '../components/EmptyState.svelte'
@@ -26,7 +27,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Inbox</span>
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
-    <h1 class="flex-1 text-[26px] font-semibold tracking-tight">Inbox</h1>
+    <div class="flex items-center gap-1.5 flex-1">
+      <h1 class="text-[26px] font-semibold tracking-tight">Inbox</h1>
+      <HelpLink key="page.inbox" />
+    </div>
     <button type="button" class="btn-outline" onclick={allRead} disabled={!inbox.unread}><Icon name="check" class="size-3.5" />Mark all read</button>
   </div>
   <p class="mt-1 text-[13.5px] text-muted">

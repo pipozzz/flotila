@@ -5,6 +5,7 @@
   // names below example.com and is proven at example.com.
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Field from './form/Field.svelte'
   import Copy from './Copy.svelte'
   import ManagedDNS from './ManagedDNS.svelte'
@@ -60,8 +61,11 @@
   <div class="flex items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="globe" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <h2 id="h-domains" class="flex flex-wrap items-center gap-2 text-[15px] font-semibold">Domains
-        {#if data}<span class="chip !text-[11px] {on ? 'bg-ok/10 text-ok' : ''}">{on ? 'verification required' : 'verification off'}</span>{/if}</h2>
+      <div class="flex flex-wrap items-center gap-x-1 gap-y-1">
+        <h2 id="h-domains" class="text-[15px] font-semibold">Domains</h2>
+        <HelpLink key="card.domains" />
+        {#if data}<span class="chip ml-1 !text-[11px] {on ? 'bg-ok/10 text-ok' : ''}">{on ? 'verification required' : 'verification off'}</span>{/if}
+      </div>
       <p class="mt-0.5 text-[13px] text-muted">Prove a domain with a TXT record and this project's apps may use it; no other project can.
         <span class="mono">*.example.com</span> covers every name below <span class="mono">example.com</span> and is proven at the apex.
         {#if data && !on}Verification is off in this cluster: apps may use any domain (an admin turns it on on the Edge page).{/if}

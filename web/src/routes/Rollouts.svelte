@@ -3,6 +3,7 @@
   // refreshes every 3 s while one is running or paused.
   import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import { api } from '../lib/api.js'
@@ -32,7 +33,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Rollouts</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Rollouts</h1>
+        <HelpLink key="page.rollouts" />
+      </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">One change for many apps at once, e.g. a new image for every app labelled <code class="mono">template=ghost</code>. It goes batch by batch and stops at the first failure.</p>
     </div>
     {#if can.deployAny()}

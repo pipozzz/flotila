@@ -5,6 +5,7 @@
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -107,7 +108,10 @@
     <a href={href.watches()} class="hover:text-ink">Watches</a><Icon name="chevron" class="size-3 text-faint" />
     {#if editing}<a href={href.watch(id)} class="hover:text-ink">{id}</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Edit</span>{:else}<span class="text-ink">New</span>{/if}
   </nav>
-  <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New watch'}</h1>
+  <div class="flex items-center gap-1.5 mt-2">
+    <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New watch'}</h1>
+    <HelpLink key="page.watches" />
+  </div>
   <p class="mt-1 max-w-2xl text-muted">Checks the registry for newer tags of each matching app's image. Apps on <span class="mono">latest</span>, a digest or a Git build are skipped.</p>
   <DraftBanner {draft} kind="watch" />
 

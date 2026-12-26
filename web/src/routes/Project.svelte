@@ -46,6 +46,7 @@
   import GitOps from '../components/GitOps.svelte'
   import SealedValues from '../components/SealedValues.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import PinButton from '../components/PinButton.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -328,6 +329,7 @@
     <div>
       <div class="flex items-center gap-2">
         <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{project}</h1>
+        <HelpLink key="page.project" />
         <PinButton type="project" id={project} title={project} label="project {project}" />
       </div>
       <p class="text-[13px] text-muted">Project settings</p>
@@ -495,7 +497,10 @@
             <div class="flex items-start gap-4">
               <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
               <div class="min-w-0 flex-1">
-                <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
+                <div class="flex items-center gap-1">
+                  <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
+                  <HelpLink key="card.previews" />
+                </div>
                 <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes. Pushed branches matching the patterns below get <code class="mono">br-&lt;branch&gt;</code> the same way, torn down when the branch is deleted.</p>
               </div>
               <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />

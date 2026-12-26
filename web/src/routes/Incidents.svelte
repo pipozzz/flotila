@@ -3,6 +3,7 @@
   // 25 to a page, and MTTA/MTTR per project over 30 or 90 days. A row
   // opens the incident's page (timeline, notes, postmortem).
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import { api } from '../lib/api.js'
@@ -71,7 +72,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Incidents</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Incidents</h1>
+        <HelpLink key="page.incidents" />
+      </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">What the <a class="text-accent hover:underline" href={href.oncall()}>on-call</a> escalations went through: each incident's timeline, the responders' notes and its postmortem, and how fast incidents get acknowledged and resolved.</p>
     </div>
   </div>

@@ -3,6 +3,7 @@
   // lasts, deployers' changes in its environments are refused, or wait for
   // an approval in a protected environment; admins override explicitly.
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Field from './form/Field.svelte'
   import Choice from './form/Choice.svelte'
   import { windowText, untilText, durationRe } from '../lib/freeze.js'
@@ -62,7 +63,10 @@
   <div class="flex items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="lock" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <h2 id="h-freeze" class="text-[15px] font-semibold">Deploy freezes</h2>
+      <div class="flex items-center gap-1">
+        <h2 id="h-freeze" class="text-[15px] font-semibold">Deploy freezes</h2>
+        <HelpLink key="card.freezes" />
+      </div>
       <p class="mt-0.5 text-[13px] text-muted">Windows when nothing ships: a weekend, a launch, the holidays. While one lasts, a deployer's change in its environments is refused (in a protected environment it waits for an approval, which only admins give then); rollouts and watches wait before their next batch and pushed builds deploy when it ends. Admins override it explicitly, and the audit log records it.</p>
     </div>
     {#if !open}<button type="button" class="btn-outline h-8 shrink-0" onclick={() => (open = true)}><Icon name="plus" class="size-3.5" />Add window</button>{/if}

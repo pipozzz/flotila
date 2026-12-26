@@ -8,6 +8,7 @@
   // (admins), the database and the app; the app's first build starts.
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Copy from '../components/Copy.svelte'
   import Field from '../components/form/Field.svelte'
   import Skeleton from '../components/Skeleton.svelte'
@@ -144,7 +145,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <span class="text-ink" aria-current="page">Deploy a repository</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Deploy a repository</h1>
+  <div class="flex items-center gap-1.5 mt-3">
+    <h1 class="text-[26px] font-semibold tracking-tight">Deploy a repository</h1>
+    <HelpLink key="page.deployRepo" />
+  </div>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">flotila reads the repository's files (nothing from it runs here) and works out how to build and run it: its Dockerfile or Railpack, the port, a database the code expects. A <span class="mono">flotila.yaml</span> next to the code wins.</p>
 
   <form class="card mt-6 p-4" onsubmit={detect} novalidate>

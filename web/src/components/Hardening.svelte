@@ -10,6 +10,7 @@
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Modal from './Modal.svelte'
 
   let view = $state(null)
@@ -77,7 +78,10 @@
 </script>
 
 <section class="mt-10" aria-labelledby="h-hardening">
-  <h2 id="h-hardening" class="text-[18px] font-semibold tracking-tight">Hardening</h2>
+  <div class="flex items-center gap-1">
+    <h2 id="h-hardening" class="text-[18px] font-semibold tracking-tight">Hardening</h2>
+    <HelpLink key="card.hardening" />
+  </div>
   <p class="mt-1 text-[13px] text-muted">Limit the root token (<code>FLOTILA_TOKEN</code>) to emergencies and keep the admin UI off the open internet. <a class="text-accent hover:underline" href="https://flotila.dev/guide/hardening" target="_blank" rel="noreferrer">Production checklist</a></p>
   {#if error}<ErrorState {error} retry={load} what="the hardening settings" compact={!!view} class="mt-4" />{/if}
   {#if !view && !error}<Skeleton rows={3} h="h-14" class="mt-4" />{/if}

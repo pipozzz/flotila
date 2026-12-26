@@ -5,6 +5,7 @@
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Field from '../components/form/Field.svelte'
   import Stepper from '../components/form/Stepper.svelte'
   import Toggle from '../components/form/Toggle.svelte'
@@ -176,7 +177,10 @@
     <a href={href.groups()} class="hover:text-ink">Autoscaling</a><Icon name="chevron" class="size-3 text-faint" />
     {#if editing}<a href={href.group(id)} class="hover:text-ink">{id}</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Edit</span>{:else}<span class="text-ink">New</span>{/if}
   </nav>
-  <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New autoscaling group'}</h1>
+  <div class="flex items-center gap-1.5 mt-2">
+    <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New autoscaling group'}</h1>
+    <HelpLink key="page.autoscaling" />
+  </div>
   <p class="mt-1 max-w-2xl text-muted">New servers join the cluster on their own: their user data runs <span class="mono">bootstrap.sh --join</span> as a client of the pool. The cluster must have been bootstrapped with TLS (bootstrap.sh v0.3.0 or newer on the first node).</p>
 
   {#if loading}

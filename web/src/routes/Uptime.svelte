@@ -4,6 +4,7 @@
   // pages built from them.
   import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -72,7 +73,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Uptime</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Uptime</h1>
+        <HelpLink key="page.uptime" />
+      </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The control plane, or every edge node, requests a URL or opens a TCP connection on a schedule and keeps 90 days of results. Failing checks raise the <b class="font-medium">Check down</b> alert; status pages show them to your users.</p>
     </div>
     {#if can.deployAny()}<button type="button" class="btn-primary" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}

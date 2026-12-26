@@ -2,6 +2,7 @@
   // Users (admin): role, project scope, roles in single projects
   // (bindings), password, API tokens, delete; invites and teams below.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -144,7 +145,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Users</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Users</h1>
+        <HelpLink key="page.users" />
+      </div>
       <p class="mt-1 text-[13.5px] text-muted">Who can sign in, what they may do, and which projects they see.</p>
     </div>
     {#if (users?.length ?? 0) > 5}

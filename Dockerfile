@@ -6,6 +6,11 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# The command palette's docs index and the check of web/src/lib/help.js
+# (web/docs-index.js) read the docs pages.
+COPY docs/guide /src/docs/guide
+COPY docs/reference /src/docs/reference
+COPY DESIGN.md /src/DESIGN.md
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build

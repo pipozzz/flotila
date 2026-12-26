@@ -2069,6 +2069,17 @@ the pool's biggest node), a guardrail policy's `capacity: true` refuses
 pools; Capacity card on the Cluster page, policy form toggle, Terraform
 `policies.capacity`; `app/capacity.go`, `server/capacity.go`,
 `ClusterCapacity.svelte`, docs/guide/cluster.md#capacity).
+contextual help (#798: a "?" `HelpLink.svelte` beside page titles, card
+headings, form sections (FormGroup `help`) and the app form's trickiest
+settings opens flotila.dev in a new tab, `aria-label` "Help: <topic>";
+one table `web/src/lib/help.js` of `{topic, doc: 'guide/page#anchor'}`;
+the UI build (`vite.config.js` with `web/docs-index.js`) fails on a page
+or anchor missing from docs/ (VitePress slugs, `{#id}`, `-1` repeats) or
+a key the Svelte files use missing from the table; the command palette's Docs group
+searches an index of docs/guide and docs/reference titles, headings and
+first sentences built into the chunk `virtual:docs-index`, loaded on the
+first open (empty without docs/; the Dockerfile copies them);
+`test/ui/help.test.mjs`, docs/guide/ui.md#help-and-docs-search).
 
 What is planned next: the open GitHub issues.
 

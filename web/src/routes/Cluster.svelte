@@ -4,6 +4,7 @@
   // servers' health, drain / eligibility, a join command for new client
   // nodes, and removing nodes that are gone.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -95,7 +96,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Cluster</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Cluster</h1>
+        <HelpLink key="page.cluster" />
+      </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The machines flotila runs on: Nomad servers keep the state (a majority must be up), every node runs apps, edge nodes take the traffic. Drain a node before maintenance; its apps move to the others.</p>
     </div>
     <a class="btn-ghost border border-line" href={href.groups()}><Icon name="cpu" class="size-3.5" />Autoscaling</a>

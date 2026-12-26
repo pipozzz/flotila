@@ -4,6 +4,7 @@
   // what it routes, its settings, and Edge DNS, the unknown-app page and
   // CrowdSec.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
@@ -66,7 +67,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Edge</span>
   </nav>
   <div class="mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Edge</h1>
+    <div class="flex items-center gap-1.5">
+      <h1 class="text-[26px] font-semibold tracking-tight">Edge</h1>
+      <HelpLink key="page.edge" />
+    </div>
     <p class="mt-1 text-[13.5px] text-muted">Caddy on the edge nodes takes the traffic for every domain, gets the TLS certificates and routes to the apps. It keeps working when the control plane is down.</p>
   </div>
   {#if error && edge}<ErrorState {error} retry={load} what="the edge" compact class="mt-4" />{/if}

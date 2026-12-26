@@ -3,6 +3,7 @@
   // ones set in its params with the value the running server reports, the
   // ones flotila manages, and the rest of the allow list on request.
   import ErrorState from './ErrorState.svelte'
+  import HelpLink from './HelpLink.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -24,7 +25,10 @@
 
 <section class="card overflow-hidden {cls}" aria-labelledby="h-params">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
-    <h2 id="h-params" class="mr-auto text-[14px] font-semibold">Configuration parameters</h2>
+    <div class="flex items-center gap-1 mr-auto">
+      <h2 id="h-params" class="text-[14px] font-semibold">Configuration parameters</h2>
+      <HelpLink key="db.params" />
+    </div>
     {#if can.deploy(id)}<a class="text-[12.5px] text-accent hover:underline" href={href.editDB(id)}>Change</a>{/if}
   </div>
   {#if error}

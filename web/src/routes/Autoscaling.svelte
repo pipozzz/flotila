@@ -3,6 +3,7 @@
   // between min and max with Hetzner Cloud servers or DigitalOcean droplets.
   import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -43,7 +44,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Cluster autoscaling</h1>
+        <HelpLink key="page.autoscaling" />
+      </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Each group keeps a Nomad node pool between a minimum and a maximum number of nodes. It adds a Hetzner Cloud server or a DigitalOcean droplet when the pool runs out of room and removes servers it made when they sit idle. Nodes you added yourself are never removed.</p>
     </div>
     <a class="btn-primary" href={href.newGroup()}><Icon name="plus" class="size-3.5" />New group</a>

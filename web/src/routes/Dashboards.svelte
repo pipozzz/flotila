@@ -13,6 +13,7 @@
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import PinButton from '../components/PinButton.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
@@ -247,6 +248,7 @@
       </nav>
       <div class="mt-1.5 flex min-w-0 items-center gap-2">
         <h1 class="truncate text-[28px] font-semibold leading-tight tracking-tight" title={editing ? draft.title : dash?.title}>{editing ? draft.title : dash?.title ?? 'Dashboards'}</h1>
+        <HelpLink key="page.dashboards" />
         {#if dash?.id && !editing}<PinButton type="dashboard" id="{project}/{dash.id}" title={dash.title} label="dashboard {dash.title}" />{/if}
       </div>
       {#if (editing ? draft.description : dash?.description)}<p class="mt-1 max-w-3xl text-muted">{editing ? draft.description : dash.description}</p>{/if}

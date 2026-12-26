@@ -2,6 +2,7 @@
   // Image watches: newer tags for labelled apps, reported or rolled out.
   import EmptyState from '../components/EmptyState.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import { api } from '../lib/api.js'
@@ -29,7 +30,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Image watches</h1>
+      <div class="flex items-center gap-1.5">
+        <h1 class="text-[26px] font-semibold tracking-tight">Image watches</h1>
+        <HelpLink key="page.watches" />
+      </div>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Look for newer tags of the images of labelled apps, then tell you or roll them out in batches. Only tags of the same shape count, by the policy you pick.</p>
     </div>
     {#if can.deployAny()}<a class="btn-primary" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}

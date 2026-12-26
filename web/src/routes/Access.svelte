@@ -4,6 +4,7 @@
   // elevations in force with revoke, and the history.
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import { api } from '../lib/api.js'
@@ -70,7 +71,10 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Access</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Just-in-time access</h1>
+  <div class="flex items-center gap-1.5 mt-3">
+    <h1 class="text-[26px] font-semibold tracking-tight">Just-in-time access</h1>
+    <HelpLink key="page.access" />
+  </div>
   <p class="mt-1 max-w-3xl text-[13.5px] text-muted">
     Ask for a higher role in a project for a few hours, with a reason. An admin of the project (or its approvers team) approves it, and the role ends by itself.
     Nobody approves their own request; break glass, where a project allows it, is in force at once and notified.

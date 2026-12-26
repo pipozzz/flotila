@@ -5,6 +5,7 @@
   // agent. DESIGN.md "Network isolation between projects".
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Modal from './Modal.svelte'
   import Skeleton from './Skeleton.svelte'
   import { api } from '../lib/api.js'
@@ -59,7 +60,10 @@
 
 <section class="card mt-4 overflow-x-auto" aria-labelledby="h-netiso">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
-    <h2 id="h-netiso" class="flex items-center gap-2 text-[14px] font-semibold"><Icon name="shield" class="size-4 text-muted" />Network isolation</h2>
+    <div class="flex items-center gap-1">
+      <h2 id="h-netiso" class="flex items-center gap-2 text-[14px] font-semibold"><Icon name="shield" class="size-4 text-muted" />Network isolation</h2>
+      <HelpLink key="card.networkIsolation" />
+    </div>
     <span class="mr-auto text-[12px] text-faint">
       {#if v?.changed_at}<span title={new Date(v.changed_at).toLocaleString()}>Changed {ago(v.changed_at)}{v.changed_by ? ` by ${v.changed_by}` : ''}</span>{/if}
       {#if on && v?.rules?.generated} · rules of {ago(v.rules.generated)}{/if}

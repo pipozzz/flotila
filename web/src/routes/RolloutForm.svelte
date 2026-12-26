@@ -4,6 +4,7 @@
   // how fast (canary, batches, pause, backup). "Preview targets" asks the
   // server for a dry run; "Start" is enabled only for the previewed settings.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -134,7 +135,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     <a href={href.rollouts()} class="hover:text-ink">Rollouts</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">New</span>
   </nav>
-  <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">New rollout</h1>
+  <div class="flex items-center gap-1.5 mt-2">
+    <h1 class="text-[28px] font-semibold leading-tight tracking-tight">New rollout</h1>
+    <HelpLink key="page.rollouts" />
+  </div>
   <p class="mt-1 max-w-2xl text-muted">Apply one change to many apps. A canary goes first, then the rest in batches; the first failure stops everything and puts that app back.</p>
   <DraftBanner {draft} kind="rollout" />
 
