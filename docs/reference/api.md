@@ -1985,6 +1985,11 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  matrix ("url" homeserver: https, or http on a private address, "chat":
                                  room ID !…:server, "token": access token); opsgenie ("token": API
                                  integration key, "region": "us" (default) | "eu"; omitted keeps it).
+                                 slack interactivity: "signing_secret" (the Slack app's; buttons on
+                                 approvals and on-call pages), "bot_token" (xoxb-, users:read.email)
+                                 and "email_match" (SSO email matching), both secrets write-only,
+                                 "remove_interactivity": true drops them; GET shows "interactive",
+                                 "interaction_path" (/hooks/slack/{name}), "has_bot_token", "email_match"
                                  url (except ntfy's, gotify's and matrix's), token and password are write-only: omitted keeps them
                                  "templates": {"default"|<event>: "text/template"} message templates (up to 20, 4 KiB
                                  each, 40 KiB together JSON-encoded, checked against sample data: 422 with the line); omitted keeps them, {} removes
@@ -2230,6 +2235,24 @@ PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"ap
                                  [Pinned items](/guide/ui#pinned-and-recent-items),
                                  [List views](/guide/ui#list-views) and
                                  [Appearance](/guide/ui#appearance)
+POST   /hooks/slack/{channel}  no sign-in: a Slack app's interactions (block_actions: Approve,
+                                 Reject, Acknowledge) and slash command (/flotila link CODE|unlink|
+                                 whoami), checked with the channel's signing secret (v0 HMAC,
+                                 timestamp within 5 minutes; 401 otherwise, also for a channel
+                                 without one); the action runs as the linked user via "slack" through
+                                 /api/approvals/{id}/approve|reject or
+                                 /api/oncall/incidents/{id}/ack, the result sent to response_url
+                                 (hooks.slack.com only). See
+                                 [Slack buttons](/guide/notifications#slack-buttons)
+GET    /api/me/slack           the caller's Slack links {"links":[{"id","team","slack_user",
+                                 "slack_name","via":"code"|"sso_email","linked"}],"channels":[names
+                                 of slack channels with buttons]}
+POST   /api/me/slack/code      a one-time link code (10 minutes, single use) → 201 {"code",
+                                 "expires","command":"/flotila link CODE"}; browser sessions
+                                 only (403 for API tokens and MCP), step-up re-authentication;
+                                 422 for the install token
+DELETE /api/me/slack/links/{id}  removes one of the caller's links (id <team>-<user>); event
+                                 slack_unlinked
 GET    /ack/{token}            public: the incident with an Acknowledge button (the link in
                                  on-call messages)
 POST   /ack/{token}            acknowledges it; see

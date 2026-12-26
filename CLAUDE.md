@@ -2189,6 +2189,29 @@ statement texts); Saved queries sidebar + Save query dialog + Download CSV,
 `server/sqlqueries.go`, `server/sqlparams.go`, `store/sqlqueries.go`,
 `SaveQuery.svelte`, `lib/sqlqueries.js`,
 docs/guide/database-insights.md#saved-queries).
+approve and acknowledge from Slack (#837: a slack channel's write-only
+`signing_secret` puts Block Kit Approve/Reject buttons on
+`approval_requested`/`approval_partial` (`event.approval` while pending)
+and Acknowledge on on-call pages to it (`event.ackable`); `POST
+/hooks/slack/{channel}` (`s.open`) checks the v0 HMAC over
+`v0:<ts>:<body>` with `hmac.Equal`, the timestamp within 5 min and each
+signature once per replica; Slack team + user ID map to a flotila user by
+a link in `flotila/slack-links/<team>-<user>`: a one-time code (10 min,
+by its hash in `flotila/slack-codes/`, CAS delete, 5 wrong per Slack user
+in 15 min) from `POST /api/me/slack/code` (browser sessions only, re-auth) typed as `/flotila
+link CODE` (same URL as a slash command; `unlink`, `whoami`), or with
+`email_match` + `bot_token` the Slack user's confirmed email equal to
+exactly one enabled user's SSO email (auth.test's workspace only, users.info);
+links keep the user's `Gen` (a sign-in reset ends them) and the 2FA
+policy's block refuses them; the action goes through
+the mux as `identityFor(u, "slack")` via `hookIDKey` (need(): roles,
+lockdown pauses it, archives, audit `via slack`; approve(): never the
+requester, required approvals, freezes); the result replaces the buttons
+through `response_url`, only `hooks.slack.com`, refusals ephemeral;
+`slack_linked`/`slack_unlinked` events, links removed with the user;
+Account page Slack card, channel form Buttons section + chip; Mattermost
+not yet; `server/slack.go`, `store/slacklinks.go`, `SlackLink.svelte`,
+docs/guide/notifications.md#slack-buttons).
 CLI self-update (#831: `flotila upgrade` (alias `self-update`) installs
 `cli.recommended` of `GET /api/system` (the control plane's release, `min`
 its minor's .0, absent on non-release builds; `server/cliversions.go`),

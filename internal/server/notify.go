@@ -69,7 +69,11 @@ type event struct {
 	files    []mailFile // email: attachments (cost reports)
 	silenced bool       // recorded, not sent
 	custom   string     // the text from the channel's template (notifytemplates.go)
-	link     string     // a link to the event in the UI, for templates
+	// Buttons in Slack messages (slack.go): the pending approval to
+	// approve or reject, an incident still to acknowledge (Incident).
+	approval string
+	ackable  bool
+	link     string // a link to the event in the UI, for templates
 }
 
 // text is the message: the channel's template's output, or the built-in
@@ -147,7 +151,7 @@ func deliver(c *store.Channel, e event) error {
 	case "email":
 		return sendMail(c, e)
 	case "slack":
-		target, payload = c.URL, map[string]string{"text": e.text()}
+		target, payload = c.URL, slackMessage(c, e)
 	case "discord":
 		// Discord refuses content over 2000 characters, Telegram text
 		// over 4096 (UTF-16 units; a template may write up to 8 KiB).
@@ -602,6 +606,12 @@ type channelView struct {
 	HasToken bool `json:"has_token,omitempty"`
 	// Templates: message templates by event kind or "default".
 	Templates map[string]string `json:"templates,omitempty"`
+	// slack: buttons (a signing secret is set), the path of the Slack
+	// app's Interactivity Request URL, SSO email matching (slack.go).
+	Interactive     bool   `json:"interactive,omitempty"`
+	InteractionPath string `json:"interaction_path,omitempty"`
+	HasBotToken     bool   `json:"has_bot_token,omitempty"`
+	EmailMatch      bool   `json:"email_match,omitempty"`
 }
 
 func viewChannel(c *store.Channel) channelView {
@@ -629,6 +639,14 @@ func viewChannel(c *store.Channel) channelView {
 	case "opsgenie":
 		v.Region, v.HasToken = c.Region, c.Token != ""
 		v.Target = "Opsgenie Alert API (" + strings.ToUpper(c.Region) + ")"
+	case "slack":
+		if u, err := url.Parse(c.URL); err == nil {
+			v.Target = u.Host
+		}
+		if c.SigningSecret != "" {
+			v.Interactive, v.InteractionPath = true, "/hooks/slack/"+c.Name
+		}
+		v.HasBotToken, v.EmailMatch = c.BotToken != "", c.EmailMatch
 	default:
 		if u, err := url.Parse(c.URL); err == nil {
 			v.Target = u.Host
@@ -655,11 +673,17 @@ func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request) {
 // {} removes them.
 func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	var c store.Channel
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8192+tmplMaxCount*tmplMaxBytes)).Decode(&c); err != nil {
+	var in struct {
+		store.Channel
+		// RemoveInteractivity: drop a slack channel's signing secret and
+		// bot token (they are write-only: omitted keeps them).
+		RemoveInteractivity bool `json:"remove_interactivity"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192+tmplMaxCount*tmplMaxBytes)).Decode(&in); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
+	c := in.Channel
 	keepTemplates := c.Templates == nil
 	c.Name = name
 	if !chanNameRe.MatchString(name) {
@@ -680,6 +704,15 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		if c.Region == "" {
 			c.Region = old.Region
 		}
+		if c.SigningSecret == "" {
+			c.SigningSecret = old.SigningSecret
+		}
+		if c.BotToken == "" {
+			c.BotToken = old.BotToken
+		}
+	}
+	if in.RemoveInteractivity {
+		c.SigningSecret, c.BotToken, c.EmailMatch = "", "", false
 	}
 	// Templates are text, not tied to the kind: kept on a kind change too
 	// (checked again below in the new kind's format).
@@ -704,6 +737,12 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		c.Token, c.Chat, c.Topic = "", "", ""
 		clearMail(&c)
+		if c.Kind == "slack" {
+			if err := checkSlackInteractivity(&c); err != nil {
+				httpErr(w, 422, err)
+				return
+			}
+		}
 	case "telegram":
 		if !regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`).MatchString(c.Token) || c.Chat == "" {
 			httpErr(w, 422, errors.New("telegram needs token (from @BotFather) and chat (chat id)"))
@@ -719,6 +758,9 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 	default:
 		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty, mattermost, googlechat, gotify, pushover, matrix, opsgenie"))
 		return
+	}
+	if c.Kind != "slack" {
+		c.SigningSecret, c.BotToken, c.EmailMatch = "", "", false
 	}
 	if err := checkChannelTarget(&c); err != nil {
 		httpErr(w, 422, err)

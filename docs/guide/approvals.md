@@ -148,6 +148,15 @@ when they may still approve. The [project digest](/guide/notifications#digests)
 counts the waiting changes and lists the partly approved ones with the
 approvers' names.
 
+A Slack channel with a signing secret puts **Approve** and **Reject**
+buttons on `approval_requested` and `approval_partial` messages. A click
+runs as the flotila user the Slack account is linked to, through the same
+route as the UI: the same roles and approvers team, never the one who
+asked, the required count (a partial approval keeps the buttons for the
+next approver), freezes, lockdowns and archives, and the audit log shows
+`via slack`. A change that is stale needs the UI (review and force). See
+[Slack buttons](/guide/notifications#slack-buttons).
+
 ## Terminals in protected environments
 
 A project's `terminal.require_approval` extends protection to sessions:

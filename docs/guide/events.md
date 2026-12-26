@@ -35,6 +35,8 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `hardening_changed` | an admin changed the root token's mode or the [admin allowlist](/guide/hardening#admin-ui-access) (`detail`: the new settings) |
 | `network_isolation_changed` | an admin changed the [network isolation](/guide/network-isolation) mode or its trusted jobs (`detail`: what changed) |
 | `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |
+| `slack_linked` | a Slack user was [linked](/guide/notifications#slack-buttons) to a flotila user (by a code or a matching SSO email): `name` and `user` the flotila user, the detail the Slack user, workspace and channel |
+| `slack_unlinked` | a Slack link was removed (from the Account page or with `/flotila unlink`) |
 | `cli_login` | someone approved a [browser login of the CLI](/guide/cli#browser-login): `name` and `user` the account the API token is for, the detail names the computer, address and expiry |
 | `secret_in_logs` | an app printed the value of a secret env key and flotila [masked it](/guide/logs#masked-secrets): once per app, key and day; `name` the app, the detail names the key (never the value) and where it was seen |
 | `token_expiring`, `token_expired` | an API token [expires](/guide/sign-in#token-expiry) in 7 days or a day, or expired (`user`: its owner) |

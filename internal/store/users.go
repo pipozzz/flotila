@@ -327,6 +327,15 @@ type Channel struct {
 	// Templates: message templates (text/template) by event kind or
 	// "default" (server/notifytemplates.go).
 	Templates map[string]string `json:"templates,omitempty"`
+	// slack: interactivity (server/slack.go). SigningSecret, the Slack
+	// app's, verifies its requests to /hooks/slack/<channel>; messages of
+	// approvals and on-call pages then carry buttons. With EmailMatch and
+	// BotToken (scope users:read.email), a Slack user not linked yet whose
+	// confirmed email is one flotila user's SSO email acts as that user.
+	// Both secrets are write-only.
+	SigningSecret string `json:"signing_secret,omitempty"`
+	BotToken      string `json:"bot_token,omitempty"`
+	EmailMatch    bool   `json:"email_match,omitempty"`
 	// Contact: a user's own contact method made into a channel (never
 	// stored): sent under the "contacts" outbound policy.
 	Contact bool `json:"-"`

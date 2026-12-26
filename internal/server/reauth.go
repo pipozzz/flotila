@@ -54,6 +54,7 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"POST /api/me/passkeys/options":                  nil,
 	"POST /api/me/passkeys":                          nil,
 	"DELETE /api/me/passkeys/{id}":                   nil,
+	"POST /api/me/slack/code":                        nil, // a Slack account acting as the caller
 	"DELETE /api/users/{name}/passkeys":              nil,
 	"PUT /api/projects/{project}/ci-trust/{name}":    nil,
 	"DELETE /api/projects/{project}/ci-trust/{name}": nil,

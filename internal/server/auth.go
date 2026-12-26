@@ -1036,6 +1036,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteSQLQueries(store.SQLQueryPath("", name)); err != nil {
 		slog.Warn("users: saved queries not removed", "user", name, "err", err)
 	}
+	if err := s.store.DeleteSlackLinksOf(name); err != nil {
+		slog.Warn("users: Slack links not removed", "user", name, "err", err)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

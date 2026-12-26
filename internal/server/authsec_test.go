@@ -320,7 +320,7 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		"POST /api/import/render": true, "POST /api/import/kubernetes": true, "POST /api/import/dotenv": true, "POST /api/projects/{project}/signatures/verify": true,
 		"POST /api/apps/{name}/template": true, "POST /api/projects/{project}/log-exclusions/preview": true,
 		"PUT /api/me/password": true, "PUT /api/me/contacts": true, "POST /api/me/contacts/test": true, "PUT /api/me/notifications": true, "POST /api/me/inbox/read": true, "PUT /api/me/prefs": true,
-		"POST /api/me/oncall/calendar": true, "DELETE /api/me/oncall/calendar": true, "POST /api/me/tokens": true,
+		"POST /api/me/oncall/calendar": true, "DELETE /api/me/oncall/calendar": true, "POST /api/me/slack/code": true, "DELETE /api/me/slack/links/{id}": true, "POST /api/me/tokens": true,
 		"DELETE /api/me/tokens/{id}": true, "PATCH /api/me/tokens/{id}": true, "POST /api/me/totp": true,
 		"POST /api/me/totp/confirm": true, "POST /api/me/totp/recovery": true, "DELETE /api/me/totp": true,
 		"POST /api/me/passkeys/options": true, "POST /api/me/passkeys": true, "PATCH /api/me/passkeys/{id}": true,

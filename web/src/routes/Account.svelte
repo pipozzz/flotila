@@ -14,6 +14,7 @@
   import OpenApiDownload from '../components/OpenApiDownload.svelte'
   import Contacts from '../components/Contacts.svelte'
   import OncallCalendar from '../components/OncallCalendar.svelte'
+  import SlackLink from '../components/SlackLink.svelte'
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
   import DesktopNotify from '../components/DesktopNotify.svelte'
   import Appearance from '../components/Appearance.svelte'
@@ -122,6 +123,7 @@
   {#if hasAccount}
     <Contacts />
     <OncallCalendar />
+    <SlackLink />
     <NotifyPrefs />
     <DesktopNotify />
   {/if}

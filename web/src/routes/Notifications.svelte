@@ -10,6 +10,7 @@
   import Choice from '../components/form/Choice.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Alerts from '../components/Alerts.svelte'
+  import Copy from '../components/Copy.svelte'
   import NotifyTemplates from '../components/NotifyTemplates.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
@@ -90,17 +91,21 @@
     ...(ed.kind === 'email' && !ed.to.length ? { to: 'At least one address.' } : {}),
     ...(ed.kind === 'telegram' && (ed.isNew || ed.token) && !ed.token.trim() ? { token: 'The bot token from @BotFather.' } : {}),
     ...(ed.kind === 'telegram' && !ed.chat.trim() ? { chat: 'The chat ID, e.g. -1001234567890.' } : {}),
+    ...(ed.kind === 'slack' && ed.secret && !/^[A-Za-z0-9]{16,128}$/.test(ed.secret.trim()) ? { secret: 'The app\'s signing secret: letters and digits.' } : {}),
+    ...(ed.kind === 'slack' && ed.botToken && !/^xoxb-[A-Za-z0-9-]{10,250}$/.test(ed.botToken.trim()) ? { botToken: 'A bot token: xoxb-…' } : {}),
+    ...(ed.kind === 'slack' && ed.emailMatch && !(ed.botToken || ed.hasBotToken) ? { botToken: 'Matching SSO emails needs the bot token.' } : {}),
+    ...(ed.kind === 'slack' && ed.emailMatch && !(ed.secret || (ed.interactive && !ed.removeInteractive)) ? { secret: 'Buttons need the signing secret.' } : {}),
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
     ...(Object.values(ed.templates).some((t) => new TextEncoder().encode(t).length > 4096) ? { templates: 'A template is longer than 4096 bytes.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', region: 'us', projects: [], templates: {}, events: (data?.events ?? []).filter(isBad) }
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', region: 'us', secret: '', botToken: '', emailMatch: false, projects: [], templates: {}, events: (data?.events ?? []).filter(isBad) }
     tried = false; open = true
   }
   function openEdit(c) {
     ed = { isNew: false, name: c.name, kind: c.kind, url: ['ntfy', 'gotify', 'matrix'].includes(c.kind) ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
       topic: c.topic ?? '', host: c.host ?? '', port: c.port ?? '', tls: c.tls ?? 'starttls', user: c.user ?? '', oldUser: c.user ?? '', password: '', from: c.from ?? '', to: [...(c.to ?? [])],
-      retry: c.retry ?? '', expire: c.expire ?? '', region: c.region ?? 'us', hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target, templates: { ...(c.templates ?? {}) } }
+      retry: c.retry ?? '', expire: c.expire ?? '', region: c.region ?? 'us', hasToken: !!c.has_token, secret: '', botToken: '', interactive: !!c.interactive, interactionPath: c.interaction_path ?? '', hasBotToken: !!c.has_bot_token, emailMatch: !!c.email_match, removeInteractive: false, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target, templates: { ...(c.templates ?? {}) } }
     tried = false; open = true
   }
   const toggle = (e) => (ed.events = ed.events.includes(e) ? ed.events.filter((x) => x !== e) : [...ed.events, e])
@@ -129,6 +134,14 @@
       body.region = ed.region; if (ed.token) body.token = ed.token.trim()
     } else if (ed.kind === 'pagerduty') { if (ed.token) body.token = ed.token.trim() }
     else if (ed.url) body.url = ed.url.trim()
+    if (ed.kind === 'slack') {
+      if (ed.removeInteractive) body.remove_interactivity = true
+      else {
+        if (ed.secret) body.signing_secret = ed.secret.trim()
+        if (ed.botToken) body.bot_token = ed.botToken.trim()
+        body.email_match = ed.emailMatch
+      }
+    }
     try {
       await api.putChannel(ed.name, body)
       toast(ed.isNew ? `Channel ${ed.name} added` : `Saved ${ed.name}`)
@@ -179,6 +192,7 @@
           <span aria-hidden="true" class="flex size-10 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold text-white" style="background:{k.swatch}">{k.short}</span>
           <div class="min-w-0 flex-1 basis-56">
             <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{k.title}</span>
+              {#if c.interactive}<span class="chip ml-1 !text-[11px]" title="Approve, Reject and Acknowledge buttons in its messages"><Icon name="check" class="size-3" />buttons</span>{/if}
               {#if c.templates && Object.keys(c.templates).length}{@const n = Object.keys(c.templates).length}<span class="chip ml-1 !text-[11px]" title="Message templates: {Object.keys(c.templates).join(', ')}"><Icon name="code" class="size-3" />{plural(n, 'template')}</span>{/if}</p>
             <p class="mono mt-0.5 truncate text-[12px] text-faint" title={c.target}>{c.target}</p>
           </div>
@@ -335,6 +349,31 @@
             <input id="ch-url" class="input mono" type="password" autocomplete="off" bind:value={ed.url} aria-invalid={tried && !!errs.url}
               placeholder={ed.isNew ? { slack: 'https://hooks.slack.com/services/…', discord: 'https://discord.com/api/webhooks/…', teams: 'https://….logic.azure.com/workflows/…', mattermost: 'https://chat.example.com/hooks/…', googlechat: 'https://chat.googleapis.com/v1/spaces/…/messages?key=…', webhook: 'https://example.com/hooks/flotila' }[ed.kind] : 'unchanged'} />
           </Field>
+          {#if ed.kind === 'slack'}
+            <fieldset class="rounded-lg border border-line px-4 pb-4 pt-2">
+              <legend class="px-1 text-[13px] font-medium">Buttons <span class="font-normal text-faint">(optional)</span> <HelpLink key="card.slackButtons" /></legend>
+              <p class="text-[12px] text-faint">Approve and Reject on approval requests, Acknowledge on on-call pages, run as the clicker's linked flotila user. In the Slack app: turn on Interactivity and add a <span class="mono">/flotila</span> slash command, both with the Request URL below, then paste the app's signing secret here.</p>
+              <p class="mono mt-2 flex items-center gap-1 break-all text-[12px]">{location.origin}/hooks/slack/{ed.name || '<name>'}<Copy text={`${location.origin}/hooks/slack/${ed.name}`} label="Copy the Request URL" /></p>
+              {#if ed.interactive && !ed.removeInteractive}
+                <p class="mt-2 flex items-center gap-2 text-[12.5px]"><Icon name="check" class="size-3.5 text-ok" />On: a signing secret is set.
+                  <button type="button" class="btn-ghost h-7 text-[12px] text-bad" onclick={() => { ed.removeInteractive = true; ed.emailMatch = false }}>Turn off</button></p>
+              {:else if ed.removeInteractive}
+                <p class="mt-2 text-[12.5px] text-warn">Buttons and the bot token are removed when you save. <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => (ed.removeInteractive = false)}>Keep them</button></p>
+              {/if}
+              {#if !ed.removeInteractive}
+                <div class="mt-3 grid gap-4 sm:grid-cols-2">
+                  <Field label="Signing secret" id="ch-secret" error={tried ? errs.secret : ''} hint={ed.interactive ? 'Empty = keep the current one.' : 'Basic Information → App Credentials. Write-only.'}>
+                    <input id="ch-secret" class="input mono" type="password" autocomplete="off" bind:value={ed.secret} placeholder={ed.interactive ? 'unchanged' : '32 characters'} aria-invalid={tried && !!errs.secret} />
+                  </Field>
+                  <Field label="Bot token" id="ch-bot" error={tried ? errs.botToken : ''} hint={ed.hasBotToken ? 'Empty = keep the current one.' : 'Only to match SSO emails: scope users:read.email. Write-only.'}>
+                    <input id="ch-bot" class="input mono" type="password" autocomplete="off" bind:value={ed.botToken} placeholder={ed.hasBotToken ? 'unchanged' : 'xoxb-…'} aria-invalid={tried && !!errs.botToken} />
+                  </Field>
+                </div>
+                <label class="mt-3 flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={ed.emailMatch} />
+                  <span>Match SSO emails <span class="block text-[12px] text-faint">A Slack user not linked yet whose confirmed email is exactly one flotila user's SSO email acts as that user. Otherwise people link with a code from their Account page.</span></span></label>
+              {/if}
+            </fieldset>
+          {/if}
           {#if ed.kind === 'mattermost'}<p class="-mt-2 text-[12px] text-faint">In Mattermost: Integrations → Incoming Webhooks → Add, pick the channel, then copy its URL. Messages use Markdown.</p>{/if}
           {#if ed.kind === 'googlechat'}<p class="-mt-2 text-[12px] text-faint">In Google Chat: the space's Apps &amp; integrations → Webhooks → Add, then copy its URL.</p>{/if}
           {#if ed.kind === 'teams'}<p class="-mt-2 text-[12px] text-faint">In Teams: Workflows → "Send webhook alerts to a channel" (or "to a chat"), then copy its URL. Messages are Adaptive Cards.</p>{/if}

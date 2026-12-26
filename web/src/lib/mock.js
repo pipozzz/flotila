@@ -3155,7 +3155,7 @@ function logStream(signal, follow) {
 
 let signedIn = false
 const channels = [
-  { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [],
+  { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', interactive: true, interaction_path: '/hooks/slack/ops-slack', events: ['deploy_failed', 'build_failed', 'backup_failed', 'approval_requested'], projects: [],
     templates: { default: '{{.Icon}} *{{upper .Kind}}* {{.App}}\n{{.Message}}{{if .Link}}\n<{{.Link}}|Open in flotila>{{end}}', deploy_failed: ':rotating_light: Deploy of *{{.Name}}* failed in {{.Environment}}\n{{trunc 200 .Message}}' } },
   { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', chat: '-1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
   { name: 'ops-mail', kind: 'email', target: 'ops@example.com via smtp.example.com', host: 'smtp.example.com', port: 587, tls: 'starttls', user: 'flotila', from: 'flotila@example.com', to: ['ops@example.com'], events: ['backup_failed', 'drill_failed'], projects: [] },
@@ -3568,6 +3568,7 @@ function mockCalendar(name, evs) {
     `SUMMARY:${esc(e.summary)}`, `DESCRIPTION:${esc(e.description)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT'))
   return lines.concat('END:VCALENDAR', '').join('\r\n')
 }
+const mySlackLinks = [{ id: 'T024BE7LD-U012AB3CD', team: 'T024BE7LD', slack_user: 'U012AB3CD', slack_name: 'admin', via: 'code', linked: new Date(Date.now() - 12 * 864e5).toISOString() }]
 const myContacts = [{ kind: 'slack', url: 'https://hooks.slack.com/services/T000/B000/XXXX' }, { kind: 'email', to: ['peter@example.com'], via: 'ops-mail' }]
 function onCallAt(sc, t) {
   for (const o of [...(sc.overrides ?? [])].reverse()) if (t >= new Date(o.from) && t < new Date(o.until)) return [o.user, 'override']
@@ -3605,6 +3606,18 @@ function mockOncall(method, p, url, body, raw) {
     const ics = mockCalendar(`On call: ${sc.project}/${sc.name}`, mockShifts(sc, day - 7 * 86400e3, day + 91 * 86400e3).filter((x) => x.user)
       .map((x) => ({ summary: `On call: ${x.user}`, description: `Schedule ${sc.project}/${sc.name}, ${x.source}.`, start: x.start, end: x.end })))
     return raw ? new Response(ics, { headers: { 'Content-Type': 'text/calendar; charset=utf-8' } }) : ics
+  }
+  if (p === '/api/me/slack') return { links: structuredClone(mySlackLinks), channels: channels.filter((c) => c.interactive).map((c) => c.name) }
+  if (p === '/api/me/slack/code' && method === 'POST') {
+    const a = 'BCDFGHJKLMNPQRSTVWXZ', pick = () => a[Math.floor(Math.random() * a.length)]
+    const code = Array.from({ length: 4 }, pick).join('') + '-' + Array.from({ length: 4 }, pick).join('')
+    return { code, expires: new Date(Date.now() + 600e3).toISOString(), command: '/flotila link ' + code }
+  }
+  if ((m = p.match(/^\/api\/me\/slack\/links\/([^/]+)$/)) && method === 'DELETE') {
+    const i = mySlackLinks.findIndex((l) => l.id === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'no such link')
+    mySlackLinks.splice(i, 1)
+    return null
   }
   if (p === '/api/me/oncall/calendar') {
     if (method === 'POST') {
@@ -7281,7 +7294,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     fail(404, 'no such trace (or none of its spans are yours)')
   }
-  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts') || p === '/api/me/notifications' || p === '/api/me/oncall/calendar') {
+  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts') || p === '/api/me/notifications' || p === '/api/me/oncall/calendar' || p.startsWith('/api/me/slack')) {
     const r = mockOncall(method, p, url, body, raw)
     if (r !== undefined) return r
   }
@@ -7319,7 +7332,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       : body.kind === 'gotify' ? body.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : body.kind === 'pushover' ? `Pushover user ${body.user.slice(0, 6)}…`
       : body.kind === 'matrix' ? `${body.chat} on ${body.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : body.kind === 'opsgenie' ? `Opsgenie Alert API (${(body.region || 'us').toUpperCase()})`
       : body.url ? new URL(body.url).host : c.target
-    const { password, token, url, ...plain } = body
+    const { password, token, url, signing_secret: secret, bot_token: botToken, remove_interactivity: noButtons, ...plain } = body
+    if (body.kind === 'slack') {
+      const on = noButtons ? false : !!secret || !!c.interactive
+      Object.assign(plain, { interactive: on, interaction_path: on ? `/hooks/slack/${name}` : undefined, has_bot_token: noButtons ? false : !!botToken || !!c.has_bot_token, email_match: !noButtons && !!body.email_match })
+    }
     Object.assign(c, plain, { projects: body.projects ?? [], target, ...(body.kind === 'ntfy' ? { url: url || 'https://ntfy.sh', has_token: !!token || c.has_token } : {}),
       ...(body.kind === 'gotify' ? { url: url.replace(/\/$/, ''), has_token: true } : {}),
       ...(body.kind === 'matrix' ? { url: url.replace(/\/$/, ''), has_token: true } : {}),

@@ -768,6 +768,14 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// pendingID: the approval's ID while it waits (Slack's buttons act on it).
+func pendingID(a *store.Approval) string {
+	if a.Status == store.ApprovalPending {
+		return a.ID
+	}
+	return ""
+}
+
 func missingNote(n int) string {
 	if n == 1 {
 		return "1 more approval needed"
@@ -889,7 +897,8 @@ func approvalEventsOf(all []*store.Approval, from time.Time) []event {
 	for _, a := range all {
 		if !a.Requested.Before(from) {
 			out = append(out, event{Key: "approval/" + a.ID + "/requested", Event: "approval_requested", Name: a.Target, Project: a.Project,
-				Detail: fmt.Sprintf("%s in %s, asked by %s; approve or reject it in flotila (%s)", a.Summary, a.Environment, a.RequestedBy, a.ID), Time: a.Requested})
+				Detail: fmt.Sprintf("%s in %s, asked by %s; approve or reject it in flotila (%s)", a.Summary, a.Environment, a.RequestedBy, a.ID), Time: a.Requested,
+				approval: pendingID(a)})
 		}
 		for i, v := range a.Approvals {
 			// The approval that applied it is the decision.
@@ -898,7 +907,8 @@ func approvalEventsOf(all []*store.Approval, from time.Time) []event {
 			}
 			need := max(a.Required, i+2)
 			out = append(out, event{Key: "approval/" + a.ID + "/approved/" + v.User, Event: "approval_partial", Name: a.Target, Project: a.Project,
-				Detail: fmt.Sprintf("%s in %s: approved by %s (%d of %d), %s (%s; asked by %s)", a.Summary, a.Environment, v.User, i+1, need, missingNote(need-i-1), a.ID, a.RequestedBy), Time: v.At})
+				Detail: fmt.Sprintf("%s in %s: approved by %s (%d of %d), %s (%s; asked by %s)", a.Summary, a.Environment, v.User, i+1, need, missingNote(need-i-1), a.ID, a.RequestedBy), Time: v.At,
+				approval: pendingID(a)})
 		}
 		if a.Status != store.ApprovalPending && !a.Decided.IsZero() && !a.Decided.Before(from) {
 			by := a.DecidedBy

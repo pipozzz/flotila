@@ -270,6 +270,7 @@ func (s *Server) incidentEvent(in *store.OncallIncident, now time.Time, detail s
 	e := event{Event: in.Event, Name: in.Name, Project: in.Project, Detail: detail, Time: now, Resolved: resolved,
 		Rule: in.Rule, Runbook: in.Runbook, Incident: in.ID}
 	if !resolved && in.Acked.IsZero() {
+		e.ackable = true // Slack's Acknowledge button (slack.go)
 		if b := s.ackBase(); b != "" {
 			e.AckURL = b + "/ack/" + in.Token
 		}
