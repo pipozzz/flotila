@@ -1820,6 +1820,22 @@ GET    /api/apps/{id}/activity?before=&limit=&kinds=  the app's timeline, newest
                                  scale, restart, alert, incident, approval, cron, notes,
                                  other; before = the previous page's next. See
                                  [Activity](/guide/ui#activity)
+GET    /api/apps/{id}/errors?status=open  the app's error groups from central logs, newest
+                                 last seen first: {"available","reason"?,"groups":[{"id",
+                                 "app","service","type"?,"title","culprit"?,"first_seen",
+                                 "last_seen","count","hourly":[168 counts, oldest first],
+                                 "first_deploy"?:{"seq","job_version","image"},"status",
+                                 "status_by"?,"status_at"?,"new_at","regression"?,
+                                 "regressions"?,"new","logs_url","trace_url"?}],"counts":
+                                 {"open","resolved","ignored"},"max"}; status open
+                                 (default), resolved, ignored or all; no samples here (scope
+                                 logs). See [Error tracking](/guide/logs#error-tracking)
+GET    /api/apps/{id}/errors/{group}  one group with its latest occurrence ("sample",
+                                 masked like other output, "sample_time", "sample_alloc",
+                                 "sample_trace"?); 404 for another app's or none
+POST   /api/apps/{id}/errors/{group}  {"action":"resolve|ignore|reopen"} (deployer): a
+                                 resolved group seen again opens as a regression and raises
+                                 error_new; an ignored one raises nothing
 GET    /api/apps/{id}/metrics/custom/names  the app's own metrics: {"names":[…] (series of the
                                  last day; up and scrape_* left out),"targets":[{"service",
                                  "instance","up"}],"services":[services with metrics]}; 503

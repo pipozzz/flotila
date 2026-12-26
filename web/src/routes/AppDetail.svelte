@@ -39,6 +39,8 @@
   import ScheduledDeploys from '../components/ScheduledDeploys.svelte'
   import Deploys from '../components/Deploys.svelte'
   import Activity from '../components/Activity.svelte'
+  import AppErrors from '../components/AppErrors.svelte'
+  import { sys } from '../lib/system.svelte.js'
   import Traffic from '../components/Traffic.svelte'
   import Profiles from '../components/Profiles.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
@@ -139,6 +141,7 @@
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
     { key: 'metrics', label: 'Metrics', icon: 'chart', href: href.app(id, 'metrics') },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
+    ...(sys.info?.features?.logs !== false ? [{ key: 'errors', label: 'Errors', icon: 'alert', href: href.app(id, 'errors') }] : []),
     { key: 'diagnose', label: 'Diagnose', icon: 'activity', href: href.app(id, 'diagnose') },
     ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
@@ -447,6 +450,8 @@
       <Deploys {id} />
     {:else if tab === 'activity'}
       <Activity {id} />
+    {:else if tab === 'errors'}
+      <AppErrors {id} />
     {:else if tab === 'runs'}
       <Runs {id} hasImage={!!app?.image} />
     {:else if tab === 'shell' && can.deploy(id)}

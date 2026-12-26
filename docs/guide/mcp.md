@@ -55,6 +55,7 @@ gets.
 | `app_explain` | viewer | [why a deploy failed](/guide/concepts#why-a-deploy-failed) or is stuck, with a hint and the last log lines |
 | `build_explain` | viewer | [why a build failed](/guide/builds#when-a-build-fails): the kind, a one-line summary, a hint with a docs link and the matching log lines (the newest failed build without `build`) |
 | `app_activity` | viewer | the app's [timeline](/guide/ui#activity): deploys with what changed, builds, env keys, scaling, alerts, incidents, approvals |
+| `app_errors` | viewer | the app's [error groups](/guide/logs#error-tracking) from central logs, or one group's latest occurrence |
 | `app_traffic` | viewer | [traffic through the edge](/guide/traffic): requests, errors, latency, top paths, referrers, user agents |
 | `app_logs` | viewer | the end of one instance's output (the first running one by default), up to 64 KiB |
 | `search_logs` | viewer | [central logs](/guide/logs): text, level, range |

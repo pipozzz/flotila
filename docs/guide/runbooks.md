@@ -285,6 +285,19 @@ bigger reservations stop fitting ([capacity](/guide/cluster#capacity)).
   ([right-sizing](/guide/rightsizing)), pause idle apps
   ([idle apps](/guide/costs#idle-apps)).
 
+## New error {#error-new}
+
+An app printed an error never seen before, or one resolved on its
+**Errors** tab came back ([error tracking](/guide/logs#error-tracking)).
+
+- Open the app's **Errors** tab: the group's latest occurrence, its stack
+  trace, the deploy it first appeared in and links to the log search and
+  the trace.
+- A new group right after a deploy: compare with the previous deploy (the
+  Deploys tab, [deploy history](/guide/concepts#deploy-history)) and roll back.
+- Fixed: **Resolve** the group; if it comes back it opens again as a
+  regression. Noise you accept: **Ignore** it.
+
 ## Log lines {#log-match}
 
 A [log rule](/guide/notifications#log-rules) counted matching lines. The

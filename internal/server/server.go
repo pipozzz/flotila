@@ -722,8 +722,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/env/ages", s.need(V, s.envAges))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
-	mux.HandleFunc("GET /api/apps/{name}/markers", s.need(V, s.appMarkers))   // deploys, restarts, pauses, scaling in a chart's window
-	mux.HandleFunc("GET /api/apps/{name}/activity", s.need(V, s.appActivity)) // the app's timeline: deploys, builds, env, alerts, incidents, approvals
+	mux.HandleFunc("GET /api/apps/{name}/markers", s.need(V, s.appMarkers))           // deploys, restarts, pauses, scaling in a chart's window
+	mux.HandleFunc("GET /api/apps/{name}/activity", s.need(V, s.appActivity))         // the app's timeline: deploys, builds, env, alerts, incidents, approvals
+	mux.HandleFunc("GET /api/apps/{name}/errors", s.need(V, s.getAppErrors))          // error groups from central logs (errors.go)
+	mux.HandleFunc("GET /api/apps/{name}/errors/{group}", s.need(V, s.getAppError))   // one error group with its latest sample
+	mux.HandleFunc("POST /api/apps/{name}/errors/{group}", s.need(D, s.postAppError)) // resolve, ignore or reopen an error group
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom", s.need(V, s.appMetricCharts))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/names", s.need(V, s.appMetricNames))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/labels", s.need(V, s.appMetricLabels))
@@ -1717,6 +1720,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	s.removePins(name)                             // pinned backups' notes (backuppins.go)
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
+	s.store.DeleteErrorGroups(name)                // error groups (errors.go)
 	s.store.DeleteDeployHooks(name)
 	s.store.DeleteSecretLeaks(name)    // printed secrets' keys (masksecrets.go)
 	s.store.DeleteTemplateOrigin(name) // the template it came from (templateupdates.go)
