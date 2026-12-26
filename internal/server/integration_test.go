@@ -26865,6 +26865,118 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("slack buttons", func(t *testing.T) {
+		// A slack channel with a signing secret: approvals get buttons; a
+		// Slack user linked with a one-time code rejects one through the
+		// signed endpoint, as the flotila user via slack. The result goes
+		// to a fake response_url (Slack's host in production).
+		root.t = t
+		const ch, user, secret = "itslack", "itslack", "0123456789abcdef0123456789abcdef" // a fake secret
+		root.must(200, "PUT", "/api/users/"+user, map[string]any{"role": "admin"})
+		defer root.call("DELETE", "/api/users/"+user, nil)
+		tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "slack"})
+		u := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(422, "PUT", "/api/notifications/"+ch, map[string]any{"kind": "slack", "url": "https://hooks.slack.com/services/T0/B0/x", "signing_secret": "short"})
+		root.must(200, "PUT", "/api/notifications/"+ch, map[string]any{"kind": "slack", "url": "https://hooks.slack.com/services/T0/B0/x",
+			"signing_secret": secret, "events": []string{"approval_requested"}})
+		defer root.call("DELETE", "/api/notifications/"+ch, nil)
+		var view map[string]any
+		for range 20 {
+			for _, c := range get(root.must(200, "GET", "/api/notifications", nil), "channels").([]any) {
+				if get(c, "name") == ch {
+					view = c.(map[string]any)
+				}
+			}
+			if view != nil {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if view == nil || view["interactive"] != true || view["interaction_path"] != "/hooks/slack/"+ch {
+			t.Fatalf("channel: %v", view)
+		}
+		if b, _ := json.Marshal(view); strings.Contains(string(b), secret) {
+			t.Fatal("signing secret returned")
+		}
+		// A save without the secret keeps it.
+		root.must(200, "PUT", "/api/notifications/"+ch, map[string]any{"kind": "slack", "events": []string{"approval_requested", "approval_decided"}})
+		if c, _ := s.store.GetChannel(ch); c.SigningSecret != secret {
+			t.Fatal("signing secret not kept")
+		}
+
+		rs := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) }))
+		defer rs.Close()
+		prevHosts, prevHTTP, prevRun := slackResponseHosts, slackHTTP, slackRun
+		slackResponseHosts, slackHTTP, slackRun = []string{strings.TrimPrefix(rs.URL, "https://")}, rs.Client(), func(f func()) { f() }
+		defer func() { slackResponseHosts, slackHTTP, slackRun = prevHosts, prevHTTP, prevRun }()
+		n := 0
+		send := func(form url.Values) (int, string) {
+			n++
+			form.Set("n", strconv.Itoa(n))
+			body := form.Encode()
+			ts := strconv.FormatInt(time.Now().Unix(), 10)
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write([]byte("v0:" + ts + ":" + body))
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/slack/"+ch, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("X-Slack-Request-Timestamp", ts)
+			req.Header.Set("X-Slack-Signature", "v0="+hex.EncodeToString(mac.Sum(nil)))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		anon.t = t
+		anon.must(401, "POST", "/hooks/slack/"+ch, "command=%2Fflotila")
+
+		// Codes are made by browser sessions only (a token's limits must
+		// not pass to a link): stored here as the Account page would.
+		u.must(403, "POST", "/api/me/slack/code", nil)
+		const code = "BCDF-GHJK"
+		su, err := s.store.GetUser(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.store.CreateSlackCode(&store.SlackCode{Hash: slackCodeHash(code), User: user, Gen: su.Gen, Created: time.Now().UTC(), Expires: time.Now().Add(slackCodeTTL)}); err != nil {
+			t.Fatal(err)
+		}
+		if c, out := send(url.Values{"command": {"/flotila"}, "team_id": {"TIT1"}, "user_id": {"UIT1"}, "user_name": {"it"}, "text": {"link " + code}}); c != 200 || !strings.Contains(out, "Linked") {
+			t.Fatalf("link: %d %s", c, out)
+		}
+		if c, out := send(url.Values{"command": {"/flotila"}, "team_id": {"TIT1"}, "user_id": {"UIT2"}, "text": {"link " + code}}); c != 200 || !strings.Contains(out, "unknown, used or expired") {
+			t.Fatalf("code reused: %d %s", c, out)
+		}
+		var links []any
+		for range 20 {
+			if links, _ = get(u.must(200, "GET", "/api/me/slack", nil), "links").([]any); len(links) == 1 {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if len(links) != 1 || get(links[0], "id") != "TIT1-UIT1" || get(links[0], "via") != "code" {
+			t.Fatalf("links: %v", links)
+		}
+
+		if err := s.store.PutApproval(&store.Approval{ID: "itslack1", Project: "itslack", Environment: "prod", Kind: "app", Target: "itslack--prod--web",
+			Action: "update", Method: "PATCH", Path: "/api/apps/itslack--prod--web", RequestedBy: "someone", Requested: time.Now().UTC(), Status: store.ApprovalPending}); err != nil {
+			t.Fatal(err)
+		}
+		defer s.store.DeleteApproval("itslack1")
+		p, _ := json.Marshal(map[string]any{"type": "block_actions", "user": map[string]string{"id": "UIT1", "team_id": "TIT1"}, "response_url": rs.URL + "/actions/x",
+			"actions": []map[string]string{{"action_id": "flotila_reject", "value": "itslack1"}}})
+		if c, out := send(url.Values{"payload": {string(p)}}); c != 200 {
+			t.Fatalf("click: %d %s", c, out)
+		}
+		if a, _, err := s.store.GetApproval("itslack1"); err != nil || a.Status != store.ApprovalRejected || a.DecidedBy != user {
+			t.Fatalf("approval: %+v %v", a, err)
+		}
+		u.must(204, "DELETE", "/api/me/slack/links/TIT1-UIT1", nil)
+		u.must(404, "DELETE", "/api/me/slack/links/TIT1-UIT1", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

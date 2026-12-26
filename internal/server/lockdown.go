@@ -145,6 +145,7 @@ var lockdownOwnRoutes = map[string]bool{
 	"PATCH /api/me/passkeys/{id}":          true,
 	"DELETE /api/me/passkeys/{id}":         true,
 	"DELETE /api/me/sessions":              true,
+	"DELETE /api/me/slack/links/{id}":      true,
 	"DELETE /api/me/sessions/{id}":         true,
 	"POST /api/me/reauth":                  true,
 	"POST /api/me/reauth/passkey/options":  true,

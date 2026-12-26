@@ -78,7 +78,8 @@ sent once per channel (and is not retried after three failed attempts).
 
 | Kind | Settings | Notes |
 |---|---|---|
-| `slack`, `discord` | `url`: the incoming webhook | text message |
+| `slack` | `url`: the incoming webhook; optional `signing_secret`, `bot_token`, `email_match` | text message; with a signing secret, [buttons](#slack-buttons) on approvals and on-call pages |
+| `discord` | `url`: the incoming webhook | text message |
 | `teams` | `url`: the webhook of a Teams workflow | an Adaptive Card; in Teams: Workflows → "Send webhook alerts to a channel" (or to a chat) |
 | `telegram` | `token` (from @BotFather), `chat` | text message |
 | `email` | `host`, `port`, `tls`, `user`, `password`, `from`, `to` | plain text; the subject is the first line |
@@ -195,6 +196,74 @@ receive [digests](#digests).
 ```sh
 curl -X PUT $FLOTILA/api/notifications/ops-genie -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"opsgenie","token":"0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c","region":"eu"}'
+```
+
+### Slack buttons
+
+A `slack` channel can act, not only tell: with its Slack app's **signing
+secret**, `approval_requested` and `approval_partial` messages get
+**Approve** and **Reject** buttons and on-call pages sent to the channel
+**Acknowledge**. A click runs as the flotila user the Slack account is
+linked to, through the same routes as the UI: the role in the project,
+the [approval rules](/guide/approvals#approving) (never the one who
+asked, required approvals, freezes), lockdowns and archives all apply,
+and the audit log and event log show the user `via slack`. The message
+then loses its buttons and says who did what; a refusal (no right,
+decided already, a stale change) is shown only to whoever clicked.
+
+Set it up once per Slack app:
+
+1. In the Slack app that owns the incoming webhook (api.slack.com/apps),
+   turn on **Interactivity & Shortcuts** and set the Request URL to
+   `https://<flotila>/hooks/slack/<channel>`, the name of the flotila
+   channel (the channel form shows it).
+2. Add a **slash command** `/flotila` with the same Request URL: people
+   link their Slack account with it.
+3. Copy the app's **Signing Secret** (Basic Information → App
+   Credentials) into the channel's *Signing secret* and save. It is
+   write-only, like the webhook URL.
+
+Channels posting through the same Slack app share its signing secret;
+the Request URL names any one of them. Buttons are only in messages of
+channels that have the secret: a user's own Slack contact method on the
+Account page has none.
+
+**Linking accounts.** Each person links their Slack account once: on the
+Account page, under *Slack*, **Make a link code** shows a code valid for
+10 minutes, used once; typing `/flotila link CODE` in Slack links the
+Slack user (workspace and user ID, as Slack signs them) to that flotila
+user. `/flotila whoami` shows the link, `/flotila unlink` or the Account
+page removes it, and deleting the user removes their links. Codes are
+made only in the browser (never with an API token, whose project, role
+and scope limits a link would not keep) and ask for a recent sign-in
+confirmation. Wrong codes are limited to 5 per Slack user in 15 minutes.
+A link ends when the account's sign-ins are reset (a password change,
+signing out everywhere, a [lockdown](/guide/hardening#lockdown) that
+revokes sessions) and is refused while the
+[two-factor policy](/guide/sign-in#two-factor-policy) blocks the account. An unlinked click
+answers with these steps.
+
+**SSO email matching** (optional): with a bot token of the app
+(`xoxb-…`, scope `users:read.email`) and *Match SSO emails* on, an
+unlinked Slack user of the bot's own workspace, clicking in it, whose
+confirmed Slack email is the SSO email of exactly one enabled flotila user
+(as an admin entered it on the user) is linked to that user at the first
+click. Users of other organisations in a Slack Connect channel are never
+matched: their admins set their emails. Two users with that email, an
+unconfirmed email or a GitHub login link nobody; use a code then.
+
+Slack's requests are checked against the signing secret (HMAC-SHA256 of
+`v0:<timestamp>:<body>`) and refused when the timestamp is more than 5
+minutes off; a request seen already is answered but not run again.
+flotila sends the result only to the interaction's `response_url` on
+`hooks.slack.com`. During a [lockdown](/guide/hardening#lockdown) the
+buttons answer that changes from Slack are paused: use the UI.
+Mattermost's interactive buttons are not supported yet.
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/approvals -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"slack","url":"https://hooks.slack.com/services/…","signing_secret":"…",
+       "events":["approval_requested","approval_partial","approval_decided"]}'
 ```
 
 ### Message templates
@@ -676,6 +745,10 @@ page, stops the escalation and tells everyone paged so far. When the
 alert clears, the incident resolves and they hear that too; a deployer
 can also resolve it by hand. The rule's channels still get the alert as
 before.
+
+A Slack channel paged as a target, with a signing secret, also gets an
+**Acknowledge** button that acknowledges as the linked flotila user (a
+deployer of the project); see [Slack buttons](#slack-buttons).
 
 Links need the address flotila is reached at: `FLOTILA_PUBLIC_URL`, or
 **Public URL** in the On-call settings. Without it messages have no link.

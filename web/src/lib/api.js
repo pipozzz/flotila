@@ -957,6 +957,12 @@ export const api = {
   myCalendarFeed: () => req('GET', '/api/me/oncall/calendar'),
   createMyCalendarFeed: () => req('POST', '/api/me/oncall/calendar'),
   deleteMyCalendarFeed: () => req('DELETE', '/api/me/oncall/calendar'),
+  // The caller's Slack links {links: [{id, team, slack_user, slack_name, via,
+  // linked}], channels: [names with buttons]}; a one-time link code typed
+  // into Slack as /flotila link CODE; unlinking one.
+  mySlack: () => req('GET', '/api/me/slack'),
+  createSlackCode: () => req('POST', '/api/me/slack/code'),
+  deleteSlackLink: (id) => req('DELETE', `/api/me/slack/links/${encodeURIComponent(id)}`),
   // Personal notifications (own only): {subscriptions: [{project ('*' = all),
   // events, only_mine, via: ['email' | 'contacts' | 'contact-<n>']}],
   // quiet: {from, to, time_zone}}; the GET adds events, contacts (kinds), email.

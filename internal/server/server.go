@@ -369,10 +369,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/me/contacts/test", s.need(V, s.testContacts))
 	mux.HandleFunc("GET /api/me/notifications", s.need(V, s.getNotifyPrefs))
 	mux.HandleFunc("PUT /api/me/notifications", s.need(V, s.putNotifyPrefs))
-	mux.HandleFunc("GET /api/me/inbox", s.need(V, s.getInbox))            // the in-app inbox (inbox.go)
-	mux.HandleFunc("POST /api/me/inbox/read", s.need(V, s.markInboxRead)) // {"ids"} or {"all":true}
-	mux.HandleFunc("GET /api/me/prefs", s.need(V, s.getUserPrefs))        // own UI preferences: pins (userprefs.go)
-	mux.HandleFunc("PUT /api/me/prefs", s.need(V, s.putUserPrefs))        // {"pins","version"}
+	mux.HandleFunc("GET /api/me/inbox", s.need(V, s.getInbox))                        // the in-app inbox (inbox.go)
+	mux.HandleFunc("POST /api/me/inbox/read", s.need(V, s.markInboxRead))             // {"ids"} or {"all":true}
+	mux.HandleFunc("GET /api/me/prefs", s.need(V, s.getUserPrefs))                    // own UI preferences: pins (userprefs.go)
+	mux.HandleFunc("PUT /api/me/prefs", s.need(V, s.putUserPrefs))                    // {"pins","version"}
+	mux.HandleFunc("GET /api/me/slack", s.need(V, s.getMySlack))                      // the caller's Slack links, channels with buttons
+	mux.HandleFunc("POST /api/me/slack/code", s.need(V, s.createSlackCode))           // a one-time code for /flotila link CODE (10 minutes)
+	mux.HandleFunc("DELETE /api/me/slack/links/{id}", s.need(V, s.deleteMySlackLink)) // unlink a Slack account
 	mux.HandleFunc("GET /api/me/oncall/calendar", s.need(V, s.getMyCalendarFeed))
 	mux.HandleFunc("POST /api/me/oncall/calendar", s.need(V, s.createMyCalendarFeed))
 	mux.HandleFunc("DELETE /api/me/oncall/calendar", s.need(V, s.deleteMyCalendarFeed))
@@ -643,6 +646,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status-pages/{name}/feed-token", s.needAny(D, s.statusFeedToken))
 	mux.HandleFunc("POST /api/status-pages/{name}/feed-token", s.needAny(D, s.statusFeedToken))
 	// Public status pages (no authentication).
+	mux.HandleFunc("POST /hooks/slack/{channel}", s.open(s.slackHook)) // Slack's buttons and /flotila commands, signed with the channel's signing secret
 	mux.HandleFunc("GET /ack/{token}", s.open(s.ackPage))
 	mux.HandleFunc("POST /ack/{token}", s.open(s.ackPage))
 	mux.HandleFunc("GET /oncall/ical/{file}", s.open(s.oncallFeed)) // a user's on-call calendar, the token is the secret

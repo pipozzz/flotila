@@ -78,6 +78,7 @@ export const help = {
   // Cards
   'ui.install': { topic: 'Install as an app', doc: 'guide/ui#install-as-an-app' },
   'tab.errors': { topic: 'Error tracking', doc: 'guide/logs#error-tracking' },
+  'card.slackButtons': { topic: 'Slack buttons', doc: 'guide/notifications#slack-buttons' },
   'card.domains': { topic: 'Custom domains', doc: 'guide/domains' },
   'card.sizePresets': { topic: 'Size presets', doc: 'guide/concepts#size-presets' },
   'form.sizePresets': { topic: 'Size presets', doc: 'guide/concepts#size-presets' },
