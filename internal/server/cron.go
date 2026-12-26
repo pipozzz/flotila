@@ -67,6 +67,14 @@ func (s *Server) registerCron(a *app.App) error {
 	}
 	for _, c := range a.Cron {
 		job := render.CronJob(a, c)
+		// Nomad does not turn a periodic job into a parameterized one or
+		// back (a schedule added to or removed from a chained entry).
+		if old, _, err := s.nomad.Jobs().Info(*job.ID, nil); err == nil && old != nil &&
+			(old.ParameterizedJob != nil) != (job.ParameterizedJob != nil) {
+			if err := s.purgeJob(*job.ID, nil); err != nil {
+				return fmt.Errorf("cron %s: %w", c.Name, err)
+			}
+		}
 		if _, _, err := s.nomad.Jobs().Register(job, nil); err != nil {
 			return fmt.Errorf("cron %s: %w", c.Name, err)
 		}
@@ -182,7 +190,8 @@ func nextRun(c app.Cron, now time.Time) time.Time {
 // withLog: finished runs get the last lines of their output (the loop
 // that records them).
 func (s *Server) cronRuns(id string, n int, withLog bool) ([]store.CronRun, error) {
-	stubs, _, err := s.nomad.Jobs().PrefixList(id + api.JobPeriodicLaunchSuffix)
+	// periodic launches and dispatches (an entry without a schedule)
+	stubs, _, err := s.nomad.Jobs().PrefixList(id + "/")
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +306,7 @@ func (s *Server) runCron(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := app.CronJobID(a.ID, c.Name)
-	eval, _, err := s.nomad.Jobs().PeriodicForce(id, nil)
+	eval, _, err := s.startCronRun(c, id, nil)
 	if err != nil {
 		httpErr(w, 502, err)
 		return

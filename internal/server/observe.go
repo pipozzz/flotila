@@ -116,7 +116,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	} else if run != "" && task == "app" {
 		// ?run=<child job> reads a cron run of this app (GET …/cron lists them).
 		j, _, err := s.nomad.Jobs().Info(run, store.Stale)
-		if err != nil || !strings.HasPrefix(run, job+app.Sep+"cron-") || !strings.Contains(run, api.JobPeriodicLaunchSuffix) ||
+		if err != nil || !strings.HasPrefix(run, job+app.Sep+"cron-") || !(strings.Contains(run, api.JobPeriodicLaunchSuffix) || strings.Contains(run, api.JobDispatchLaunchSuffix)) ||
 			j.Meta["flotila.app"] != job {
 			httpErr(w, 404, errors.New("not a cron run of this app"))
 			return

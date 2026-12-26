@@ -424,6 +424,13 @@ func appEnvTemplate(a *app.App, svc string) *api.Template {
 // LinkPath(CronJobID, CronGroup).
 const CronGroup = "cron"
 
+// Dispatch meta of a cron entry without a schedule: the upstream entry and
+// run that started it (cron chains).
+const (
+	CronAfterRunMeta   = "flotila_after_run"
+	CronAfterEntryMeta = "flotila_after_entry"
+)
+
 // CronJob renders one cron entry of an app: a periodic batch job in the
 // app's namespace running the app's image. Its env is a copy of the app's
 // in nomad/jobs/<cron job> (a job can only read its own variables); the
@@ -439,16 +446,29 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 		"flotila": "cron", "flotila.app": a.ID, "flotila.cron": c.Name,
 		"flotila.project": a.Project, "flotila.environment": a.Environment,
 	}
-	pc := &api.PeriodicConfig{
-		Enabled:         ptr(!c.Suspended),
-		Spec:            ptr(c.Schedule),
-		SpecType:        ptr("cron"),
-		ProhibitOverlap: ptr(true),
+	if len(c.After) > 0 {
+		// the entries it runs after (server/cronchain.go reads it)
+		job.Meta["flotila.after"] = c.AfterSpec()
 	}
-	if c.TimeZone != "" {
-		pc.TimeZone = ptr(c.TimeZone)
+	if c.Scheduled() {
+		pc := &api.PeriodicConfig{
+			Enabled:         ptr(!c.Suspended),
+			Spec:            ptr(c.Schedule),
+			SpecType:        ptr("cron"),
+			ProhibitOverlap: ptr(true),
+		}
+		if c.TimeZone != "" {
+			pc.TimeZone = ptr(c.TimeZone)
+		}
+		job.AddPeriodicConfig(pc)
+	} else {
+		// No schedule: runs only when dispatched after an upstream entry
+		// (or by "run now"); the dispatch says which run started it.
+		job.ParameterizedJob = &api.ParameterizedJobConfig{
+			Payload:      "forbidden",
+			MetaOptional: []string{CronAfterRunMeta, CronAfterEntryMeta},
+		}
 	}
-	job.AddPeriodicConfig(pc)
 	tg := api.NewTaskGroup(CronGroup, 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
