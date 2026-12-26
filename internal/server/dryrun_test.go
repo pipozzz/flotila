@@ -57,13 +57,13 @@ func TestSummarizeImpact(t *testing.T) {
 func TestDryRunRoutes(t *testing.T) {
 	mux := http.NewServeMux()
 	got := map[string]bool{}
-	for _, p := range []string{"PUT /api/apps/{name}", "DELETE /api/apps/{name}", "PUT /api/dbs/{name}"} {
+	for _, p := range []string{"PUT /api/apps/{name}", "DELETE /api/apps/{name}/runs/{run}", "PUT /api/dbs/{name}"} {
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) { got[p] = readOnlyAllowed(r) })
 	}
-	for _, c := range [][2]string{{"PUT", "/api/apps/a"}, {"DELETE", "/api/apps/a"}, {"PUT", "/api/dbs/a"}} {
+	for _, c := range [][2]string{{"PUT", "/api/apps/a"}, {"DELETE", "/api/apps/a/runs/r"}, {"PUT", "/api/dbs/a"}} {
 		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(c[0], c[1]+"?dry_run=true", nil))
 	}
-	if !got["PUT /api/apps/{name}"] || got["DELETE /api/apps/{name}"] || got["PUT /api/dbs/{name}"] {
+	if !got["PUT /api/apps/{name}"] || got["DELETE /api/apps/{name}/runs/{run}"] || got["PUT /api/dbs/{name}"] {
 		t.Fatalf("%v", got)
 	}
 }

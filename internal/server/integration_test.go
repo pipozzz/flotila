@@ -26525,6 +26525,28 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	// #828: a delete's dry run says what depends on it and deletes nothing.
+	run("delete impact", func(t *testing.T) {
+		root.t = t
+		out := root.must(200, "DELETE", "/api/dbs/"+cache+"?dry_run=true", nil)
+		if get(out, "dry_run") != true || !strings.Contains(fmt.Sprint(get(out, "refused")), appID) || !strings.Contains(fmt.Sprint(get(out, "dependents")), appID) {
+			t.Fatalf("db: %v", out)
+		}
+		out = root.must(200, "DELETE", "/api/apps/"+appID+"?dry_run=true", nil)
+		if get(out, "kind") != "app" || get(out, "id") != appID || get(out, "destroyed") == nil {
+			t.Fatalf("app: %v", out)
+		}
+		out = root.must(200, "DELETE", "/api/projects/"+proj+"?dry_run=true", nil)
+		if !strings.Contains(fmt.Sprint(get(out, "refused")), "not empty") {
+			t.Fatalf("project: %v", out)
+		}
+		// Nothing went: the app's job and record are still there.
+		if _, _, err := nc.Jobs().Info(appID, nil); err != nil {
+			t.Fatalf("app job: %v", err)
+		}
+		root.must(200, "GET", "/api/apps/"+appID, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

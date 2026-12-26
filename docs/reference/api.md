@@ -528,7 +528,8 @@ GET    /api/openapi.json         this API's [OpenAPI 3.1 description](#openapi) 
 GET    /api/system               build version, data schema (known/stored), read-only reason,
                                  migration history, backups (admin), "memory_oversubscription"
                                  (Nomad honours memory_max_mb; absent: unknown),
-                                 "backup_repository" (the primary backup repository is set), "features":
+                                 "backup_repository" (the primary backup repository is set),
+                                 "delete_impact": true (deletes answer ?dry_run=true), "features":
                                  {"logs","traces","autoscaling","approvals","access","builds",
                                  "rollouts","watches","oncall","incidents"}:
                                  which optional parts are set up (central logs / tracing running;
@@ -1891,6 +1892,15 @@ GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain,
                                  &task=<name> a sidecar, init or post_stop task of the
                                  instance's service (404 when it has none; default the app's)
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
+DELETE /api/apps/{id}|/api/dbs/{id}|/api/projects/{project}[/environments/{env}]?dry_run=true
+                                 what the delete would break, deleting nothing (not audited, no
+                                 step-up re-authentication or two-person hold; the delete's role):
+                                 200 {"dry_run":true,"kind","id","refused","trash":{"days","until"},
+                                 "dependents":[{"kind":"app"|"path_route"|"database"|"dashboard"|
+                                 "check"|"status_page"|"alert_rule"|"pipeline"|"gitops","id",
+                                 "detail"}],"contents":[{"kind","id"}],"destroyed":[...],"kept":
+                                 [...],"cost":{"monthly","currency"},"confirm","approval","freeze"}
+                                 ([Impact preview](/guide/trash#before-you-delete-impact-preview))
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
                                  Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,
                                  {"exit":n} / {"error":"…"} down. Cookie (same origin only) or

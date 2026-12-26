@@ -618,7 +618,7 @@
           {#if can.deploy(id)}
             <div class="lg:col-span-2">
               <DangerZone what="app" name={app.name} dataLabel={app.services.some((s) => s.volumes?.length) ? 'Also delete the data on volumes' : ''}
-                trashDays={app.project ? (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)}
+                trashDays={app.project ? (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteAppImpact(id, purge, final)}
                 ondelete={async (purge, final) => { const r = await api.deleteApp(id, purge, final); toast(final || !app.project || (fleet.projects.find((x) => x.name === app.project)?.trash_days ?? 7) === 0 ? `App ${app.name} deleted` : `App ${app.name} moved to the trash`); for (const w of r?.warnings ?? []) toast(w, 'bad', 10000); await refresh(); go(href.env(app.project, app.environment)) }} />
             </div>
           {/if}

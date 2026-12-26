@@ -1626,6 +1626,10 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, code, err)
 		return
 	}
+	if isDryRun(r) { // what the delete would do, nothing deleted (deleteimpact.go)
+		s.appImpact(w, r, name, rec, purge, purgeData)
+		return
+	}
 	if rec == nil {
 		if e, err := s.store.GetTrash(name); err == nil {
 			if !purge {

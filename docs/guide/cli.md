@@ -445,7 +445,7 @@ QA ([ephemeral environments](/guide/concepts#ephemeral-environments)):
 flotila env create shop qa-42 -from staging -ttl 8h [-data previews]
 flotila env extend shop qa-42 -ttl 1d
 flotila env keep shop qa-42
-flotila env delete shop qa-42 [-purge]
+flotila env delete shop qa-42 [-purge] [-yes]   # shows what goes first and asks
 ```
 
 [Environment schedules](/guide/pausing#environment-schedules) pause and

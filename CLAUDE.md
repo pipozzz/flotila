@@ -2212,6 +2212,21 @@ flotila's own: the cluster); `GET /api/domains/expiry` (admin),
 check `domains`; Domain registrations card on the Edge page and in the
 project's Domains card; `server/domainexpiry.go`, `store/domainexpiry.go`,
 `DomainExpiry.svelte`, docs/guide/domains.md#registration-expiry).
+impact preview before deletes (#828: `DELETE` of an app, database,
+environment or project with `?dry_run=true` (in `dryRunRoutes`: not
+audited, no step-up, never held by the two-person rule) answers
+`dependents` found in the same project only (env/config-file references,
+`depends_on`, `source.from_app` followers, linked apps, path-routing
+neighbours on a shared domain, databases refreshed from it, dashboard
+panels, uptime checks of its domains + status page components, scoped
+alert rules, the release pipeline, GitOps in mode apply), `contents`,
+`trash`/`destroyed`/`kept` (volumes, backups, pinned backups), `cost` per
+month from `projectCosts`, `refused` (linked database, last environment,
+non-empty project), an app's gate `approval`/`freeze`, `confirm`;
+`DeleteImpact.svelte` in DangerZone and the environment/project dialogs
+(a refused one cannot be confirmed), `flotila env delete` prints it and
+asks (`-yes`), MCP `delete_impact`; `server/deleteimpact.go`,
+`cmd/flotila/deleteimpact.go`, docs/guide/trash.md#before-you-delete-impact-preview).
 
 What is planned next: the open GitHub issues.
 

@@ -482,7 +482,7 @@
         {:else if can.admin(id) && detail}
           <div class="lg:col-span-2">
             <DangerZone what="database" name={detail.db.name} dataLabel="Also delete the data (the database volume)"
-              trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)}
+              trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteDBImpact(id, purge, final)}
               ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `Database ${detail.db.name} deleted` : `Database ${detail.db.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
           </div>
         {/if}

@@ -163,8 +163,8 @@ const enc = encodeURIComponent
 // The instance (and task) a logs, exec or file copy call reads.
 const inst = (alloc, task) => `alloc=${enc(alloc)}${task && task !== 'app' ? `&task=${enc(task)}` : ''}`
 
-const delQuery = (purge, final) => {
-  const q = [purge && 'purge_data=true', final && 'purge=true'].filter(Boolean).join('&')
+const delQuery = (purge, final, dry) => {
+  const q = [purge && 'purge_data=true', final && 'purge=true', dry && 'dry_run=true'].filter(Boolean).join('&')
   return q ? `?${q}` : ''
 }
 
@@ -438,6 +438,11 @@ export const api = {
   // purge: also the volumes; final: skip the project's trash (admin).
   deleteApp: (id, purge, final) => req('DELETE', `/api/apps/${enc(id)}${delQuery(purge, final)}`),
   deleteDB: (id, purge, final) => req('DELETE', `/api/dbs/${enc(id)}${delQuery(purge, final)}`),
+  // What a delete would break (#828): {dry_run, kind, id, refused, trash, dependents: [{kind, id, detail}], contents, destroyed, kept, cost, confirm, approval, freeze}; deletes nothing.
+  deleteAppImpact: (id, purge, final) => req('DELETE', `/api/apps/${enc(id)}${delQuery(purge, final, true)}`),
+  deleteDBImpact: (id, purge, final) => req('DELETE', `/api/dbs/${enc(id)}${delQuery(purge, final, true)}`),
+  deleteEnvImpact: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${delQuery(purge, false, true)}`),
+  deleteProjectImpact: (name) => req('DELETE', `/api/projects/${enc(name)}?dry_run=true`),
   // The project's trash: {trash_days, items: [{id, kind, environment, name, deleted, deleted_by, expires, status, image, domains, db_kind, version}]}.
   trash: (project) => req('GET', `/api/projects/${enc(project)}/trash`),
   restoreTrash: (project, id) => req('POST', `/api/projects/${enc(project)}/trash/${enc(id)}/restore`),

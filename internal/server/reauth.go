@@ -114,6 +114,9 @@ func purgeRequest(r *http.Request) bool {
 
 // needsReauth: the request is one of reauthRoutes.
 func needsReauth(r *http.Request) bool {
+	if isDryRun(r) {
+		return false // a preview changes nothing (dryrun.go)
+	}
 	when, ok := reauthRoutes[r.Pattern]
 	return ok && (when == nil || when(r))
 }
