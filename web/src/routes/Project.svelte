@@ -52,6 +52,7 @@
   import HelpLink from '../components/HelpLink.svelte'
   import PinButton from '../components/PinButton.svelte'
   import Modal from '../components/Modal.svelte'
+  import DeleteImpact from '../components/DeleteImpact.svelte'
   import Field from '../components/form/Field.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -187,10 +188,11 @@
   let delEnv = $state('')
   let delTyped = $state('')
   let delPurge = $state(false)
+  let delEnvRefused = $state(false)
   let delBusy = $state(false)
   const cantDelete = (e) => p.environments.length < 2 ? 'The last environment cannot be removed; delete the project.'
     : p.previews?.from === e ? 'Previews are copied from here; change that first.' : ''
-  function askDelEnv(e) { delEnv = e; delTyped = ''; delPurge = false; delEnvOpen = true }
+  function askDelEnv(e) { delEnv = e; delTyped = ''; delPurge = false; delEnvRefused = false; delEnvOpen = true }
   async function doDelEnv() {
     delBusy = true
     try {
@@ -302,6 +304,7 @@
   // ---- delete project ----
   let delPOpen = $state(false)
   let delPTyped = $state('')
+  let delPRefused = $state(false)
   let delPBusy = $state(false)
   async function doDelProject() {
     delPBusy = true
@@ -681,7 +684,7 @@
             <h2 id="h-pdel" class="text-[14px] font-semibold text-bad">Delete project</h2>
             <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
               <p class="text-[13px] text-muted">{empty ? 'Deletes the project and its environments.' : 'Only an empty project can be deleted: tear down its environments first.'}</p>
-              <button type="button" class="btn-danger" disabled={!empty} onclick={() => { delPTyped = ''; delPOpen = true }}><Icon name="x" class="size-3.5" />Delete project</button>
+              <button type="button" class="btn-danger" disabled={!empty} onclick={() => { delPTyped = ''; delPRefused = false; delPOpen = true }}><Icon name="x" class="size-3.5" />Delete project</button>
             </div>
           </section>
         </div>
@@ -771,10 +774,11 @@
         <span>Also delete data on volumes<span class="block text-[12px] text-muted">Unchecked, the data stays on its nodes and a new environment with the same name picks it up again.</span></span>
       </label>
     {/if}
+    {#if delEnvOpen}<DeleteImpact key="{delEnv}-{delPurge}" load={() => api.deleteEnvImpact(project, delEnv, delPurge)} onresult={(r) => (delEnvRefused = r === undefined || !!r?.refused)} />{/if}
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delEnvOpen = false)}>Cancel</button>
-    <button type="button" class="btn-danger" onclick={doDelEnv} disabled={delBusy || delTyped !== delEnv}>{delBusy ? 'Tearing down…' : 'Tear down'}</button>
+    <button type="button" class="btn-danger" onclick={doDelEnv} disabled={delBusy || delTyped !== delEnv || delEnvRefused}>{delBusy ? 'Tearing down…' : 'Tear down'}</button>
   {/snippet}
 </Modal>
 
@@ -782,10 +786,11 @@
   {#snippet children()}
     <p>To confirm, type <b class="mono text-ink">{project}</b>.</p>
     <input class="input mono mt-3" bind:value={delPTyped} aria-label="Type the project name to confirm" autocomplete="off" />
+    {#if delPOpen}<DeleteImpact key={project} load={() => api.deleteProjectImpact(project)} onresult={(r) => (delPRefused = r === undefined || !!r?.refused)} />{/if}
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delPOpen = false)}>Cancel</button>
-    <button type="button" class="btn-danger" onclick={doDelProject} disabled={delPBusy || delPTyped !== project}>{delPBusy ? 'Deleting…' : 'Delete project'}</button>
+    <button type="button" class="btn-danger" onclick={doDelProject} disabled={delPBusy || delPTyped !== project || delPRefused}>{delPBusy ? 'Deleting…' : 'Delete project'}</button>
   {/snippet}
 </Modal>
 <ConflictDialog bind:open={conflict} kind="project" name={project} partial busy={conflictBusy} onreload={conflictReload} onoverwrite={conflictSave} />

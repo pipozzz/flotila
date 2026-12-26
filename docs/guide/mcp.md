@@ -73,6 +73,7 @@ gets.
 | `clone_app` | deployer | an app into another environment or project as a new app (domains, env values, links: as the API) |
 | `pause_app`, `resume_app` | deployer | [pause](/guide/pausing) an app (every service to 0, `suspend_cron`) or resume it with its counts |
 | `undo_app` | deployer | [undo](/guide/concepts#undo-the-last-change) the app's last change (`dry_run`: only what would change), refused when it changed since |
+| `delete_impact` | deployer | [what a delete would break](/guide/trash#before-you-delete-impact-preview): dependents, what is destroyed and kept, cost freed; deletes nothing |
 
 `tools/list` only lists what the token's role may use. Each tool is a
 request to the normal API with the agent's token, so the

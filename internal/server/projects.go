@@ -614,6 +614,14 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, err)
 		return
 	}
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if isDryRun(r) { // what the delete would do (deleteimpact.go)
+		s.projectImpact(w, r, name)
+		return
+	}
 	apps, dbs, err := s.contents(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -1014,6 +1022,17 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 	env := r.PathValue("env")
 	if !slices.Contains(p.Environments, env) {
 		httpErr(w, 404, fmt.Errorf("project %s has no environment %q", p.Name, env))
+		return
+	}
+	if isDryRun(r) { // what the delete would do (deleteimpact.go)
+		refused := ""
+		switch {
+		case len(p.Environments) == 1:
+			refused = "the last environment cannot be removed; delete the project"
+		case p.Previews != nil && p.Previews.From == env:
+			refused = "previews are copied from " + env + "; change that first"
+		}
+		s.envImpact(w, r, p, env, refused, r.URL.Query().Get("purge_data") == "true")
 		return
 	}
 	if len(p.Environments) == 1 {

@@ -17,6 +17,51 @@ Or **Project settings → Trash** in the UI, and
 `flotila trash purge PROJECT/ENV/NAME [-data]` on the
 [command line](/guide/cli).
 
+## Before you delete: impact preview
+
+Every delete can say first what it would break. `?dry_run=true` on the
+delete of an app, a database, an environment or a project deletes
+nothing (and is not written to the audit log) and answers:
+
+```
+DELETE /api/apps/shop--staging--web?dry_run=true
+DELETE /api/dbs/shop--staging--pg?dry_run=true
+DELETE /api/projects/shop/environments/qa-42?dry_run=true
+DELETE /api/projects/shop?dry_run=true
+```
+
+- `dependents`: what depends on it, each with a `kind`, an `id` and a
+  sentence: apps whose env or config files reference it (`web.URL`),
+  services that wait for it (`depends_on`), apps that deploy its builds
+  (`source.from_app`), apps linked to a database, apps sharing one of its
+  domains ([path routing](/guide/edge)), databases refreshed from it,
+  dashboard panels, uptime checks of its domains and the status page
+  components showing them, alert rules scoped to it, the project's
+  release pipeline, and a [GitOps](/guide/gitops) file in mode apply that
+  would create it again on the next apply;
+- `contents`: the apps and databases an environment's delete removes (a
+  project is deleted only when empty: they are listed, with `refused`);
+- `trash` (days and until when), `destroyed` and `kept`: what goes for
+  good and what stays (volumes unless `purge_data`, backups already in
+  the repository, pinned backups);
+- `cost`: about what it costs a month at the cluster's
+  [prices](/guide/costs), freed by the delete;
+- `refused`: the delete would be refused, and why (a linked database,
+  the last environment, a project that is not empty);
+- `approval` and `freeze` for an app in a protected or frozen environment;
+- `confirm`: something depends on it.
+
+Only the project the target lives in is looked at: references, links,
+`depends_on` and path routing never cross projects. The preview needs
+the role the delete needs, but no step-up re-authentication and no
+second admin under the two-person rule.
+
+The UI's delete dialogs show it, and ask to type the name when something
+depends on it. `flotila env delete` prints it and asks (`-yes` skips
+both; without a terminal it prints it and goes on, and against a server
+without previews, whose `GET /api/system` lacks `delete_impact`, it only
+asks); the MCP tool `delete_impact` returns it.
+
 ## What the trash keeps
 
 A delete **stops** the app or database right away: its Nomad job goes,

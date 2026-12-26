@@ -744,6 +744,14 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := s.store.GetDB(name)
+	if errors.Is(err, store.ErrNotFound) && isDryRun(r) {
+		s.trashImpact(w, r, store.TrashDB, name, purge, purgeData)
+		return
+	}
+	if err == nil && isDryRun(r) { // what the delete would do (deleteimpact.go)
+		s.dbImpact(w, r, d, purge, purgeData)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		if e, terr := s.store.GetTrash(name); terr == nil && e.Kind == store.TrashDB {
 			if !purge {

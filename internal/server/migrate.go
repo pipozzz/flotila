@@ -253,6 +253,10 @@ type systemView struct {
 	// MemoryOversubscription: Nomad honours a service's memory_max_mb
 	// (absent: unknown; memorymax.go).
 	MemoryOversubscription *bool `json:"memory_oversubscription,omitempty"`
+	// DeleteImpact: deletes answer ?dry_run=true with an impact preview
+	// (deleteimpact.go); clients check it before sending one, as an older
+	// server would delete.
+	DeleteImpact bool `json:"delete_impact"`
 	// BackupRepository: the primary backup repository is configured
 	// (backups fail without one; backuprepo.go).
 	BackupRepository bool `json:"backup_repository"`
@@ -282,6 +286,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		v.BackupRepository = cfg.repository != ""
 	}
 	v.Features = featuresFor(who(r), s.featureFacts())
+	v.DeleteImpact = true
 	v.AppsDomain = s.appsDomain()
 	writeJSON(w, v)
 }

@@ -72,7 +72,7 @@ var completions = map[string]*compSpec{
 		"create":   {flags: "from=env ttl= data=previews", args: []string{"project"}},
 		"extend":   {flags: "ttl=", args: []string{"project", "env"}},
 		"keep":     {args: []string{"project", "env"}},
-		"delete":   {flags: "purge", args: []string{"project", "env"}},
+		"delete":   {flags: "purge yes", args: []string{"project", "env"}},
 		"schedule": {flags: "pause= resume= tz= exclude= suspend-cron now=pause|resume delete json", args: []string{"project", "env"}},
 	}},
 	"deploy":      {flags: "a=app image= ref= dir=dir wait no-cache at= note= scheduled cancel="},

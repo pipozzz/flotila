@@ -682,6 +682,46 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/resume", map[string]any{})
 		}},
+	{Name: "delete_impact", Title: "What a delete would break", ReadOnly: true, Role: auth.Deployer,
+		Description: "Before deleting an app, a database, an environment or a project: what depends on it (apps that reference it, wait for it or deploy its builds, apps linked to a database, path-routing neighbours, dashboards, uptime checks and status pages, alert rules, the release pipeline, a GitOps file that would bring it back), what is destroyed and what is kept (trash, volumes, backups, pinned backups), the monthly cost freed and whether the delete would be refused. Deletes nothing; deleting itself is done in the UI or the CLI.",
+		Props: map[string]any{"kind": pStr("app, database, environment or project"), "id": pStr("app or database ID (project--environment--name)"),
+			"project": pStr("environment or project: the project"), "environment": pStr("environment: its name"),
+			"purge":      map[string]any{"type": "boolean", "description": "app or database: skip the trash"},
+			"purge_data": map[string]any{"type": "boolean", "description": "also delete volumes"}},
+		Required: []string{"kind"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			q := url.Values{"dry_run": {"true"}}
+			for _, k := range []string{"purge", "purge_data"} {
+				if v, _ := a[k].(bool); v {
+					q.Set(k, "true")
+				}
+			}
+			var path string
+			switch a.str("kind") {
+			case "app", "database":
+				if err := a.need("id"); err != nil {
+					return nil, err
+				}
+				base := "/api/apps/"
+				if a.str("kind") == "database" {
+					base = "/api/dbs/"
+				}
+				path = base + url.PathEscape(a.str("id"))
+			case "environment":
+				if err := a.need("project", "environment"); err != nil {
+					return nil, err
+				}
+				path = "/api/projects/" + url.PathEscape(a.str("project")) + "/environments/" + url.PathEscape(a.str("environment"))
+			case "project":
+				if err := a.need("project"); err != nil {
+					return nil, err
+				}
+				path = "/api/projects/" + url.PathEscape(a.str("project"))
+			default:
+				return nil, errors.New("kind: app, database, environment or project")
+			}
+			return c.api("DELETE", path+"?"+q.Encode(), nil)
+		}},
 	{Name: "undo_app", Title: "Undo an app's last change", Role: auth.Deployer, Destructive: true,
 		Description: "Undo the last change of an app: the settings, env values, scale and image the newest deploy replaced come back (a pause is undone by resuming), sent as an ordinary change as you, so approvals, freezes, policies and quotas apply. With dry_run, only says whether it is possible and what would change (env values are never shown). Refused when the app changed after its last deploy, when the last change was a new build of a git app (roll back that build instead), or when an earlier env value or config file is no longer kept.",
 		Props:       map[string]any{"app": pApp, "dry_run": map[string]any{"type": "boolean", "description": "only show what would be undone"}},

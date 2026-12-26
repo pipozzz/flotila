@@ -15,13 +15,14 @@ import (
 //	flotila env create PROJECT NAME -from staging [-ttl 8h] [-data previews]
 //	flotila env extend PROJECT NAME -ttl 4h     (expires 4h from now)
 //	flotila env keep PROJECT NAME               (no expiry)
-//	flotila env delete PROJECT NAME [-purge]
+//	flotila env delete PROJECT NAME [-purge] [-yes]   (shows what goes first and asks)
 func cmdEnvironment(sub string, args []string) error {
 	fs := flag.NewFlagSet("env "+sub, flag.ContinueOnError)
 	from := fs.String("from", "", "create: the environment to copy")
 	ttl := fs.String("ttl", "", "create/extend: lifetime, e.g. 8h or 3d (10m-30d); removed when it runs out")
 	data := fs.String("data", "", "create: \"previews\" fills the databases like the project's previews (backup or seed)")
 	purge := fs.Bool("purge", false, "delete: also delete the databases' volumes")
+	yes := fs.Bool("yes", false, "delete: do not show what goes and ask")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -100,6 +101,12 @@ func cmdEnvironment(sub string, args []string) error {
 		q := ""
 		if *purge {
 			q = "?purge_data=true"
+		}
+		if !*yes {
+			if err := previewDelete(c, base+"/"+url.PathEscape(name)+q, project+"/"+name,
+				fmt.Sprintf("Tear down %s/%s with all its apps and databases?", project, name)); err != nil {
+				return err
+			}
 		}
 		if err := c.doJSON("DELETE", base+"/"+url.PathEscape(name)+q, nil, &out); err != nil {
 			return err

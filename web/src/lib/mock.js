@@ -7027,6 +7027,10 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return { project: pr.name, quota: pr.quota, reserved, environments: envs, running: { cpu: sum('cpu', 'running'), memory_mb: sum('memory_mb', 'running') },
       volumes: vols.map(({ env, ...v }) => v).sort((a, b) => b.bytes - a.bytes) }
   }
+  // Impact preview of a delete (#828): ?dry_run=true deletes nothing.
+  if (method === 'DELETE' && url.searchParams.get('dry_run') === 'true' && (m = p.match(/^\/api\/(?:(apps|dbs)\/([^/]+)|projects\/([^/]+)(?:\/environments\/([^/]+))?)$/))) {
+    return deleteImpactMock(m[1], decodeURIComponent(m[2] ?? m[3]), m[4] && decodeURIComponent(m[4]), url)
+  }
   if (method === 'DELETE' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
     const name = decodeURIComponent(m[1])
     const pr = projects.find((x) => x.name === name) ?? fail(404, 'no such project')
@@ -9655,4 +9659,60 @@ function prefsMock(method, body) {
     if (body.pins || body.views || body.appearance || body.seen_version !== undefined || body.desktop) prefsVersion++
   }
   return { pins: structuredClone(myPins), views: structuredClone(myViews), ...(myAppearance ? { appearance: { ...myAppearance } } : {}), ...(mySeenVersion ? { seen_version: mySeenVersion } : {}), ...(myDesktop ? { desktop: structuredClone(myDesktop) } : {}), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
+}
+
+// deleteImpactMock: what a delete would break (internal/server/deleteimpact.go).
+function deleteImpactMock(kind, id, env, url) {
+  const purge = url.searchParams.get('purge') === 'true', data = url.searchParams.get('purge_data') === 'true'
+  const out = { dry_run: true, dependents: [], destroyed: [], kept: [], confirm: false }
+  const fates = (what, vols, days) => {
+    if (days > 0) {
+      out.trash = { days, until: new Date(Date.now() + days * 864e5).toISOString() }
+      out.destroyed.push(`the running ${what} stops and leaves the edge (restored from the trash, it deploys again)`)
+      out.kept.push(`everything else for ${days} day(s) in the trash: the record, env values, config files, volumes and backups`)
+      return
+    }
+    out.destroyed.push(`the running ${what} and its platform jobs (backups, cron, builds)`, 'its record, env values, config files, passwords and history: there is no undo')
+    if (vols.length) (data ? out.destroyed : out.kept).push(data ? `volumes (purge_data): ${vols.join(', ')}` : `volumes (data), found again by a new ${what} of the same name: ${vols.join(', ')}`)
+    out.kept.push('backups already in the backup repository (no new ones are made)')
+  }
+  if (kind === 'apps' || kind === 'dbs') {
+    const pj = projects.find((x) => x.name === id.split('--')[0])
+    const days = purge || !pj ? 0 : (pj.trash_days ?? 7)
+    Object.assign(out, { kind: kind === 'apps' ? 'app' : 'database', id })
+    if (kind === 'apps') {
+      const a = apps.find((x) => x.id === id) ?? fail(404, `no app ${id}`)
+      for (const f of apps.filter((x) => x.from_app === id)) out.dependents.push({ kind: 'app', id: f.id, detail: "deploys this app's builds (source.from_app): it becomes an image app on its current image" })
+      if (id === 'shop--production--web') {
+        out.dependents.push({ kind: 'app', id: 'shop--production--api', detail: 'env WEB_URL references ${{web.INTERNAL_URL}}: its next deploy fails to resolve it' },
+          { kind: 'check', id: 'shop--storefront', detail: 'uptime check storefront requests shop.example.com: it goes down' },
+          { kind: 'status_page', id: 'shop-status', detail: 'component Storefront of status page Shop status shows that check' })
+      }
+      fates('app', (a.volumes ?? []).map((v) => `web/${v}`), days)
+      out.cost = { monthly: a.cost ?? 9.8, currency: 'EUR' }
+    } else {
+      const d = dbs.find((x) => x.id === id) ?? fail(404, `no database ${id}`)
+      const linked = Object.entries(links).filter(([, l]) => l.some(([db]) => db === id)).map(([a]) => a)
+      for (const a of linked) out.dependents.push({ kind: 'app', id: a, detail: `uses it (a link or a \${{${d.name}.…}} reference)` })
+      if (linked.length) out.refused = `database is linked to: ${linked.join(', ')} (unlink it first)`
+      fates('database', [`${id}-data`], days)
+      out.cost = { monthly: 6.4, currency: 'EUR' }
+    }
+  } else if (env) {
+    const pr = projects.find((x) => x.name === id) ?? fail(404, 'no such project')
+    Object.assign(out, { kind: 'environment', id: `${id}--${env}`, contents: contentsOf(id, env).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'database', id: x })) })
+    if (pr.environments.length < 2) out.refused = 'the last environment cannot be removed; delete the project'
+    const napps = out.contents.filter((x) => x.kind === 'app').length
+    out.destroyed.push(`${napps} app(s) and ${out.contents.length - napps} database(s), past the trash: there is no undo`, "the environment's env groups, trash entries and schedules")
+    out.kept.push(data ? 'nothing on volumes: they are deleted (purge_data)' : 'volumes (data) of its apps and databases', 'backups already in the backup repository')
+    out.cost = { monthly: 18.2, currency: 'EUR' }
+  } else {
+    projects.find((x) => x.name === id) ?? fail(404, 'no such project')
+    const pr = projects.find((x) => x.name === id)
+    Object.assign(out, { kind: 'project', id, contents: pr.environments.flatMap((e) => contentsOf(id, e)).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'database', id: x })) })
+    if (out.contents.length) out.refused = `project is not empty: ${out.contents.length} app(s) and database(s) (delete its environments or them first)`
+    out.destroyed.push("the project's settings, environments, env groups and trash", 'its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges')
+  }
+  out.confirm = out.dependents.length > 0
+  return out
 }
