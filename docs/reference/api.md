@@ -1908,9 +1908,11 @@ GET    /api/apps/{id}/activity?before=&limit=&kinds=  the app's timeline, newest
                                  scale, restart, alert, incident, approval, cron, notes,
                                  other; before = the previous page's next. See
                                  [Activity](/guide/ui#activity)
-GET    /api/apps/{id}/errors?status=open  the app's error groups from central logs, newest
+GET    /api/apps/{id}/errors?status=open  the app's error groups from central logs and
+                                 OpenTelemetry exception events, newest
                                  last seen first: {"available","reason"?,"groups":[{"id",
-                                 "app","service","type"?,"title","culprit"?,"first_seen",
+                                 "app","service","type"?,"title","culprit"?,"sources":
+                                 ["logs"|"traces"],"first_seen",
                                  "last_seen","count","hourly":[168 counts, oldest first],
                                  "first_deploy"?:{"seq","job_version","image"},"status",
                                  "status_by"?,"status_at"?,"new_at","regression"?,

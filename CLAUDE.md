@@ -2301,9 +2301,16 @@ evicted), dropped after 30 days unseen; a new or regressed (resolved, seen
 again) group raises alert kind `error_new` once (open + new in the last day),
 digest line "New errors"; `GET /api/apps/{id}/errors[/{group}]` (scope logs),
 `POST .../errors/{group}` resolve/ignore/reopen (deployer); Errors tab
-`AppErrors.svelte` (hidden without `features.logs`), `flotila errors`, MCP
-`app_errors`; `server/errors.go`, `store/errorgroups.go`,
-docs/guide/logs.md#error-tracking).
+`AppErrors.svelte` (hidden without `features.logs` or `features.traces`),
+`flotila errors`, MCP `app_errors`; `server/errors.go`, `store/errorgroups.go`,
+docs/guide/logs.md#error-tracking; #888: while tracing runs the same run reads
+apps' spans with an `exception` event (VictoriaTraces fields
+`event:event_name:<n>`, `event:event_attr:exception.*:<n>`, first 8 events,
+500 spans a run, own `trace_cursor`) into the same groups via
+`errtrack.Exception` (type/message from the event, frames from the
+stacktrace, OTel SDK Go frames skipped), the trace ID as the sample's;
+groups' `sources` logs/traces as chips; spans naming none of the app's
+services dropped (the attributes are the app's own); `server/errtraces.go`).
 backup anomalies (#825: backups print restic's `--json` summary after
 `render.BackupStatsMark` (`render.StatsBackup`, primary repository only);
 a loop every minute under a lease records each finished run of a backup

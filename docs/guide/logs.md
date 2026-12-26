@@ -249,8 +249,31 @@ flotila errors show 3f9c0a1b2c3d4e5f
 flotila errors resolve 3f9c0a1b2c3d4e5f
 ```
 
+### Errors from traces
+
+Apps instrumented with OpenTelemetry record exceptions on their spans: an
+event named `exception` with `exception.type`, `exception.message` and
+`exception.stacktrace` (`span.recordException(e)` in Node and Java,
+`span.record_exception(e)` in Python, `span.RecordError(err,
+trace.WithStackTrace(true))` in Go). While [tracing](/guide/tracing) runs,
+the same run also reads the new spans of apps that carry such an event
+(their first 8 events, at most 500 spans a run) and adds them to the same
+groups: the type is `exception.type`, the frames come from the stack trace
+(normalized like log lines, the OpenTelemetry SDK's own Go frames left
+out), the message from `exception.message`. The same Java exception
+printed to the logs and recorded on a span lands in one group. The latest
+occurrence keeps its trace ID, so **Open the trace** shows the request
+that failed. A span names its project, app and service itself (the
+`OTEL_RESOURCE_ATTRIBUTES` flotila gives the app), so a span whose
+`flotila.service` is not one of the named app's services is left out.
+
+Each group shows where it was seen: `logs`, `traces` or both. Nothing else
+changes: statuses, the `error_new` alert and the digest work the same. No
+SDK setting is needed beyond what tracing already gives the app.
+
 The MCP tool `app_errors` lists them for an agent. Error tracking needs
-central logs: without them the tab is left out and the API says why.
+central logs or tracing: without either the tab is left out and the API
+says why.
 Reading the groups needs the `logs` [token scope](/guide/sign-in#token-scopes).
 
 ## How it works

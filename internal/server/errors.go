@@ -5,7 +5,9 @@ package server
 // apps from central logs (level error, stderr lines without a level, and
 // the lines a stack trace continues with), joins each stack trace into
 // one event, and keys a group by app, service and the fingerprint of the
-// exception type and top frames (internal/errtrack). Groups live in
+// exception type and top frames (internal/errtrack). While tracing runs
+// the same run also reads the spans with OpenTelemetry exception events
+// (errtraces.go) into the same groups. Groups live in
 // flotila/error-groups/<app>/<fingerprint> (store/errorgroups.go): title,
 // first/last seen, a count per hour for 7 days, the latest sample masked
 // like other output (masksecrets.go), the deploy it was first seen in and
@@ -18,6 +20,7 @@ package server
 //	POST /api/apps/{name}/errors/{group} {"action": "resolve|ignore|reopen"}
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,6 +92,7 @@ type errAgg struct {
 	n           int64
 	hours       map[int64]int64
 	latest      *errtrack.Event
+	source      string // logs | traces
 }
 
 func (s *Server) errorsOnce(ctx context.Context, now time.Time) error {
@@ -98,29 +102,85 @@ func (s *Server) errorsOnce(ctx context.Context, now time.Time) error {
 	if ok, err := s.store.TakeErrorTrackLease(replicaID, now, now.Add(5*time.Minute)); err != nil || !ok {
 		return err
 	}
-	addr, err := s.logStore()
-	if err != nil {
-		return nil // no central logs: nothing to read
-	}
 	st, err := s.store.GetErrorTrackState(true)
 	if err != nil {
 		return err
 	}
-	// The first run (and one far behind) takes what it finds as the
-	// baseline: groups, but no error_new for them.
-	baseline := st.Cursor.IsZero()
-	from, to := st.Cursor, now.Add(-errLag)
+	var reads []*errRead
+	var errs []error
+	addr, lerr := s.logStore()
+	if lerr == nil {
+		rd, err := s.logErrorsOnce(addr, st, now)
+		if err != nil {
+			errs = append(errs, err)
+		} else if rd != nil {
+			reads = append(reads, rd)
+		}
+	}
+	rd, ran, err := s.traceErrorsOnce(ctx, st, now)
+	if err != nil {
+		errs = append(errs, err)
+	} else if rd != nil {
+		reads = append(reads, rd)
+	}
+	if lerr != nil && !ran {
+		return nil // neither central logs nor tracing: nothing to read
+	}
+	recent, err := s.trackEvents(ctx, reads, pruneRecent(st.Recent, now), now)
+	if err != nil {
+		return err
+	}
+	for _, rd := range reads {
+		rd.commit()
+	}
+	if len(recent) > errRecentMax {
+		recent = recent[len(recent)-errRecentMax:]
+	}
+	st.Recent = recent
+	if now.Sub(st.Pruned) > time.Hour {
+		s.pruneErrorGroups(now)
+		st.Pruned = now
+	}
+	if err := s.store.PutErrorTrackState(st); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// errWindow is the window a source reads from its cursor: the first run
+// (and one far behind) reads the last errStart and takes what it finds
+// as the baseline (groups, but no error_new for them).
+func errWindow(cursor, now time.Time) (from, to time.Time, baseline bool) {
+	baseline = cursor.IsZero()
+	from, to = cursor, now.Add(-errLag)
 	if from.IsZero() || to.Sub(from) > errMaxBehind {
 		from = to.Add(-errStart)
 	}
+	return from, to, baseline
+}
+
+// errRead is what one source read in a run: events by app (order: as
+// the apps first appear), whether it is the source's baseline, and commit
+// moving its cursor once the events are in the groups.
+type errRead struct {
+	order    []string
+	events   map[string][]*errtrack.Event
+	baseline bool
+	commit   func()
+}
+
+// logErrorsOnce reads the new error lines from central logs (nil: none
+// to read yet).
+func (s *Server) logErrorsOnce(addr string, st *store.ErrorTrackState, now time.Time) (*errRead, error) {
+	from, to, baseline := errWindow(st.Cursor, now)
 	if !to.After(from) {
-		return nil
+		return nil, nil
 	}
 	q := fmt.Sprintf("%s _time:(%s, %s] | sort by (_time asc) | limit %d | fields %s", errLogFilter,
 		from.Format(time.RFC3339Nano), to.Format(time.RFC3339Nano), errBatch, errLogFields)
 	rows, err := logQuery(addr, q)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byApp := map[string][]errtrack.Line{}
 	var order []string
@@ -148,22 +208,56 @@ func (s *Server) errorsOnce(ctx context.Context, now time.Time) error {
 		events[id] = errtrack.Join(byApp[id])
 	}
 	cursor := errCut(events, from, to)
-	recent := pruneRecent(st.Recent, now)
+	for id, evs := range events {
+		var keep []*errtrack.Event
+		for _, e := range evs {
+			if !e.Time.After(cursor) {
+				keep = append(keep, e)
+			}
+		}
+		events[id] = keep
+	}
+	return &errRead{order: order, events: events, baseline: baseline, commit: func() { st.Cursor = cursor }}, nil
+}
+
+// trackEvents merges what the sources read into the groups of each app
+// (both sources' events at once, so the cap and the alert limit count per
+// app) and notes the groups that became new, unless a source the app's
+// events came from is reading its baseline. Events from traces name their
+// service themselves (the app sets its resource attributes): ones naming
+// none of the app's services are dropped.
+func (s *Server) trackEvents(ctx context.Context, reads []*errRead, recent []store.ErrorRecent, now time.Time) ([]store.ErrorRecent, error) {
+	var order []string
+	byApp := map[string][]*errtrack.Event{}
+	baseline := map[string]bool{}
+	for _, rd := range reads {
+		for _, id := range rd.order {
+			if len(rd.events[id]) == 0 {
+				continue
+			}
+			if _, ok := byApp[id]; !ok {
+				order = append(order, id)
+			}
+			byApp[id] = append(byApp[id], rd.events[id]...)
+			baseline[id] = baseline[id] || rd.baseline
+		}
+	}
 	for _, id := range order {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return recent, ctx.Err()
 		}
-		if _, err := s.store.GetSpec(id); err != nil {
+		a, err := s.store.GetSpec(id)
+		if err != nil {
 			continue // a database's lines, or not an app any more
 		}
-		var evs []*errtrack.Event
-		for _, e := range events[id] {
-			if !e.Time.After(cursor) {
+		evs := byApp[id][:0:0]
+		for _, e := range byApp[id] {
+			if e.Source != "traces" || a.Service(e.Service) != nil {
 				evs = append(evs, e)
 			}
 		}
 		news := s.trackAppErrors(id, evs, now)
-		if baseline {
+		if baseline[id] {
 			continue
 		}
 		for i, g := range news {
@@ -173,15 +267,7 @@ func (s *Server) errorsOnce(ctx context.Context, now time.Time) error {
 			recent = append(recent, store.ErrorRecent{App: id, Group: g.ID, At: g.NewAt})
 		}
 	}
-	if len(recent) > errRecentMax {
-		recent = recent[len(recent)-errRecentMax:]
-	}
-	st.Cursor, st.Recent = cursor, recent
-	if now.Sub(st.Pruned) > time.Hour {
-		s.pruneErrorGroups(now)
-		st.Pruned = now
-	}
-	return s.store.PutErrorTrackState(st)
+	return recent, nil
 }
 
 // errCut is where a run stops: at to, or just before the first event
@@ -220,7 +306,7 @@ func aggregateErrors(events []*errtrack.Event) map[string]*errAgg {
 		sum := errtrack.Summarize(e.Service, e)
 		g := out[sum.Fingerprint]
 		if g == nil {
-			g = &errAgg{sum: sum, service: e.Service, first: e.Time, hours: map[int64]int64{}}
+			g = &errAgg{sum: sum, service: e.Service, first: e.Time, hours: map[int64]int64{}, source: cmp.Or(e.Source, "logs")}
 			out[sum.Fingerprint] = g
 		}
 		g.n++
@@ -338,6 +424,12 @@ func mergeErrorGroup(old *store.ErrorGroup, appID, fp string, ag *errAgg, mask f
 			became = true
 		}
 	}
+	if ag.source != "" && !slices.Contains(g.Sources, ag.source) {
+		if len(g.Sources) == 0 && old != nil && ag.source != "logs" {
+			g.Sources = []string{"logs"} // an older group: from the logs
+		}
+		g.Sources = append(slices.Clone(g.Sources), ag.source)
+	}
 	g.Count += ag.n
 	hours := map[int64]int64{}
 	oldest := now.Unix()/3600 - store.ErrorHoursKeep
@@ -409,6 +501,9 @@ func errorView(g *store.ErrorGroup, withSample bool, now time.Time) errorGroupVi
 		}
 	}
 	c.Hours = nil
+	if len(c.Sources) == 0 {
+		c.Sources = []string{"logs"}
+	}
 	if !withSample {
 		c.Sample = ""
 	}
@@ -445,12 +540,17 @@ func errSearchText(g *store.ErrorGroup) string {
 	return ""
 }
 
-// errorsAvailable says whether central logs run (the groups come from them).
+// errorsAvailable says whether central logs or tracing run (the groups
+// come from them).
 func (s *Server) errorsAvailable() (bool, string) {
-	if _, err := s.logStore(); err != nil {
-		return false, err.Error()
+	_, err := s.logStore()
+	if err == nil {
+		return true, ""
 	}
-	return true, ""
+	if _, terr := s.traceStore(); terr == nil {
+		return true, ""
+	}
+	return false, err.Error()
 }
 
 // getAppErrors: GET /api/apps/{name}/errors[?status=open|resolved|ignored|all]

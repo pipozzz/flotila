@@ -36,6 +36,13 @@ type Event struct {
 	Alloc   string
 	TraceID string
 	Lines   []string
+	// Source: "logs" (lines from central logs; "" too) or "traces" (an
+	// OpenTelemetry exception event, Exception).
+	Source string
+	// Type and Message, when the source named them (an exception event's
+	// exception.type and exception.message), win over the ones read from
+	// the lines.
+	Type, Message string
 }
 
 // Text is the event's lines joined by newlines.
@@ -186,6 +193,32 @@ func Join(lines []Line) []*Event {
 		}
 	}
 	return out
+}
+
+// Exception makes an event of an OpenTelemetry exception event: its
+// exception.type, exception.message and exception.stacktrace. The lines
+// are the stack trace, after a "type: message" line when the trace does
+// not carry the message itself (a Go stack, a Python traceback cut short).
+func Exception(at time.Time, service, traceID, typ, msg, stack string) *Event {
+	typ, msg = clip(strings.TrimSpace(typ), 200), strings.TrimSpace(msg)
+	e := &Event{Time: at, Last: at, Service: service, TraceID: traceID, Source: "traces", Type: typ, Message: clip(msg, 1000)}
+	stack = strings.TrimRight(stack, "\r\n\t ")
+	head := strings.Trim(typ+": "+msg, ": ")
+	if typ == "" || msg == "" {
+		head = typ + msg
+	}
+	if head != "" && !strings.Contains(stack, head) {
+		add(e, clip(head, MaxBytes))
+	}
+	if stack != "" {
+		for _, l := range strings.Split(stack, "\n") {
+			add(e, clip(strings.TrimRight(l, "\r"), MaxBytes))
+		}
+	}
+	if len(e.Lines) == 0 {
+		e.Lines = []string{"exception"}
+	}
+	return e
 }
 
 func add(e *Event, l string) {
@@ -437,7 +470,8 @@ func Summarize(service string, e *Event) Summary {
 	if len(goFrames) > 0 {
 		// The panicking function: skip the runtime's own frames.
 		for _, f := range goFrames {
-			if !strings.HasPrefix(f, "runtime.") && f != "panic" && !strings.HasPrefix(f, "panic(") {
+			// The OpenTelemetry SDK's own frames: RecordError taking the stack.
+			if !strings.HasPrefix(f, "runtime.") && f != "panic" && !strings.HasPrefix(f, "panic(") && !strings.HasPrefix(f, "go.opentelemetry.io/") {
 				s.Frames = append(s.Frames, f)
 			}
 		}
@@ -450,6 +484,12 @@ func Summarize(service string, e *Event) Summary {
 	}
 	if len(s.Frames) > topFrames {
 		s.Frames = s.Frames[:topFrames]
+	}
+	if e.Type != "" {
+		s.Type = e.Type
+		if e.Message != "" || s.Message == "" {
+			s.Message = e.Message
+		}
 	}
 	key := service + "\x00" + s.Type + "\x00"
 	switch {
