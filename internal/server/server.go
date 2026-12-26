@@ -106,6 +106,7 @@ type Server struct {
 
 	sched      schedulerCache       // Nomad's scheduler configuration (memorymax.go)
 	devices    deviceCache          // the nodes' devices (gpu.go)
+	capacity   capacityCache        // nodes and allocations for capacity checks (capacity.go)
 	archs      archCache            // the nodes' architectures per pool (platforms.go)
 	imgInspect imageInspectCache    // image configs read from registries (imageinspect.go)
 	masks      secretMaskCache      // matchers of the apps' secret values (masksecrets.go)
@@ -273,6 +274,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/templates/{name}", s.need(A, s.deleteTemplate))
 	mux.HandleFunc("POST /api/templates/{name}/deploy", s.needAny(D, s.deployTemplate))
 	mux.HandleFunc("POST /api/apps/{name}/template", s.need(V, s.appTemplate))
+	mux.HandleFunc("POST /api/apps/{name}/fit", s.need(D, s.fitAppRoute)) // capacity check of a spec (capacity.go)
 	mux.HandleFunc("POST /api/apps/{name}/clone", s.need(D, s.cloneApp))
 	mux.HandleFunc("GET /api/template-registries", s.need(V, s.listTemplateRegistries))
 	mux.HandleFunc("GET /api/template-registries/{name}", s.need(V, s.getTemplateRegistry))
@@ -423,6 +425,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
 	mux.HandleFunc("GET /api/images/inspect", s.needAny(D, s.getImageInspect)) // an image's config: ports, volumes, user, health (?image=&project=)
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
+	mux.HandleFunc("GET /api/cluster/capacity", s.need(A, s.getCapacity))       // per pool, trend, forecast (capacity.go)
 	mux.HandleFunc("GET /api/cluster/control-plane", s.need(A, s.controlPlane)) // this replica's metrics
 	mux.HandleFunc("POST /api/cluster/join", s.need(A, s.joinCommand))
 	mux.HandleFunc("POST /api/cluster/nodes/{id}/drain", s.need(A, s.drainNode))
@@ -1362,6 +1365,13 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if err := s.checkGPU(&a, old); err != nil {
 		httpErr(w, 422, err)
 		return
+	}
+	// Whether the instances fit the pools' free resources (capacity.go).
+	if cv := s.appCapacity(r.Context(), ps, &a, old); len(cv.Deny) > 0 {
+		httpErr(w, 422, cv.Error())
+		return
+	} else {
+		viol.Warn = append(viol.Warn, cv.Warn...)
 	}
 	if err := s.checkPlatforms(&a); err != nil {
 		httpErr(w, 422, err)

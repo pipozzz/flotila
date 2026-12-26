@@ -23,7 +23,7 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, capacity: false, lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
   }
 
   // Node pools for the picker under the field (GET /api/pools).
@@ -63,7 +63,7 @@
     const badp = split(f.projects).find((x) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(x.replace(/^!/, '')))
     if (badp) e.projects = `${badp}: a project name, or !name to leave it out.`
     const lic = la.length || ld.length || f.lic_missing === 'deny'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || lic || split(f.node_pools).length || CONTAINER.some(([k]) => f['c_' + k])
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || f.capacity || lic || split(f.node_pools).length || CONTAINER.some(([k]) => f['c_' + k])
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
@@ -83,7 +83,7 @@
     if (f.mode === 'warn') p.mode = 'warn'
     const regs = f.registries.split(/[\s,]+/).filter(Boolean)
     if (regs.length) p.registries = regs
-    for (const k of ['no_latest', 'digest', 'verify', 'backups']) if (f[k]) p[k] = true
+    for (const k of ['no_latest', 'digest', 'verify', 'backups', 'capacity']) if (f[k]) p[k] = true
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
     const np = split(f.node_pools)
     if (np.length) p.node_pools = np
@@ -143,6 +143,7 @@
     if (p.max_memory_mb) r.push(`at most ${p.max_memory_mb} MB`)
     if (p.max_memory_max_mb) r.push(`limit at most ${p.max_memory_max_mb} MB`)
     if (p.backups) r.push('backups')
+    if (p.capacity) r.push('fits the cluster')
     if (p.node_pools?.length) r.push(`node pools ${p.node_pools.join(', ')}`)
     if (p.licenses?.allow?.length) r.push(`licenses only ${p.licenses.allow.length > 4 ? `${p.licenses.allow.slice(0, 4).join(', ')} +${p.licenses.allow.length - 4}` : p.licenses.allow.join(', ')}`)
     if (p.licenses?.deny?.length) r.push(`no ${p.licenses.deny.length > 4 ? `${p.licenses.deny.slice(0, 4).join(', ')} +${p.licenses.deny.length - 4}` : p.licenses.deny.join(', ')}`)
@@ -250,7 +251,7 @@
           </div>
         {/if}
         <div class="grid gap-3 sm:grid-cols-2">
-          {#each [['no_latest', 'A tag, not latest', 'Images name a tag other than latest'], ['digest', 'Pinned by digest', 'Images as name@sha256:…'], ['verify', 'Verified deploys', 'Services with domains check each deploy'], ['backups', 'Backups', 'Databases and apps with volumes have a schedule']] as [k, t, sub] (k)}
+          {#each [['no_latest', 'A tag, not latest', 'Images name a tag other than latest'], ['digest', 'Pinned by digest', 'Images as name@sha256:…'], ['verify', 'Verified deploys', 'Services with domains check each deploy'], ['backups', 'Backups', 'Databases and apps with volumes have a schedule'], ['capacity', 'Fits the cluster', 'Instances fit the free resources of their node pools (else a warning)']] as [k, t, sub] (k)}
             <div class="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
               <Toggle bind:checked={f[k]} id="pol-{k}-{project}" label={t} />
               <span class="text-[13px]"><span class="font-medium">{t}</span><span class="block text-[12px] text-muted">{sub}</span></span>

@@ -55,8 +55,12 @@ func (s *Server) listAlerts(w http.ResponseWriter, _ *http.Request) {
 		builtin = builtin && r.Kind == r.Name
 		views[i] = ruleView{AlertRule: r, Builtin: builtin, RunbookDefault: defaultRunbook(r.Kind)}
 		if builtin {
-			def := builtinRules()[slices.IndexFunc(alertKinds, func(k alertKind) bool { return k.Kind == r.Name })]
-			views[i].Modified = !rulesEqual(r, def)
+			// By name: builtinRules leaves out the custom kinds, so its
+			// positions are not alertKinds' positions.
+			defs := builtinRules()
+			if j := slices.IndexFunc(defs, func(d *store.AlertRule) bool { return d.Name == r.Name }); j >= 0 {
+				views[i].Modified = !rulesEqual(r, defs[j])
+			}
 		}
 	}
 	st, _, err := s.store.NotifyState()

@@ -14,6 +14,7 @@
   import History from '../components/History.svelte'
   import HealthChecks from '../components/HealthChecks.svelte'
   import ClusterVolumes from '../components/ClusterVolumes.svelte'
+  import ClusterCapacity from '../components/ClusterCapacity.svelte'
   import ControlPlane from '../components/ControlPlane.svelte'
   import NodeMaintenance from '../components/NodeMaintenance.svelte'
   import NodeMeta from '../components/NodeMeta.svelte'
@@ -263,6 +264,8 @@
 
     <NodeMaintenance bind:this={maint} bind:windows {nodes} onchange={load} />
     <NodeMeta bind:this={metaDlg} onchange={load} />
+
+    <ClusterCapacity />
 
     <ClusterVolumes />
 

@@ -69,6 +69,7 @@ var alertKinds = []alertKind{
 	{"dns_record_failed", "DNS record failed", "", 0, 600, true, false, "A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule's time (app is the domain's app; resolved when the name is in sync or no longer managed)."},
 	{"job_drift", "Job changed outside flotila", "", 0, 0, true, false, "A Nomad job flotila renders (an app's, a cron entry's, a database's, a backup, WAL or drill job, CrowdSec's) was changed by someone with Nomad access: its spec is none of the versions flotila registered (instance counts and stopping left out). The Security page shows the change; Restore registers flotila's version again, Accept keeps it (resolved by either, or by the next save)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
+	{"capacity_low", "Pool capacity low", "percent", 85, 900, false, false, "How much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes; new deploys stop fitting near 100%. A pool an autoscaling group can still grow is left out."},
 	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
 
@@ -389,6 +390,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	}
 	// Client certificate CAs running out (clientauth.go).
 	out = append(out, clientCAObservations(mtls, now)...)
+
+	// Node pools near their capacity (capacity.go).
+	if cs, err := s.capacityObservations(); err != nil {
+		unknown = append(unknown, "capacity_low/")
+	} else {
+		out = append(out, cs...)
+	}
 
 	// Backup repositories whose newest check failed.
 	if rs, err := s.repoCheckObservations(); err != nil {

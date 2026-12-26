@@ -10,6 +10,7 @@
   import ConflictDialog from '../components/ConflictDialog.svelte'
   import ShowAsCode from '../components/ShowAsCode.svelte'
   import ReviewChanges from '../components/ReviewChanges.svelte'
+  import FitCheck from '../components/FitCheck.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -980,7 +981,7 @@
       draft.clear()
       const msg = r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
       if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
-      for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
     } catch (e) {
@@ -1008,7 +1009,7 @@
         window.scrollTo({ top: 0, behavior: smooth() })
         return false
       }
-      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       toast(`Created ${nd.name}; saving the app…`)
       await refresh()
       links[dbId] = { on: true, env: nd.env.trim(), parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(nd.env.trim()) } }
@@ -2728,6 +2729,7 @@
       {:else}
         <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : mode === 'follow' ? "Saving deploys that app's current build." : mode === 'upload' ? 'Saving creates the app; the first upload builds and deploys it.' : 'Saving deploys the app (rolling update).'}</span>
       {/if}
+      <FitCheck id={() => id ?? (name ? `${where.project}--${where.environment}--${name}` : '')} spec={body} off={Object.keys(errors).length > 0 || mode === 'upload'} />
       <ShowAsCode kind="app" id={() => id ?? `${where.project}--${where.environment}--${name}`} spec={body} class="btn-ghost ml-auto" />
       <a href={back} class="btn-ghost">Cancel</a>
       <button type="submit" class="btn-primary h-9 px-4 max-sm:flex-1" disabled={saving}>

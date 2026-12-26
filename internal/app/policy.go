@@ -58,6 +58,11 @@ type Policy struct {
 	NodePools []string `json:"node_pools,omitempty"`
 	// Container: hardening rules for every service's app task and sidecar.
 	Container *ContainerPolicy `json:"container,omitempty"`
+	// Capacity: a save whose instances do not fit the free resources of
+	// their pools' ready nodes is refused (deny) or warned about (warn),
+	// unless an autoscaling group of the pool adds nodes (capacity.go,
+	// server/capacity.go). Without the rule it is always a warning.
+	Capacity bool `json:"capacity,omitempty"`
 }
 
 // ContainerPolicy: container hardening a policy asks of each service and
@@ -215,7 +220,7 @@ func (p *Policy) validate(envs []string, global bool) error {
 			errs = append(errs, err)
 		}
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)

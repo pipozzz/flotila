@@ -441,6 +441,13 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	// Whether its servers fit the pool's free resources (capacity.go).
+	if cv := s.dbCapacity(r.Context(), ps, &d, oldDB); len(cv.Deny) > 0 {
+		httpErr(w, 422, cv.Error())
+		return
+	} else {
+		viol.Warn = append(viol.Warn, cv.Warn...)
+	}
 	if code, err := s.checkRefresh(r, &d, oldDB); err != nil {
 		httpErr(w, code, err)
 		return

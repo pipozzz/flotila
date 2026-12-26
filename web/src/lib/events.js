@@ -1,5 +1,5 @@
 // Event types of the event log (GET /api/events) and how they look.
-export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring', 'slo_fast_burn', 'slo_slow_burn', 'budget', 'volume_high', 'quota_exceeded', 'db_wraparound', 'db_connections', 'db_long_transaction', 'db_replication_lag', 'cron_missed', 'cron_slow', 'backup_check_failed', 'dns_record_failed', 'job_drift', 'log_match', 'metric']
+export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring', 'slo_fast_burn', 'slo_slow_burn', 'budget', 'volume_high', 'quota_exceeded', 'db_wraparound', 'db_connections', 'db_long_transaction', 'db_replication_lag', 'cron_missed', 'cron_slow', 'backup_check_failed', 'dns_record_failed', 'job_drift', 'capacity_low', 'log_match', 'metric']
 
 export const eventGroups = [
   { label: 'Changes', types: ['audit'] },

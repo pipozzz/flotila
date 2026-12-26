@@ -169,6 +169,7 @@ Required:
 Optional:
 
 - `backups` (Boolean) Databases and services with volumes have a backup schedule.
+- `capacity` (Boolean) A save whose instances do not fit the free resources of their node pools is refused (mode deny) or warned about; without it such a save only warns. A pool an autoscaling group can grow passes.
 - `container` (Attributes) Container hardening every service and sidecar must have. (see [below for nested schema](#nestedatt--policies--container))
 - `digest` (Boolean) Images are pinned by digest.
 - `environments` (List of String) Environments it applies to; omitted: all.

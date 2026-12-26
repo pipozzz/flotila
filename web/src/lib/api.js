@@ -1061,6 +1061,10 @@ export const api = {
   runRerender: () => req('POST', '/api/system/rerender'),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
+  // Capacity per pool: reserved/free, largest free node, 30-day trend, forecast.
+  capacity: () => req('GET', '/api/cluster/capacity'),
+  // Capacity check of an app spec before saving (nothing stored).
+  fitApp: (id, spec) => req('POST', `/api/apps/${encodeURIComponent(id)}/fit`, spec),
   // This replica's own numbers (admin): request rate, errors, routes, loops and leases.
   controlPlane: () => req('GET', '/api/cluster/control-plane'),
   // Platform health checks (admin): {checked, status, counts, checks:[{id, category, title, status, finding, hint, docs, items}]}.
