@@ -2170,6 +2170,18 @@ resources (the project's from its top contributors); findings in
 Anomalies block on the Cost estimate card with settings;
 `app/costanomaly.go`, `store/costseries.go`, `server/costanomalies.go`,
 `CostAnomalies.svelte`, docs/guide/costs.md#cost-anomalies).
+restore drills of app volume backups (#877: `backup.drill.schedule` on
+backup kind volumes; a periodic job `flotila-voldrill-<app>` in
+flotila-system, a group per service with own volumes, restores the
+service's latest snapshot into the allocation's directory (no host volume,
+only the repository's credentials) and passes when the restored files and
+bytes are within 50% of `restic stats --mode restore-size`; runs recorded
+by the reconcile loop in `flotila/volume-drills/<app>` like database
+drills, `drill_succeeded`/`drill_failed`, the `drills` health check; `GET/POST
+/api/apps/{id}/drills`, the app's Backups tab `RestoreDrills.svelte kind="apps"`,
+form field, export, Terraform `backup.drill_schedule`; `app/voldrill.go`,
+`render/voldrill.go`, `server/voldrills.go`,
+docs/guide/volumes.md#restore-drills-of-volume-backups).
 cron chains (#865: a cron entry's `after` `[{entry, on: success|failure|always}]`
 of the same app, `schedule` optional with it (then a parameterized job,
 `render.CronJob`, dispatched with meta `flotila_after_run`/`_entry`; with a

@@ -581,6 +581,7 @@ Required:
 
 Optional:
 
+- `drill_schedule` (String) kind volumes: cron for restore drills (restore each service's latest snapshot into a scratch directory and compare it with the snapshot).
 - `keep_daily` (Number) Daily snapshots to keep (default 14).
 - `source` (String, Sensitive) postgres: the database URL; volume: the host path. Write-only. Not with volumes.
 

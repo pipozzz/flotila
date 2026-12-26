@@ -1884,6 +1884,25 @@ function drills(id, method) {
   return { schedule: def?.schedule, check: def?.check || drillChecks[d.kind], running: !!drillRunning[id], runs: drillRuns[id] }
 }
 
+// Volume restore drills of an app (backup.drill on kind volumes): the
+// ghost app has a weekly drill with a few runs; a started one passes.
+const appDrillRuns = {}
+const appDrillRunning = {}
+function appDrills(id, method) {
+  const b = appDetail(id).app.backup
+  const def = b?.kind === 'volumes' ? b.drill : undefined
+  const now = Date.now()
+  const run = (ago, status, extra) => ({ job: `flotila-voldrill-${id}/periodic-${now - ago}`, status, snapshot: 'web: ' + (0x7a1c3e0 + ago % 97).toString(16), taken: new Date(now - ago - 2 * 36e5).toISOString(), started: new Date(now - ago).toISOString(), finished: new Date(now - ago + 41e3).toISOString(), ...extra })
+  appDrillRuns[id] ??= def ? [run(3 * 864e5, 'succeeded', { check: 'web: 1284 of 1283 files, 418230911 of 418230911 bytes restored' }), run(10 * 864e5, 'succeeded', { check: 'web: 1270 of 1269 files, 411002341 of 411002341 bytes restored' })] : []
+  if (method === 'POST') {
+    if (!def) fail(422, 'the app has no restore drill schedule (backup.drill on volume backups)')
+    appDrillRunning[id] = true
+    setTimeout(() => { appDrillRuns[id].unshift(run(7e3, 'succeeded', { check: 'web: 1290 of 1289 files, 418511200 of 418511200 bytes restored' })); appDrillRunning[id] = false }, 7000)
+    return { eval_id: 'e' + now.toString(36) }
+  }
+  return { schedule: def?.schedule, check: "restic restore succeeds; restored files and bytes within 50% of the snapshot's", running: !!appDrillRunning[id], runs: appDrillRuns[id] }
+}
+
 // Dumps: shop--production--main has one ready dump and masking rules
 // (dumps are masked by default); a new one is ready after a few seconds,
 // the link is a data: URL with a few bytes. The list is newest first.
@@ -2027,7 +2046,7 @@ function appDetail(id) {
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
           error_pages: { 503: 'Staging is starting up. Try again in a minute.' } } : {}),
       })),
-      backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+      backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14, drill: { schedule: '0 5 * * 0' } } : undefined,
       paused: s.paused ? { at: s.paused, by: s.paused_by, ...(s.paused_origin ? { origin: s.paused_origin } : {}), ...(s.paused_cron?.length ? { cron: s.paused_cron } : {}) } : undefined,
       paused_counts: s.paused ? s.paused_counts : undefined,
       sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
@@ -7807,6 +7826,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/drills$/))) return appDrills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups\/status$/))) return mockBackupStatus(decodeURIComponent(m[1]))

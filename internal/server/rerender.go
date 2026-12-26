@@ -75,7 +75,11 @@ func (s *Server) appPlatformJobs(a *app.App) ([]platformJob, error) {
 	} else {
 		job = render.BackupJob(a)
 	}
-	return []platformJob{{render.BackupJobID(a.ID), a.ID, job, func() error { return s.syncBackup(a) }}}, nil
+	out := []platformJob{{render.BackupJobID(a.ID), a.ID, job, func() error { return s.syncBackup(a) }}}
+	if a.Backup.Kind == app.BackupVolumes && a.Backup.Drill != nil {
+		out = append(out, platformJob{render.VolumeDrillJobID(a.ID), a.ID, render.VolumeDrillJob(a), func() error { return s.syncVolumeDrill(a) }})
+	}
+	return out, nil
 }
 
 // platformJobs renders every platform job of the stored records. A record

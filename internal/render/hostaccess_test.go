@@ -221,6 +221,11 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 	locs := []VolumeLoc{{Service: "web", Volume: "data", NodeID: "n1", HostPath: "/opt/nomad/host_volumes/1", Alias: AliasVolumeName("1")}}
 	checkHostAccess(t, "volume backup", VolumeBackupJob(a, locs), aliases)
 	checkHostAccess(t, "volume restore", VolumeRestoreJob(a, "r1", "abcdef12", "web", locs), aliases)
+	if a.Backup != nil {
+		a.Backup.Drill = &app.VolumeDrill{Schedule: "0 4 * * 0"}
+		checkHostAccess(t, "volume drill", VolumeDrillJob(a), none)
+		a.Backup.Drill = nil
+	}
 	checkHostAccess(t, "volume usage", VolumeUsageJob(VolumeUsageJobID(time.Unix(100, 0)), "", map[string][]VolumeMount{
 		"n1": {{Name: "shop--prod--web.data-data", HostPath: "/opt/nomad/host_volumes/1", Dir: "1"}}}, map[string]string{"n1": NodeVolumesName("n1")}), aliases)
 	// On a node without the plugin (bootstrap.sh not run again there), they

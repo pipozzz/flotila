@@ -682,6 +682,7 @@ type backupModel struct {
 	Schedule  types.String `tfsdk:"schedule"`
 	KeepDaily types.Int64  `tfsdk:"keep_daily"`
 	Source    types.String `tfsdk:"source"`
+	Drill     types.String `tfsdk:"drill_schedule"`
 }
 
 type apiApp struct {
@@ -721,6 +722,9 @@ type apiApp struct {
 		Kind      string `json:"kind"`
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily"`
+		Drill     *struct {
+			Schedule string `json:"schedule"`
+		} `json:"drill,omitempty"`
 	} `json:"backup,omitempty"`
 	Databases []struct {
 		DB       string            `json:"db"`
@@ -859,6 +863,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"schedule":   schema.StringAttribute{Required: true, Description: "Cron expression, e.g. 0 3 * * *."},
 			"keep_daily": schema.Int64Attribute{Optional: true, Computed: true, Description: "Daily snapshots to keep (default 14).", PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}},
 			"source":     schema.StringAttribute{Optional: true, Sensitive: true, Description: "postgres: the database URL; volume: the host path. Write-only. Not with volumes."},
+			"drill_schedule": schema.StringAttribute{Optional: true,
+				Description: "kind volumes: cron for restore drills (restore each service's latest snapshot into a scratch directory and compare it with the snapshot)."},
 		}}
 	attrs["env_groups"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name."}
@@ -1074,6 +1080,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(bk.Source); p != nil && *p != "" {
 			v["source"] = *p
+		}
+		if p := strPtr(bk.Drill); p != nil && *p != "" {
+			v["drill"] = map[string]any{"schedule": *p}
 		}
 		b["backup"] = v
 	}
@@ -1465,8 +1474,12 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if m.Backup != nil {
 			src = m.Backup.Source
 		}
+		drill := types.StringNull()
+		if a.Backup.Drill != nil {
+			drill = types.StringValue(a.Backup.Drill.Schedule)
+		}
 		m.Backup = &backupModel{Kind: types.StringValue(a.Backup.Kind), Schedule: types.StringValue(a.Backup.Schedule),
-			KeepDaily: types.Int64Value(a.Backup.KeepDaily), Source: src}
+			KeepDaily: types.Int64Value(a.Backup.KeepDaily), Source: src, Drill: drill}
 	}
 
 	links := make([]linkModel, 0, len(a.Databases))

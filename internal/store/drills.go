@@ -14,6 +14,10 @@ import (
 // Nomad within hours; this is what the UI and notifications read.
 const drillPrefix = "flotila/drills/"
 
+// volumeDrillPrefix keeps the runs of apps' volume drills,
+// flotila/volume-drills/<app id> (Drills.DB is then the app's ID).
+const volumeDrillPrefix = "flotila/volume-drills/"
+
 // DrillKeep is how many runs a database keeps.
 const DrillKeep = 20
 
@@ -29,12 +33,13 @@ type DrillRun struct {
 	Finished time.Time `json:"finished"`
 }
 
-// Drills is a database's recorded runs and the variable's index (for
-// check-and-set).
+// Drills is a database's (or an app's) recorded runs and the variable's
+// index (for check-and-set).
 type Drills struct {
-	DB    string
-	Runs  []DrillRun
-	Index uint64
+	DB     string
+	Runs   []DrillRun
+	Index  uint64
+	prefix string
 }
 
 // Has reports whether the run of job is recorded.
@@ -58,8 +63,8 @@ func (d *Drills) Add(r DrillRun) {
 	}
 }
 
-func decodeDrills(db string, v *api.Variable) (*Drills, error) {
-	d := &Drills{DB: db}
+func decodeDrills(prefix, db string, v *api.Variable) (*Drills, error) {
+	d := &Drills{DB: db, prefix: prefix}
 	if v == nil {
 		return d, nil
 	}
@@ -71,24 +76,36 @@ func decodeDrills(db string, v *api.Variable) (*Drills, error) {
 }
 
 // GetDrills reads a database's runs from the leader (none: an empty record).
-func (s *Store) GetDrills(db string) (*Drills, error) {
-	v, _, err := s.c.Variables().Peek(drillPrefix+db, nil)
+func (s *Store) GetDrills(db string) (*Drills, error) { return s.getDrills(drillPrefix, db) }
+
+// GetVolumeDrills reads an app's volume drill runs.
+func (s *Store) GetVolumeDrills(appID string) (*Drills, error) {
+	return s.getDrills(volumeDrillPrefix, appID)
+}
+
+func (s *Store) getDrills(prefix, id string) (*Drills, error) {
+	v, _, err := s.c.Variables().Peek(prefix+id, nil)
 	if err != nil {
 		return nil, err
 	}
-	return decodeDrills(db, v)
+	return decodeDrills(prefix, id, v)
 }
 
 // ListDrills reads every database's runs.
-func (s *Store) ListDrills() ([]*Drills, error) {
-	metas, _, err := s.c.Variables().PrefixList(drillPrefix, nil)
+func (s *Store) ListDrills() ([]*Drills, error) { return s.listDrills(drillPrefix) }
+
+// ListVolumeDrills reads every app's volume drill runs.
+func (s *Store) ListVolumeDrills() ([]*Drills, error) { return s.listDrills(volumeDrillPrefix) }
+
+func (s *Store) listDrills(prefix string) ([]*Drills, error) {
+	metas, _, err := s.c.Variables().PrefixList(prefix, nil)
 	if err != nil {
 		return nil, err
 	}
 	var out []*Drills
 	for _, m := range metas {
-		db := strings.TrimPrefix(m.Path, drillPrefix)
-		d, err := s.GetDrills(db)
+		db := strings.TrimPrefix(m.Path, prefix)
+		d, err := s.getDrills(prefix, db)
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +120,11 @@ func (s *Store) PutDrills(d *Drills) error {
 	if err != nil {
 		return err
 	}
-	v := &api.Variable{Path: drillPrefix + d.DB, Items: api.VariableItems{"runs": string(b)}, ModifyIndex: d.Index}
+	prefix := d.prefix
+	if prefix == "" {
+		prefix = drillPrefix
+	}
+	v := &api.Variable{Path: prefix + d.DB, Items: api.VariableItems{"runs": string(b)}, ModifyIndex: d.Index}
 	var out *api.Variable
 	if d.Index == 0 {
 		out, _, err = s.c.Variables().CheckedCreate(v, nil)
@@ -119,5 +140,11 @@ func (s *Store) PutDrills(d *Drills) error {
 // DeleteDrills removes a database's runs.
 func (s *Store) DeleteDrills(db string) error {
 	_, err := s.c.Variables().Delete(drillPrefix+db, nil)
+	return err
+}
+
+// DeleteVolumeDrills removes an app's volume drill runs.
+func (s *Store) DeleteVolumeDrills(appID string) error {
+	_, err := s.c.Variables().Delete(volumeDrillPrefix+appID, nil)
 	return err
 }

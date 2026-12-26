@@ -1,6 +1,7 @@
 <script>
-  // Restore drills of a database (backup.drill): the schedule and check,
-  // the recorded runs, and starting one now.
+  // Restore drills of a database or of an app's volume backups
+  // (backup.drill): the schedule and check, the recorded runs, and
+  // starting one now. kind 'apps' reads /api/apps/{id}/drills.
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
@@ -9,7 +10,8 @@
   import { since } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { id, hasBackup } = $props()
+  let { id, hasBackup, kind = 'dbs' } = $props()
+  const isApp = $derived(kind === 'apps')
 
   let v = $state(null)
   let err = $state('')
@@ -17,7 +19,7 @@
   let starting = $state(false)
   async function load() {
     loading = true; err = ''
-    try { v = await api.drills(id) } catch (e) { err = e } finally { loading = false }
+    try { v = await (isApp ? api.appDrills(id) : api.drills(id)) } catch (e) { err = e } finally { loading = false }
   }
   $effect(() => { load() })
   // While one runs, look again every few seconds.
@@ -29,7 +31,7 @@
 
   async function run() {
     starting = true
-    try { await api.runDrill(id); toast('Drill started'); setTimeout(load, 1500) } catch (e) { toast(e.message, 'bad') } finally { starting = false }
+    try { await (isApp ? api.runAppDrill(id) : api.runDrill(id)); toast('Drill started'); setTimeout(load, 1500) } catch (e) { toast(e.message, 'bad') } finally { starting = false }
   }
   const when = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
   const minutes = (r) => { const s = (new Date(r.finished) - new Date(r.started)) / 1000; return s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min` }
@@ -44,7 +46,11 @@
     {/if}
   </div>
   <div class="p-5">
-    <p class="text-[13px] text-muted">A drill restores the latest backup into a throwaway copy of the database (no volume, no open port), runs a check against it and throws it away. The running database is not touched.</p>
+    {#if isApp}
+      <p class="text-[13px] text-muted">A drill restores each service's latest snapshot into a scratch directory and compares its files and size with the snapshot's. The app and its volumes are not touched.</p>
+    {:else}
+      <p class="text-[13px] text-muted">A drill restores the latest backup into a throwaway copy of the database (no volume, no open port), runs a check against it and throws it away. The running database is not touched.</p>
+    {/if}
     {#if err}
       <ErrorState error={err} retry={() => load()} what="the drills" compact class="mt-4" />
     {:else if !v}
@@ -53,7 +59,7 @@
       {#if v.schedule}
         <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Schedule <code class="chip">{v.schedule}</code> · check <code class="chip max-w-full truncate" title={v.check}>{v.check}</code></p>
       {:else}
-        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />No drill scheduled.{#if can.deploy(id)}<a class="text-accent hover:underline" href={href.editDB(id)}>{hasBackup ? 'Turn it on in Settings' : 'Set up backups first'}</a>{/if}</p>
+        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />No drill scheduled.{#if can.deploy(id)}<a class="text-accent hover:underline" href={isApp ? href.editApp(id) : href.editDB(id)}>{hasBackup ? 'Turn it on in Settings' : 'Set up backups first'}</a>{/if}</p>
       {/if}
       {#if v.running}
         <p class="mt-3 flex items-center gap-2 text-[13px] text-accent"><Icon name="rotate" class="size-3.5 animate-spin" />A drill is running.</p>

@@ -27750,6 +27750,68 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		_ = s.store.PutCostAnomalies(&store.CostAnomalyState{})
 	})
 
+	run("volume restore drills", func(t *testing.T) {
+		// backup.drill on volume backups: a periodic job with a group per
+		// service restores the service's latest snapshot into its own
+		// directory and compares it with the snapshot. Without a restic
+		// repository (CI) the drill fails, which tests the job, the record
+		// and the drill_failed event.
+		root.t = t
+		const p = "itvoldrill"
+		id := p + "--prod--files"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge_data=true", nil)
+		body := func(drill any) map[string]any {
+			bk := map[string]any{"kind": "volumes", "schedule": "0 3 * * *", "keep_daily": 3}
+			if drill != nil {
+				bk["drill"] = drill
+			}
+			return map[string]any{"image": "busybox:1.37", "backup": bk, "services": []any{map[string]any{
+				"name": "files", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "exec sleep 3600"},
+				"volumes": []any{map[string]any{"name": "data", "path": "/data"}}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{})) // no schedule
+		root.must(200, "PUT", "/api/apps/"+id, body(nil))
+		root.must(422, "POST", "/api/apps/"+id+"/drills", nil) // no drill schedule
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"schedule": "0 5 * * 0"}))
+		j, _, err := nc.Jobs().Info(render.VolumeDrillJobID(id), sysQ)
+		if err != nil || j.Periodic == nil || *j.Periodic.Spec != "0 5 * * 0" || len(j.TaskGroups) != 1 || *j.TaskGroups[0].Name != "files" || len(j.TaskGroups[0].Volumes) != 0 {
+			t.Fatalf("drill job: %v %v", j, err)
+		}
+		v := root.must(200, "GET", "/api/apps/"+id+"/drills", nil)
+		if get(v, "schedule") != "0 5 * * 0" || fmt.Sprint(get(v, "runs")) != "[]" {
+			t.Fatalf("drills: %v", v)
+		}
+		start := time.Now().Add(-time.Second)
+		root.must(200, "POST", "/api/apps/"+id+"/drills", nil)
+		var got map[string]any
+		for deadline := time.Now().Add(4 * time.Minute); got == nil; time.Sleep(3 * time.Second) {
+			s.reconcileVolumeDrills()
+			for _, r := range root.must(200, "GET", "/api/apps/"+id+"/drills", nil).(map[string]any)["runs"].([]any) {
+				if t0, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r.(map[string]any)["started"])); t0.After(start) {
+					got = r.(map[string]any)
+				}
+			}
+			if got == nil && time.Now().After(deadline) {
+				t.Fatal("no drill result")
+			}
+		}
+		if os.Getenv("FLOTILA_IT_RESTIC") == "" {
+			if got["status"] != "failed" || !strings.HasPrefix(fmt.Sprint(got["error"]), "files: ") {
+				t.Fatalf("a drill without a repository must fail: %v", got)
+			}
+			if evs := s.findEvents(time.Now().Add(-time.Hour)); !slices.ContainsFunc(evs, func(e event) bool { return e.Event == "drill_failed" && e.Name == id }) {
+				t.Fatalf("no drill_failed event: %v", evs)
+			}
+		}
+		// Without the drill the job goes.
+		root.must(200, "PUT", "/api/apps/"+id, body(nil))
+		if _, _, err := nc.Jobs().Info(render.VolumeDrillJobID(id), sysQ); err == nil {
+			t.Fatal("drill job still registered")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

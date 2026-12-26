@@ -38,6 +38,7 @@
   import DeployHooks from '../components/DeployHooks.svelte'
   import ScheduledDeploys from '../components/ScheduledDeploys.svelte'
   import Deploys from '../components/Deploys.svelte'
+  import RestoreDrills from '../components/RestoreDrills.svelte'
   import Activity from '../components/Activity.svelte'
   import AppErrors from '../components/AppErrors.svelte'
   import { sys } from '../lib/system.svelte.js'
@@ -482,6 +483,9 @@
           : app.backup.kind === 'volume'
           ? 'Files are written back to the host path on the node the backup ran on; files that are not in the backup are deleted. The app keeps running: restart it afterwards if it caches data.'
           : 'Tables in the backup are dropped and re-created in the database the backup reads from; current data in them is replaced.' }} />
+      {#if app.backup.kind === 'volumes'}
+        <div class="mt-6"><RestoreDrills {id} kind="apps" hasBackup /></div>
+      {/if}
     {:else if tab === 'builds' && hasSource}
       {#if follows}
         <p class="mb-3 flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted"><Icon name="layers" class="mt-0.5 size-4 shrink-0" /><span>The builds of <a class="mono text-accent hover:underline" href={href.app(follows, 'builds')}>{follows.replaceAll('--', '/')}</a>: each successful one is deployed here too (this environment's freezes and approvals apply). Deploy an older one to roll back.</span></p>

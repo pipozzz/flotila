@@ -822,6 +822,10 @@ type Backup struct {
 	Schedule  string `json:"schedule"`             // cron, e.g. "0 3 * * *"
 	Source    string `json:"source,omitempty"`     // DSN for postgres, host path for volume
 	KeepDaily int    `json:"keep_daily,omitempty"` // restic retention
+	// Drill (kind volumes) restores the latest snapshot of each service's
+	// volumes into a throwaway directory on its own schedule and compares
+	// it with the snapshot (voldrill.go).
+	Drill *VolumeDrill `json:"drill,omitempty"`
 }
 
 // BackupVolumes backs up every volume of every service.
@@ -1117,6 +1121,7 @@ func (a *App) Validate() error {
 		if b.Schedule == "" {
 			errs = append(errs, errors.New("backup needs a schedule"))
 		}
+		errs = append(errs, b.validateDrill()...)
 		if b.Kind == "volume" && (!HostPathRe.MatchString(b.Source) || path.Clean(b.Source) != b.Source) {
 			errs = append(errs, errors.New("backup source must be an absolute, clean host path (letters, digits, . _ - /; no . or .. segments)"))
 		}

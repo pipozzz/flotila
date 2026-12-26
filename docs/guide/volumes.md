@@ -76,6 +76,38 @@ Rules are scoped like other app and database alerts (project, environment,
 app or database name). The values change once an hour, so `for_seconds`
 is usually 0.
 
+## Restore drills of volume backups
+
+A backup that does not restore is not a backup. With
+[volume backups](/guide/concepts#volume-backups), add a drill schedule
+(cron, UTC):
+
+```json
+"backup": {"kind": "volumes", "schedule": "0 3 * * *", "keep_daily": 14,
+           "drill": {"schedule": "0 5 * * 0"}}
+```
+
+On that schedule a job in `flotila-system` (`flotila-voldrill-<app>`) runs
+one task per service with volumes. Each fetches the service's latest
+snapshot, restores it into the job's own scratch directory (no host volume:
+the app and its volumes are not touched) and compares the restored files
+with the snapshot's statistics (`restic stats --mode restore-size`). The
+drill passes when the restore succeeds and the number of files and the
+total size are both within 50% of the snapshot's. The task reads only the
+backup repository's credentials, none of the app's.
+
+Each run is recorded (the last 20) and sends `drill_succeeded` or
+`drill_failed` to the [notification channels](/guide/notifications), like
+a database's [restore drills](/guide/database-backups#restore-drills).
+The app's **Backups** tab shows the runs, with the snapshot and the counts
+per service, and has **Run drill now** (`POST /api/apps/{id}/drills`). The
+**Restore drills** [health check](/guide/cluster#health-checks) fails
+while an app's or a database's last drill failed.
+
+The scratch directory holds the whole snapshot while the drill runs, so
+the node needs that much free disk. A check command of your own against
+the restored files is not supported yet.
+
 ## Health check
 
 The **Volume disk space** [health check](/guide/cluster#health-checks)

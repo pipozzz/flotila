@@ -819,6 +819,9 @@ func (s *Server) checkDrills() healthCheck {
 	if err != nil {
 		return unknownCheck(id, cat, title, err)
 	}
+	if vols, err := s.store.ListVolumeDrills(); err == nil { // apps' volume backups (voldrills.go)
+		all = append(all, vols...)
+	}
 	var failed, stale []string
 	n := 0
 	for _, d := range all {
@@ -838,11 +841,11 @@ func (s *Server) checkDrills() healthCheck {
 	case len(failed) > 0:
 		c.Status, c.Items = "fail", failed
 		c.Finding = "the last restore drill failed: " + strings.Join(failed, ", ")
-		c.Hint = "a backup that does not restore is not a backup; open the database's Drills for the error"
+		c.Hint = "a backup that does not restore is not a backup; open the database's (or the app's Backups) drills for the error"
 	case len(stale) > 0:
 		c.Status, c.Items = "warn", stale
 		c.Finding = "no restore drill in 45 days: " + strings.Join(stale, ", ")
-		c.Hint = "set backup.drill on the database, or run one from its page"
+		c.Hint = "set backup.drill on the database (or the app with volume backups), or run one from its page"
 	case n == 0 && !s.anyDB():
 		c.Finding = "no databases yet"
 	case n == 0:
