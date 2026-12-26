@@ -2583,6 +2583,50 @@ function deploysFor(id) {
   return (deploysMock[id] = list)
 }
 
+// Error groups (GET /api/apps/{id}/errors): a Node TypeError that is new,
+// a Go panic that came back after a resolve, and an ignored generic line.
+const errorsMock = {}
+function errorsFor(id) {
+  if (errorsMock[id]) return errorsMock[id]
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+  const [p, e, n] = id.split('--')
+  const hourly = (seed, hot) => Array.from({ length: 168 }, (_, i) => (i > 168 - hot ? Math.round((Math.sin(i * seed) + 1.3) * 3) : 0))
+  const logs = (q, svc) => '#/logs?' + new URLSearchParams({ project: p ?? '', environment: e ?? '', app: n ?? id, level: 'error', range: '24h', service: svc, q })
+  const list = [
+    { id: '3f9c0a1b2c3d4e5f', app: id, service: 'web', type: 'TypeError', title: "TypeError: Cannot read properties of undefined (reading 'id')", culprit: 'getUser',
+      first_seen: at(5), last_seen: at(0.1), count: 37, hourly: hourly(0.7, 6), status: 'open', new_at: at(5), new: true, first_deploy: { seq: 4, job_version: 12, image: 'ghcr.io/acme/shop:1.4.2' },
+      sample: "TypeError: Cannot read properties of undefined (reading 'id')\n    at getUser (/app/src/users.js:12:20)\n    at async /app/src/index.js:30:5",
+      sample_time: at(0.1), sample_alloc: '8f2a91c0', sample_trace: '4bf92f3577b34da6a3ce929d0e0e4736', logs_url: logs('TypeError', 'web'), trace_url: '#/traces?trace=4bf92f3577b34da6a3ce929d0e0e4736' },
+    { id: '9a1b2c3d4e5f6071', app: id, service: 'worker', type: 'runtime error', title: 'runtime error: invalid memory address or nil pointer dereference', culprit: 'main.(*queue).next',
+      first_seen: at(120), last_seen: at(1.5), count: 212, hourly: hourly(0.3, 40), status: 'open', new_at: at(2), new: true, regression: true, regressions: 1,
+      first_deploy: { seq: 5, job_version: 14, image: 'ghcr.io/acme/shop:1.5.0' },
+      sample: 'panic: runtime error: invalid memory address or nil pointer dereference\n\ngoroutine 7 [running]:\nmain.(*queue).next(0x0)\n\t/app/queue.go:41 +0x1d\nmain.main()\n\t/app/main.go:20 +0x25',
+      sample_time: at(1.5), sample_alloc: '1c7d22e4', logs_url: logs('runtime error', 'worker') },
+    { id: '5e6f708192a3b4c5', app: id, service: 'web', title: 'ERROR redis: connection pool timeout', first_seen: at(160), last_seen: at(30), count: 9, hourly: hourly(1.1, 3),
+      status: 'ignored', status_by: 'peter', status_at: at(29), new_at: at(160), new: false, sample: 'ERROR redis: connection pool timeout', sample_time: at(30), sample_alloc: '8f2a91c0', logs_url: logs('redis', 'web') },
+  ]
+  return (errorsMock[id] = list)
+}
+function errorsMockRoute(id, group, method, body, q) {
+  const list = errorsFor(id)
+  if (!group) {
+    const status = q.get('status') || 'open'
+    const counts = { open: 0, resolved: 0, ignored: 0 }
+    for (const g of list) counts[g.status]++
+    return { available: true, max: 50, counts, groups: list.filter((g) => status === 'all' || g.status === status).map(({ sample, ...g }) => structuredClone(g)) }
+  }
+  const g = list.find((x) => x.id === group)
+  if (!g) fail(404, 'no such error group')
+  if (method === 'POST') {
+    const st = { resolve: 'resolved', ignore: 'ignored', reopen: 'open' }[body?.action]
+    if (!st) fail(400, 'action: resolve, ignore or reopen')
+    Object.assign(g, { status: st, status_by: 'peter', status_at: new Date().toISOString() })
+    if (st !== 'open') g.regression = false
+    g.new = st === 'open' && g.new
+  }
+  return structuredClone(g)
+}
+
 // The activity timeline (GET /api/apps/{id}/activity): the mock deploys
 // plus a build, env changes, an alert that resolved and a notes edit;
 // pages of ?limit= with a numeric cursor.
@@ -7267,6 +7311,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return { hook, token, url: '/hooks/deploy/' + token }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/activity$/))) return activityMock(decodeURIComponent(m[1]), url.searchParams)
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/errors(?:\/([0-9a-f]{16}))?$/))) return errorsMockRoute(decodeURIComponent(m[1]), m[2], method, body, url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {

@@ -74,6 +74,7 @@ export const help = {
   'db.params': { topic: 'Configuration parameters', doc: 'guide/database-engines#configuration-parameters' },
 
   // Cards
+  'tab.errors': { topic: 'Error tracking', doc: 'guide/logs#error-tracking' },
   'card.domains': { topic: 'Custom domains', doc: 'guide/domains' },
   'card.envGroups': { topic: 'Env groups', doc: 'guide/env#env-groups' },
   'card.previews': { topic: 'Pull request previews', doc: 'guide/previews' },

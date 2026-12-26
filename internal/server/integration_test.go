@@ -26152,6 +26152,185 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("error tracking", func(t *testing.T) {
+		// Error tracking against a real VictoriaLogs: lines as the collector
+		// writes them (a Go panic and a Python traceback, joined across
+		// lines; a stdout info line left out) become two groups; a resolved
+		// group printed again is a regression that raises error_new; the
+		// digest lists new groups; samples are masked; no logs, no groups.
+		root.t = t
+		const pr = "iterrors"
+		id := pr + "--prod--api"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"env":      map[string]string{"API_TOKEN": "tok-9f8e7d6c5b4a"},
+			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		if v := root.must(200, "GET", "/api/apps/"+id+"/errors", nil); get(v, "available") != false || len(get(v, "groups").([]any)) != 0 {
+			t.Fatalf("without central logs: %v", v)
+		}
+		root.must(400, "GET", "/api/apps/"+id+"/errors?status=maybe", nil)
+		root.must(404, "GET", "/api/apps/"+id+"/errors/0123456789abcdef", nil)
+
+		var vl string
+		for i := 0; vl == ""; i++ {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			port := l.Addr().(*net.TCPAddr).Port
+			l.Close()
+			exec.Command("docker", "rm", "-f", "flotila-it-vlogs-err").Run()
+			out, err := exec.Command("docker", "run", "-d", "--name", "flotila-it-vlogs-err", "-p", fmt.Sprintf("127.0.0.1:%d:9428", port), "victoriametrics/victoria-logs:v1.55.0").CombinedOutput()
+			switch {
+			case err == nil:
+				vl = fmt.Sprintf("127.0.0.1:%d", port)
+			case i == 4 || !strings.Contains(string(out), "address already in use"):
+				t.Fatalf("docker run victoria-logs: %v %s", err, out)
+			}
+		}
+		defer docker(t, "rm", "-f", "flotila-it-vlogs-err")
+		LogsAddr = vl
+		defer func() { LogsAddr = "" }()
+		insert := func(at time.Time, lines ...[3]string) { // stream, level, message
+			t.Helper()
+			var b strings.Builder
+			for i, l := range lines {
+				j, _ := json.Marshal(map[string]string{"timestamp": at.Add(time.Duration(i) * time.Millisecond).UTC().Format(time.RFC3339Nano),
+					"message": l[2], "namespace": "default", "job": id, "group": "web", "task": "app", "alloc": "abcd1234",
+					"stream": l[0], "level": l[1], "project": pr, "environment": "prod", "app": "api"})
+				b.Write(append(j, '\n'))
+			}
+			var resp *http.Response
+			var err error
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+				resp, err = http.Post("http://"+vl+"/insert/jsonline?_stream_fields=namespace,job,group,task&_msg_field=message&_time_field=timestamp",
+					"application/stream+json", strings.NewReader(b.String()))
+				if err == nil || time.Now().After(deadline) {
+					break
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 200 && resp.StatusCode != 204 {
+				t.Fatalf("insert: %s", resp.Status)
+			}
+		}
+		// searchable waits until the store answers n lines of the app.
+		searchable := func(n int) {
+			t.Helper()
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+				rows, err := logQuery(vl, errLogFilter+` app:="api" | stats count() n`)
+				if err == nil && len(rows) == 1 && rows[0]["n"] == fmt.Sprint(n) {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("lines not searchable: %v %v", rows, err)
+				}
+			}
+		}
+		at := time.Now().Add(-3 * time.Minute)
+		insert(at,
+			[3]string{"stderr", "error", "panic: runtime error: invalid memory address or nil pointer dereference"},
+			[3]string{"stderr", "", "goroutine 1 [running]:"},
+			[3]string{"stderr", "", "main.handler(0xc000010000)"},
+			[3]string{"stderr", "", "\t/app/main.go:12 +0x1d"},
+			[3]string{"stdout", "info", "listening on :8080 with token tok-9f8e7d6c5b4a"})
+		insert(at.Add(10*time.Second),
+			[3]string{"stderr", "", "Traceback (most recent call last):"},
+			[3]string{"stderr", "", `  File "/srv/app/views.py", line 4, in parse`},
+			[3]string{"stderr", "", "    return int(s)"},
+			[3]string{"stderr", "", "ValueError: bad token tok-9f8e7d6c5b4a"})
+		searchable(8) // the info line is not read
+		// A cursor (not the first run, which takes what it finds as the
+		// baseline without error_new).
+		if err := s.store.PutErrorTrackState(&store.ErrorTrackState{Cursor: time.Now().Add(-5 * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.errorsOnce(context.Background(), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		var groups []any
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			v := root.must(200, "GET", "/api/apps/"+id+"/errors", nil)
+			if groups, _ = get(v, "groups").([]any); len(groups) == 2 && get(v, "available") == true {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("groups: %v", v)
+			}
+		}
+		var goID, pyID string
+		for _, g := range groups {
+			switch get(g, "type") {
+			case "runtime error":
+				goID = get(g, "id").(string)
+				if get(g, "culprit") != "main.handler" || get(g, "new") != true || get(g, "count") != 1.0 || get(g, "sample") != nil {
+					t.Fatalf("go group %v", g)
+				}
+			case "ValueError":
+				pyID = get(g, "id").(string)
+				if strings.Contains(fmt.Sprint(get(g, "title")), "tok-9f8e7d6c5b4a") || !strings.Contains(fmt.Sprint(get(g, "logs_url")), "q=ValueError") {
+					t.Fatalf("python group %v", g)
+				}
+			}
+		}
+		if goID == "" || pyID == "" {
+			t.Fatalf("groups %v", groups)
+		}
+		one := root.must(200, "GET", "/api/apps/"+id+"/errors/"+pyID, nil)
+		if sm := fmt.Sprint(get(one, "sample")); !strings.Contains(sm, "views.py") || strings.Contains(sm, "tok-9f8e7d6c5b4a") || !strings.Contains(sm, "API_TOKEN") {
+			t.Fatalf("sample %v", one)
+		}
+		if obs, err := s.errorObservations(time.Now()); err != nil || len(obs) != 2 || obs[0].kind != "error_new" {
+			t.Fatalf("observations %+v %v", obs, err)
+		}
+		d := root.must(200, "GET", "/api/projects/"+pr+"/digest?period=day", nil)
+		if !strings.Contains(fmt.Sprint(get(d, "text")), "New errors: 2") {
+			t.Fatalf("digest %v", d)
+		}
+
+		// Resolved, then printed again: a regression; ignored: nothing.
+		root.must(400, "POST", "/api/apps/"+id+"/errors/"+goID, map[string]any{"action": "delete"})
+		if g := root.must(200, "POST", "/api/apps/"+id+"/errors/"+goID, map[string]any{"action": "resolve"}); get(g, "status") != "resolved" || get(g, "status_by") == nil {
+			t.Fatalf("resolve %v", g)
+		}
+		root.must(200, "POST", "/api/apps/"+id+"/errors/"+pyID, map[string]any{"action": "ignore"})
+		time.Sleep(10 * time.Millisecond)
+		insert(time.Now(),
+			[3]string{"stderr", "error", "panic: runtime error: invalid memory address or nil pointer dereference"},
+			[3]string{"stderr", "", "goroutine 7 [running]:"},
+			[3]string{"stderr", "", "main.handler(0xc000020000)"},
+			[3]string{"stderr", "", "\t/app/main.go:14 +0x1d"})
+		searchable(12)
+		if err := s.errorsOnce(context.Background(), time.Now().Add(2*time.Minute).UTC()); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			g := root.must(200, "GET", "/api/apps/"+id+"/errors/"+goID, nil)
+			if get(g, "status") == "open" && get(g, "regression") == true && get(g, "count") == 2.0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("regression %v", g)
+			}
+		}
+		obs, err := s.errorObservations(time.Now())
+		if err != nil || len(obs) != 1 || !strings.Contains(obs[0].detail(0), "error came back") {
+			t.Fatalf("observations after: %+v %v", obs, err)
+		}
+		if v := root.must(200, "GET", "/api/apps/"+id+"/errors?status=all", nil); get(v, "counts", "ignored") != 1.0 || get(v, "counts", "open") != 1.0 {
+			t.Fatalf("counts %v", v)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge=true", nil)
+		if ids, _ := s.store.ErrorGroupIDs(id); len(ids) != 0 {
+			t.Fatalf("groups left after the purge: %v", ids)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

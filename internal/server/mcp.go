@@ -331,6 +331,22 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("GET", appEP(a.str("app"), "/activity?"+q.Encode()), nil)
 		}},
+	{Name: "app_errors", Title: "App errors", ReadOnly: true, Role: auth.Viewer,
+		Description: "An app's error groups from central logs (stack traces of Go, Python, Node, Java, Ruby, PHP grouped by service, exception type and top frames): title, count, first/last seen, errors per hour for 7 days, new and regression marks, status. With group: that group's latest occurrence (masked) and its trace.",
+		Props:       map[string]any{"app": pApp, "status": pStr("open (default), resolved, ignored or all"), "group": pStr("a group's ID (16 hex digits): that group with its sample")}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			if g := a.str("group"); g != "" {
+				return c.api("GET", appEP(a.str("app"), "/errors/"+url.PathEscape(g)), nil)
+			}
+			q := url.Values{}
+			if v := a.str("status"); v != "" {
+				q.Set("status", v)
+			}
+			return c.api("GET", appEP(a.str("app"), "/errors?"+q.Encode()), nil)
+		}},
 	{Name: "app_traffic", Title: "App traffic", ReadOnly: true, Role: auth.Viewer,
 		Description: "Traffic of an app through the edge from its access log: requests, status classes over time, latency p50/p95/p99, top paths, status codes, referrers, user agents (and client IPs for project admins).",
 		Props:       map[string]any{"app": pApp, "range": pStr("1h, 6h, 24h (default) or 7d"), "service": pStr("one service's domains only")}, Required: []string{"app"},

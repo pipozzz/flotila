@@ -326,6 +326,11 @@ export const api = {
   appDeploys: (id) => req('GET', `/api/apps/${enc(id)}/deploys`),
   // The app's timeline, newest first: params { before, limit, kinds: "deploy,env" }.
   appActivity: (id, params = {}) => { const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)); return req('GET', `/api/apps/${enc(id)}/activity${q.size ? '?' + q : ''}`) },
+  // Error groups from central logs (status open | resolved | ignored | all),
+  // one group with its latest occurrence, resolve | ignore | reopen.
+  appErrors: (id, status = 'open') => req('GET', `/api/apps/${enc(id)}/errors?status=${enc(status)}`),
+  appError: (id, group) => req('GET', `/api/apps/${enc(id)}/errors/${enc(group)}`),
+  appErrorAction: (id, group, action) => req('POST', `/api/apps/${enc(id)}/errors/${enc(group)}`, { action }),
   // Why the latest deploy (or job version) failed or is stuck: {version,
   // status, kind, service, reason, hint, logs}; kind empty when all is well.
   appProgress: (id) => req('GET', `/api/apps/${enc(id)}/progress`),

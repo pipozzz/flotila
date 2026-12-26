@@ -195,6 +195,64 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" https://flotila.example.com/api/pr
 `logs.mask_secrets: false` is also kept in `flotila.yaml`; leaving it out
 keeps the setting.
 
+## Error tracking
+
+Central logs have every error line, but nobody reads thousands of them.
+flotila groups them like an error tracker does, without an SDK in the app:
+each app's **Errors** tab lists the kinds of errors it printed, how often
+(a sparkline of the last 7 days, with the deploys marked), when first and
+last, and the deploy that ran when a kind first appeared.
+
+How lines become groups:
+
+- **Which lines**: every 30 seconds the control plane reads the new lines
+  of apps (their services, not cron entries, runs or databases) at level
+  `error`, lines on stderr without a level that name an error (`panic`,
+  `fatal`, `exception`, `error`, `Traceback`, `TypeError: …`), and the
+  lines a stack trace continues with.
+- **Stack traces** of Go, Python, Node, Java, Ruby and PHP are joined into
+  one error by their usual continuation lines (indented frames,
+  `Caused by:`, `goroutine 1 [running]:`, `Stack trace:`, …) printed by the
+  same instance within 2 seconds. A JSON line at level `error` is one
+  error; its `stack` (or `stacktrace`, `exception`) field is its trace.
+- **Grouping**: an error's exception type (`TypeError`,
+  `java.lang.IllegalStateException`, a Go `panic`) and its top three frames,
+  without line numbers, key its group within the service, so the same bug
+  stays one group across messages, deploys and line moves. Without frames
+  the type and the message count, without a type the first line; numbers,
+  hex values, UUIDs, addresses, times and quoted values are taken out
+  first, so `order 1234 failed` and `order 99 failed` are one group.
+- **What is kept**: the title (the first occurrence's type and message), the
+  top frame, first and last seen, a count per hour for 7 days and the latest
+  occurrence's lines (masked like all output, see [masked
+  secrets](#masked-secrets)), with links to the log search and its trace.
+  At most 50 groups per app: a new one replaces the resolved group seen
+  longest ago (else an open one, ignored ones last); groups not seen for 30
+  days are dropped.
+
+Each group is **open**, **resolved** or **ignored** (deployers set it on
+the Errors tab or with `flotila errors resolve|ignore|reopen ID`). A group
+never seen before is marked *new*; a resolved group that is printed again
+opens as a *regression*. Both raise the `error_new` alert once
+([alert rules](/guide/notifications#rules) scope and route it like the
+others; it resolves when the group is resolved or ignored, or after a day),
+and the [digest](/guide/notifications#digests) lists the groups
+that became new in its period. An ignored group raises nothing. At most
+three groups of one app raise the alert in one run, and the very first run
+(after an upgrade or install) takes the errors it finds as the baseline
+without alerting.
+
+```sh
+flotila errors                      # the linked app's open groups
+flotila errors -a shop/prod/api -status all
+flotila errors show 3f9c0a1b2c3d4e5f
+flotila errors resolve 3f9c0a1b2c3d4e5f
+```
+
+The MCP tool `app_errors` lists them for an agent. Error tracking needs
+central logs: without them the tab is left out and the API says why.
+Reading the groups needs the `logs` [token scope](/guide/sign-in#token-scopes).
+
 ## How it works
 
 | Part | Job (namespace `flotila-system`) | What it does |

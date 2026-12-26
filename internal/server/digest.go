@@ -71,6 +71,9 @@ type digestReport struct {
 	// IdleApps: apps unused over the project's idle window (idle.go).
 	IdleApps     []digestIdle `json:"idle_apps,omitempty"`
 	IdleCurrency string       `json:"idle_currency,omitempty"`
+	// NewErrors: error groups that became new in the period and are open
+	// (errors.go).
+	NewErrors []digestError `json:"new_errors,omitempty"`
 	// AccessReview: the project's access review is overdue (accessreview.go).
 	AccessReview *digestAccessReview `json:"access_review,omitempty"`
 	// Partial: waiting changes some (not all) of their approvers approved.
@@ -353,6 +356,12 @@ scan:
 		r.IdleApps, r.IdleCurrency = idle, cur
 	}
 
+	if errs, err := s.digestErrors(project, from); err != nil {
+		fail("error tracking", err)
+	} else if len(errs) > 0 {
+		r.NewErrors = errs
+	}
+
 	if rec, err := s.store.GetAccessReviews(project); err != nil {
 		fail("access review", err)
 	} else {
@@ -522,6 +531,25 @@ func (r *digestReport) lines() []string {
 			cost = fmt.Sprintf(", about %s %s a month", money2(total), r.IdleCurrency)
 		}
 		l = append(l, fmt.Sprintf("Idle apps: %d unused%s: %s", n, cost, strings.Join(u, ", ")))
+	}
+	if n := len(r.NewErrors); n > 0 {
+		var u []string
+		back := 0
+		for i, e := range r.NewErrors {
+			if e.Regression {
+				back++
+			}
+			if i < 5 {
+				u = append(u, fmt.Sprintf("%s %s: %s (%d)", e.App, e.Service, truncate(e.Title, 80), e.Count))
+			} else if i == 5 {
+				u = append(u, fmt.Sprintf("and %d more", n-5))
+			}
+		}
+		again := ""
+		if back > 0 {
+			again = fmt.Sprintf(" (%d came back)", back)
+		}
+		l = append(l, fmt.Sprintf("New errors: %d%s: %s", n, again, strings.Join(u, ", ")))
 	}
 	if a := r.AccessReview; a != nil {
 		last := "never reviewed"

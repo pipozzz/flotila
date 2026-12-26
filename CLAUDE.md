@@ -2157,6 +2157,23 @@ project list; Danger zone card `ArchiveProject.svelte`, `ArchivedBanner`,
 Overview's Archived projects, `flotila projects [archive|unarchive|status]`,
 Terraform `archived`; `app/archive.go`, `server/archive.go`,
 docs/guide/pausing.md#archiving-a-project).
+error tracking (#824: a loop every 30 s under a lease reads the new lines of
+apps from central logs (level error, stderr without a level, a trace's
+indented/exception lines; `errLogFilter`, cursor + recent in
+`flotila/error-tracking`, 5000 lines a run, 1 min behind), `internal/errtrack`
+joins Go/Python/Node/Java/Ruby/PHP stack traces per instance within 2 s
+(JSON lines' `stack`), normalizes (times, UUIDs, hex, IPs, quoted values,
+numbers) and fingerprints service + exception type + top 3 frames (else type +
+message, else first line); groups in `flotila/error-groups/<app>/<fp>` (CAS):
+title/sample masked (`maskString`), first/last seen, hourly counts 7 days,
+first deploy, status open/resolved/ignored, 50 per app (oldest last seen
+evicted), dropped after 30 days unseen; a new or regressed (resolved, seen
+again) group raises alert kind `error_new` once (open + new in the last day),
+digest line "New errors"; `GET /api/apps/{id}/errors[/{group}]` (scope logs),
+`POST .../errors/{group}` resolve/ignore/reopen (deployer); Errors tab
+`AppErrors.svelte` (hidden without `features.logs`), `flotila errors`, MCP
+`app_errors`; `server/errors.go`, `store/errorgroups.go`,
+docs/guide/logs.md#error-tracking).
 
 What is planned next: the open GitHub issues.
 
