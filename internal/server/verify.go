@@ -102,11 +102,15 @@ func (s *Server) noteDeployOnce(a *app.App) error {
 	}
 	now := time.Now().UTC()
 	rec.Previous, rec.Version, rec.Status, rec.Reason = prev, version, "waiting", ""
-	rec.Started, rec.Since, rec.Finished, rec.RolledBackTo = now, time.Time{}, time.Time{}, 0
+	rec.Started, rec.Since, rec.Finished, rec.RolledBackTo, rec.Alert = now, time.Time{}, time.Time{}, 0, ""
 	rec.Services = nil
 	for _, sv := range a.Services {
 		if sv.Verify != nil {
-			rec.Services = append(rec.Services, store.VerifyService{Name: sv.Name})
+			vs := store.VerifyService{Name: sv.Name, Requests: sv.Verify.Requests()}
+			if sv.Verify.Alerts != nil {
+				vs.Alerts = shortDur(sv.Verify.Alerts.Watch())
+			}
+			rec.Services = append(rec.Services, vs)
 		}
 	}
 	if err := s.store.PutVerification(rec); err != nil {
@@ -223,6 +227,8 @@ func (s *Server) stepVerify(ctx context.Context, rec *store.Verification) {
 	}
 
 	window := time.Duration(0)
+	var notify *store.NotifyState // read once, when some service watches alerts
+	notifyRead := false
 	for i := range rec.Services {
 		vs := &rec.Services[i]
 		sv := a.Service(vs.Name)
@@ -230,6 +236,41 @@ func (s *Server) stepVerify(ctx context.Context, rec *store.Verification) {
 			continue
 		}
 		v := sv.Verify
+		if va := v.Alerts; va != nil {
+			until := rec.Since.Add(va.Watch())
+			window = max(window, va.Watch())
+			vs.AlertsUntil = until
+			if !notifyRead {
+				notifyRead = true
+				if st, _, err := s.store.NotifyState(); err == nil {
+					notify = st
+				}
+			}
+			if notify != nil {
+				if hit := verifyAlertHit(alertsAbout(notify, a.ID, func(string) bool { return true }), a.ID, sv.Name, va, rec.Since, until); hit != nil {
+					reason := fmt.Sprintf("alert %s fired after the deploy", hit.Kind)
+					if hit.Rule != hit.Kind {
+						reason = fmt.Sprintf("alert %s (rule %s) fired after the deploy", hit.Kind, hit.Rule)
+					}
+					if hit.Detail != "" {
+						reason += ": " + hit.Detail
+					}
+					rec.Alert = hit.Kind
+					if hit.Rule != hit.Kind {
+						rec.Alert += "#" + hit.Rule
+					}
+					if !va.RollsBack() {
+						finish("failed", reason)
+						return
+					}
+					s.verifyRollback(rec, reason)
+					return
+				}
+			}
+		}
+		if !v.Requests() {
+			continue
+		}
 		window = max(window, v.Window())
 		if !vs.At.IsZero() && now.Sub(vs.At) < v.Interval()-time.Second/2 {
 			continue
@@ -256,12 +297,93 @@ func (s *Server) stepVerify(ctx context.Context, rec *store.Verification) {
 	}
 	if now.Sub(rec.Since) >= window {
 		for _, vs := range rec.Services {
+			if sv := a.Service(vs.Name); sv == nil || sv.Verify == nil || !sv.Verify.Requests() {
+				continue // alerts only: the window is all it needs
+			}
 			if vs.Rounds == 0 || !vs.LastOK {
 				return // one more round
 			}
 		}
-		finish("passed", fmt.Sprintf("checked for %s", window.Round(time.Second)))
+		finish("passed", verifyPassed(a, rec, window))
 	}
+}
+
+// shortDur prints a duration without zero units: 10m, 1h30m, 45s.
+func shortDur(d time.Duration) string {
+	out := d.Round(time.Second).String()
+	if strings.HasSuffix(out, "m0s") {
+		out = strings.TrimSuffix(out, "0s")
+	}
+	if strings.HasSuffix(out, "h0m") {
+		out = strings.TrimSuffix(out, "0m")
+	}
+	return out
+}
+
+// verifyingDetail: what a running verification does, e.g. "checking the
+// new instances; watching alerts for 10m".
+func verifyingDetail(rec *store.Verification) string {
+	requests, watch, longest := false, "", time.Duration(0)
+	for _, vs := range rec.Services {
+		requests = requests || vs.Requests || vs.Alerts == "" // records before alerts: requests only
+		if d, err := time.ParseDuration(vs.Alerts); err == nil && d > longest {
+			watch, longest = vs.Alerts, d
+		}
+	}
+	var parts []string
+	if requests {
+		parts = append(parts, "checking the new instances")
+	}
+	if watch != "" {
+		parts = append(parts, "watching alerts for "+watch)
+	}
+	if len(parts) == 0 {
+		return "checking the new instances"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// verifyPassed says what a passed verification checked.
+func verifyPassed(a *app.App, rec *store.Verification, window time.Duration) string {
+	requests, alerts := false, false
+	for _, vs := range rec.Services {
+		if sv := a.Service(vs.Name); sv != nil && sv.Verify != nil {
+			requests = requests || sv.Verify.Requests()
+			alerts = alerts || sv.Verify.Alerts != nil
+		}
+	}
+	w := shortDur(window)
+	switch {
+	case requests && alerts:
+		return "checked and watched alerts for " + w
+	case alerts:
+		return "no alert fired in " + w
+	}
+	return "checked for " + w
+}
+
+// verifyAlertHit: the first alert (alertsAbout the app, firing first) that
+// the service's verify.alerts watch: of a watched kind or rule, about the
+// app or this service, firing and not silenced, its condition started
+// after the deployment turned healthy (healthy) and no later than the
+// window's end. One already pending or firing before is not the new
+// version's doing, and one from the rollout itself (a service_down the
+// notify loop has not cleared yet, start-up restarts) is Nomad's to judge.
+func verifyAlertHit(alerts []dbHealthAlert, appID, svc string, va *app.VerifyAlerts, healthy, until time.Time) *dbHealthAlert {
+	for i := range alerts {
+		al := &alerts[i]
+		if al.State != "firing" || al.Silenced || !va.Matches(al.Kind, al.Rule) {
+			continue
+		}
+		if t := al.target; t != appID && t != appID+"/"+svc && !strings.HasPrefix(t, appID+"/"+svc+"/") {
+			continue // another service's
+		}
+		if !al.Since.After(healthy) || al.Since.After(until) {
+			continue
+		}
+		return al
+	}
+	return nil
 }
 
 // verifyRound checks every running instance of sv in job version
@@ -407,6 +529,10 @@ func (s *Server) verifyEvents(from time.Time) []event {
 		case "failed":
 			e.Event, e.Detail = "deploy_failed", fmt.Sprintf("version %d failed its checks: %s", rec.Version, rec.Reason)
 		case "rolled_back":
+			if rec.Alert != "" {
+				e.Event, e.Detail = "deploy_rolled_back", fmt.Sprintf("version %d was rolled back (version %d): %s", rec.Version, rec.RolledBackTo, rec.Reason)
+				break
+			}
 			e.Event, e.Detail = "deploy_failed", fmt.Sprintf("version %d failed its checks and was rolled back (version %d): %s", rec.Version, rec.RolledBackTo, rec.Reason)
 		default:
 			continue

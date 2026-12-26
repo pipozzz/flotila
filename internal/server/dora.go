@@ -286,7 +286,7 @@ func (s *Server) doraEvents(from time.Time) ([]doraEvent, map[string]bool, error
 	}
 	keep := func(e *store.Event) bool {
 		switch e.Type {
-		case "deploy_succeeded", "deploy_failed":
+		case "deploy_succeeded", "deploy_failed", "deploy_rolled_back":
 			return true
 		case "audit":
 			return e.Method == http.MethodPost && strings.HasSuffix(e.Path, "/rollback") && e.Status < 300
@@ -387,7 +387,7 @@ func computeDORA(evs []doraEvent, dbs map[string]bool, project string, from, to 
 					wLeads[i] = append(wLeads[i], e.Lead)
 				}
 			}
-		case "deploy_failed":
+		case "deploy_failed", "deploy_rolled_back":
 			if !in || dbs[e.Name] {
 				continue
 			}

@@ -54,7 +54,7 @@ type markerCache struct {
 // markerEvent reports whether an event can become a marker.
 func markerEvent(e *store.Event) bool {
 	switch e.Type {
-	case "deploy_succeeded", "deploy_failed", "app_paused", "app_resumed", "app_sleep", "app_wake",
+	case "deploy_succeeded", "deploy_failed", "deploy_rolled_back", "app_paused", "app_resumed", "app_sleep", "app_wake",
 		"db_updated", "db_failover", "db_refreshed":
 		return true
 	case "audit":
@@ -248,7 +248,7 @@ func eventMarkers(evs []store.Event, id string, from, to, covered time.Time) []M
 		}
 		m := Marker{Time: e.Time, By: e.User}
 		switch e.Type {
-		case "deploy_failed":
+		case "deploy_failed", "deploy_rolled_back":
 			m.Kind, m.Detail = "failed", e.Detail
 		case "deploy_succeeded":
 			if !old(e.Time) {

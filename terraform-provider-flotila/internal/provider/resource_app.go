@@ -303,28 +303,55 @@ func sloState(a *apiSLO, prior *sloModel) *sloModel {
 
 // verifyModel: checks after a deploy, with a rollback when they fail.
 type verifyModel struct {
-	Path      types.String `tfsdk:"path"`
-	Status    types.Int64  `tfsdk:"status"`
-	Body      types.String `tfsdk:"body"`
-	For       types.String `tfsdk:"for"`
-	Every     types.String `tfsdk:"every"`
-	Failures  types.Int64  `tfsdk:"failures"`
-	OnFailure types.String `tfsdk:"on_failure"`
+	Path      types.String       `tfsdk:"path"`
+	Status    types.Int64        `tfsdk:"status"`
+	Body      types.String       `tfsdk:"body"`
+	For       types.String       `tfsdk:"for"`
+	Every     types.String       `tfsdk:"every"`
+	Failures  types.Int64        `tfsdk:"failures"`
+	OnFailure types.String       `tfsdk:"on_failure"`
+	Alerts    *verifyAlertsModel `tfsdk:"alerts"`
+}
+
+// verifyAlertsModel: roll back when the app's alerts fire after a deploy.
+type verifyAlertsModel struct {
+	Window types.String `tfsdk:"window"`
+	Kinds  types.List   `tfsdk:"kinds"`
+	Action types.String `tfsdk:"action"`
+}
+
+type apiVerifyAlerts struct {
+	Window string   `json:"window,omitempty"`
+	Kinds  []string `json:"kinds,omitempty"`
+	Action string   `json:"action,omitempty"`
 }
 
 type apiVerify struct {
-	Path      string `json:"path"`
-	Status    int64  `json:"status,omitempty"`
-	Body      string `json:"body,omitempty"`
-	For       string `json:"for,omitempty"`
-	Every     string `json:"every,omitempty"`
-	Failures  int64  `json:"failures,omitempty"`
-	OnFailure string `json:"on_failure,omitempty"`
+	Path      string           `json:"path,omitempty"`
+	Status    int64            `json:"status,omitempty"`
+	Body      string           `json:"body,omitempty"`
+	For       string           `json:"for,omitempty"`
+	Every     string           `json:"every,omitempty"`
+	Failures  int64            `json:"failures,omitempty"`
+	OnFailure string           `json:"on_failure,omitempty"`
+	Alerts    *apiVerifyAlerts `json:"alerts,omitempty"`
 }
 
 func verifyBody(v *verifyModel) map[string]any {
-	m := map[string]any{"path": v.Path.ValueString()}
-	for k, x := range map[string]types.String{"body": v.Body, "for": v.For, "every": v.Every, "on_failure": v.OnFailure} {
+	m := map[string]any{}
+	if va := v.Alerts; va != nil {
+		am := map[string]any{}
+		for k, x := range map[string]types.String{"window": va.Window, "action": va.Action} {
+			if x.ValueString() != "" {
+				am[k] = x.ValueString()
+			}
+		}
+		if l := strList(context.Background(), va.Kinds); len(l) > 0 {
+			am["kinds"] = l
+		}
+		m["alerts"] = am
+	}
+	for k, x := range map[string]types.String{"path": v.Path, "body": v.Body, "for": v.For, "every": v.Every, "on_failure": v.OnFailure} {
 		if x.ValueString() != "" {
 			m[k] = x.ValueString()
 		}
@@ -344,10 +371,21 @@ func verifyState(a *apiVerify, prior *verifyModel) *verifyModel {
 	}
 	p := prior
 	if p == nil {
-		p = &verifyModel{Status: types.Int64Null(), Body: types.StringNull(), For: types.StringNull(), Every: types.StringNull(), Failures: types.Int64Null(), OnFailure: types.StringNull()}
+		p = &verifyModel{Path: types.StringNull(), Status: types.Int64Null(), Body: types.StringNull(), For: types.StringNull(), Every: types.StringNull(), Failures: types.Int64Null(), OnFailure: types.StringNull()}
 	}
-	return &verifyModel{Path: types.StringValue(a.Path), Status: optInt(a.Status, p.Status), Body: optString(a.Body, p.Body),
-		For: optString(a.For, p.For), Every: optString(a.Every, p.Every), Failures: optInt(a.Failures, p.Failures), OnFailure: optString(a.OnFailure, p.OnFailure)}
+	return &verifyModel{Path: optString(a.Path, p.Path), Status: optInt(a.Status, p.Status), Body: optString(a.Body, p.Body),
+		For: optString(a.For, p.For), Every: optString(a.Every, p.Every), Failures: optInt(a.Failures, p.Failures), OnFailure: optString(a.OnFailure, p.OnFailure),
+		Alerts: verifyAlertsState(a.Alerts, p.Alerts)}
+}
+
+func verifyAlertsState(a *apiVerifyAlerts, prior *verifyAlertsModel) *verifyAlertsModel {
+	if a == nil {
+		return nil
+	}
+	if prior == nil {
+		prior = &verifyAlertsModel{Window: types.StringNull(), Kinds: types.ListNull(types.StringType), Action: types.StringNull()}
+	}
+	return &verifyAlertsModel{Window: optString(a.Window, prior.Window), Kinds: listOf(a.Kinds, prior.Kinds), Action: optString(a.Action, prior.Action)}
 }
 
 // placementModel: the node pool a service (or database) runs in.
@@ -896,15 +934,23 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"interval": schema.StringAttribute{Optional: true, Description: "Time between scrapes, 10s-5m (default 30s)."},
 				}},
 			"verify": schema.SingleNestedAttribute{Optional: true,
-				Description: "After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port.",
+				Description: "After a deploy turns healthy, request a path on every new instance, round after round, for a window, and/or watch the app's alerts; too many failed rounds in a row, or an alert that fires, roll the app back to its previous config (docs: Deploy verification). A path needs port.",
 				Attributes: map[string]schema.Attribute{
-					"path":       schema.StringAttribute{Required: true, Description: "The path to request, e.g. /healthz."},
+					"path":       schema.StringAttribute{Optional: true, Description: "The path to request, e.g. /healthz. Without it (alerts only) no requests are made."},
 					"status":     schema.Int64Attribute{Optional: true, Description: "The status the response must have; default any 2xx or 3xx."},
 					"body":       schema.StringAttribute{Optional: true, Description: "Text the response body must contain."},
 					"for":        schema.StringAttribute{Optional: true, Description: "The verification window, 10s-30m (default 1m)."},
 					"every":      schema.StringAttribute{Optional: true, Description: "Time between rounds, 2s-5m (default 10s)."},
 					"failures":   schema.Int64Attribute{Optional: true, Description: "Failed rounds in a row that fail the deploy, 1-20 (default 3)."},
 					"on_failure": schema.StringAttribute{Optional: true, Description: "rollback (default) or notify."},
+					"alerts": schema.SingleNestedAttribute{Optional: true,
+						Description: "Watch the app's alerts for a window after the deployment is healthy: one about the app or this service that starts firing in it, and was not pending or firing before the deploy, fails the deploy.",
+						Attributes: map[string]schema.Attribute{
+							"window": schema.StringAttribute{Optional: true, Description: "How long to watch, 1m-2h (default 10m)."},
+							"kinds": schema.ListAttribute{Optional: true, ElementType: types.StringType,
+								Description: "Alert kinds or rule names to watch (default error_rate, latency_high, crash_loop, service_down)."},
+							"action": schema.StringAttribute{Optional: true, Description: "rollback (default) or notify."},
+						}},
 				}},
 			"slo": schema.SingleNestedAttribute{Optional: true,
 				Description: "Service level objectives measured at the edge, with error budget burn alerts slo_fast_burn and slo_slow_burn (docs: Service level objectives). Needs domains; availability, latency or both.",

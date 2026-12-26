@@ -15,7 +15,7 @@
     ['deploy_failed', 'Deploy failed'], ['deploy_succeeded', 'Deploy succeeded'], ['build_failed', 'Build failed'],
     ['alerts', 'Alerts (incidents)'], ['approval_requested', 'Approval waiting for me'], ['approval_partial', 'Approval partly given, waiting for more'], ['access_requested', 'Access request waiting for me'],
   ]
-  const mine = ['deploy_failed', 'deploy_succeeded', 'deploy_verified']
+  const mine = ['deploy_failed', 'deploy_succeeded', 'deploy_verified', 'deploy_rolled_back']
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC'] } })()
   const kindName = { email: 'Email', slack: 'Slack', discord: 'Discord', teams: 'Teams', telegram: 'Telegram', ntfy: 'ntfy', webhook: 'Webhook', pagerduty: 'PagerDuty', mattermost: 'Mattermost', googlechat: 'Google Chat', gotify: 'Gotify', pushover: 'Pushover', matrix: 'Matrix', opsgenie: 'Opsgenie' }
 

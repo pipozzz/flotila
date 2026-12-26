@@ -28,7 +28,7 @@ import (
 // right now go through anyway.
 
 // mineEvents: the events only_mine narrows to the user's own deploys.
-var mineEvents = []string{"deploy_failed", "deploy_succeeded", "deploy_verified"}
+var mineEvents = []string{"deploy_failed", "deploy_succeeded", "deploy_verified", "deploy_rolled_back"}
 
 // prefEvent: "alerts" stands for every alert kind (alertEvents).
 const prefAlerts = "alerts"

@@ -232,6 +232,8 @@ func activityEvent(e *store.Event, a *app.App, covered time.Time) (ActivityItem,
 		set(k, activityTitles[k], "")
 	case "deploy_failed":
 		set("failed", "Deploy failed", deploys)
+	case "deploy_rolled_back":
+		set("failed", "Deploy rolled back: its alerts fired", deploys)
 	case "deploy_verified":
 		set("verified", "Deploy verified", deploys)
 	case "deploy_scheduled":

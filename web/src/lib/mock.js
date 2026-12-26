@@ -1973,7 +1973,7 @@ function appDetail(id) {
           redirects: [{ from: '/blog/*', to: 'https://blog.example.com/{path}', code: 301 }, { from: '/sale', to: '/collections/winter', code: 302 }],
           rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}),
         ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
-        ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 }, slo: { window: '28d', availability: 99.95 } } : {}),
+        ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3, alerts: { window: '15m' } }, slo: { window: '28d', availability: 99.95 } } : {}),
         // Client certificates: partners call the API with certificates of two CAs.
         ...(v.port && s.id === 'shop--production--api' ? { client_auth: { mode: 'require', ca: mockClientCA } } : {}),
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
@@ -2043,9 +2043,14 @@ function verificationMock(id) {
   const v = { app: id, project: a.project, version: st.version, started: iso(0), services: [] }
   if (t < 5) return { ...v, status: 'waiting', services: svcs.map((x) => ({ name: x.name, rounds: 0, failed: 0, failed_total: 0, instances: 0, last_ok: false })) }
   v.since = iso(5)
-  v.services = svcs.map((x) => st.fail
+  // verify.alerts (#864): the alert window per service.
+  const watch = (x) => {
+    const w = x.verify.alerts?.window ?? '10m'
+    return x.verify.alerts ? { alerts: w, alerts_until: new Date(st.at + 5000 + parseInt(w) * (w.endsWith('h') ? 3600e3 : 60e3)).toISOString() } : {}
+  }
+  v.services = svcs.map((x) => ({ requests: !!x.verify.path, ...watch(x), ...(st.fail
     ? { name: x.name, rounds, failed: rounds, failed_total: rounds, instances: x.count ?? 1, last_ok: false, last: `instance 3f2a91c0: status 200, body without "${x.verify.body}"`, at: iso(5 + 5 * rounds) }
-    : { name: x.name, rounds, failed: 0, failed_total: 0, instances: x.count ?? 1, last_ok: rounds > 0, last: rounds ? `${x.count ?? 1} instances passed` : undefined, at: iso(5 + 5 * rounds) })
+    : { name: x.name, rounds, failed: 0, failed_total: 0, instances: x.count ?? 1, last_ok: rounds > 0, last: rounds ? `${x.count ?? 1} instances passed` : undefined, at: iso(5 + 5 * rounds) }) }))
   if (st.fail && rounds >= 3) return { ...v, status: 'rolled_back', reason: `service ${svcs[0].name} failed 3 rounds in a row: ${v.services[0].last}`, finished: iso(20), rolled_back_to: st.version + 1 }
   if (!st.fail && t >= 25) return { ...v, status: 'passed', reason: `checked for ${svcs[0].verify.for ?? '1m'}`, finished: iso(25) }
   return { ...v, status: 'verifying' }
@@ -9881,6 +9886,7 @@ function inboxItems() {
     { id: 'e1019', seq: 1019, time: at(60 * 5), kind: 'token_expiring', name: 'peter', detail: 'API token "ci-deploy" of peter expires in 7 days', link: '#/account' },
     { id: 'e998', seq: 998, time: at(60 * 26), kind: 'approval_decided', project: 'shop', name: 'shop--production--worker', detail: 'change app shop/production/worker in production: approved (jana, admin; asked by peter): after the sale', link: '#/approvals' },
     { id: 'e981', seq: 981, time: at(60 * 30), kind: 'invite_accepted', name: 'marek', detail: 'marek accepted the invite of peter (marek@example.com) with a password, as deployer in shop.', link: '#/users' },
+    { id: 'e956', seq: 956, time: at(60 * 50), kind: 'deploy_rolled_back', project: 'shop', name: 'shop--production--api', detail: 'version 13 was rolled back (version 14): alert error_rate fired after the deploy: 7.2% of requests answered 5xx (threshold 5%)', link: '#/apps/shop--production--api' },
     { id: 'e955', seq: 955, time: at(60 * 52), kind: 'deploy_verified', project: 'blog', name: 'blog--production--ghost', detail: 'verification passed: 3 checks over 5m', link: '#/apps/blog--production--ghost' },
   ]
   return items.map((it) => ({ ...it, read: inboxRead.has(it.id) || Date.parse(it.time) <= inboxAllAt || (!it.waiting && it.seq < 1000) }))

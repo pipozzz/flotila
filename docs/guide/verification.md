@@ -66,15 +66,70 @@ The first deploy of an app with `verify` has nothing to roll back to: a
 failure there only notifies.
 :::
 
+## Roll back when alerts fire
+
+A version can pass its health checks and its verification requests, and
+still start answering 5xx or crash-looping a few minutes later. `alerts`
+watches the app's [alerts](/guide/notifications#alerts) for a window
+after the deployment is healthy:
+
+```yaml
+services:
+  - name: web
+    port: 3000
+    verify:
+      path: /api/status        # optional: without it, alerts only
+      alerts:
+        window: 10m            # 1m-2h (default 10m)
+        kinds: [error_rate, crash_loop, slow-checkout]  # kinds or rule names
+        action: rollback       # or notify
+```
+
+Without `kinds`, the window watches `error_rate`, `latency_high`,
+`crash_loop` and `service_down`. A name can be any alert kind about an
+app or its services (also `memory_high`, `slo_fast_burn`,
+`cron_failed`…), or the name of an [alert rule](/guide/notifications#rules)
+of such a kind (an `error_rate` rule with a lower threshold for this app,
+say). Rules of kind `metric` and `log_match` are keyed by the rule, not
+the app, and are not watched.
+
+The verification loop looks at the alerts about the app (the app itself
+or this service) at each step. One that:
+
+- fires (not only pending, and not silenced),
+- is of a watched kind or rule,
+- started after the deployment turned healthy: an alert already pending
+  or firing before is not the new version's doing, and one from the
+  rollout itself (instances still starting) is Nomad's to judge,
+- started no later than the end of the window,
+
+fails the deploy. With `rollback` the app record the previous deploy
+deployed is put back and deployed, the same way as a failed request
+check, and a `deploy_rolled_back` event carries the alert as the reason.
+With `notify`, only `deploy_failed` goes out.
+
+The verification stays running until the window ends, so
+[rollouts](/guide/rollouts) and [release pipelines](/guide/promote) wait
+for it. `flotila deploy -wait` prints what it watches
+(`Verify: watching alerts for 10m`), the app page's verification card
+shows the window, and [explain](/guide/troubleshooting) and the Deploys
+tab name the alert that fired. An alert needs its rule's `for` to fire:
+a window shorter than that cannot catch it (`error_rate` waits 5 minutes
+by default).
+
+In the UI: the service form's **Verify after deploy** → **Watch alerts
+after the deploy**. Terraform: `services.verify.alerts`.
+
 ## Events
 
 | Event | When |
 |---|---|
 | `deploy_verified` | the window ended with the checks passing |
-| `deploy_failed` | the checks failed (detail: the service, the last answer, and the version it rolled back to) |
+| `deploy_failed` | the checks failed (detail: the service, the last answer, and the version it rolled back to), or an alert fired with `action: notify` |
+| `deploy_rolled_back` | an alert fired in the alert window and the app was rolled back (detail: the alert) |
 
-Both go to [notifications](/guide/notifications) (`deploy_failed` is on
-by default) and the [event log and webhooks](/guide/events).
+They go to [notifications](/guide/notifications) (`deploy_failed` and
+`deploy_rolled_back` are on by default) and the [event log and webhooks](/guide/events).
 
 ## API
 
@@ -90,9 +145,14 @@ GET /api/apps/{id}/verification     the latest verification (viewer)
   "started": "2026-12-19T10:02:11Z", "since": "2026-12-19T10:02:40Z", "finished": "2026-12-19T10:03:10Z",
   "rolled_back_to": 43,
   "services": [{"name": "web", "rounds": 3, "failed": 3, "failed_total": 3, "instances": 2,
-                "last": "instance 3f2a91c0: status 500", "last_ok": false, "at": "2026-12-19T10:03:10Z"}]
+                "last": "instance 3f2a91c0: status 500", "last_ok": false, "at": "2026-12-19T10:03:10Z",
+                "requests": true, "alerts": "10m", "alerts_until": "2026-12-19T10:12:40Z"}]
 }
 ```
+
+`alert` (when an alert failed it): the alert kind, `<kind>#<rule>` for a
+named rule. A service's `alerts` is its alert window and `alerts_until`
+its end; `requests` says it makes HTTP checks.
 
 `status`: `waiting` (for the deployment), `verifying`, `passed`, `failed`
 (notify only), `rolled_back`, `superseded`, `skipped`. 404 when the app has

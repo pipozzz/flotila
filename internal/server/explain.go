@@ -19,13 +19,14 @@ import (
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 // explanation of a deployment; Kind "" means nothing is wrong (yet).
 type explanation struct {
 	Version uint64 `json:"version"`
 	Status  string `json:"status"`         // the deployment's: running, failed, successful…; "" without one
-	Kind    string `json:"kind,omitempty"` // placement | image_pull | oom | crash | depends_on | health_check | deadline
+	Kind    string `json:"kind,omitempty"` // placement | image_pull | oom | crash | depends_on | health_check | deadline | verify | verify_alert
 	// Check: the failing health check's type (health_check): http, tcp,
 	// grpc or command.
 	Check   string   `json:"check,omitempty"`
@@ -107,6 +108,17 @@ func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
 		return nil, err
 	}
 	e := explainFrom(job, v, dep, evals, allocs)
+	if e.Kind == "" {
+		rec := s.verifyState(a.ID, v)
+		if version == nil && rec.Status == "" {
+			// The latest version may be the rollback of a failed one.
+			if r, err := s.store.GetVerification(a.ID); err == nil && r.Status == "rolled_back" && r.RolledBackTo == v {
+				rec = *r
+				e.Version = r.Version
+			}
+		}
+		explainVerify(e, rec)
+	}
 	if e.alloc != "" {
 		e.Logs = s.maskLines(a.ID, "logs", s.lastLogLines(e.alloc, e.task, explainLogLines))
 	}
@@ -678,4 +690,22 @@ func dependsWaits(job *api.Job, group string) (waits, apps []string) {
 		}
 	}
 	return waits, apps
+}
+
+// explainVerify: a healthy deployment whose verification failed (verify:
+// its HTTP checks, verify_alert: an alert fired in the alert window).
+func explainVerify(e *explanation, rec store.Verification) {
+	if rec.Status != "failed" && rec.Status != "rolled_back" {
+		return
+	}
+	e.Kind, e.Reason = "verify", "the deploy failed its verification: "+rec.Reason
+	if rec.Alert != "" {
+		e.Kind = "verify_alert"
+		e.Hint = "an alert about the app fired soon after the deploy; the Notifications page and the app's Diagnose tab show it"
+	} else {
+		e.Hint = "the new instances answered the verification's requests wrongly; check the path and what the new version serves there"
+	}
+	if rec.Status == "rolled_back" {
+		e.Reason += fmt.Sprintf(" (rolled back to version %d)", rec.RolledBackTo)
+	}
 }

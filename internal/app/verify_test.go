@@ -22,6 +22,15 @@ func TestVerifyValidate(t *testing.T) {
 		{Service{Name: "web", Port: 80, Verify: &Verify{Path: "/", For: "10s", Every: "30s"}}, "every must not be longer"},
 		{Service{Name: "web", Port: 80, Verify: &Verify{Path: "/", Failures: 21}}, "failures"},
 		{Service{Name: "web", Port: 80, Verify: &Verify{Path: "/", OnFailure: "pray"}}, "on_failure"},
+		{Service{Name: "worker", Verify: &Verify{Alerts: &VerifyAlerts{}}}, ""},
+		{Service{Name: "web", Port: 80, Verify: &Verify{Path: "/", Alerts: &VerifyAlerts{Window: "30m", Kinds: []string{"crash_loop", "my-rule"}, Action: "notify"}}}, ""},
+		{Service{Name: "web", Port: 80, Verify: &Verify{}}, "path must start"},
+		{Service{Name: "worker", Verify: &Verify{Failures: 2, Alerts: &VerifyAlerts{}}}, "need a path"},
+		{Service{Name: "worker", Verify: &Verify{Alerts: &VerifyAlerts{Window: "30s"}}}, "window: a duration"},
+		{Service{Name: "worker", Verify: &Verify{Alerts: &VerifyAlerts{Window: "3h"}}}, "window: a duration"},
+		{Service{Name: "worker", Verify: &Verify{Alerts: &VerifyAlerts{Kinds: []string{"a b"}}}}, "not an alert kind"},
+		{Service{Name: "worker", Verify: &Verify{Alerts: &VerifyAlerts{Action: "pray"}}}, "action"},
+		{Service{Name: "worker", Verify: &Verify{OnFailure: "notify", Alerts: &VerifyAlerts{}}}, "alerts.action"},
 		{ok, ""},
 	} {
 		errs := c.sv.validateVerify("")
@@ -46,5 +55,19 @@ func TestVerifyAccepts(t *testing.T) {
 	}
 	if v.Window() != time.Minute || v.Interval() != 10*time.Second || v.MaxFailures() != 3 || !v.RollsBack() {
 		t.Fatal("defaults")
+	}
+}
+
+func TestVerifyAlertsDefaults(t *testing.T) {
+	va := &VerifyAlerts{}
+	if va.Watch() != 10*time.Minute || !va.RollsBack() || !va.Matches("error_rate", "error_rate") || va.Matches("memory_high", "memory_high") {
+		t.Fatalf("defaults: %v %v", va.Watch(), va.Watches())
+	}
+	va = &VerifyAlerts{Window: "1h", Kinds: []string{"slow-checkout"}, Action: "notify"}
+	if va.Watch() != time.Hour || va.RollsBack() || !va.Matches("latency_high", "slow-checkout") || va.Matches("latency_high", "latency_high") {
+		t.Fatal("custom")
+	}
+	if (&Verify{Alerts: va}).Requests() || !(&Verify{Path: "/"}).Requests() {
+		t.Fatal("requests")
 	}
 }

@@ -19,7 +19,7 @@ test('only events the user started, only kinds left on', () => {
   assert.equal(notificationFor(ev('build_failed'), 'ana', { enabled: true, off: ['build'] }), null)
   assert.ok(notificationFor(ev('deploy_failed'), 'ana', { enabled: true, off: ['build'] }))
   assert.equal(kindOn({ enabled: true, off: ['run'] }, 'run'), false)
-  assert.deepEqual(EVENT_TYPES.sort(), ['build_failed', 'build_succeeded', 'deploy_failed', 'deploy_succeeded'])
+  assert.deepEqual(EVENT_TYPES.sort(), ['build_failed', 'build_succeeded', 'deploy_failed', 'deploy_rolled_back', 'deploy_succeeded'])
 })
 
 test('what each event says and where it leads', () => {
@@ -34,6 +34,7 @@ test('what each event says and where it leads', () => {
   assert.equal(rb.mark, 'e:deploy:shop--prod--web:bad')
   assert.equal(rb.skipIf, 'w:deploy:shop--prod--web:bad')
   assert.equal(notificationFor(ev('deploy_failed', { detail: 'unhealthy' }), 'ana', on).title, 'Deploy failed: shop/prod/web')
+  assert.equal(notificationFor(ev('deploy_rolled_back', { detail: 'alert error_rate fired' }), 'ana', on).title, 'Deploy rolled back: shop/prod/web')
   assert.equal(shortName('legacy'), 'legacy')
 })
 

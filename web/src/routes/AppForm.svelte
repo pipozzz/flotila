@@ -59,6 +59,11 @@
   // ?section= (the Settings tab's Edit links): scrolled to and focused once
   // the app is loaded.
   let focusSection = untrack(() => sectionProp)
+  // Deploy verification (#864): HTTP requests only for web services; other
+  // services verify by watching alerts alone.
+  const vfReq = (s) => s.vf.req && s.web && !s.tcp
+  const vfAlerts = (s) => s.vf.alerts || !(s.web && !s.tcp)
+
   function showSection() {
     const el = focusSection && document.getElementById('sec-' + focusSection)
     focusSection = ''
@@ -295,7 +300,10 @@
     dep: { strategy: s.deploy?.strategy || 'rolling', weight: s.deploy?.weight ?? (s.deploy?.strategy === 'blue_green' ? 0 : 10),
       auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
     vf: { on: !!s.verify, path: s.verify?.path ?? '/', status: s.verify?.status ?? '', body: s.verify?.body ?? '',
-      for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
+      for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify',
+      // req: HTTP checks (a path); alerts: watch the app's alerts after the deploy.
+      req: !s.verify || !!s.verify.path, alerts: !!s.verify?.alerts, aWindow: s.verify?.alerts?.window ?? '10m',
+      aKinds: (s.verify?.alerts?.kinds ?? []).join(', '), aRollback: s.verify?.alerts?.action !== 'notify' },
     // depends_on: "service:web" / "database:main" / "app:api.web" (another
     // app's service; "app:api" for its first service with a port) -> condition
     after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : d.app ? `app:${d.app}${d.service ? '.' + d.service : ''}` : `service:${d.service}`, d.condition || 'healthy'])),
@@ -536,8 +544,10 @@
         else if (!(dur(hc.timeout) < dur(hc.interval))) e[`s${i}.hc`] = 'The timeout must be shorter than the interval.'
         else if (hc.failures !== '' && !(+hc.failures >= 1 && +hc.failures <= 20)) e[`s${i}.hc`] = 'Restart after 1–20 failed checks (empty = never).'
       }
-      if (s.web && !s.tcp && s.vf.on && !s.vf.path.startsWith('/')) e[`s${i}.vf`] = 'The path starts with /, e.g. /healthz.'
-      else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
+      if (s.vf.on && !vfReq(s) && !vfAlerts(s)) e[`s${i}.vf`] = 'Choose the requests, the alerts or both.'
+      else if (s.vf.on && vfAlerts(s) && s.vf.aKinds.split(/[\s,]+/).filter(Boolean).some((k) => !/^[A-Za-z0-9_.-]{1,64}$/.test(k))) e[`s${i}.vf`] = 'Alert kinds: names like error_rate or a rule name, separated by commas.'
+      else if (s.vf.on && vfReq(s) && !s.vf.path.startsWith('/')) e[`s${i}.vf`] = 'The path starts with /, e.g. /healthz.'
+      else if (s.vf.on && vfReq(s) && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
       if (s.web && !s.tcp && s.slo.on && !s.slo.availOn && !s.slo.latOn) e[`s${i}.slo`] = 'Pick availability, latency or both.'
       else if (s.web && !s.tcp && s.slo.on && !(s.domains ?? []).length) e[`s${i}.slo`] = 'Objectives are measured at the edge: give the service a domain.'
       // TCP and UDP ports share one range: a port belongs to one service.
@@ -567,7 +577,7 @@
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
       if (s.global) {
         const no = [s.auto && 'autoscaling', s.sched.length && 'scheduled scaling', s.web && s.sleep.on && 'sleeping', s.dep.strategy !== 'rolling' && s.dep.strategy.replace('_', '-'),
-          s.web && !s.tcp && s.vf.on && 'verification', s.volumes.length && 'volumes', s.pl.pool && s.pl.prefer && 'a preferred pool', s.pl.spread && 'spread'].filter(Boolean)
+          s.vf.on && 'verification', s.volumes.length && 'volumes', s.pl.pool && s.pl.prefer && 'a preferred pool', s.pl.spread && 'spread'].filter(Boolean)
         if (no.length) e[`s${i}.count`] = `A service on every node cannot use ${no.join(', ')}.`
       }
       if (s.gpu.on && !(Number.isInteger(+s.gpu.count) && +s.gpu.count >= 1 && +s.gpu.count <= 8)) e[`s${i}.gpu`] = '1 to 8 GPUs per instance.'
@@ -900,12 +910,17 @@
         if (s.mtls.on) o.client_auth = { ...(s.mtls.mode !== 'require' ? { mode: s.mtls.mode } : {}), ca: s.mtls.ca.trim() + '\n' }
         if (s.redirs.length) o.redirects = s.redirs.map((r) => ({ from: r.from.trim(), to: r.to.trim(), ...(+r.code !== 301 ? { code: +r.code } : {}) }))
         if (s.rewrites.length) o.rewrites = s.rewrites.map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
-        const v = s.vf
-        if (v.on) o.verify = { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
-          for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) }
         const so = s.slo
         if (so.on && (so.availOn || so.latOn)) o.slo = { ...(so.window !== '7d' ? { window: so.window } : {}), ...(so.availOn ? { availability: +so.avail } : {}),
           ...(so.latOn ? { latency: { percentile: +so.pct, ms: +so.ms } } : {}) }
+      }
+      // Verification: requests for web services, alerts for any (#864).
+      const v = s.vf, vreq = vfReq(s)
+      if (!s.volumes.length && v.on && (vreq || vfAlerts(s))) {
+        o.verify = vreq ? { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
+          for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) } : {}
+        const kinds = v.aKinds.split(/[\s,]+/).filter(Boolean)
+        if (vfAlerts(s)) o.verify.alerts = { ...(v.aWindow !== '10m' ? { window: v.aWindow } : {}), ...(kinds.length ? { kinds } : {}), ...(v.aRollback ? {} : { action: 'notify' }) }
       }
       if (!s.volumes.length && s.dep.strategy !== 'rolling') {
         o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
@@ -1165,7 +1180,7 @@
     ['Scheduled scaling', 'scaling', 'schadd', 'schedule cron night weekend instances', (s) => !s.volumes.length],
     ['Start timeout', 'deploy', 'st', 'deadline first deploy', (s) => s.web && !s.tcp],
     ['Deploy strategy', 'deploy', 'strat', 'canary blue-green rolling new versions promote', (s) => !s.volumes.length],
-    ['Verify after deploy', 'deploy', 'vf', 'verification rollback check', (s) => s.web && !s.tcp && !s.volumes.length],
+    ['Verify after deploy', 'deploy', 'vf', 'verification rollback check alerts', (s) => !s.volumes.length],
     ['Start after', 'deploy', 'after', 'depends on start order wait', (s) => depTargets(s).length || Object.keys(s.after).length || appOptions(s).length],
     ['Graceful shutdown', 'deploy', 'sd', 'kill signal sigterm sigquit stop timeout delay drain', () => true],
     ['Custom health check', 'health', 'hc', 'health check http tcp grpc command restart', () => true],
@@ -2097,14 +2112,16 @@
                             </div>
                           </div>
                         {/if}
-                        {#if s.web && !s.tcp}
+                        {#if !s.volumes.length}
                           <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
                             <Toggle id="s{s.key}-vf" bind:checked={s.vf.on} label="Verify after deploy" />
                             <div class="min-w-0 flex-1">
                               <label for="s{s.key}-vf" class="text-[13px] font-medium">Verify after deploy</label><HelpLink key="svc.verify" class="-my-1 ml-0.5" />
-                              <p class="mt-0.5 text-[12px] text-muted">Once a new version passes its health checks, flotila requests a path on every new instance, at the interval and for the time set below. Too many failed rounds in a row roll the app back to the settings of the previous deploy (or only notify).</p>
+                              <p class="mt-0.5 text-[12px] text-muted">Once a new version passes its health checks, flotila requests a path on every new instance, at the interval and for the time set below, and can watch the app's alerts. Too many failed rounds in a row, or an alert that starts firing, roll the app back to the settings of the previous deploy (or only notify).</p>
                               {#if s.vf.on}
                                 {#if err(`s${i}.vf`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.vf`)}</p>{/if}
+                                {#if s.web && !s.tcp}<label class="mt-3 flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.vf.req} class="accent-accent" />Request a path on the new instances</label>{/if}
+                                {#if vfReq(s)}
                                 <div class="mt-3 grid gap-3 sm:grid-cols-3">
                                   <Field label="Path" id="s{s.key}-vfp"><input id="s{s.key}-vfp" class="input mono" bind:value={s.vf.path} placeholder="/healthz" autocomplete="off" /></Field>
                                   <Field label="Status" id="s{s.key}-vfs" optional hint="Empty = any 2xx or 3xx."><input id="s{s.key}-vfs" class="input mono" inputmode="numeric" bind:value={s.vf.status} placeholder="200" autocomplete="off" /></Field>
@@ -2122,6 +2139,24 @@
                                   <Field label="Failed rounds in a row" id="s{s.key}-vfn"><Stepper id="s{s.key}-vfn" bind:value={s.vf.failures} min={1} max={20} step={1} /></Field>
                                 </div>
                                 <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.vf.rollback} class="accent-accent" />Roll back on failure (otherwise only notify)</label>
+                                {/if}
+                                {#if s.web && !s.tcp}
+                                  <label class="mt-4 flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.vf.alerts} class="accent-accent" />Watch alerts after the deploy<HelpLink key="svc.verifyAlerts" class="-my-1" /></label>
+                                {:else}
+                                  <p class="mt-3 text-[12.5px] font-medium">Watch alerts after the deploy<HelpLink key="svc.verifyAlerts" class="-my-1 ml-0.5" /></p>
+                                {/if}
+                                {#if vfAlerts(s)}
+                                  <p class="mt-1 text-[12px] text-muted">An alert about this app or service that starts firing in the window, and was not already pending or firing before the deploy, fails it.</p>
+                                  <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                                    <Field label="Window" id="s{s.key}-vaw">
+                                      <select id="s{s.key}-vaw" class="input" bind:value={s.vf.aWindow}>
+                                        {#each ['5m', '10m', '15m', '30m', '1h', '2h'].concat(['5m', '10m', '15m', '30m', '1h', '2h'].includes(s.vf.aWindow) ? [] : [s.vf.aWindow]) as d (d)}<option value={d}>{d}</option>{/each}
+                                      </select>
+                                    </Field>
+                                    <div class="sm:col-span-2"><Field label="Alert kinds or rule names" id="s{s.key}-vak" optional hint="Empty = error_rate, latency_high, crash_loop, service_down."><input id="s{s.key}-vak" class="input mono" bind:value={s.vf.aKinds} placeholder="error_rate, crash_loop" autocomplete="off" /></Field></div>
+                                  </div>
+                                  <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.vf.aRollback} class="accent-accent" />Roll back when one fires (otherwise only notify)</label>
+                                {/if}
                               {/if}
                             </div>
                           </div>
