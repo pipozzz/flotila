@@ -19,7 +19,8 @@ with the next run, recent runs, their output, **History** (30 days) and
 **Run now**.
 
 - `schedule`: five fields (minute hour day month weekday), in `time_zone`
-  (an IANA name; default UTC).
+  (an IANA name; default UTC). Empty only with `after`: the entry then runs
+  only after other entries ([chains](#chains-run-an-entry-after-another)).
 - `entrypoint` (optional) replaces the image's ENTRYPOINT for this entry;
   without it the entry takes the first service's
   [entrypoint](/guide/concepts#entrypoint-and-command), or the image's.
@@ -48,6 +49,55 @@ GET  /api/apps/{id}/cron/{name}/runs      the entry's history: 30 days of runs
 POST /api/apps/{id}/cron/{name}/run       start a run now (deployer)
 GET  /api/apps/{id}/logs?run=<run id>&alloc=<alloc>   output of a run
 ```
+
+## Chains: run an entry after another
+
+A nightly import, then an aggregation, then a report: instead of guessing
+offsets between three schedules, give the later entries `after`.
+
+```json
+"cron": [
+  {"name": "import",    "schedule": "0 2 * * *", "command": ["bin/import"]},
+  {"name": "aggregate", "command": ["bin/aggregate"], "after": [{"entry": "import"}]},
+  {"name": "report",    "command": ["bin/report"],
+   "after": [{"entry": "aggregate", "on": "success"}, {"entry": "import", "on": "failure"}]}
+]
+```
+
+- `after` lists entries **of the same app**; `on` is `success` (default),
+  `failure` (failed or lost) or `always`. Each run of an upstream entry that
+  ended that way starts the entry **once**. With several upstream entries
+  each one starts it on its own (any of them, not all).
+- An entry with `after` and no `schedule` runs only after its upstream
+  entries (and on **Run now**); with a schedule it also runs on schedule.
+  `grace` needs a schedule.
+- Refused when saving: an entry after itself, an unknown entry, a cycle,
+  more than 10 entries joined in one chain, or a path of more than 5
+  entries.
+- The [run history](#run-history) loop starts them: once it has recorded
+  an upstream run as finished (within about 30 seconds), it marks that run
+  in the downstream entry's history and then starts the entry. The mark is
+  written check-and-set before the start, so an upstream run starts the
+  entry at most once whichever replica looks. An upstream run that ended
+  before the `after` was saved, or more than 6 hours ago (the control plane
+  was down), starts nothing.
+- At most once: an upstream run whose start failed (Nomad unreachable)
+  is not retried; its mark says `start failed: …`.
+- Adding a schedule to an entry that runs only after others, or removing
+  one, replaces its Nomad job (runs in progress stop).
+- A paused or [archived](/guide/pausing#archiving-a-project) app, a
+  [lockdown](/guide/hardening#lockdown), a suspended downstream entry or an
+  app without an image start nothing (a paused app's scheduled entries run
+  unless the pause suspended cron; its chains never do): the mark keeps the reason and a
+  `cron_chain_skipped` event says it. Copies and previews suspend their cron
+  entries, so their chains do not run either.
+- A run started by a chain carries `after: {"entry", "run"}` (the upstream
+  run) in the runs endpoints; the *Cron* tab indents entries under the ones
+  they run after and links each such run to its upstream run.
+  `flotila cron -a APP` prints the chain in the schedule column.
+- Under the hood an entry without a schedule is a parameterized Nomad job
+  that the control plane dispatches with the upstream run in its meta; an
+  entry with one is force-run like **Run now**.
 
 ## Run history
 

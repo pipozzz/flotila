@@ -1689,11 +1689,13 @@ DELETE /api/apps/{id}           If-Match like PUT (412); 204; a git app that oth
                                  purge time); ?purge=true skips it (admin of the project); 409
                                  when it is in the trash already. See [Trash](/guide/trash)
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
+                                 (entries with `after` run after other entries: [chains](/guide/cron#chains-run-an-entry-after-another))
 GET    /api/apps/{id}/cron/{name}/runs[?limit=50&status=failed]   the entry's recorded runs of
                                  30 days, newest first: {"name","since","max_duration","grace",
                                  "stats":{"runs","succeeded","failed","avg_seconds","max_seconds",
                                  "slow"},"runs":[{"id","started","finished","status","exit_code",
-                                 "alloc","error","log"}]} (limit 1-150; scope logs); see
+                                 "alloc","error","log","after":{"entry","run"}}]} (limit 1-150;
+                                 scope logs; after: the upstream run of a chain); see
                                  [Cron jobs](/guide/cron#run-history)
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/release  the release command's latest run: {"command","image","released",

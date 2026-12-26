@@ -345,8 +345,10 @@ func (as *Autoscale) validate(pre string, sv *Service) []error {
 // Cron is a scheduled command of an app: a Nomad periodic batch job running
 // the app's image with its env and database links (CronJobID).
 type Cron struct {
-	Name     string `json:"name"`
-	Schedule string `json:"schedule"`            // cron, 5 fields: "*/15 * * * *"
+	Name string `json:"name"`
+	// Schedule: cron, 5 fields: "*/15 * * * *". Empty only with After
+	// (the entry then runs only after its upstream entries).
+	Schedule string `json:"schedule"`
 	TimeZone string `json:"time_zone,omitempty"` // IANA name; default UTC
 	// Command runs instead of the image's CMD (the entrypoint stays).
 	Command []string `json:"command"`
@@ -362,6 +364,9 @@ type Cron struct {
 	// scheduled time raises cron_missed. Empty: no such alert.
 	MaxDuration string `json:"max_duration,omitempty"`
 	Grace       string `json:"grace,omitempty"`
+	// After: run this entry once after each run of another entry of the
+	// app ends (cron chains, app/cronchain.go).
+	After []CronAfter `json:"after,omitempty"`
 }
 
 // Cron alert bounds (validate).
@@ -402,7 +407,9 @@ func (c *Cron) validate() []error {
 	if !segRe.MatchString(c.Name) || len(c.Name) > 30 {
 		errs = append(errs, fmt.Errorf("cron name %q: lowercase letters, digits and single dashes, at most 30 characters", c.Name))
 	}
-	if len(strings.Fields(c.Schedule)) != 5 {
+	if c.Schedule == "" && len(c.After) > 0 {
+		// runs only after its upstream entries
+	} else if len(strings.Fields(c.Schedule)) != 5 {
 		errs = append(errs, errors.New(pre+`schedule: five fields (minute hour day month weekday), e.g. "0 3 * * *"`))
 	} else if e, err := cronexpr.Parse(c.Schedule); err != nil {
 		errs = append(errs, fmt.Errorf(pre+"schedule: %v", err))
@@ -919,6 +926,7 @@ func (a *App) Defaults() {
 		if c.MemoryMB == 0 {
 			c.MemoryMB = 256
 		}
+		c.normalizeCronAfter()
 	}
 	if a.Backup != nil && a.Backup.KeepDaily == 0 {
 		a.Backup.KeepDaily = 14
@@ -1076,6 +1084,7 @@ func (a *App) Validate() error {
 		}
 		seenCron[c.Name] = true
 	}
+	errs = append(errs, a.validateCronChains()...)
 	if b := a.Backup; b != nil {
 		switch b.Kind {
 		case "postgres", "volume":

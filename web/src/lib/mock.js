@@ -1985,6 +1985,7 @@ function appDetail(id) {
       cron: s.id === 'shop--production--web' ? [
         { name: 'cleanup', schedule: '*/15 * * * *', command: ['bin/rails', 'sessions:cleanup'], cpu: 200, memory_mb: 256, max_duration: '1m', grace: '5m' },
         { name: 'invoices', schedule: '0 6 * * 1', time_zone: 'Europe/Bratislava', command: ['bin/rails', 'invoices:send'], cpu: 500, memory_mb: 512, grace: '30m' },
+        { name: 'ledger', schedule: '', command: ['bin/rails', 'ledger:post'], cpu: 200, memory_mb: 256, after: [{ entry: 'invoices', on: 'success' }] },
         { name: 'reindex', schedule: '0 2 * * *', command: ['bin/rails', 'search:reindex'], cpu: 1000, memory_mb: 1024, suspended: true },
       ] : undefined,
     },
@@ -2183,9 +2184,24 @@ function cronMock(method, id, name) {
   return (a.cron ?? []).map((c) => {
     const step = every[c.name] ?? 36e5
     const base = Math.floor(Date.now() / step) * step
-    const past = c.suspended ? [] : cronPast(id, c.name, base, step, 5)
-    return { ...c, job: `${id}--cron-${c.name}`, next: c.suspended ? undefined : new Date(base + step).toISOString(), runs: [...(cronRuns[`${id}/${c.name}`] ?? []), ...past].slice(0, 10) }
+    const past = c.suspended ? [] : c.schedule ? cronPast(id, c.name, base, step, 5) : cronChained(id, a, c, 5)
+    return { ...c, job: `${id}--cron-${c.name}`, next: c.suspended || !c.schedule ? undefined : new Date(base + step).toISOString(), runs: [...(cronRuns[`${id}/${c.name}`] ?? []), ...past].slice(0, 10) }
   })
+}
+
+// Runs of an entry without a schedule (cron chains): one after each
+// upstream run that ended the way its after asks for.
+function cronChained(id, a, c, n) {
+  const every = { cleanup: 15 * 60e3, invoices: 7 * 864e5, reindex: 864e5 }
+  const ok = { success: (r) => r.status === 'succeeded', failure: (r) => r.status !== 'succeeded', always: () => true }
+  return (c.after ?? []).flatMap((af) => {
+    const step = every[af.entry] ?? 36e5
+    return cronPast(id, af.entry, Math.floor(Date.now() / step) * step, step, n).filter((r) => (ok[af.on] ?? ok.success)(r)).map((r, i) => {
+      const t = Date.parse(r.finished) + 4e3
+      return { id: `${id}--cron-${c.name}/dispatch-${t / 1000}-${hash(r.id).slice(0, 8)}`, started: new Date(t).toISOString(), finished: new Date(t + 12e3 + i * 1e3).toISOString(),
+        status: 'succeeded', exit_code: 0, alloc: hash(c.name + t), after: { entry: af.entry, run: r.id }, log: `I, posting the ledger for ${r.id.split('/').pop()}\nI, done` }
+    })
+  }).sort((x, y) => Date.parse(y.started) - Date.parse(x.started)).slice(0, n)
 }
 
 // n past runs of an entry from base back by step: every 7th failed, every
@@ -2209,7 +2225,7 @@ function cronHistoryMock(id, name, url) {
   const step = { cleanup: 15 * 60e3, invoices: 7 * 864e5, reindex: 864e5 }[name] ?? 36e5
   const base = Math.floor(Date.now() / step) * step
   const n = c.suspended ? 4 : Math.min(150, Math.floor(30 * 864e5 / step))
-  let runs = [...(cronRuns[`${id}/${name}`] ?? []), ...cronPast(id, name, c.suspended ? base - 20 * 864e5 : base, step, n)]
+  let runs = [...(cronRuns[`${id}/${name}`] ?? []), ...(c.schedule ? cronPast(id, name, c.suspended ? base - 20 * 864e5 : base, step, n) : cronChained(id, a, c, 30))]
   const fin = runs.filter((r) => r.finished)
   const secs = fin.map((r) => (Date.parse(r.finished) - Date.parse(r.started)) / 1e3)
   const max = c.max_duration ? parseInt(c.max_duration) * (c.max_duration.endsWith('m') ? 60 : c.max_duration.endsWith('h') ? 3600 : 1) : 0
