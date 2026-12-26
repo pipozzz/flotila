@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/cptrace"
 	"github.com/pipozzz/flotila/internal/metrics"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -197,7 +198,20 @@ func (s *Server) loopRun(name string, fn func()) {
 		defer l.running.Add(-1)
 	}
 	start := time.Now()
-	fn()
+	if cptrace.Default.Enabled() {
+		errs := cp.loopErrs.Get(name)
+		finish := startLoopTrace(name)
+		defer func() {
+			if p := recover(); p != nil {
+				finish(true)
+				panic(p)
+			}
+		}()
+		fn()
+		finish(cp.loopErrs.Get(name) > errs)
+	} else {
+		fn()
+	}
 	end := time.Now()
 	cp.loopRuns.Inc(name)
 	cp.loopDur.Set(end.Sub(start).Seconds(), name)
@@ -214,6 +228,7 @@ func leaseName(path string) string {
 // noteLease records a lease taken or missed (store.OnLease).
 func (m *cpMetrics) noteLease(path string, held bool, until time.Time) {
 	n := leaseName(path)
+	noteLeaseTrace(path, held)
 	m.mu.Lock()
 	m.leases[n] = leaseState{held: held, until: until}
 	m.mu.Unlock()
@@ -311,6 +326,18 @@ func instrument(next http.Handler) http.Handler {
 		defer cp.inFlight.Add(-1)
 		mw := &metricsWriter{ResponseWriter: w}
 		start := time.Now()
+		// The request's trace (cptraces.go): nil while tracing is off.
+		tr, r := startRequestTrace(r)
+		if tr != nil {
+			unbind := cptrace.Default.Bind(tr)
+			defer func() {
+				unbind()
+				if p := recover(); p != nil {
+					tr.Finish(true, "panic")
+					panic(p)
+				}
+			}()
+		}
 		next.ServeHTTP(mw, r)
 		pattern := r.Pattern
 		if pattern == "" {
@@ -328,6 +355,7 @@ func instrument(next http.Handler) http.Handler {
 			cp.reqSeconds.Observe(time.Since(start).Seconds(), pattern)
 		}
 		cp.countRate(start, code >= 500)
+		finishRequestTrace(tr, r, code, mw.hijacked || mw.flushed)
 	})
 }
 

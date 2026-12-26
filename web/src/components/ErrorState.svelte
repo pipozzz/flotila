@@ -33,6 +33,7 @@
       <Icon name={icon} class="size-4 shrink-0 {ink}" />
       <b class="font-medium">{title}</b>
       {#if x.message !== title}<span class="min-w-0 break-words text-muted">{x.message}</span>{/if}
+      {#if x.trace}<a class="mono text-[12px] text-info hover:underline" href={href.traces({ trace: x.trace })} title="The control plane's trace of this request">trace {x.trace.slice(0, 8)}</a>{/if}
       {#if retry}<button type="button" class="btn-ghost ml-auto h-7 px-2 text-[12px]" onclick={again} disabled={busy}><Icon name="rotate" class="size-3.5 {busy ? 'animate-spin' : ''}" />Retry</button>{/if}
     </p>
   {:else}
@@ -43,6 +44,7 @@
       {#if hint}<p class="mt-1 max-w-lg text-[12.5px] text-faint">{hint}</p>{/if}
       <div class="mt-4 flex flex-wrap justify-center gap-2">
         {#if retry && x.kind !== 'forbidden'}<button type="button" class="btn-outline" onclick={again} disabled={busy}><Icon name="rotate" class="size-3.5 {busy ? 'animate-spin' : ''}" />{busy ? 'Retrying…' : 'Retry'}</button>{/if}
+        {#if x.trace}<a class="btn-outline" href={href.traces({ trace: x.trace })} title="The control plane's trace of this request"><Icon name="search" class="size-3.5" />Trace {x.trace.slice(0, 8)}</a>{/if}
         {#if x.access && sys.info?.features?.access !== false}<a class="btn-outline" href={href.access()}><Icon name="key" class="size-3.5" />Ask for access</a>{/if}
       </div>
     </div>

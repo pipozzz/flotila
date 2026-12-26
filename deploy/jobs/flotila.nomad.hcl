@@ -88,6 +88,8 @@ job "flotila" {
         NOMAD_ADDR       = "unix://${NOMAD_SECRETS_DIR}/api.sock"
         FLOTILA_REGISTRY          = var.registry
         FLOTILA_REGISTRY_INSECURE = var.registry_insecure
+        # The trace collector listens here (the control plane's own traces).
+        FLOTILA_OTEL_HOST = "${attr.driver.docker.bridge_ip}"
       }
 
       template {

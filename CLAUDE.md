@@ -2099,6 +2099,24 @@ dialog on the app page, "N apps can update" in the gallery, `flotila apps
 template-update [-apply]`; `server/templateupdates.go`,
 `store/templateorigins.go`, `templates/update.go`, `TemplateUpdate.svelte`,
 docs/guide/templates.md#update-an-app-from-its-template).
+`ClusterCapacity.svelte`, docs/guide/cluster.md#capacity);
+traces of the control plane itself (#799: `internal/cptrace` writes
+OTLP/HTTP JSON by hand: a trace per API request from `instrument` (the
+ServeMux pattern, method, status, `flotila.user_kind` from `need()`, never
+who) and per loop run from `loopRun` (lease from `store.OnLease`), child
+spans for Nomad calls (`server.NomadClient`: a protocol handler registered
+on Nomad's `*http.Transport`, paths as `cptrace.NomadRoute` templates) and
+outbound requests (`netguard.Traced`, host only); the current trace found
+by context, else by goroutine (`Bind`); tail-sampled at finish
+(`FLOTILA_TRACE_SAMPLE` 0.1, 5xx/loop errors/>1 s always, an admin's 4xx),
+bounded queue dropped on overflow, batches every 5 s; on while the trace
+collector runs (bridge address `FLOTILA_OTEL_HOST` or the default gateway)
+or `FLOTILA_OTEL_ENDPOINT` (`off`); resource `flotila.component=control-plane`
+hidden from non-admins by `traceScope`, `control_plane=true` filter,
+`control_plane` stats in traces status; admins get `X-Flotila-Trace` and
+their `traceparent` continued; the UI's errors and toasts link the trace
+(`lib/tracelinks.js`); `server/cptraces.go`, `server/nomadclient.go`,
+docs/guide/tracing.md#traces-of-the-control-plane).
 
 What is planned next: the open GitHub issues.
 

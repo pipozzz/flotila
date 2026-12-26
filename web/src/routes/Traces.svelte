@@ -3,7 +3,8 @@
   // finds traces with a matching span by project, environment, app,
   // service, span name, errors, duration and time; ?trace=<id> shows one
   // trace as a waterfall, linked both ways with the log lines that carry
-  // its trace ID. Filters live in the URL, like the Logs page.
+  // its trace ID. Filters live in the URL, like the Logs page. Admins can
+  // switch to the control plane's own traces (API requests, loop runs).
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import HelpLink from '../components/HelpLink.svelte'
@@ -18,21 +19,23 @@
   let { query = {} } = $props()
   // The page is keyed by its query (App.svelte): read it once.
   const { trace: traceId = '', start: traceStart = '', ...filters } = untrack(() => query)
-  let f = $state({ project: '', environment: '', app: '', service: '', name: '', errors: '', min_ms: '', range: '1h', ...filters })
+  let f = $state({ project: '', environment: '', app: '', service: '', name: '', errors: '', min_ms: '', control_plane: '', range: '1h', ...filters })
   let traces = $state([])
   let more = $state(false)
-  let loading = $state(false)
+  let loading = $state(!traceId)
   let error = $state(null)
   let missing = $state(false)
   let status = $state(null)
   let detail = $state(null)
   let open = $state({})
 
-  api.tracesStatus().then((s) => (status = s)).catch(() => (status = { available: false }))
+  // The search waits for the status: it says whether control_plane may be sent.
+  const ready = api.tracesStatus().then((s) => (status = s)).catch(() => (status = { available: false }))
 
   const params = (extra = {}) => {
     const p = new URLSearchParams()
-    for (const [k, v] of Object.entries({ ...f, ...extra })) if (v) p.set(k, v)
+    // control_plane only for admins (status says so): a shared link stays usable.
+    for (const [k, v] of Object.entries({ ...f, ...extra })) if (v && (k !== 'control_plane' || status?.control_plane)) p.set(k, v)
     return p
   }
   async function search(ev) {
@@ -58,7 +61,7 @@
     try { detail = await api.trace(traceId, traceStart) } catch (e) { error = e; missing = e.status === 503 && /not running|not installed/.test(e.message) } finally { loading = false }
   }
   if (traceId) load()
-  else search()
+  else ready.then(() => search())
 
   const projects = $derived(fleet.projects.map((p) => p.name))
   const envs = $derived(fleet.projects.find((p) => p.name === f.project)?.environments ?? [])
@@ -95,6 +98,10 @@
   })
   const total = $derived(Math.max(detail?.duration_ms ?? 0, 0.001))
   const services = $derived([...new Set((detail?.spans ?? []).map((s) => s.service).filter(Boolean))])
+  // The control plane's own tracing (admins only).
+  const cpt = $derived(status?.control_plane)
+  const cpOn = $derived(f.control_plane === 'true')
+  const pct = (r) => `${+(r * 100).toFixed(1)} %`
 </script>
 
 <div class="mx-auto max-w-7xl">
@@ -112,8 +119,14 @@
       <HelpLink class="ml-1" key="page.traces" />
     </div>
     <p class="mt-1 text-[13.5px] text-muted">
-      {#if traceId}<span class="mono">{traceId}</span>{:else}Requests through your apps, from the OpenTelemetry spans they send. Newest first.{/if}
+      {#if traceId}<span class="mono">{traceId}</span>{:else if cpOn}Flotila's own API requests and background loop runs, sampled. Newest first.{:else}Requests through your apps, from the OpenTelemetry spans they send. Newest first.{/if}
     </p>
+    {#if cpt && !traceId}
+      <p class="mt-1 text-[12.5px] text-faint">
+        {#if cpt.enabled}Control plane tracing is on: {pct(cpt.sample_rate)} of requests and loop runs, plus every error and every one over a second · {cpt.exported} sent{cpt.dropped ? `, ${cpt.dropped} dropped` : ''} by this replica.
+        {:else}Control plane tracing is off: it starts with the trace collector (or FLOTILA_OTEL_ENDPOINT).{/if}
+      </p>
+    {/if}
   </div>
 
   {#if status && !status.available}
@@ -182,7 +195,7 @@
     {:else}
       <form class="card mt-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" onsubmit={search}>
         <label class="grid gap-1 text-[12px] text-muted">Project
-          <select class="input" bind:value={f.project} onchange={() => { f.environment = ''; f.app = ''; f.service = '' }}>
+          <select class="input" bind:value={f.project} onchange={() => { f.environment = ''; f.app = ''; f.service = '' }} disabled={cpOn}>
             <option value="">All</option>{#each projects as p (p)}<option value={p}>{p}</option>{/each}
           </select>
         </label>
@@ -212,6 +225,8 @@
         </label>
         <div class="flex items-end gap-3">
           <label class="inline-flex h-9 items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" checked={f.errors === 'true'} onchange={(e) => (f.errors = e.currentTarget.checked ? 'true' : '')} />Errors</label>
+          {#if cpt}<label class="inline-flex h-9 items-center gap-1.5 text-[12.5px] text-muted" title="Flotila's own API requests and loop runs instead of the apps'"><input type="checkbox" checked={cpOn}
+            onchange={(e) => { f.control_plane = e.currentTarget.checked ? 'true' : ''; if (cpOn) { f.project = ''; f.environment = ''; f.app = ''; f.service = '' } }} />Control plane</label>{/if}
           <button type="submit" class="btn-primary" disabled={loading}><Icon name="search" class="size-3.5" />Search</button>
         </div>
       </form>

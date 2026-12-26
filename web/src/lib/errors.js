@@ -11,7 +11,7 @@ export function explain(e) {
   const status = typeof e === 'object' ? (e.status ?? 0) : 0
   const message = typeof e === 'object' ? (e.message ?? String(e)) : String(e)
   const body = typeof e === 'object' ? e.body : undefined
-  const out = { status, message, title: '', hint: '', kind: 'error' }
+  const out = { status, message, title: '', hint: '', kind: 'error', trace: (typeof e === 'object' && e.trace) || '' }
   let m
   if (status === 403) {
     out.kind = 'forbidden'

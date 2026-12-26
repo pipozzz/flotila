@@ -339,6 +339,7 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 			refuseTwoFactor(w, id.TwoFactor)
 			return
 		}
+		noteTraceIdentity(w, r, id) // the caller's kind on the request's trace (cptraces.go)
 		// The role in the project the request is about, else the global one.
 		eff := id.global()
 		tp, known := s.targetProject(r)

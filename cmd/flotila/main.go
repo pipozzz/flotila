@@ -74,7 +74,16 @@ func main() {
 		server.ProfilesAddr = v
 	}
 	// NOMAD_ADDR / NOMAD_TOKEN / TLS settings come from the standard env vars.
-	nc, err := api.NewClient(api.DefaultConfig())
+	// The control plane's own traces (FLOTILA_OTEL_ENDPOINT: an OTLP/HTTP
+	// endpoint instead of the node's collector, "off" for none).
+	server.OTelEndpoint = os.Getenv("FLOTILA_OTEL_ENDPOINT")
+	server.OTelHost = os.Getenv("FLOTILA_OTEL_HOST")
+	ncfg := api.DefaultConfig()
+	if err := server.NomadClient(ncfg); err != nil { // spans of the Nomad API calls
+		slog.Error("nomad client", "err", err)
+		os.Exit(1)
+	}
+	nc, err := api.NewClient(ncfg)
 	if err != nil {
 		slog.Error("nomad client", "err", err)
 		os.Exit(1)
@@ -121,6 +130,7 @@ func main() {
 	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.ControlPlaneTracing(ctx)
 	go srv.Reconcile(ctx, 10*time.Second)
 	go srv.Notify(ctx, 20*time.Second)
 	go srv.Rollouts(ctx, 5*time.Second)
