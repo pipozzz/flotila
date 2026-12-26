@@ -2524,6 +2524,18 @@ EXISTS`, nothing applied; Index advice card under Insights; fixtures in
 `internal/app/testdata/explain`; `app/indexadvice.go`,
 `server/indexadvice.go`, `IndexAdvice.svelte`,
 docs/guide/database-insights.md#index-advice).
+env schema per app (#872: an app's `env_schema` KEY → `{required, type
+string|int|bool|url|email|enum|regexp, enum, pattern (RE2, whole value),
+description}`, at most 200; every save (putApp, so PATCH, env set, apply)
+checks it against the app's env, service env, env groups and link keys
+(`app.EnvSources`; references/sealed values and links presence only):
+invalid values are `warnings` (key + problem + where, never the value),
+a required key the save leaves missing that the stored app did not miss
+is 422 (no force flag); plans show them as the change's policy deny/warn;
+GET app `env_schema_problems`, a box on the Environment variables card,
+the form's Env schema rows (`EnvSchemaEditor.svelte`, `lib/envschema.js`);
+export/apply `env_schema`, template updates skip it; `app/envschema.go`,
+`server/envschema.go`, docs/guide/env.md#env-schema).
 
 What is planned next: the open GitHub issues.
 

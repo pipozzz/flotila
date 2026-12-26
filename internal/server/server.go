@@ -1084,6 +1084,7 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	schemaProblems := s.envSchemaProblems(a) // env_schema (envschema.go): keys, never values
 	a.Env = nil
 	svcKeys := a.ServiceEnvKeys()
 	a.HideServiceEnv()
@@ -1094,6 +1095,9 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"app": a, "env_keys": keys, "service_env_keys": svcKeys}
 	if et := s.setETag(w, "app", a.ID, store.Stale); et != "" {
 		out["etag"] = et // for If-Match (etag.go)
+	}
+	if len(a.EnvSchema) > 0 {
+		out["env_schema_problems"] = append([]app.EnvSchemaProblem{}, schemaProblems...)
 	}
 	if next := a.NextScheduled(time.Now().UTC()); next != nil {
 		out["schedule_next"] = next
@@ -1413,6 +1417,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		viol.Warn = append(viol.Warn, m)
 	}
 	viol.Warn = append(viol.Warn, s.appCredentialWarnings(&a)...) // credentials in env values (credentials.go)
+	schemaWarn, err := s.checkEnvSchema(&a, old) // env_schema (envschema.go)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	viol.Warn = append(viol.Warn, schemaWarn...)
 	dryGate, dry := dryRunOf(r)
 	if err := viol.Error(); err != nil {
 		if noSBOM && len(lic.Deny) > 0 && !dry {

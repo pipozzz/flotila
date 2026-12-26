@@ -27629,6 +27629,43 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		advice(false)
 	})
 
+	run("env schema", func(t *testing.T) {
+		root.t = t
+		// An app's env_schema (#872): a save that leaves a required key
+		// missing is refused, invalid values are warnings without the
+		// value, GET lists the problems.
+		id := proj + "--staging--envschema"
+		schema := map[string]any{
+			"API_KEY": map[string]any{"required": true, "description": "the payment key"},
+			"PORT":    map[string]any{"type": "int"},
+		}
+		spec := func(env map[string]string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "env": env, "env_schema": schema,
+				"services": []any{map[string]any{"name": "web", "port": 80, "count": 0, "cpu": 50, "memory_mb": 32}}}
+		}
+		if e := root.must(422, "PUT", "/api/apps/"+id, spec(map[string]string{"PORT": "80"})); !strings.Contains(fmt.Sprint(e), "API_KEY") {
+			t.Fatalf("missing: %v", e)
+		}
+		res := root.must(200, "PUT", "/api/apps/"+id, spec(map[string]string{"PORT": "eighty", "API_KEY": "k-12345"}))
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		if !strings.Contains(fmt.Sprint(get(res, "warnings")), "PORT: not an integer") || strings.Contains(fmt.Sprint(res), "eighty") {
+			t.Fatalf("warnings: %v", res)
+		}
+		var got any
+		for range 30 {
+			got = root.must(200, "GET", "/api/apps/"+id, nil)
+			if get(got, "env_schema_problems", 0, "key") == "PORT" {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if get(got, "env_schema_problems", 0, "detail") != "not an integer" || get(got, "app", "env_schema", "API_KEY", "required") != true || strings.Contains(fmt.Sprint(got), "eighty") {
+			t.Fatalf("GET: %v", got)
+		}
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"API_KEY": nil}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"PORT": "8080"}})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

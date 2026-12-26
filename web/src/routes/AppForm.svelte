@@ -42,6 +42,8 @@
   import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, schedules } from '../lib/forms.js'
   import SizePresetPicker from '../components/SizePresetPicker.svelte'
   import { defaultPresets, loadPresets } from '../lib/sizes.js'
+  import EnvSchemaEditor from '../components/EnvSchemaEditor.svelte'
+  import { schemaRows, schemaFromRows } from '../lib/envschema.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null, section: sectionProp = '' } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
@@ -422,6 +424,7 @@
   // credential detection say (#753).
   let secretKeys = $state([])
   let notSecretKeys = $state([])
+  let schema = $state([]) // env_schema rows (lib/envschema.js)
   const credHint = (k, v) => (k && !namedSecret(k) && !secretKeys.includes(k) && !notSecretKeys.includes(k) ? credentialKind(v) : '')
   const secretKeyError = (k, list, other) => !secretKeyRe.test(k) ? 'An env key, or service:KEY.' : list.includes(k) ? 'Already listed.' : other.includes(k) ? 'Listed in the other list.' : ''
   const toggleGroup = (g) => { envGroups = envGroups.includes(g) ? envGroups.filter((x) => x !== g) : [...envGroups, g] }
@@ -474,6 +477,7 @@
       envGroups = a.env_groups ?? []
       secretKeys = a.secret_keys ?? []
       notSecretKeys = a.not_secret_keys ?? []
+      schema = schemaRows(a.env_schema)
       envMode = envKeys.length ? 'keep' : 'replace'
       srcOpen = { build: srcSet('build').length > 0, release: srcSet('release').length > 0 }
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
@@ -992,6 +996,7 @@
     b.env_groups = envGroups
     b.secret_keys = secretKeys
     b.not_secret_keys = notSecretKeys
+    b.env_schema = schemaFromRows(schema)
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
     b.backup = backup.kind ? { kind: backup.kind, ...(backup.kind === 'volumes' ? {} : { source: backup.source.trim() }), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
@@ -1297,7 +1302,7 @@
     form: 'app', id: id ?? `new:${where.project}/${where.environment}`, etag: () => etag, ready: () => !loading && !loadError,
     secrets: 'environment variables, passwords, tokens or secret file contents',
     snapshot: () => ({
-      name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys,
+      name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, schema,
       // Parts as pairs: their "password" key is a variable name, not a secret.
       links: Object.fromEntries(Object.entries(links).map(([db, l]) => [db, { ...l, parts: Object.entries(l.parts ?? {}) }])),
       src: { ...src, token: '' },
@@ -1309,7 +1314,7 @@
       })),
     }),
     restore: (d) => {
-      ({ name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys } = { name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, ...d })
+      ({ name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, schema } = { name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, schema, ...d })
       if (d.links) links = Object.fromEntries(Object.entries(d.links).map(([db, l]) => [db, { ...l, parts: { ...noParts(), ...Object.fromEntries(Array.isArray(l.parts) ? l.parts : []) } }]))
       src = { ...src, ...d.src, token: src.token }
       backup = { ...backup, ...d.backup, source: backup.source }
@@ -2871,6 +2876,11 @@
           <Field label="Not secret keys" id="f-nseck" hint="Never secrets, though a pattern names them or the value looks like a credential.">
             <TagInput id="f-nseck" bind:values={notSecretKeys} lower={false} max={200} mono placeholder="DEMO_TOKEN" validate={(k) => secretKeyError(k, notSecretKeys, secretKeys)} />
           </Field>
+        </div>
+        <div class="mt-5" id="sec-env-schema">
+          <p class="text-[13px] font-medium">Env schema</p>
+          <p class="mt-0.5 mb-2 text-[12.5px] text-muted">Keys the app needs and their formats, checked on every save. A save that leaves a required key missing is refused; an invalid value is a warning. Values from references and links are checked for presence only.</p>
+          <EnvSchemaEditor bind:rows={schema} />
         </div>
       </section>
 

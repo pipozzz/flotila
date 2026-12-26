@@ -2040,11 +2040,21 @@ function appDetail(id) {
         { name: 'ledger', schedule: '', command: ['bin/rails', 'ledger:post'], cpu: 200, memory_mb: 256, after: [{ entry: 'invoices', on: 'success' }] },
         { name: 'reindex', schedule: '0 2 * * *', command: ['bin/rails', 'search:reindex'], cpu: 1000, memory_mb: 1024, suspended: true },
       ] : undefined,
+      ...(s.id === 'shop--staging--web' ? { env_schema: {
+        STRIPE_SECRET_KEY: { required: true, description: 'Stripe secret key (Dashboard → Developers → API keys)' },
+        APP_ENV: { required: true, type: 'enum', enum: ['production', 'staging'] },
+        WEB_CONCURRENCY: { type: 'int' },
+      } } : {}),
     },
     env_keys: envKeys[id] ?? ['APP_ENV', 'PAYMENTS_API_KEY', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
     service_env_keys: structuredClone(svcEnvKeys[id] ?? {}),
     webhook_url_path: `/hooks/${id}`,
     ...(s.id === 'shop--production--api' ? { client_cas: { [s.services.find((v) => v.port)?.name ?? 'web']: mockClientCAFacts() } } : {}),
+    // Env schema (#872): staging misses the Stripe key, the worker has a bad WEB_CONCURRENCY.
+    ...(s.id === 'shop--staging--web' ? { env_schema_problems: [
+      { key: 'STRIPE_SECRET_KEY', problem: 'missing', description: 'Stripe secret key (Dashboard → Developers → API keys)' },
+      { key: 'WEB_CONCURRENCY', problem: 'invalid', detail: 'not an integer (in service worker)' },
+    ] } : {}),
     ...(s.environment === 'staging' && s.services.some((v) => !v.port) ? { schedule_next: Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 20 * * 1-5', count: 0, since: new Date(Date.now() + 8 * 3600e3).toISOString() }])) } : {}),
     ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
   }

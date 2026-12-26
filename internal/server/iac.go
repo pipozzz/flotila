@@ -374,6 +374,12 @@ func canonApp(a *app.App, token string) map[string]any {
 	if len(a.NotSecretKeys) > 0 {
 		c["not_secret_keys"] = a.NotSecretKeys
 	}
+	if len(a.EnvSchema) > 0 {
+		var sch map[string]any
+		b, _ := json.Marshal(a.EnvSchema)
+		json.Unmarshal(b, &sch)
+		c["env_schema"] = sch
+	}
 	if len(a.Cron) > 0 {
 		var cron []any
 		b, _ := json.Marshal(a.Cron)

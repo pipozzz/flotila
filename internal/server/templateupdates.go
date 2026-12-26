@@ -90,7 +90,7 @@ var tmplSkipTop = map[string]bool{
 	"restarted": true, "repo_config": true, "signature": true, "sleeping": true, "woken": true,
 	"slept": true, "scheduled": true, "restoring": true, "filling": true, "paused": true,
 	"paused_counts": true, "resumed": true, "databases": true, "env_groups": true,
-	"secret_keys": true, "not_secret_keys": true,
+	"secret_keys": true, "not_secret_keys": true, "env_schema": true,
 }
 
 // tmplSkipAny: settings whose stored form differs from the template's
