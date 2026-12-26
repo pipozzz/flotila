@@ -6625,6 +6625,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const text = evLog.map((e, i) => JSON.stringify({ ...e, prev: i ? `h${evLog[i - 1].seq}` : '', hash: `h${e.seq}` })).join('\n') + '\n'
     return raw ? new Response(text) : text
   }
+  if (p.startsWith('/api/comments/')) return commentsMock(method, p, body)
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
   const sessM = method === 'GET' && p.match(/^\/api\/(apps|dbs)\/([^/]+)\/session-access$/)
@@ -9145,6 +9146,59 @@ const approvals = [
     summary: 'update database shop/production/db', fields: ['memory_mb'], method: 'PUT', path: '/api/dbs/shop--production--db',
     requested_by: 'marek', via: 'session', requested: hoursAgo(50), status: 'rejected', decided_by: 'admin', decided: hoursAgo(49), comment: 'needs a maintenance window', approvers: 'release' },
 ]
+// Comment threads (GET/POST/PATCH/DELETE /api/comments/{kind}/{id}[/{n}]):
+// one on the web app's newest deploy, one on a pending approval, one on
+// the open incident (which also lists its timeline notes).
+const commentThreads = {
+  'deploy/shop--production--web:3': [
+    { id: 1, by: 'dana', time: hoursAgo(5), text: 'Rolled forward to fix the **cart total** for discounted bundles; see `a41f0c9`. @peter can you watch the error rate tonight?', mentions: ['peter'] },
+    { id: 2, by: 'peter', time: hoursAgo(4.5), text: 'Watching. Errors back to baseline after 10 min.' },
+  ],
+  'approval/ap-3f9c21a0b7d4': [
+    { id: 1, by: 'dana', time: hoursAgo(0.3), text: 'New Stripe key from the rotation ticket; @release please approve before 18:00.', mentions: ['release'] },
+  ],
+  'incident/shop--inc-7f3a91c2': [
+    { id: 1, by: 'peter', time: hoursAgo(0.05), text: 'Looks like the cache node again. Restarting `redis` first.' },
+  ],
+}
+function commentsMock(method, p, body) {
+  const m = p.match(/^\/api\/comments\/(deploy|build|approval|incident)\/([^/]+)(?:\/(\d+))?$/) ?? fail(404, 'not found')
+  const kind = m[1], id = decodeURIComponent(m[2]), key = `${kind}/${id}`
+  const list = (commentThreads[key] ??= [])
+  const mentions = (t) => [...new Set([...t.matchAll(/(?:^|[^A-Za-z0-9_@./-])@([a-z][a-z0-9-]{1,30})/g)].map((x) => x[1]))]
+  const check = (t) => { t = (t ?? '').trim(); if (!t) fail(422, 'text: empty'); if (new TextEncoder().encode(t).length > 2048) fail(422, 'text: at most 2 KiB'); return t }
+  const view = (c) => ({ ...c, can_edit: !c.deleted && c.by === me.name, can_delete: !c.deleted })
+  const project = id.split('--')[0].startsWith('ap-') ? 'shop' : id.split('--')[0]
+  if (method === 'GET' && !m[3]) {
+    let cs = list.map(view)
+    if (kind === 'incident') {
+      const inc = oncallIncidents.find((x) => x.id === id)
+      const notes = (inc?.log ?? []).filter((e) => e.kind === 'note').map((e, i) => ({ id: -(i + 1), by: e.by, time: e.time, text: e.text, source: 'timeline' }))
+      cs = [...cs, ...notes].sort((a, b) => new Date(a.time) - new Date(b.time))
+    }
+    return { kind, id, project, label: `${kind} ${id}`, link: '', count: list.length, max: 200, comments: cs }
+  }
+  if (method === 'POST' && !m[3]) {
+    if (list.length >= 200) fail(409, 'this thread is full (200 comments)')
+    const text = check(body?.text)
+    const c = { id: list.length + 1, by: me.name, time: new Date().toISOString(), text, mentions: mentions(text) }
+    list.push(c)
+    return view(c)
+  }
+  const c = list.find((x) => x.id === +m[3] && !x.deleted) ?? fail(404, 'no such comment')
+  if (method === 'PATCH') {
+    if (c.by !== me.name) fail(403, 'only its author edits a comment')
+    Object.assign(c, { text: check(body?.text), edited: new Date().toISOString() })
+    c.mentions = mentions(c.text)
+    return view(c)
+  }
+  if (method === 'DELETE') {
+    Object.assign(c, { text: '', mentions: undefined, deleted: true, deleted_by: me.name })
+    return view(c)
+  }
+  fail(405, 'method')
+}
+
 function approvalsMock(method, p, body, url) {
   let dm
   if ((dm = p.match(/^\/api\/approvals\/([^/]+)\/diff$/))) {

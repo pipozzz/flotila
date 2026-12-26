@@ -1,5 +1,6 @@
 <script>
   import DeployDiff from '../components/DeployDiff.svelte'
+  import CommentThread from '../components/CommentThread.svelte'
   // Changes waiting in protected environments (deploy approvals): approve
   // (applies the change as it was asked for), reject, or withdraw your own.
   import { onDestroy } from 'svelte'
@@ -17,6 +18,7 @@
   let error = $state(null)
   let busy = $state('')
   let comments = $state({})
+  let talk = $state({}) // approval ID → its comment thread is open
 
   async function load() {
     try { list = await api.approvals(); error = null } catch (e) { error = e }
@@ -129,6 +131,8 @@
                 {:else if diffs[a.id]?.loading}<p class="mt-1 text-[12.5px] text-faint">Loading…</p>
                 {:else if diffs[a.id]}<div class="mt-2"><DeployDiff changes={diffs[a.id].changes ?? []} commits={diffs[a.id].commits} /></div>{/if}
               {/if}
+              <button type="button" class="mt-1.5 text-[12.5px] text-accent hover:underline" aria-expanded={!!talk[a.id]} onclick={() => (talk[a.id] = !talk[a.id])}><Icon name="message" class="mr-1 inline size-3" />{talk[a.id] ? 'Hide discussion' : 'Discuss'}</button>
+              {#if talk[a.id]}<CommentThread kind="approval" tid={a.id} title="Discussion" class="mt-2" />{/if}
               {#if a.stale}
                 <p class="mt-1.5 flex items-start gap-1.5 text-[12.5px] text-warn">
                   <Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />
@@ -175,6 +179,8 @@
               {#if a.comment && a.comment !== 'withdrawn'} · “{a.comment}”{/if}
             </p>
             {#if a.error}<p class="mt-0.5 break-words text-[12.5px] text-bad">{a.error}</p>{/if}
+            <button type="button" class="mt-1 text-[12px] text-accent hover:underline" aria-expanded={!!talk[a.id]} onclick={() => (talk[a.id] = !talk[a.id])}>{talk[a.id] ? 'Hide discussion' : 'Discussion'}</button>
+            {#if talk[a.id]}<CommentThread kind="approval" tid={a.id} title="Discussion" class="mt-2" />{/if}
           </div>
           {#if a.decided}<time class="shrink-0 text-[12px] text-faint" datetime={a.decided} title={fullTime(a.decided)}>{ago(a.decided)}</time>{/if}
         </li>

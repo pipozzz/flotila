@@ -941,6 +941,11 @@ export const api = {
   // {days, projects: [{project, incidents, acknowledged, resolved, open, mtta_s, mttr_s}]}
   incidentStats: (days = 30, project = '') => req('GET', `/api/oncall/incidents/stats?days=${days}${project ? `&project=${enc(project)}` : ''}`),
   addIncidentNote: (id, text) => req('POST', `/api/oncall/incidents/${enc(id)}/notes`, { text }),
+  // Comment threads (kind deploy|build|approval|incident; id deploy <app>:<seq>, build <app>:<build>).
+  comments: (kind, id) => req('GET', `/api/comments/${kind}/${enc(id)}`),
+  addComment: (kind, id, text) => req('POST', `/api/comments/${kind}/${enc(id)}`, { text }),
+  editComment: (kind, id, n, text) => req('PATCH', `/api/comments/${kind}/${enc(id)}/${n}`, { text }),
+  deleteComment: (kind, id, n) => req('DELETE', `/api/comments/${kind}/${enc(id)}/${n}`),
   // Postmortem: {summary, impact, root_cause (Markdown), action_items: [{text, owner, done}],
   // status (draft|published), author, updated, published: {page, incident, update, by}}.
   postmortem: (id) => req('GET', `/api/oncall/incidents/${enc(id)}/postmortem`),

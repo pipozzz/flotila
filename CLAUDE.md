@@ -2415,6 +2415,22 @@ settings `notify`, Hardening toggle, `flotila share logs|trace|deploy|
 error|list|revoke`; `store/shares.go`, `server/shares.go`,
 `cmd/flotila/share.go`, docs/guide/ui.md#share-links,
 docs/guide/hardening.md#share-links).
+comment threads (#838: `GET/POST /api/comments/{kind}/{id}`, `PATCH/DELETE
+.../{comment}`; kind deploy (`<app>:<seq>`), build (`<app>:<build>`),
+approval, incident; need() resolves the target's project in
+`targetProject` (`commentProject`), its viewers read and write, authors
+edit, project admins delete (a stub stays); Markdown up to 2 KiB, 20
+mentions, 200 a thread in pages of 4 comments
+`flotila/comments/<kind>/<target>/p<n>` written check-and-set, removed with
+the app (`DeleteDeploys`), a pruned deploy record, an approval or an
+incident; `@user`/`@team` mentions → `comment_mention` to each named user
+who sees the project through `notifyUser` as the event's owner (personal
+preferences' via, else email, quiet hours) + inbox, never channels;
+`comment_added` events; an incident's thread lists its timeline notes
+(source `timeline`, the notes API unchanged) and the Incident page shows
+them there; `CommentThread.svelte` in the Deploys tab, under a build's log,
+on Approvals and the Incident page, `flotila comment`; `server/comments.go`,
+`store/comments.go`, `cmd/flotila/comment.go`, docs/guide/ui.md#comments).
 
 What is planned next: the open GitHub issues.
 

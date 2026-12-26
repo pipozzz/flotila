@@ -1083,6 +1083,59 @@ API: `GET /api/apps/{id}/notes` and `PUT` with `{"text","version"}`,
 `GET /api/apps/{id}/notes/versions/{n}`; the same under `/api/dbs/{id}`
 ([API](/reference/api)).
 
+## Comments
+
+Deploys, builds, approval requests and incidents each have a comment
+thread, so why something was deployed, rejected or rolled back stays
+next to it instead of in chat:
+
+- **Deploys tab**: open a deploy and use **Why this deploy**.
+- **Builds tab**: the thread is under the selected build's log (an app
+  that [deploys another app's builds](/guide/builds) shares that app's
+  threads).
+- **Approvals**: **Discuss** under a waiting change (and
+  **Discussion** under decided ones).
+- **Incident page**: **Notes and comments** under the timeline. Notes
+  added to the timeline (`POST /api/oncall/incidents/{id}/notes`, as
+  before) are listed in the same thread, marked *timeline note*.
+
+Comments are not timeline entries: anyone who sees the project may
+comment on an incident, while adding a timeline note stays with its
+deployers. During a [lockdown](/guide/hardening#lockdown) only cluster
+admins write comments, like other changes.
+
+Comments are Markdown with the same safe renderer as [notes](#notes)
+(HTML is shown as text, never run), up to 2 KiB each and 200 in a
+thread. Everyone who sees the project reads and writes its threads;
+you edit and delete your own comments, an admin of the project deletes
+any (a deleted comment leaves a stub). A thread goes with its target:
+the app's deploys and builds when the app is deleted, an incident when
+it is purged, an approval request when it is cleaned up.
+
+Write `@user` or `@team` to tell someone: each named user (a team's
+members) who can see the project gets a *you were mentioned* notice (once
+per comment: editing it does not tell them again)
+through their [personal notifications](/guide/notifications#personal-notifications):
+by email, or by the contact methods of a subscription to
+`comment_mention`; quiet hours hold it like other notices. The mention
+also shows in their [inbox](#inbox). Users who cannot see the project
+are not told, and nothing is sent to channels. Every comment is a
+`comment_added` event in the [event log](/guide/events).
+
+From the CLI:
+
+```sh
+flotila comment -a shop/production/web -deploy 12                     # the thread
+flotila comment -a shop/production/web -deploy 12 "Rolled back: @ops the cache"
+flotila comment -incident shop--inc-1c09d4e8 -edit 2 "Root cause: the cache node"
+flotila comment -approval ap-3f9c21a0b7d4 -delete 1
+```
+
+API: `GET /api/comments/{kind}/{id}` and `POST` with `{"text"}`,
+`PATCH`/`DELETE /api/comments/{kind}/{id}/{comment}`; kind `deploy`
+(id `<app>:<seq>`), `build` (`<app>:<build>`), `approval` or `incident`
+([API](/reference/api)).
+
 ## Metrics history
 
 Charts over the last hour, 6 hours, day, 7 or 15 days (about 240 points

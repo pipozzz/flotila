@@ -31,6 +31,8 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `lockdown_enabled`, `lockdown_lifted` | an admin turned the [lockdown](/guide/hardening#lockdown) on or lifted it (`detail`: the scope, the reason, how long it lasted); sent to every notification channel |
 | `share_created`, `share_revoked` | a deployer made a [share link](/guide/ui#share-links) or someone revoked one: `name` the link's ID, the detail its kind, title, who may open it and its expiry |
 | `secret_rotated` | env keys of an app or env group got [new generated values](/guide/env#rotate-a-secret): `name` the app or group, the detail the keys (never values) |
+| `comment_added` | a [comment](/guide/ui#comments) on a deploy, build, approval or incident: `name` `<kind>/<id>`, `user` its author, the detail the start of the text |
+| `comment_mention` | a comment mentioned a user who sees the project: `user` the mentioned user (their [inbox](/guide/notifications#in-app-inbox)) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
 | `apps_domain_changed` | an admin set, changed or turned off the [apps domain](/guide/domains#the-apps-domain) (`detail`: the new domain) |
 | `hardening_changed` | an admin changed the root token's mode or the [admin allowlist](/guide/hardening#admin-ui-access) (`detail`: the new settings) |

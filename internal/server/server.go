@@ -402,6 +402,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/oncall/incidents/{id}/resolve", s.needAny(D, s.incidentAction))
 	mux.HandleFunc("GET /api/oncall/incidents/stats", s.need(V, s.incidentStatsAPI))
 	mux.HandleFunc("POST /api/oncall/incidents/{id}/notes", s.needAny(D, s.addIncidentNote))
+	mux.HandleFunc("GET /api/comments/{kind}/{id}", s.need(V, s.listComments))               // a comment thread on a deploy (<app>:<seq>), approval, build (<app>:<build>) or incident (comments.go)
+	mux.HandleFunc("POST /api/comments/{kind}/{id}", s.need(V, s.addComment))                // {"text"}: Markdown, @user/@team mentions notified
+	mux.HandleFunc("PATCH /api/comments/{kind}/{id}/{comment}", s.need(V, s.editComment))    // the author edits their comment
+	mux.HandleFunc("DELETE /api/comments/{kind}/{id}/{comment}", s.need(V, s.deleteComment)) // the author or an admin of the project
 	mux.HandleFunc("GET /api/oncall/incidents/{id}/postmortem", s.need(V, s.getPostmortem))
 	mux.HandleFunc("PUT /api/oncall/incidents/{id}/postmortem", s.needAny(D, s.putPostmortem))
 	mux.HandleFunc("DELETE /api/oncall/incidents/{id}/postmortem", s.needAny(D, s.deletePostmortem))

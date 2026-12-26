@@ -42,7 +42,8 @@ var prefEvents = func() []string {
 			out = append(out, e)
 		}
 	}
-	return out
+	// Mentions in comments (comments.go) reach the mentioned user only.
+	return append(out, "comment_mention")
 }()
 
 const (

@@ -92,6 +92,7 @@ func (s *Store) AddDeploy(app string, r *Deploy) error {
 	}
 	for i := 0; i < len(rs)+1-DeploysKeep; i++ {
 		s.c.Variables().Delete(deployPath(app, rs[i].Seq), nil)
+		s.DeleteComments(CommentPath("deploy", app, strconv.Itoa(rs[i].Seq))) // its comment thread (comments.go)
 	}
 	return nil
 }
@@ -104,6 +105,7 @@ func (s *Store) DeleteDeploys(app string) {
 		}
 	}
 	s.c.Variables().Delete(commitsPrefix+app, nil)
+	s.deleteAppComments(app) // comments on its deploys and builds (comments.go)
 }
 
 // NoteImageCommit remembers the commit an image was built from (the

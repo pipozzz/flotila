@@ -279,6 +279,8 @@ func (s *Server) targetProject(r *http.Request) (project string, known bool) {
 		if pr := r.PathValue("project"); pr != "" {
 			return pr, true
 		}
+	case strings.HasPrefix(p, "/api/comments/"):
+		return s.commentProject(r) // the target's project (comments.go)
 	}
 	return "", false
 }

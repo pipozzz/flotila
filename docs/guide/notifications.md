@@ -391,6 +391,12 @@ always reach that user, preferences or not: through the `via` of a
 subscription to them (project `*`), or else by `email`. Other users do not
 get them through preferences; channels that subscribe do.
 
+`comment_mention`: someone wrote `@you` (or `@<a team of yours>`) in a
+[comment](/guide/ui#comments) on a deploy, build, approval or incident
+of a project you can see. It reaches only you, preferences or not:
+through the `via` of a subscription to `comment_mention` for that project
+(or `*`), or else by `email`; channels never get it.
+
 ## In-app inbox
 
 The bell in the UI's header opens what concerns you, with the count of

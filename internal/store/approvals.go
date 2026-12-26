@@ -112,6 +112,9 @@ func (s *Store) UpdateApproval(a *Approval, index uint64) error {
 
 func (s *Store) DeleteApproval(id string) error {
 	_, err := s.c.Variables().Delete(approvalPrefix+id, nil)
+	if err == nil {
+		s.DeleteComments(CommentPath("approval", id)) // its comment thread (comments.go)
+	}
 	return err
 }
 
