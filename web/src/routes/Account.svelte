@@ -15,6 +15,7 @@
   import Contacts from '../components/Contacts.svelte'
   import OncallCalendar from '../components/OncallCalendar.svelte'
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
+  import DesktopNotify from '../components/DesktopNotify.svelte'
   import Appearance from '../components/Appearance.svelte'
   import PasswordStrength from '../components/PasswordStrength.svelte'
   import { strength } from '../lib/password.js'
@@ -116,6 +117,7 @@
     <Contacts />
     <OncallCalendar />
     <NotifyPrefs />
+    <DesktopNotify />
   {/if}
 
   {#if hasAccount}

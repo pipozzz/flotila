@@ -30,6 +30,7 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOK
 | --- | --- |
 | [Channels](#channels) | what a channel gets, [the kinds](#channel-kinds) and their settings, [message templates](#message-templates) |
 | [Personal notifications](#personal-notifications) | a user's own subscriptions and quiet hours |
+| [Desktop notifications](#desktop-notifications) | the browser tells you when your build, deploy or run ends |
 | [Digests](#digests) | a project's day or week in one message |
 | [Alerts](#alerts) | every alert and its default, [rules](#rules), [runbooks](#runbooks), [database health](#database-health), [log rules](#log-rules), [muting](#muting) |
 | [On-call and escalation](#on-call-and-escalation) | schedules, escalation policies, [calendar export](#calendar-export), [inbound alerts](#inbound-alerts), [incident timelines and postmortems](#incident-timelines-and-postmortems) |
@@ -357,6 +358,48 @@ What you have read is kept in `flotila/inbox/<user>`: the newest event read
 with **Mark all read**, its time (for what waits), and up to 200 items read
 one by one. The API is `GET /api/me/inbox` and `POST /api/me/inbox/read`
 ([reference](/reference/api)); the install token has no inbox.
+
+## Desktop notifications
+
+You start a deploy, switch to another tab and forget about it. With
+desktop notifications on, the browser tells you when it is done:
+
+- a **build** you started finished or failed;
+- a **deploy** you started is healthy, failed or was rolled back by its
+  [verification](/guide/verification);
+- a **one-off run** you started in this browser (the Runs tab) ended;
+- someone asks **you to approve** a change (a change you may approve, as
+  in the [inbox](#in-app-inbox)).
+
+Turn them on in **Account → Desktop notifications**: the switch asks the
+browser for permission (only then, from your click) and stores the opt-in
+with your account, so other browsers you sign in to show them too once
+you allow it there. Each kind can be turned off; **Send a test
+notification** shows one. If the browser blocks notifications for the
+site, the card says so: allow them in the browser's site settings.
+
+For a single deploy, **Notify me when done** on the app's deploy progress
+asks for one notification when that deploy ends, whatever the settings
+above (the browser still has to allow it).
+
+How it works: there is no push service. While at least one flotila tab is
+open, one of them (the others wait their turn, through the browser's Web
+Locks, else a lease in local storage) checks every 15 seconds, also while
+hidden: the [event log](/guide/events) for `build_*` and `deploy_*` events
+whose user is you (the deploy record's `by`; for builds, who started them
+in the UI, the CLI or the API, recorded in the build job's meta
+`flotila.by`, and the deploy of such a build is theirs too; a build held
+for an approval is who asked for it; pushed builds name nobody), the inbox
+for approvals waiting
+for you, and the deploys and runs being watched. Tabs share what was
+already shown, so each notification comes once, and a deploy's event and
+its **Notify me when done** do not both pop up. Clicking a notification
+opens the app's page. Nothing from before the tab was open is shown.
+
+The opt-in is the `desktop` field of `GET/PUT /api/me/prefs`
+([reference](/reference/api)); the install token has none. In the demo
+(`?mock`) notifications never start by themselves; `?mock&notify` turns
+the notifier on with a build or deploy of yours now and then.
 
 ## Digests
 

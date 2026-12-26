@@ -7,6 +7,7 @@ import { api } from './api.js'
 import { href } from './router.svelte.js'
 import { toast } from './toast.svelte.js'
 import { adoptAppearance, onAppearanceChange } from './theme.svelte.js'
+import { adoptDesktop } from './desktopnotify.svelte.js'
 
 // views: saved views of the app lists (#752, lib/listviews.js), in the
 // same record; without a user account (the install token) in localStorage.
@@ -25,6 +26,7 @@ export async function loadPins(user) {
     pins.maxViews = r.limits?.views ?? 20
     pins.views = pins.available ? (r.views ?? []) : localViews()
     if (pins.available) adoptAppearance(r.appearance)
+    adoptDesktop(pins.available ? r.desktop : null)
   } catch {
     pins.available = false
     pins.views = localViews()

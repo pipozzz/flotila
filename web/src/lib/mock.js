@@ -8076,6 +8076,10 @@ for (const h of hooksMock) {
   h.cursor = h.failing ? mine[1]?.seq ?? 0 : mine[0]?.seq ?? 0
 }
 
+// ?mock&notify (#800): the desktop notifier runs, and the event log gets a
+// build or deploy of yours now and then to show it.
+const notifyDemo = typeof location !== 'undefined' && new URLSearchParams(location.search).has('notify')
+let notifyDemoN = 0
 function eventsMock(method, p, body, url) {
   const q = url.searchParams
   if (p === '/api/events') {
@@ -8083,6 +8087,11 @@ function eventsMock(method, p, body, url) {
     const project = q.get('project')
     const keep = (e) => (!project || e.project === project) && (!types || types.includes(e.type))
     const limit = +(q.get('limit') || 100)
+    if (q.has('after') && notifyDemo && types?.includes('deploy_succeeded') && notifyDemoN++ % 2 === 1) {
+      const kinds = [['build_succeeded', 'build 20261226-101500-ab12 of main'], ['deploy_succeeded', 'version 8 is healthy'], ['build_failed', 'build 20261226-102000-cd34 of main: npm ci exited 1'], ['deploy_failed', 'version 9 failed its checks and was rolled back (version 8): GET /healthz 500']]
+      const [type, detail] = kinds[(notifyDemoN >> 1) % kinds.length]
+      evLog.push({ seq: evLog.length + 4201, time: new Date().toISOString(), type, project: 'shop', name: 'shop--staging--web', detail, user: me.name })
+    }
     if (q.has('after')) {
       if (Math.random() < 0.3) { // something happens while you watch
         const n = evLog.length + 4201
@@ -9382,6 +9391,7 @@ let myViews = freshMock ? [] : [
 ]
 let prefsVersion = 0
 let myAppearance = null
+let myDesktop = null // desktop notifications opt-in (#800)
 let mySeenVersion = ''
 
 // What's new (#795): a short sample of the changelog; the dialog opens on
@@ -9473,7 +9483,12 @@ function prefsMock(method, body) {
       if (body.seen_version && !/^v?\d+\.\d+\.\d+$/.test(body.seen_version)) fail(422, `seen_version "${body.seen_version}": a release such as 0.52.0`)
       mySeenVersion = (body.seen_version ?? '').replace(/^v/, '')
     }
-    if (body.pins || body.views || body.appearance || body.seen_version !== undefined) prefsVersion++
+    if (body.desktop) {
+      const off = [...new Set(body.desktop.off ?? [])].sort()
+      for (const k of off) if (!['approval', 'build', 'deploy', 'run'].includes(k)) fail(422, `desktop: off "${k}": one of build, deploy, run, approval`)
+      myDesktop = body.desktop.enabled || off.length ? { enabled: !!body.desktop.enabled, ...(off.length ? { off } : {}) } : null
+    }
+    if (body.pins || body.views || body.appearance || body.seen_version !== undefined || body.desktop) prefsVersion++
   }
-  return { pins: structuredClone(myPins), views: structuredClone(myViews), ...(myAppearance ? { appearance: { ...myAppearance } } : {}), ...(mySeenVersion ? { seen_version: mySeenVersion } : {}), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
+  return { pins: structuredClone(myPins), views: structuredClone(myViews), ...(myAppearance ? { appearance: { ...myAppearance } } : {}), ...(mySeenVersion ? { seen_version: mySeenVersion } : {}), ...(myDesktop ? { desktop: structuredClone(myDesktop) } : {}), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
 }

@@ -9,6 +9,7 @@
   import Shell from './Shell.svelte'
   import Toggle from './form/Toggle.svelte'
   import { api, streamLines } from '../lib/api.js'
+  import { watchRun } from '../lib/desktopnotify.svelte.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { ago, took } from '../lib/format.js'
@@ -58,6 +59,7 @@
     try {
       const r = await api.startRun(id, { command: command(line), interactive, timeout_seconds: Number(timeout) })
       toast(interactive ? 'Run started: open its terminal' : 'Run started')
+      if (!interactive) watchRun(id, r.id) // a desktop notification when it ends (#800), if on
       await load()
       sel = r.id
     } catch (err) { toast(err.message, 'bad') } finally { busy = '' }

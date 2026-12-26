@@ -295,3 +295,46 @@ func TestUserPrefsAppearance(t *testing.T) {
 		t.Fatalf("defaults: %d %s", code, body)
 	}
 }
+
+func TestUserPrefsDesktop(t *testing.T) {
+	nc, done := fakeVars(t)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+	ana := identity{Name: "ana", Via: "session", Role: auth.Viewer, base: auth.Viewer, baseAll: true, need: auth.Viewer}
+	call := func(body string) (int, userPrefsView, string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPut, "/api/me/prefs", strings.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), idKey{}, ana))
+		w := httptest.NewRecorder()
+		s.putUserPrefs(w, r)
+		var v userPrefsView
+		json.Unmarshal(w.Body.Bytes(), &v)
+		return w.Code, v, w.Body.String()
+	}
+	if code, _, body := call(`{"desktop":{"enabled":true,"off":["alerts"]}}`); code != 422 {
+		t.Fatalf("unknown kind: %d %s", code, body)
+	}
+	// Kinds once, sorted; the opt-in alone makes a record.
+	code, v, body := call(`{"desktop":{"enabled":true,"off":["run","build","run"]}}`)
+	if code != 200 || v.Version == 0 || v.Desktop == nil || !v.Desktop.Enabled || strings.Join(v.Desktop.Off, ",") != "build,run" {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	// Other fields keep it.
+	code, v, body = call(`{"appearance":{"theme":"dark"}}`)
+	if code != 200 || v.Desktop == nil || !v.Desktop.Enabled {
+		t.Fatalf("kept: %d %s", code, body)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/me/prefs", nil)
+	r = r.WithContext(context.WithValue(r.Context(), idKey{}, ana))
+	w := httptest.NewRecorder()
+	s.getUserPrefs(w, r)
+	if !strings.Contains(w.Body.String(), `"desktop":{"enabled":true,"off":["build","run"]}`) {
+		t.Fatalf("get: %s", w.Body.String())
+	}
+	// Off and nothing turned off: removed, with the rest the record goes.
+	call(`{"appearance":{"theme":"system"}}`)
+	code, v, body = call(`{"desktop":{"enabled":false}}`)
+	if code != 200 || v.Desktop != nil || v.Version != 0 {
+		t.Fatalf("off: %d %s", code, body)
+	}
+}

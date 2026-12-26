@@ -2117,6 +2117,20 @@ hidden from non-admins by `traceScope`, `control_plane=true` filter,
 their `traceparent` continued; the UI's errors and toasts link the trace
 (`lib/tracelinks.js`); `server/cptraces.go`, `server/nomadclient.go`,
 docs/guide/tracing.md#traces-of-the-control-plane).
+`ClusterCapacity.svelte`, docs/guide/cluster.md#capacity);
+desktop notifications (#800: the browser's Notification API, no push
+service, while a flotila tab is open; opt-in `desktop` `{enabled, off}`
+in `GET/PUT /api/me/prefs`, kinds build/deploy/run/approval; one leader
+tab (Web Locks, else a localStorage lease) polls every 15 s, hidden too:
+`/api/events?after=` for `build_*`/`deploy_*` whose user is the caller
+(builds record their starter in job meta `flotila.by`, `starter(r)`,
+the build events' `subject`), the inbox's waiting approvals, and watches
+in localStorage (the deploy progress' "Notify me when done", runs started
+in the Runs tab); a shared sent log dedupes tabs and event/watch, a
+BroadcastChannel nudges; never in `?mock` unless `?mock&notify`; Account
+card `DesktopNotify.svelte`; `lib/desktopnotify.js` (rules, node tests
+`test/ui/desktopnotify.test.mjs`), `lib/desktopnotify.svelte.js`,
+docs/guide/notifications.md#desktop-notifications).
 
 What is planned next: the open GitHub issues.
 

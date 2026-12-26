@@ -23,7 +23,9 @@ import (
 // checked here against the lists' columns (listViewColumns). The
 // appearance (#758: theme, high contrast, reduced motion) too, so the
 // Account page's choice follows the user; the browser keeps a copy in
-// localStorage for the first paint.
+// localStorage for the first paint. And the desktop notifications opt-in
+// (#800, "desktop": enabled + kinds turned off), read by the UI's notifier
+// (web/src/lib/desktopnotify*.js).
 //
 // What a user sees can change after they pinned something: a pin of a
 // project they no longer see is left out of GET (not deleted, it comes
@@ -63,7 +65,7 @@ func pinVisible(id identity, p store.Pin) bool {
 }
 
 func (s *Server) prefsView(id identity, p *store.UserPrefs, idx uint64) userPrefsView {
-	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance, Dismissed: p.Dismissed, SeenVersion: p.SeenVersion}, Version: idx, Available: true,
+	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance, Dismissed: p.Dismissed, SeenVersion: p.SeenVersion, Desktop: p.Desktop}, Version: idx, Available: true,
 		Limits: prefsLimits()}
 }
 
@@ -86,7 +88,7 @@ func (s *Server) getUserPrefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.prefsView(id, p, idx))
 }
 
-// putUserPrefs: PUT /api/me/prefs {"pins","views","appearance","seen_version","version"}. Omitted fields keep
+// putUserPrefs: PUT /api/me/prefs {"pins","views","appearance","seen_version","desktop","version"}. Omitted fields keep
 // their stored values; version (from GET) makes the write fail with 409
 // when the record moved since.
 func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
@@ -95,11 +97,12 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Pins        *[]store.Pin      `json:"pins"`
-		Views       *[]store.ListView `json:"views"`
-		Appearance  *store.Appearance `json:"appearance"`
-		SeenVersion *string           `json:"seen_version"`
-		Version     uint64            `json:"version"`
+		Pins        *[]store.Pin         `json:"pins"`
+		Views       *[]store.ListView    `json:"views"`
+		Appearance  *store.Appearance    `json:"appearance"`
+		SeenVersion *string              `json:"seen_version"`
+		Desktop     *store.DesktopNotify `json:"desktop"`
+		Version     uint64               `json:"version"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -120,6 +123,12 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 		v = changelog.Canon(v)
 		body.SeenVersion = &v
 	}
+	if body.Desktop != nil {
+		if err := checkDesktop(body.Desktop); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	id := who(r)
 	p, idx, err := s.store.UpdateUserPrefs(user, body.Version, func(cur *store.UserPrefs) error {
 		if body.SeenVersion != nil {
@@ -127,6 +136,9 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Appearance != nil {
 			cur.Appearance = body.Appearance
+		}
+		if body.Desktop != nil {
+			cur.Desktop = body.Desktop
 		}
 		if body.Views != nil {
 			views, err := checkViews(*body.Views, cur.Views)
@@ -401,4 +413,24 @@ func checkAppearance(a *store.Appearance) error {
 		return err
 	}
 	return one("motion", &a.Motion, "reduce")
+}
+
+// checkDesktop checks the desktop notifications opt-in: Off holds known
+// kinds (store.DesktopKinds), each once, sorted.
+func checkDesktop(d *store.DesktopNotify) error {
+	off := []string{}
+	for _, k := range d.Off {
+		if !slices.Contains(store.DesktopKinds, k) {
+			return fmt.Errorf("desktop: off %q: one of %s", k, strings.Join(store.DesktopKinds, ", "))
+		}
+		if !slices.Contains(off, k) {
+			off = append(off, k)
+		}
+	}
+	slices.Sort(off)
+	d.Off = off
+	if len(d.Off) == 0 {
+		d.Off = nil
+	}
+	return nil
 }

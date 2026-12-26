@@ -652,6 +652,10 @@ type BuildOpts struct {
 	// NoCache: this build imports no cache (a rebuild from scratch); it
 	// still exports a fresh one unless the app turned the cache off.
 	NoCache bool
+	// By: the user who started the build (job meta flotila.by; "" for
+	// pushes and loops). The build's events (and the deploy that follows)
+	// name them, for their desktop notifications (#800).
+	By string
 }
 
 // CacheTag is the build registry tag holding an app's BuildKit cache.
@@ -730,6 +734,9 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		// The build prints this file (RepoConfigMark): the control plane
 		// applies it before deploying, see app.ApplyRepoConfig.
 		job.Meta["flotila.config"] = strings.TrimLeft(a.Source.ConfigPath, "/")
+	}
+	if o.By != "" {
+		job.Meta["flotila.by"] = o.By
 	}
 	if ps := a.BuildPlatforms(); len(ps) > 0 {
 		job.Meta["flotila.platforms"] = strings.Join(ps, ",")

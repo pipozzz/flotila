@@ -399,11 +399,11 @@ func (s *Server) findEvents(from time.Time) []event {
 				// Built, but its repository config file was invalid: not
 				// deployed (a key of its own: build_succeeded may be out).
 				out = append(out, event{Key: "build/" + n + "/" + b.ID + "/config", Event: "build_failed", Name: n, Project: a.Project,
-					Detail: "build " + b.ID + " of " + b.Ref + " not deployed: " + b.Error, Time: t})
+					Detail: "build " + b.ID + " of " + b.Ref + " not deployed: " + b.Error, Time: t, subject: b.By})
 				continue
 			}
 			e := event{Key: "build/" + n + "/" + b.ID, Event: "build_" + b.Status, Name: n, Project: a.Project,
-				Detail: "build " + b.ID + " of " + b.Ref, Time: t}
+				Detail: "build " + b.ID + " of " + b.Ref, Time: t, subject: b.By}
 			if b.Status == "failed" {
 				// Why, in one line (buildexplain.go): only for an event not sent yet.
 				e.more = func() string { return s.buildFailedLine(n, &b) }

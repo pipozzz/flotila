@@ -816,6 +816,7 @@ func (s *Server) replay(r *http.Request, a *store.Approval, body string, h http.
 	rid.Role, rid.need, rid.tokenLimited = auth.Max(rid.roleIn(a.Project), auth.Deployer), auth.Deployer, false
 	rid.Via = id.Via + "+approval"
 	ctx := context.WithValue(context.WithValue(context.WithoutCancel(r.Context()), idKey{}, rid), approvedKey{}, a.ID)
+	ctx = context.WithValue(ctx, requesterKey{}, a.RequestedBy) // a build it starts is the requester's (starter)
 	req := httptest.NewRequestWithContext(ctx, a.Method, a.Path, strings.NewReader(body))
 	for k, v := range a.PathValues {
 		req.SetPathValue(k, v)

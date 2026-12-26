@@ -111,7 +111,9 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	job := render.UploadBuildJob(a, id, ref, s.sourceURL+"/api/sources/"+token, s.buildOpts())
+	o := s.buildOpts()
+	o.By = starter(r)
+	job := render.UploadBuildJob(a, id, ref, s.sourceURL+"/api/sources/"+token, o)
 	if _, _, err := s.nomad.Jobs().Register(job, sysW); err != nil {
 		os.Remove(path)
 		httpErr(w, 502, err)
