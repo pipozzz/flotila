@@ -416,6 +416,7 @@ func (s *Server) refreshStart(d *app.Database, run *store.RefreshRun, save func(
 		return false
 	}
 	run.Status, run.Reason, run.RestoreID = "restoring", "", id
+	s.resetBackupStats(d.ID, "refresh")
 	return false
 }
 

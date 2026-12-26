@@ -491,6 +491,8 @@ var routeScopes = map[string]string{
 	"POST /api/dbs/{name}/backups":                    scopeDB,
 	"GET /api/dbs/{name}/backups/pins":                scopeDB,
 	"GET /api/dbs/{name}/backups/status":              scopeRead,
+	"GET /api/dbs/{name}/backups/stats":               scopeRead,
+	"GET /api/apps/{name}/backups/stats":              scopeRead,
 	"DELETE /api/dbs/{name}/backups/{snapshot}/pin":   scopeDB,
 	"POST /api/dbs/{name}/backups/{snapshot}/pin":     scopeDB,
 	"GET /api/dbs/{name}/backups/{snapshot}/tables":   scopeDB,

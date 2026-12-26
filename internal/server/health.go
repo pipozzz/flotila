@@ -675,6 +675,19 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 		}
 	}
 	sort.Strings(none)
+	// Backups that shrank, slowed down or keep failing (backupstats.go);
+	// unreadable: left out, the other findings stand.
+	var anomalies []string
+	if found, owners, err := s.backupAnomalies(); err == nil {
+		for _, o := range owners {
+			if isTemp(o.project, o.env) {
+				continue
+			}
+			for _, f := range found[o.id] {
+				anomalies = append(anomalies, o.label+": "+f.Message)
+			}
+		}
+	}
 	repoFails, err := s.repoCheckFailures()
 	if err != nil {
 		return []healthCheck{unknownCheck(id, cat, title, err)}
@@ -710,6 +723,10 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 		c.Status = "fail"
 		c.Finding = fmt.Sprintf("the last backup failed: %s", strings.Join(failed, ", "))
 		c.Hint = "open the database's Backups tab for the job's log; the backup repository's credentials or space are the usual cause"
+	case len(anomalies) > 0:
+		c.Status = "warn"
+		c.Finding = "backup anomaly: " + strings.Join(anomalies, "; ")
+		c.Hint = "open the Backups tab: a backup much smaller than usual can mean lost data or the wrong database (docs: backup anomalies)"
 	case len(stale) > 0:
 		c.Status = "warn"
 		c.Finding = "no successful backup in 48 hours: " + strings.Join(stale, ", ")
@@ -721,7 +738,7 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	default:
 		c.Finding = fmt.Sprintf("%d backup(s) scheduled, the last runs succeeded", covered)
 	}
-	c.Items = slices.Concat(repos, failed, stale, none)
+	c.Items = slices.Concat(repos, failed, anomalies, stale, none)
 	return []healthCheck{c}
 }
 

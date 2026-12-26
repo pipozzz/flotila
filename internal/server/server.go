@@ -776,6 +776,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
 	mux.HandleFunc("POST /api/apps/{name}/backups", s.need(D, s.idempotent(s.backupApp)))
 	mux.HandleFunc("GET /api/apps/{name}/backups/pins", s.need(D, s.getPins))
+	mux.HandleFunc("GET /api/apps/{name}/backups/stats", s.need(V, s.getAppBackupStats)) // size, files and duration per run, anomalies (backupstats.go)
 	mux.HandleFunc("POST /api/apps/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
 	mux.HandleFunc("DELETE /api/apps/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
 	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.idempotent(s.restoreApp)))
@@ -788,6 +789,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.idempotent(s.backupDB)))
 	mux.HandleFunc("GET /api/dbs/{name}/backups/pins", s.need(D, s.getPins))
 	mux.HandleFunc("GET /api/dbs/{name}/backups/status", s.need(V, s.getBackupStatus)) // last run and success, next run, retention, repository set (no restic)
+	mux.HandleFunc("GET /api/dbs/{name}/backups/stats", s.need(V, s.getDBBackupStats)) // size, files and duration per run, anomalies (backupstats.go)
 	mux.HandleFunc("GET /api/dbs/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
 	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
 	mux.HandleFunc("DELETE /api/dbs/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
@@ -1718,6 +1720,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 		}()
 	}
 	s.removePins(name)                             // pinned backups' notes (backuppins.go)
+	s.store.DeleteBackupStats(name)                // backup run statistics (backupstats.go)
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteErrorGroups(name)                // error groups (errors.go)

@@ -14,6 +14,7 @@ export const settingsSections = [
     { id: 'service-map', title: 'Service map' },
     { id: 'schedules', title: 'Environment schedules', find: 'pause resume' },
     { id: 'pinned-backups', title: 'Pinned backups' },
+    { id: 'backup-anomalies', title: 'Backup anomalies', find: 'backup shrink slow failing alert thresholds' },
   ] },
   { id: 'domains', title: 'Domains & certificates', short: 'Domains', icon: 'globe', cards: [
     { id: 'domains', title: 'Domains', find: 'verification DNS records' },

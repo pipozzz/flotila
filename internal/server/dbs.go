@@ -843,6 +843,7 @@ func (s *Server) removeDB(name string, purgeData bool) (int, error) {
 		slog.Warn("delete db: note", "db", name, "err", err)
 	}
 	s.removePins(name)                                        // pinned backups' notes (backuppins.go)
+	s.store.DeleteBackupStats(name)                           // backup run statistics (backupstats.go)
 	if cs, err := s.store.TempCredentials(name); err == nil { // its users went with it
 		for _, c := range cs {
 			s.store.DeleteTempCredential(name, c.User)

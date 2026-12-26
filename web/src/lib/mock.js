@@ -1598,6 +1598,29 @@ function mockBackupStatus(id) {
   return { ...v, last: { job: job(0), status: 'succeeded', time: at3(0) }, last_success: at3(0) }
 }
 
+// GET /api/{dbs,apps}/{id}/backups/stats (#825): 30 daily runs; the
+// blog's database shrank by two thirds last night (a backup anomaly), the
+// staging main database was refreshed five days ago, sessions failed once.
+function mockBackupStats(kind, id) {
+  const day = 864e5, now = Date.now()
+  const at3 = (n) => { const t = new Date(now); t.setUTCHours(3, 0, 0, 0); if (t.getTime() > now) t.setUTCDate(t.getUTCDate() - 1); return new Date(t.getTime() - n * day).toISOString() }
+  const base = kind === 'apps' ? 340 * 2 ** 20 : id.includes('main') ? 1.6 * 2 ** 30 : 220 * 2 ** 20
+  const runs = []
+  for (let n = 29; n >= 0; n--) {
+    const wobble = 1 + 0.015 * Math.sin(n * 1.7) + (29 - n) * 0.004
+    const r = { job: `flotila-backup-${id}/periodic-${Math.floor(Date.parse(at3(n)) / 1000)}`, at: at3(n), status: 'succeeded', seconds: Math.round(84 + 9 * Math.cos(n)), size: Math.round(base * wobble), added: Math.round(base * 0.012 * wobble), files: kind === 'apps' ? 4812 + 30 - n : 1, stats: true }
+    if (id === 'blog--production--sessions' && n === 0) Object.assign(r, { status: 'failed', size: undefined, added: undefined, files: undefined, stats: undefined, seconds: 12 })
+    if (id === 'blog--production--db' && n === 0) Object.assign(r, { size: Math.round(base * 0.31), added: 4096, seconds: 41 })
+    runs.push(r)
+  }
+  const th = { shrink_percent: 50, slow_factor: 3, failures: 3 }
+  const findings = id === 'blog--production--db'
+    ? [{ kind: 'shrink', job: runs.at(-1).job, message: `the backup of ${runs.at(-1).at.slice(0, 16).replace('T', ' ')} UTC is 72.1 MiB, 69% smaller than the median 231.4 MiB of the 7 before it (threshold 50%)` }]
+    : []
+  const reset = id === 'shop--staging--main' ? { reset: new Date(Date.parse(at3(5)) + 6 * 36e5).toISOString(), reset_reason: 'refresh' } : {}
+  return { runs, thresholds: th, findings, ...reset }
+}
+
 function dbRefresh(id, method) {
   const d = dbs.find((x) => x.id === id)
   if (!d) fail(404, 'no such database')
@@ -3314,6 +3337,7 @@ const alertKinds = [
   { kind: 'db_long_transaction', title: 'Long transaction', unit: 's', default_threshold: 1800, default_for_seconds: 0, scoped: true, metrics: false, help: "Age of the oldest open transaction or running statement of a client in a postgres, mysql or mariadb database (backups' dumps left out), measured every minute; it holds locks and keeps old row versions from being cleaned up." },
   { kind: 'db_replication_lag', title: 'Replication lag', unit: 's', default_threshold: 60, default_for_seconds: 120, scoped: true, metrics: false, help: 'How far a replica of a postgres, mysql or mariadb database with replicas is behind its primary, measured every minute; a replica that stopped replicating is over any threshold.' },
   { kind: 'cron_missed', title: 'Cron run missed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run).' },
+  { kind: 'backup_anomaly', title: 'Backup anomaly', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: "A database's or app's newest backup is much smaller (shrink_percent, 50 by default) or slower (slow_factor, 3 times by default) than the median of the 7 before it, or the last backups failed in a row (failures, 3 by default)." },
   { kind: 'cron_slow', title: 'Cron run slow', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it).' },
   { kind: 'backup_check_failed', title: 'Backup repository check failed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: false, metrics: false, help: 'The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds).' },
   { kind: 'dns_record_failed', title: 'DNS record failed', unit: '', default_threshold: 0, default_for_seconds: 600, scoped: true, metrics: false, help: 'A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule\'s time (app is the domain\'s app; resolved when the name is in sync or no longer managed).' },
@@ -7435,6 +7459,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups\/status$/))) return mockBackupStatus(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/(dbs|apps)\/([^/]+)\/backups\/stats$/))) return mockBackupStats(m[1], decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {

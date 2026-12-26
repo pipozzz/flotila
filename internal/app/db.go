@@ -563,6 +563,9 @@ type DBBackup struct {
 	// own schedule and runs a check, so a broken backup shows up before it
 	// is needed.
 	Drill *DBDrill `json:"drill,omitempty"`
+	// Anomaly: thresholds of the backup_anomaly alert over the project's
+	// backups.anomaly (backupanomaly.go).
+	Anomaly *BackupAnomaly `json:"anomaly,omitempty"`
 }
 
 // Retention is the backup's restic forget policy.
@@ -759,6 +762,11 @@ func (d *Database) Validate() error {
 		}
 		if len(b.Drill.Check) > 2000 || strings.ContainsAny(b.Drill.Check, "\x00\n\r") {
 			errs = append(errs, errors.New("backup.drill.check: one line, at most 2000 characters"))
+		}
+	}
+	if b := d.Backup; b != nil {
+		if err := b.Anomaly.Validate("backup.anomaly"); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if b := d.Backup; b != nil && b.PITR {
@@ -1155,6 +1163,9 @@ type ProjectFile struct {
 	// IdleDays: the idle app report's window (0: no app_idle events or
 	// digest section); omitted keeps it (admins only).
 	IdleDays *int `json:"idle_days,omitempty"`
+	// Backups: the project's backup settings (max_pinned, anomaly);
+	// omitted keeps them, {} removes them (admins only).
+	Backups *BackupPolicy `json:"backups,omitempty"`
 	// Dashboards by ID (server/dashboards.go); omitted keeps them, and
 	// with --prune a listed set removes the dashboards it leaves out.
 	Dashboards map[string]map[string]any `json:"dashboards,omitempty"`

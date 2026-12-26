@@ -66,6 +66,7 @@ var alertKinds = []alertKind{
 	{"cron_missed", "Cron run missed", "", 0, 0, true, false, "A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run)."},
 	{"cron_slow", "Cron run slow", "", 0, 0, true, false, "The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it)."},
 	{"backup_check_failed", "Backup repository check failed", "", 0, 0, false, false, "The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds)."},
+	{"backup_anomaly", "Backup anomaly", "", 0, 0, true, false, "A database's or app's newest backup is much smaller (shrink_percent, 50 by default) or slower (slow_factor, 3 times by default) than the median of the 7 before it, or the last backups failed in a row (failures, 3 by default); thresholds in the project's backups.anomaly and a database's backup.anomaly; the first 3 runs and the runs after a restore, refresh or import are not judged for size and time (resolved by a normal backup)."},
 	{"dns_record_failed", "DNS record failed", "", 0, 600, true, false, "A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule's time (app is the domain's app; resolved when the name is in sync or no longer managed)."},
 	{"job_drift", "Job changed outside flotila", "", 0, 0, true, false, "A Nomad job flotila renders (an app's, a cron entry's, a database's, a backup, WAL or drill job, CrowdSec's) was changed by someone with Nomad access: its spec is none of the versions flotila registered (instance counts and stopping left out). The Security page shows the change; Restore registers flotila's version again, Accept keeps it (resolved by either, or by the next save)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
@@ -404,6 +405,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "backup_check_failed/")
 	} else {
 		out = append(out, rs...)
+	}
+
+	// Backups that shrank, slowed down or keep failing (backupstats.go).
+	if bs, err := s.backupAnomalyObservations(); err != nil {
+		unknown = append(unknown, "backup_anomaly/")
+	} else {
+		out = append(out, bs...)
 	}
 
 	// Jobs changed outside flotila (jobdrift.go).

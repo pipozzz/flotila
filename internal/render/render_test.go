@@ -454,7 +454,8 @@ func TestBackupCopyAndRetention(t *testing.T) {
 	}
 	d.Backup.Copy = true
 	s = script(DBBackupJob(d))
-	if strings.Count(s, "restic backup --host flotila --tag shop--prod--db ") != 2 || strings.Count(s, "--keep-monthly 12 --keep-tag flotila-pinned --prune") != 2 ||
+	if strings.Count(s, "restic backup --json --quiet --host flotila --tag shop--prod--db ") != 1 || strings.Count(s, "restic backup --host flotila --tag shop--prod--db ") != 1 ||
+		strings.Count(s, BackupStatsMark) != 1 || strings.Count(s, "--keep-monthly 12 --keep-tag flotila-pinned --prune") != 2 ||
 		!strings.Contains(s, `(`+CopyRepoEnv) || !strings.HasSuffix(s, "--prune)") {
 		t.Fatalf("copy:\n%s", s)
 	}

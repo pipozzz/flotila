@@ -6,6 +6,7 @@
   // restic repository, restore with typed confirmation, live restore log.
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import BackupStats from './BackupStats.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { splitId, since } from '../lib/format.js'
@@ -170,6 +171,8 @@
       {#if can.deploy(o.id)}<a href={o.editHref} class="btn-outline"><Icon name="settings" class="size-3.5" />{o.backup ? 'Change schedule' : 'Turn on backups'}</a>{/if}
     </div>
   </section>
+
+  {#if o.backup}<BackupStats kind={o.kind} id={o.id} />{/if}
 
   {#if o.restoring}
     <p class="flex items-center gap-2 rounded-xl border border-info/40 bg-info/[.06] px-4 py-3 text-[13px] text-info"><Icon name="rotate" class="size-4 animate-spin" />Service {o.restoring.service} is stopped while its volumes are restored from snapshot {o.restoring.snapshot.slice(0, 8)}; it starts again when the restore ends.</p>

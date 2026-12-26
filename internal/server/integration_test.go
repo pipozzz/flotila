@@ -26331,6 +26331,100 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("backup anomalies", func(t *testing.T) {
+		// #825: a finished backup run is recorded with its duration (and,
+		// with a repository, restic's summary of the snapshot); a backup
+		// much smaller than the ones before it is a backup_anomaly until a
+		// restore starts the comparison afresh.
+		root.t = t
+		const p = "itbkanom"
+		id := p + "--prod--cache"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"anomaly": map[string]any{"shrink_percent": 100}}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"max_pinned": 4, "anomaly": map[string]any{"shrink_percent": 40}}})
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "anomaly": map[string]any{"slow_factor": 1}}})
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "anomaly": map[string]any{"failures": 5}}})
+		v := root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil)
+		if get(v, "thresholds", "shrink_percent") != 40.0 || get(v, "thresholds", "failures") != 5.0 || get(v, "thresholds", "slow_factor") != 3.0 || fmt.Sprint(get(v, "runs")) != "[]" {
+			t.Fatalf("stats before: %v", v)
+		}
+		job, _, err := nc.Jobs().Info(render.BackupJobID(id), sysQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if args := fmt.Sprint(job.TaskGroups[0].Tasks[len(job.TaskGroups[0].Tasks)-1].Config["args"]); !strings.Contains(args, render.BackupStatsMark) {
+			t.Fatalf("the backup prints no summary: %s", args)
+		}
+		if repo != "" {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+		var run map[string]any
+		for deadline := time.Now().Add(6 * time.Minute); run == nil; time.Sleep(3 * time.Second) {
+			s.backupStatsOnce(time.Now().UTC()) // the loops do not run here
+			if runs, _ := get(root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil), "runs").([]any); len(runs) > 0 {
+				run, _ = runs[0].(map[string]any)
+			} else if time.Now().After(deadline) {
+				t.Fatal("no backup run recorded")
+			}
+		}
+		if repo != "" && (run["status"] != "succeeded" || run["stats"] != true || run["size"] == nil) {
+			t.Fatalf("recorded run: %v", run)
+		} else if repo == "" && run["status"] != "failed" {
+			t.Fatalf("a run without a repository: %v", run)
+		}
+		// Three normal backups, then one at a fifth of their size.
+		t0 := time.Now().UTC().Add(-96 * time.Hour)
+		if err := s.store.UpdateBackupStats(id, func(b *store.BackupStats) bool {
+			b.Runs = nil
+			for i := range 4 {
+				size := int64(100 << 20)
+				if i == 3 {
+					size = 20 << 20
+				}
+				b.Put(app.BackupRun{Job: fmt.Sprintf("it-%d", i), At: t0.Add(time.Duration(i) * 24 * time.Hour), Status: "succeeded", Seconds: 70, Size: size, Stats: true})
+			}
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		v = root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil)
+		if get(v, "findings", 0, "kind") != "shrink" || !strings.Contains(fmt.Sprint(get(v, "findings", 0, "message")), "80% smaller") {
+			t.Fatalf("findings: %v", get(v, "findings"))
+		}
+		obs, err := s.backupAnomalyObservations()
+		if err != nil || !slices.ContainsFunc(obs, func(o observation) bool { return o.kind == "backup_anomaly" && o.target == id+"/shrink" }) {
+			t.Fatalf("observations: %v %v", obs, err)
+		}
+		// A restore explains the drop: the runs before it are no baseline.
+		s.resetBackupStats(id, "restore")
+		v = root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil)
+		if fmt.Sprint(get(v, "findings")) != "[]" || get(v, "reset_reason") != "restore" {
+			t.Fatalf("after a restore: %v", v)
+		}
+		// The database's removal takes its record along.
+		root.must(204, "DELETE", "/api/dbs/"+id+"?purge=true&purge_data=true", nil)
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(500 * time.Millisecond) { // stale reads
+			st, err := s.store.BackupStatsOf(id)
+			if err == nil && len(st.Runs) == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("record after the removal: %v %v", st, err)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

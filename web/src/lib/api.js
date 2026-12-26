@@ -467,6 +467,7 @@ export const api = {
   // Pinned backups: retention keeps a pinned snapshot. pins = recorded
   // pins, pinned backups still running and the project's limit.
   backupPins: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/backups/pins`),
+  backupStats: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/backups/stats`),
   pinBackup: (kind, id, snapshot, note, repo) => req('POST', `/api/${kind}/${enc(id)}/backups/${enc(snapshot)}/pin`, { note: note || '', repo: repo || '' }),
   unpinBackup: (kind, id, snapshot, repo) => req('DELETE', `/api/${kind}/${enc(id)}/backups/${enc(snapshot)}/pin${repo ? '?repo=' + enc(repo) : ''}`),
   // Restore drills (backup.drill): recorded runs, start one now.

@@ -32,6 +32,11 @@ type dbBackupModel struct {
 	PITR      types.Bool   `tfsdk:"pitr"`
 	Drill     types.String `tfsdk:"drill_schedule"`
 	Check     types.String `tfsdk:"drill_check"`
+	// backup.anomaly: thresholds of the backup_anomaly alert (0: the project's).
+	AnShrink types.Int64 `tfsdk:"anomaly_shrink_percent"`
+	AnSlow   types.Int64 `tfsdk:"anomaly_slow_factor"`
+	AnFail   types.Int64 `tfsdk:"anomaly_failures"`
+	AnOff    types.Bool  `tfsdk:"anomaly_off"`
 }
 
 type dbFailoverModel struct {
@@ -132,6 +137,12 @@ type apiDB struct {
 			Schedule string `json:"schedule"`
 			Check    string `json:"check,omitempty"`
 		} `json:"drill,omitempty"`
+		Anomaly *struct {
+			Off           bool  `json:"off,omitempty"`
+			ShrinkPercent int64 `json:"shrink_percent,omitempty"`
+			SlowFactor    int64 `json:"slow_factor,omitempty"`
+			Failures      int64 `json:"failures,omitempty"`
+		} `json:"anomaly,omitempty"`
 	} `json:"backup,omitempty"`
 	Pooler *struct {
 		Mode       string `json:"mode,omitempty"`
@@ -221,6 +232,14 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Description: "Cron for restore drills: restore the latest backup into a throwaway database and run drill_check."},
 			"drill_check": schema.StringAttribute{Optional: true,
 				Description: "The drill's check (SQL; mongosh for MongoDB, a command for Redis); an error fails the drill. Default: count the tables."},
+			"anomaly_shrink_percent": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
+				Description: "backup_anomaly alert: a backup this many percent smaller than the median of the 7 before it (1-99; 0: the project's backups.anomaly, else 50)."},
+			"anomaly_slow_factor": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
+				Description: "backup_anomaly alert: a backup taking this many times the median duration (2-100; 0: the project's, else 3)."},
+			"anomaly_failures": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
+				Description: "backup_anomaly alert: this many failed backups in a row (1-100; 0: the project's, else 3)."},
+			"anomaly_off": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Turn the backup_anomaly alert off for this database."},
 		}}
 	attrs["pooler"] = schema.SingleNestedAttribute{Optional: true,
 		Description: "Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it.",
@@ -423,6 +442,18 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 		if !m.Backup.Copy.IsNull() && !m.Backup.Copy.IsUnknown() && m.Backup.Copy.ValueBool() {
 			bk["copy"] = true
 		}
+		an := map[string]any{}
+		if m.Backup.AnOff.ValueBool() {
+			an["off"] = true
+		}
+		for k, v := range map[string]types.Int64{"shrink_percent": m.Backup.AnShrink, "slow_factor": m.Backup.AnSlow, "failures": m.Backup.AnFail} {
+			if p := intPtr(v); p != nil && *p > 0 {
+				an[k] = *p
+			}
+		}
+		if len(an) > 0 {
+			bk["anomaly"] = an
+		}
 		b["backup"] = bk
 	}
 	before := r.c.jobVersion(ctx, "dbs", id)
@@ -469,7 +500,11 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 		}
 		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily), PITR: types.BoolValue(d.Backup.PITR),
 			KeepWeek: types.Int64Value(d.Backup.KeepWeek), KeepMonth: types.Int64Value(d.Backup.KeepMonth), Copy: types.BoolValue(d.Backup.Copy),
-			Drill: types.StringNull(), Check: types.StringNull()}
+			Drill: types.StringNull(), Check: types.StringNull(),
+			AnShrink: types.Int64Value(0), AnSlow: types.Int64Value(0), AnFail: types.Int64Value(0), AnOff: types.BoolValue(false)}
+		if an := d.Backup.Anomaly; an != nil {
+			m.Backup.AnShrink, m.Backup.AnSlow, m.Backup.AnFail, m.Backup.AnOff = types.Int64Value(an.ShrinkPercent), types.Int64Value(an.SlowFactor), types.Int64Value(an.Failures), types.BoolValue(an.Off)
+		}
 		if dr := d.Backup.Drill; dr != nil {
 			m.Backup.Drill, m.Backup.Check = types.StringValue(dr.Schedule), optString(dr.Check, prior.Check)
 		}

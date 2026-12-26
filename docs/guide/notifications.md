@@ -68,7 +68,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 ([scheduled deploys](/guide/scheduled-deploys)), `pipeline_promoted`, `pipeline_held`
 ([release pipelines](/guide/promote#release-pipelines))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `dns_record_failed`, `job_drift`, `capacity_low`, `log_match`, `metric`), and
+`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `backup_anomaly`, `dns_record_failed`, `job_drift`, `capacity_low`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -480,6 +480,7 @@ alerts.
 | `db_replication_lag` | how far a replica of a database with replicas ([postgres](/guide/database-replicas#postgres-replicas), [mysql and mariadb](/guide/database-replicas#mysql-and-mariadb-replicas)) is behind its primary, in seconds; a replica that stopped replicating counts as over any threshold ([database health](#database-health)) | 60 s for 2 minutes |
 | `cron_missed` | a [cron entry](/guide/cron#alerts) with a `grace` started no run within it after a scheduled time (suspended entries and paused apps are not judged) | at once |
 | `cron_slow` | the newest run of a [cron entry](/guide/cron#alerts) with a `max_duration` takes, or took, longer | at once |
+| `backup_anomaly` | a database's or app's newest backup is much smaller or slower than the median of the 7 before it, or the last ones failed in a row ([backup anomalies](/guide/database-backups#backup-anomalies); thresholds in `backups.anomaly` and a database's `backup.anomaly`) | at once |
 | `backup_check_failed` | the newest [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) failed (resolved by one that succeeds) | at once |
 | `job_drift` | a job flotila renders was [changed outside flotila](/guide/hardening#jobs-changed-outside-flotila) (resolved by Restore, Accept or the next save) | at once |
 | `capacity_low` | how much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes ([capacity](/guide/cluster#capacity)); a pool an autoscaling group can still grow is left out | 85% for 15 minutes |
