@@ -4128,6 +4128,7 @@ const oversubHint = 'nomad operator scheduler set-config -memory-oversubscriptio
 const freshMock = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')
 const sysState = {
   version: 'dev', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
+  cli: { min: 'v0.55.0', recommended: 'v0.55.0' },
   backup_repository: !noBackupsDemo,
   features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access', 'builds', 'rollouts', 'watches', 'oncall', 'incidents'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',

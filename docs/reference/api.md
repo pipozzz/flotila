@@ -539,7 +539,10 @@ GET    /api/system               build version, data schema (known/stored), read
                                  may see; an on-call schedule or escalation policy / an incident
                                  in a project the caller sees;
                                  true when it cannot be read; cached 15 s); the UI hides the
-                                 pages of the others from its sidebar
+                                 pages of the others from its sidebar; "cli" {"min","recommended"}:
+                                 the CLI release `flotila upgrade` installs (this release) and the
+                                 oldest without a notice (its minor, patch 0); absent on a build
+                                 that is not a release
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
 GET    /api/system/whats-new     the embedded changelog: {"version" (this replica's),"seen" (the
                                  caller's seen_version),"since","show","releases":[{"version",

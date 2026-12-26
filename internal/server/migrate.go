@@ -269,6 +269,9 @@ type systemView struct {
 	// AppsDomain: the cluster's apps domain ("" = off; appsdomain.go), so
 	// forms can offer a generated name.
 	AppsDomain string `json:"apps_domain"`
+	// CLI: the CLI release this control plane asks for (absent on a
+	// build that is not a release; cliversions.go).
+	CLI *cliVersions `json:"cli,omitempty"`
 }
 
 // system: GET /api/system — build and data versions, read-only state.
@@ -292,6 +295,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	v.Features = featuresFor(who(r), s.featureFacts())
 	v.DeleteImpact = true
 	v.AppsDomain = s.appsDomain()
+	v.CLI = cliVersionsFor(Version)
 	writeJSON(w, v)
 }
 
