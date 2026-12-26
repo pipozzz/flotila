@@ -51,12 +51,34 @@ type TemplateOrigin struct {
 	Available string    `json:"available,omitempty"`
 	Found     time.Time `json:"found,omitzero"`
 	Notified  string    `json:"notified,omitempty"`
-	Index     uint64    `json:"-"`
+	// Pending: an update waiting for an approval or running as a rollout;
+	// the check makes it the baseline once the app has its changes.
+	Pending *TemplatePending `json:"pending,omitempty"`
+	Index   uint64           `json:"-"`
 }
 
-// GetTemplateOrigin reads an app's origin (ErrNotFound: none).
+// TemplatePending is an update applied later (an approval, a rollout).
+type TemplatePending struct {
+	Version  string            `json:"version,omitempty"`
+	SpecHash string            `json:"spec_hash"`
+	Hashes   map[string]string `json:"hashes,omitempty"`
+	Paths    []string          `json:"paths"` // the changes chosen
+	At       time.Time         `json:"at"`
+}
+
+// GetTemplateOrigin reads an app's origin from the leader (ErrNotFound:
+// none).
 func (s *Store) GetTemplateOrigin(id string) (*TemplateOrigin, error) {
-	v, _, err := s.c.Variables().Peek(templateOriginPrefix+id, nil)
+	return s.getTemplateOrigin(id, nil)
+}
+
+// GetTemplateOriginStale reads it from any server (views).
+func (s *Store) GetTemplateOriginStale(id string) (*TemplateOrigin, error) {
+	return s.getTemplateOrigin(id, Stale)
+}
+
+func (s *Store) getTemplateOrigin(id string, q *api.QueryOptions) (*TemplateOrigin, error) {
+	v, _, err := s.c.Variables().Peek(templateOriginPrefix+id, q)
 	if err != nil {
 		return nil, err
 	}

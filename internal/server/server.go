@@ -283,7 +283,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/templates/{name}", s.need(A, s.deleteTemplate))
 	mux.HandleFunc("POST /api/templates/{name}/deploy", s.needAny(D, s.deployTemplate))
 	mux.HandleFunc("POST /api/apps/{name}/template", s.need(V, s.appTemplate))
-	mux.HandleFunc("POST /api/apps/{name}/fit", s.need(D, s.fitAppRoute)) // capacity check of a spec (capacity.go)
+	mux.HandleFunc("POST /api/apps/{name}/fit", s.need(D, s.fitAppRoute))                    // capacity check of a spec (capacity.go)
 	mux.HandleFunc("GET /api/apps/{name}/template-update", s.need(V, s.getTemplateUpdate))   // what a newer version of its template would change
 	mux.HandleFunc("POST /api/apps/{name}/template-update", s.need(D, s.postTemplateUpdate)) // apply the chosen changes as one PATCH (or a rollout with backup)
 	mux.HandleFunc("GET /api/template-updates", s.need(V, s.listTemplateUpdates))            // apps from templates and the newer versions found

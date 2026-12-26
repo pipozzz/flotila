@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/templates"
 )
@@ -338,6 +339,13 @@ func tmplDiff(orig map[string]string, cur, nw map[string]tLeaf, curDoc, newDoc m
 				it.To = clip(string(b))
 			} else {
 				it.Kind = "removed"
+				// Anything of the app's entry the template did not make
+				// (a key, a volume, a domain the user added) is the user's.
+				for ck, cl := range cur {
+					if (strings.HasPrefix(ck, key+".") || strings.HasPrefix(ck, key+"[")) && orig[ck] != tHash(cl.JS) {
+						it.UserChanged = true
+					}
+				}
 				v, _ := tResolve(curDoc, prefix)
 				b, _ := json.Marshal(redacted(v))
 				it.From = clip(string(b))
@@ -557,8 +565,12 @@ func (s *Server) recordTemplateOrigins(r *http.Request, t *templates.Template, p
 	for key := range apps {
 		id := app.MakeID(project, b.Environment, key)
 		cur, err := s.store.Get(id)
+		for i := 0; errors.Is(err, store.ErrNotFound) && i < 5; i++ { // a stale read may lag the create
+			time.Sleep(200 * time.Millisecond)
+			cur, err = s.store.Get(id)
+		}
 		if err != nil {
-			continue
+			continue // not created (waits for an approval) or unreadable
 		}
 		o := &store.TemplateOrigin{App: id, Ref: t.Ref, Template: t.Name, Source: t.Source, Version: t.Version,
 			Instance: b.Name, Key: key, Params: params, Secrets: secrets, At: time.Now().UTC(), By: who(r).Name}
@@ -584,18 +596,23 @@ type tmplDBNote struct {
 }
 
 type tmplUpdateView struct {
-	App      string            `json:"app"`
-	Ref      string            `json:"ref"`
-	Template string            `json:"template"`
-	Source   string            `json:"source,omitempty"`
-	Version  string            `json:"version,omitempty"` // the app's
-	Latest   string            `json:"latest,omitempty"`  // the template's
-	Instance string            `json:"instance"`
-	Params   map[string]string `json:"params,omitempty"`
-	Secrets  []string          `json:"secrets,omitempty"`
-	At       time.Time         `json:"deployed_at"`
-	By       string            `json:"deployed_by,omitempty"`
-	Updated  time.Time         `json:"updated_at,omitzero"`
+	App      string `json:"app"`
+	Ref      string `json:"ref"`
+	Template string `json:"template"`
+	Source   string `json:"source,omitempty"`
+	Version  string `json:"version,omitempty"` // the app's
+	Latest   string `json:"latest,omitempty"`  // the template's
+	Instance string `json:"instance"`
+	// Params: the recorded values, only for a deployer of the project
+	// with the env scope (they often end up in env); ParamNames always.
+	Params     map[string]string `json:"params,omitempty"`
+	ParamNames []string          `json:"param_names"`
+	Secrets    []string          `json:"secrets,omitempty"`
+	// Pending: an update waiting for an approval or a rollout.
+	Pending *store.TemplatePending `json:"pending,omitempty"`
+	At      time.Time              `json:"deployed_at"`
+	By      string                 `json:"deployed_by,omitempty"`
+	Updated time.Time              `json:"updated_at,omitzero"`
 	// Available: the template has a newer version (or changed); Changes
 	// what it would change in the app.
 	Available bool         `json:"available"`
@@ -608,8 +625,12 @@ type tmplUpdateView struct {
 
 // templateUpdate computes an app's update: the view, the expansion (nil
 // with view.Error) and the app.
-func (s *Server) templateUpdate(id string) (*tmplUpdateView, *tmplExpanded, *store.TemplateOrigin, *app.App, error) {
-	o, err := s.store.GetTemplateOrigin(id)
+func (s *Server) templateUpdate(id string, stale bool) (*tmplUpdateView, *tmplExpanded, *store.TemplateOrigin, *app.App, error) {
+	get := s.store.GetTemplateOrigin
+	if stale {
+		get = s.store.GetTemplateOriginStale
+	}
+	o, err := get(id)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -618,7 +639,11 @@ func (s *Server) templateUpdate(id string) (*tmplUpdateView, *tmplExpanded, *sto
 		return nil, nil, nil, nil, err
 	}
 	v := &tmplUpdateView{App: id, Ref: o.Ref, Template: o.Template, Source: o.Source, Version: o.Version,
-		Instance: o.Instance, Params: o.Params, Secrets: o.Secrets, At: o.At, By: o.By, Updated: o.Updated, Changes: []tmplChange{}}
+		Instance: o.Instance, Params: o.Params, ParamNames: slices.Sorted(maps.Keys(o.Params)), Secrets: o.Secrets,
+		At: o.At, By: o.By, Updated: o.Updated, Changes: []tmplChange{}}
+	if v.Pending = o.Pending; v.Pending != nil {
+		v.Pending = &store.TemplatePending{Version: o.Pending.Version, Paths: o.Pending.Paths, At: o.Pending.At}
+	}
 	t, err := s.template(o.Ref)
 	if errors.Is(err, store.ErrNotFound) {
 		v.Error = "the template " + o.Ref + " is gone"
@@ -654,13 +679,23 @@ func (s *Server) templateUpdate(id string) (*tmplUpdateView, *tmplExpanded, *sto
 
 // getTemplateUpdate: GET /api/apps/{name}/template-update.
 func (s *Server) getTemplateUpdate(w http.ResponseWriter, r *http.Request) {
-	v, _, _, _, err := s.templateUpdate(r.PathValue("name"))
+	v, _, _, cur, err := s.templateUpdate(r.PathValue("name"), true)
 	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, errors.New("the app was not deployed from a template"))
 		return
 	} else if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if id := who(r); !id.roleIn(cur.Project).Allows(auth.Deployer) || !id.can(scopeEnv) {
+		// Param values and what the app's env values are like stay with
+		// those who may see env.
+		v.Params = nil
+		for i := range v.Changes {
+			if v.Changes[i].Hidden {
+				v.Changes[i].UserChanged, v.Changes[i].Default = false, false
+			}
+		}
 	}
 	writeJSON(w, v)
 }
@@ -686,7 +721,7 @@ func (s *Server) postTemplateUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("name")
-	v, x, o, cur, err := s.templateUpdate(id)
+	v, x, o, cur, err := s.templateUpdate(id, false)
 	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, errors.New("the app was not deployed from a template"))
 		return
@@ -744,6 +779,15 @@ func (s *Server) postTemplateUpdate(w http.ResponseWriter, r *http.Request) {
 	var resp []byte
 	var held *store.Approval
 	if b.Backup {
+		// A rollout applies the patch later through putApp as the
+		// platform: the env scope is checked here.
+		if touchesEnv(patch) {
+			if !who(r).can(scopeEnv) {
+				httpErr(w, 403, errors.New("the update changes env: needs a token with the env scope"))
+				return
+			}
+			who(r).used(scopeEnv)
+		}
 		labels := cur.Labels
 		if len(labels) == 0 {
 			httpErr(w, 422, errors.New("backup: the update runs as a rollout, which selects apps by label; the app has none"))
@@ -758,6 +802,7 @@ func (s *Server) postTemplateUpdate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case held != nil:
 		out["status"], out["approval"] = "pending approval", held.ID
+		s.pendOrigin(o, x, chosen)
 		w.WriteHeader(http.StatusAccepted)
 	case code >= 300:
 		var e struct {
@@ -775,6 +820,7 @@ func (s *Server) postTemplateUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		json.Unmarshal(resp, &ro)
 		out["status"], out["rollout"] = "rollout", ro.ID
+		s.pendOrigin(o, x, chosen)
 	default:
 		s.advanceOrigin(o, x, who(r).Name)
 		out["status"] = "applied"
@@ -804,17 +850,64 @@ func (s *Server) callAs(r *http.Request, method, path, name string, q url.Values
 	return rec.Code, rec.Body.Bytes()
 }
 
+// touchesEnv: a patch that changes the app's or a service's env.
+func touchesEnv(patch map[string]any) bool {
+	if _, ok := patch["env"]; ok {
+		return true
+	}
+	svcs, _ := patch["services"].(map[string]any)
+	for _, sp := range svcs {
+		if m, ok := sp.(map[string]any); ok {
+			if _, ok := m["env"]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // advanceOrigin moves an origin to the template's version: the
 // template's settings of that version are the new baseline, so changes
 // left out count as the user's from now on.
 func (s *Server) advanceOrigin(o *store.TemplateOrigin, x *tmplExpanded, by string) {
-	o.Version, o.SpecHash, o.Hashes = x.t.Version, x.specHash, flatHashes(x.flat)
-	o.Updated, o.Available, o.Notified = time.Now().UTC(), "", ""
-	if by != "" {
-		o.By = by
+	s.writeOrigin(o, func(o *store.TemplateOrigin) {
+		o.Version, o.SpecHash, o.Hashes = x.t.Version, x.specHash, flatHashes(x.flat)
+		o.Updated, o.Available, o.Notified, o.Pending = time.Now().UTC(), "", "", nil
+		if by != "" {
+			o.By = by
+		}
+	})
+}
+
+// pendOrigin keeps an update that lands later (an approval, a rollout):
+// the check makes it the baseline once the app has the chosen changes.
+func (s *Server) pendOrigin(o *store.TemplateOrigin, x *tmplExpanded, chosen []tmplChange) {
+	paths := make([]string, len(chosen))
+	for i, c := range chosen {
+		paths[i] = c.Path
 	}
-	if err := s.store.PutTemplateOrigin(o); err != nil {
-		slog.Warn("template origin: advance", "app", o.App, "err", err)
+	p := &store.TemplatePending{Version: x.t.Version, SpecHash: x.specHash, Hashes: flatHashes(x.flat), Paths: paths, At: time.Now().UTC()}
+	s.writeOrigin(o, func(o *store.TemplateOrigin) { o.Pending = p })
+}
+
+// writeOrigin changes an origin check-and-set, reading it again after a
+// conflict (the check wrote it meanwhile).
+func (s *Server) writeOrigin(o *store.TemplateOrigin, change func(*store.TemplateOrigin)) {
+	id := o.App
+	for i := 0; ; i++ {
+		change(o)
+		err := s.store.PutTemplateOrigin(o)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, store.ErrChanged) || i == 3 {
+			slog.Warn("template origin: write", "app", id, "err", err)
+			return
+		}
+		if o, err = s.store.GetTemplateOrigin(id); err != nil {
+			slog.Warn("template origin: write", "app", id, "err", err)
+			return
+		}
 	}
 }
 
@@ -837,13 +930,18 @@ func (s *Server) listTemplateUpdates(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	appIDs, err := s.store.List()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	out := []tmplUpdateRow{}
 	for _, id := range ids {
 		p, _, _ := strings.Cut(id, app.Sep)
-		if !who(r).sees(p) {
+		if !who(r).sees(p) || !slices.Contains(appIDs, id) { // in the trash: not listed
 			continue
 		}
-		o, err := s.store.GetTemplateOrigin(id)
+		o, err := s.store.GetTemplateOriginStale(id)
 		if err != nil {
 			continue
 		}
@@ -873,7 +971,7 @@ func (s *Server) templateUpdatesOnce(now time.Time) {
 	if s.writable() != nil {
 		return
 	}
-	if ok, err := s.store.TakeTemplateUpdatesLease(replicaID, now, now.Add(10*time.Minute)); err != nil || !ok {
+	if ok, err := s.store.TakeTemplateUpdatesLease(replicaID, now, now.Add(20*time.Minute)); err != nil || !ok {
 		return
 	}
 	ids, err := s.store.ListTemplateOrigins()
@@ -892,12 +990,26 @@ func (s *Server) templateUpdatesOnce(now time.Time) {
 // setting of the newer version (an update applied after an approval or
 // through a rollout) moves to it.
 func (s *Server) checkTemplateUpdate(id string, now time.Time) error {
-	v, x, o, _, err := s.templateUpdate(id)
+	v, x, o, _, err := s.templateUpdate(id, false)
 	if err != nil {
 		return err
 	}
 	if x == nil {
 		return nil // the template is gone or cannot be expanded: nothing to offer
+	}
+	if p := o.Pending; p != nil {
+		landed := !slices.ContainsFunc(v.Changes, func(c tmplChange) bool { return slices.Contains(p.Paths, c.Path) })
+		switch {
+		case landed: // approved, or the rollout deployed it: its version is the baseline
+			s.writeOrigin(o, func(o *store.TemplateOrigin) {
+				o.Version, o.SpecHash, o.Hashes, o.Updated, o.Pending = p.Version, p.SpecHash, p.Hashes, now, nil
+				o.Available, o.Notified = "", ""
+			})
+			return nil // the next check compares with the new baseline
+		case now.Sub(p.At) > 30*24*time.Hour: // rejected or failed long ago
+			s.writeOrigin(o, func(o *store.TemplateOrigin) { o.Pending = nil })
+			return nil
+		}
 	}
 	ver, ok := behind(o, x)
 	switch {

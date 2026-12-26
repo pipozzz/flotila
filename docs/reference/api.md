@@ -1182,7 +1182,9 @@ POST   /api/apps/{id}/template  {"name","title","description","env":{KEY:"input"
                                  save: admin); see [Save an app as a template](/guide/templates#save-an-app-as-a-template)
 GET    /api/apps/{id}/template-update  for an app deployed from a template (404 otherwise): {app, ref,
                                  template, version (the app's), latest (the template's), instance,
-                                 params (non-secret, recorded), secrets (names), deployed_at, updated_at,
+                                 params (non-secret, recorded; values only for a deployer with the env
+                                 scope), param_names, secrets (names), deployed_at, updated_at, pending
+                                 ({version, paths, at}: waiting for an approval or a rollout),
                                  available, changes:[{path, kind (added|removed|changed), item, from,
                                  to, hidden (env values: never shown), user_changed, secret (needs a
                                  secret param: never generated, not applied), default}],

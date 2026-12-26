@@ -49,6 +49,7 @@
     <span class="text-accent"><Icon name="template" class="size-4" /></span>
     <span class="min-w-0 flex-1">Template update: <span class="font-medium">{label}</span>
       <span class="text-muted">(deployed from {u.version ? `${u.template} ${u.version}` : u.ref}; {u.changes.length === 1 ? '1 change' : `${u.changes.length} changes`})</span></span>
+    {#if u.pending}<span class="text-[12.5px] text-muted">an update to {u.pending.version || 'the newer version'} is pending (approval or rollout)</span>{/if}
     <button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" onclick={review}>Review…</button>
   </div>
 {/if}

@@ -156,7 +156,11 @@ any change. *Back up the linked databases first* runs it as a one-app
 [rollout](/guide/rollouts) instead, which backs them up before the change
 and puts the old settings back when the deploy fails (a rollout changes
 existing services only). After an update the newer version is the app's
-baseline: changes you left out count as yours from then on.
+baseline: changes you left out count as yours from then on. An update
+that waits for an approval, or runs as a rollout, becomes the baseline
+once the app has its changes (the banner says it is pending meanwhile).
+The recorded param values are shown only to deployers whose token has
+the `env` scope, since params often end up in env.
 
 ```
 GET  /api/apps/{id}/template-update

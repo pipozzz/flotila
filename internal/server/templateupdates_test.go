@@ -133,6 +133,15 @@ func TestTemplateUpdateDiff(t *testing.T) {
 		t.Errorf("new service: %+v", c)
 	}
 
+	// A dropped entry the user added to is theirs: not removed by default.
+	mine := tCopy(cur)
+	mine.Service("old").Env = map[string]string{"MINE": "x"}
+	for _, c := range tmplDiff(o.Hashes, tmplFlatten(appDoc(mine), false), x2.flat, appDoc(mine), x2.doc) {
+		if c.Path == "services[old]" && (!c.UserChanged || c.Default) {
+			t.Errorf("customised entry: %+v", c)
+		}
+	}
+
 	var chosen []tmplChange
 	for _, c := range d {
 		if c.Default {
