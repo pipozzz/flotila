@@ -112,3 +112,70 @@ func TestErrCut(t *testing.T) {
 		t.Fatalf("stuck: %v", c)
 	}
 }
+
+func TestTraceExceptions(t *testing.T) {
+	rows := []map[string]string{
+		{ // a Python exception on a span of shop/prod/api
+			"_time": "2026-12-26T10:00:01Z", "trace_id": "0af7651916cd43dd8448eb211c80319c", "name": "GET /orders",
+			"resource_attr:flotila.project": "shop", "resource_attr:flotila.environment": "prod", "resource_attr:flotila.app": "api",
+			"resource_attr:flotila.service":           "web",
+			"event:event_name:0":                      "log",
+			"event:event_name:1":                      "exception",
+			"event:event_time_unix_nano:1":            "1798279200500000000",
+			"event:event_attr:exception.type:1":       "ValueError",
+			"event:event_attr:exception.message:1":    "bad id 42 token=s3cret",
+			"event:event_attr:exception.stacktrace:1": "Traceback (most recent call last):\n  File \"/app/orders.py\", line 3, in load\nValueError: bad id 42 token=s3cret",
+		},
+		{ // two exceptions on one span, no event time
+			"_time": "2026-12-26T10:00:02Z", "trace_id": "1af7651916cd43dd8448eb211c80319c",
+			"resource_attr:flotila.project": "shop", "resource_attr:flotila.environment": "prod", "resource_attr:flotila.app": "worker",
+			"resource_attr:flotila.service":     "worker",
+			"event:event_name:0":                "exception",
+			"event:event_attr:exception.type:0": "TimeoutError",
+			"event:event_name:2":                "exception",
+			"event:event_attr:exception.type:2": "ConnectionError", "event:event_attr:exception.message:2": "refused",
+		},
+		{"_time": "2026-12-26T10:00:03Z", "resource_attr:flotila.project": "Bad Name", "resource_attr:flotila.environment": "prod",
+			"resource_attr:flotila.app": "x", "event:event_name:0": "exception"},
+	}
+	order, evs := traceExceptions(rows)
+	if len(order) != 2 || order[0] != "shop--prod--api" || order[1] != "shop--prod--worker" {
+		t.Fatalf("order: %v", order)
+	}
+	api := evs["shop--prod--api"]
+	if len(api) != 1 || api[0].Service != "web" || api[0].TraceID != "0af7651916cd43dd8448eb211c80319c" ||
+		!api[0].Time.Equal(time.Unix(0, 1798279200500000000)) || api[0].Source != "traces" {
+		t.Fatalf("api: %+v", api)
+	}
+	w := evs["shop--prod--worker"]
+	if len(w) != 2 || w[0].Type != "TimeoutError" || w[1].Type != "ConnectionError" || !w[0].Time.Equal(time.Date(2026, 12, 26, 10, 0, 2, 0, time.UTC)) {
+		t.Fatalf("worker: %+v", w)
+	}
+
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	aggs := aggregateErrors(api)
+	if len(aggs) != 1 {
+		t.Fatalf("aggs: %d", len(aggs))
+	}
+	mask := func(s string) string { return strings.ReplaceAll(s, "s3cret", "*****") }
+	for fp, ag := range aggs {
+		g, became := mergeErrorGroup(nil, "shop--prod--api", fp, ag, mask, now)
+		if !became || g.Type != "ValueError" || g.Culprit != "app/orders.py in load" || g.SampleTrace != "0af7651916cd43dd8448eb211c80319c" ||
+			strings.Contains(g.Title+g.Sample, "s3cret") || len(g.Sources) != 1 || g.Sources[0] != "traces" {
+			t.Fatalf("group: %+v", g)
+		}
+		if v := errorView(g, false, now); v.TraceURL != "#/traces?trace=0af7651916cd43dd8448eb211c80319c" {
+			t.Fatalf("view: %+v", v)
+		}
+		// An older group (no sources: the logs) seen in a trace.
+		old := *g
+		old.Sources = nil
+		g2, _ := mergeErrorGroup(&old, old.App, fp, ag, mask, now)
+		if strings.Join(g2.Sources, ",") != "logs,traces" {
+			t.Fatalf("sources: %v", g2.Sources)
+		}
+	}
+	if v := errorView(&store.ErrorGroup{App: "a--b--c"}, false, now); len(v.Sources) != 1 || v.Sources[0] != "logs" {
+		t.Fatalf("default source: %v", v.Sources)
+	}
+}

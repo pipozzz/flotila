@@ -34,12 +34,15 @@ const (
 
 // ErrorGroup is one kind of error of one service of an app.
 type ErrorGroup struct {
-	ID        string    `json:"id"` // the fingerprint
-	App       string    `json:"app"`
-	Service   string    `json:"service"`
-	Type      string    `json:"type,omitempty"`
-	Title     string    `json:"title"`             // masked
-	Culprit   string    `json:"culprit,omitempty"` // the top frame
+	ID      string `json:"id"` // the fingerprint
+	App     string `json:"app"`
+	Service string `json:"service"`
+	Type    string `json:"type,omitempty"`
+	Title   string `json:"title"`             // masked
+	Culprit string `json:"culprit,omitempty"` // the top frame
+	// Sources: where it was seen, "logs" and/or "traces" (OpenTelemetry
+	// exception events); none on older groups (logs).
+	Sources   []string  `json:"sources,omitempty"`
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	Count     int64     `json:"count"`
@@ -73,9 +76,11 @@ type ErrorDeploy struct {
 // ErrorTrackState is the loop's cursor and the groups that became new
 // recently (for the error_new alert, without reading every group).
 type ErrorTrackState struct {
-	Cursor time.Time     `json:"cursor,omitzero"`
-	Recent []ErrorRecent `json:"recent,omitempty"`
-	Pruned time.Time     `json:"pruned,omitzero"` // groups not seen for long dropped
+	Cursor time.Time `json:"cursor,omitzero"`
+	// TraceCursor: the spans with exception events read up to here.
+	TraceCursor time.Time     `json:"trace_cursor,omitzero"`
+	Recent      []ErrorRecent `json:"recent,omitempty"`
+	Pruned      time.Time     `json:"pruned,omitzero"` // groups not seen for long dropped
 }
 
 // ErrorRecent is a group that became new at At.

@@ -1,7 +1,8 @@
 <script>
   // An app's error groups (GET /api/apps/{id}/errors): the errors it
-  // printed, grouped from central logs by service, exception type and top
-  // frames, with errors per hour over 7 days (deploys marked), new and
+  // printed (central logs) or recorded as OpenTelemetry exception events
+  // (traces), grouped by service, exception type and top frames, the
+  // source as a chip, with errors per hour over 7 days (deploys marked), new and
   // regression badges; a row opens its latest occurrence with links to
   // the log search and the trace; deployers resolve, ignore or reopen.
   import Skeleton from './Skeleton.svelte'
@@ -96,12 +97,12 @@
 
 {#if error}<ErrorState {error} retry={load} what="the error groups" compact={!!res} class="mb-4" />{/if}
 {#if res && !res.available}
-  <p class="card mb-4 px-4 py-3 text-[13px] text-muted">Error tracking reads central logs, which are not running: {res.reason}</p>
+  <p class="card mb-4 px-4 py-3 text-[13px] text-muted">Error tracking reads central logs and traces, and neither is running: {res.reason}</p>
 {/if}
 {#if !res}
   {#if !error}<Skeleton rows={4} />{/if}
 {:else if !res.groups.length}
-  <EmptyState icon="check" title={status === 'open' ? 'No open errors' : 'No error groups'} text="Errors the app prints (stack traces of Go, Python, Node, Java, Ruby and PHP, error lines) are grouped here by kind, with how often they happen." doc="/guide/logs#error-tracking" />
+  <EmptyState icon="check" title={status === 'open' ? 'No open errors' : 'No error groups'} text="Errors the app prints (stack traces of Go, Python, Node, Java, Ruby and PHP, error lines) or records as OpenTelemetry exceptions are grouped here by kind, with how often they happen." doc="/guide/logs#error-tracking" />
 {:else}
   <ul class="card divide-y divide-line overflow-hidden">
     {#each res.groups as g (g.id)}
@@ -112,6 +113,7 @@
               <span class="break-all font-medium">{g.title}</span>
               {#if g.new && g.regression}<span class="chip !text-[11px] border-bad/50 bg-bad/10 text-bad">regression</span>{:else if g.new}<span class="chip !text-[11px] border-warn/50 bg-warn/10 text-warn">new</span>{/if}
               {#if g.status !== 'open'}<span class="chip !text-[11px]">{g.status}</span>{/if}
+              {#each g.sources ?? ['logs'] as src}<span class="chip !text-[11px] text-muted" title={src === 'traces' ? 'Recorded as an OpenTelemetry exception event' : 'Printed to the logs'}>{src}</span>{/each}
             </p>
             <p class="mt-0.5 text-[12px] text-muted">
               <span class="mono">{g.service}</span>{#if g.culprit} · at <span class="mono">{g.culprit}</span>{/if}

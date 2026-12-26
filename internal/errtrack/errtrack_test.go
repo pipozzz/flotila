@@ -237,3 +237,62 @@ func FuzzSummarize(f *testing.F) {
 		}
 	})
 }
+
+func TestException(t *testing.T) {
+	for _, c := range []struct {
+		name, typ, msg, stack string
+		wantType, wantCulprit string
+		wantHead              bool // a "type: message" line added
+	}{
+		{name: "java", typ: "java.lang.IllegalStateException", msg: "order 42 missing",
+			stack:    "java.lang.IllegalStateException: order 42 missing\n\tat com.shop.Orders.load(Orders.java:31)\n\tat com.shop.Api.get(Api.java:12)",
+			wantType: "java.lang.IllegalStateException", wantCulprit: "com.shop.Orders.load"},
+		{name: "python", typ: "ValueError", msg: "bad id 42",
+			stack:    "Traceback (most recent call last):\n  File \"/app/shop/api.py\", line 10, in get\n    load(x)\n  File \"/app/shop/orders.py\", line 3, in load\n    raise ValueError(f\"bad id {x}\")\nValueError: bad id 42\n",
+			wantType: "ValueError", wantCulprit: "shop/orders.py in load"},
+		{name: "node", typ: "TypeError", msg: "x is undefined",
+			stack:    "TypeError: x is undefined\n    at load (/app/src/orders.js:3:9)\n    at get (/app/src/api.js:9:2)",
+			wantType: "TypeError", wantCulprit: "load"},
+		{name: "go", typ: "*errors.errorString", msg: "user 42 not found",
+			stack: "goroutine 7 [running]:\ngo.opentelemetry.io/otel/sdk/trace.recordStackTrace()\n\t/go/pkg/mod/go.opentelemetry.io/otel/sdk/trace/span.go:500 +0x4d\n" +
+				"main.loadUser(0x2a)\n\t/app/main.go:31 +0x1d\nmain.main()\n\t/app/main.go:12 +0x25",
+			wantType: "*errors.errorString", wantCulprit: "main.loadUser", wantHead: true},
+		{name: "no stack", typ: "ConnectionError", msg: "refused", wantType: "ConnectionError", wantHead: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := Exception(t0, "web", "", c.typ, c.msg, c.stack)
+			s := Summarize("web", e)
+			if s.Type != c.wantType || s.Culprit() != c.wantCulprit || s.Message != c.msg {
+				t.Fatalf("summary: %+v", s)
+			}
+			stackLines := 0
+			if st := strings.TrimRight(c.stack, "\n"); st != "" {
+				stackLines = len(strings.Split(st, "\n"))
+			}
+			if head := len(e.Lines) == stackLines+1 && e.Lines[0] == c.typ+": "+c.msg; head != c.wantHead {
+				t.Fatalf("head line %v: %q", head, e.Lines)
+			}
+			if e.Source != "traces" {
+				t.Fatalf("source %q", e.Source)
+			}
+			// Another occurrence with other values: the same group.
+			e2 := Exception(t0, "web", "", c.typ, strings.ReplaceAll(c.msg, "42", "7"), strings.ReplaceAll(c.stack, "42", "7"))
+			if s2 := Summarize("web", e2); s2.Fingerprint != s.Fingerprint {
+				t.Fatalf("fingerprints differ: %+v vs %+v", s, s2)
+			}
+		})
+	}
+	// The same Java error printed to the logs: the same group.
+	var ls []Line
+	for i, l := range strings.Split("java.lang.IllegalStateException: order 42 missing\n\tat com.shop.Orders.load(Orders.java:31)\n\tat com.shop.Api.get(Api.java:12)", "\n") {
+		ls = append(ls, Line{Time: t0.Add(time.Duration(i) * time.Millisecond), Msg: l, Stream: "stderr", Level: "error", Service: "web"})
+	}
+	evs := Join(ls)
+	ex := Exception(t0, "web", "", "java.lang.IllegalStateException", "order 42 missing", "java.lang.IllegalStateException: order 42 missing\n\tat com.shop.Orders.load(Orders.java:31)\n\tat com.shop.Api.get(Api.java:12)")
+	if len(evs) != 1 || Summarize("web", evs[0]).Fingerprint != Summarize("web", ex).Fingerprint {
+		t.Fatalf("logs and traces group apart: %v", evs)
+	}
+	if e := Exception(t0, "web", "", "", "", ""); len(e.Lines) != 1 {
+		t.Fatalf("empty: %q", e.Lines)
+	}
+}

@@ -145,7 +145,7 @@
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
     { key: 'metrics', label: 'Metrics', icon: 'chart', href: href.app(id, 'metrics') },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
-    ...(sys.info?.features?.logs !== false ? [{ key: 'errors', label: 'Errors', icon: 'alert', href: href.app(id, 'errors') }] : []),
+    ...(sys.info?.features?.logs !== false || sys.info?.features?.traces === true ? [{ key: 'errors', label: 'Errors', icon: 'alert', href: href.app(id, 'errors') }] : []),
     { key: 'diagnose', label: 'Diagnose', icon: 'activity', href: href.app(id, 'diagnose') },
     ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),

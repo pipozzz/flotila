@@ -65,6 +65,10 @@ finds them. Most OpenTelemetry logging bridges (pino, winston, structlog,
 logback with the OpenTelemetry appender, Go's slog with otelslog) put the
 trace ID into JSON lines.
 
+Exceptions an app records on its spans (OpenTelemetry's `exception`
+events) also become [error groups](/guide/logs#errors-from-traces) on the
+app's Errors tab, next to the errors it prints, each linking to its trace.
+
 ## Service map
 
 The client spans also draw the traced calls on each project's
