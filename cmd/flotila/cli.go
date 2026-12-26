@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/compose"
 	"github.com/pipozzz/flotila/internal/templates"
 	"github.com/pipozzz/flotila/internal/yamlx"
@@ -213,6 +214,7 @@ func importCompose(args []string) error {
 	project := fs.String("project", "", "flotila project (default: the compose file's name)")
 	env := fs.String("env", "production", "environment")
 	out := fs.String("o", "", "output file (default stdout)")
+	sizes := fs.Bool("size-presets", false, "round CPU and memory up to the nearest default size preset (xs-xl)")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -235,6 +237,9 @@ func importCompose(args []string) error {
 	doc, warnings, err := convertCompose(*file, raw, *project, *env)
 	if err != nil {
 		return fmt.Errorf("%s: %w", *file, err)
+	}
+	if *sizes {
+		warnings = append(warnings, app.SnapToPresets(doc, app.DefaultSizePresets())...)
 	}
 	b, err := compose.YAML(doc)
 	if err != nil {

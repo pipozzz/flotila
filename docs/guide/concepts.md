@@ -92,6 +92,50 @@ environment `from`, `created_by`, `created`, `expires`, `status`.
 To see how two environments differ and move a tested image from one to
 the other, see [Compare and promote](/guide/promote).
 
+## Size presets
+
+CPU in MHz and memory in MB are hard to pick, so the app and database
+forms offer named sizes instead. The defaults double from one to the next:
+
+| Size | CPU      | Memory  | Limit   |
+|------|----------|---------|---------|
+| XS   | 100 MHz  | 128 MB  | 256 MB  |
+| S    | 200 MHz  | 256 MB  | 512 MB  |
+| M    | 500 MHz  | 512 MB  | 1024 MB |
+| L    | 1000 MHz | 1024 MB | 2048 MB |
+| XL   | 2000 MHz | 2048 MB | 4096 MB |
+
+S is a service's default size. The limit is a service's
+[memory above the reservation](#memory-above-the-reservation); a preset
+leaves it out while Nomad's memory oversubscription is off, and databases
+take only the CPU and memory.
+
+A preset is only a way to pick numbers: an app or a database stores its
+CPU and memory, never a preset's name, so changing a preset later changes
+nothing that runs. The forms show which preset the numbers match, or
+*Custom* when they match none.
+
+- **The list**: Cluster page → *Size presets* (admin), or `PUT
+  /api/size-presets`. *Back to the defaults* removes the list.
+- **Per project**: in the project's settings (*Cost & usage* → *Size
+  presets*) a cluster admin can offer only some sizes and add sizes of its
+  own (one with the cluster's name replaces it).
+- **Cost and room**: each size shows what one instance costs a month at
+  the cluster's [prices](/guide/costs), and in a project with a CPU or
+  memory [quota](#quotas-and-usage) how many more instances of it fit.
+- **Right-sizing** names the nearest size that holds its suggestion, and
+  its Apply dialog offers that size instead of the exact numbers; see
+  [Right-sizing](/guide/rightsizing).
+- **Policies**: a guardrail policy's `sizes` lists the presets every
+  service and database must match; see [Policies](/guide/policies).
+- **CLI**: `flotila apps scale APP -size m [-s web]` sets a size (one
+  PATCH, deployed like any change), `flotila apps scale APP -list` shows
+  the sizes with their cost and room.
+- **Imports**: `flotila import compose -size-presets` (the default sizes)
+  or the import page's *Round CPU and memory up to the nearest size
+  preset* (the project's sizes) rounds the CPU and memory a compose file
+  sets up to the nearest size; without it the numbers stay as they are.
+
 ## Memory above the reservation
 
 A service's `memory_mb` is what each instance reserves: Nomad places it on

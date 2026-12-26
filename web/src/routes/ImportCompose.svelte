@@ -59,7 +59,9 @@
     ...(repo && from !== 'kubernetes' && !/^https:\/\/[^\s/]+\/\S+$/.test(repo) ? { repo: 'An https:// URL of the repository.' } : {}),
   })
   const filled = $derived(!!(src.trim() || appJson.trim()))
-  const key = $derived(JSON.stringify([src, appJson, project, env, repo, refFiles]))
+  // Round CPU and memory up to the project's nearest size preset (#834, compose only).
+  let snapSizes = $state(false)
+  const key = $derived(JSON.stringify([src, appJson, project, env, repo, refFiles, snapSizes]))
   const refs = $derived(from === 'compose' || from === 'docker-run' ? result?.files ?? [] : [])
   const missing = $derived(refs.filter((f) => f.required && refFiles[f.path] === undefined))
   const KIND = { env_file: 'env file', config: 'config', secret: 'secret' }
@@ -212,7 +214,7 @@ spec:
         : from === 'render' ? await api.importRender(src, project, env, repo)
         : from === 'docker-run' ? await api.importDockerRun(src, project, env, refFiles)
         : from === 'kubernetes' ? await api.importKubernetes(src, project, env)
-        : await api.importCompose(src, project, env, refFiles)
+        : await api.importCompose(src, project, env, refFiles, snapSizes)
       if (!project && r.project) { project = r.project; result = { ...r, key } } else result = { ...r, key: k }
       yaml = r.yaml
     } catch (err) { error = err.message } finally { busy = false }
@@ -311,6 +313,9 @@ spec:
         <input id="ic-env" class="input mono" bind:value={env} list="ic-envs" autocomplete="off" spellcheck="false" placeholder="production" aria-invalid={tried && !!errs.env} />
         <datalist id="ic-envs">{#each proj?.environments ?? ['production'] as e (e)}<option value={e}></option>{/each}</datalist>
       </Field>
+      {#if from === 'compose'}
+        <label class="flex items-center gap-2 text-[13px] sm:col-span-2"><input type="checkbox" id="ic-sizes" bind:checked={snapSizes} /> Round CPU and memory up to the nearest size preset</label>
+      {/if}
       {#if from === 'heroku' || from === 'render'}
         <div class="sm:col-span-2">
           <Field label="Repository" id="ic-repo" error={tried ? errs.repo : ''} hint={from === 'heroku' ? "Optional: when app.json names no repository. Built with Railpack, like Heroku's buildpacks." : 'Optional: for services without repo (Render takes the Blueprint\'s own repository).'}>

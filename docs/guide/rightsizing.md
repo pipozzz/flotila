@@ -14,6 +14,11 @@ service (a `PATCH` of the app, deployed like any change; in a
 [protected environment](/guide/approvals) a deployer's apply waits for
 approval).
 
+Each service also names the [size preset](/guide/concepts#size-presets)
+its reservation matches (`current_preset`) and the nearest one that holds
+the suggestion (`preset`); the Apply dialog's **Use size …** sets that
+preset's numbers instead of the exact suggestion.
+
 ## How it decides
 
 The usage comes from the [metrics history](/guide/ui#metrics-history)

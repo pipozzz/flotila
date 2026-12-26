@@ -42,13 +42,6 @@ export function parseEnv(text) {
   return rows
 }
 
-export const sizes = [
-  { key: 'S', cpu: 200, mem: 256 },
-  { key: 'M', cpu: 500, mem: 512 },
-  { key: 'L', cpu: 1000, mem: 1024 },
-  { key: 'XL', cpu: 2000, mem: 2048 },
-]
-
 export const schedules = [
   { label: 'Daily at 3:00', cron: '0 3 * * *' },
   { label: 'Every 6 hours', cron: '0 */6 * * *' },

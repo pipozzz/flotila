@@ -27,6 +27,8 @@
   import { sys } from '../lib/system.svelte.js'
   import { dbKind, dbDefaults, splitId, redisLike } from '../lib/format.js'
   import { nameError, schedules } from '../lib/forms.js'
+  import SizePresetPicker from '../components/SizePresetPicker.svelte'
+  import { defaultPresets, loadPresets } from '../lib/sizes.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
@@ -63,6 +65,9 @@
   let version = $state('')
   let memory = $state(512)
   let cpu = $state(0)
+  // Size presets (#834): a pick sets CPU and memory (the record keeps numbers).
+  let sizeInfo = $state({ presets: defaultPresets, currency: '' })
+  loadPresets(where.project ?? '').then((r) => { sizeInfo = r })
   let backupOn = $state(true)
   let schedule = $state('0 3 * * *')
   let keep = $state(14)
@@ -458,6 +463,10 @@
       <Field label="Version (image tag)" id="d-ver" optional error={err('version')} hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
+      <div class="sm:col-span-2">
+        <SizePresetPicker id="d-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={cpu || 500} mem={memory} onpick={(p) => { cpu = p.cpu; memory = p.memory_mb }} label="Database size" />
+      </div>
+      <Field label="CPU" id="d-cpu" optional hint="MHz reserved; empty = 500."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
     </div>
   </section>

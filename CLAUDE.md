@@ -2157,6 +2157,21 @@ project list; Danger zone card `ArchiveProject.svelte`, `ArchivedBanner`,
 Overview's Archived projects, `flotila projects [archive|unarchive|status]`,
 Terraform `archived`; `app/archive.go`, `server/archive.go`,
 docs/guide/pausing.md#archiving-a-project).
+size presets (#834: named CPU/memory sizes in `flotila/size-presets`
+(admin), `app.DefaultSizePresets` xs-xl while none is stored, per project
+`allow` + own presets replacing the cluster's by name; records keep the
+numbers, never a name (no migration); `GET /api/size-presets?project=`
+with `monthly` from the pricing and `fits` from the quota left, `record`
+for cluster admins, `PUT`/`DELETE` admin; `app.MatchPreset` (same
+reservation, limit at most the preset's), `NearestPreset` for right-sizing's
+`preset`/`current_preset` and the Apply dialog's "Use size"; a policy's
+`sizes` (preset names, `SizeDefs` filled by `withSizeDefs`); `flotila apps
+scale -size|-count|-list`, compose import `?size_presets=true` / CLI
+`-size-presets` round up (`app.SnapToPresets`); `SizePresetPicker.svelte`
+in the app and database forms, `SizePresets.svelte` on the Cluster page and
+in project settings `cost`; `app/sizepresets.go`, `store/sizepresets.go`,
+`server/sizepresets.go`, `cmd/flotila/sizes.go`, `lib/sizes.js`,
+docs/guide/concepts.md#size-presets).
 CLI self-update (#831: `flotila upgrade` (alias `self-update`) installs
 `cli.recommended` of `GET /api/system` (the control plane's release, `min`
 its minor's .0, absent on non-release builds; `server/cliversions.go`),

@@ -138,6 +138,7 @@ app of `./flotila.yaml` (when it has exactly one).
 flotila apps -p shop                       # state, instances, image, domains
 flotila apps pause shop/staging/web -suspend-cron   # every service to 0, a maintenance page
 flotila apps resume shop/staging/web       # the counts it had when paused
+flotila apps scale shop/staging/web -s web -size m   # a size preset's CPU and memory
 flotila apps bulk -action redeploy -env shop/staging   # one action on many apps
 flotila apps deploy-key shop/staging/web   # git over SSH: the public key, the pinned host key
 flotila projects archive shop -reason "contract paused"   # pause everything, read-only
@@ -180,6 +181,9 @@ flotila logs search -saved "Shop errors" -json
 host and the host key pinned at the first fetch; `-rotate` makes a new key,
 `-pin` pins the host's current key again; see
 [Git over SSH](/guide/builds#git-over-ssh).
+`apps scale -size NAME` sets a [size preset](/guide/concepts#size-presets)'s
+CPU and memory on the services (`-s` one; `-count N` too), `-list` shows
+the sizes with their monthly cost and how many fit the quota.
 `apps bulk -action A` runs redeploy, restart (in place), pause, resume,
 scale (`-count SVC=N`), env-set (`-set K=V`) or env-unset (`-unset K`) on
 the apps given and/or every app of `-env PROJECT/ENV` (at most 50), each

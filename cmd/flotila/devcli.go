@@ -106,6 +106,9 @@ const devUsage = `
   flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
                                                maintenance page (job, volumes, backups stay)
   flotila apps resume [-a] APP                 the counts it had when paused
+  flotila apps scale [-a] APP [-s SVC] [-size NAME] [-count N] | -list
+                                               set a size preset's CPU and memory (and/or the
+                                               count); -list shows the sizes with cost and room
   flotila apps template-update [-a] APP [-apply [-change PATH]... [-all] [-backup]] [-json]
                                                what the newer version of the app's template
                                                changes; -apply applies those you did not change
@@ -567,6 +570,9 @@ func cmdApps(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "bulk" {
 		return appsBulk(args[1:])
+	}
+	if len(args) > 0 && args[0] == "scale" {
+		return appsScale(args[1:])
 	}
 	if len(args) > 0 && args[0] == "template-update" {
 		return appsTemplateUpdate(args[1:])

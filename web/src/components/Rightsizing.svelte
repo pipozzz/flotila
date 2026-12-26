@@ -11,6 +11,7 @@
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { loadPresets, presetLabel } from '../lib/sizes.js'
 
   let { id = '', project = '', onchange = () => {} } = $props()
   // environment/name of an app ID (project--environment--name).
@@ -34,15 +35,26 @@
   let pick = $state(null)
   let dlg = $state(false)
   let busy = $state(false)
-  $effect(() => { if (!dlg) pick = null })
-  async function apply() {
+  // The nearest size preset (#834) the dialog offers instead of the exact numbers.
+  let presets = $state(null)
+  $effect(() => { if (!dlg) { pick = null; presets = null } })
+  $effect(() => {
+    if (!pick?.preset || presets) return
+    loadPresets(pick.app.split('--')[0]).then((x) => { presets = x })
+  })
+  const preset = $derived(presets?.presets?.find((x) => x.name === pick?.preset) ?? null)
+  async function apply(asPreset = false) {
     busy = true
     try {
-      const sv = { cpu: pick.cpu.suggested, memory_mb: pick.memory.suggested }
+      let sv = { cpu: pick.cpu.suggested, memory_mb: pick.memory.suggested }
       // A bursting service (memory_max_mb) gets its limit from the peak too.
       if (pick.memory.suggested_max) sv.memory_max_mb = pick.memory.suggested_max
+      if (asPreset && preset) {
+        const burst = preset.memory_max_mb > preset.memory_mb && presets.memory_oversubscription === true
+        sv = { cpu: preset.cpu, memory_mb: preset.memory_mb, memory_max_mb: burst ? preset.memory_max_mb : null }
+      }
       await api.patchApp(pick.app, { services: { [pick.service]: sv } })
-      toast(`${pick.service}: ${pick.cpu.suggested} MHz, ${mb(pick.memory.suggested)}${pick.memory.suggested_max ? ` (limit ${mb(pick.memory.suggested_max)})` : ''}; deploying`)
+      toast(`${pick.service}: ${sv.cpu} MHz, ${mb(sv.memory_mb)}${sv.memory_max_mb ? ` (limit ${mb(sv.memory_max_mb)})` : ''}; deploying`)
       dlg = false
       await load()
       onchange()
@@ -108,6 +120,7 @@
               <td class="px-3 py-2">
                 <span class="chip {tone[s.verdict]}">{label[s.verdict]}</span>
                 {#each [s.cpu, s.memory] as x, i (i)}{#if x.reason && (x.verdict !== 'unknown' || i === 0)}<span class="block text-[11.5px] text-muted">{x.reason}</span>{/if}{/each}
+                {#if s.preset && s.preset !== s.current_preset}<span class="block text-[11.5px] text-muted">Size <span class="uppercase">{s.current_preset || 'custom'}</span> → <span class="font-medium uppercase text-ink">{s.preset}</span></span>{/if}
               </td>
               <td class="px-3 py-2 text-right">
                 {#if (s.verdict === 'under' || s.verdict === 'over') && can.deploy(s.app)}
@@ -133,9 +146,11 @@
 <Modal bind:open={dlg} title="Resize {pick?.service}">
   {#if pick}
     <p class="text-[13.5px] text-muted">The service's reservation becomes <strong class="text-ink">{pick.cpu.suggested} MHz</strong> CPU and <strong class="text-ink">{mb(pick.memory.suggested)}</strong> memory (now {pick.cpu.reserved} MHz and {mb(pick.memory.reserved)}){#if pick.memory.suggested_max}; it may use up to <strong class="text-ink">{mb(pick.memory.suggested_max)}</strong> (now {mb(pick.memory.reserved_max)}){/if}. The app deploys like any change{#if pick.autoscaled}; autoscaling keeps its counts{/if}.</p>
+    {#if preset && preset.name !== pick.current_preset}<p class="mt-2 text-[12.5px] text-muted">Or the nearest size preset, <strong class="uppercase text-ink">{preset.name}</strong> ({presetLabel(preset)}), which holds the suggestion.</p>{/if}
     <div class="mt-5 flex justify-end gap-2">
       <button type="button" class="btn-ghost" onclick={() => (dlg = false)}>Cancel</button>
-      <button type="button" class="btn-primary" disabled={busy} onclick={apply}>{busy ? 'Applying…' : 'Apply'}</button>
+      {#if preset && preset.name !== pick.current_preset}<button type="button" class="btn-outline" disabled={busy} onclick={() => apply(true)} title={presetLabel(preset)}>Use size <span class="uppercase">{preset.name}</span></button>{/if}
+      <button type="button" class="btn-primary" disabled={busy} onclick={() => apply()}>{busy ? 'Applying…' : 'Apply'}</button>
     </div>
   {/if}
 </Modal>
