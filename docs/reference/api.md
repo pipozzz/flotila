@@ -561,7 +561,8 @@ POST   /api/job-drift/{id}/accept   keep the changed version as known (admin, re
                                  job_drift_accepted
 GET    /api/projects             with environments and app/database counts; "branch_previews":
                                  {"<env>":{"branch","repo","created"}} for branch previews;
-                                 "etag" per project (for If-Match)
+                                 "etag" per project (for If-Match); "archived" on an archived
+                                 project; ?archived=true lists only those, false the others
 GET    /api/projects/{project}   one project as in the list, with its ETag header and "etag"
 PUT    /api/projects/{project}   If-Match: 412 when the project changed since its GET;
                                  {"description","environments":[…],"quota":{"cpu","memory_mb",
@@ -771,6 +772,23 @@ GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CP
                                  against its usage over 7d or 14d, suggestions, the saving,
                                  the quota; see [Right-sizing](/guide/rightsizing)
 DELETE /api/projects/{project}   only when empty (admin); If-Match like PUT
+GET    /api/projects/{project}/archive  → {"project","archived":{"at","by","reason","keep_backups",
+                                 "apps","cron","databases":[{"id","status","since","error"}],
+                                 "errors"}|null,"unarchived","preview"}: the archive in force, or
+                                 (not archived) what an archive stops: "preview":{"apps":[{"id",
+                                 "environment","paused","instances","cron"}],"databases":[{"id",
+                                 "environment","kind","backups"}],"previews","pipeline","gitops",
+                                 "env_schedules","digest","cron_suspended","blocked"}
+POST   /api/projects/{project}/archive  {"reason","keep_backups"} (admin, re-auth) → 202: pauses
+                                 every app (cron suspended), stops the databases after a final
+                                 backup (volumes and backups stay; keep_backups keeps those with
+                                 scheduled backups running), the project read-only: writes 423
+                                 {"code":"archived"} except unarchive and admins' deletes; 409
+                                 archived already or a database being restored/upgraded; see
+                                 [Archiving a project](/guide/pausing#archiving-a-project)
+POST   /api/projects/{project}/unarchive  (admin, re-auth): databases start first, then the apps
+                                 the archive paused with their counts → {"project","unarchived":
+                                 {"at","by","archived_at","archived_by","errors"}}; 409 not archived
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin);
                                  "ttl":"8h" (10m-30d) makes it ephemeral, removed when it runs out,
                                  "data":"previews" or [{"db","mode",…}] fills its databases like

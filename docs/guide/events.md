@@ -50,6 +50,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |
+| `project_archived`, `project_unarchived` | a project was [archived or unarchived](/guide/pausing#archiving-a-project) |
 | `env_paused`, `env_resumed` | an [environment schedule](/guide/pausing#environment-schedules) entry, or an override by hand, paused or resumed an environment (`name`: project/environment) |
 | `node_meta_changed` | an admin changed a node's [meta](/guide/cluster#node-meta) (`name`: the node, `detail`: the keys set and removed) |
 | `dns_records_changed` | flotila created or deleted A records of an app domain ([managed DNS records](/guide/domains#managed-dns-records); `name`: the domain, `detail`: the addresses) |

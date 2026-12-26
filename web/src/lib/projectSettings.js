@@ -62,6 +62,7 @@ export const settingsSections = [
     { id: 'registry', title: 'Build registry logins' },
   ] },
   { id: 'danger', title: 'Danger zone', short: 'Danger zone', icon: 'alert', cards: [
+    { id: 'archive', title: 'Archive project', find: 'archive unarchive park read-only' },
     { id: 'trash', title: 'Trash' },
     { id: 'delete', title: 'Delete project' },
   ] },

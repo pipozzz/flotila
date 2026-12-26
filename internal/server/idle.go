@@ -420,6 +420,9 @@ func (s *Server) idleAppsOnce(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
+		if p.IsArchived() { // nothing runs: no idle report
+			continue
+		}
 		if err := s.idleProject(ctx, p, now); err != nil {
 			slog.Warn("idle apps", "project", p.Name, "err", err)
 		}

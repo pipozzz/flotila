@@ -420,7 +420,7 @@ func (s *Server) maintOnce(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, n := range names {
-		if d, err := s.store.GetDB(n); err == nil && d.Kind == "postgres" {
+		if d, err := s.store.GetDB(n); err == nil && d.Kind == "postgres" && !s.projectArchived(d.Project) {
 			s.maintStep(ctx, d, now)
 		}
 	}

@@ -651,8 +651,8 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	}
 	for _, n := range names {
 		d, err := s.store.GetDB(n)
-		if err != nil || isTemp(d.Project, d.Environment) {
-			continue
+		if err != nil || isTemp(d.Project, d.Environment) || s.dbArchived(d) {
+			continue // a database its project's archive stopped has no backups to run
 		}
 		k, known := app.Kinds[d.Kind]
 		if known && k.NoBackup {

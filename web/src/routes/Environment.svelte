@@ -1,6 +1,7 @@
 <script>
   // One environment as a live harbour chart: edge → apps → databases, with
   // the wiring drawn between them. Hover a node to trace its connections.
+  import ArchivedBanner from '../components/ArchivedBanner.svelte'
   import EmptyState from '../components/EmptyState.svelte'
   import { tick, untrack } from 'svelte'
   import ExportCode from '../components/ExportCode.svelte'
@@ -152,9 +153,10 @@
       </div>
       <ActionMenu label="More actions for {projectName}" items={menu} />
       <ExportCode project={projectName} button={false} bind:open={exportOpen} />
-      <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
+      {#if !project.archived}<a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>{/if}
     </div>
   </div>
+  <ArchivedBanner project={projectName} />
 
   <div role="tablist" aria-label="Environments" class="mt-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
     {#each project.environments as e, i (e)}

@@ -627,6 +627,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		}
 		pl.Changes = append(pl.Changes, change{Kind: "project", ID: d.Project, Action: "create", body: want})
 	} else {
+		if old.IsArchived() {
+			pl.Notes = append(pl.Notes, fmt.Sprintf("project %s is archived: applying is refused until it is unarchived (POST /api/projects/%s/unarchive)", d.Project, d.Project))
+		}
 		want.Environments = slices.Clone(old.Environments)
 		var fields []string
 		for _, e := range envs {
@@ -1284,6 +1287,11 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 	pl, err := s.makePlan(r, d, r.URL.Query().Get("prune") == "true")
 	if err != nil {
 		httpErr(w, 422, err)
+		return
+	}
+	// An archived project is read-only (archive.go): its changes go in
+	// part through s.internal, which need() does not see.
+	if len(pl.Changes) > 0 && !s.archiveGate(w, r, who(r), pl.Project, true) {
 		return
 	}
 	if h := r.Header.Get("If-Match"); h != "" && !etagMatches(h, pl.ETag) {

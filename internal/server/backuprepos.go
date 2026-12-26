@@ -507,7 +507,7 @@ func (s *Server) storeRepoPassword(repo, pw string) error {
 	}
 	var errs []error
 	for _, id := range dbs {
-		if d, err := s.store.GetDB(id); err == nil {
+		if d, err := s.store.GetDB(id); err == nil && !s.dbArchived(d) { // an archive stopped its jobs
 			if err := s.syncDBBackup(d); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", id, err))
 			}

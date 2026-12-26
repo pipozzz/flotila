@@ -5578,6 +5578,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/me/prefs') return prefsMock(method, body)
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
   // A fresh cluster runs neither central logs nor tracing (as the server answers then).
+  // An archived project is read-only (archive.go): writes 423 but the
+  // unarchive and deletes.
+  if (method !== 'GET' && method !== 'DELETE' && !/\/(un)?archive$/.test(p) && url.searchParams.get('dry_run') !== 'true') {
+    const am = p.match(/^\/api\/(?:apps|dbs)\/([^/]+?)--/) ?? p.match(/^\/api\/projects\/([^/]+)/)
+    const ap = am && projects.find((x) => x.name === decodeURIComponent(am[1]))
+    if (ap?.archived) fail(423, `project ${ap.name} is archived since ${ap.archived.at.slice(0, 16).replace('T', ' ')} UTC: it is read-only until an admin unarchives it`, { code: 'archived', project: ap.name })
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/(archive|unarchive)$/))) return archiveMock(method, decodeURIComponent(m[1]), m[2], body)
   if (freshMock && (p === '/api/logs' || p === '/api/logs/tail')) fail(503, 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)')
   if (freshMock && p.startsWith('/api/traces')) fail(503, 'tracing is not running (job flotila-traces; install it on the Components page)')
   if (p === '/api/login') {
@@ -8725,6 +8733,51 @@ function trashMock(method, project, id, restore, url) {
   if (url.searchParams.get('purge_data') === 'true') e.purge_data = true
   list.splice(i, 1)
   return null
+}
+
+// ---- archiving a project (archive.go) ----
+function archiveMock(method, project, verb, body) {
+  const pj = projects.find((x) => x.name === project)
+  if (!pj) fail(404, `project ${project} not found`)
+  const pApps = apps.filter((a) => a.project === project).sort((a, b) => a.id.localeCompare(b.id))
+  const pDBs = dbs.filter((d) => d.project === project).sort((a, b) => a.id.localeCompare(b.id))
+  if (method === 'GET') {
+    if (pj.archived) return { project, archived: structuredClone(pj.archived), unarchived: pj.unarchived }
+    return { project, archived: null, unarchived: pj.unarchived, preview: {
+      apps: pApps.map((a) => ({ id: a.id, environment: a.environment, paused: !!a.paused, instances: a.paused ? 0 : a.services.reduce((n, v) => n + (v.count ?? 0), 0), cron: (a.cron ?? []).filter((c) => !c.suspended).length })),
+      databases: pDBs.map((d) => ({ id: d.id, environment: d.environment, kind: d.kind, backups: !!d.backup })),
+      previews: !!pj.previews, pipeline: !!pj.pipeline, gitops: !!gitopsState[project], digest: !!pj.digest,
+      cron_suspended: pApps.reduce((n, a) => n + (a.cron ?? []).filter((c) => !c.suspended).length, 0) } }
+  }
+  const at = new Date().toISOString()
+  if (verb === 'archive') {
+    if (pj.archived) fail(409, 'the project is archived')
+    if ((body?.reason ?? '').length > 200) fail(422, 'reason: at most 200 characters')
+    const paused = []
+    for (const a of pApps.filter((a) => !a.paused)) {
+      Object.assign(a, { paused: at, paused_by: me.name, paused_origin: 'archive', paused_counts: Object.fromEntries(a.services.map((v) => [v.name, v.count])) })
+      for (const v of a.services) Object.assign(v, { count: 0, running: 0 })
+      paused.push(a.id)
+    }
+    const databases = pDBs.map((d) => {
+      const status = d.backup ? (body?.keep_backups ? 'running' : 'backing_up') : 'stopped'
+      if (status !== 'running') { d._archivedStatus = d.status; d.status = 'missing'; d.running = 0 }
+      return { id: d.id, status, since: at }
+    })
+    pj.archived = { at, by: me.name, ...(body?.reason ? { reason: body.reason } : {}), ...(body?.keep_backups ? { keep_backups: true } : {}), apps: paused, databases }
+    // The final backups end a moment later.
+    setTimeout(() => { for (const d of pj.archived?.databases ?? []) if (d.status === 'backing_up') Object.assign(d, { status: 'stopped', since: new Date().toISOString() }) }, 4000)
+    return { project, archived: structuredClone(pj.archived) }
+  }
+  if (!pj.archived) fail(409, 'the project is not archived')
+  for (const d of pDBs) if (d._archivedStatus) { d.status = d._archivedStatus; d.running = 1; delete d._archivedStatus }
+  for (const a of pApps.filter((a) => a.paused && a.paused_origin === 'archive')) {
+    for (const v of a.services) v.count = v.running = a.paused_counts?.[v.name] ?? 1
+    Object.assign(a, { paused: undefined, paused_by: undefined, paused_counts: undefined, paused_origin: undefined })
+  }
+  pj.unarchived = { at, by: me.name, archived_at: pj.archived.at, archived_by: pj.archived.by }
+  delete pj.archived
+  return { project, unarchived: structuredClone(pj.unarchived) }
 }
 
 // ---- approvals (protected environments) ----

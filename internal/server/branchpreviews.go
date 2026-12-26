@@ -31,7 +31,7 @@ func (s *Server) branchPush(r *http.Request, a *app.App, branch, after string, d
 		return 0, nil
 	}
 	p, err := s.store.GetProject(a.Project)
-	if err != nil || p.Previews == nil || len(p.Previews.Branches) == 0 || a.Environment != p.Previews.From {
+	if err != nil || p.Previews == nil || len(p.Previews.Branches) == 0 || a.Environment != p.Previews.From || p.IsArchived() {
 		return 0, nil
 	}
 	ignore := func(why string) (int, map[string]any) {

@@ -967,6 +967,11 @@ type Project struct {
 	// DefaultIdleDays, 0: no app_idle events or digest section).
 	// Omitted in a PUT keeps it.
 	IdleDays *int `json:"idle_days,omitempty"`
+	// Archived: the project is archived (app/archive.go): set and cleared
+	// by POST .../archive and .../unarchive only; a PUT keeps it.
+	Archived *Archive `json:"archived,omitempty"`
+	// Unarchived: the last archive that ended (events).
+	Unarchived *Unarchive `json:"unarchived,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an

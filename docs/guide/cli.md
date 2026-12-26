@@ -138,6 +138,8 @@ flotila apps -p shop                       # state, instances, image, domains
 flotila apps pause shop/staging/web -suspend-cron   # every service to 0, a maintenance page
 flotila apps resume shop/staging/web       # the counts it had when paused
 flotila apps bulk -action redeploy -env shop/staging   # one action on many apps
+flotila projects archive shop -reason "contract paused"   # pause everything, read-only
+flotila projects unarchive shop            # databases first, then the apps
 flotila trash shop                         # deleted apps and databases kept in the trash
 flotila trash restore shop/staging/web     # bring one back (domains and ports re-checked)
 flotila trash purge shop/staging/cache -data   # remove it for good now, volumes too

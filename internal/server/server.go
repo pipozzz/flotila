@@ -39,6 +39,7 @@ type Server struct {
 	dev   bool
 	hard  hardeningCache // the root token's mode, root token uses (hardening.go)
 	lock  lockdownCache  // lockdown mode (lockdown.go)
+	arch  archiveCache   // archived projects (archive.go)
 	build render.BuildOpts
 	// sourceURL is where builds reach this replica for uploaded sources.
 	sourceURL string
@@ -218,6 +219,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/pricing", s.need(A, s.putPricing))
 	mux.HandleFunc("DELETE /api/pricing", s.need(A, s.deletePricing))
 	mux.HandleFunc("DELETE /api/projects/{project}", s.need(A, s.deleteProject))
+	mux.HandleFunc("GET /api/projects/{project}/archive", s.need(V, s.getArchive))          // the archive in force, or what an archive would stop (archive.go)
+	mux.HandleFunc("POST /api/projects/{project}/archive", s.need(A, s.archiveProject))     // pause apps, stop databases after a final backup, read-only
+	mux.HandleFunc("POST /api/projects/{project}/unarchive", s.need(A, s.unarchiveProject)) // databases first, then the apps the archive paused
 	mux.HandleFunc("GET /api/projects/{project}/export", s.need(V, s.exportProject))
 	mux.HandleFunc("POST /api/plan", s.need(V, s.planProject))
 	mux.HandleFunc("POST /api/apply", s.needAny(D, s.applyProject))

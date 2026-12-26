@@ -75,6 +75,9 @@ func (s *Server) rotationsOnce(now time.Time) {
 			continue
 		}
 		seen[d.ID] = true
+		if s.projectArchived(d.Project) {
+			continue // its project is archived
+		}
 		s.rotationStep(d, now)
 	}
 	// Records of deleted databases (deleteDB removes them; a crash may not).

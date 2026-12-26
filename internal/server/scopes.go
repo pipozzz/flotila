@@ -403,6 +403,7 @@ var routeScopes = map[string]string{
 	"GET /api/apps/{name}/env/ages":                              scopeRead, // key names and times only
 	"GET /api/projects/{project}/stale-secrets":                  scopeRead,
 	"GET /api/projects/{project}/idle":                           scopeRead,
+	"GET /api/projects/{project}/archive":                        scopeRead,
 	"GET /api/dbs/{name}/refresh":                                scopeRead,
 	"POST /api/dbs/{name}/refresh":                               scopeDB,
 	"GET /api/dbs/{name}/import":                                 scopeRead,
@@ -633,6 +634,8 @@ var routeScopes = map[string]string{
 	"DELETE /api/pricing":                                        scopeAdmin,
 	"PUT /api/pricing":                                           scopeAdmin,
 	"DELETE /api/projects/{project}":                             scopeAdmin,
+	"POST /api/projects/{project}/archive":                       scopeAdmin,
+	"POST /api/projects/{project}/unarchive":                     scopeAdmin,
 	"PUT /api/projects/{project}":                                scopeAdmin,
 	"PUT /api/projects/{project}/environments/{env}/schedule":    scopeAdmin,
 	"DELETE /api/projects/{project}/environments/{env}/schedule": scopeAdmin,

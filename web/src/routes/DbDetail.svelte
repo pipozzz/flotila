@@ -24,6 +24,7 @@
   import Replicas from '../components/Replicas.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
+  import ArchivedBanner from '../components/ArchivedBanner.svelte'
   import Insights from '../components/Insights.svelte'
   import RedisInsights from '../components/RedisInsights.svelte'
   import PgMaintenance from '../components/PgMaintenance.svelte'
@@ -237,6 +238,7 @@
   {/if}
 
   <FreezeBanner {id} />
+  <ArchivedBanner project={id.split('--')[0]} />
   <PendingChanges {id} />
 
   {#if origin}

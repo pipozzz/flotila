@@ -2131,6 +2131,32 @@ BroadcastChannel nudges; never in `?mock` unless `?mock&notify`; Account
 card `DesktopNotify.svelte`; `lib/desktopnotify.js` (rules, node tests
 `test/ui/desktopnotify.test.mjs`), `lib/desktopnotify.svelte.js`,
 docs/guide/notifications.md#desktop-notifications).
+archiving a project (#801: `POST /api/projects/{p}/archive {reason,
+keep_backups}` / `.../unarchive`, project admin, re-auth; the record
+`Project.Archived` first (a PUT keeps it), then every running app paused
+with `Pause.Origin` `archive` + cron suspended (already paused apps: their
+cron in `Archive.Cron`), databases with backups a forced final backup
+(`backing_up`, stopped by the `project-archives` loop under a lease when
+the run ends or after 3 h, a failure recorded) else stopped at once:
+`stopArchivedDB` purges the job + backup/WAL/drill jobs, volumes/backups
+kept, `keep_backups` keeps those with backups running; `archiveGate` next
+to the lockdown's in need()/gate(): writes about the project 423 `archived`
+except unarchive and DELETEs by its admins, cached 5 s per replica
+(`projectArchive`); `lockedFor` also covers it (pipelines, GitOps applies,
+watches, rollout batches, pushed builds), env schedules, previews, idle,
+digests, budgets, stale secrets, uptime checks and the db loops
+(`dbArchived`) skip it; unarchive starts the databases first, then resumes
+pauses of origin archive; refused (409) while a database runs a restore/upgrade/update/refresh/
+import/rotation (`dbBusy`, preview `blocked`), `phase: archiving` until
+done (unarchive 409 unless 15 min old), unarchive clears the record CAS
+first; an unchecked `store.PutProject` keeps the stored archive fields;
+sessions (exec/files/proxy/temp credentials) admins only;
+`project_archived`/`project_unarchived` from the
+record, `GET .../archive` the state or a preview, `?archived=` on the
+project list; Danger zone card `ArchiveProject.svelte`, `ArchivedBanner`,
+Overview's Archived projects, `flotila projects [archive|unarchive|status]`,
+Terraform `archived`; `app/archive.go`, `server/archive.go`,
+docs/guide/pausing.md#archiving-a-project).
 
 What is planned next: the open GitHub issues.
 

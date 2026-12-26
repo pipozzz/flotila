@@ -379,6 +379,10 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		if !s.lockdownGate(w, r, id, tp, known) {
 			return
 		}
+		// An archived project is read-only (archive.go).
+		if !s.archiveGate(w, r, id, tp, known) {
+			return
+		}
 		id.Role, id.need = eff, role
 		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
 			if err := s.writable(); err != nil {

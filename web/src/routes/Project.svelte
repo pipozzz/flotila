@@ -37,6 +37,8 @@
   import TerminalPolicy from '../components/TerminalPolicy.svelte'
   import BackupPinPolicy from '../components/BackupPinPolicy.svelte'
   import Trash from '../components/Trash.svelte'
+  import ArchiveProject from '../components/ArchiveProject.svelte'
+  import ArchivedBanner from '../components/ArchivedBanner.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
   import EnvMatrix from '../components/EnvMatrix.svelte'
@@ -336,6 +338,7 @@
     </div>
     <div class="ml-auto"><ExportCode {project} /></div>
   </div>
+  {#if sec.id !== 'danger'}<ArchivedBanner {project} />{/if}
 
   <div class="mt-6 grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
     <!-- Sections: a rail on wide screens, a select on narrow ones. -->
@@ -663,6 +666,9 @@
           <ProjectRegistry {project} />
         </div>
       {:else if sec.id === 'danger'}
+        <div id="ps-archive" class="scroll-mt-16">
+          <ArchiveProject {project} />
+        </div>
         <div id="ps-trash" class="scroll-mt-16">
           <Trash {p} save={(trash_days, msg) => put({ trash_days }, msg)} />
         </div>
