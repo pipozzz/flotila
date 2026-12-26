@@ -66,6 +66,9 @@ func (sv *Service) DropDomainSettings() []string {
 	if drop("limits", sv.Limits != nil) {
 		sv.Limits = nil
 	}
+	if drop("cache", sv.Cache != nil) {
+		sv.Cache = nil
+	}
 	if drop("client_auth", sv.ClientAuth != nil) {
 		sv.ClientAuth = nil
 	}

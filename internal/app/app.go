@@ -254,6 +254,8 @@ type Service struct {
 	CORS *CORS `json:"cors,omitempty"`
 	// Limits: request body limit and proxy timeouts at the edge (limits.go).
 	Limits *Limits `json:"limits,omitempty"`
+	// Cache: HTTP caching of responses at the edge (cache.go).
+	Cache *Cache `json:"cache,omitempty"`
 	// ClientAuth: TLS client certificates the edge asks for and verifies
 	// (clientauth.go).
 	ClientAuth *ClientAuth `json:"client_auth,omitempty"`
@@ -676,6 +678,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateHeaders(pre)...)
 	errs = append(errs, sv.validateCORS(pre)...)
 	errs = append(errs, sv.validateLimits(pre)...)
+	errs = append(errs, sv.validateCache(pre)...)
 	errs = append(errs, sv.validateClientAuth(pre)...)
 	errs = append(errs, sv.validateRouteRules(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)

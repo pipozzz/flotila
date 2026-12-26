@@ -235,6 +235,8 @@ type edgeRoute struct {
 	Rewrites  []app.EdgeRewrite  `json:"rewrites,omitempty"`
 	// Limits: the request body limit and proxy timeouts (limits).
 	Limits *app.Limits `json:"limits,omitempty"`
+	// Cache: the HTTP cache at the edge, when on (cache).
+	Cache *app.Cache `json:"cache,omitempty"`
 	// ClientAuth: the client certificate mode (require, verify_if_given)
 	// and ClientCAs the number of CA certificates (client_auth).
 	ClientAuth string `json:"client_auth,omitempty"`
@@ -310,6 +312,9 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 					rt.CORS = c.Origins
 				}
 				rt.Redirects, rt.Rewrites, rt.Limits = sv.Redirects, sv.Rewrites, sv.Limits
+				if sv.Cache.On() {
+					rt.Cache = sv.Cache
+				}
 				if ca := sv.ClientAuth; ca != nil {
 					rt.ClientAuth, rt.ClientCAs = ca.Mode, len(ca.Certificates())
 				}

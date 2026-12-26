@@ -28,6 +28,9 @@
 # for the whole site, verified against the CAs in item ca_<hash> of the
 # variable nomad/jobs/flotila-edge/caddy/caddy; the app gets the verified
 # certificate's subject, issuer and fingerprint as X-Client-Cert-*);
+# flotila_cache ("<ttl> <version>": the HTTP cache of the service's GET
+# responses, keyed by the version, which every deploy changes) with
+# flotila_cache_exclude (paths never cached);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -110,6 +113,13 @@ variable "probe_image" {
   default = "curlimages/curl:8.11.1"
 }
 
+# Memory for the HTTP cache (services' cache, app.Cache), added to Caddy's:
+# the store holds cache_mb x 8 responses of at most 128 KiB each.
+variable "cache_mb" {
+  type    = number
+  default = 128
+}
+
 variable "http_port" {
   type    = number
   default = 80
@@ -169,6 +179,10 @@ job "flotila-edge" {
         network_mode = "host"
         command      = "caddy"
         args         = ["run", "--config", "/local/Caddyfile", "--adapter", "caddyfile"]
+      }
+
+      env {
+        FLOTILA_CACHE_ENTRIES = "${var.cache_mb * 8}"
       }
 
       # Secrets as env, never in the Caddyfile. A change restarts Caddy
@@ -300,6 +314,25 @@ job "flotila-edge" {
                waking page of sleeping services (server/sleep.go). */}}
         {{- $cpw := "" }}{{ $cpd := "" }}{{ range service "flotila" }}{{ $cpw = printf "%s%s:%d " $cpw .Address .Port }}
         {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}{{ $cpd = . | regexReplaceAll "^flotila\\.domain=" "" }}{{ end }}{{ end }}{{ end }}
+        {{- /* HTTP cache (app.Cache, the cache-handler module): only while a
+               service has one, so older edge images keep working. One store
+               in memory per node (otter) of FLOTILA_CACHE_ENTRIES entries
+               (the job's cache_mb x 8) of at most 128 KiB each
+               (app.CacheMaxObject); the least used go first. */}}
+        {{- range services }}{{ if .Tags | contains "flotila" }}{{ with service (printf "%s|any" .Name) }}{{ with (index . 0).ServiceMeta.flotila_cache }}{{ if . | regexMatch "^[0-9][0-9hms]* [0-9a-f]{12}$" }}{{ scratch.Set "cache" true }}{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}
+        {{- if scratch.Key "cache" }}{{ $ce := env "FLOTILA_CACHE_ENTRIES" }}{{ if not ($ce | regexMatch "^[1-9][0-9]{0,6}$") }}{{ $ce = "1024" }}{{ end }}
+          cache {
+            otter {
+              configuration {
+                size {{ $ce }}
+              }
+            }
+            max_cacheable_body_bytes 131072
+            timeout {
+              backend 24h
+            }
+          }
+        {{- end }}
         {{- if $storage }}
           {{ $storage }}
         {{- else }}
@@ -466,7 +499,7 @@ job "flotila-edge" {
             # In this order: client certificate headers, response headers,
             # CORS, maintenance, IP allowlist,
             # rate limit, body limit, WAF, sign-in or basic auth, redirects,
-            # rewrites, the proxy.
+            # the cache, rewrites, the proxy.
             route {
               vars flotila_route r{{ $i }}
         {{- if or $mbad (ne (index $m "flotila_mtls") $mt) }}
@@ -683,6 +716,85 @@ job "flotila-edge" {
               @flotila_{{ $n }} path_regexp {{ $n }} `{{ index $r 2 }}`
               redir @flotila_{{ $n }} "{{ index $r 3 | replaceAll "{path}" (printf "{re.%s.1}" $n) }}" {{ index $r 1 }}
         {{- end }}{{ end }}{{ end }}
+        {{- $cache := "" }}{{ with $m.flotila_cache }}{{ if and (scratch.Key "cache") (. | regexMatch "^[0-9][0-9hms]* [0-9a-f]{12}$") }}{{ $cache = . }}{{ end }}{{ end }}
+        {{- $cex := $m.flotila_cache_exclude }}{{ if and $cex (not ($cex | regexMatch "^[A-Za-z0-9._~!$&'()+,;=:@%/*-]+( [A-Za-z0-9._~!$&'()+,;=:@%/*-]+)*$")) }}{{ $cache = "" }}{{ end }}
+        {{- if and $cache $up (not $can) }}{{ $cp := $cache | split " " }}
+              # HTTP cache (app.Cache): GET and HEAD without a cookie,
+              # credentials, a range or an upgrade, outside the excluded
+              # paths; never while a canary runs. The key carries the
+              # deploy's version, so a deploy starts empty. Responses with
+              # Set-Cookie are marked private before the cache sees them;
+              # X-Flotila-Cache says HIT, MISS or BYPASS (the app's own is
+              # dropped).
+              @flotila_cache{{ $i }} {
+                method GET HEAD
+                not header Cookie *
+                not header Authorization *
+                not header Range *
+                not header Upgrade *
+                not header Accept *text/event-stream*
+        {{- with $cex }}
+                not path {{ . }}
+        {{- end }}
+              }
+              @flotila_nocache{{ $i }} {
+                not {
+                  method GET HEAD
+                  not header Cookie *
+                  not header Authorization *
+                  not header Range *
+                  not header Upgrade *
+                  not header Accept *text/event-stream*
+        {{- with $cex }}
+                  not path {{ . }}
+        {{- end }}
+                }
+              }
+              header @flotila_nocache{{ $i }} >X-Flotila-Cache BYPASS
+              header @flotila_cache{{ $i }} {
+                match {
+                  header Cache-Status "*; hit*"
+                }
+                X-Flotila-Cache HIT
+              }
+              header @flotila_cache{{ $i }} {
+                match {
+                  header Cache-Status "*fwd=bypass*"
+                }
+                X-Flotila-Cache BYPASS
+              }
+              header @flotila_cache{{ $i }} {
+                match {
+                  header Cache-Status "*fwd=*"
+                }
+                X-Flotila-Cache MISS
+              }
+              header @flotila_cache{{ $i }} -Souin-Cache-Control
+              # Headers the key leaves out must not change the response:
+              # URL overrides some frameworks read, and Accept-Encoding (the
+              # edge compresses what it serves).
+              request_header @flotila_cache{{ $i }} -X-Original-URL
+              request_header @flotila_cache{{ $i }} -X-Rewrite-URL
+              request_header @flotila_cache{{ $i }} -X-HTTP-Method-Override
+              request_header @flotila_cache{{ $i }} -X-Forwarded-Prefix
+              request_header @flotila_cache{{ $i }} -X-Forwarded-Port
+              request_header @flotila_cache{{ $i }} -X-Forwarded-Server
+              request_header @flotila_cache{{ $i }} -Accept-Encoding
+              cache @flotila_cache{{ $i }} {
+                ttl {{ index $cp 0 }}
+                key {
+                  template {http.request.method}-{http.request.host}-{http.request.uri}-{{ index $cp 1 }}
+                  hide
+                }
+              }
+              header @flotila_cache{{ $i }} {
+                match {
+                  header Set-Cookie *
+                }
+                Souin-Cache-Control "private, no-store"
+              }
+              header @flotila_cache{{ $i }} -X-Flotila-Cache
+        {{- end }}
         {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_rw_[0-9]+$" }}{{ range $v | split " " }}{{ $r := . | split ">" }}{{ $n := printf "rw%d_%s" $i (index $r 0) }}
               # Rewrite (app.EdgeRewrite): in order, each on the path the ones
               # before it left; the query string stays.
@@ -871,7 +983,7 @@ job "flotila-edge" {
 
       resources {
         cpu    = 300
-        memory = 256
+        memory = 256 + var.cache_mb
       }
     }
   }

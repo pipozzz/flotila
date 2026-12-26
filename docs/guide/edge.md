@@ -420,6 +420,67 @@ should send their length (browsers and most HTTP clients do).
 The Edge page's routes show a service's limits. Any edge image works: the
 edge uses Caddy's built-in `request_body` and `reverse_proxy` timeouts.
 
+### HTTP cache
+
+A web service can have the edge keep its responses and answer repeated
+requests without the app (app → Edit → a service → **HTTP cache**):
+
+```json
+"cache": {
+  "enabled": true,
+  "ttl": "10m",
+  "exclude": ["/api/me", "/cart/*"]
+}
+```
+
+- Only `GET` and `HEAD` requests without a `Cookie`, `Authorization`,
+  `Range` or `Upgrade` header (and not asking for server-sent events) use
+  the cache. Everything else goes to the app as before.
+- The app's `Cache-Control` decides how long a response is kept
+  (`s-maxage`, `max-age` or `Expires`). `ttl` is the time for responses
+  that say nothing (1s to 7d, default `5m`). A response with `no-store`,
+  `private` or a `Set-Cookie` header is never kept; send
+  `Cache-Control: no-store` from pages that must always be fresh.
+- `exclude`: up to 10 path patterns that are never cached (an exact path,
+  or `*` at the start or end: `/api/*`, `*.json`), matched on the full
+  request path, before any rewrite.
+- Responses larger than 128 KiB pass through without being kept.
+- Every response of a cached service carries `X-Flotila-Cache: HIT`,
+  `MISS` or `BYPASS` (and the standard `Cache-Status`), so `curl -I` shows
+  what happened. `BYPASS` means the request did not use the cache; a
+  response the cache may not keep (`no-store`, `private`, `Set-Cookie`)
+  says `MISS` every time.
+- Without `Cache-Control`, cacheable statuses such as `404` and `301` are
+  kept for `ttl` too: send `Cache-Control: no-store` with errors that
+  should not stay.
+- On cached requests the edge drops `Accept-Encoding` (it compresses what
+  it serves itself) and URL override headers (`X-Original-URL`,
+  `X-Rewrite-URL`, `X-HTTP-Method-Override`, `X-Forwarded-Prefix`,
+  `X-Forwarded-Port`, `X-Forwarded-Server`), which the key does not carry.
+- Not with [client certificates](#client-certificates): responses may
+  depend on the certificate.
+
+**Every deploy starts with an empty cache**: the cache key includes a
+version of the service's rendered job, which any change that makes a new
+job version (image, env, settings, a redeploy) changes; scaling and
+autoscaling bounds do not.
+While the new version rolls out, a request may still reach an old instance
+and be kept under the new key until its time is up, so keep `ttl` short
+for content that changes with deploys. The cache is off while a canary or
+blue-green deploy waits for promotion, and while no instance is healthy.
+There is no purge button yet: redeploy to empty it.
+
+Each edge node keeps its own cache in memory, shared by every cached
+service and bounded by entries: the edge job's `cache_mb` variable
+(default 128) is added to Caddy's memory and allows `cache_mb × 8`
+responses; the least used go first. The edge buffers a response in memory
+while it decides whether to keep it, so exclude downloads, exports and
+streams.
+
+The cache needs edge image `2.11-6` or later (the `cache-handler` module):
+update the edge on the Components page; until then (the edge job's
+template or image older) a save that turns the cache on is refused.
+
 ### Maintenance and error pages
 
 The edge can answer for a web service itself. In the UI: app → Edit → a

@@ -27424,6 +27424,123 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("edge cache", func(t *testing.T) {
+		// HTTP cache at the edge (#866): validated, rendered into the
+		// service meta with a version of the job that a redeploy changes;
+		// with the edge image that has the cache module, the real edge
+		// answers a repeated GET from its cache.
+		root.t = t
+		const p = "itcache"
+		id := p + "--prod--web"
+		host := "cache.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p+"?purge=true", nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{
+			{"enabled": true, "ttl": "8d"},
+			{"enabled": true, "ttl": "1m }"},
+			{"enabled": true, "exclude": []string{"/a {"}},
+			{"enabled": true, "exclude": []string{"/a/*/b"}},
+		} {
+			web["cache"] = bad
+			root.must(422, "PUT", "/api/apps/"+id, spec)
+		}
+		web["cache"] = map[string]any{"enabled": true, "ttl": "60s", "exclude": []string{"/nocache/*"}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		// Removed before the subtest ends: an older edge image (other
+		// subtests' runEdge) cannot load a Caddyfile with the cache.
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if c := get(a, "app", "services", 0, "cache"); fmt.Sprint(c) != "map[enabled:true exclude:[/nocache/*] ttl:1m]" {
+			t.Fatalf("normalized: %v", c)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if get(rt, "cache", "ttl") != "1m" {
+			t.Fatalf("edge route: %v", rt)
+		}
+		meta := func() map[string]string {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return job.TaskGroups[0].Services[0].Meta
+		}
+		m := meta()
+		if !regexp.MustCompile(`^1m [0-9a-f]{12}$`).MatchString(m["flotila_cache"]) || m["flotila_cache_exclude"] != "/nocache/*" {
+			t.Fatalf("job service meta %v", m)
+		}
+		v1 := m["flotila_cache"]
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		if v2 := meta()["flotila_cache"]; v2 == v1 || !strings.HasPrefix(v2, "1m ") {
+			t.Fatalf("redeploy: %q, was %q", v2, v1)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+
+		edgeImage()
+		if !edgeLatest {
+			t.Log("the edge image with the cache module is not published yet: the edge part is skipped")
+			return
+		}
+		defer runEdge(t)()
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		do := func(path string, hdr map[string]string) (int, string, string) {
+			req, _ := http.NewRequest("GET", "https://"+host+path, nil)
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			resp, err := hc.Do(req)
+			if err != nil {
+				return 0, "", ""
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			return resp.StatusCode, resp.Header.Get("X-Flotila-Cache"), string(b)
+		}
+		path := fmt.Sprintf("/c%d", time.Now().UnixNano())
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if c, _, _ := do(path+"-probe", nil); c == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the edge does not serve the app")
+			}
+		}
+		// whoami's body names the request (headers, remote address), so a
+		// repeat answered by the app would differ from the first one.
+		c1, x1, b1 := do(path, nil)
+		c2, x2, b2 := do(path, nil)
+		if c1 != 200 || x1 != "MISS" || c2 != 200 || x2 != "HIT" || b1 != b2 {
+			t.Fatalf("first %d %q, second %d %q (same body: %v)", c1, x1, c2, x2, b1 == b2)
+		}
+		if _, x, _ := do(path, map[string]string{"Cookie": "session=1"}); x != "BYPASS" {
+			t.Fatalf("with a cookie: %q", x)
+		}
+		if _, x, _ := do("/nocache/x", nil); x != "BYPASS" {
+			t.Fatalf("excluded path: %q", x)
+		}
+		// A redeploy changes the key: the same path misses again.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if c, x, _ := do(path, nil); c == 200 && x == "MISS" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("still answered from the cache after a redeploy")
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
