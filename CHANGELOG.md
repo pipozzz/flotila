@@ -13,6 +13,46 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-26
+
+Know what changed, see what a delete would break, and keep keys out of
+your images.
+
+### Breaking / action needed
+
+- Data version 4 (no data moves): during a rolling upgrade, replicas
+  still on an older release turn read-only once one replica runs 0.57.0,
+  so upgrade all replicas together as usual.
+- Git apps now scan each build for committed secrets in `warn` mode by
+  default (nothing is blocked); `secrets_found` is a new notification
+  event. Set `source.secret_scan.mode: off` to opt out.
+
+### Added
+
+- Audit change sets: audited writes of apps, databases, projects, env
+  groups, alert rules, users, teams, policies and settings records keep
+  what changed as flattened paths (`services[web].memory_mb: 256 -> 512`);
+  secret values are never stored, not even hashed, only `(set)` or
+  `(changed)`; `changes` in `GET /api/events` with `field=`/`name=`
+  filters, export and audit streaming; the Events page opens each change,
+  the database page shows recent changes, `flotila events -diff`;
+  changes outside a project are for cluster admins only (#827).
+- Delete impact: `DELETE ...?dry_run=true` on apps, databases,
+  environments and projects answers what depends on the target
+  (references, `depends_on`, followers, linked apps, shared domains,
+  dashboards, checks, status pages, alert rules, pipelines, GitOps), what
+  is destroyed and kept, the monthly cost freed and whether the delete
+  would be refused; not audited; shown in every delete dialog, `flotila
+  env delete` asks first, MCP `delete_impact` (#828).
+- Secret scanning of git builds: a build step scans the checkout (all
+  files first, then the files changed since the last clean scan) with
+  built-in rules for cloud, forge, chat and payment tokens, private keys
+  and high-entropy assignments; findings keep only a hash and at most 4
+  characters; `source.secret_scan` mode off/warn/block with an ignore list
+  of paths and finding hashes, guardrail policy `secret_scan`; findings on
+  the Builds tab and the security checklist, `flotila builds findings`,
+  Terraform `secret_scan` (#829).
+
 ## [0.56.0] - 2026-12-26
 
 Notice trouble before users do: errors grouped from the logs, backups
