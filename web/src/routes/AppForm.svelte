@@ -7,6 +7,7 @@
   // Create or edit an app: source, services, cron jobs, databases, env, backup.
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import ConflictDialog from '../components/ConflictDialog.svelte'
   import ShowAsCode from '../components/ShowAsCode.svelte'
   import ReviewChanges from '../components/ReviewChanges.svelte'
@@ -1089,7 +1090,7 @@
   // FormGroup's props for a group of a service.
   const gp = (s, i, key) => {
     const g = svcGroups.find((x) => x.key === key)
-    return { id: `s${s.key}-g-${key}`, title: g.title, icon: g.icon, sub: g.sub(s), set: groupSet(s, key), error: tried && groupErr(i, key) }
+    return { id: `s${s.key}-g-${key}`, title: g.title, icon: g.icon, sub: g.sub(s), set: groupSet(s, key), error: tried && groupErr(i, key), help: `svc.${key}` }
   }
   function withGroups(s) {
     s.grp = Object.fromEntries(svcGroups.map((g) => [g.key, g.when(s) && groupSet(s, g.key).length > 0]))
@@ -1268,7 +1269,10 @@
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
       <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new app'}</span>
     </nav>
-    <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New app'}</h1>
+    <div class="mt-2">
+      <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New app'}</h1>
+      <HelpLink class="ml-1" key="page.app" />
+    </div>
     <p class="mt-1 text-muted">{editing ? 'Saving redeploys the app with the new configuration.' : `In ${where.project} / ${where.environment}. It deploys as soon as you save.`}</p>
   </div>
   <DraftBanner {draft} kind="app" />
@@ -1299,7 +1303,10 @@
     <div class="min-w-0 space-y-6">
       <!-- Source -->
       <section id="sec-source" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-source">
-        <h2 id="h-source" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Source</h2>
+        <div>
+          <h2 id="h-source" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Source</h2>
+          <HelpLink class="ml-1" key="app.source" />
+        </div>
         <p class="mt-1 text-[13px] text-muted">A ready image from a registry, or a build from a Git repository on every push.</p>
         <div class="mt-5 grid gap-5">
           <Field label="Name" id="f-name" error={err('name')} hint={editing ? 'The name is part of the app address and cannot change.' : `Address: ${where.project}--${where.environment}--${name || '…'}`}>
@@ -1417,7 +1424,7 @@
                 </Field>
               {/if}
               <div class="sm:col-span-2">
-                <FormGroup id="g-build" title="Build settings" icon="hammer" sub="Dockerfile, context, config file, watch paths, arguments and secrets, platforms, cache" set={srcSet('build')} error={tried && !!(errors.buildArgs || errors.buildSecrets)} bind:open={srcOpen.build}>
+                <FormGroup id="g-build" title="Build settings" icon="hammer" sub="Dockerfile, context, config file, watch paths, arguments and secrets, platforms, cache" set={srcSet('build')} help="app.build" error={tried && !!(errors.buildArgs || errors.buildSecrets)} bind:open={srcOpen.build}>
                   {#if src.builder !== 'static' && src.builder !== 'railpack'}
                     <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
                   {/if}
@@ -1467,7 +1474,7 @@
               </div>
             </div>
           {/if}
-          <FormGroup id="g-release" title="Release and labels" icon="play" sub="A command before each new image, labels for rollouts" set={srcSet('release')} bind:open={srcOpen.release}>
+          <FormGroup id="g-release" title="Release and labels" icon="play" sub="A command before each new image, labels for rollouts" set={srcSet('release')} help="app.release" bind:open={srcOpen.release}>
             <Field label="Release command" id="f-release" optional hint="Runs once for every new image before it is deployed (e.g. database migrations), with this app's variables and databases. If it fails, the running version stays.">
               <input id="f-release" class="input mono" bind:value={release} placeholder="bin/rails db:migrate" autocomplete="off" />
             </Field>
@@ -1482,7 +1489,10 @@
       <section id="sec-services" class="scroll-mt-20" aria-labelledby="h-svc">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <h2 id="h-svc" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Services</h2>
+            <div>
+              <h2 id="h-svc" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Services</h2>
+              <HelpLink class="ml-1" key="app.services" />
+            </div>
             <p class="mt-1 text-[13px] text-muted">Every service runs the same image with the same variables, e.g. web and worker.</p>
           </div>
           <button type="button" class="btn-outline shrink-0" onclick={addService}><Icon name="plus" class="size-3.5" />Add service</button>
@@ -1951,11 +1961,11 @@
                           <div class="mt-4 grid gap-4 sm:grid-cols-3">
                             <Field label="Minimum" id="s{s.key}-amin"><Stepper id="s{s.key}-amin" bind:value={s.as.min} min={1} max={100} /></Field>
                             <Field label="Maximum" id="s{s.key}-amax"><Stepper id="s{s.key}-amax" bind:value={s.as.max} min={+s.as.min || 1} max={100} /></Field>
-                            <Field label="Cooldown" id="s{s.key}-acool" hint="Between changes."><Stepper id="s{s.key}-acool" bind:value={s.as.cooldown} min={30} max={86400} step={30} suffix="s" /></Field>
-                            <Field label="CPU target" id="s{s.key}-acpu" hint="Of the reserved CPU; 0 = off."><Stepper id="s{s.key}-acpu" bind:value={s.as.cpu} min={0} max={100} step={5} suffix="%" /></Field>
-                            <Field label="Memory target" id="s{s.key}-amem" hint="Of the reserved memory; 0 = off."><Stepper id="s{s.key}-amem" bind:value={s.as.mem} min={0} max={100} step={5} suffix="%" /></Field>
+                            <Field label="Cooldown" id="s{s.key}-acool" hint="Wait at least this long between two changes of the count."><Stepper id="s{s.key}-acool" bind:value={s.as.cooldown} min={30} max={86400} step={30} suffix="s" /></Field>
+                            <Field label="CPU target" id="s{s.key}-acpu" hint="Average per instance, in % of its reserved CPU; above it adds instances. 0 = off."><Stepper id="s{s.key}-acpu" bind:value={s.as.cpu} min={0} max={100} step={5} suffix="%" /></Field>
+                            <Field label="Memory target" id="s{s.key}-amem" hint="Average per instance, in % of its reserved memory. 0 = off."><Stepper id="s{s.key}-amem" bind:value={s.as.mem} min={0} max={100} step={5} suffix="%" /></Field>
                             {#if s.web && !s.tcp}
-                              <Field label="Requests per second" id="s{s.key}-arps" hint={s.domains.length ? 'Per instance, through the edge; 0 = off.' : 'Needs a domain: counted at the edge.'}>
+                              <Field label="Requests per second" id="s{s.key}-arps" hint={s.domains.length ? 'Average per instance, counted at the edge. 0 = off.' : 'Needs a domain: counted at the edge.'}>
                                 <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
                               </Field>
                             {/if}
@@ -1966,7 +1976,7 @@
                       <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
                         <div class="flex items-start justify-between gap-3">
                           <div>
-                            <p class="text-[13.5px] font-medium">Schedule</p>
+                            <p class="text-[13.5px] font-medium">Schedule<HelpLink key="svc.schedule" class="-my-1 ml-0.5" /></p>
                             <p class="mt-0.5 text-[12.5px] text-muted">{s.auto ? 'Change the minimum and maximum at set times' : 'Change the instance count at set times'}, e.g. none at night and on weekends. The entry whose time passed last is in force; deploys keep it.</p>
                           </div>
                           <button type="button" class="btn-ghost h-7 shrink-0 text-[12px]" id="s{s.key}-schadd" onclick={() => s.sched.push({ key: ++seq, cron: s.sched.length ? '0 7 * * 1-5' : '0 20 * * 1-5', off: !s.sched.length, count: Math.max(+s.count, 1), min: +s.as.min || 1, max: +s.as.max || 2 })}><Icon name="plus" class="size-3" />Entry</button>
@@ -2010,7 +2020,7 @@
                     {/if}
                     {#if !s.volumes.length}
                       <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
-                        <p class="text-[13.5px] font-medium">New versions</p>
+                        <p class="text-[13.5px] font-medium">New versions<HelpLink key="svc.deploy" class="-my-1 ml-0.5" /></p>
                         <div class="mt-2 flex flex-wrap gap-1.5" id="s{s.key}-strat" tabindex="-1" role="radiogroup" aria-label="Deploy strategy of {s.name || 'the service'}">
                           {#each strategies as st (st.key)}
                             <button type="button" role="radio" aria-checked={s.dep.strategy === st.key}
@@ -2023,7 +2033,7 @@
                           {#if err(`s${i}.dep`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.dep`)}</p>{/if}
                           <div class="mt-3 grid gap-4 sm:grid-cols-3">
                             {#if s.web && !s.tcp}
-                              <Field label="Traffic to the new version" id="s{s.key}-dw" hint="Until promoted; change it live on the app's page.">
+                              <Field label="Traffic to the new version" id="s{s.key}-dw" hint="Share of the requests the new version gets until it is promoted; 0 = only requests with the canary header or cookie. Change it live on the app's page.">
                                 <Stepper id="s{s.key}-dw" bind:value={s.dep.weight} min={0} max={100} step={5} suffix="%" />
                               </Field>
                             {/if}
@@ -2043,8 +2053,8 @@
                           <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
                             <Toggle id="s{s.key}-vf" bind:checked={s.vf.on} label="Verify after deploy" />
                             <div class="min-w-0 flex-1">
-                              <label for="s{s.key}-vf" class="text-[13px] font-medium">Verify after deploy</label>
-                              <p class="mt-0.5 text-[12px] text-muted">Once a new version is healthy, flotila requests a path on every new instance for a while. Failed rounds in a row roll the app back to its previous config.</p>
+                              <label for="s{s.key}-vf" class="text-[13px] font-medium">Verify after deploy</label><HelpLink key="svc.verify" class="-my-1 ml-0.5" />
+                              <p class="mt-0.5 text-[12px] text-muted">Once a new version passes its health checks, flotila requests a path on every new instance, at the interval and for the time set below. Too many failed rounds in a row roll the app back to the settings of the previous deploy (or only notify).</p>
                               {#if s.vf.on}
                                 {#if err(`s${i}.vf`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.vf`)}</p>{/if}
                                 <div class="mt-3 grid gap-3 sm:grid-cols-3">
@@ -2074,7 +2084,7 @@
                       {@const targets = depTargets(s)}
                       {@const more = appOptions(s)}
                       <div id="s{s.key}-after" tabindex="-1" class="sm:col-span-2">
-                        <p class="mb-1 text-[13px] font-medium">Start after <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                        <p class="mb-1 text-[13px] font-medium">Start after <span class="text-[11.5px] font-normal text-faint">optional</span><HelpLink key="svc.startOrder" class="-my-1 ml-0.5" /></p>
                         <p class="mb-2 text-[12px] text-muted">Each instance waits for these before it starts, up to the start timeout: this app's services, other apps' services of this environment (<span class="mono">app.service</span>) and linked databases. Only services with a port register to be waited for.</p>
                         <div class="flex flex-wrap gap-2">
                           {#each targets as t (t.key)}
@@ -2108,7 +2118,7 @@
                       <div class="flex items-start gap-3">
                         <Toggle id="s{s.key}-sd" bind:checked={s.sd.on} label="Graceful shutdown" />
                         <div class="min-w-0">
-                          <label for="s{s.key}-sd" class="text-[13px] font-medium">Graceful shutdown</label>
+                          <label for="s{s.key}-sd" class="text-[13px] font-medium">Graceful shutdown</label><HelpLink key="svc.shutdown" class="-my-1 ml-0.5" />
                           <p class="mt-0.5 text-[12px] text-muted">When an instance stops it leaves the edge, waits the delay, gets the signal and is killed after the timeout. For workers that finish their job and servers that drain requests.</p>
                         </div>
                       </div>
@@ -2134,7 +2144,7 @@
                     <div class="flex items-start gap-3 sm:col-span-2">
                       <Toggle id="s{s.key}-hc" bind:checked={s.hc.on} label="Custom health check" />
                       <div class="min-w-0 flex-1">
-                        <label for="s{s.key}-hc" class="text-[13px] font-medium">Custom health check</label>
+                        <label for="s{s.key}-hc" class="text-[13px] font-medium">Custom health check</label><HelpLink key="svc.health" class="-my-1 ml-0.5" />
                         <p class="mt-0.5 text-[12px] text-muted">{s.web ? (s.tcp ? (portSet(s.tcp_port) ? 'Instead of a TCP connect' : 'UDP has no check by default (healthy while running)') : 'Instead of a GET on the health path') : 'A worker has none by default'}: HTTP with headers, TCP, gRPC health or a command in the container. The edge routes only to instances that pass, and a deploy waits for them.</p>
                         {#if s.hc.on}
                           {#if err(`s${i}.hc`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hc`)}</p>{/if}
@@ -2167,11 +2177,11 @@
                                 {#each ['1s', '2s', '3s', '5s', '10s', '30s'].concat(['1s', '2s', '3s', '5s', '10s', '30s'].includes(s.hc.timeout) ? [] : [s.hc.timeout]) as d (d)}<option value={d}>{d}</option>{/each}
                               </select>
                             </Field>
-                            <Field label="Restart after" id="s{s.key}-hcf" optional hint="Failed checks in a row. Empty = only out of rotation.">
+                            <Field label="Restart after" id="s{s.key}-hcf" optional hint="Failed checks in a row before the instance is restarted. Empty = never restarted: it only leaves the edge's rotation until it passes again.">
                               <input id="s{s.key}-hcf" class="input mono" inputmode="numeric" bind:value={s.hc.failures} placeholder="3" autocomplete="off" />
                             </Field>
                             {#if s.hc.failures !== ''}
-                              <Field label="Grace" id="s{s.key}-hcgr" hint="After a start, failures do not count for this long.">
+                              <Field label="Grace" id="s{s.key}-hcgr" hint="After a start or restart, failed checks do not count for this long (slow boots).">
                                 <select id="s{s.key}-hcgr" class="input" bind:value={s.hc.grace}>
                                   <option value="">30s (default)</option>
                                   {#each ['0s', '10s', '1m', '2m', '5m', '10m'].concat(['', '0s', '10s', '1m', '2m', '5m', '10m'].includes(s.hc.grace) ? [] : [s.hc.grace]) as d (d)}<option value={d}>{d}</option>{/each}
@@ -2185,7 +2195,7 @@
                     <div class="flex items-start gap-3 sm:col-span-2">
                       <Toggle id="s{s.key}-mx" bind:checked={s.mx.on} label="Prometheus metrics" />
                       <div class="min-w-0 flex-1">
-                        <label for="s{s.key}-mx" class="text-[13px] font-medium">Prometheus metrics</label>
+                        <label for="s{s.key}-mx" class="text-[13px] font-medium">Prometheus metrics</label><HelpLink key="svc.metrics" class="-my-1 ml-0.5" />
                         <p class="mt-0.5 text-[12px] text-muted">The cluster's Prometheus scrapes the service's metrics endpoint; chart them and alert on them on the Metrics tab. Needs the Autoscaler and metrics component.</p>
                         {#if s.mx.on}
                           {#if err(`s${i}.mx`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mx`)}</p>{/if}
@@ -2207,7 +2217,7 @@
                       <div class="flex items-start gap-3 sm:col-span-2">
                         <Toggle id="s{s.key}-slo" bind:checked={s.slo.on} label="Service level objectives" />
                         <div class="min-w-0 flex-1">
-                          <label for="s{s.key}-slo" class="text-[13px] font-medium">Service level objectives</label>
+                          <label for="s{s.key}-slo" class="text-[13px] font-medium">Service level objectives</label><HelpLink key="svc.slo" class="-my-1 ml-0.5" />
                           <p class="mt-0.5 text-[12px] text-muted">Measured at the edge on the service's domains. The error budget is what the objective leaves; the SLO alerts fire when it burns too fast. Shown on the Metrics tab.</p>
                           {#if s.slo.on}
                             {#if err(`s${i}.slo`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.slo`)}</p>{/if}
@@ -2409,7 +2419,7 @@
                     </div>
                     </FormGroup>
                     <FormGroup {...gp(s, i, 'placement')} bind:open={s.grp.placement}>
-                    <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
+                    <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Required: only nodes of this pool. Preferred: this pool while it has room, else the default pool. Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
                       <div class="flex gap-2">
                         <select id="s{s.key}-pool" class="input min-w-0 flex-1" bind:value={s.pl.pool}>
                           <option value="">default</option>
@@ -2424,7 +2434,7 @@
                         {/if}
                       </div>
                     </Field>
-                    <Field label="Spread instances" id="s{s.key}-spr" hint="Over nodes by default; or over a node meta key such as zone.">
+                    <Field label="Spread instances" id="s{s.key}-spr" hint="Instances go to different nodes by default, so one node going down takes few of them; or across the values of a node meta key such as zone.">
                       <select id="s{s.key}-spr" class="input" bind:value={s.pl.spread}>
                         <option value="">across nodes</option>
                         <option value="zone">across zones (meta zone)</option>
@@ -2445,7 +2455,10 @@
       <section id="sec-cron" class="scroll-mt-20" aria-labelledby="h-cron">
         <div class="flex items-end justify-between gap-3">
           <div>
-            <h2 id="h-cron" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Cron jobs</h2>
+            <div>
+              <h2 id="h-cron" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Cron jobs</h2>
+              <HelpLink class="ml-1" key="app.cron" />
+            </div>
             <p class="mt-1 text-[13px] text-muted">Commands on a schedule, with this app's image, variables and databases. A failed run is not retried.</p>
           </div>
           <button type="button" id="f-cronadd" class="btn-outline shrink-0" onclick={() => cron.push(cronRow({ name: cron.some((c) => c.name === 'cleanup') ? '' : 'cleanup' }))}><Icon name="plus" class="size-3.5" />Add cron job</button>
@@ -2503,7 +2516,10 @@
 
       <!-- Databases -->
       <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
-        <h2 id="h-dbs" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Databases and services</h2>
+        <div>
+          <h2 id="h-dbs" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Databases and services</h2>
+          <HelpLink class="ml-1" key="app.databases" />
+        </div>
         <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
         <div class="mt-4 space-y-2">
           {#each envDbs as d (d.id)}
@@ -2618,7 +2634,10 @@
 
       <!-- Env -->
       <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
-        <h2 id="h-env" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Environment variables</h2>
+        <div>
+          <h2 id="h-env" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Environment variables</h2>
+          <HelpLink class="ml-1" key="app.env" />
+        </div>
         <p class="mt-1 text-[13px] text-muted">Stored encrypted in the cluster, never in the app's deploy settings. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, another app's address inside the cluster: <code class="mono">{'http://${{api.HOSTPORT}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
         {#if groupsAvail.length || envGroups.length}
           <div class="mt-4">
@@ -2684,7 +2703,10 @@
 
       <!-- Backup -->
       <section id="sec-backup" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-bk">
-        <h2 id="h-bk" tabindex="-1" class="text-[16px] font-semibold focus:outline-none">Backup</h2>
+        <div>
+          <h2 id="h-bk" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Backup</h2>
+          <HelpLink class="ml-1" key="app.backup" />
+        </div>
         <p class="mt-1 text-[13px] text-muted">The services' volumes, or data outside flotila. Databases created in flotila have their own backups.</p>
         <div class="mt-4">
           <Choice label="What to back up" bind:value={backup.kind} options={[

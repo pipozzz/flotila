@@ -3,6 +3,7 @@
   // first, followed live (after=) and paged back (before=).
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import AuditStreams from '../components/AuditStreams.svelte'
   import { api } from '../lib/api.js'
@@ -88,7 +89,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Events</h1>
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">Events</h1>
+        <HelpLink class="ml-1" key="page.events" />
+      </div>
       <p class="mt-1 text-[13.5px] text-muted">
         Deploys, builds, rollouts, alerts and every change made through the API, as they were recorded. New ones appear on their own.
         {#if can.admin()}Send them to your own systems with a project's <span class="text-ink">webhooks</span> (project settings), or all of them to a SIEM or a bucket with audit log streaming below.{/if}

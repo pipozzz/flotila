@@ -6,6 +6,7 @@
   // its trace ID. Filters live in the URL, like the Logs page.
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
@@ -106,7 +107,10 @@
     {/if}
   </nav>
   <div class="mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">{traceId ? 'Trace' : 'Traces'}</h1>
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">{traceId ? 'Trace' : 'Traces'}</h1>
+      <HelpLink class="ml-1" key="page.traces" />
+    </div>
     <p class="mt-1 text-[13.5px] text-muted">
       {#if traceId}<span class="mono">{traceId}</span>{:else}Requests through your apps, from the OpenTelemetry spans they send. Newest first.{/if}
     </p>

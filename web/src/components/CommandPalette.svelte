@@ -21,6 +21,7 @@
   import { settingsPages } from '../lib/projectSettings.js'
   import { showWhatsNew } from '../lib/whatsnew.svelte.js'
   import { pins, isPinned, togglePin, recents, remember, forgetRecent, reloadRecent, pinUrl, pinLabel } from '../lib/pins.svelte.js'
+  import { docsUrl } from '../lib/help.js'
 
   let { open = $bindable(false), onlogout } = $props()
   let q = $state('')
@@ -48,6 +49,41 @@
     }, 150)
     return () => clearTimeout(t)
   })
+
+  // The docs index (titles, headings, first sentences of docs/guide and
+  // docs/reference, built with the UI: web/docs-index.js), loaded the
+  // first time the palette opens; results open flotila.dev in a new tab.
+  // Without it (a failed chunk) the palette works as before.
+  let docs = $state([])
+  let docsAsked = false
+  function loadDocs() {
+    if (docsAsked) return
+    docsAsked = true
+    import('virtual:docs-index').then((m) => { docs = m.default ?? [] }).catch(() => {})
+  }
+  function docResults(query) {
+    if (query.length < 2 || !docs.length) return []
+    const words = query.split(/\s+/).filter(Boolean)
+    const rank = (text, ctx) => {
+      const s = score(text, query)
+      if (s > 10) return s
+      const hay = `${ctx} ${text}`.toLowerCase()
+      return words.length > 1 && words.every((w) => hay.includes(w)) ? 25 : 0
+    }
+    const out = []
+    for (const p of docs) {
+      const ps = rank(p.t, '')
+      if (ps) out.push({ s: ps + 5, title: p.t, sub: p.s || 'flotila.dev', doc: p.p })
+      for (const [id, text] of p.h) {
+        const hs = rank(text, p.t)
+        if (hs) out.push({ s: hs, title: text, sub: p.t, doc: `${p.p}#${id}` })
+      }
+    }
+    return out.sort((a, b) => b.s - a.s).slice(0, 6).map((d) => ({
+      group: 'Docs', icon: 'help', title: d.title, sub: `flotila.dev · ${d.sub}`,
+      run: () => window.open(docsUrl(d.doc), '_blank', 'noopener'),
+    }))
+  }
 
   // Recent items (newest first, per browser) and pins (per user, on the
   // server): lib/pins.svelte.js, shared with the sidebar.
@@ -367,7 +403,7 @@
     return j === query.length ? 10 : 0
   }
 
-  const tail = ['Quick actions', 'Go to', 'Create', 'Actions']
+  const tail = ['Quick actions', 'Go to', 'Docs', 'Create', 'Actions']
   // Pinned items as palette entries (the page they open).
   const envOf = (p) => fleet.projects.find((x) => x.name === p)?.environments?.[0]
   const pinTypes = { log_search: { icon: 'logs' }, dashboard: { icon: 'chart' } }
@@ -389,7 +425,7 @@
       const local = pages.map((it) => ({ it, s: score(it.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
       const perGroup = {}
       list = [...here, ...pinned.filter((it) => score(it.title, query) > 0), ...found.map((r) => entity(r)), ...actionsFor(found),
-        ...local.filter(({ it }) => (perGroup[it.group] = (perGroup[it.group] ?? 0) + 1) <= 8).map((x) => x.it)]
+        ...local.filter(({ it }) => (perGroup[it.group] = (perGroup[it.group] ?? 0) + 1) <= 8).map((x) => x.it), ...docResults(query)]
     }
     // One block per group: this page's actions first, result groups in the
     // order of their best match (the server ranks), then actions and pages.
@@ -416,7 +452,7 @@
       opener = a instanceof HTMLElement && a !== document.body ? a : null
       openedAt = location.hash
       wasOpen = true
-      q = ''; reloadRecent(); queueMicrotask(() => input?.focus())
+      q = ''; reloadRecent(); loadDocs(); queueMicrotask(() => input?.focus())
     } else if (wasOpen) { wasOpen = false; ctxOnly = false; restoreFocus() }
   })
   function restoreFocus() {
@@ -485,7 +521,7 @@
       <div class="flex items-center gap-3 border-b border-line px-4">
         <span class="text-faint"><Icon name="search" class="size-[18px]" /></span>
         {#if ctxOnly}<button type="button" tabindex="-1" class="chip shrink-0 !text-accent" title="Search everything (Backspace)" onclick={() => { ctxOnly = false; input?.focus() }}>{context[0]?.group}<Icon name="x" class="size-3" /></button>{/if}
-        <input bind:this={input} bind:value={q} onkeydown={key} placeholder={ctxOnly ? 'Actions for this page…' : 'Search apps, databases, domains, projects, checks or actions…'} maxlength="100"
+        <input bind:this={input} bind:value={q} onkeydown={key} placeholder={ctxOnly ? 'Actions for this page…' : 'Search apps, databases, domains, checks, actions or docs…'} maxlength="100"
           class="h-14 flex-1 bg-transparent text-[16px] text-ink placeholder:text-faint focus:outline-none"
           role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={results.length ? `cmdk-${active}` : undefined} aria-autocomplete="list" />
         {#if searching}<span class="text-[11px] text-faint" aria-live="polite">searching…</span>{/if}

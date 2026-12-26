@@ -5,6 +5,7 @@
   import { tick, untrack } from 'svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import PinButton from '../components/PinButton.svelte'
   import Health from '../components/Health.svelte'
   import Pips from '../components/Pips.svelte'
@@ -135,6 +136,7 @@
       </nav>
       <div class="mt-1.5 flex items-center gap-2">
         <h1 class="text-[28px] font-semibold leading-tight tracking-tight">{project.name}</h1>
+        <HelpLink key="page.environment" />
         <PinButton type="environment" id="{project.name}/{env}" title={env} label="environment {project.name}/{env}" />
       </div>
       {#if project.description}<p class="mt-1 text-muted">{project.description}</p>{/if}

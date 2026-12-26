@@ -6,6 +6,7 @@
   // warnings, edit the resulting flotila.yaml, then plan and apply it.
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Copy from '../components/Copy.svelte'
   import Field from '../components/form/Field.svelte'
   import { api } from '../lib/api.js'
@@ -274,7 +275,10 @@ spec:
     {#if proj && proj.environments.includes(env)}<a href={href.env(project, env)} class="hover:text-ink">{project} / {env}</a><Icon name="chevron" class="size-3 text-faint" />{/if}
     <span class="text-ink">{source.title}</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">{source.title}</h1>
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">{source.title}</h1>
+    <HelpLink class="ml-1" key={`import.${from}`} />
+  </div>
   {#if from === 'heroku'}
     <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a Heroku app's <span class="mono">Procfile</span> and <span class="mono">app.json</span> into a <span class="mono">flotila.yaml</span> for one environment: one app built from the repository with Railpack, a service per process type (<span class="mono">release</span> becomes the release command), Heroku Postgres and Redis add-ons linked databases. Nothing changes until you plan and apply the result.</p>
   {:else if from === 'kubernetes'}

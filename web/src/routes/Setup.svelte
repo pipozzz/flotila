@@ -8,6 +8,7 @@
   import ErrorState from '../components/ErrorState.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import PasswordStrength from '../components/PasswordStrength.svelte'
   import { strength } from '../lib/password.js'
   import Field from '../components/form/Field.svelte'
@@ -202,7 +203,10 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Setup</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Set up flotila</h1>
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">Set up flotila</h1>
+    <HelpLink class="ml-1" key="page.setup" />
+  </div>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Your admin account and a first app running in a few minutes, then a short checklist that makes the cluster safe to rely on. Each step can be skipped and done later; this page and the checklist on the overview remember where you are.</p>
 
   {#if setup.error && !st}

@@ -3,6 +3,7 @@
   // installing, changing and removing the optional ones; the build
   // registry's storage and login.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -71,7 +72,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Components</span>
   </nav>
   <div class="mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Components</h1>
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Components</h1>
+      <HelpLink class="ml-1" key="page.components" />
+    </div>
     <p class="mt-1 text-[13.5px] text-muted">flotila's own jobs in Nomad: the control plane, the edge and the optional services behind logs, metrics, builds and backups of the cluster state.</p>
   </div>
   {#if error && list}<ErrorState {error} retry={load} what="the components" compact class="mt-4" />{/if}

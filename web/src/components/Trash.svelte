@@ -6,6 +6,7 @@
   // back (domains and edge ports re-checked), Purge removes it for good.
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
   import { can, refresh } from '../lib/data.svelte.js'
@@ -60,7 +61,10 @@
   <div class="flex flex-wrap items-start gap-4">
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-bad/10 text-bad"><Icon name="rotate" class="size-5" /></span>
     <div class="min-w-0 flex-1">
-      <h2 id="h-trash" class="text-[15px] font-semibold">Trash</h2>
+      <div>
+        <h2 id="h-trash" class="inline text-[15px] font-semibold">Trash</h2>
+        <HelpLink class="ml-1" key="card.trash" />
+      </div>
       <p class="mt-0.5 text-[13px] text-muted">A deleted app or database stays here, stopped, with its env, files, volumes and backups, until it is purged. Restore brings it back as it was; its domains and edge ports must still be free.</p>
     </div>
     <form class="flex items-end gap-2" onsubmit={saveDays} novalidate>

@@ -2,6 +2,7 @@
   // Own account: who am I, appearance, change password, on-call contact methods,
   // personal notifications, personal API tokens, the API's description.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
   import Copy from '../components/Copy.svelte'
@@ -64,7 +65,10 @@
     <div class="relative flex flex-wrap items-center gap-4">
       <span class="flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-info text-[22px] font-semibold text-accent-ink shadow-pop">{me.name[0]?.toUpperCase()}</span>
       <div class="min-w-0 flex-1">
-        <h1 class="text-[22px] font-semibold tracking-tight">{me.name}</h1>
+        <div>
+          <h1 class="inline text-[22px] font-semibold tracking-tight">{me.name}</h1>
+          <HelpLink class="ml-1" key="page.account" />
+        </div>
         <p class="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-muted">
           <span class="chip"><Icon name={role?.icon ?? 'users'} class="size-3" />{role?.title ?? me.role}</span>
           {#if me.via === 'root'}<span>Install token: full access, no account</span>

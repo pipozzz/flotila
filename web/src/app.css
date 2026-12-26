@@ -135,6 +135,12 @@
       transition-shadow focus:border-accent focus:outline-none aria-[invalid=true]:border-bad;
     &:focus { box-shadow: 0 0 0 4px rgb(var(--glow) / .15); }
   }
+/* The "?" link of contextual help (HelpLink.svelte): a 24 px target, quiet
+   until hovered or focused. */
+@utility help-link {
+    @apply inline-flex size-6 shrink-0 items-center justify-center rounded-full align-middle text-faint transition-colors
+      hover:bg-surface-2 hover:text-accent focus-visible:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
+  }
 @layer components {
   /* Dotted harbour chart behind the environment canvas. */
   .dotgrid {

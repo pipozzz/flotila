@@ -2,6 +2,7 @@
   import { plural } from '../lib/plural.js'
   // Notification channels (admin): where failures, alerts (and optionally successes) go.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -157,7 +158,10 @@
   </nav>
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
-      <h1 class="text-[26px] font-semibold tracking-tight">Notifications</h1>
+      <div>
+        <h1 class="inline text-[26px] font-semibold tracking-tight">Notifications</h1>
+        <HelpLink class="ml-1" key="page.notifications" />
+      </div>
       <p class="mt-1 text-[13.5px] text-muted">Tell a chat, an inbox, a pager or a webhook when a deploy, build or backup fails. Checked about every 20 seconds.</p>
     </div>
     <button type="button" class="btn-primary" onclick={openNew} disabled={!data}><Icon name="plus" class="size-3.5" />Add channel</button>

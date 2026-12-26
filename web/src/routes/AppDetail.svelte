@@ -1,6 +1,7 @@
 <script>
   import { plural } from '../lib/plural.js'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import PinButton from '../components/PinButton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Health from '../components/Health.svelte'
@@ -314,6 +315,7 @@
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-3">
             <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{sum?.name ?? ids.name}</h1>
+            <HelpLink key="page.app" />
             {#if sum}<Health health={appHealth(sum)} size="lg" />{/if}
             <PinButton type="app" {id} title={sum?.name ?? ids.name} label="app {sum?.name ?? ids.name}" />
           </div>

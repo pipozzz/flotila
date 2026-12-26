@@ -4,6 +4,7 @@
   // backups taken before each migration, with restore (to go back to an
   // older release after an upgrade); GitHub connections; registry credentials; edge DNS.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -64,7 +65,10 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">System</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">System</h1>
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">System</h1>
+    <HelpLink class="ml-1" key="page.system" />
+  </div>
   <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The flotila release this replica runs and the format of the data it keeps in Nomad. An upgrade migrates the data once, after backing it up; reads keep working during it.</p>
 
   {#if !info}

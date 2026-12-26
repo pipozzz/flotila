@@ -4,6 +4,7 @@
   // (applies the change as it was asked for), reject, or withdraw your own.
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import { api } from '../lib/api.js'
   import { session, can, refresh } from '../lib/data.svelte.js'
@@ -76,7 +77,10 @@
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Approvals</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Approvals</h1>
+  <div class="mt-3">
+    <h1 class="inline text-[26px] font-semibold tracking-tight">Approvals</h1>
+    <HelpLink class="ml-1" key="page.approvals" />
+  </div>
   <p class="mt-1 max-w-3xl text-[13.5px] text-muted">
     Changes deployers asked for in protected environments. Approving one applies it exactly as it was asked for; a pending change expires after 7 days.
     Project admins (and the environment's approvers team) decide; nobody approves their own change. An environment can require two or three approvals from different people:

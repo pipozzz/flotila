@@ -753,6 +753,37 @@ the browser's local storage; "Clear recent items" forgets them).
 The same search is `flotila open TERM` in the [CLI](/guide/cli#open-in-the-browser) and
 the `search` tool of the [MCP endpoint](/guide/mcp).
 
+### Help and docs search
+
+A small **?** beside a page's title, a card's heading or a form
+section opens the matching page of these docs on flotila.dev in a new
+tab (its accessible name is "Help: *topic*"). Every folded group of a
+service in the app form has one (autoscaling, deploy, health, runtime,
+volumes, placement), and the trickiest settings inside have their own
+beside the label: scheduled scaling, new versions (canary and
+blue-green), verification, start order, graceful shutdown, a custom
+health check, metrics and SLOs.
+
+The places and their docs addresses are one table,
+`web/src/lib/help.js`, drawn by `HelpLink.svelte` (a form section takes
+the key as `help`). The UI build checks every entry against `docs/`:
+the page must exist and the anchor must be one of its headings, slugged
+the way VitePress makes them (a custom `{#id}` wins, a repeated heading
+gets `-1`), and every key a Svelte file names must be in the table. Renaming a docs heading that the UI links to therefore fails the
+UI build; change the table with it. `node --test test/ui/help.test.mjs`
+runs the same checks on their own.
+
+The command palette also searches the docs: typing two or more letters
+lists up to six matching page titles and headings under **Docs**, and
+Enter opens the page at that heading on flotila.dev in a new tab. The
+index (each page's title, first sentence and its second- and third-level
+headings, about 45 KB) is generated from `docs/guide` and
+`docs/reference` at UI build time (`web/docs-index.js`, the virtual
+module `virtual:docs-index`) and loaded as its own chunk the first time
+the palette opens. Nothing of it is stored in the repository; a build of
+`web/` without `docs/` next to it gets an empty index, and the palette
+works as before without it.
+
 ### Actions for the page you are on
 
 On an app, a database, an environment or a project page the palette

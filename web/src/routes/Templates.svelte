@@ -3,6 +3,7 @@
   // admins add, edit and delete their own (built-ins and registry ones are
   // read-only) and manage the registries.
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Modal from '../components/Modal.svelte'
@@ -116,7 +117,10 @@
 <div class="mx-auto max-w-5xl">
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
-      <h1 class="text-[28px] font-semibold leading-tight tracking-tight">Templates</h1>
+      <div>
+        <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">Templates</h1>
+        <HelpLink class="ml-1" key="page.templates" />
+      </div>
       <p class="mt-1 max-w-2xl text-muted">An app with its database in one step. Start one from an environment with <b class="font-medium text-ink">From template</b>, or here.</p>
     </div>
     {#if can.admin()}<button type="button" class="btn-primary" onclick={() => openNew()}><Icon name="plus" class="size-3.5" />New template</button>{/if}

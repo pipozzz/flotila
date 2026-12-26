@@ -3,6 +3,7 @@
   // (a link's role) and those the project's admin made by hand (a BI
   // tool, a person), whose password is shown once at create and rotate.
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Modal from './Modal.svelte'
   import Copy from './Copy.svelte'
   import { api } from '../lib/api.js'
@@ -64,7 +65,10 @@
 
 {#if v?.supported}
   <section class="card p-5" aria-labelledby="h-dbu">
-    <h2 id="h-dbu" class="text-[14px] font-semibold">Database users</h2>
+    <div>
+      <h2 id="h-dbu" class="inline text-[14px] font-semibold">Database users</h2>
+      <HelpLink class="ml-1" key="db.users" />
+    </div>
 
     <h3 class="mt-3 text-[12.5px] font-medium text-muted">Per app</h3>
     {#if links.length}

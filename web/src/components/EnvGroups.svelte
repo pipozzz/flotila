@@ -6,6 +6,7 @@
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
+  import HelpLink from './HelpLink.svelte'
   import Modal from './Modal.svelte'
   import ShowAsCode from './ShowAsCode.svelte'
   import Field from './form/Field.svelte'
@@ -111,7 +112,10 @@
 <section class="card mt-6 overflow-hidden" aria-labelledby="h-eg">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
     <div class="mr-auto max-w-2xl">
-      <h2 id="h-eg" class="text-[15px] font-semibold">Env groups</h2>
+      <div>
+        <h2 id="h-eg" class="inline text-[15px] font-semibold">Env groups</h2>
+        <HelpLink class="ml-1" key="card.envGroups" />
+      </div>
       <p class="text-[12.5px] text-muted">Variables shared by apps: set a secret once, apps take the group by name. An environment's own group wins over one for every environment. Values may reference other apps and databases: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>.</p>
     </div>
     <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />New group</button>

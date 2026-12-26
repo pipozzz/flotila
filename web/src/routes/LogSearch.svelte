@@ -11,6 +11,7 @@
   // the same lines later.
   import { tick } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
@@ -183,7 +184,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Logs</span>
   </nav>
   <div class="mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Logs</h1>
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Logs</h1>
+      <HelpLink class="ml-1" key="page.logs" />
+    </div>
     <p class="mt-1 text-[13.5px] text-muted">Output of every app and database, kept after their instances are gone. Newest first.</p>
   </div>
 

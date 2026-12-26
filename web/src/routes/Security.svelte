@@ -2,6 +2,7 @@
   // Image vulnerabilities of every app the user sees (from the last Trivy
   // scan of its image), and the scanning settings (admins change them).
   import Icon from '../components/Icon.svelte'
+  import HelpLink from '../components/HelpLink.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import Field from '../components/form/Field.svelte'
@@ -80,7 +81,10 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Security</span>
   </nav>
   <div class="mt-3">
-    <h1 class="text-[26px] font-semibold tracking-tight">Security</h1>
+    <div>
+      <h1 class="inline text-[26px] font-semibold tracking-tight">Security</h1>
+      <HelpLink class="ml-1" key="page.security" />
+    </div>
     <p class="mt-1 text-[13.5px] text-muted">Known vulnerabilities in the images the apps run, from Trivy scans in the cluster. Images are scanned when they are new and again every day; a new critical vulnerability sends a <span class="mono">vulnerabilities_found</span> notification.</p>
   </div>
   {#if error && scans}<ErrorState {error} retry={load} what="the scans" compact class="mt-4" />{/if}
