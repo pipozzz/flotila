@@ -27582,6 +27582,53 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Errorf("edge geo: %v", g)
 		}
 	})
+
+	run("postgres index advice", func(t *testing.T) {
+		// A table read by sequential scans filtering two columns: the
+		// advice names an index on them, and drops it once one exists.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itidx", map[string]any{"environments": []string{"prod"}})
+		id := "itidx--prod--pg"
+		defer root.call("DELETE", "/api/projects/itidx", nil)
+		defer root.call("DELETE", "/api/dbs/"+id, nil)
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		waitHealthy(t, root, "dbs", id, 0)
+		psql := func(sql string) (string, error) {
+			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
+		}
+		if _, err := psql("CREATE TABLE orders (id int PRIMARY KEY, customer_id int, status text); INSERT INTO orders SELECT g, g % 1000, CASE WHEN g % 2 = 0 THEN 'paid' ELSE 'open' END FROM generate_series(1, 20000) g; ANALYZE orders"); err != nil {
+			t.Fatal(err)
+		}
+		root.must(404, "GET", "/api/dbs/itidx--prod--nope/insights/indexes/advice", nil)
+		advice := func(want bool) map[string]any {
+			var v map[string]any
+			for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(2 * time.Second) {
+				for range 3 {
+					psql("SELECT * FROM orders WHERE customer_id = 7 AND status = 'paid'")
+				}
+				v = root.must(200, "GET", "/api/dbs/"+id+"/insights/indexes/advice", nil).(map[string]any)
+				found := false
+				for _, s := range v["suggestions"].([]any) {
+					found = found || strings.Contains(fmt.Sprint(get(s, "statement")), "ON public.orders (customer_id, status)")
+				}
+				if found == want {
+					return v
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("advice (want %v): %v", want, v)
+				}
+			}
+		}
+		v := advice(true)
+		if v["statements"] != true || v["generic_plans"] != true {
+			t.Fatalf("advice %v", v)
+		}
+		if _, err := psql("CREATE INDEX orders_cs ON orders (status, customer_id)"); err != nil {
+			t.Fatal(err)
+		}
+		advice(false)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

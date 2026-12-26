@@ -18,6 +18,7 @@ flotila db schema shop/production/main orders            # columns, indexes, for
 | Section | For |
 | --- | --- |
 | [Query insights](#query-insights) | postgres: slowest and most frequent queries, largest tables, unused indexes, connections |
+| [Index advice](#index-advice) | postgres: indexes the heaviest queries could use |
 | [MySQL and MariaDB insights](#mysql-and-mariadb-insights) | statement digests, tables, unused and redundant indexes, processes |
 | [Redis insights](#redis-insights) | memory, hit rate, clients, slow log, the [key browser](#key-browser) and the [memory limit](#memory-limit) |
 | [MongoDB insights](#mongodb-insights) | server status, collections and indexes, operations, slow queries |
@@ -59,6 +60,40 @@ also measured every minute for alerts (`db_connections`,
 `db_long_transaction`, `db_replication_lag`) and shown in the **Health**
 card on the database's overview: see
 [Database health](/guide/notifications#database-health).
+
+## Index advice
+
+Under the query insights, the **Index advice** card suggests indexes
+that the heaviest queries are missing. flotila takes the 15 statements of
+`pg_stat_statements` with the most total time, asks postgres for their
+plans (`EXPLAIN`, never `ANALYZE`: nothing runs; as the console's
+read-only role in a read-only transaction; `SELECT` and `WITH` only) and
+looks for sequential scans with a filter:
+
+- Columns compared with a value by `=` (or `= ANY`) come first, then one
+  column compared by `<`, `>`, `<=` or `>=`; at most three columns.
+- Tables under 1,000 rows and scans expected to return more than a fifth
+  of the table are left out: reading the table is as fast there.
+- A suggestion an existing btree index already starts with is dropped
+  (partial and expression indexes do not count).
+
+Each suggestion shows the table, the columns, the
+`CREATE INDEX CONCURRENTLY IF NOT EXISTS …` statement to copy, why (the
+scan seen, the table's sequential scans since postgres's table statistics
+were last reset)
+and the queries it would help, the ones taking the most time first.
+Below them, the tables that sequential scans read the most rows from.
+
+It is a heuristic: check the plan with [Explain](#explain) after creating
+an index, and **Reset statistics** (the query statistics) to see the
+queries' new times. `CREATE INDEX
+CONCURRENTLY` does not block writes but cannot run inside a transaction;
+run it from your migrations or `flotila db connect`.
+
+Normalized statements have parameters (`$1`) instead of values; postgres 16
+and newer plan them with `GENERIC_PLAN`, older versions skip them. The
+statistics need **Query insights** on. The API is
+`GET /api/dbs/{id}/insights/indexes/advice` (deployer).
 
 ## MySQL and MariaDB insights
 

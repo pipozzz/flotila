@@ -29,6 +29,7 @@
   import Insights from '../components/Insights.svelte'
   import RedisInsights from '../components/RedisInsights.svelte'
   import PgMaintenance from '../components/PgMaintenance.svelte'
+  import IndexAdvice from '../components/IndexAdvice.svelte'
   import PgExtensions from '../components/PgExtensions.svelte'
   import DbParams from '../components/DbParams.svelte'
   import MySQLInsights from '../components/MySQLInsights.svelte'
@@ -330,6 +331,7 @@
     {:else if tab === 'insights'}
       <div class="grid gap-4">
         <Insights {id} enabled={!!detail?.db?.insights} />
+        {#if (sum?.kind ?? detail?.db?.kind) === 'postgres'}<IndexAdvice {id} />{/if}
         <PgMaintenance {id} />
       </div>
     {:else if tab === 'backups' && !k.noBackup}

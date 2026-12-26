@@ -400,6 +400,7 @@ export const api = {
   },
   // Insights (postgres, mysql/mariadb, redis, mongodb): query statistics, tables, indexes, connections.
   dbInsights: (id) => req('GET', `/api/dbs/${enc(id)}/insights`),
+  dbIndexAdvice: (id) => req('GET', `/api/dbs/${enc(id)}/insights/indexes/advice`),
   resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),
   // Redis: the biggest keys of a database number, a sample within a time budget.
   redisKeys: (id, db = 0) => req('GET', `/api/dbs/${enc(id)}/insights/keys?db=${db}`),
