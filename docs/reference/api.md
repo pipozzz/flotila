@@ -1896,7 +1896,8 @@ GET    /api/apps/{id}/errors?status=open  the app's error groups from central lo
                                  "last_seen","count","hourly":[168 counts, oldest first],
                                  "first_deploy"?:{"seq","job_version","image"},"status",
                                  "status_by"?,"status_at"?,"new_at","regression"?,
-                                 "regressions"?,"new","logs_url","trace_url"?}],"counts":
+                                 "regressions"?,"source"?:"sdk","frames"?,"release"?,"new",
+                                 "logs_url","trace_url"?}],"counts":
                                  {"open","resolved","ignored"},"max"}; status open
                                  (default), resolved, ignored or all; no samples here (scope
                                  logs). See [Error tracking](/guide/logs#error-tracking)
@@ -1906,6 +1907,21 @@ GET    /api/apps/{id}/errors/{group}  one group with its latest occurrence ("sam
 POST   /api/apps/{id}/errors/{group}  {"action":"resolve|ignore|reopen"} (deployer): a
                                  resolved group seen again opens as a regression and raises
                                  error_new; an ignored one raises nothing
+GET    /api/apps/{id}/sentry   the app's Sentry DSN key: {"enabled","key"?:{"app",
+                                 "project_id","created","by","hint"},"endpoint"}; never the
+                                 key. See [Sentry SDKs](/guide/logs#sentry-sdks)
+POST   /api/apps/{id}/sentry   make or rotate the DSN key (project admin) → {"dsn","key"}:
+                                 the DSN (https://<key>@<flotila>/api/sentry/<project id>)
+                                 is shown once; the old key stops working, the project ID
+                                 stays
+DELETE /api/apps/{id}/sentry   revoke the DSN key (project admin)
+POST   /api/sentry/api/{id}/envelope/  Sentry SDK envelopes, no sign-in: the DSN key in
+                                 X-Sentry-Auth (sentry_key=) or ?sentry_key=; gzip or
+                                 deflate; 5 MiB an envelope, 1 MiB an event (larger
+                                 events dropped); rate limited per key (class auth); event
+                                 items with an exception go into the app's error groups
+                                 (source sdk), other items are dropped → {"id"}; 401
+                                 unknown key, 413 too large, 415 encoding, 429
 GET    /api/apps/{id}/metrics/custom/names  the app's own metrics: {"names":[…] (series of the
                                  last day; up and scrape_* left out),"targets":[{"service",
                                  "instance","up"}],"services":[services with metrics]}; 503

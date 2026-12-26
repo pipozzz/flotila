@@ -34,12 +34,18 @@ const (
 
 // ErrorGroup is one kind of error of one service of an app.
 type ErrorGroup struct {
-	ID        string    `json:"id"` // the fingerprint
-	App       string    `json:"app"`
-	Service   string    `json:"service"`
-	Type      string    `json:"type,omitempty"`
-	Title     string    `json:"title"`             // masked
-	Culprit   string    `json:"culprit,omitempty"` // the top frame
+	ID      string `json:"id"` // the fingerprint
+	App     string `json:"app"`
+	Service string `json:"service"`
+	Type    string `json:"type,omitempty"`
+	Title   string `json:"title"`             // masked
+	Culprit string `json:"culprit,omitempty"` // the top frame
+	// Source: "" (central logs) or "sdk" (Sentry SDK events, sentry.go).
+	Source string `json:"source,omitempty"`
+	// Frames: an SDK group's top app frames (file:line in function),
+	// innermost first, and the latest event's release.
+	Frames    []string  `json:"frames,omitempty"`
+	Release   string    `json:"release,omitempty"`
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	Count     int64     `json:"count"`

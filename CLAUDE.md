@@ -2304,6 +2304,22 @@ digest line "New errors"; `GET /api/apps/{id}/errors[/{group}]` (scope logs),
 `AppErrors.svelte` (hidden without `features.logs`), `flotila errors`, MCP
 `app_errors`; `server/errors.go`, `store/errorgroups.go`,
 docs/guide/logs.md#error-tracking).
+Sentry SDK events into error groups (#869: one DSN key per app made,
+rotated (project ID kept) or revoked by the project's admin via
+`GET/POST/DELETE /api/apps/{id}/sentry`, kept by its sha256 in
+`flotila/sentry-keys/<hash>`, the DSN `https://<key>@<flotila>/api/sentry/<id>`
+shown once; `POST /api/sentry/api/{id}/envelope/` without sign-in (key from
+`X-Sentry-Auth`/`Authorization` or `?sentry_key=`, gzip/deflate, 5 MiB an
+envelope, 1 MiB an event, `s.open` then a per-key `auth` bucket, open
+under `adminOpenPaths`); `internal/sentry` parses envelopes and reads only
+exceptions, frames, release, environment and trace ID (user, request,
+breadcrumbs, tags, vars never), messages scrubbed of emails/IPs; event items
+with an exception keyed by the SDK's `fingerprint` (`{{ default }}`) or type +
+top 3 in-app frames as `errAgg`s with `source: "sdk"` through
+`mergeErrorAggs` (counted at receipt, evicting only SDK groups); groups' `source`/`frames`/`release`; new groups into
+`flotila/error-tracking-sdk` (CAS) for `error_new`; Errors tab always shown,
+`SentryDsn.svelte` card; `server/sentry.go`, `store/sentrykeys.go`,
+docs/guide/logs.md#sentry-sdks).
 backup anomalies (#825: backups print restic's `--json` summary after
 `render.BackupStatsMark` (`render.StatsBackup`, primary repository only);
 a loop every minute under a lease records each finished run of a backup

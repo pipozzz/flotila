@@ -335,6 +335,9 @@ export const api = {
   appErrors: (id, status = 'open') => req('GET', `/api/apps/${enc(id)}/errors?status=${enc(status)}`),
   appError: (id, group) => req('GET', `/api/apps/${enc(id)}/errors/${enc(group)}`),
   appErrorAction: (id, group, action) => req('POST', `/api/apps/${enc(id)}/errors/${enc(group)}`, { action }),
+  sentryKey: (id) => req('GET', `/api/apps/${enc(id)}/sentry`),
+  sentryKeyMake: (id) => req('POST', `/api/apps/${enc(id)}/sentry`),
+  sentryKeyRevoke: (id) => req('DELETE', `/api/apps/${enc(id)}/sentry`),
   // Why the latest deploy (or job version) failed or is stuck: {version,
   // status, kind, service, reason, hint, logs}; kind empty when all is well.
   appProgress: (id) => req('GET', `/api/apps/${enc(id)}/progress`),

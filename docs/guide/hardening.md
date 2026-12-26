@@ -256,7 +256,7 @@ The edge answers `403` to everyone else. These paths stay open from
 anywhere, since they are called by other systems and each carries its own
 secret: `/hooks/*` (deploy hooks, registry, GitHub/GitLab/Gitea webhooks,
 inbound alerts), `/ping/*` (heartbeats), `/badge/*`, `/status/*` (status
-pages), `/oncall/ical/*`, `/ack/*`, `/api/scim/*` and `/healthz`. Some
+pages), `/oncall/ical/*`, `/ack/*`, `/api/scim/*`, `/api/sentry/*` and `/healthz`. Some
 things go through the restricted UI and need the same access: CI deploys
 (`flotila deploy` from a runner, `POST /api/auth/ci-token`), the CLI, the
 sign-in step of [edge sign-in](/guide/edge) and of private status pages

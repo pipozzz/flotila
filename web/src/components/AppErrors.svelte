@@ -4,11 +4,14 @@
   // frames, with errors per hour over 7 days (deploys marked), new and
   // regression badges; a row opens its latest occurrence with links to
   // the log search and the trace; deployers resolve, ignore or reopen.
+  // Groups from Sentry SDK events (source sdk) show their top frames; the
+  // DSN card below makes the key they send with.
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import EmptyState from './EmptyState.svelte'
   import HelpLink from './HelpLink.svelte'
   import ShareButton from './ShareButton.svelte'
+  import SentryDsn from './SentryDsn.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -96,12 +99,12 @@
 
 {#if error}<ErrorState {error} retry={load} what="the error groups" compact={!!res} class="mb-4" />{/if}
 {#if res && !res.available}
-  <p class="card mb-4 px-4 py-3 text-[13px] text-muted">Error tracking reads central logs, which are not running: {res.reason}</p>
+  <p class="card mb-4 px-4 py-3 text-[13px] text-muted">Errors from the logs need central logs, which are not running: {res.reason}. Exceptions a Sentry SDK sends (below) are grouped all the same.</p>
 {/if}
 {#if !res}
   {#if !error}<Skeleton rows={4} />{/if}
 {:else if !res.groups.length}
-  <EmptyState icon="check" title={status === 'open' ? 'No open errors' : 'No error groups'} text="Errors the app prints (stack traces of Go, Python, Node, Java, Ruby and PHP, error lines) are grouped here by kind, with how often they happen." doc="/guide/logs#error-tracking" />
+  <EmptyState icon="check" title={status === 'open' ? 'No open errors' : 'No error groups'} text="Errors the app prints (stack traces of Go, Python, Node, Java, Ruby and PHP, error lines) and exceptions its Sentry SDK sends are grouped here by kind, with how often they happen." doc="/guide/logs#error-tracking" />
 {:else}
   <ul class="card divide-y divide-line overflow-hidden">
     {#each res.groups as g (g.id)}
@@ -114,7 +117,7 @@
               {#if g.status !== 'open'}<span class="chip !text-[11px]">{g.status}</span>{/if}
             </p>
             <p class="mt-0.5 text-[12px] text-muted">
-              <span class="mono">{g.service}</span>{#if g.culprit} · at <span class="mono">{g.culprit}</span>{/if}
+              {#if g.source === 'sdk'}<span class="chip !text-[11px]" title="From a Sentry SDK">sdk</span>{:else}<span class="mono">{g.service}</span>{/if}{#if g.culprit} · at <span class="mono">{g.culprit}</span>{/if}
               · last {ago(g.last_seen)} · first {ago(g.first_seen)}{#if g.first_deploy}{' '}(deploy #{g.first_deploy.seq}){/if}
             </p>
           </button>
@@ -130,6 +133,12 @@
             {:else if !detail}<Skeleton rows={2} />
             {:else}
               <p class="mb-2 text-[12px] text-muted">Latest occurrence {new Date(detail.sample_time).toLocaleString()}{#if detail.sample_alloc} · instance <span class="mono">{detail.sample_alloc}</span>{/if} · {detail.count} in all{#if detail.regressions} · came back {detail.regressions}×{/if}{#if detail.status_by} · {detail.status} by {detail.status_by}{/if}</p>
+              {#if detail.frames?.length}
+                <ol class="mb-2 text-[12px]" aria-label="Top frames, innermost first">
+                  {#each detail.frames as f}<li class="mono break-all">{f}</li>{/each}
+                </ol>
+              {/if}
+              {#if detail.release}<p class="mb-2 text-[12px] text-muted">Release <span class="mono">{detail.release}</span></p>{/if}
               <pre class="mono max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-surface p-3 text-[12px]">{detail.sample}</pre>
               <div class="mt-3 flex flex-wrap items-center gap-2">
                 <a class="btn-outline h-7 px-2.5 text-[12.5px]" href={detail.logs_url}>Search the logs</a>
@@ -151,3 +160,5 @@
   </ul>
   {#if res.groups.length && res.counts}<p class="mt-2 text-[12px] text-faint">At most {res.max} groups an app; the one seen longest ago makes room for a new one.</p>{/if}
 {/if}
+
+<SentryDsn {id} />

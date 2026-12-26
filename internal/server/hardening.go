@@ -56,7 +56,7 @@ const (
 // adminOpenPaths: flotila's routes that stay reachable from anywhere under
 // an admin allowlist (each checks a secret of its own). The edge template
 // lists the same prefixes (deploy/jobs/edge.nomad.hcl, TestEdgeAdminAllow).
-var adminOpenPaths = []string{"/hooks/*", "/ping/*", "/badge/*", "/status/*", "/oncall/ical/*", "/ack/*", "/api/scim/*", "/healthz"}
+var adminOpenPaths = []string{"/hooks/*", "/ping/*", "/badge/*", "/status/*", "/oncall/ical/*", "/ack/*", "/api/scim/*", "/api/sentry/*", "/healthz"}
 
 type hardeningCache struct {
 	mu     sync.Mutex

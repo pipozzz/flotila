@@ -764,6 +764,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/errors", s.need(V, s.getAppErrors))          // error groups from central logs (errors.go)
 	mux.HandleFunc("GET /api/apps/{name}/errors/{group}", s.need(V, s.getAppError))   // one error group with its latest sample
 	mux.HandleFunc("POST /api/apps/{name}/errors/{group}", s.need(D, s.postAppError)) // resolve, ignore or reopen an error group
+	mux.HandleFunc("GET /api/apps/{name}/sentry", s.need(V, s.getSentryKey))          // the app's Sentry DSN key: facts, never the key (sentry.go)
+	mux.HandleFunc("POST /api/apps/{name}/sentry", s.need(A, s.postSentryKey))        // make or rotate the DSN key; the DSN is shown once
+	mux.HandleFunc("DELETE /api/apps/{name}/sentry", s.need(A, s.deleteSentryKey))    // revoke the DSN key
+	mux.HandleFunc("POST /api/sentry/api/{id}/envelope/", s.open(s.sentryEnvelope))   // Sentry SDK envelopes, no sign-in (the DSN key; rate limited per key)
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom", s.need(V, s.appMetricCharts))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/names", s.need(V, s.appMetricNames))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/labels", s.need(V, s.appMetricLabels))
@@ -1801,6 +1805,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteErrorGroups(name)                // error groups (errors.go)
+	s.store.DeleteSentryKeys(name, "")             // its Sentry DSN key (sentry.go)
 	s.store.DeleteDeployHooks(name)
 	s.store.DeleteSecretLeaks(name)    // printed secrets' keys (masksecrets.go)
 	s.store.DeleteTemplateOrigin(name) // the template it came from (templateupdates.go)

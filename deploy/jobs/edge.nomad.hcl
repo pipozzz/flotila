@@ -664,14 +664,14 @@ job "flotila-edge" {
         {{- if and (eq $svc "flotila") $adminAllow }}
               # flotila's own UI and API (ADMIN_ALLOW, server/hardening.go):
               # only from these addresses. Hooks, pings, badges, status
-              # pages, calendar feeds, acknowledgement links and SCIM carry
-              # their own secret and stay open. A value that is not a list
+              # pages, calendar feeds, acknowledgement links, SCIM and Sentry
+              # SDK events carry their own secret and stay open. A value that is not a list
               # of addresses (a hand edit) closes the rest to everyone.
               @flotila_admin{{ $i }} {
         {{- if $adminAllow | regexMatch "^(private_ranges|[0-9A-Fa-f:.]+(/[0-9]{1,3})?( [0-9A-Fa-f:.]+(/[0-9]{1,3})?)*)$" }}
                 not client_ip {{ $adminAllow }}
         {{- end }}
-                not path /hooks/* /ping/* /badge/* /status/* /oncall/ical/* /ack/* /api/scim/* /healthz
+                not path /hooks/* /ping/* /badge/* /status/* /oncall/ical/* /ack/* /api/scim/* /api/sentry/* /healthz
               }
               respond @flotila_admin{{ $i }} "forbidden" 403
         {{- end }}

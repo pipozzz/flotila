@@ -2798,9 +2798,29 @@ function errorsFor(id) {
       sample_time: at(1.5), sample_alloc: '1c7d22e4', logs_url: logs('runtime error', 'worker') },
     { id: '5e6f708192a3b4c5', app: id, service: 'web', title: 'ERROR redis: connection pool timeout', first_seen: at(160), last_seen: at(30), count: 9, hourly: hourly(1.1, 3),
       status: 'ignored', status_by: 'peter', status_at: at(29), new_at: at(160), new: false, sample: 'ERROR redis: connection pool timeout', sample_time: at(30), sample_alloc: '8f2a91c0', logs_url: logs('redis', 'web') },
+    { id: '7c8d9e0f1a2b3c4d', app: id, service: '', source: 'sdk', type: 'ValueError', title: 'ValueError: invalid coupon code for <email>', culprit: 'shop.cart in apply_coupon',
+      frames: ['shop/cart.py:88 in apply_coupon', 'shop/views.py:42 in checkout'], release: 'shop@1.5.0',
+      first_seen: at(20), last_seen: at(0.5), count: 14, hourly: hourly(0.9, 20), status: 'open', new_at: at(20), new: false,
+      sample: "ValueError: invalid coupon code for <email>\n  at shop/cart.py:88 in apply_coupon\n  at shop/views.py:42 in checkout\n  at django/core/handlers/base.py:197 in _get_response\n(release shop@1.5.0, environment production)",
+      sample_time: at(0.5), logs_url: logs('ValueError', '') },
   ]
   return (errorsMock[id] = list)
 }
+// The app's Sentry DSN key (GET/POST/DELETE /api/apps/{id}/sentry):
+// on for the first app asked, the DSN shown once on a rotation.
+const sentryMock = {}
+function sentryMockRoute(id, method) {
+  if (!(id in sentryMock)) sentryMock[id] = Object.keys(sentryMock).length ? null : { app: id, project_id: '1873204415', created: new Date(Date.now() - 9 * 86400e3).toISOString(), by: 'peter', hint: '4f1c9a' }
+  const endpoint = location.origin + '/api/sentry'
+  if (method === 'POST') {
+    const key = Array.from({ length: 32 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
+    sentryMock[id] = { app: id, project_id: sentryMock[id]?.project_id ?? '1873204415', created: new Date().toISOString(), by: 'peter', hint: key.slice(0, 6) }
+    return { dsn: `${location.protocol}//${key}@${location.host}/api/sentry/${sentryMock[id].project_id}`, key: sentryMock[id] }
+  }
+  if (method === 'DELETE') { sentryMock[id] = null; return { enabled: false } }
+  return { enabled: !!sentryMock[id], endpoint, ...(sentryMock[id] ? { key: sentryMock[id] } : {}) }
+}
+
 function errorsMockRoute(id, group, method, body, q) {
   const list = errorsFor(id)
   if (!group) {
@@ -4796,7 +4816,7 @@ const adminRuleView = () => {
 const hardening = {
   root_token: 'full', admin_allow: ['203.0.113.0/24'], admin_domain: 'admin.example.com', edge_enforces: true,
   your_address: '198.51.100.23', dev: false,
-  open_paths: ['/hooks/*', '/ping/*', '/badge/*', '/status/*', '/oncall/ical/*', '/ack/*', '/api/scim/*', '/healthz'],
+  open_paths: ['/hooks/*', '/ping/*', '/badge/*', '/status/*', '/oncall/ical/*', '/ack/*', '/api/scim/*', '/api/sentry/*', '/healthz'],
   outbound_private: ['checks'], outbound_classes: ['webhooks', 'checks', 'contacts', 'gitops', 'log_drains'],
   public_shares: false,
 }
@@ -7584,6 +7604,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/activity$/))) return activityMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/errors(?:\/([0-9a-f]{16}))?$/))) return errorsMockRoute(decodeURIComponent(m[1]), m[2], method, body, url.searchParams)
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/sentry$/))) return sentryMockRoute(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {

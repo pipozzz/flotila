@@ -27582,6 +27582,76 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Errorf("edge geo: %v", g)
 		}
 	})
+
+	run("sentry-ingest", func(t *testing.T) {
+		// A Sentry SDK's envelope lands in the app's error groups (source
+		// sdk) with the DSN key a project admin made; rotate and revoke
+		// stop the old key; viewers never see the key.
+		root.t = t
+		const pr = "itsentry"
+		id := pr + "--prod--api"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		if v := root.must(200, "GET", "/api/apps/"+id+"/sentry", nil); get(v, "enabled") != false {
+			t.Fatalf("before: %v", v)
+		}
+		made := root.must(200, "POST", "/api/apps/"+id+"/sentry", nil)
+		u, err := url.Parse(fmt.Sprint(get(made, "dsn")))
+		if err != nil || u.User == nil || !strings.Contains(u.Path, "/api/sentry/") {
+			t.Fatalf("dsn %v", made)
+		}
+		key, pid := u.User.Username(), path.Base(u.Path)
+		if v := root.must(200, "GET", "/api/apps/"+id+"/sentry", nil); get(v, "enabled") != true || strings.Contains(fmt.Sprint(v), key) {
+			t.Fatalf("after: %v", v)
+		}
+		ev := `{"event_id":"0123456789abcdef0123456789abcdef","platform":"node","user":{"ip_address":"198.51.100.7"},` +
+			`"exception":{"values":[{"type":"TypeError","value":"x is undefined","stacktrace":{"frames":[` +
+			`{"filename":"/app/src/cart.js","function":"total","lineno":12,"in_app":true}]}}]}}`
+		env := `{"event_id":"0123456789abcdef0123456789abcdef"}` + "\n" + `{"type":"event"}` + "\n" + ev + "\n"
+		post := func(k string) int {
+			req, _ := http.NewRequest("POST", root.base+"/api/sentry/api/"+pid+"/envelope/", strings.NewReader(env))
+			req.Header.Set("X-Sentry-Auth", "Sentry sentry_version=7, sentry_key="+k)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			return res.StatusCode
+		}
+		if c := post(key); c != 200 {
+			t.Fatalf("ingest: %d", c)
+		}
+		var g any
+		for deadline := time.Now().Add(30 * time.Second); g == nil; time.Sleep(time.Second) {
+			for _, x := range get(root.must(200, "GET", "/api/apps/"+id+"/errors", nil), "groups").([]any) {
+				if get(x, "source") == "sdk" {
+					g = x
+				}
+			}
+			if g == nil && time.Now().After(deadline) {
+				t.Fatal("no sdk group")
+			}
+		}
+		if get(g, "title") != "TypeError: x is undefined" || get(g, "culprit") != "src/cart.js in total" || get(g, "new") != true {
+			t.Fatalf("group %v", g)
+		}
+		one := root.must(200, "GET", "/api/apps/"+id+"/errors/"+get(g, "id").(string), nil)
+		if sm := fmt.Sprint(get(one, "sample")); !strings.Contains(sm, "src/cart.js:12 in total") || strings.Contains(sm, "198.51.100.7") {
+			t.Fatalf("sample %v", one)
+		}
+		root.must(200, "POST", "/api/apps/"+id+"/sentry", nil) // rotate
+		if c := post(key); c != 401 {
+			t.Fatalf("old key after a rotation: %d", c)
+		}
+		root.must(200, "DELETE", "/api/apps/"+id+"/sentry", nil)
+		if v := root.must(200, "GET", "/api/apps/"+id+"/sentry", nil); get(v, "enabled") != false {
+			t.Fatalf("revoked: %v", v)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

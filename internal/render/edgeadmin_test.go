@@ -16,7 +16,7 @@ func TestEdgeAdminAllow(t *testing.T) {
 	shop := pathApp(t, "front", app.Service{Name: "web", Domains: []string{"shop.example.com"}})
 	edgeInsts(t, cat, shop, "10.0.0.1")
 	cat.add("flotila", edgeInst{Address: "10.0.0.9", Port: 8080, Status: "passing", Tags: []string{"flotila", "flotila.domain=admin.example.com"}})
-	open := "not path /hooks/* /ping/* /badge/* /status/* /oncall/ical/* /ack/* /api/scim/* /healthz"
+	open := "not path /hooks/* /ping/* /badge/* /status/* /oncall/ical/* /ack/* /api/scim/* /api/sentry/* /healthz"
 
 	// Unset: no rule anywhere.
 	if out := renderEdge(t, cat, map[string]string{}); strings.Contains(out, "@flotila_admin") {

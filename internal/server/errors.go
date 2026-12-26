@@ -89,6 +89,11 @@ type errAgg struct {
 	n           int64
 	hours       map[int64]int64
 	latest      *errtrack.Event
+	// source "sdk": the group came from Sentry SDK events (sentry.go),
+	// with the latest event's frames and release.
+	source  string
+	frames  []string
+	release string
 }
 
 func (s *Server) errorsOnce(ctx context.Context, now time.Time) error {
@@ -237,7 +242,12 @@ func aggregateErrors(events []*errtrack.Event) map[string]*errAgg {
 // most frequent first. Groups the app has are merged first; a new group
 // past the cap makes room by evicting one this run did not see.
 func (s *Server) trackAppErrors(id string, events []*errtrack.Event, now time.Time) []*store.ErrorGroup {
-	aggs := aggregateErrors(events)
+	return s.mergeErrorAggs(id, aggregateErrors(events), now)
+}
+
+// mergeErrorAggs merges aggregates into the app's groups (see
+// trackAppErrors).
+func (s *Server) mergeErrorAggs(id string, aggs map[string]*errAgg, now time.Time) []*store.ErrorGroup {
 	if len(aggs) == 0 {
 		return nil
 	}
@@ -272,7 +282,7 @@ func (s *Server) trackAppErrors(id string, events []*errtrack.Event, now time.Ti
 	for _, fp := range fps {
 		ag := aggs[fp]
 		if !have[fp] && len(have) >= store.ErrorGroupsMax {
-			victim := s.errorVictim(id, aggs)
+			victim := s.errorVictim(id, aggs, ag.source == "sdk")
 			if victim == "" {
 				continue
 			}
@@ -305,15 +315,17 @@ func (s *Server) trackAppErrors(id string, events []*errtrack.Event, now time.Ti
 
 // errorVictim is the group to evict for a new one: not one this run saw,
 // resolved ones first, then open, then ignored, each the one seen longest
-// ago ("" when none can go).
-func (s *Server) errorVictim(id string, seen map[string]*errAgg) string {
+// ago ("" when none can go). sdkOnly: only groups from SDK events may go
+// (a DSN key is public in a browser app; its events never push out the
+// groups from the logs).
+func (s *Server) errorVictim(id string, seen map[string]*errAgg, sdkOnly bool) string {
 	gs, err := s.store.AppErrorGroups(id)
 	if err != nil {
 		return ""
 	}
 	for _, status := range []string{"resolved", "open", "ignored"} {
 		for i := len(gs) - 1; i >= 0; i-- { // oldest last seen last
-			if g := gs[i]; g.Status == status && seen[g.ID] == nil {
+			if g := gs[i]; g.Status == status && seen[g.ID] == nil && (!sdkOnly || g.Source == "sdk") {
 				return g.ID
 			}
 		}
@@ -327,7 +339,7 @@ func (s *Server) errorVictim(id string, seen map[string]*errAgg) string {
 func mergeErrorGroup(old *store.ErrorGroup, appID, fp string, ag *errAgg, mask func(string) string, now time.Time) (g *store.ErrorGroup, became bool) {
 	if old == nil {
 		g = &store.ErrorGroup{ID: fp, App: appID, Service: ag.service, Type: ag.sum.Type, Title: mask(ag.sum.Title()),
-			Culprit: ag.sum.Culprit(), FirstSeen: ag.first, Status: "open", NewAt: ag.first}
+			Culprit: ag.sum.Culprit(), FirstSeen: ag.first, Status: "open", NewAt: ag.first, Source: ag.source}
 		became = true
 	} else {
 		c := *old
@@ -356,6 +368,12 @@ func mergeErrorGroup(old *store.ErrorGroup, appID, fp string, ag *errAgg, mask f
 		g.LastSeen = ag.last
 		if e := ag.latest; e != nil {
 			g.Sample, g.SampleTime, g.SampleAlloc, g.SampleTrace = mask(e.Text()), e.Time, e.Alloc, e.TraceID
+		}
+		if ag.source != "" {
+			g.Frames, g.Release = make([]string, len(ag.frames)), mask(ag.release)
+			for i, f := range ag.frames {
+				g.Frames[i] = mask(f)
+			}
 		}
 	}
 	return g, became
@@ -577,8 +595,12 @@ func (s *Server) errorObservations(now time.Time) ([]observation, error) {
 	if err != nil {
 		return nil, err
 	}
+	recent := pruneRecent(st.Recent, now)
+	if sdk, err := s.store.SDKErrorRecent(false); err == nil { // made new by SDK events (sentry.go)
+		recent = append(recent, pruneRecent(sdk, now)...)
+	}
 	var out []observation
-	for _, rc := range pruneRecent(st.Recent, now) {
+	for _, rc := range recent {
 		g, err := s.store.GetErrorGroup(rc.App, rc.Group)
 		if err != nil {
 			return nil, err
@@ -591,7 +613,11 @@ func (s *Server) errorObservations(now time.Time) ([]observation, error) {
 		if g.Regression {
 			what = "error came back"
 		}
-		detail := fmt.Sprintf("%s in %s/%s/%s service %s: %s", what, p, e, n, g.Service, g.Title)
+		where := "service " + g.Service
+		if g.Source == "sdk" {
+			where = "(Sentry SDK)"
+		}
+		detail := fmt.Sprintf("%s in %s/%s/%s %s: %s", what, p, e, n, where, g.Title)
 		if g.Culprit != "" {
 			detail += " (at " + g.Culprit + ")"
 		}

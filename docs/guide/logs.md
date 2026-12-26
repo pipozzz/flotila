@@ -249,9 +249,68 @@ flotila errors show 3f9c0a1b2c3d4e5f
 flotila errors resolve 3f9c0a1b2c3d4e5f
 ```
 
-The MCP tool `app_errors` lists them for an agent. Error tracking needs
-central logs: without them the tab is left out and the API says why.
+The MCP tool `app_errors` lists them for an agent. Error tracking of the
+logs needs central logs: without them the tab says why (groups from
+[Sentry SDKs](#sentry-sdks) still arrive).
 Reading the groups needs the `logs` [token scope](/guide/sign-in#token-scopes).
+
+### Sentry SDKs
+
+Apps that already use a [Sentry SDK](https://docs.sentry.io/platforms/)
+can send their exceptions to flotila instead: they land in the same error
+groups, marked `sdk`, with the top frames (`file:line in function`) and the
+release of the latest event.
+
+1. On the app's **Errors** tab, a project admin clicks **Make a DSN** in the
+   *Sentry SDKs* card. The DSN looks like
+   `https://<key>@flotila.example.com/api/sentry/1873204415` and is shown
+   **once**: flotila keeps only a hash of the key. Copy it.
+2. Give it to the SDK the usual way, for example `SENTRY_DSN` in the app's
+   [env](/guide/env) (`flotila env set SENTRY_DSN=…`), then redeploy.
+
+```python
+import os
+import sentry_sdk
+sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], release="shop@1.5.0",
+                # flotila reads gzip, not brotli (which sentry-python picks
+                # when the brotli package is installed)
+                _experiments={"transport_compression_algo": "gzip"})
+```
+
+**Rotate** makes a new key (the DSN's path stays, the old key is refused at
+once); **Revoke** turns it off. Both need the project's admin.
+
+What flotila does with an event:
+
+- SDKs post envelopes to `/api/sentry/api/<id>/envelope/` without signing
+  in: the key in `X-Sentry-Auth` or `?sentry_key=`, plain, gzip or deflate
+  (brotli is refused with 415),
+  at most 5 MiB an envelope and 1 MiB an event (larger events are dropped).
+  Requests are rate limited per key like other routes without sign-in
+  (class `auth`, [rate limits](/guide/sign-in#rate-limits)); an SDK
+  backs off on the 429.
+- Only `event` items **with an exception** count; messages, transactions,
+  sessions and attachments are accepted and dropped.
+- **Grouping**: the SDK's `fingerprint` when it sends one (`{{ default }}`
+  stands for the default), else the raised exception's type and its top
+  three app frames (`in_app`), without line numbers, like the groups from
+  the logs; frames without any marked in-app count as the app's.
+- **What is kept**: only the exceptions (type, message, frames), release,
+  environment and trace ID. User data, IP addresses, the request (URL
+  query, cookies, headers such as `Authorization`), breadcrumbs, tags,
+  extra data and frame variables are never read, so never stored. Email
+  and IP addresses in messages are replaced, and the sample is masked like
+  all output.
+- A new group or a regression raises `error_new` like one from the logs.
+  SDK events never push groups from the logs out of the 50 an app keeps:
+  a new SDK group replaces only an older SDK group (else it is not kept).
+
+SDK groups do not need central logs. Under an [admin
+allowlist](/guide/hardening#admin-ui-access) the ingest path stays open
+(the key is its secret), so browser SDKs can reach it.
+
+Left out for now: the legacy `/store/` endpoint, breadcrumbs and tags in
+the group, and adding `SENTRY_DSN` to the app's env automatically.
 
 ## How it works
 
