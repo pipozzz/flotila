@@ -129,6 +129,7 @@ var completions = map[string]*compSpec{
 	}},
 	"completion": {args: []string{"bash|zsh|fish"}},
 	"open":       {flags: "a=app logs metrics deploys activity site print", args: []string{"app"}},
+	"events":     {flags: "p=project type= name= field= n= before= diff json"},
 	"activity":   {flags: "a=app kinds=deploy|build|env|scale|restart|alert|incident|approval|cron|notes|other n= before= json", args: []string{"app"}},
 	"errors":     {flags: "a=app status=open|resolved|ignored|all json", args: []string{"show|resolve|ignore|reopen"}},
 	"image": {subs: map[string]*compSpec{

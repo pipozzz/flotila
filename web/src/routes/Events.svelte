@@ -6,6 +6,7 @@
   import HelpLink from '../components/HelpLink.svelte'
   import ErrorState from '../components/ErrorState.svelte'
   import AuditStreams from '../components/AuditStreams.svelte'
+  import AuditChanges from '../components/AuditChanges.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { fleet, can } from '../lib/data.svelte.js'
@@ -16,6 +17,8 @@
   let { query = {} } = $props()
   const project = $derived(query.project ?? '')
   const type = $derived(query.type ?? '')
+  const field = $derived(query.field ?? '') // audit events that changed a setting with this in its path
+  const name = $derived(query.name ?? '') // events about one app, database or record
 
   let events = $state(null)
   let older = $state(0) // cursor for before= (0: nothing older)
@@ -23,7 +26,10 @@
   let error = $state(null)
   let loadingOlder = $state(false)
   let fresh = $state(new Set()) // just arrived: highlighted
-  const filter = () => ({ ...(project ? { project } : {}), ...(type ? { type } : {}) })
+  const filter = () => ({ ...(project ? { project } : {}), ...(type ? { type } : {}), ...(field ? { field } : {}), ...(name ? { name } : {}) })
+  const filtered = $derived(!!(project || type || field || name))
+  let open = $state(new Set()) // audit events whose change set is shown
+  const toggle = (seq) => { const o = new Set(open); o.has(seq) ? o.delete(seq) : o.add(seq); open = o }
 
   async function load() {
     try {
@@ -145,7 +151,11 @@
         {/each}
       </select>
     </label>
-    {#if project || type}<button type="button" class="btn-ghost h-9 text-[12.5px]" onclick={() => go(href.events())}><Icon name="x" class="size-3.5" />Clear</button>{/if}
+    <label class="grid gap-1 text-[12px] text-muted">Changed setting
+      <input class="input mono h-9 w-48" placeholder="memory_mb" value={field} onchange={(e) => setFilter('field', e.currentTarget.value.trim())} />
+    </label>
+    {#if name}<span class="mono flex h-9 items-center gap-1 rounded-md bg-surface-2 px-2 text-[12.5px]">{short(name)}<button type="button" class="text-faint hover:text-ink" aria-label="Show every record" onclick={() => setFilter('name', '')}><Icon name="x" class="size-3" /></button></span>{/if}
+    {#if filtered}<button type="button" class="btn-ghost h-9 text-[12.5px]" onclick={() => go(href.events())}><Icon name="x" class="size-3.5" />Clear</button>{/if}
   </div>
 
   {#if error && events}<ErrorState {error} retry={load} what="the events" compact class="mt-4" />{/if}
@@ -172,6 +182,12 @@
               {/if}
             </p>
             {#if e.detail}<p class="mt-0.5 break-words text-[12.5px] text-muted">{e.detail}{e.rule ? ` · rule ${e.rule}` : ''}</p>{/if}
+            {#if e.changes?.length}
+              <button type="button" class="mt-1 flex items-center gap-1 text-[12px] font-medium text-accent hover:underline" aria-expanded={open.has(e.seq)} aria-controls="ch-{e.seq}" onclick={() => toggle(e.seq)}>
+                <Icon name="chevron" class="size-3 transition-transform {open.has(e.seq) ? 'rotate-90' : ''}" />{e.changes.length + (e.changes_more ?? 0)} {e.changes.length + (e.changes_more ?? 0) === 1 ? 'change' : 'changes'}
+              </button>
+              <div id="ch-{e.seq}" hidden={!open.has(e.seq)}><AuditChanges changes={e.changes} more={e.changes_more} class="mt-1.5 rounded-md bg-surface-2 px-2.5 py-2" /></div>
+            {/if}
           </div>
           <!-- On a phone: one line under the event, so its text gets the width. -->
           <div class="shrink-0 text-right text-[12px] text-faint max-sm:flex max-sm:basis-full max-sm:gap-2 max-sm:pl-10 max-sm:text-left">
@@ -182,9 +198,9 @@
       {:else}
         <li class="flex flex-col items-center gap-2 px-6 py-12 text-center">
           <span class="flex size-11 items-center justify-center rounded-xl bg-surface-2 text-muted"><Icon name="list" class="size-5" /></span>
-          <p class="text-[15px] font-medium">{project || type ? 'Nothing matches' : 'Nothing recorded yet'}</p>
-          <p class="max-w-sm text-[13px] text-muted">{project || type ? 'No event of this kind was recorded in this project. Clear the filters to see every event.' : 'Events show up here as deploys, builds and changes happen.'}</p>
-          {#if project || type}<button type="button" class="btn-outline mt-2" onclick={() => go(href.events())}><Icon name="x" class="size-3.5" />Clear the filters</button>{/if}
+          <p class="text-[15px] font-medium">{filtered ? 'Nothing matches' : 'Nothing recorded yet'}</p>
+          <p class="max-w-sm text-[13px] text-muted">{filtered ? 'No event of this kind was recorded in this project. Clear the filters to see every event.' : 'Events show up here as deploys, builds and changes happen.'}</p>
+          {#if filtered}<button type="button" class="btn-outline mt-2" onclick={() => go(href.events())}><Icon name="x" class="size-3.5" />Clear the filters</button>{/if}
         </li>
       {/each}
     {/if}

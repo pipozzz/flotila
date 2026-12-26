@@ -283,6 +283,15 @@ func activityEvent(e *store.Event, a *app.App, covered time.Time) (ActivityItem,
 			set("change", e.Method+" "+cmp.Or(rest, "/"), "")
 		}
 		it.Detail = ""
+		// The audit's change set (#827): the paths that changed.
+		it.ChangesMore = e.ChangesMore
+		for _, c := range e.Changes {
+			if len(it.Changes) < activityChanges {
+				it.Changes = append(it.Changes, c.Path)
+			} else {
+				it.ChangesMore++
+			}
+		}
 	default:
 		if slices.Contains(alertEvents, e.Type) {
 			set("alert", "Alert "+e.Type, "")

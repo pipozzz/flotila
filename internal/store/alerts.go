@@ -67,8 +67,13 @@ type LogMatch struct {
 	Window  int    `json:"window_seconds"`    // counted over this long, 60 to 86400
 }
 
-func (s *Store) GetAlertRule(name string) (*AlertRule, error) {
-	v, _, err := s.c.Variables().Peek(alertRulePrefix+name, Stale)
+func (s *Store) GetAlertRule(name string) (*AlertRule, error) { return s.getAlertRule(name, Stale) }
+
+// GetAlertRuleFresh is GetAlertRule from the leader.
+func (s *Store) GetAlertRuleFresh(name string) (*AlertRule, error) { return s.getAlertRule(name, nil) }
+
+func (s *Store) getAlertRule(name string, q *api.QueryOptions) (*AlertRule, error) {
+	v, _, err := s.c.Variables().Peek(alertRulePrefix+name, q)
 	if err != nil {
 		return nil, err
 	}

@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "errors": cmdErrors, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "errors": cmdErrors, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -336,6 +336,10 @@ const devUsage = `
                                                count, last 24 hours, new and regressions
   flotila errors show|resolve|ignore|reopen ID [-a APP]
                                                one group's latest occurrence; change its status
+  flotila events [-p P] [-type T] [-name ID] [-field PATH] [-n 50] [-before SEQ] [-diff] [-json]
+                                               the event log, newest first; -diff prints
+                                               what each write changed (secrets only as
+                                               changed)
   flotila top [-p P] [-e E] [-sort cpu|mem|restarts|name] [-n 2s] [-once] [-json]
                                                live CPU, memory, instances and restarts
                                                of services and databases against what

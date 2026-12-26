@@ -8120,13 +8120,24 @@ function restoreView(r) {
 const evLog = (() => {
   const out = []
   const add = (minsBack, e) => out.push({ time: new Date(Date.now() - minsBack * 6e4).toISOString(), ...e })
-  const audit = (m, user, method, path, status, project, name, detail = 'via session') => add(m, { type: 'audit', user, method, path, status, project, name, detail })
+  const audit = (m, user, method, path, status, project, name, detail = 'via session', changes) => add(m, { type: 'audit', user, method, path, status, project, name, detail, ...(changes ? { changes } : {}) })
   for (let d = 2; d >= 0; d--) {
     const b = d * 1440
-    audit(b + 700, 'peter', 'PATCH', '/api/apps/shop--staging--web', 200, 'shop', 'shop--staging--web')
+    audit(b + 700, 'peter', 'PATCH', '/api/apps/shop--staging--web', 200, 'shop', 'shop--staging--web', 'via session', [
+      { path: 'services[web].memory_mb', kind: 'changed', from: '256', to: '512' },
+      { path: 'env.STRIPE_KEY', kind: 'changed', to: '(changed)' },
+      { path: 'env.FEATURE_CHECKOUT', kind: 'added', to: '(set)' },
+    ])
     add(b + 698, { type: 'build_succeeded', project: 'shop', name: 'shop--staging--web', detail: 'build 20261212-101500-a1b2 of main' })
     add(b + 690, { type: 'deploy_succeeded', project: 'shop', name: 'shop--staging--web', detail: 'version 41 is live' })
-    audit(b + 520, 'eva', 'PUT', '/api/apps/shop--production--api', 200, 'shop', 'shop--production--api', 'via token')
+    audit(b + 520, 'eva', 'PUT', '/api/apps/shop--production--api', 200, 'shop', 'shop--production--api', 'via token', [
+      { path: 'image', kind: 'changed', from: 'ghcr.io/acme/api:2.3.0', to: 'ghcr.io/acme/api:2.4.0' },
+      { path: 'services[api].count', kind: 'changed', from: '2', to: '3' },
+    ])
+    audit(b + 500, 'peter', 'PUT', '/api/dbs/shop--production--orders', 200, 'shop', 'shop--production--orders', 'via session', [
+      { path: 'backup.schedule', kind: 'changed', from: '0 3 * * *', to: '0 */6 * * *' },
+      { path: 'memory_mb', kind: 'changed', from: '512', to: '1024' },
+    ])
     add(b + 515, { type: 'deploy_failed', project: 'shop', name: 'shop--production--api', detail: 'version 12: Failed due to unhealthy allocations - rolling back to job version 11' })
     add(b + 470, { type: 'crash_loop', project: 'analytics', name: 'analytics--production--plausible', detail: 'plausible restarted 4 times in 10 min', rule: 'crash_loop' })
     add(b + 440, { type: 'crash_loop', project: 'analytics', name: 'analytics--production--plausible', detail: 'plausible restarted 4 times in 10 min', rule: 'crash_loop', resolved: true })
@@ -8169,7 +8180,9 @@ function eventsMock(method, p, body, url) {
   if (p === '/api/events') {
     const types = q.get('type')?.split(',').filter(Boolean)
     const project = q.get('project')
-    const keep = (e) => (!project || e.project === project) && (!types || types.includes(e.type))
+    const field = q.get('field')?.toLowerCase(), name = q.get('name')
+    const keep = (e) => (!project || e.project === project) && (!types || types.includes(e.type)) && (!name || e.name === name) &&
+      (!field || (e.changes ?? []).some((c) => c.path.toLowerCase().includes(field)))
     const limit = +(q.get('limit') || 100)
     if (q.has('after') && notifyDemo && types?.includes('deploy_succeeded') && notifyDemoN++ % 2 === 1) {
       const kinds = [['build_succeeded', 'build 20261226-101500-ab12 of main'], ['deploy_succeeded', 'version 8 is healthy'], ['build_failed', 'build 20261226-102000-cd34 of main: npm ci exited 1'], ['deploy_failed', 'version 9 failed its checks and was rolled back (version 8): GET /healthz 500']]

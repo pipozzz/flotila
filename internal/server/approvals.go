@@ -827,8 +827,12 @@ func (s *Server) replay(r *http.Request, a *store.Approval, body string, h http.
 		req.SetPathValue(k, v)
 	}
 	rec := httptest.NewRecorder()
+	if s.mux != nil { // the route's pattern: what the change set reads (auditdiff.go)
+		_, req.Pattern = s.mux.Handler(req)
+	}
+	diff := s.beginAuditDiff(req)
 	h(rec, req)
-	s.audit(id.Name, a.Method, req, rec.Code, fmt.Sprintf("via %s, approval %s asked by %s, approved by %s", rid.Via, a.ID, a.RequestedBy, strings.Join(a.ApproverNames(), ", ")))
+	s.auditChanges(id.Name, a.Method, req, rec.Code, fmt.Sprintf("via %s, approval %s asked by %s, approved by %s", rid.Via, a.ID, a.RequestedBy, strings.Join(a.ApproverNames(), ", ")), diff.finish(s, req, rec.Code))
 	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 
