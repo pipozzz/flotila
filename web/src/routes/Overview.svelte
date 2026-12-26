@@ -56,6 +56,9 @@
   const tone = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-info', muted: 'bg-line-strong' }
   // Nothing here yet: a guide instead of 0/0 cards.
   const empty = $derived(fleet.projects.length === 0)
+  // Archived projects (server/archive.go) are listed apart, below.
+  const activeProjects = $derived(fleet.projects.filter((p) => !p.archived))
+  const archivedProjects = $derived(fleet.projects.filter((p) => p.archived))
   const cli = 'curl -fsSL https://flotila.dev/cli.sh | sh'
 </script>
 
@@ -139,7 +142,7 @@
       {#if can.admin()}<NewProject />{/if}
     </div>
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-      {#each fleet.projects as p, i (p.name)}
+      {#each activeProjects as p, i (p.name)}
         <article class="card animate-rise group flex flex-col p-0 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-pop" style="animation-delay:{120 + Math.min(i, 8) * 60}ms">
           <a href={href.env(p.name, p.environments[0])} class="flex items-start gap-3 p-4 pb-3">
             <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent/25 to-info/20 text-[15px] font-semibold uppercase text-accent ring-1 ring-inset ring-accent/25">{p.name[0]}</span>
@@ -168,6 +171,19 @@
         </article>
       {/each}
     </div>
+    {#if archivedProjects.length}
+      <details class="card mt-4 px-4 py-2" aria-label="Archived projects">
+        <summary class="cursor-pointer py-1 text-[13.5px] font-medium text-muted hover:text-ink"><Icon name="pause" class="mr-1.5 inline size-3.5" />Archived projects <span class="tabular-nums text-faint">{archivedProjects.length}</span></summary>
+        <ul class="mt-1 divide-y divide-line">
+          {#each archivedProjects as p (p.name)}
+            <li><a href={href.env(p.name, p.environments[0])} class="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2 text-[13px] hover:text-accent">
+              <span class="font-medium">{p.name}</span>
+              <span class="min-w-0 flex-1 truncate text-faint">archived {new Date(p.archived.at).toLocaleDateString()}{p.archived.by ? ` by ${p.archived.by}` : ''}{p.archived.reason ? ` · ${p.archived.reason}` : ''}</span>
+            </a></li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
   </section>
 
   <section aria-labelledby="h-attn" class="xl:sticky xl:top-20 xl:self-start">

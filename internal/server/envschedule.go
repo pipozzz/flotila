@@ -66,7 +66,7 @@ func (s *Server) envScheduleOnce(now time.Time) {
 	}
 	for _, rec := range recs {
 		p, err := s.store.GetProject(rec.Project)
-		if err != nil || !slices.Contains(p.Environments, rec.Environment) || p.ProtectionOf(rec.Environment) != nil {
+		if err != nil || !slices.Contains(p.Environments, rec.Environment) || p.ProtectionOf(rec.Environment) != nil || p.IsArchived() {
 			continue
 		}
 		if err := s.runEnvSchedule(rec, apps[rec.Project+"/"+rec.Environment], "", now); err != nil {

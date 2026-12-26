@@ -170,6 +170,7 @@ func main() {
 	go srv.Sleep(ctx, time.Minute)
 	go srv.Schedules(ctx, 30*time.Second)
 	go srv.EnvSchedules(ctx, 30*time.Second)
+	go srv.ProjectArchives(ctx, 15*time.Second)
 	go srv.Pipelines(ctx, 30*time.Second)
 	go srv.Webhooks(ctx, 5*time.Second)
 	go srv.AuditStream(ctx, 10*time.Second)

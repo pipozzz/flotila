@@ -636,7 +636,7 @@ func (s *Server) digestsOnce(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, p := range projects {
-		if p.Digest == nil {
+		if p.Digest == nil || p.IsArchived() { // an archived project sends none
 			continue
 		}
 		due := p.Digest.LastDue(now)

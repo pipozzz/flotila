@@ -89,7 +89,8 @@ func (s *Server) pause(id, by string, suspendCron bool, now time.Time) (*app.App
 }
 
 // pauseAs pauses an app and records the pause's origin ("" by hand,
-// app.PauseOriginSchedule by the environment's schedule).
+// app.PauseOriginSchedule by the environment's schedule,
+// app.PauseOriginArchive by archiving the project).
 func (s *Server) pauseAs(id, by, origin string, suspendCron bool, now time.Time) (*app.App, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
@@ -149,8 +150,9 @@ func (s *Server) resume(id, by string, now time.Time) (*app.App, error) {
 // errPausedByHand: a scheduled resume finds a pause someone made by hand.
 var errPausedByHand = errors.New("the app was paused by hand")
 
-// resumeAs resumes an app; with origin app.PauseOriginSchedule only a
-// pause the schedule made (errPausedByHand otherwise).
+// resumeAs resumes an app; with an origin (app.PauseOriginSchedule,
+// app.PauseOriginArchive) only a pause of that origin (errPausedByHand
+// otherwise).
 func (s *Server) resumeAs(id, by, origin string, now time.Time) (*app.App, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
@@ -161,8 +163,8 @@ func (s *Server) resumeAs(id, by, origin string, now time.Time) (*app.App, error
 	if !a.IsPaused() {
 		return nil, errNotPaused
 	}
-	if origin == app.PauseOriginSchedule && !a.PausedBySchedule() {
-		return nil, errPausedByHand
+	if origin != "" && a.Paused.Origin != origin {
+		return nil, errPausedByHand // a scheduled (or archive's) resume ends only its own pauses
 	}
 	old := *a
 	p := a.Paused
@@ -252,10 +254,12 @@ func appPauseEvents(a *app.App, from time.Time) []event {
 				Detail: "paused" + byWhom(by) + "; its services run no instance", Time: at})
 		}
 	}
-	if p := a.Paused; p != nil {
+	// An archive's pauses and resumes: one project_archived or
+	// project_unarchived instead (archive.go).
+	if p := a.Paused; p != nil && p.Origin != app.PauseOriginArchive {
 		paused(p.At, p.By)
 	}
-	if r := a.Resumed; r != nil {
+	if r := a.Resumed; r != nil && r.Origin != app.PauseOriginArchive {
 		if !r.PausedAt.IsZero() {
 			paused(r.PausedAt, "") // a pause that ended before the loop saw it
 		}

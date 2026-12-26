@@ -91,6 +91,8 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"DELETE /api/sso/providers/{name}/scim": nil,
 	// Deleting what cannot come back.
 	"DELETE /api/projects/{project}":                    nil,
+	"POST /api/projects/{project}/archive":              nil,
+	"POST /api/projects/{project}/unarchive":            nil,
 	"DELETE /api/projects/{project}/environments/{env}": nil,
 	"DELETE /api/apps/{name}":                           purgeRequest,
 	"DELETE /api/dbs/{name}":                            purgeRequest,

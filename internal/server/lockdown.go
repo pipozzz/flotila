@@ -98,11 +98,11 @@ func lockdownCovers(l store.Lockdown, project string, known bool) bool {
 }
 
 // lockedFor is the message for background work in project while a
-// lockdown covers it ("" = not covered).
+// lockdown covers it or the project is archived ("" = neither).
 func (s *Server) lockedFor(project string) string {
 	l := s.lockdown()
 	if !lockdownCovers(l, project, project != "") {
-		return ""
+		return s.archivedMsg(project) // an archived project waits too (archive.go)
 	}
 	return "paused: lockdown since " + l.At.UTC().Format(time.RFC3339) + " (lifted by an admin under Users → Hardening)"
 }

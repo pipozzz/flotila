@@ -220,6 +220,9 @@ func (s *Server) dbHealthOnce(ctx context.Context, now time.Time) {
 			continue
 		}
 		seen[n] = true
+		if s.dbArchived(d) {
+			continue // stopped by its project's archive
+		}
 		// A little early: the ticks drift around the minute.
 		if p := prev[n]; p == nil || now.Sub(p.Checked) >= dbHealthEvery-5*time.Second {
 			due = append(due, d)

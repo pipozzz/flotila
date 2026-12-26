@@ -160,6 +160,7 @@ func (s *Server) sendScheduledDeploy(d *store.ScheduledDeploy) (code int, msg, a
 		s.need(auth.Deployer, s.gate("app.patch", s.patchApp)))
 	var v struct {
 		Error    string          `json:"error"`
+		Code     string          `json:"code"`
 		Approval *store.Approval `json:"approval"`
 	}
 	json.Unmarshal(out, &v)
@@ -169,7 +170,9 @@ func (s *Server) sendScheduledDeploy(d *store.ScheduledDeploy) (code int, msg, a
 	if err := errOf(code, v.Error); err != nil {
 		msg = err.Error()
 	}
-	return code, msg, approval, code == http.StatusLocked || code == http.StatusServiceUnavailable
+	// A freeze or lockdown ends; an archived project is parked for long,
+	// so a deploy scheduled into it fails rather than firing on unarchive.
+	return code, msg, approval, code == http.StatusLocked && v.Code != "archived" || code == http.StatusServiceUnavailable
 }
 
 // retryable: an error worth trying again (a store read failed).

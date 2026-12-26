@@ -60,7 +60,7 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 		}
 		if op == "upload" { // a source archive: not read here, the app exists
 			project, env, pe, _ := s.protection(who(r), op, r, nil)
-			if !s.lockdownGate(w, r, who(r), project, project != "") {
+			if !s.lockdownGate(w, r, who(r), project, project != "") || !s.archiveGate(w, r, who(r), project, project != "") {
 				return
 			}
 			if pe != nil {
@@ -90,7 +90,7 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 		}
 		// The project a change lands in, which need() may not have known
 		// (apply, templates, clones name it in the body; lockdown.go).
-		if !s.lockdownGate(w, r, who(r), project, project != "") {
+		if !s.lockdownGate(w, r, who(r), project, project != "") || !s.archiveGate(w, r, who(r), project, project != "") {
 			return
 		}
 		if !s.checkFreeze(w, r, op, body, project, env, pe != nil) {
@@ -681,6 +681,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		// During a lockdown of its project only a cluster admin approves
 		// (lockdown.go; the approve route itself is a viewer's write).
 		if !s.lockdownGate(w, r, id, a.Project, true) {
+			return
+		}
+		// Nothing lands in an archived project (archive.go).
+		if s.projectArchived(a.Project) {
+			writeJSONCode(w, http.StatusLocked, map[string]any{"code": "archived", "project": a.Project, "error": errArchived.Error() + ": unarchive it first"})
 			return
 		}
 		// During a deploy freeze only an admin of the project approves.

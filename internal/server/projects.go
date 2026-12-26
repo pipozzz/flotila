@@ -139,9 +139,11 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		all = nil // counted per project, as projectViewOf does alone
 	}
+	// ?archived=true: archived projects only; false: the others.
+	arch := r.URL.Query().Get("archived")
 	out := []projectView{}
 	for _, p := range ps {
-		if !who(r).sees(p.Name) {
+		if !who(r).sees(p.Name) || (arch == "true" && !p.IsArchived()) || (arch == "false" && p.IsArchived()) {
 			continue
 		}
 		out = append(out, s.projectViewWith(p, eph, all))
@@ -553,6 +555,11 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old, oldErr := s.store.GetProject(p.Name)
+	// The archive is set and cleared by its own routes only (archive.go).
+	p.Archived, p.Unarchived = nil, nil
+	if oldErr == nil {
+		p.Archived, p.Unarchived = old.Archived, old.Unarchived
+	}
 	for _, e := range p.Environments {
 		if app.IsBranchPreviewEnv(e) && (oldErr != nil || !slices.Contains(old.Environments, e)) {
 			httpErr(w, 422, fmt.Errorf("environment %s: names starting with %s are kept for branch previews", e, app.BranchEnvPrefix))

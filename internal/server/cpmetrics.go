@@ -156,6 +156,7 @@ var cpLoops = map[string]*cpLoop{
 	"sleep":                {prefixes: []string{"sleep", "wake"}, lease: "sleep"},
 	"schedules":            {prefixes: []string{"schedule"}, lease: "schedule"},
 	"env-schedules":        {prefixes: []string{"env schedule", "env schedule override"}, lease: "env-schedules"},
+	"project-archives":     {prefixes: []string{"archive"}, lease: "project-archive"},
 	"webhooks":             {prefixes: []string{"webhooks"}, lease: "webhooks"},
 	"audit-stream":         {prefixes: []string{"audit stream"}, lease: "audit-stream"},
 	"anomalies":            {prefixes: []string{"anomalies"}, lease: "anomalies"},

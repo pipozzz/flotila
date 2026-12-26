@@ -32,6 +32,7 @@
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
+  import ArchivedBanner from '../components/ArchivedBanner.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
   import EnvImport from '../components/EnvImport.svelte'
   import DeployHooks from '../components/DeployHooks.svelte'
@@ -380,6 +381,7 @@
 
   {#if !(progressExplains && onOverview)}{#key id}<DeployProblem {id} />{/key}{/if}
   <FreezeBanner {id} />
+  <ArchivedBanner project={id.split('--')[0]} />
   <PendingChanges {id} />
 
   {#if app?.services?.some((s) => s.verify)}

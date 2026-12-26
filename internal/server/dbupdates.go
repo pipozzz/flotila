@@ -292,7 +292,7 @@ func (s *Server) updatesOnce(ctx context.Context, now time.Time) {
 	}
 	for _, n := range names {
 		d, err := s.store.GetDB(n)
-		if err != nil || d.UpdatesMode() == app.UpdatesOff || d.Restoring() || d.Upgrading() {
+		if err != nil || d.UpdatesMode() == app.UpdatesOff || d.Restoring() || d.Upgrading() || s.projectArchived(d.Project) {
 			continue
 		}
 		if _, err := s.updateCheck(ctx, d, now, false); err != nil {
@@ -319,7 +319,7 @@ func (s *Server) updatesOnce(ctx context.Context, now time.Time) {
 		case err != nil:
 			continue
 		}
-		if m.Running != nil {
+		if m.Running != nil && !s.dbArchived(d) {
 			s.updateAdvance(d, now)
 		}
 	}

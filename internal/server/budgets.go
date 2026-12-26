@@ -119,7 +119,7 @@ func (s *Server) computeBudgetObservations() ([]observation, error) {
 	var out []observation
 	for _, p := range projects {
 		name := p.Name
-		if p.Budget == nil {
+		if p.Budget == nil || p.IsArchived() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

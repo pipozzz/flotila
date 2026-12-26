@@ -26026,6 +26026,132 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("project archive", func(t *testing.T) {
+		// Archiving a project (#801): its apps paused with origin
+		// "archive" and cron suspended, its databases' jobs stopped
+		// (volumes kept), the project read-only (423 archived); unarchive
+		// starts the database first, then the app with its count.
+		root.t = t
+		const pr = "itarch"
+		id, db := pr+"--prod--web", pr+"--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		defer root.call("POST", "/api/projects/"+pr+"/unarchive", nil)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 20, "memory_mb": 24, "command": []string{"sleep", "3600"}}},
+			"cron":     []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "command": []string{"true"}}}})
+		waitHealthy(t, root, "apps", id, 0)
+		cronOn := func() bool {
+			t.Helper()
+			j, _, err := nc.Jobs().Info(app.CronJobID(id, "tick"), nil)
+			if err != nil || j.Periodic == nil {
+				t.Fatalf("cron job: %v", err)
+			}
+			return j.Periodic.Enabled == nil || *j.Periodic.Enabled
+		}
+		dbJob := func() bool {
+			j, _, err := nc.Jobs().Info(db, nil)
+			return err == nil && j != nil && (j.Stop == nil || !*j.Stop)
+		}
+		deadline := time.Now().Add(3 * time.Minute)
+		for !dbJob() {
+			if time.Now().After(deadline) {
+				t.Fatal("no database job")
+			}
+			time.Sleep(time.Second)
+		}
+		pv := root.must(200, "GET", "/api/projects/"+pr+"/archive", nil)
+		if get(pv, "archived") != nil || len(get(pv, "preview", "apps").([]any)) != 1 || len(get(pv, "preview", "databases").([]any)) != 1 || get(pv, "preview", "cron_suspended") != 1.0 {
+			t.Fatalf("preview: %v", pv)
+		}
+		out := root.must(202, "POST", "/api/projects/"+pr+"/archive", map[string]any{"reason": "integration"})
+		if get(out, "archived", "reason") != "integration" || fmt.Sprint(get(out, "archived", "apps")) != "["+id+"]" || get(out, "archived", "databases", 0, "status") != "stopped" {
+			t.Fatalf("archive: %v", out)
+		}
+		root.must(409, "POST", "/api/projects/"+pr+"/archive", nil)
+		// The app's GET reads stale: give the pause a moment to show.
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		for end := time.Now().Add(10 * time.Second); get(a, "app", "paused", "origin") != "archive" && time.Now().Before(end); {
+			time.Sleep(200 * time.Millisecond)
+			a = root.must(200, "GET", "/api/apps/"+id, nil)
+		}
+		if get(a, "app", "paused", "origin") != "archive" {
+			t.Fatalf("app: %v", get(a, "app", "paused"))
+		}
+		if cronOn() {
+			t.Fatal("cron on while archived")
+		}
+		if dbJob() {
+			t.Fatal("database job still runs")
+		}
+		// Read-only.
+		code, body := root.call("PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "web", "count": 2, "command": []string{"sleep", "3600"}}}})
+		if code != 423 || get(body, "code") != "archived" {
+			t.Fatalf("write while archived: %d %v", code, body)
+		}
+		root.must(423, "POST", "/api/apps/"+id+"/resume", nil)
+		root.must(423, "PUT", "/api/projects/"+pr, map[string]any{"description": "x"})
+		found := false
+		for _, p := range root.must(200, "GET", "/api/projects?archived=true", nil).([]any) {
+			found = found || get(p, "name") == pr
+		}
+		if !found {
+			t.Fatal("not in the archived list")
+		}
+		for _, p := range root.must(200, "GET", "/api/projects?archived=false", nil).([]any) {
+			if get(p, "name") == pr {
+				t.Fatal("in the active list")
+			}
+		}
+		// Unarchive: the database first, then the app.
+		out = root.must(200, "POST", "/api/projects/"+pr+"/unarchive", nil)
+		if errs := get(out, "unarchived", "errors"); errs != nil {
+			t.Fatalf("unarchive: %v", out)
+		}
+		root.must(409, "POST", "/api/projects/"+pr+"/unarchive", nil)
+		if !dbJob() {
+			t.Fatal("database job not registered again")
+		}
+		a = root.must(200, "GET", "/api/apps/"+id, nil)
+		for end := time.Now().Add(10 * time.Second); get(a, "app", "paused") != nil && time.Now().Before(end); {
+			time.Sleep(200 * time.Millisecond)
+			a = root.must(200, "GET", "/api/apps/"+id, nil)
+		}
+		if get(a, "app", "paused") != nil || !cronOn() {
+			t.Fatalf("app after unarchive: %v", get(a, "app", "paused"))
+		}
+		deadline = time.Now().Add(5 * time.Minute)
+		for {
+			j, _, err := nc.Jobs().Info(id, nil)
+			if err == nil && *j.TaskGroups[0].Count == 1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				itDumpJob(t, nc, id)
+				t.Fatal("count not given back")
+			}
+			time.Sleep(2 * time.Second)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "description": "back"})
+		// Both events reach the log.
+		deadline = time.Now().Add(2 * time.Minute)
+		for {
+			s.notifyOnce() // the loops do not run here
+			evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=project_archived&project="+pr, nil)) +
+				fmt.Sprint(root.must(200, "GET", "/api/events?type=project_unarchived&project="+pr, nil))
+			if strings.Contains(evs, "project_archived") && strings.Contains(evs, "project_unarchived") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("events: %s", evs)
+			}
+			time.Sleep(3 * time.Second)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

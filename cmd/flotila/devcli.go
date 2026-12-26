@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -91,6 +91,12 @@ const devUsage = `
                                                exit 1 on any failure
   flotila ci-token                             a short-lived token for this CI job from its OIDC
                                                ID token (or set FLOTILA_OIDC=true for any command)
+  flotila projects [-archived|-active]         projects you can see, archived ones marked
+  flotila projects archive PROJECT [-reason R] [-keep-backups] [-yes]
+                                               pause every app, stop the databases after a final
+                                               backup (volumes, backups stay), read-only
+  flotila projects unarchive PROJECT           databases first, then the apps the archive paused
+  flotila projects status PROJECT              the archive and each database's state
   flotila apps [-p project]                    apps you can see, with their state
   flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
                                                maintenance page (job, volumes, backups stay)

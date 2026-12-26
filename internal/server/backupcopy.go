@@ -163,7 +163,7 @@ func (s *Server) putBackupCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	// The databases that copy get the new keys in their backup jobs.
 	for _, id := range dbs {
-		if d, err := s.store.GetDB(id); err == nil {
+		if d, err := s.store.GetDB(id); err == nil && !s.dbArchived(d) { // an archive stopped its jobs
 			if err := s.syncDBBackup(d); err != nil {
 				httpErr(w, 502, fmt.Errorf("%s: %w", id, err))
 				return

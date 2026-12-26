@@ -1,8 +1,11 @@
 package provider
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -308,6 +311,7 @@ type projectModel struct {
 	Pipeline      *pipelineModel      `tfsdk:"pipeline"`
 	LogExclusions []logExclusionModel `tfsdk:"log_exclusions"`
 	IdleDays      types.Int64         `tfsdk:"idle_days"`
+	Archived      types.Bool          `tfsdk:"archived"`
 }
 
 type apiProject struct {
@@ -350,6 +354,10 @@ type apiProject struct {
 		Exclude []apiLogExclusion `json:"exclude,omitempty"`
 	} `json:"logs,omitempty"`
 	IdleDays *int64 `json:"idle_days,omitempty"`
+	// Archived: set while the project is archived (only read).
+	Archived *struct {
+		At string `json:"at"`
+	} `json:"archived,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -462,6 +470,8 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				}},
 			"trash_days": schema.Int64Attribute{Optional: true,
 				Description: "Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project."},
+			"archived": schema.BoolAttribute{Optional: true,
+				Description: "Archive the project: every app is paused (cron suspended), databases stop after a final backup (volumes and backups stay) and the project turns read-only until it is unarchived; false unarchives it (databases first, then the apps the archive paused). While it stays archived the other attributes are not written (the project is read-only). Omitted leaves it as it is. Needs the admin role in the project."},
 			"idle_days": schema.Int64Attribute{Optional: true,
 				Description: "Window of the idle app report: apps without requests, deploys and CPU use for this many days are idle, sent as app_idle and listed in the digest (0-90, default 14; 0: no app_idle events or digest section). Omitted keeps what the project has. Setting it needs the admin role in the project."},
 			"budget": schema.SingleNestedAttribute{Optional: true,
@@ -932,6 +942,9 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		}
 		m.LogExclusions = ex
 	}
+	if !m.Archived.IsNull() { // only when managed here
+		m.Archived = types.BoolValue(p.Archived != nil)
+	}
 	if !m.IdleDays.IsNull() { // only when managed here
 		days := int64(14) // stored as nothing: the default
 		if p.IdleDays != nil {
@@ -1057,14 +1070,56 @@ func fillBudget(p *apiBudget, m *projectModel) {
 	m.Budget = bg
 }
 
-func (r *projectResource) write(ctx context.Context, m *projectModel) error {
+func (r *projectResource) write(ctx context.Context, m, prior *projectModel) error {
 	name := m.Name.ValueString()
-	// The answer is the stored project (a list right after may not have it).
-	var p apiProject
-	if err := r.c.do(ctx, "PUT", "/api/projects/"+url.PathEscape(name), r.body(ctx, m), &p); err != nil {
+	base := "/api/projects/" + url.PathEscape(name)
+	// An archived project is read-only: unarchive before the PUT, archive
+	// after it (archived = true/false; omitted leaves it as it is).
+	was := false
+	if cur, err := r.get(ctx, name); err == nil {
+		was = cur.Archived != nil
+	} else if !errors.Is(err, errNotFound) {
 		return err
 	}
-	r.fill(&p, m)
+	managed := !m.Archived.IsNull() && !m.Archived.IsUnknown()
+	want := was
+	if managed {
+		want = m.Archived.ValueBool()
+	}
+	if was && !want {
+		if err := r.c.do(ctx, "POST", base+"/unarchive", map[string]any{}, nil); err != nil {
+			return fmt.Errorf("unarchive: %w", err)
+		}
+	}
+	if was && want && prior != nil {
+		// Read-only while archived: a change would be lost.
+		a, _ := json.Marshal(r.body(ctx, m))
+		b, _ := json.Marshal(r.body(ctx, prior))
+		if !bytes.Equal(a, b) {
+			return errors.New("project is archived: set archived = false to change other attributes")
+		}
+	}
+	if !(was && want) {
+		// The answer is the stored project (a list right after may not have it).
+		var p apiProject
+		if err := r.c.do(ctx, "PUT", base, r.body(ctx, m), &p); err != nil {
+			return err
+		}
+		if !want {
+			r.fill(&p, m)
+			return nil
+		}
+		if !was {
+			if err := r.c.do(ctx, "POST", base+"/archive", map[string]any{"reason": "terraform"}, nil); err != nil {
+				return fmt.Errorf("archive: %w", err)
+			}
+		}
+	}
+	p, err := r.get(ctx, name)
+	if err != nil {
+		return err
+	}
+	r.fill(p, m)
 	return nil
 }
 
@@ -1074,7 +1129,7 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.write(ctx, &m); err != nil {
+	if err := r.write(ctx, &m, nil); err != nil {
 		resp.Diagnostics.AddError("create project", err.Error())
 		return
 	}
@@ -1105,7 +1160,12 @@ func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.write(ctx, &m); err != nil {
+	var prior projectModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m, &prior); err != nil {
 		resp.Diagnostics.AddError("update project", err.Error())
 		return
 	}

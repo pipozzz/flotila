@@ -546,6 +546,10 @@ export const api = {
   // Node pools with their ready nodes (placement pickers).
   pools: () => req('GET', '/api/pools'),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
+  // Archiving a project (archive.go): {project, archived|null, unarchived, preview (not archived: what an archive stops)}.
+  archive: (project) => req('GET', `/api/projects/${enc(project)}/archive`),
+  archiveProject: (project, body) => req('POST', `/api/projects/${enc(project)}/archive`, body),
+  unarchiveProject: (project) => req('POST', `/api/projects/${enc(project)}/unarchive`, {}),
   // Quota and usage: { quota (cpu, memory_mb, apps, databases, volumes, volume_gb), reserved (+ volume_bytes measured),
   // environments: {env: {reserved, running}}, running, running_error, volumes }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),

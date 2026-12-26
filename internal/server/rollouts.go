@@ -557,6 +557,10 @@ func (s *Server) applyTarget(r *http.Request, ro *store.Rollout, t *store.Target
 			return
 		}
 	}
+	if s.projectArchived(a.Project) { // read-only (archive.go)
+		s.failTarget(r, ro, t, errArchived.Error())
+		return
+	}
 	body, err := mergedApp(a, patch)
 	if err != nil {
 		s.failTarget(r, ro, t, err.Error())
@@ -606,6 +610,10 @@ func (s *Server) failTarget(r *http.Request, ro *store.Rollout, t *store.Target,
 	}
 	a, err := s.store.Get(t.ID)
 	if err != nil {
+		return
+	}
+	if s.projectArchived(a.Project) {
+		t.Error += "; the previous config was not put back: " + errArchived.Error()
 		return
 	}
 	body, err := mergedApp(a, prev)

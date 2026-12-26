@@ -596,7 +596,7 @@ func (s *Server) uptimeOnce(ctx context.Context) {
 				}
 			}
 		}
-		if c.Paused || maint[c.ID] { // in a status page's maintenance window: no runs
+		if c.Paused || maint[c.ID] || s.projectArchived(c.Project) { // in a status page's maintenance window (or archived): no runs
 			continue
 		}
 		if c.Type == "heartbeat" {
@@ -639,7 +639,7 @@ func (s *Server) checkObservations() ([]observation, error) {
 	now := time.Now().UTC()
 	maint := s.maintenanceChecks(now)
 	for _, c := range cs {
-		if c.Paused || maint[c.ID] {
+		if c.Paused || maint[c.ID] || s.projectArchived(c.Project) {
 			continue
 		}
 		ls, err := s.locStates(c)

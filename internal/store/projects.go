@@ -2,9 +2,11 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -35,6 +37,35 @@ func (s *Store) GetProject(name string) (*app.Project, error) {
 
 // PutProject writes a project.
 func (s *Store) PutProject(p *app.Project) error {
+	if p.Expect != 0 {
+		// The caller checked the record at that index: what it carries of
+		// an archive is what it read.
+		return s.writeProject(p)
+	}
+	// An unchecked write keeps the archive state of the record it replaces
+	// (only UpdateProject changes it), check-and-set on that record.
+	for range 10 {
+		v, _, err := s.c.Variables().Peek(projectPrefix+p.Name, nil)
+		if err != nil {
+			return err
+		}
+		if v != nil {
+			var cur app.Project
+			if err := json.Unmarshal([]byte(v.Items["project"]), &cur); err == nil {
+				p.Archived, p.Unarchived = cur.Archived, cur.Unarchived
+			}
+			p.Expect = v.ModifyIndex
+		}
+		if err := s.writeProject(p); errors.Is(err, ErrConflict) {
+			continue
+		} else {
+			return err
+		}
+	}
+	return ErrConflict
+}
+
+func (s *Store) writeProject(p *app.Project) error {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -89,4 +120,39 @@ func (s *Store) EnsureEnvironment(project, env string) error {
 	}
 	p.Environments = append(p.Environments, env)
 	return s.PutProject(p)
+}
+
+// UpdateProject changes a project check-and-set: fn edits the record read
+// from the leader (ErrNoChange: nothing to write); a conflict reads again.
+func (s *Store) UpdateProject(name string, fn func(*app.Project) error) (*app.Project, error) {
+	for range 10 {
+		v, _, err := s.c.Variables().Peek(projectPrefix+name, nil)
+		if err != nil {
+			return nil, err
+		}
+		if v == nil {
+			return nil, ErrNotFound
+		}
+		var p app.Project
+		if err := json.Unmarshal([]byte(v.Items["project"]), &p); err != nil {
+			return nil, fmt.Errorf("decode project %s: %w", name, err)
+		}
+		p.Name = name
+		if err := fn(&p); err != nil {
+			return &p, err
+		}
+		p.Expect = v.ModifyIndex
+		if err := s.writeProject(&p); errors.Is(err, ErrConflict) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		return &p, nil
+	}
+	return nil, ErrConflict
+}
+
+// TakeArchiveLease: the replica that advances archives (final backups).
+func (s *Store) TakeArchiveLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/project-archive-lease", owner, now, until)
 }

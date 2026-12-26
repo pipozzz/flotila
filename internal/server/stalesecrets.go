@@ -242,7 +242,7 @@ func (s *Server) computeStaleSecretObservations(now time.Time) ([]observation, [
 	var keep []string
 	for _, p := range projects {
 		pol := p.Secrets
-		if pol == nil || pol.MaxAgeDays < 1 {
+		if pol == nil || pol.MaxAgeDays < 1 || p.IsArchived() {
 			continue
 		}
 		rep, err := s.staleSecrets(p, now, false)
