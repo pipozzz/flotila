@@ -1,8 +1,9 @@
 <script>
   // Deploy history of an app (GET /api/apps/{id}/deploys): what each
   // deploy changed against the one before, the commits in between (git
-  // builds, loaded when a row opens) and what going back to it would
-  // change compared with the current deploy, and a comment thread per deploy.
+  // builds, loaded when a row opens), its release notes, what going back
+  // to it would change compared with the current deploy, and a comment
+  // thread per deploy.
   import Skeleton from './Skeleton.svelte'
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
@@ -10,6 +11,7 @@
   import DeployProblem from './DeployProblem.svelte'
   import ShareButton from './ShareButton.svelte'
   import CommentThread from './CommentThread.svelte'
+  import ReleaseNotes from './ReleaseNotes.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
@@ -64,6 +66,7 @@
         {#if open === d.seq}
           <div class="grid gap-4 border-t border-line bg-surface-2/30 px-4 py-3">
             <DeployProblem {id} version={d.job_version} inline />
+            <ReleaseNotes {id} seq={d.seq} />
             {#if d.changes}
               <DeployDiff changes={d.changes} commits={commits[d.seq] ?? null} />
               {#if can.deploy(id)}<div><ShareButton class="btn-outline h-7 px-2 text-[12px]" what="the diff of deploy #{d.seq}" body={() => ({ kind: 'deploy', app: id, from: d.seq - 1, to: d.seq })} /></div>{/if}

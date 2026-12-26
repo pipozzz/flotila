@@ -364,6 +364,23 @@ Changes that do not touch the job (labels, say) are not deploys and are
 not listed. Builds made before flotila recorded commits, or from an
 uploaded directory, have no commit list.
 
+### Release notes
+
+Each deploy in the **Deploys** tab has **Release notes**: Markdown that
+flotila writes from the commits since the deploy before, grouped by their
+[conventional commit](https://www.conventionalcommits.org/) type
+(`feat:` under Features, `fix:` under Fixes, the rest under Other) with
+their authors, and the settings the deploy changed in plain words: a new
+image, a service added, `memory_mb` of service `web` changed, env keys
+added or removed. Only setting paths and env key names appear, never
+values.
+
+A deployer can replace the generated text with their own (**Edit**,
+Markdown, at most 8 KiB) for the people who read about the release;
+saving an empty text goes back to the generated notes. The text is kept
+with the deploy record and goes away with it (the last 30 deploys are
+kept). The API is `GET`/`PUT /api/apps/{id}/deploys/{seq}/notes`.
+
 ## Undo the last change
 
 After you save an app (the form, an env variable, a scale, a new image, a

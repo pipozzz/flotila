@@ -1716,6 +1716,13 @@ GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the o
                                  (to is older: the commits are undone),"commits" [{sha,message,
                                  author,time,url}],"total","url"}} through the repository's
                                  connection
+GET    /api/apps/{id}/deploys/{seq}/notes  the deploy's release notes: {"seq","text" (the own
+                                 text, else the generated),"generated" (Markdown: commits since the
+                                 deploy before grouped as Features/Fixes/Other with authors, then the
+                                 settings it changed by path, env keys by name, never values),
+                                 "custom","by","updated"}; see [Release notes](/guide/concepts#release-notes)
+PUT    /api/apps/{id}/deploys/{seq}/notes  {"text"}: the deploy's own release notes (Markdown, at
+                                 most 8 KiB, deployer); an empty text removes them (generated again)
 DELETE /api/apps/{id}           If-Match like PUT (412); 204; a git app that others follow (source.from_app) answers 200
                                  {"app","warnings":[...]}: its followers are detached (image apps
                                  that keep the image they run). In a project with trash_days the

@@ -2778,9 +2778,9 @@ function projectTrafficMock(project, range) {
 // 4, 5 and 7 (commits known), image apps three image bumps.
 const deploysMock = {}
 const mockCommits = [
-  { sha: 'a41f0c9e2b7d4e1f8a6c3b5d7e9f0a1b2c3d4e5f', message: 'Fix the cart total for discounted bundles', author: 'Dana Novak' },
-  { sha: 'b7e2d19c4f6a8b0c2d4e6f8a0b1c3d5e7f9a1b3c', message: 'Add Apple Pay to the checkout', author: 'Marek Hudak' },
-  { sha: 'c93a5e7b1d2f4a6c8e0b2d4f6a8c0e1f3a5b7c9d', message: 'Bump stripe-go to v82', author: 'Dana Novak' },
+  { sha: 'a41f0c9e2b7d4e1f8a6c3b5d7e9f0a1b2c3d4e5f', message: 'fix(cart): total for discounted bundles (#412)', author: 'Dana Novak' },
+  { sha: 'b7e2d19c4f6a8b0c2d4e6f8a0b1c3d5e7f9a1b3c', message: 'feat(checkout): Apple Pay (#418)', author: 'Marek Hudak' },
+  { sha: 'c93a5e7b1d2f4a6c8e0b2d4f6a8c0e1f3a5b7c9d', message: 'chore: bump stripe-go to v82', author: 'Dana Novak' },
 ]
 function deploysFor(id) {
   if (deploysMock[id]) return deploysMock[id]
@@ -2920,6 +2920,53 @@ function markersMock(kind, id, q) {
     .filter((m) => { const t = Date.parse(m.time) / 1000; return t >= from && t <= to })
     .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
   return { from: new Date(from * 1000).toISOString(), to: new Date(to * 1000).toISOString(), markers }
+}
+// Release notes (GET/PUT /api/apps/{id}/deploys/{seq}/notes): generated
+// like the server (conventional commit groups, settings by path, env keys
+// by name), own text per deploy kept in memory.
+const releaseNotesState = {}
+function releaseNotesMock(method, id, seq, body) {
+  const ds = deploysFor(id)
+  const d = ds.find((x) => x.seq === seq) ?? fail(404, `no deploy ${seq} (the last 30 are kept)`)
+  const key = `${id}/${seq}`
+  if (method === 'PUT') {
+    const text = (body?.text ?? '').replace(/\r\n/g, '\n').trimEnd()
+    if (new TextEncoder().encode(text).length > 8 << 10) fail(422, 'text: at most 8 KiB')
+    if (text) releaseNotesState[key] = { text, by: me.name, updated: new Date().toISOString() }
+    else delete releaseNotesState[key]
+  }
+  let generated
+  if (!d.changes) generated = 'The first deploy recorded: nothing to compare with.\n'
+  else {
+    const { commits } = deployDiffMock(id, new URLSearchParams({ from: seq - 1, to: seq }))
+    const out = []
+    if (commits.available && commits.commits.length) {
+      const groups = { Features: [], Fixes: [], Other: [] }
+      for (const c of [...commits.commits].reverse()) {
+        const m = c.message.match(/^([a-zA-Z]+)(?:\(([^()]*)\))?(!)?:\s*(.+)$/)
+        const ty = m?.[1].toLowerCase(), g = ty === 'feat' || ty === 'feature' ? 'Features' : ty === 'fix' || ty === 'bugfix' ? 'Fixes' : 'Other'
+        const msg = g === 'Other' ? c.message : (m[2] ? `**${m[2]}:** ` : '') + m[4]
+        groups[g].push(`- ${msg} (${c.author})`)
+      }
+      out.push('## Changes\n')
+      for (const [g, ls] of Object.entries(groups)) if (ls.length) out.push(`### ${g}\n\n${ls.join('\n')}\n`)
+      if (commits.url) out.push(`[All changes](${commits.url})\n`)
+    }
+    const lines = []
+    const env = { changed: [], added: [], removed: [] }
+    for (const c of d.changes) {
+      if (c.path === 'image') lines.push('New image')
+      else if (c.path.startsWith('env.')) env[c.kind].push('`' + c.path.slice(4) + '`')
+      else { const m = c.path.match(/^services\[([^\]]+)\]\.(.+)$/); lines.push(m ? `Service \`${m[1]}\`: \`${m[2]}\` ${c.kind}` : `Settings ${c.kind}: \`${c.path}\``) }
+    }
+    if (env.changed.length) lines.push('Env values changed: ' + env.changed.join(', '))
+    if (env.added.length) lines.push('Env keys added: ' + env.added.join(', '))
+    if (env.removed.length) lines.push('Env keys removed: ' + env.removed.join(', '))
+    if (lines.length) out.push('## Settings\n\n- ' + lines.join('\n- ') + '\n')
+    generated = out.join('\n') || 'Nothing changed: the same code and settings.\n'
+  }
+  const own = releaseNotesState[key]
+  return { seq, generated, text: own?.text ?? generated, custom: !!own, ...(own ? { by: own.by, updated: own.updated } : {}) }
 }
 function deployDiffMock(id, q) {
   const ds = deploysFor(id)
@@ -7620,6 +7667,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/errors(?:\/([0-9a-f]{16}))?$/))) return errorsMockRoute(decodeURIComponent(m[1]), m[2], method, body, url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/(\d+)\/notes$/))) return releaseNotesMock(method, decodeURIComponent(m[1]), +m[2], body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
     const list = buildsFor(decodeURIComponent(m[1]))
     const b = { id: String(Number(list[0]?.id ?? 0) + 1), ref: body?.ref || 'main', image: '', status: 'running', deployed: false, cache: body?.no_cache ? 'fresh' : 'registry' }

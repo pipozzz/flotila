@@ -27666,6 +27666,42 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"PORT": "8080"}})
 	})
 
+	run("release notes", func(t *testing.T) {
+		// Generated from the deploy's settings changes (never values),
+		// replaced by a deployer's own text, an empty text back.
+		root.t = t
+		id := proj + "--staging--relnotes"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "1"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.36", "env": map[string]any{"B": "very-secret"},
+			"services": map[string]any{"worker": map[string]any{"memory_mb": 64}}})
+		var rs []any
+		for end := time.Now().Add(20 * time.Second); len(rs) < 2 && time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+			rs = root.must(200, "GET", "/api/apps/"+id+"/deploys", nil).([]any)
+		}
+		if len(rs) < 2 {
+			t.Fatalf("deploys: %v", rs)
+		}
+		seq := fmt.Sprint(get(rs[0], "seq"))
+		n := root.must(200, "GET", "/api/apps/"+id+"/deploys/"+seq+"/notes", nil)
+		gen := fmt.Sprint(get(n, "generated"))
+		if get(n, "custom") != false || !strings.Contains(gen, "New image") || !strings.Contains(gen, "`B`") ||
+			!strings.Contains(gen, "`memory_mb` changed") || strings.Contains(gen, "very-secret") || strings.Contains(gen, "busybox") {
+			t.Fatalf("generated: %v", n)
+		}
+		root.must(422, "PUT", "/api/apps/"+id+"/deploys/"+seq+"/notes", map[string]any{"text": strings.Repeat("x", 9<<10)})
+		root.must(404, "GET", "/api/apps/"+id+"/deploys/999/notes", nil)
+		n = root.must(200, "PUT", "/api/apps/"+id+"/deploys/"+seq+"/notes", map[string]any{"text": "## Checkout\n\nFaster."})
+		if get(n, "custom") != true || get(n, "text") != "## Checkout\n\nFaster." {
+			t.Fatalf("own: %v", n)
+		}
+		n = root.must(200, "PUT", "/api/apps/"+id+"/deploys/"+seq+"/notes", map[string]any{"text": ""})
+		if get(n, "custom") != false || get(n, "text") != gen {
+			t.Fatalf("reset: %v", n)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

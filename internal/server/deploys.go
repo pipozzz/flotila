@@ -239,6 +239,9 @@ func (s *Server) listDeploys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+// reasonNoRepo: an image app has no commits to list.
+const reasonNoRepo = "the app is not built from a repository"
+
 // commitRange is the commits between two deploys.
 type commitRange struct {
 	Available bool                   `json:"available"`
@@ -307,7 +310,7 @@ func (s *Server) commitsBetween(ctx context.Context, a *app.App, from, to string
 	}
 	switch {
 	case a.Source == nil || a.Source.Repo == "":
-		return commitRange{Reason: "the app is not built from a repository"}
+		return commitRange{Reason: reasonNoRepo}
 	case from == "" || to == "":
 		return commitRange{Reason: "a deploy's commit is not known (built before flotila recorded commits, or uploaded)"}
 	case from == to:

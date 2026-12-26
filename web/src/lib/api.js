@@ -349,6 +349,9 @@ export const api = {
     if (to != null && to !== '') q.set('to', to)
     return req('GET', `/api/apps/${enc(id)}/deploys/diff${q.size ? '?' + q : ''}`)
   },
+  // Release notes of one deploy: generated from commits and settings, or the deployers' own Markdown.
+  releaseNotes: (id, seq) => req('GET', `/api/apps/${enc(id)}/deploys/${seq}/notes`),
+  putReleaseNotes: (id, seq, text) => req('PUT', `/api/apps/${enc(id)}/deploys/${seq}/notes`, { text }),
   approvalDiff: (id) => req('GET', `/api/approvals/${enc(id)}/diff`),
 
   // Create or update. A new ID is <project>--<environment>--<name>.
