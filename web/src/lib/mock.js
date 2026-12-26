@@ -3586,6 +3586,7 @@ const alertKinds = [
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
+  { kind: 'cost_anomaly', title: 'Cost anomaly', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: "The cost of a project, app or database in the last 24 hours is more than 1.5 times the median of the 14 days before and at least the project's costs.anomalies.min_daily more." },
   { kind: 'quota_exceeded', title: 'Quota exceeded', unit: 'percent', default_threshold: 100, default_for_seconds: 0, scoped: true, metrics: false, help: "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before." },
   { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
   { kind: 'db_wraparound', title: 'Transaction ID wraparound', unit: 'percent', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down." },
@@ -6987,6 +6988,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (!(Number.isInteger(body.idle_days) && body.idle_days >= 0 && body.idle_days <= 90)) fail(422, 'idle_days must be 0-90 (0: no app_idle events or digest section)')
       pr.idle_days = body.idle_days === 14 ? undefined : body.idle_days
     }
+    if (body.costs !== undefined) {
+      const ca = body.costs?.anomalies
+      if (ca?.min_daily != null && !(ca.min_daily >= 0 && ca.min_daily <= 1e6)) fail(422, 'costs.anomalies.min_daily must be between 0 and 1000000')
+      pr.costs = ca && (ca.enabled != null || ca.min_daily != null) ? structuredClone(body.costs) : undefined
+    }
     const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
     if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })
@@ -7237,6 +7243,20 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const r = costReportMock(pr, month, !m[2])
     if (url.searchParams.get('format') === 'csv') return raw ? new Response(costReportCSV(r)) : costReportCSV(r)
     return r
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/cost-anomalies$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const a = pr.costs?.anomalies ?? {}
+    const enabled = a.enabled ?? true
+    const cur = pricing?.currency ?? 'EUR'
+    const shop = pr.name === 'shop' && !!pricing
+    const series = shop ? [4.1, 4.2, 4.0, 4.1, 4.3, 4.2, 4.1, 4.0, 4.2, 4.1, 4.2, 4.3, 4.1, 4.2, 7.9] : []
+    const anomalies = shop && enabled ? [
+      { kind: 'project', daily: 7.9, baseline: 4.15, factor: 1.9, cause: 'instances', detail: `7.90 ${cur} a day, usually 4.15 ${cur}; mostly shop/production/api +3.60 ${cur} (instances)` },
+      { id: 'shop--production--api', kind: 'app', environment: 'production', daily: 5.4, baseline: 1.8, factor: 3, cause: 'instances', detail: `instances 2 → 6: 5.40 ${cur} a day, usually 1.80 ${cur}` },
+    ] : []
+    return { enabled, min_daily: a.min_daily ?? 1, factor: 1.5, baseline_days: 14, min_days: 7, currency: cur,
+      report: { at: new Date().toISOString(), days: shop ? 14 : 0, ready: shop, daily: shop ? 7.9 : 0, baseline: shop ? 4.15 : 0, series, anomalies } }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')

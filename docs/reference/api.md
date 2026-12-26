@@ -647,6 +647,9 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  "idle_days":0-90: the idle app window (default 14, 0: no
                                  app_idle events or digest section; an admin of the project;
                                  omitted keeps it), see [Idle apps](/guide/costs#idle-apps)
+                                 "costs":{"anomalies":{"enabled":true,"min_daily":1}}: cost
+                                 anomaly detection (an admin of the project; omitted keeps it,
+                                 {} removes it), see [Cost anomalies](/guide/costs#cost-anomalies)
                                  "backups":{"max_pinned":10}: pinned snapshots per database or
                                  app and repository, 1-100 (an admin of the project; omitted
                                  keeps it, {} removes it: 10), see [Pinned
@@ -721,6 +724,14 @@ GET    /api/projects/{project}/cost-reports/{month}?format=json|csv  one month (
 POST   /api/projects/{project}/cost-reports?format=json|csv  the running month so far with a
                                  sample taken now, not stored (admin of the project; 422
                                  without prices)
+GET    /api/projects/{project}/cost-anomalies  the project's and each app's and database's
+                                 last 24 h against the median of the 14 days before:
+                                 {"enabled","min_daily","factor":1.5,"baseline_days":14,
+                                 "min_days":7,"currency","report":{"at","days","ready","daily",
+                                 "baseline","series":[15 daily costs or null],"anomalies":[{id,
+                                 kind:project|app|database,environment,daily,baseline,factor,
+                                 cause:new|instances|resources,detail}]}}; see [Cost
+                                 anomalies](/guide/costs#cost-anomalies)
 GET    /api/projects/{project}/traffic?range=24h  requests through the edge per app:
                                  {"range","available","reason","apps":[{"app","requests",
                                  "status_5xx","p95_ms","bytes"}]}

@@ -433,6 +433,7 @@ func (s *Server) costReportsOnce(ctx context.Context, now time.Time) {
 			slog.Warn("cost report", "project", p.Name, "err", err)
 		}
 	}
+	s.costAnomaliesOnce(projects, now)
 	// Keep 24 months (of deleted projects too: the reports outlive them).
 	cutoff := store.CostMonth(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -store.CostReportMonths, 0))
 	for project, ms := range months {
@@ -493,7 +494,13 @@ func (s *Server) costReportProject(ctx context.Context, p *app.Project, months [
 		return nil // no prices: nothing to report
 	}
 	mergeCostSample(rec, rep, p.Budget, now)
-	return s.store.PutCostRecord(rec)
+	if err := s.store.PutCostRecord(rec); err != nil {
+		return err
+	}
+	if err := s.recordCostHour(p.Name, rep, now); err != nil { // cost anomalies (costanomalies.go)
+		return fmt.Errorf("cost anomalies: %w", err)
+	}
+	return nil
 }
 
 // lastMonthCost is the previous month's report of the project (digests),

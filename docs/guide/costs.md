@@ -200,6 +200,47 @@ PUT /api/projects/shop  {"idle_days": 30}
 /api/projects/{project}/idle?days=` reports over another window (1-90)
 without changing it.
 
+## Cost anomalies
+
+A replica scaled up by mistake, a forgotten batch app or a bigger
+reservation shows in the bill weeks later. The [monthly
+reports](#monthly-reports)' hourly samples also keep each app's and
+database's cost rate and instances for 16 days
+(`flotila/cost-series/<project>/<day>`), and once an hour the same loop
+compares, for the project and for each app and database:
+
+- the cost of the **last 24 hours**
+- with the **median** of the 14 days of 24 hours before it.
+
+A finding needs both: more than **1.5 times** the median, and at least
+`costs.anomalies.min_daily` (1 by default, in the pricing currency) more
+a day, so small apps doubling from cents raise nothing. A day with fewer
+than 12 hourly samples is left out, and a project needs 7 such days
+before anything is judged (and [prices](#prices): no prices, no
+samples).
+
+Each finding names the likely **cause** from the same samples:
+
+| Cause | Means |
+| --- | --- |
+| `new` | the app or database cost nothing in the days before |
+| `instances` | it runs more instances than the median day (scaled out, autoscaling) |
+| `resources` | the same instances cost more: bigger reservations, volumes or new prices |
+
+The project's finding lists the apps that added the most. The Cost
+estimate card shows the findings and the last 15 days as a small chart;
+each finding is a `cost_anomaly` [alert](/guide/notifications#alerts) (app
+is the app's or database's name), resolved once a run no longer finds it.
+
+```json
+PUT /api/projects/shop  {"costs": {"anomalies": {"min_daily": 5}}}
+PUT /api/projects/shop  {"costs": {"anomalies": {"enabled": false}}}
+```
+
+`costs` is changed by an admin of the project (left out: kept, `{}`
+removes it). Not judged: weekday patterns (a weekend dip makes Monday
+normal again, not an anomaly) and changes slower than a day.
+
 ## API
 
 ```
@@ -211,6 +252,7 @@ GET    /api/costs/reports               months with a report per project (its ad
 GET    /api/projects/{project}/cost-reports/{YYYY-MM}   one month (?format=json|csv)
 POST   /api/projects/{project}/cost-reports             the running month now (?format=json|csv)
 GET    /api/projects/{project}/idle                     idle apps (?days= 1-90, default idle_days)
+GET    /api/projects/{project}/cost-anomalies           the last 24 h against the 14 days before
 ```
 
 See the [API reference](/reference/api) for the fields.

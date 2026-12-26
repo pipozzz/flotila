@@ -591,6 +591,7 @@ export const api = {
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),
   policyViolations: (name) => req('GET', `/api/projects/${enc(name)}/policies/violations`),
   projectCosts: (name) => req('GET', `/api/projects/${enc(name)}/costs`),
+  costAnomalies: (name) => req('GET', `/api/projects/${enc(name)}/cost-anomalies`),
   // Monthly cost reports (project admins): months per project, one month
   // as JSON, the running month generated now, a CSV download of either.
   costReports: (project = '') => req('GET', `/api/costs/reports${project ? `?project=${enc(project)}` : ''}`),

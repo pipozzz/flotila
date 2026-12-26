@@ -975,6 +975,9 @@ type Project struct {
 	// DefaultIdleDays, 0: no app_idle events or digest section).
 	// Omitted in a PUT keeps it.
 	IdleDays *int `json:"idle_days,omitempty"`
+	// Costs: cost settings (anomaly detection, app/costanomaly.go).
+	// Omitted in a PUT keeps them; {} removes them.
+	Costs *CostSettings `json:"costs,omitempty"`
 	// Archived: the project is archived (app/archive.go): set and cleared
 	// by POST .../archive and .../unarchive only; a PUT keeps it.
 	Archived *Archive `json:"archived,omitempty"`
@@ -1104,6 +1107,9 @@ func (p *Project) Validate() error {
 		errs = append(errs, err)
 	}
 	if err := validIdleDays(p.IdleDays); err != nil {
+		errs = append(errs, err)
+	}
+	if err := p.Costs.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)

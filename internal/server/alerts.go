@@ -56,6 +56,7 @@ var alertKinds = []alertKind{
 	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
 	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
 	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
+	{"cost_anomaly", "Cost anomaly", "", 0, 0, true, false, "The cost of a project, app or database in the last 24 hours is more than 1.5 times the median of the 14 days before and at least the project's costs.anomalies.min_daily (1 by default) more, from the hourly cost samples (needs prices and 7 days of samples; checked hourly; app is the app's or database's name; resolved when back to normal)."},
 	{"secret_stale", "Stale secret", "", 0, 0, true, false, "An env key of an app or env group that the project's secrets policy counts as a secret (patterns, *_KEY, *_SECRET, *_TOKEN, *PASSWORD* by default) has not changed for its max_age_days; once when it goes stale and again each further period, resolved when the key changes (app is the app's name)."},
 	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"quota_exceeded", "Quota exceeded", "percent", 100, 0, true, false, "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before."},
@@ -361,6 +362,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "budget/")
 	} else {
 		out = append(out, bs...)
+	}
+
+	// Projects' costs out of the ordinary (costanomalies.go).
+	if cs, err := s.costAnomalyObservations(now); err != nil {
+		unknown = append(unknown, "cost_anomaly/")
+	} else {
+		out = append(out, cs...)
 	}
 
 	// Env keys of the projects' secrets policies that are too old.

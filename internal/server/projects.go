@@ -456,6 +456,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Cost settings: omitted keep them, {} removes them; admins of the
+	// project only.
+	{
+		var oldC *app.CostSettings
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldC = old.Costs
+		}
+		if p.Costs == nil {
+			p.Costs = oldC
+		} else if p.Costs.Empty() {
+			p.Costs = nil
+		}
+		if !reflect.DeepEqual(oldC, p.Costs) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("costs: only an admin of the project can change them"))
+			return
+		}
+	}
 	// Idle days: omitted keeps them; admins of the project only.
 	{
 		var oldI *int
