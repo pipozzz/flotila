@@ -13,6 +13,48 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-26
+
+Notice trouble before users do: errors grouped from the logs, backups
+that look wrong, and domains about to expire.
+
+### Breaking / action needed
+
+- None. Backup jobs registered before this release record their runs
+  without sizes until the upgrade re-renders them (Components → Platform
+  jobs). Error tracking needs central logs; domain expiry lookups go out
+  over HTTPS to the registries' RDAP servers.
+
+### Added
+
+- Error tracking: a loop groups the error lines of each app in central
+  logs (multi-line stack traces of Go, Python, Node, Java, Ruby and PHP
+  joined) by service, exception type and top frames after normalizing
+  numbers, IDs and paths; per group first/last seen, hourly counts over 7
+  days, a masked sample and the version it first appeared in; open,
+  resolved or ignored; `error_new` for a new group or a regression (not
+  for what the first run finds); Errors tab on the app page, `flotila
+  errors`, MCP `app_errors` (#824).
+- Backup anomalies: each finished database or app backup is recorded with
+  its size, added bytes, files and duration (last 60 runs);
+  `backup_anomaly` fires when a backup is much smaller (50 %) or slower
+  (3×) than the median of the ones before it, or after 3 failures in a
+  row; thresholds per project (`backups.anomaly`) and database; restores,
+  refreshes and imports start the comparison afresh; Backup history card
+  with charts, `GET /api/{dbs,apps}/{id}/backups/stats` (#825).
+- Domain registration expiry: the registrable domain of every app domain,
+  status page domain, the apps domain and flotila's own domain is looked
+  up daily over RDAP (registrar, expiry, status, name servers);
+  `domain_expiring` at 30/14/7/1 days (settable) and `domain_status` for
+  holds and redemption, sent to the projects using the domain; health
+  check `domains`; Domain registrations cards on the Edge page and the
+  project's Domains (#826).
+
+### Fixed
+
+- The Pinned backups card no longer resets the project's other backup
+  settings when saved.
+
 ## [0.55.0] - 2026-12-26
 
 See inside the control plane, hear back when your work is done, and put
