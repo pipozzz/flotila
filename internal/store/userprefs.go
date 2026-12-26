@@ -12,7 +12,8 @@ import (
 // Per-user preferences of the UI (flotila/user-prefs/<user>, item
 // "prefs"): what a user keeps across browsers. One record per user, written
 // check-and-set, small: the pinned items and the saved views of the app
-// lists (#752) and the appearance (#758: theme, contrast, motion). Recently opened items stay
+// lists (#752), the appearance (#758: theme, contrast, motion) and the
+// desktop notifications opt-in (#800). Recently opened items stay
 // in the browser (localStorage): they change on every page and are not
 // worth a Raft write each.
 
@@ -46,7 +47,25 @@ type UserPrefs struct {
 	// SeenVersion: the newest release whose What's new the user has seen
 	// (#795); the dialog opens once after an upgrade past it.
 	SeenVersion string `json:"seen_version,omitempty"`
+	// Desktop: browser notifications of what the user started (#800).
+	Desktop *DesktopNotify `json:"desktop,omitempty"`
 }
+
+// DesktopNotify: the user's opt-in to the browser's notifications for
+// what they started (#800). The permission itself is per browser; this
+// says whether flotila asks for it and shows them in every browser the
+// user signs in to. Off lists the kinds turned off (DesktopKinds).
+type DesktopNotify struct {
+	Enabled bool     `json:"enabled"`
+	Off     []string `json:"off,omitempty"`
+}
+
+// DesktopKinds are what desktop notifications can be about: builds,
+// deploys and runs the user started, approvals asked of them.
+var DesktopKinds = []string{"build", "deploy", "run", "approval"}
+
+// IsZero: not enabled and nothing turned off.
+func (d *DesktopNotify) IsZero() bool { return d == nil || (!d.Enabled && len(d.Off) == 0) }
 
 // Appearance is how the UI looks for the user (#758). An empty value
 // follows the browser: theme prefers-color-scheme, contrast
@@ -136,10 +155,13 @@ func (s *Store) UpdateUserPrefs(user string, expect uint64, fn func(*UserPrefs) 
 		if p.Appearance.IsZero() {
 			p.Appearance = nil
 		}
+		if p.Desktop.IsZero() {
+			p.Desktop = nil
+		}
 		if n := len(p.Dismissed); n > UserDismissedMax {
 			p.Dismissed = p.Dismissed[n-UserDismissedMax:]
 		}
-		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil && len(p.Dismissed) == 0 && p.SeenVersion == "" {
+		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil && len(p.Dismissed) == 0 && p.SeenVersion == "" && p.Desktop == nil {
 			if idx == 0 {
 				return p, 0, nil
 			}

@@ -1417,6 +1417,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	// Who changes the env, for its history (store/envhistory.go).
 	if id := who(r); id.Name != "" {
 		a.EnvBy, a.DeployBy = id.Name, id.Name
+		if by, _ := r.Context().Value(deployByKey{}).(string); by != "" {
+			a.DeployBy = by // a build's deploy: who started the build
+		}
 		if id.Via != "" && id.Via != "session" && id.Via != id.Name {
 			a.EnvBy += " (" + id.Via + ")"
 		}
@@ -1527,7 +1530,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Image == "" {
 		// First deploy of a git app: build; the reconciler deploys on success.
-		id, err := s.startBuild(&a, a.Source.Ref)
+		id, err := s.startBuildWith(&a, a.Source.Ref, false, starter(r))
 		if err != nil {
 			httpErr(w, 502, err)
 			return

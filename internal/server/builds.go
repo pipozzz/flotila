@@ -46,7 +46,7 @@ func newBuildID() string {
 var errUploadOnly = errors.New("this app builds from uploads only: flotila deploy -dir")
 
 func (s *Server) startBuild(a *app.App, ref string) (string, error) {
-	return s.startBuildWith(a, ref, false)
+	return s.startBuildWith(a, ref, false, "")
 }
 
 // errLockdownBuild: builds nobody started by hand (pushes, previews, base
@@ -66,8 +66,9 @@ func (s *Server) startPushedBuild(a *app.App, ref string) (string, error) {
 }
 
 // startBuildWith starts a build; noCache skips the registry cache import
-// (a rebuild from scratch that exports a fresh cache).
-func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, error) {
+// (a rebuild from scratch that exports a fresh cache); by is the user who
+// asked for it ("" for pushes and loops).
+func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string) (string, error) {
 	if a.Source == nil {
 		return "", errors.New("app has no git source")
 	}
@@ -101,7 +102,7 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, e
 		return "", err
 	}
 	o := s.buildOpts()
-	o.NoCache = noCache
+	o.NoCache, o.By = noCache, by
 	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, o), sysW); err != nil {
 		return "", err
 	}
@@ -147,7 +148,7 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 	if body.Ref != "" {
 		ref = body.Ref
 	}
-	id, err := s.startBuildWith(a, ref, body.NoCache)
+	id, err := s.startBuildWith(a, ref, body.NoCache, starter(r))
 	var bse buildSecretsError
 	var fe followerError
 	if errors.Is(err, errUploadOnly) || errors.As(err, &fe) {
@@ -186,10 +187,12 @@ type buildView struct {
 	// Provenance: the build's SLSA provenance attestation: "signed"
 	// (with the project's key), "unsigned", "failed" or "" (none).
 	Provenance string `json:"provenance,omitempty"`
-	allocID    string
-	logs       []string // the last log lines (progress.go)
-	config     string   // the repository config file the build printed
-	version    uint64   // of the build job: the order builds were started in
+	// By: the user who started it ("" for pushes, hooks and loops).
+	By      string `json:"by,omitempty"`
+	allocID string
+	logs    []string // the last log lines (progress.go)
+	config  string   // the repository config file the build printed
+	version uint64   // of the build job: the order builds were started in
 }
 
 // builds lists builds newest first, from the build job's version history.
@@ -229,7 +232,7 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	out := []buildView{}
 	for _, v := range versions {
 		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version,
-			config: v.Meta["flotila.config"], Cache: v.Meta["flotila.cache"]}
+			config: v.Meta["flotila.config"], Cache: v.Meta["flotila.cache"], By: v.Meta["flotila.by"]}
 		if b.ID == "" {
 			continue
 		}
@@ -655,7 +658,7 @@ func (s *Server) reconcileOnce() {
 			// Not deployed: the build counts as handled.
 			slog.Warn("reconcile: signature", "app", n, "build", buildID, "err", err)
 			s.emit(store.Event{Time: time.Now().UTC(), Type: "deploy_failed", Project: a.Project, Name: a.ID,
-				Detail: "build " + buildID + " not deployed: " + err.Error()})
+				Detail: "build " + buildID + " not deployed: " + err.Error(), User: job.Meta["flotila.by"]})
 			a.Build = buildID
 			if err := s.store.Put(a); err != nil {
 				slog.Warn("reconcile: store", "app", n, "err", err)
@@ -664,12 +667,15 @@ func (s *Server) reconcileOnce() {
 		}
 		if cp := job.Meta["flotila.config"]; cp != "" && from == a.ID { // the source's file is its own
 			b := buildView{ID: buildID, Ref: job.Meta["flotila.ref"], Image: image, allocID: built.ID, config: cp}
-			if err := s.deployWithConfig(buildRequest(a, buildID), a, b, buildID); err != nil {
+			if err := s.deployWithConfig(withDeployBy(buildRequest(a, buildID), job.Meta["flotila.by"]), a, b, buildID); err != nil {
 				slog.Warn("reconcile: deploy", "app", n, "build", buildID, "err", err)
 			}
 			continue
 		}
 		a.Image, a.Build = image, buildID
+		// The build's deploy is its starter's (deploy record's by, their
+		// deploy events and desktop notifications, #800).
+		a.DeployBy = job.Meta["flotila.by"]
 		if err := s.store.Put(a); err != nil {
 			slog.Warn("reconcile: store", "app", n, "err", err)
 			continue
@@ -687,3 +693,33 @@ func (s *Server) reconcileOnce() {
 		slog.Info("deployed build", "app", n, "image", image)
 	}
 }
+
+// starter is the user account behind a request that starts a build ("" for
+// the install token, hooks and in-process callers without one), recorded
+// in the build job's meta flotila.by.
+// An approved change replayed by its approver starts the requester's build.
+func starter(r *http.Request) string {
+	if by, _ := r.Context().Value(requesterKey{}).(string); by != "" {
+		return by
+	}
+	id := who(r)
+	if v := strings.TrimSuffix(id.Via, "+mcp"); v != "session" && v != "token" {
+		return ""
+	}
+	return id.Name
+}
+
+// deployByKey: a context value naming the user a deploy is recorded for
+// when the request's identity is a worker (a build's deploy, #800).
+type deployByKey struct{}
+
+// withDeployBy records by as who deploys through r ("" leaves r as it is).
+func withDeployBy(r *http.Request, by string) *http.Request {
+	if by == "" {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), deployByKey{}, by))
+}
+
+// requesterKey: who asked for an approved change, while it is replayed.
+type requesterKey struct{}

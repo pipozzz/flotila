@@ -73,6 +73,7 @@
   import { applyTheme } from './lib/theme.svelte.js'
   import { navSections, allowed, setUp, sectionOf, loadCollapsed, saveCollapsed } from './lib/nav.js'
   import { pins, loadPins, recents, remember, pinUrl, pinLabel, pinIcon } from './lib/pins.svelte.js'
+  import { startDesktop, stopDesktop } from './lib/desktopnotify.svelte.js'
 
   let paletteOpen = $state(false)
   let navOpen = $state(false)
@@ -154,6 +155,11 @@
   // browser): read once per account; an app, database or environment page
   // opened is remembered as recent once it is known to the fleet.
   $effect(() => { const n = session.me?.name; if (n && !blocked) untrack(() => loadPins(n)) })
+  // Desktop notifications (#800): only for a user account (not the install token).
+  $effect(() => {
+    const n = (session.me?.via === 'session' || session.me?.via === 'token') && !blocked ? session.me.name : ''
+    untrack(() => (n ? startDesktop(n) : stopDesktop()))
+  })
   // Lockdown (lockdown.svelte.js): read for whoever signs in, polled.
   $effect(() => { const on = !!session.me?.name && !blocked; untrack(() => (on ? loadLockdown() : stopLockdown())) })
   // Announcements (announcements.svelte.js): banners admins publish, polled.

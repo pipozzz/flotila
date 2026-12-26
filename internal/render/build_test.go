@@ -69,9 +69,12 @@ func TestSourcePort(t *testing.T) {
 
 func TestUploadBuildScript(t *testing.T) {
 	a := buildApp("")
-	job := UploadBuildJob(a, "b2", "upload:0123456789ab", "http://10.0.0.5:24312/api/sources/tok", BuildOpts{Registry: "reg:5000"})
-	if job.Meta["flotila.ref"] != "upload:0123456789ab" || job.Meta["flotila.build"] != "b2" {
+	job := UploadBuildJob(a, "b2", "upload:0123456789ab", "http://10.0.0.5:24312/api/sources/tok", BuildOpts{Registry: "reg:5000", By: "ana"})
+	if job.Meta["flotila.ref"] != "upload:0123456789ab" || job.Meta["flotila.build"] != "b2" || job.Meta["flotila.by"] != "ana" {
 		t.Fatalf("meta %v", job.Meta)
+	}
+	if _, ok := BuildJob(a, "b3", "main", BuildOpts{Registry: "reg:5000"}).Meta["flotila.by"]; ok {
+		t.Fatal("a build nobody started names a user")
 	}
 	script := job.TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
 	for _, s := range []string{"unset GIT_TOKEN", "wget -q -O \"$W/src.tar.gz\" 'http://10.0.0.5:24312/api/sources/tok'", `CTX="$W/src/svc/web"`, "B='auto'"} {

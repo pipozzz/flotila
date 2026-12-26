@@ -309,6 +309,7 @@ export const api = {
   // interactive one through exec with ?run=<job>.
   runs: (id) => req('GET', `/api/apps/${enc(id)}/runs`),
   startRun: (id, body) => req('POST', `/api/apps/${enc(id)}/runs`, body),
+  run: (id, run) => req('GET', `/api/apps/${enc(id)}/runs/${enc(run)}`),
   stopRun: (id, run) => req('DELETE', `/api/apps/${enc(id)}/runs/${enc(run)}`),
   runLogs: (id, job, { follow = false, signal } = {}) =>
     req('GET', `/api/apps/${enc(id)}/logs?run=${enc(job)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),

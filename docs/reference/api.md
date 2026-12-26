@@ -2126,15 +2126,19 @@ GET    /api/me/prefs           the caller's own UI preferences: {"pins":[{"type"
                                  | normal),"motion" (reduce)} (absent or empty = follow the
                                  browser; omitted when nothing is set),"dismissed" (IDs of
                                  announcements the user dismissed),"seen_version" (the newest
-                                 release whose What's new the user saw),"version","available" (false: no user account, e.g.
+                                 release whose What's new the user saw),"desktop":{"enabled","off"
+                                 (kinds turned off: build, deploy, run, approval)} (desktop
+                                 notifications, absent when off),"version","available" (false: no user account, e.g.
                                  the install token; no pins),"limits":{"pins":50,"views":20}}.
                                  Pins of projects the caller does not see now are left out
                                  (kept, not deleted). In flotila/user-prefs/<user>
 PUT    /api/me/prefs           {"pins":[{"type","id","title"}],"views":[…],"appearance":{…},
-                                 "seen_version","version"}: replaces the pins, the views, the
-                                 seen release (X.Y.Z or empty, else 422) and/or the
-                                 appearance (omitted = kept; each appearance value system or
-                                 empty = follow the browser, else 422). Pins in
+                                 "seen_version","desktop":{…},"version"}: replaces the pins, the
+                                 views, the seen release (X.Y.Z or empty, else 422), the
+                                 desktop notifications opt-in ("off" of build | deploy | run |
+                                 approval, else 422) and/or the appearance (omitted = kept;
+                                 each appearance value system or empty = follow the browser,
+                                 else 422). Pins in
                                  this order; new ones must exist and be seen (else 422),
                                  hidden ones are kept after them; duplicates folded; at most
                                  50, titles one line of 100 characters. Views: at most 20,
@@ -2170,7 +2174,9 @@ POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the 
                                  runs). Other kinds: {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
                                  into the backup source; host path back onto that node (node: volume only)
 GET    /api/apps/{id}/restore  last restore: status + logs
-GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, error (a succeeded
+GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, by (the user who
+                                 started it, or who asked for an approved one; none for
+                                 pushes, hooks and loops; its deploy is recorded for them), error (a succeeded
                                  build whose repository config was invalid: status failed),
                                  provenance (signed|unsigned|failed, none before provenance);
                                  pushes skipped by source.watch_paths: status "skipped",

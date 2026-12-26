@@ -13,6 +13,7 @@
   import { ago, took } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import { plural, word } from '../lib/plural.js'
+  import { desktop, watch, unwatch, watching } from '../lib/desktopnotify.svelte.js'
 
   // nudge: changed by the page after it started a deploy (read again now).
   // showing: whether the panel is on screen with an explanation (the page
@@ -104,6 +105,16 @@
   const retryBuild = () => act(() => api.build(id, ''), 'Build started')
   const retryRelease = () => act(() => api.retryRelease(id), 'Release command started again')
   const redeploy = () => act(() => api.patchApp(id, { restarted: new Date().toISOString() }), 'Redeploying')
+
+  // "Notify me when done" (#800): a desktop notification when this deploy
+  // ends, from any tab of this browser (lib/desktopnotify.svelte.js).
+  const notifying = $derived(watching('deploy', id))
+  async function toggleNotify() {
+    if (notifying) { unwatch('deploy', id); toast('No notification for this deploy'); return }
+    if (desktop.permission === 'unsupported') { toast('This browser cannot show notifications', 'bad'); return }
+    if (await watch('deploy', id, p.key)) toast('You get a desktop notification when it is done')
+    else toast('The browser blocks notifications for this site: allow them in its site settings', 'bad')
+  }
 </script>
 
 {#if visible}
@@ -117,6 +128,7 @@
       {:else}Deploying{#if build && build.status !== 'done'}{' '}build #{build.build}{:else if p.version}{' '}version {p.version}{/if}<span class="font-normal text-muted">{' '}· {label[current?.key] ?? ''}{#if current?.key === 'rollout' && d}{' '}{h}/{d}{/if}{#if p.started}{' '}· {took(p.started)}{/if}</span>{/if}
     {/snippet}
     {#snippet actions()}
+      {#if p.active && desktop.running && desktop.permission !== 'unsupported'}<button type="button" class="btn-ghost -my-1 h-7 gap-1.5 px-2 text-[12.5px] {notifying ? 'text-accent' : ''}" aria-pressed={notifying} aria-label="Notify me when done" title={notifying ? 'A desktop notification comes when this deploy ends' : 'Get a desktop notification when this deploy ends'} onclick={toggleNotify}><Icon name="bell" class="size-3.5" /><span class="hidden sm:inline" aria-hidden="true">Notify me when done</span></button>{/if}
       {#if !p.active}<button type="button" class="btn-ghost -my-1 size-7 px-0" aria-label="Dismiss" title="Dismiss" onclick={dismiss}><Icon name="x" class="size-3.5" /></button>{/if}
     {/snippet}
     <ol class="grid gap-2" aria-label="Deploy steps">
