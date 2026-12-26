@@ -231,7 +231,7 @@ func judgeState(a *app.App, now time.Time) *diagCheck {
 	var items []string
 	if p := a.Paused; p != nil {
 		c.Status = "warn"
-		c.Finding = "paused " + now.Sub(p.At).Round(time.Minute).String() + " ago" + byWhom(p.By) + ": no instance runs and its domains show the maintenance page"
+		c.Finding = "paused " + agoDur(now.Sub(p.At)) + " ago" + byWhom(p.By) + ": no instance runs and its domains show the maintenance page"
 		c.Why = "a paused app is scaled to 0 on purpose; nothing else is wrong until it is resumed"
 		c.Action = "Resume it on the app page (or flotila apps resume) when it should run again"
 		c.Docs = "/guide/pausing"
@@ -239,7 +239,7 @@ func judgeState(a *app.App, now time.Time) *diagCheck {
 	}
 	if r := a.Restoring; r != nil {
 		c.Status = "warn"
-		items = append(items, fmt.Sprintf("service %s waits for a volume restore started %s ago", r.Service, now.Sub(r.Started).Round(time.Minute)))
+		items = append(items, fmt.Sprintf("service %s waits for a volume restore started %s ago", r.Service, agoDur(now.Sub(r.Started))))
 		c.Action = "wait for the restore to finish (Backups tab)"
 		c.Link = uiAppLink(a.ID, "backups")
 	}
@@ -254,7 +254,7 @@ func judgeState(a *app.App, now time.Time) *diagCheck {
 			c.Action = cmp.Or(c.Action, "turn maintenance off on the app page (or flotila maintenance off) when the work is done")
 		}
 		if t, ok := a.Sleeping[sv.Name]; ok {
-			items = append(items, fmt.Sprintf("service %s is asleep since %s ago (sleep_after): the next request wakes it", sv.Name, now.Sub(t).Round(time.Minute)))
+			items = append(items, fmt.Sprintf("service %s is asleep since %s ago (sleep_after): the next request wakes it", sv.Name, agoDur(now.Sub(t))))
 		}
 	}
 	if len(items) > 0 {
@@ -334,7 +334,7 @@ func judgeInstances(a *app.App, job *api.Job, allocs []*api.AllocationListStub, 
 			line += " (asleep)"
 		}
 		if st.crashes > 0 {
-			line += fmt.Sprintf(", %d %s in %s (last %s ago)", st.crashes, plural(st.crashes, "crash"), crashWindow, now.Sub(st.last).Round(time.Second))
+			line += fmt.Sprintf(", %d %s in %s (last %s ago)", st.crashes, plural(st.crashes, "crash"), agoDur(crashWindow), agoDur(now.Sub(st.last)))
 		}
 		c.Items = append(c.Items, line)
 		if st.run < st.want {
@@ -438,7 +438,7 @@ func judgeDeploy(a *app.App, v progressView) *diagCheck {
 	default:
 		c.Finding = "the last deploy" + ver + " succeeded"
 		if !v.Finished.IsZero() {
-			c.Finding += " " + time.Since(v.Finished).Round(time.Minute).String() + " ago"
+			c.Finding += " " + agoDur(time.Since(v.Finished)) + " ago"
 		}
 	}
 	if x := v.Explain; x != nil && x.Kind != "" {
@@ -1383,7 +1383,7 @@ func judgeChanges(a *app.App, f *app.FreezeState, pending []*store.Approval, now
 	}
 	for _, ap := range pending {
 		c.Status = "warn"
-		c.Items = append(c.Items, fmt.Sprintf("a change by %s waits for approval since %s ago", cmp.Or(ap.RequestedBy, "someone"), now.Sub(ap.Requested).Round(time.Minute)))
+		c.Items = append(c.Items, fmt.Sprintf("a change by %s waits for approval since %s ago", cmp.Or(ap.RequestedBy, "someone"), agoDur(now.Sub(ap.Requested))))
 		c.Link = "#/approvals"
 	}
 	if c.Status == "ok" {
@@ -1435,13 +1435,30 @@ func judgeLogs(a *app.App, n int, samples []string) *diagCheck {
 	c := &diagCheck{Status: "ok", Link: "#/logs?" + q.Encode(), Docs: "/guide/logs"}
 	switch {
 	case n == 0:
-		c.Finding = fmt.Sprintf("no error lines in the last %s", diagLogWindow)
+		c.Finding = fmt.Sprintf("no error lines in the last %s", agoDur(diagLogWindow))
 	default:
 		c.Status = "warn"
-		c.Finding = fmt.Sprintf("%d error %s in the last %s", n, plural(n, "line"), diagLogWindow)
+		c.Finding = fmt.Sprintf("%d error %s in the last %s", n, plural(n, "line"), agoDur(diagLogWindow))
 		c.Items = samples
 		c.Why = "error lines often name the cause the other checks only see the effect of"
 		c.Action = "open the search for the whole lines and their context"
 	}
 	return c
+}
+
+// agoDur prints how long ago for people: 45s, 12m, 3h, 5h20m, 3 days.
+func agoDur(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", max(int(d.Seconds()), 0))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		h, m := int(d.Hours()), int(d.Minutes())%60
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh%dm", h, m)
+	}
+	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }
