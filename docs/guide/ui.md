@@ -359,6 +359,48 @@ node test/ui/narrow.mjs --shots DIR         # full-page screenshots to look at
 The visual baselines at 390 px (`*-light-390.png`, the main pages in dark
 too) show how the pages look.
 
+## Install as an app
+
+The UI installs as an app on a phone (home screen) or a computer (dock,
+Start menu), in its own window without the browser's bars: handy for alerts,
+approvals and acknowledging a page. **Account → Install as an app** has an
+**Install flotila** button when the browser offers one, otherwise the steps
+(Safari on iPhone and iPad: **Share → Add to Home Screen**; Chrome and Edge:
+the menu's **Install flotila**; Android: **Add to Home screen**). Browsers
+install only over https.
+
+- **Manifest.** `/manifest.webmanifest` names the app, its icons (192 and
+  512 px, a maskable one, the SVG logo; `/icons/apple-touch-icon.png` for
+  iOS), the start page `/#/`, standalone display, and shortcuts to the
+  Inbox and Incidents. The theme colour follows the light or dark system
+  setting.
+- **Service worker.** `/sw.js`, scope `/` (served with
+  `Service-Worker-Allowed: /` and `Cache-Control: no-cache`). It stores only
+  the app shell: the build's hashed files under `/assets/` (listed into the
+  worker by the build), the icons, the manifest and `/offline.html`. It
+  never stores API responses or the page itself, and does not touch any
+  other request: `/api/`, `/ws`, `/hooks/`, `/status/`, `/badge/`, `/dl/`,
+  `/_flotila/`, `/legacy/` and everything else go to the network as if there
+  were no worker, so sign-in, cookies, the edge's admin allow list and the
+  status pages work as before. Requests with an `Authorization` header and
+  other origins are left alone too.
+- **Offline.** When the network is down, opening flotila shows an offline
+  page with a **Try again** link instead of the browser's error. Nothing
+  works offline beyond that: the data always comes from the control plane.
+- **Updates.** Each release builds a new worker. A tab or installed app
+  that sees one shows a toast **A new version of flotila is ready** with
+  **Reload to update**; the new version takes over only then. Open apps
+  look for a new release every 30 minutes.
+- A control plane built without the UI (the legacy page only) serves a
+  `/sw.js` that removes a worker installed earlier.
+- Going back to a release before the installable UI leaves the worker in
+  place (it still passes everything but its own files to the network); a
+  browser's site settings (*Clear site data*) remove it.
+
+The worker is `web/sw.js`; `test/ui/pwa.test.mjs` checks the manifest and
+its rules (`node --test test/ui/pwa.test.mjs`, after a UI build also the
+built `sw.js`).
+
 ## Accessibility
 
 The UI aims at WCAG 2.1 AA and works without a mouse:

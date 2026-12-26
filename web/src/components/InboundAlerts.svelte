@@ -105,7 +105,7 @@
                 {#if e.last_error}<span class="block max-w-xl truncate text-bad" title={e.last_error}>{e.last_error}</span>{/if}
               </p>
             </div>
-            <div class="flex shrink-0 gap-1.5">
+            <div class="flex shrink-0 flex-wrap gap-1.5 max-sm:w-full">
               {#if e.recent?.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={!!shown[e.id]} onclick={() => (shown[e.id] = !shown[e.id])}><Icon name="list" class="size-3.5" />Payloads</button>{/if}
               {#if can.admin(e.project)}
                 <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openForm(e)}><Icon name="settings" class="size-3.5" />Edit</button>

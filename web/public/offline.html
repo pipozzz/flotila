@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>flotila: offline</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#0d9488" />
+  <!-- Served by the service worker (web/sw.js) when the network is down. No
+       script: the control plane's CSP allows scripts from files only, and a
+       link back to / is all this page needs. -->
+  <style>
+    :root { color-scheme: light dark; --bg: #f5f6f8; --surface: #fff; --ink: #0b1220; --muted: #4b5566; --line: #e3e7ed; --accent: #0e6e67; --accent-ink: #fff }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #06080c; --surface: #0c1016; --ink: #e8edf4; --muted: #a3adbd; --line: #1f2834; --accent: #2dd4bf; --accent-ink: #04201d }
+    }
+    * { box-sizing: border-box }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif }
+    main { max-width: 26rem; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; text-align: center }
+    img { width: 56px; height: 56px }
+    h1 { font-size: 1.25rem; margin: 14px 0 6px }
+    p { margin: 0 0 20px; color: var(--muted) }
+    a { display: inline-block; min-height: 44px; padding: 10px 20px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); text-decoration: none; font-weight: 600 }
+    a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/favicon.svg" alt="" />
+    <h1>You are offline</h1>
+    <p>flotila cannot reach the control plane. Your apps keep running; check your connection and try again.</p>
+    <a href="/">Try again</a>
+  </main>
+</body>
+</html>

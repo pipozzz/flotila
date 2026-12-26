@@ -141,7 +141,7 @@
   {:else}
     <div class="mt-3 flex flex-wrap items-start gap-3">
       <div class="min-w-0 flex-1">
-        <h1 class="flex items-center gap-2.5 text-[24px] font-semibold tracking-tight">
+        <h1 class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[24px] font-semibold tracking-tight">
           <span class="size-3 shrink-0 rounded-full {st === 'open' ? 'bg-bad animate-ping-soft' : st === 'acknowledged' ? 'bg-warn' : 'bg-ok'}" aria-hidden="true"></span>
           {evTitle(inc.event)}{#if inc.name}<span class="mono text-[18px] font-normal text-muted">{inc.name.replaceAll('--', '/')}</span>{/if}
         </h1>
@@ -151,9 +151,9 @@
         </p>
       </div>
       {#if st !== 'resolved' && can.deploy(inc.project)}
-        <div class="flex shrink-0 gap-1.5">
-          {#if st === 'open'}<button type="button" class="btn-primary h-9" disabled={busy} onclick={() => act('ack')}><Icon name="check" class="size-3.5" />Acknowledge</button>{/if}
-          <button type="button" class="btn-outline h-9" disabled={busy} onclick={() => act('resolve')}>Resolve</button>
+        <div class="flex shrink-0 gap-1.5 max-sm:w-full">
+          {#if st === 'open'}<button type="button" class="btn-primary h-9 max-sm:h-11 max-sm:flex-1" disabled={busy} onclick={() => act('ack')}><Icon name="check" class="size-3.5" />Acknowledge</button>{/if}
+          <button type="button" class="btn-outline h-9 max-sm:h-11 max-sm:flex-1" disabled={busy} onclick={() => act('resolve')}>Resolve</button>
         </div>
       {/if}
     </div>
