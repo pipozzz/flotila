@@ -13,6 +13,34 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-26
+
+Catch a cost jump the same day, prove volume backups restore, and put a
+dashboard on the office TV.
+
+### Breaking / action needed
+
+- Alert events carry `alert` (the condition's key) and `silenced` when
+  set; old events and the hash chain are unchanged.
+- `GET /api/events?type=alerts` now returns every alert kind.
+
+### Added
+
+- Cost anomalies: the cost of the last 24 hours against the median of the
+  14 days before, per project, app and database (daily samples kept 16
+  days); above 1.5x and the project's `costs.anomalies.min_daily` it
+  raises `cost_anomaly` with the cause (new, instances, resources),
+  resolved when back to normal; Anomalies on the Cost estimate card,
+  `GET /api/projects/{p}/cost-anomalies` (#876).
+- Restore drills for app volume backups: `backup.drill.schedule` or Run
+  drill now restores each service's latest snapshot into a scratch
+  directory in flotila-system and checks file count and size against the
+  snapshot; results like database drills, `drill_failed`, Restore drills
+  card on the Backups tab, `GET/POST /api/apps/{id}/drills` (#877).
+- TV mode for dashboards: `#/tv/<project>/<dashboard>` full screen, dark,
+  large type, a clock and the project's firing alerts, auto refresh,
+  `?rotate=a,b&every=30s`; a TV mode button on the dashboard page (#873).
+
 ## [0.63.0] - 2026-12-26
 
 Say what an app needs and what a deploy changed, and see its exceptions
