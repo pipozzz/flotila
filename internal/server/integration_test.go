@@ -26688,7 +26688,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		task := job.TaskGroups[0].Tasks[0]
 		script := task.Config["args"].([]any)[0].(string)
-		if !strings.Contains(script, "StrictHostKeyChecking=yes") || !strings.Contains(script, "export GIT_SSH_COMMAND=") || strings.Contains(script, "PRIVATE KEY") {
+		if !strings.Contains(script, "StrictHostKeyChecking=yes") || !strings.Contains(script, "export GIT_SSH_COMMAND=") || strings.Contains(script, "BEGIN OPENSSH PRIVATE KEY") { // the log mask names "PRIVATE KEY"
 			t.Fatalf("script:\n%s", script)
 		}
 		files := map[string]bool{}
@@ -26698,7 +26698,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if !files["secrets/ssh/key"] || !files["secrets/ssh/known_hosts"] || !files["secrets/build/NPM_TOKEN"] {
 			t.Fatalf("templates: %v", files)
 		}
-		if b, _ := json.Marshal(job); strings.Contains(string(b), "PRIVATE KEY") {
+		if b, _ := json.Marshal(job); strings.Contains(string(b), "BEGIN OPENSSH PRIVATE KEY") {
 			t.Fatal("private key in the job spec")
 		}
 		// Rotate: a new key; the build secrets stay.
