@@ -494,6 +494,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/rate-limits", s.need(A, s.putRateLimits))
 	mux.HandleFunc("GET /api/hardening", s.need(A, s.getHardening)) // root token mode, admin allowlist (hardening.go)
 	mux.HandleFunc("PUT /api/hardening", s.need(A, s.putHardening))
+	mux.HandleFunc("GET /api/announcements", s.need(V, s.listAnnouncements))                     // banners shown to the caller now (announcements.go); ?all=true
+	mux.HandleFunc("GET /api/announcements/public", s.open(s.publicAnnouncements))               // public ones for the sign-in page, no sign-in
+	mux.HandleFunc("POST /api/announcements", s.need(A, s.createAnnouncement))                   // {"title","body","level","starts","ends","projects","dismissible","public","notify","channels"}
+	mux.HandleFunc("DELETE /api/announcements/{id}", s.need(A, s.deleteAnnouncement))            // remove one
+	mux.HandleFunc("POST /api/announcements/{id}/dismiss", s.need(V, s.dismissAnnouncement))     // hide a dismissible one for the caller (own preferences)
 	mux.HandleFunc("GET /api/hardening/lockdown", s.need(V, s.getLockdown))                      // whether a lockdown is on (lockdown.go); reason for admins
 	mux.HandleFunc("POST /api/hardening/lockdown", s.need(A, s.postLockdown))                    // {"reason","scope","allow_tokens","revoke_sessions","revoke_tokens"}
 	mux.HandleFunc("DELETE /api/hardening/lockdown", s.need(A, s.deleteLockdown))                // lift it

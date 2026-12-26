@@ -25682,6 +25682,92 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		(&itClient{t: t, base: hs.URL, token: fmt.Sprint(get(st, "token"))}).must(403, "POST", "/api/apps/"+id+"/env/rotate", map[string]any{"keys": []string{"API_KEY"}})
 	})
 
+	run("announcements", func(t *testing.T) {
+		// Announcements (#794): for everyone (public) and for one project,
+		// what a project-limited viewer sees, a dismissal remembered in the
+		// user's preferences, the sign-in page's public list, a node
+		// maintenance window announcing itself and its banner ended when it
+		// is cancelled.
+		root.t = t
+		for _, p := range []string{"itann", "itann2"} {
+			root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+			defer root.call("DELETE", "/api/projects/"+p, nil)
+		}
+		root.must(200, "PUT", "/api/users/itann", map[string]any{"role": "viewer", "projects": []string{"itann"}})
+		defer root.call("DELETE", "/api/users/itann", nil)
+		tk := root.must(200, "POST", "/api/users/itann/tokens", map[string]any{"name": "it"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		anon := &itClient{t: t, base: hs.URL}
+
+		root.must(422, "POST", "/api/announcements", map[string]any{"title": "x", "level": "loud"})
+		viewer.must(403, "POST", "/api/announcements", map[string]any{"title": "x"})
+		all := root.must(201, "POST", "/api/announcements", map[string]any{"title": "it: maintenance Saturday", "body": "**edge** restarts", "level": "warning", "public": true})
+		allID := fmt.Sprint(get(all, "id"))
+		defer root.call("DELETE", "/api/announcements/"+allID, nil)
+		other := root.must(201, "POST", "/api/announcements", map[string]any{"title": "it: itann2 only", "projects": []string{"itann2"}, "dismissible": false})
+		defer root.call("DELETE", "/api/announcements/"+fmt.Sprint(get(other, "id")), nil)
+
+		titles := func(c *itClient, path string) string {
+			var out []string
+			for _, a := range c.must(200, "GET", path, nil).([]any) {
+				if t := fmt.Sprint(get(a, "title")); strings.HasPrefix(t, "it: ") {
+					out = append(out, t)
+				}
+			}
+			return strings.Join(out, ",")
+		}
+		if got := titles(viewer, "/api/announcements"); got != "it: maintenance Saturday" {
+			t.Fatalf("viewer: %q", got)
+		}
+		if got := titles(root, "/api/announcements"); !strings.Contains(got, "itann2 only") {
+			t.Fatalf("root: %q", got)
+		}
+		if got := titles(anon, "/api/announcements/public"); got != "it: maintenance Saturday" {
+			t.Fatalf("public: %q", got)
+		}
+		viewer.must(404, "POST", "/api/announcements/"+fmt.Sprint(get(other, "id"))+"/dismiss", nil)
+		viewer.must(200, "POST", "/api/announcements/"+allID+"/dismiss", nil)
+		if got := titles(viewer, "/api/announcements"); got != "" {
+			t.Fatalf("after the dismissal: %q", got)
+		}
+		if got := titles(viewer, "/api/announcements?all=true"); got != "it: maintenance Saturday" {
+			t.Fatalf("all: %q", got)
+		}
+		if p := viewer.must(200, "GET", "/api/me/prefs", nil); fmt.Sprint(get(p, "dismissed")) != "["+allID+"]" {
+			t.Fatalf("prefs: %v", p)
+		}
+
+		// A node maintenance window that announces itself; cancelled, its
+		// banner ends.
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		later := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
+		w := root.must(201, "POST", "/api/cluster/nodes/"+nodes[0].ID+"/maintenance", map[string]any{"start": later, "duration": "1h", "reason": "it: kernel", "force": true, "announce": true})
+		wid := fmt.Sprint(get(w, "id"))
+		defer s.store.DeleteNodeMaint(wid)
+		source := func() map[string]any {
+			for _, a := range root.must(200, "GET", "/api/announcements?all=true", nil).([]any) {
+				if get(a, "source") == "node-maintenance:"+wid {
+					return a.(map[string]any)
+				}
+			}
+			return nil
+		}
+		a := source()
+		if a == nil || a["active"] != true || a["level"] != "warning" || !strings.Contains(fmt.Sprint(a["title"]), "Maintenance of node") {
+			t.Fatalf("window's announcement: %v", a)
+		}
+		defer root.call("DELETE", "/api/announcements/"+fmt.Sprint(a["id"]), nil)
+		root.must(200, "DELETE", "/api/cluster/maintenance/"+wid, nil)
+		if a := source(); a == nil || a["active"] != false {
+			t.Fatalf("after the cancel: %v", a)
+		}
+		root.must(204, "DELETE", "/api/announcements/"+allID, nil)
+		root.must(404, "DELETE", "/api/announcements/"+allID, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

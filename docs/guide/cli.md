@@ -600,6 +600,18 @@ Stops every change but cluster admins' while you investigate a suspected
 compromise; see [lockdown](/guide/hardening#lockdown). During one, an
 admin's `flotila exec`, `cp` and `proxy` need `-reason` (`db connect`: `-m`).
 
+## Announcements
+
+```sh
+flotila announcements [-all] [-json]
+```
+
+The [announcements](/guide/ui#announcements) shown to you now; `-all` also
+the ones you dismissed (cluster admins: every one, scheduled and ended
+too). Other commands check at most once an hour per server and account
+and print on stderr the ones not shown yet (again after a day);
+`FLOTILA_NO_ANNOUNCEMENTS=1` turns that off.
+
 ## API tokens
 
 ```sh

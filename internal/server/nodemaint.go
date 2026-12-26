@@ -107,6 +107,13 @@ func (s *Server) nodeMaintOnce(now time.Time) {
 
 // stepNodeMaint carries out an action on a window (by: who ends it).
 func (s *Server) stepNodeMaint(m *store.NodeMaint, action, by string, now time.Time) {
+	if action == "expire" || action == "start" || action == "end" {
+		defer func() {
+			if m.Status == "ended" || m.Status == "failed" {
+				s.endAnnouncementsFrom("node-maintenance:" + m.ID) // its banner goes with it
+			}
+		}()
+	}
 	switch action {
 	case "purge":
 		s.store.DeleteNodeMaint(m.ID)
@@ -309,6 +316,9 @@ func (s *Server) addNodeMaint(w http.ResponseWriter, r *http.Request) {
 		Reason   string `json:"reason"`
 		Deadline *int   `json:"deadline_seconds"`
 		Force    bool   `json:"force"`
+		// Announce: also show a banner to every user until the window
+		// ends (announcements.go).
+		Announce bool `json:"announce"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -377,6 +387,14 @@ func (s *Server) addNodeMaint(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if body.Announce {
+		title := fmt.Sprintf("Maintenance of node %s: %s for %s", m.NodeName, m.Start.Format("Mon 2006-01-02 15:04 UTC"), shortDuration(d))
+		text := "Apps on this node move to other nodes during the window; expect short interruptions of apps with a single instance."
+		if m.Reason != "" {
+			text = m.Reason + "\n\n" + text
+		}
+		s.announceFrom("node-maintenance:"+m.ID, title, text, m.By, m.End)
+	}
 	writeJSONCode(w, http.StatusCreated, m)
 }
 
@@ -429,6 +447,7 @@ func (s *Server) deleteNodeMaint(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("the window changed meanwhile, try again: %w", err))
 			return
 		}
+		s.endAnnouncementsFrom("node-maintenance:" + m.ID)
 		writeJSON(w, m)
 		return
 	}

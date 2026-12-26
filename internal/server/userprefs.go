@@ -62,7 +62,7 @@ func pinVisible(id identity, p store.Pin) bool {
 }
 
 func (s *Server) prefsView(id identity, p *store.UserPrefs, idx uint64) userPrefsView {
-	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance}, Version: idx, Available: true,
+	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance, Dismissed: p.Dismissed}, Version: idx, Available: true,
 		Limits: prefsLimits()}
 }
 

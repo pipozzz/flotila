@@ -195,6 +195,29 @@ POST   /api/hardening/lockdown   {"reason","scope":"cluster"|<project>,"allow_to
                                  copies, proxies and temporary credentials need an admin and a
                                  reason (428 reason_required)
 DELETE /api/hardening/lockdown   lifts it (cluster admin, step-up); lockdown_lifted event
+GET    /api/announcements        the [announcements](/guide/ui#announcements) shown to the caller now:
+                                 [{"id","title","body" (Markdown),"level" (info | warning |
+                                 critical),"starts","ends","projects","dismissible","public",
+                                 "active","dismissed"}], for everyone or a project the caller
+                                 sees, not dismissed by them, the most severe first;
+                                 ?all=true also the dismissed ones, and for cluster admins
+                                 every record (scheduled and ended ones too, with "by" and
+                                 "source") (viewer)
+GET    /api/announcements/public  no sign-in: the public ones for the sign-in page
+                                 [{"id","title","body","level","starts","ends"}]
+POST   /api/announcements        {"title" (one line, 1-120),"body" (Markdown, 4 KiB),"level",
+                                 "starts","ends" (RFC 3339; default now / until deleted),
+                                 "projects" ([] = everyone),"dismissible" (default true),
+                                 "public" (only without projects),"notify","channels" ([] =
+                                 every channel)} → 201 (cluster admin); announcement_created
+                                 event, sent to the channels with notify (none picked: every
+                                 channel not kept for other projects). At most 50 and 56 KiB
+                                 kept (409 beyond); ended ones go after 7 days, or first when
+                                 full. In flotila/announcements
+DELETE /api/announcements/{id}   remove one (cluster admin)
+POST   /api/announcements/{id}/dismiss  hide a dismissible one for the caller on every browser
+                                 and the CLI (kept in their preferences' "dismissed", the
+                                 last 100); 422 for one that is not dismissible
 GET    /api/admin-approval       {"enabled","actions":[…],"available":[{name,title,always}],"admins",
                                  "suspended","pending","updated_by","updated"} (admin): the
                                  [two-person rule](/guide/hardening#two-person-rule)
@@ -385,7 +408,9 @@ POST   /api/cluster/nodes/{id}/maintenance  {"start": RFC 3339 (default now), "d
                                  (1m-168h), "reason", "deadline_seconds": 600, "force": false}:
                                  schedule a maintenance window, 201; 409 when it overlaps an
                                  open window of the node or no other eligible node in its pool
-                                 would take its work (unless force) (admin)
+                                 would take its work (unless force) (admin); "announce": true
+                                 also shows an [announcement](/guide/ui#announcements) until the
+                                 window ends
 GET    /api/cluster/maintenance[?node=ID|NAME]  windows by start: id, node_id, node_name, reason,
                                  start, end, deadline_seconds, force, by, status (scheduled,
                                  active, ended, cancelled, failed), started, ended, ended_by,
@@ -398,7 +423,8 @@ GET    /api/cluster/upgrade      the last rolling upgrade with its steps, the la
                                  Consul and flotila releases, this build's version (admin)
 POST   /api/cluster/upgrade      {"kind":"hashicorp","nomad":"2.1.2","consul":"2.1.2"} or
                                  {"kind":"flotila","version":"0.5.0"}: node by node through
-                                 the node agents → 202 (admin); see [Cluster](/guide/cluster#upgrades)
+                                 the node agents → 202 (admin); see [Cluster](/guide/cluster#upgrades);
+                                 "announce": true shows an announcement while it runs
 POST   /api/cluster/upgrade/cancel   stop after the node being upgraded (admin)
 POST   /api/cluster/upgrade/resume   retry the node that failed and go on (admin)
 GET    /api/cluster/network-isolation   mode (off, audit, enforce), trusted_jobs, rules (the
@@ -2051,7 +2077,8 @@ GET    /api/me/prefs           the caller's own UI preferences: {"pins":[{"type"
                                  "group","scope","filter","at"}] (saved views of the app
                                  lists),"appearance":{"theme" (light | dark),"contrast" (high
                                  | normal),"motion" (reduce)} (absent or empty = follow the
-                                 browser; omitted when nothing is set),"version","available" (false: no user account, e.g.
+                                 browser; omitted when nothing is set),"dismissed" (IDs of
+                                 announcements the user dismissed),"version","available" (false: no user account, e.g.
                                  the install token; no pins),"limits":{"pins":50,"views":20}}.
                                  Pins of projects the caller does not see now are left out
                                  (kept, not deleted). In flotila/user-prefs/<user>

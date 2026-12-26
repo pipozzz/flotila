@@ -153,6 +153,9 @@ ones on request); **Cancel** drops a window that has not started.
   window waits (shown on the page) until that node's step is done. A
   window that never got to start by its end fails.
 - Windows overlapping an open one of the same node are refused.
+- **Announce it to every user** shows an
+  [announcement](/guide/ui#announcements) on every page from now until the
+  window ends (or is cancelled).
 
 A loop on the control plane (every 30 s) starts and ends windows. Each is a
 record in `flotila/node-maintenance/<id>`; a status change is written
@@ -243,7 +246,9 @@ The page shows the latest releases and the progress per node. A failure
 stops the upgrade on that node, with the reason (for example, apt could
 not find the version). **Retry** tries that node again and goes on.
 **Cancel** stops after the node being upgraded now. Nodes that are not
-ready when the upgrade starts are left out.
+ready when the upgrade starts are left out. **Announce it to every user**
+in the start dialog shows an [announcement](/guide/ui#announcements) while
+the upgrade runs.
 
 ### The node agent
 

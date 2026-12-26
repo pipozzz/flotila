@@ -23,6 +23,8 @@ const (
 	UserPinsMax = 50
 	// UserViewsMax saved list views per user.
 	UserViewsMax = 20
+	// UserDismissedMax dismissed announcements remembered per user.
+	UserDismissedMax = 100
 	// UserPrefsMaxBytes caps the stored record.
 	UserPrefsMaxBytes = 16 << 10
 )
@@ -38,6 +40,9 @@ type UserPrefs struct {
 	Pins       []Pin       `json:"pins"`
 	Views      []ListView  `json:"views"`
 	Appearance *Appearance `json:"appearance,omitempty"`
+	// Dismissed: IDs of announcements the user closed (#794), newest
+	// last, at most UserDismissedMax.
+	Dismissed []string `json:"dismissed,omitempty"`
 }
 
 // Appearance is how the UI looks for the user (#758). An empty value
@@ -128,7 +133,10 @@ func (s *Store) UpdateUserPrefs(user string, expect uint64, fn func(*UserPrefs) 
 		if p.Appearance.IsZero() {
 			p.Appearance = nil
 		}
-		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil {
+		if n := len(p.Dismissed); n > UserDismissedMax {
+			p.Dismissed = p.Dismissed[n-UserDismissedMax:]
+		}
+		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil && len(p.Dismissed) == 0 {
 			if idx == 0 {
 				return p, 0, nil
 			}

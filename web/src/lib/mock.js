@@ -4516,6 +4516,57 @@ function lockdownMock(method, body) {
   }
   return lockdownView()
 }
+// Announcements (/api/announcements, #794): none shown, unless
+// ?mock&announce (a banner on every page would change every screenshot);
+// the System page's admin list always has an ended and a scheduled one.
+const announceDemo = typeof location !== 'undefined' && new URLSearchParams(location.search).has('announce')
+const annAt = (h) => new Date(Date.now() + h * 3600e3).toISOString()
+let announcementsRec = [
+  { id: 'an-sat-maint', title: 'Cluster maintenance Saturday 22:00-23:00 UTC', body: 'Nodes restart **one at a time**. Apps with a single instance may be unreachable for a minute; databases fail over to their replica.\n\n- deploys wait until it is over\n- see the [status page](#/uptime)', level: 'warning', starts: annAt(announceDemo ? -2 : 20), ends: annAt(50), dismissible: true, public: true, by: 'peter', created: annAt(-2) },
+  { id: 'an-shop-db', title: 'shop: the orders database moves to a new node tonight', level: 'info', starts: annAt(-1), ends: annAt(announceDemo ? 10 : -0.5), projects: ['shop'], dismissible: false, by: 'peter', created: annAt(-1) },
+  { id: 'an-old', title: 'Edge certificates renewed', level: 'info', starts: annAt(-72), ends: annAt(-60), dismissible: true, by: 'peter', created: annAt(-72) },
+]
+let dismissedAnn = []
+const annActive = (a) => Date.parse(a.starts) <= Date.now() && (!a.ends || Date.now() < Date.parse(a.ends))
+function announcementsMock(method, p, q, body) {
+  const admin = me.role === 'admin'
+  if (p === '/api/announcements/public') return announcementsRec.filter((a) => a.public && !a.projects?.length && annActive(a)).map(({ id, title, body, level, starts, ends }) => ({ id, title, body, level, starts, ends }))
+  let m
+  if ((m = p.match(/^\/api\/announcements\/([^/]+)\/dismiss$/))) {
+    const a = announcementsRec.find((x) => x.id === decodeURIComponent(m[1]))
+    if (!a) fail(404, 'no announcement')
+    if (!a.dismissible) fail(422, 'this announcement cannot be dismissed')
+    if (!dismissedAnn.includes(a.id)) dismissedAnn.push(a.id)
+    return { id: a.id, dismissed: true }
+  }
+  if ((m = p.match(/^\/api\/announcements\/([^/]+)$/)) && method === 'DELETE') {
+    if (!admin) fail(403, 'announcements: an admin of the whole cluster')
+    const i = announcementsRec.findIndex((x) => x.id === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'no announcement')
+    announcementsRec.splice(i, 1); return null
+  }
+  if (method === 'POST') {
+    if (!admin) fail(403, 'announcements: an admin of the whole cluster')
+    const b = body ?? {}
+    const title = (b.title ?? '').trim()
+    if (!title || title.length > 120 || /[\r\n]/.test(title)) fail(422, 'title: one line, 1-120 characters')
+    if (b.level && !['info', 'warning', 'critical'].includes(b.level)) fail(422, `level "${b.level}": one of info, warning, critical`)
+    const starts = b.starts && Date.parse(b.starts) > Date.now() ? new Date(b.starts).toISOString() : new Date().toISOString()
+    if (b.ends && (Date.parse(b.ends) <= Date.parse(starts) || Date.parse(b.ends) <= Date.now())) fail(422, 'ends: after starts and in the future')
+    const bad = (b.projects ?? []).find((x) => !projects.some((pr) => pr.name === x))
+    if (bad) fail(422, `projects: no project "${bad}"`)
+    if (b.public && b.projects?.length) fail(422, 'public: only an announcement for everyone (no projects) is shown on the sign-in page')
+    const a = { id: 'an-' + Math.random().toString(16).slice(2, 14), title, body: (b.body ?? '').trim(), level: b.level || 'info', starts, ends: b.ends ? new Date(b.ends).toISOString() : undefined,
+      projects: b.projects?.length ? b.projects : undefined, dismissible: b.dismissible !== false, public: !!b.public, by: me.name, created: new Date().toISOString() }
+    announcementsRec.push(a)
+    return { ...a, active: annActive(a) }
+  }
+  const all = q.get('all') === 'true'
+  const rank = { info: 0, warning: 1, critical: 2 }
+  const out = announcementsRec.map((a) => ({ ...structuredClone(a), active: annActive(a), dismissed: a.dismissible && dismissedAnn.includes(a.id) }))
+  if (all && admin) return out.sort((a, b) => b.starts.localeCompare(a.starts))
+  return out.filter((a) => a.active && (!a.dismissed || all)).sort((a, b) => rank[b.level] - rank[a.level] || b.starts.localeCompare(a.starts))
+}
 // scopes as the server writes them: known names, once, in this order.
 const mockScopeOrder = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
 function mockScopes(list) {
@@ -5578,7 +5629,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (clash) fail(409, `it overlaps window ${clash.id} (${clash.start} to ${clash.end})`)
     if (!body.force && !cluster.nodes.some((o) => o.id !== n.id && o.pool === n.pool && o.status === 'ready' && o.eligible && !o.drain)) fail(409, `no other eligible node in pool ${n.pool}: draining ${n.name} would leave its apps nowhere to run (force: drain it anyway)`)
     const w = { id: 'nm-' + Math.random().toString(16).slice(2, 14), node_id: n.id, node_name: n.name, reason: (body.reason ?? '').trim(), start, end, deadline_seconds: body.deadline_seconds ?? 600, force: !!body.force, by: 'admin', created: new Date().toISOString(), status: 'scheduled', applied: false }
-    nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
+    nodeMaint.push(w); tickNodeMaint()
+    if (body.announce) announcementsRec.push({ id: 'an-' + w.id, title: `Maintenance of node ${n.name}: ${new Date(start).toUTCString().slice(0, 22)} UTC for ${body.duration}`, body: w.reason, level: 'warning', starts: new Date().toISOString(), ends: end, dismissible: true, source: 'node-maintenance:' + w.id, by: me.name, created: new Date().toISOString() })
+    return structuredClone(w)
   }
   if (p === '/api/cluster/control-plane') {
     const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks', 'audit-stream', 'anomalies']
@@ -6067,6 +6120,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
   }
   if (p === '/api/hardening/lockdown') return lockdownMock(method, body)
+  if (p === '/api/announcements' || p.startsWith('/api/announcements/')) return announcementsMock(method, p, url.searchParams, body)
   if (p === '/api/hardening') {
     if (method === 'PUT') {
       const b = body ?? {}

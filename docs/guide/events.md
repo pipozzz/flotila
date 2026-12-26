@@ -26,6 +26,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `suspicious_activity` | a [suspicious activity detector](#suspicious-activity) raised a finding (`name`: the credential or user, `detail`: the detector and what it saw); admins see it in their inbox |
 | `token_new_address` | an API token was used from another network (/24, /48) than the one it was created from, in its first 7 days (`name`: the token's ID, `user`: its owner, `duration_s`: its age, `detail`: the networks); once per network |
 | `root_token_used` | the root token was used while [restricted to break-glass use](/guide/hardening#break-glass-only) (`detail`: the address, the first request and the reason; at most one a minute per address and reason on a replica) |
+| `announcement_created` | an admin (or a node maintenance window or upgrade) published an [announcement](/guide/ui#announcements) (`detail`: the level and title) |
 | `lockdown_enabled`, `lockdown_lifted` | an admin turned the [lockdown](/guide/hardening#lockdown) on or lifted it (`detail`: the scope, the reason, how long it lasted); sent to every notification channel |
 | `secret_rotated` | env keys of an app or env group got [new generated values](/guide/env#rotate-a-secret): `name` the app or group, the detail the keys (never values) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |

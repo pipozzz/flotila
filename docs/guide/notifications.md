@@ -48,6 +48,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `audit_stream_failed` ([audit log streaming](/guide/events#audit-log-streaming), by default),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
 `root_token_used` ([break-glass root token](/guide/hardening#break-glass-only), by default),
+`announcement_created` ([announcements](/guide/ui#announcements): also to the channels an admin picks when publishing one),
 `lockdown_enabled` (critical) and `lockdown_lifted` ([lockdown](/guide/hardening#lockdown): always to every channel, whatever it subscribes to),
 `admin_approval_requested` and `admin_approval_bypassed` (by default), `admin_approval_decided` ([two-person rule](/guide/hardening#two-person-rule)),
 `user_invited` and `invite_accepted` ([invites](/guide/sign-in#invites)),

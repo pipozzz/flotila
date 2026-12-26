@@ -10,6 +10,8 @@
   import TwoFactorRequired from './components/TwoFactorRequired.svelte'
   import ReauthDialog from './components/ReauthDialog.svelte'
   import LockdownBanner from './components/LockdownBanner.svelte'
+  import AnnouncementBanner from './components/AnnouncementBanner.svelte'
+  import { loadAnnouncements, stopAnnouncements } from './lib/announcements.svelte.js'
   import { loadLockdown, stopLockdown } from './lib/lockdown.svelte.js'
   import ErrorState from './components/ErrorState.svelte'
   import Login from './routes/Login.svelte'
@@ -152,6 +154,8 @@
   $effect(() => { const n = session.me?.name; if (n && !blocked) untrack(() => loadPins(n)) })
   // Lockdown (lockdown.svelte.js): read for whoever signs in, polled.
   $effect(() => { const on = !!session.me?.name && !blocked; untrack(() => (on ? loadLockdown() : stopLockdown())) })
+  // Announcements (announcements.svelte.js): banners admins publish, polled.
+  $effect(() => { const on = !!session.me?.name && !blocked; untrack(() => (on ? loadAnnouncements() : stopAnnouncements())) })
   $effect(() => {
     const c = cur, loaded = fleet.loaded
     if (!loaded) return
@@ -395,6 +399,7 @@
       </header>
 
       <LockdownBanner />
+      <AnnouncementBanner />
       {#if sys.readOnly}
         <div role="status" class="border-b border-warn/30 bg-warn/10 px-4 py-2.5 text-[13px] sm:px-6 lg:px-10">
           <p class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-2 gap-y-1">
