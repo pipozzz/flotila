@@ -810,6 +810,9 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		},
 	}
 	task.Templates = append(task.Templates, buildSecretTemplates(a)...)
+	if upload == "" {
+		task.Templates = append(task.Templates, sshTemplates(a)...)
+	}
 	task.Resources = &api.Resources{CPU: ptr(1000), MemoryMB: ptr(2048)}
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
@@ -859,7 +862,18 @@ func buildScript(g *app.GitSource, ref, upload, image, output, cache, scan strin
 	if c := strings.Trim(g.Context, "/"); c != "" && c != "." {
 		ctx += "/" + c
 	}
-	fetch := fmt.Sprintf(`AUTH=""
+	sshSetup := ""
+	if g.SSH() {
+		// Git over SSH: the deploy key and the pinned host keys; a host
+		// key that changed fails the fetch ("Host key verification
+		// failed", explained by the build's explanation).
+		sshSetup = `[ -s ` + SSHDir + `/key ] || { echo "flotila: the app's deploy key is missing (flotila apps deploy-key)"; exit 1; }
+[ -s ` + SSHDir + `/known_hosts ] || { echo "flotila: no pinned host key for the repository (flotila apps deploy-key -pin)"; exit 1; }
+export GIT_SSH_COMMAND='` + sshCommand + `'
+echo "flotila: git over SSH with the app's deploy key"
+`
+	}
+	fetch := sshSetup + fmt.Sprintf(`AUTH=""
 [ -n "$GIT_TOKEN" ] && AUTH="Authorization: Basic $(printf '%%s:%%s' "${GIT_USER:-x-access-token}" "$GIT_TOKEN" | base64 | tr -d '\n')"
 g() { if [ -n "$AUTH" ]; then git -c "http.extraHeader=$AUTH" "$@"; else git "$@"; fi; }
 git init -q "$W/src" && cd "$W/src"

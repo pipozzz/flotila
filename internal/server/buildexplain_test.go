@@ -32,6 +32,17 @@ func TestClassifyBuild(t *testing.T) {
 		{name: "git unreachable", kind: "git", summary: "could not reach", log: []string{
 			"fatal: unable to access 'https://git.example.com/a/b.git/': Could not resolve host: git.example.com",
 		}},
+		{name: "ssh host key changed", kind: "git", summary: "not the pinned one", log: []string{
+			"flotila: git over SSH with the app's deploy key",
+			"@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+			"@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
+			"Host key verification failed.",
+			"fatal: Could not read from remote repository.",
+		}, matched: "Host key verification failed"},
+		{name: "ssh key refused", kind: "git", summary: "refused the app's deploy key", log: []string{
+			"git@bitbucket.org: Permission denied (publickey).",
+			"fatal: Could not read from remote repository.",
+		}, matched: "Permission denied (publickey)"},
 		{name: "dockerfile missing", kind: "dockerfile_missing", log: []string{
 			"sha256sum: can't open '/tmp/x/src/docker/Dockerfile': No such file or directory",
 			"#1 [internal] load build definition from Dockerfile",

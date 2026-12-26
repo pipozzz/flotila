@@ -688,7 +688,7 @@ func (sv *Service) validate() []error {
 
 // GitSource builds the app's image from a git repository with BuildKit.
 type GitSource struct {
-	Repo       string `json:"repo"`                 // https URL
+	Repo       string `json:"repo"`                 // https URL, or an SSH address (gitssh.go)
 	Ref        string `json:"ref,omitempty"`        // branch, tag or commit; default "main"
 	Dockerfile string `json:"dockerfile,omitempty"` // path in the context; default "Dockerfile"
 	Context    string `json:"context,omitempty"`    // subdirectory; default repo root
@@ -701,6 +701,10 @@ type GitSource struct {
 	Static *StaticSite `json:"static,omitempty"`
 	// Token for private repos. Write-only: stored in the build job's variable.
 	Token string `json:"token,omitempty"`
+	// KnownHosts: the SSH repository's host keys (known_hosts lines, as
+	// ssh-keyscan prints them). Empty: the control plane pins the key it
+	// sees at the first fetch (gitssh.go). Public, not a secret.
+	KnownHosts string `json:"known_hosts,omitempty"`
 	// GitHub is the name of a GitHub App connection: builds get a short-lived
 	// token for the repository, pushes and pull requests arrive through the
 	// app's webhook, and commit statuses go back to GitHub. No Token then.
@@ -776,6 +780,9 @@ var Builders = []string{BuilderAuto, BuilderDockerfile, BuilderRailpack, Builder
 // CloneURL is the repository URL ending in .git (BuildKit only treats a
 // context as git then; some hosts need it for plain clones too).
 func (g *GitSource) CloneURL() string {
+	if IsSSHRepo(g.Repo) {
+		return g.Repo // an SSH path is used as given (servers never strip a suffix)
+	}
 	repo := strings.TrimSuffix(g.Repo, "/")
 	if !strings.HasSuffix(repo, ".git") {
 		repo += ".git"
@@ -977,8 +984,8 @@ func (a *App) Validate() error {
 			if g.Repo != "" || g.Token != "" || g.GitHub != "" || g.Git != "" || g.ConfigPath != "" {
 				errs = append(errs, errors.New("source.upload: builds come from flotila deploy -dir; no repo, token, github, git or config_path"))
 			}
-		} else if !repoRe.MatchString(g.Repo) {
-			errs = append(errs, errors.New("source.repo must be a plain https git URL (no credentials; use token), or source.upload for an app built from uploads"))
+		} else if !repoRe.MatchString(g.Repo) && !IsSSHRepo(g.Repo) {
+			errs = append(errs, errors.New("source.repo must be a plain https git URL (no credentials; use token), an SSH address (git@host:org/repo.git, cloned with the app's deploy key), or source.upload for an app built from uploads"))
 		}
 		if !refRe.MatchString(g.Ref) || strings.Contains(g.Ref, "..") {
 			errs = append(errs, fmt.Errorf("invalid source.ref %q", g.Ref))
@@ -1015,6 +1022,7 @@ func (a *App) Validate() error {
 		if g.KeepImages < 0 || g.KeepImages > MaxKeepImages {
 			errs = append(errs, fmt.Errorf("source.keep_images: 1 to %d (0 or omitted: the cluster default)", MaxKeepImages))
 		}
+		errs = append(errs, g.validateSSH()...)
 		errs = append(errs, g.validateBuildArgs()...)
 		errs = append(errs, g.validatePlatforms()...)
 		errs = append(errs, g.validateBaseUpdates()...)

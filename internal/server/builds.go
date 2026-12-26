@@ -101,6 +101,16 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 	if err := s.syncBuildSecrets(a); err != nil {
 		return "", err
 	}
+	if a.Source.SSH() {
+		// Git over SSH: the deploy key and, at the first fetch, the
+		// host's key pinned (deploykeys.go).
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_, err := s.pinHostKey(ctx, a, false)
+		cancel()
+		if err != nil {
+			return "", err
+		}
+	}
 	o := s.buildOpts()
 	o.NoCache, o.By = noCache, by
 	if !noCache { // a rebuild from scratch scans every file
@@ -510,6 +520,10 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
+	if push.Ref == "" {
+		// Bitbucket Cloud (repo:push): push.changes[].new.
+		push.Ref, push.After, push.Deleted = parseBitbucketPush(body)
+	}
 	ch := parsePush(body)
 	// A push to (or the deletion of) another branch: a branch preview?
 	if branch, ok := strings.CutPrefix(push.Ref, "refs/heads/"); ok && branch != a.Source.Ref {
@@ -552,8 +566,54 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"status": "building", "build_id": id})
 }
 
+// parseBitbucketPush reads a Bitbucket Cloud repo:push payload's first
+// change: the ref, the new commit and whether the branch was deleted.
+func parseBitbucketPush(body []byte) (ref, after string, deleted bool) {
+	var p struct {
+		Push struct {
+			Changes []struct {
+				New *struct {
+					Type   string `json:"type"`
+					Name   string `json:"name"`
+					Target struct {
+						Hash string `json:"hash"`
+					} `json:"target"`
+				} `json:"new"`
+				Old *struct {
+					Type string `json:"type"`
+					Name string `json:"name"`
+				} `json:"old"`
+			} `json:"changes"`
+		} `json:"push"`
+	}
+	if json.Unmarshal(body, &p) != nil || len(p.Push.Changes) == 0 {
+		return "", "", false
+	}
+	c := p.Push.Changes[0]
+	kind := func(t string) string {
+		if t == "tag" {
+			return "refs/tags/"
+		}
+		return "refs/heads/"
+	}
+	switch {
+	case c.New != nil:
+		return kind(c.New.Type) + c.New.Name, c.New.Target.Hash, false
+	case c.Old != nil:
+		return kind(c.Old.Type) + c.Old.Name, "", true
+	}
+	return "", "", false
+}
+
+// verifyHook checks a push hook's secret: GitHub, Gitea and Forgejo
+// (X-Hub-Signature-256), Bitbucket Cloud (X-Hub-Signature: sha256=...)
+// or GitLab (X-Gitlab-Token).
 func verifyHook(r *http.Request, body []byte, secret string) bool {
-	if sig := r.Header.Get("X-Hub-Signature-256"); strings.HasPrefix(sig, "sha256=") {
+	sig := r.Header.Get("X-Hub-Signature-256")
+	if sig == "" {
+		sig = r.Header.Get("X-Hub-Signature")
+	}
+	if strings.HasPrefix(sig, "sha256=") {
 		got, err := hex.DecodeString(strings.TrimPrefix(sig, "sha256="))
 		if err != nil {
 			return false

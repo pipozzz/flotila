@@ -53,6 +53,7 @@ var completions = map[string]*compSpec{
 		"resume":          {flags: "a=app", args: []string{"app"}},
 		"bulk":            {flags: "action=redeploy|restart|pause|resume|scale|env-set|env-unset env= count= set= unset= suspend-cron json", args: []string{"app..."}},
 		"template-update": {flags: "a=app apply change= all backup json override-freeze", args: []string{"app"}},
+		"deploy-key":      {flags: "a=app rotate pin json", args: []string{"app"}},
 	}},
 	"status": {flags: "a=app s="},
 	"logs": {flags: "a=app s= f n= run= task=", subs: map[string]*compSpec{

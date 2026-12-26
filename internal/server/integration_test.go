@@ -26633,6 +26633,93 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.call("DELETE", "/api/projects/"+proj, nil)
 	})
 
+	run("git over SSH deploy keys", func(t *testing.T) {
+		// An SSH repository: the app's deploy key lives only in the build
+		// group's variable (with the build secrets), the API answers its
+		// public half; the build job gets it as a template file and checks
+		// the given host key strictly. A new app waits for the key.
+		root.t = t
+		const p = "itsshkey"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		const host = "[git.flotila-it.invalid]:2222"
+		kh := host + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+		body := func(src map[string]any) map[string]any {
+			return map[string]any{"source": src, "env": map[string]any{"NPM_TOKEN": "npm_x"}, "services": []any{map[string]any{"name": "web", "port": 3000}}}
+		}
+		repo := "ssh://git@git.flotila-it.invalid:2222/acme/web.git"
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"repo": repo, "token": "x"}))
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"repo": "git@host:a/b';id;'.git"}))
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"repo": repo, "known_hosts": "other.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"}))
+		r := root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"repo": repo, "known_hosts": kh, "build_secrets": []string{"NPM_TOKEN"}}))
+		pub, _ := get(r, "public_key").(string)
+		if get(r, "waiting") != "deploy_key" || !strings.HasPrefix(pub, "ssh-ed25519 ") || get(r, "build_id") != nil {
+			t.Fatalf("first save: %v", r)
+		}
+		dk := root.must(200, "GET", "/api/apps/"+id+"/deploy-key", nil)
+		if get(dk, "public_key") != pub || get(dk, "pinned") != "given" || get(dk, "host") != host || !strings.HasPrefix(fmt.Sprint(get(dk, "fingerprint")), "SHA256:") {
+			t.Fatalf("deploy key: %v", dk)
+		}
+		for _, path := range []string{"/api/apps/" + id, "/api/apps/" + id + "/deploy-key"} {
+			if b, _ := json.Marshal(root.must(200, "GET", path, nil)); strings.Contains(string(b), "PRIVATE KEY") {
+				t.Fatalf("private key in %s", path)
+			}
+		}
+		vars, err := s.store.GetVar(render.SystemNamespace, render.BuildSecretsPath(id))
+		if err != nil || !strings.Contains(vars[render.SSHKeyItem], "OPENSSH PRIVATE KEY") || vars[render.SSHKnownHostsItem] != kh {
+			t.Fatalf("build variable: %v %v known_hosts %q", len(vars), err, vars[render.SSHKnownHostsItem]) // build secrets are copied at build start
+		}
+		// A save keeps the key; the given host keys cannot be re-pinned.
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"repo": repo, "known_hosts": kh, "build_secrets": []string{"NPM_TOKEN"}, "ref": "main"}))
+		if get(root.must(200, "GET", "/api/apps/"+id+"/deploy-key", nil), "public_key") != pub {
+			t.Fatal("key changed on a save")
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/deploy-key", map[string]any{"action": "pin"})
+		root.must(422, "POST", "/api/apps/"+id+"/deploy-key", map[string]any{"action": "nope"})
+		// A build: the key and host keys as files, strict checking.
+		if get(root.must(200, "POST", "/api/apps/"+id+"/build", map[string]any{}), "build_id") == nil {
+			t.Fatal("no build")
+		}
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := job.TaskGroups[0].Tasks[0]
+		script := task.Config["args"].([]any)[0].(string)
+		if !strings.Contains(script, "StrictHostKeyChecking=yes") || !strings.Contains(script, "export GIT_SSH_COMMAND=") || strings.Contains(script, "BEGIN OPENSSH PRIVATE KEY") { // the log mask names "PRIVATE KEY"
+			t.Fatalf("script:\n%s", script)
+		}
+		files := map[string]bool{}
+		for _, tp := range task.Templates {
+			files[*tp.DestPath] = true
+		}
+		if !files["secrets/ssh/key"] || !files["secrets/ssh/known_hosts"] || !files["secrets/build/NPM_TOKEN"] {
+			t.Fatalf("templates: %v", files)
+		}
+		if b, _ := json.Marshal(job); strings.Contains(string(b), "BEGIN OPENSSH PRIVATE KEY") {
+			t.Fatal("private key in the job spec")
+		}
+		// Rotate: a new key; the build secrets stay.
+		rot := root.must(200, "POST", "/api/apps/"+id+"/deploy-key", map[string]any{})
+		if get(rot, "public_key") == pub || get(rot, "public_key") == nil {
+			t.Fatalf("rotate: %v", rot)
+		}
+		if vars, _ := s.store.GetVar(render.SystemNamespace, render.BuildSecretsPath(id)); vars["NPM_TOKEN"] != "npm_x" {
+			t.Fatal("build secret lost on rotate")
+		}
+		// An https repository: no deploy key any more.
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"repo": "https://github.com/acme/web", "build_secrets": []string{"NPM_TOKEN"}}))
+		if dk := root.must(200, "GET", "/api/apps/"+id+"/deploy-key", nil); get(dk, "ssh") != false || get(dk, "public_key") != nil {
+			t.Fatalf("https: %v", dk)
+		}
+		if vars, _ := s.store.GetVar(render.SystemNamespace, render.BuildSecretsPath(id)); vars[render.SSHKeyItem] != "" || vars["NPM_TOKEN"] != "npm_x" {
+			t.Fatal("SSH items kept after the switch to https")
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/deploy-key", map[string]any{"action": "rotate"})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

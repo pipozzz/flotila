@@ -596,7 +596,57 @@ Give `source.token` (a read-only token; it is write-only in the API and
 stored in the build job's own variable) or use a
 [GitHub connection](/guide/github), which hands each build a short-lived
 token for just that repository. The same token reaches the Dockerfile as
-the BuildKit secret `GIT_AUTH_TOKEN`.
+the BuildKit secret `GIT_AUTH_TOKEN`. Other git hosts: [git over SSH](#git-over-ssh)
+with a deploy key.
+
+### Git over SSH
+
+Repositories outside a GitHub, GitLab or Gitea connection (Bitbucket,
+Azure DevOps, a self-hosted git server) can be cloned over SSH with a
+**deploy key**: set `source.repo` to an SSH address,
+`git@bitbucket.org:team/app.git` or `ssh://git@git.example.com:2222/srv/app.git`.
+
+- flotila generates an **ed25519 key per app** when the app is saved. Its
+  private half lives only in the build job's own variable
+  (`nomad/jobs/flotila-build-<app>/build`), which the build reads through
+  its workload identity; the API, the UI, exports and logs never show it.
+  The public half is on the app's **Builds** tab (*Deploy key* card), from
+  `flotila apps deploy-key` and in `GET /api/apps/{id}/deploy-key`.
+- Add the public key to the repository with **read access**:
+  GitHub, Gitea and Forgejo: *Settings → Deploy keys*; GitLab: *Settings →
+  Repository → Deploy keys*; Bitbucket: *Repository settings → Access keys*;
+  Azure DevOps: *User settings → SSH public keys*; a plain git server: the
+  git user's `~/.ssh/authorized_keys`.
+- A new app with an SSH repository does not build on its first save (the
+  key is not on the git host yet): add the key, then press **Deploy**.
+- **Host keys are checked strictly** (`StrictHostKeyChecking=yes`, never
+  `no`). Give the host's keys in `source.known_hosts` (lines as
+  `ssh-keyscan git.example.com` prints them; `[host]:port` for another
+  port), or leave it empty: the first fetch then pins the key the host
+  presents (*trust on first use*) and the card shows its SHA256
+  fingerprint: compare it with the one your git host publishes. The
+  control plane makes that first connection; a git host on a private
+  network needs a cluster admin to allow `gitops` under
+  [outbound requests](/guide/hardening#outbound-requests), or the keys
+  given in `source.known_hosts`.
+- When the host's key changes later, builds **fail** with "the git host's
+  SSH key is not the pinned one". If the change is real, pin it again
+  (*Pin again* on the card, `flotila apps deploy-key -pin`) or update
+  `source.known_hosts`.
+- *Rotate* (`flotila apps deploy-key -rotate`) makes a new key at once:
+  add the new public key to the git host before the next build, then
+  remove the old one there.
+- The source form's branch picker lists the repository's branches over SSH
+  with the deploy key (`GET /api/apps/{id}/deploy-key/branches`) once the
+  app is saved and the host key pinned.
+- Pushes build through the app's webhook (`/hooks/<app>` with its secret):
+  GitHub, Gitea and Forgejo style (`X-Hub-Signature-256`), Bitbucket Cloud
+  (`X-Hub-Signature`, *repo:push*) and GitLab (`X-Gitlab-Token`).
+- A copy of the app (environment copies, clones, branch previews) gets its
+  own key, which the git host does not know yet: add it too, or build the
+  copy from an image.
+- Terraform: `source.known_hosts` and the computed `deploy_key` attribute
+  of `flotila_app` (e.g. into a `github_repository_deploy_key`).
 
 ## From a local directory
 

@@ -67,6 +67,7 @@ resource "flotila_app" "api" {
 
 ### Read-Only
 
+- `deploy_key` (String) Git over SSH (source.repo git@host:org/repo.git): the app's deploy key, an ed25519 public key to add to the repository with read access (e.g. a github_repository_deploy_key). The private half never leaves the build job's variable. Empty for other sources.
 - `id` (String) <project>--<environment>--<name>
 
 <a id="nestedatt--services"></a>
@@ -608,9 +609,10 @@ Optional:
 - `git` (String) Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews.
 - `github` (String) Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app.
 - `keep_images` (Number) Newest build images kept in the build registry (1-1000; default: the cluster's, 20). Images in use (the current one, deploys of the rollback window, running allocations) are always kept.
+- `known_hosts` (String) SSH repositories: the git host's keys as known_hosts lines (ssh-keyscan host). Unset: the first fetch pins the key the host presents. Host key checking is always strict.
 - `platforms` (List of String) Build a multi-platform image (an image index) for these platforms, at most 4 of linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/386, linux/ppc64le, linux/s390x, linux/riscv64; the app then runs only on nodes of their architectures. Platforms the build node does not run natively need QEMU binfmt handlers on it. Empty: the build node's platform.
 - `ref` (String) Branch, tag or commit (default main).
-- `repo` (String) https URL (required unless upload or from_app).
+- `repo` (String) https URL, or an SSH address (git@host:org/repo.git or ssh://git@host:port/path) cloned with the app's own deploy key (the deploy_key attribute) (required unless upload or from_app).
 - `secret_scan` (String) Secret scanning of each build (the checked-out tree, before it builds): warn (default: findings reported, the secrets_found event), block (a finding fails the build) or off. Findings show a hash and the first 4 characters, never the value.
 - `secret_scan_ignore` (List of String) Paths (globs: `**`, `*`, `?`; without `/` in any directory, `dir/` a directory's files) left out of the secret scan, and findings' hashes (16 hex digits) that are not reported. At most 100.
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.

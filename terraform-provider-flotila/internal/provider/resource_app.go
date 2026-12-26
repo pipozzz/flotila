@@ -42,6 +42,7 @@ type sourceModel struct {
 	BaseUpdates  types.String `tfsdk:"base_updates"`
 	SecretScan   types.String `tfsdk:"secret_scan"`
 	ScanIgnore   types.List   `tfsdk:"secret_scan_ignore"`
+	KnownHosts   types.String `tfsdk:"known_hosts"`
 }
 
 type linkModel struct {
@@ -635,6 +636,7 @@ type appModel struct {
 	Services       []serviceModel `tfsdk:"services"`
 	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
 	Backup         *backupModel   `tfsdk:"backup"`
+	DeployKey      types.String   `tfsdk:"deploy_key"`
 }
 
 type backupModel struct {
@@ -671,6 +673,7 @@ type apiApp struct {
 			Mode   string   `json:"mode,omitempty"`
 			Ignore []string `json:"ignore,omitempty"`
 		} `json:"secret_scan,omitempty"`
+		KnownHosts string `json:"known_hosts,omitempty"`
 	} `json:"source,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	EnvGroups     []string          `json:"env_groups,omitempty"`
@@ -781,9 +784,12 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 	attrs := idAttrs("App")
 	attrs["image"] = schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr,
 		Description: "Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build."}
+	attrs["deploy_key"] = schema.StringAttribute{Computed: true,
+		Description: "Git over SSH (source.repo git@host:org/repo.git): the app's deploy key, an ed25519 public key to add to the repository with read access (e.g. a github_repository_deploy_key). The private half never leaves the build job's variable. Empty for other sources."}
 	attrs["source"] = schema.SingleNestedAttribute{Optional: true, Description: "Build from a git repository (needs FLOTILA_REGISTRY).",
 		Attributes: map[string]schema.Attribute{
-			"repo":        schema.StringAttribute{Optional: true, Description: "https URL (required unless upload or from_app)."},
+			"repo":        schema.StringAttribute{Optional: true, Description: "https URL, or an SSH address (git@host:org/repo.git or ssh://git@host:port/path) cloned with the app's own deploy key (the deploy_key attribute) (required unless upload or from_app)."},
+			"known_hosts": schema.StringAttribute{Optional: true, Description: "SSH repositories: the git host's keys as known_hosts lines (ssh-keyscan host). Unset: the first fetch pins the key the host presents. Host key checking is always strict."},
 			"upload":      schema.BoolAttribute{Optional: true, Description: "No repository: the app is built only from directories uploaded with flotila deploy -dir."},
 			"from_app":    schema.StringAttribute{Optional: true, Description: "The ID of a git app of the same project (<project>--<environment>--<name>) whose builds this app deploys: no repository and no builds of its own, every other source attribute left out. Each successful build of that app is deployed here too (freezes and approvals apply)."},
 			"ref":         schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
@@ -1061,7 +1067,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 			}
 			src["secret_scan"] = ss
 		}
-		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp, "base_updates": m.Source.BaseUpdates} {
+		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp, "base_updates": m.Source.BaseUpdates, "known_hosts": m.Source.KnownHosts} {
 			if p := strPtr(v); p != nil && *p != "" {
 				src[k] = *p
 			}
@@ -1297,11 +1303,16 @@ func appID(m *appModel) string {
 func (r *appResource) write(ctx context.Context, m *appModel) error {
 	id := appID(m)
 	before := r.c.jobVersion(ctx, "apps", id)
-	if err := r.c.do(ctx, "PUT", "/api/apps/"+url.PathEscape(id), r.body(ctx, m), nil); err != nil {
+	var put struct {
+		Waiting string `json:"waiting"`
+	}
+	if err := r.c.do(ctx, "PUT", "/api/apps/"+url.PathEscape(id), r.body(ctx, m), &put); err != nil {
 		return err
 	}
 	var werr error
-	if m.WaitForHealthy.ValueBool() {
+	// Nothing deploys yet while the app waits: for an upload, or (a new
+	// SSH repository) for its deploy key on the git host.
+	if m.WaitForHealthy.ValueBool() && put.Waiting == "" {
 		werr = r.c.waitHealthy(ctx, "apps", id, before, 15*time.Minute)
 	}
 	if err := r.read(ctx, id, m); err != nil {
@@ -1335,7 +1346,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), BaseUpdates: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
+			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), BaseUpdates: types.StringNull(), KnownHosts: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
 				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), Platforms: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull(),
 				SecretScan: types.StringNull(), ScanIgnore: types.ListNull(types.StringType)}
 		}
@@ -1375,6 +1386,18 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		m.Source.SecretScan = optString(ssMode, pr.SecretScan)
 		m.Source.ScanIgnore = listOf(ssIgnore, pr.ScanIgnore)
+		m.Source.KnownHosts = optString(a.Source.KnownHosts, pr.KnownHosts)
+	}
+	// Git over SSH: the deploy key's public half ("" for other sources).
+	m.DeployKey = types.StringValue("")
+	if a.Source != nil && isSSHRepo(a.Source.Repo) {
+		var dk struct {
+			PublicKey string `json:"public_key"`
+		}
+		if err := r.c.do(ctx, "GET", "/api/apps/"+url.PathEscape(id)+"/deploy-key", nil, &dk); err != nil {
+			return err
+		}
+		m.DeployKey = types.StringValue(dk.PublicKey)
 	}
 
 	// Env: keys from the API, values from the prior state; a key added
@@ -1650,4 +1673,17 @@ func modeState(v string, prior types.String) types.String {
 		return prior
 	}
 	return optString(v, prior)
+}
+
+// isSSHRepo: an SSH repository address (scp-like or ssh://).
+func isSSHRepo(repo string) bool {
+	if strings.HasPrefix(repo, "ssh://") {
+		return true
+	}
+	if strings.Contains(repo, "://") {
+		return false
+	}
+	at := strings.Index(repo, "@")
+	colon := strings.Index(repo, ":")
+	return at > 0 && colon > at+1
 }

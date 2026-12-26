@@ -362,7 +362,7 @@ same way (at most 5, never from https back to http).
 | Allowed | Feature |
 | --- | --- |
 | always | notification channels (incl. SMTP, Gotify, Matrix, ntfy), audit log sinks, template registries, SSO providers and SAML metadata, CI trust issuers, GitLab/Gitea connections, image registries (the build registry is private), backup and registry storage, a project's secret stores (Vault, 1Password Connect, Infisical usually run on the private network) |
-| only when allowed below | `webhooks`: a project's outgoing webhooks and status page subscribers' webhooks · `checks`: uptime checks (http, http-steps, tcp, the resolver of dns checks) · `contacts`: users' own contact methods · `gitops`: GitOps url sources · `log_drains`: log drains |
+| only when allowed below | `webhooks`: a project's outgoing webhooks and status page subscribers' webhooks · `checks`: uptime checks (http, http-steps, tcp, the resolver of dns checks) · `contacts`: users' own contact methods · `gitops`: GitOps url sources and git hosts reached over SSH ([deploy keys](/guide/builds#git-over-ssh)) · `log_drains`: log drains |
 
 An admin allows a kind under **Users → Hardening → Outbound requests to
 private networks**, or through the API:

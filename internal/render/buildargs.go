@@ -75,6 +75,45 @@ func buildSecretTemplates(a *app.App) []*api.Template {
 	return out
 }
 
+// Items of the build group's variable (BuildSecretsPath) for git over
+// SSH (#832): the app's deploy key (OpenSSH private key) and the pinned
+// known_hosts. Not env names (a "-"), so never a build secret's.
+const (
+	SSHKeyItem        = "ssh-key"
+	SSHKnownHostsItem = "ssh-known-hosts"
+	SSHKeyCreatedItem = "ssh-key-created"
+	// SSHDir is where the build task finds the key and known_hosts.
+	SSHDir = "/secrets/ssh"
+	// BuildUID is the rootless BuildKit image's user: the key file is
+	// its own, mode 0600 (ssh refuses a key others can read).
+	BuildUID = 1000
+)
+
+// sshTemplates render the deploy key and the pinned host keys from the
+// build group's variable into the task's secrets directory; the job
+// spec holds neither.
+func sshTemplates(a *app.App) []*api.Template {
+	if !a.Source.SSH() {
+		return nil
+	}
+	path := BuildSecretsPath(a.ID)
+	item := func(k, dest, perms string) *api.Template {
+		return &api.Template{
+			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ if nomadVarExists %[1]q }}{{ with nomadVar %[1]q }}{{ range .Tuples }}{{ if eq .K %[2]q }}{{ .V }}{{ end }}{{ end }}{{ end }}{{ end }}`, path, k)),
+			DestPath:     ptr("secrets/ssh/" + dest),
+			ChangeMode:   ptr("noop"),
+			Perms:        ptr(perms),
+			Uid:          ptr(BuildUID),
+			Gid:          ptr(BuildUID),
+		}
+	}
+	return []*api.Template{item(SSHKeyItem, "key", "0600"), item(SSHKnownHostsItem, "known_hosts", "0644")}
+}
+
+// sshCommand is GIT_SSH_COMMAND of a build over SSH: only the deploy
+// key, only the pinned host keys, strict host key checking, no prompts.
+const sshCommand = "ssh -F /dev/null -i " + SSHDir + "/key -o IdentitiesOnly=yes -o UserKnownHostsFile=" + SSHDir + "/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30"
+
 // platformFlags are the build script's lines for source.platforms: one
 // BuildKit worker must offer every platform (natively or through QEMU
 // binfmt handlers on the build node), checked with buildctl debug

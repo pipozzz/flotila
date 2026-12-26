@@ -34,6 +34,7 @@
   import DraftBanner from '../components/DraftBanner.svelte'
   import { dbKind, dbDefaults, linkCompanions, splitId } from '../lib/format.js'
   import { linkEnv } from '../lib/dblinks.js'
+  import { isSSHRepo } from '../lib/deploykeys.js'
   import RefPicker from '../components/RefPicker.svelte'
   import RefWarn from '../components/RefWarn.svelte'
   import { loadRefs } from '../lib/refs.js'
@@ -116,7 +117,7 @@
     imgApplied = done.length ? `Filled in: ${done.join(', ')}.` : 'Nothing to fill in: the form already has these.'
   }
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: 'off', secret_scan: 'warn', secret_scan_ignore: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: 'off', secret_scan: 'warn', secret_scan_ignore: '', known_hosts: '' })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
@@ -196,6 +197,15 @@
     if (!c || !full) return
     const load = c.startsWith('gh:') ? api.githubBranches(c.slice(3), full) : api.gitBranches(c.slice(4), full)
     load.then((bs) => { if (src.conn === c && selRepo?.full_name === full) branches = bs }).catch(() => { branches = [] })
+  })
+  // Git over SSH (#832): the app's deploy key clones; the branch picker
+  // reads the saved repository's branches with it.
+  const sshRepo = $derived(mode === 'git' && !src.conn && isSSHRepo(src.repo.trim()))
+  let savedRepo = $state('')
+  let sshBranches = $state([])
+  $effect(() => {
+    if (!editing || !sshRepo || src.repo.trim() !== savedRepo) { sshBranches = []; return }
+    api.deployKeyBranches(id).then((bs) => { sshBranches = bs }).catch(() => { sshBranches = [] })
   })
   function pickRepo(url) {
     src.repo = url
@@ -425,7 +435,8 @@
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), base_updates: a.source.base_updates || 'off', secret_scan: a.source.secret_scan?.mode || 'warn', secret_scan_ignore: (a.source.secret_scan?.ignore ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source && !a.source.from_app) savedRepo = a.source.repo ?? ''
+      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), base_updates: a.source.base_updates || 'off', secret_scan: a.source.secret_scan?.mode || 'warn', secret_scan_ignore: (a.source.secret_scan?.ignore ?? []).join('\n'), known_hosts: a.source.known_hosts ?? '', token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => {
         const keys = service_env_keys?.[s.name] ?? []
         return withGroups({ ...svc(s, true), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } })
@@ -487,7 +498,7 @@
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
     if (mode === 'git' && src.conn && !src.repo.trim()) e.repo = 'Pick a repository.'
-    else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
+    else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim()) && !isSSHRepo(src.repo.trim())) e.repo = 'The repository must be an https URL or an SSH address (git@host:org/repo.git).'
     if (mode === 'follow' && !fromApp) e.fromApp = buildApps.length ? 'Pick the app whose builds to deploy.' : 'No app of this project builds from Git yet.'
     if ((mode === 'git' || mode === 'upload') && src.builder === 'static') {
       const bad = site.redirects.split('\n').findIndex((l) => {
@@ -786,6 +797,7 @@
       if (mode === 'upload') { /* no repository */ }
       else if (connKind === 'gh') b.source.github = connName
       else if (connKind === 'git') b.source.git = connName
+      else if (sshRepo) { if (src.known_hosts.trim()) b.source.known_hosts = src.known_hosts.trim() + '\n' }
       else if (src.token) b.source.token = src.token
     }
     b.services = services.map((s) => {
@@ -982,11 +994,11 @@
       const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
       conflict = false; reviewOpen = false
       draft.clear()
-      const msg = r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
+      const msg = r?.waiting === 'deploy_key' ? 'Saved: add the deploy key to the repository, then press Deploy' : r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…'
       if (editing && !r?.build_id) offerUndo(target, r, msg, refresh); else toast(msg)
       for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('env: ') ? w.slice(5) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
-      go(href.app(target, r?.build_id ? 'builds' : 'overview'))
+      go(href.app(target, r?.build_id || r?.waiting === 'deploy_key' ? 'builds' : 'overview'))
     } catch (e) {
       reviewOpen = false
       if (e.conflict) { conflict = true; return }
@@ -1356,7 +1368,7 @@
             <div class="grid gap-5 sm:grid-cols-2">
               {#if mode === 'git' && connOptions.length}
                 <div class="sm:col-span-2">
-                  <Field label="Connection" id="f-gh" hint={src.conn ? `Pushes build automatically and ${connTitle} shows the build as a commit status; pull and merge requests get previews when the project has them on.` : 'Any https Git host; set up its webhook yourself (shown on the app after saving).'}>
+                  <Field label="Connection" id="f-gh" hint={src.conn ? `Pushes build automatically and ${connTitle} shows the build as a commit status; pull and merge requests get previews when the project has them on.` : 'Any https or SSH (deploy key) Git host; set up its webhook yourself (shown on the app after saving).'}>
                     <select id="f-gh" class="input" bind:value={src.conn} onchange={() => { src.repo = ''; src.token = '' }}>
                       {#each connOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                       <option value="">Another Git URL</option>
@@ -1386,10 +1398,13 @@
               {:else}
                 <div class="sm:col-span-2">
                   <Field label="Repository" id="f-repo" error={err('repo')}>
-                    <input id="f-repo" class="input mono" bind:value={src.repo} placeholder="https://github.com/acme/web" autocomplete="off" aria-invalid={!!err('repo')} />
+                    <input id="f-repo" class="input mono" bind:value={src.repo} placeholder="https://github.com/acme/web or git@bitbucket.org:acme/web.git" autocomplete="off" aria-invalid={!!err('repo')} />
                   </Field>
                 </div>
-                <Field label="Branch or tag" id="f-ref" optional hint="Defaults to main."><input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" /></Field>
+                <Field label="Branch or tag" id="f-ref" optional hint={sshBranches.length ? `${sshBranches.length} branches read over SSH. Defaults to main.` : 'Defaults to main.'}>
+                  <input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" list={sshBranches.length ? 'f-ref-branches' : undefined} autocomplete="off" />
+                  {#if sshBranches.length}<datalist id="f-ref-branches">{#each sshBranches as b (b)}<option value={b}></option>{/each}</datalist>{/if}
+                </Field>
               {/if}
               <Field label="Builder" id="f-builder" hint={src.builder === 'auto' ? 'The Dockerfile if the repository has one, Railpack otherwise.' : src.builder === 'railpack' ? 'Detects the language; the app listens on $PORT.' : src.builder === 'static' ? 'Files served by Caddy: compressed, hashed assets cached, no server code.' : ''}>
                 <select id="f-builder" class="input" bind:value={src.builder}>
@@ -1420,7 +1435,14 @@
                   </Field>
                 </div>
               {/if}
-              {#if mode === 'git' && !src.conn}
+              {#if sshRepo}
+                <div class="sm:col-span-2 space-y-3">
+                  <p class="flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted"><Icon name="key" class="mt-0.5 size-4 shrink-0" /><span>Git over SSH: flotila makes a deploy key for this app when you save it. Add its public half to the repository with read access (the Builds tab shows it with the steps for your git host){editing ? '' : ', then press Deploy: a new app does not build before that'}.</span></p>
+                  <Field label="Host keys (known_hosts)" id="f-kh" optional hint="Lines as ssh-keyscan prints them, e.g. ssh-keyscan bitbucket.org. Empty: the first fetch pins the key the host presents; compare its fingerprint on the Builds tab. Host keys are always checked strictly.">
+                    <textarea id="f-kh" class="input mono min-h-16 py-2 text-[12px]" rows="3" bind:value={src.known_hosts} placeholder="bitbucket.org ssh-ed25519 AAAA…"></textarea>
+                  </Field>
+                </div>
+              {:else if mode === 'git' && !src.conn}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
                   <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
                 </Field>

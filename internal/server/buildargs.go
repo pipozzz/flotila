@@ -1,6 +1,8 @@
 package server
 
 import (
+	"slices"
+
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
 )
@@ -9,25 +11,33 @@ import (
 // from its env (resolved, when it has env groups or references) into the
 // build task group's own variable (render.BuildSecretsPath), which the
 // build job reads through its workload identity; the app's variable
-// nomad/jobs/<app> stays readable by the app's tasks only. No build
-// secrets: the variable is removed.
+// nomad/jobs/<app> stays readable by the app's tasks only. Items of build
+// secrets no longer named go (the variable too when nothing is left).
 func (s *Server) syncBuildSecrets(a *app.App) error {
 	path := render.BuildSecretsPath(a.ID)
-	if a.Source == nil || len(a.Source.BuildSecrets) == 0 {
-		if cur, err := s.store.GetVar(render.SystemNamespace, path); err != nil || cur == nil {
-			return err
-		}
-		return s.store.PutVar(render.SystemNamespace, path, nil)
-	}
-	env, err := s.buildEnv(a)
+	cur, err := s.store.GetVar(render.SystemNamespace, path)
 	if err != nil {
 		return err
 	}
-	vals, err := a.Source.BuildSecretValues(env)
-	if err != nil {
-		return buildSecretsError{err}
+	var vals map[string]string
+	if a.Source != nil && len(a.Source.BuildSecrets) > 0 {
+		env, err := s.buildEnv(a)
+		if err != nil {
+			return err
+		}
+		if vals, err = a.Source.BuildSecretValues(env); err != nil {
+			return buildSecretsError{err}
+		}
 	}
-	return s.store.PutVar(render.SystemNamespace, path, vals)
+	// The deploy key and pinned host keys (deploykeys.go) share the
+	// variable: kept.
+	var drop []string
+	for k := range cur {
+		if _, ok := vals[k]; !ok && !slices.Contains(sshItems, k) {
+			drop = append(drop, k)
+		}
+	}
+	return s.store.PatchVarItems(render.SystemNamespace, path, vals, drop, false)
 }
 
 // buildEnv is the app's env as a deploy would see it (without database

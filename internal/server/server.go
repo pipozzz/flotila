@@ -712,9 +712,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/runs/{run}", s.need(V, s.getRun))
 	mux.HandleFunc("DELETE /api/apps/{name}/runs/{run}", s.need(D, s.stopRun))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
-	mux.HandleFunc("GET /api/apps/{name}/secret-scans", s.need(V, s.getSecretScans))        // the secret scans of the newest builds: findings as file, line, rule, hash (never a value)
-	mux.HandleFunc("GET /api/apps/{name}/base-images", s.need(V, s.getBaseImages))          // the base images of the newest build, their digests and updates
-	mux.HandleFunc("POST /api/apps/{name}/base-images/check", s.need(D, s.checkBaseImages)) // look up the base images now and act by source.base_updates
+	mux.HandleFunc("GET /api/apps/{name}/secret-scans", s.need(V, s.getSecretScans))           // the secret scans of the newest builds: findings as file, line, rule, hash (never a value)
+	mux.HandleFunc("GET /api/apps/{name}/base-images", s.need(V, s.getBaseImages))             // the base images of the newest build, their digests and updates
+	mux.HandleFunc("POST /api/apps/{name}/base-images/check", s.need(D, s.checkBaseImages))    // look up the base images now and act by source.base_updates
+	mux.HandleFunc("GET /api/apps/{name}/deploy-key", s.need(V, s.getDeployKey))               // git over SSH: the deploy key's public half and the pinned host keys
+	mux.HandleFunc("POST /api/apps/{name}/deploy-key", s.need(D, s.postDeployKey))             // rotate the deploy key or pin the host key again
+	mux.HandleFunc("GET /api/apps/{name}/deploy-key/branches", s.need(D, s.deployKeyBranches)) // the SSH repository's branches, read with the deploy key
 	mux.HandleFunc("GET /api/apps/{name}/images", s.need(V, s.listAppImages))
 	mux.HandleFunc("DELETE /api/apps/{name}/images/{tag}", s.need(A, s.deleteAppImage))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
@@ -1530,6 +1533,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Git over SSH (deploykeys.go): the deploy key made or kept; dropped
+	// when the app no longer clones over SSH.
+	if err := s.syncDeployKey(&a); err != nil {
+		httpErr(w, 500, fmt.Errorf("deploy key: %w", err))
+		return
+	}
 	if err := s.syncCron(&a, old, linkPw); err != nil {
 		httpErr(w, 502, err)
 		return
@@ -1550,6 +1559,13 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if a.Image == "" && a.Source.Upload {
 		// Built from uploads: nothing to build until the first one.
 		writeJSON(w, map[string]string{"app": a.ID, "waiting": "upload", "etag": etag})
+		return
+	}
+	if a.Image == "" && a.Source.SSH() && (old == nil || !old.Source.SSH()) {
+		// An app newly cloned over SSH: its deploy key must be on the git
+		// host before the first build (Deploy starts it).
+		v, _ := s.deployKeyOf(&a)
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "waiting": "deploy_key", "public_key": v.PublicKey, "etag": etag}, viol))
 		return
 	}
 	if a.Image == "" {
