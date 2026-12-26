@@ -13,6 +13,38 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-26
+
+Less to remember: secrets rotate on their own, a bad deploy rolls itself
+back when its alerts fire, and cron jobs run in order.
+
+### Breaking / action needed
+
+- Channels on the default events now also get `deploy_rolled_back`
+  (a deploy rolled back by its alert watch); unsubscribe it in the
+  channel's events if you do not want it.
+- Changing a cron entry between a schedule and `after` only replaces its
+  Nomad job (periodic vs. parameterized): a run in progress stops.
+
+### Added
+
+- Scheduled rotation of generated secrets: a project's
+  `secrets.auto_rotate` rules (key patterns, `every_days`, optional
+  environments and format) rotate due keys through the same gated env
+  rotation as by hand, as `rotation:<project>`; protected environments
+  ask for approval, freezes, lockdown and archived projects hold it,
+  `secret_rotation_failed` on errors, the next rotation on the env card
+  (#863).
+- Roll back a deploy when its alerts fire: a service's `verify.alerts`
+  (`window`, alert `kinds` or rule names, `action` rollback or notify)
+  watches alerts about the app after the deployment is healthy and rolls
+  back through deploy verification; a `verify` without `path` watches
+  alerts only, so workers can use it (#864).
+- Cron job chains: a cron entry's `after` runs it once per finished run
+  of other entries of the app (`on` success, failure or always), cycles
+  and deep chains refused, paused/archived apps and lockdown skip it
+  with `cron_chain_skipped`; chains on the Cron tab (#865).
+
 ## [0.60.0] - 2026-12-26
 
 Work together where you already talk: share a frozen view, approve from
