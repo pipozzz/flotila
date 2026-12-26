@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -146,9 +147,14 @@ func (s *Server) auditTarget(r *http.Request) (project, name string) {
 
 // audit records an API write or a sign-in in the event log.
 func (s *Server) audit(user, method string, r *http.Request, status int, detail string) {
+	s.auditChanges(user, method, r, status, detail, nil)
+}
+
+// auditChanges is audit with the write's change set (auditdiff.go).
+func (s *Server) auditChanges(user, method string, r *http.Request, status int, detail string, changes []store.Change) {
 	project, name := s.auditTarget(r)
 	s.emit(store.Event{Time: time.Now().UTC(), Type: "audit", Project: project, Name: name, User: user,
-		Method: method, Path: r.URL.Path, Status: status, Detail: detail})
+		Method: method, Path: r.URL.Path, Status: status, Detail: detail, Changes: changes})
 }
 
 // logNotified records the events the notify loop found (deploys, builds,
@@ -171,7 +177,9 @@ func (s *Server) logNotified(fresh []event) {
 
 // ---------- API: the event log ----------
 
-// listEvents: GET /api/events?after=&before=&limit=&type=&project=.
+// listEvents: GET /api/events?after=&before=&limit=&type=&project=&field=
+// (field: audit events whose change set has a path containing it; name:
+// events about that app, database or other named record).
 // With after: oldest first from there (for consumers that keep a cursor);
 // otherwise newest first (before= pages back) with latest, the newest
 // event number, to follow from.
@@ -215,12 +223,17 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	project, id := q.Get("project"), who(r)
+	project, id, field, name := q.Get("project"), who(r), q.Get("field"), q.Get("name")
+	// Change sets of writes outside any project (users, teams, settings)
+	// are for cluster admins: their own GETs are admin-only.
+	clusterAdmin := id.baseAll && id.global().Allows(auth.Admin)
+	changesFor := func(e *store.Event) bool { return e.Project != "" || clusterAdmin }
 	keep := func(e *store.Event) bool {
 		if len(id.Projects) > 0 && (e.Project == "" || !id.sees(e.Project)) {
 			return false // limited users see their projects only
 		}
-		return (project == "" || e.Project == project) && (len(types) == 0 || slices.Contains(types, e.Type))
+		return (project == "" || e.Project == project) && (len(types) == 0 || slices.Contains(types, e.Type)) &&
+			(field == "" || (changesFor(e) && changeMatches(e, field))) && (name == "" || e.Name == name)
 	}
 	var evs []store.Event
 	var next uint64
@@ -233,6 +246,11 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	for i := range evs {
+		if !changesFor(&evs[i]) {
+			evs[i].Changes, evs[i].ChangesMore = nil, 0
+		}
 	}
 	out := map[string]any{"events": evs, "next": next}
 	if !q.Has("after") && before == 0 { // where to follow from (after=latest)

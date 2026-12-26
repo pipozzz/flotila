@@ -13,8 +13,13 @@ import (
 const teamsPath = "flotila/teams"
 
 // ListTeams returns every team, sorted by name.
-func (s *Store) ListTeams() ([]auth.Team, error) {
-	v, _, err := s.c.Variables().Peek(teamsPath, Stale)
+func (s *Store) ListTeams() ([]auth.Team, error) { return s.listTeams(Stale) }
+
+// ListTeamsFresh is ListTeams from the leader.
+func (s *Store) ListTeamsFresh() ([]auth.Team, error) { return s.listTeams(nil) }
+
+func (s *Store) listTeams(q *api.QueryOptions) ([]auth.Team, error) {
+	v, _, err := s.c.Variables().Peek(teamsPath, q)
 	if err != nil || v == nil {
 		return nil, err
 	}

@@ -52,17 +52,20 @@ func TestInboxWants(t *testing.T) {
 }
 
 func TestInboxLink(t *testing.T) {
-	for e, want := range map[store.Event]string{
-		{Type: "deploy_failed", Project: "shop", Name: "shop--prod--web"}:    "#/apps/shop--prod--web",
-		{Type: "db_updated", Project: "shop", Name: "shop--prod--main"}:      "#/dbs/shop--prod--main",
-		{Type: "backup_failed", Project: "shop", Name: "shop--prod--main"}:   "#/dbs/shop--prod--main",
-		{Type: "token_expired", Name: "ana"}:                                 "#/account",
-		{Type: "invite_accepted", Name: "eva"}:                               "#/users",
-		{Type: "approval_decided", Project: "shop", Name: "shop--prod--web"}: "#/approvals",
-		{Type: "gitops_failed", Project: "shop", Name: "shop"}:               "#/events?project=shop",
+	for _, c := range []struct {
+		e    store.Event
+		want string
+	}{
+		{store.Event{Type: "deploy_failed", Project: "shop", Name: "shop--prod--web"}, "#/apps/shop--prod--web"},
+		{store.Event{Type: "db_updated", Project: "shop", Name: "shop--prod--main"}, "#/dbs/shop--prod--main"},
+		{store.Event{Type: "backup_failed", Project: "shop", Name: "shop--prod--main"}, "#/dbs/shop--prod--main"},
+		{store.Event{Type: "token_expired", Name: "ana"}, "#/account"},
+		{store.Event{Type: "invite_accepted", Name: "eva"}, "#/users"},
+		{store.Event{Type: "approval_decided", Project: "shop", Name: "shop--prod--web"}, "#/approvals"},
+		{store.Event{Type: "gitops_failed", Project: "shop", Name: "shop"}, "#/events?project=shop"},
 	} {
-		if got := inboxLink(&e); got != want {
-			t.Errorf("%+v: %s, want %s", e, got, want)
+		if got := inboxLink(&c.e); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.e, got, c.want)
 		}
 	}
 }

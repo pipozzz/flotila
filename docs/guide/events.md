@@ -126,9 +126,67 @@ curl -s "$FLOTILA/api/events?after=4217&type=deploy_failed,build_failed" -H "Aut
 | `limit` | 1 to 500, default 100 |
 | `type` | comma-separated types |
 | `project` | one project |
+| `name` | events about one app, database or other record (its ID) |
+| `field` | audit events whose change set has a path containing this, e.g. `memory_mb` or `env.API_KEY` |
 
 A call reads at most 1,000 events; with a narrow filter it may answer
 with no events but a `next` further on. Call again from `next`.
+
+## What changed in each write
+
+An `audit` event of a write to an app, a database, a project, an env
+group, an alert rule, a user, a team, the guardrail policies or a
+settings record (session, password, two-factor, token, dormancy and
+rate limit policies, hardening, the two-person rule, on-call, terminal
+recording, domain, scanning, pricing, suspicious activity and backup
+repository settings) carries `changes`: what the write changed, the record
+read just before and right after the handler ran and flattened like the
+[deploy diff](/guide/concepts#deploy-history): a path per setting, list items by name.
+
+```json
+{"seq": 4311, "type": "audit", "user": "ana", "method": "PATCH",
+ "path": "/api/apps/shop--prod--web", "status": 200,
+ "changes": [
+   {"path": "services[web].memory_mb", "kind": "changed", "from": "256", "to": "512"},
+   {"path": "env.STRIPE_KEY", "kind": "changed", "to": "(changed)"},
+   {"path": "env.FEATURE_CHECKOUT", "kind": "added", "to": "(set)"}
+ ]}
+```
+
+- `kind` is `added`, `removed` or `changed`. A created record lists what it
+  was created with; a deleted one is one change `(record)` `removed`.
+- Secret values are never kept, not even as a hash: env values (an app's, a
+  service's, a group's), passwords, tokens, keys, password hashes, TOTP
+  secrets, recovery codes and config file contents show only `(set)` or
+  `(changed)`, and nothing when removed.
+- A change set is small so the log stays within its variables: values are
+  cut at 60 characters, then entries keep only their path, and
+  `changes_more` counts the ones left out.
+- A write held for an approval (202) changed nothing yet; the approval's
+  replay is audited with its own change set. Writes made by flotila itself
+  (loops, an apply's in-process saves, deploy hooks, scheduled deploys)
+  have none: the request that started them is audited.
+- Change sets of writes outside any project (users, teams, settings) are
+  shown to cluster admins only, like those records themselves; other users
+  see the event without them.
+- Change sets came with data schema v4: while a rolling upgrade runs, the
+  replicas of the older release are read-only (see
+  [Upgrading](/guide/upgrading)), so none of them rewrites a segment
+  without the change sets and breaks the hash chain.
+
+The change sets are in the export and in what [audit log
+streaming](#audit-log-streaming) sends, and they are part of each event's
+hash. On the **Events** page an audited write with changes opens a list of
+them, and the **Changed setting** filter (`field`) finds the writes that
+touched a setting. The app's [Activity](/guide/ui#activity) tab names the
+changed paths, a database's overview shows its **Recent changes**, and
+`flotila events -diff` prints them:
+
+```sh
+flotila events -p shop -type audit -field memory_mb -diff
+# #4311    2026-12-26 09:14:02  ana PATCH /api/apps/shop--prod--web 200
+#           ~ services[web].memory_mb: 256 -> 512
+```
 
 ## Integrity: the hash chain
 

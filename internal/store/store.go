@@ -46,8 +46,14 @@ func New(c *api.Client) *Store {
 func (s *Store) OnLease(f func(path string, held bool, until time.Time)) { s.leaseHook = f }
 
 // Get returns the app record. Env is loaded from the app's job variable.
-func (s *Store) Get(id string) (*app.App, error) {
-	v, _, err := s.c.Variables().Peek(appPrefix+id, Stale)
+func (s *Store) Get(id string) (*app.App, error) { return s.getApp(id, Stale) }
+
+// GetFresh is Get from the leader: a record written a moment ago (the
+// audit log's change sets).
+func (s *Store) GetFresh(id string) (*app.App, error) { return s.getApp(id, nil) }
+
+func (s *Store) getApp(id string, q *api.QueryOptions) (*app.App, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+id, q)
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +66,10 @@ func (s *Store) Get(id string) (*app.App, error) {
 	}
 	a.ID = id
 	a.Normalize()
-	if err := s.loadFiles(&a, Stale); err != nil {
+	if err := s.loadFiles(&a, q); err != nil {
 		return nil, err
 	}
-	env, _, err := s.c.Variables().Peek(EnvPath(id), Stale)
+	env, _, err := s.c.Variables().Peek(EnvPath(id), q)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +77,7 @@ func (s *Store) Get(id string) (*app.App, error) {
 		a.Env = map[string]string(env.Items)
 		a.EnvVersion = env.ModifyIndex
 	}
-	if err := s.loadServiceEnv(&a, Stale); err != nil {
+	if err := s.loadServiceEnv(&a, q); err != nil {
 		return nil, err
 	}
 	return &a, nil

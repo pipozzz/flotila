@@ -347,7 +347,7 @@ func TestMigrateOutbound(t *testing.T) {
 	if got, _ := s.readOutbound(); len(got) != 1 || got[0] != outWebhooks {
 		t.Fatalf("rerun: %v", got)
 	}
-	if migrations[len(migrations)-1].to != SchemaVersion || SchemaVersion != 3 {
+	if migrations[2].to != 3 || migrations[2].name != "allow private networks for outbound kinds that already had private targets" {
 		t.Fatalf("migration not appended: %d", SchemaVersion)
 	}
 }

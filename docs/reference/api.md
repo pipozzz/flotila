@@ -1251,8 +1251,11 @@ POST   /api/mcp                  MCP for AI agents (JSON-RPC 2.0, streamable HTT
                                  GET /api/mcp answers 405 (no server-sent stream)
 GET    /api/events               the event log, see [Events and webhooks](/guide/events):
                                  ?after=<seq> (oldest first) | ?before=<seq> (newest first),
-                                 &limit=1-500&type=a,b&project=p → {"events","next"[,"latest"]};
-                                 each event has "prev" and "hash" (the hash chain)
+                                 &limit=1-500&type=a,b&project=p&name=<id>&field=<path part>
+                                 → {"events","next"[,"latest"]}; each event has "prev" and
+                                 "hash" (the hash chain); audited writes of records carry
+                                 "changes" [{path, kind, from, to}] (secrets only "(changed)")
+                                 and "changes_more"
 GET    /api/events/verify        ?from=&to= (event numbers; default: everything kept) (admin):
                                  check the hash chain → {"ok","from","to","checked",
                                  "unchained" (from before the chain),"head","breaks":[{"seq",

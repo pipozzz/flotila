@@ -210,6 +210,16 @@ runs and notes edits. `-kinds deploy,env` keeps some kinds, `-n` sets how
 many (default 50), `-before CURSOR` continues where the last page ended
 (the command prints it) and `-json` prints the answer.
 
+### Events
+
+`flotila events` prints the [event log](/guide/events), newest first:
+`-p PROJECT`, `-type audit,deploy_failed`, `-name ID` (one app or
+database) and `-field PATH` (writes that changed a setting whose path
+contains it) filter, `-n` sets how many (default 50), `-before SEQ` pages
+back and `-json` prints the answer. `-diff` prints what each write
+changed ([change sets](/guide/events#what-changed-in-each-write); secret
+values only as changed).
+
 ### Live usage (top)
 
 `flotila top` shows a table of services and databases that redraws every

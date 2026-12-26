@@ -32,6 +32,10 @@ var migrations = []migration{
 	{1, "register projects of apps and databases from before projects", (*Server).migrateProjects},
 	{2, "store app and database specs in their current form", (*Server).migrateSpecs},
 	{3, "allow private networks for outbound kinds that already had private targets", (*Server).migrateOutbound},
+	// Nothing to move: an older replica would drop the events' change sets
+	// (#827) when it appends to a segment, breaking the hash chain, so it
+	// must stop writing (read-only) once the data is at this version.
+	{4, "audit events carry change sets", func(*Server) error { return nil }},
 }
 
 // SchemaVersion is the data version this build reads and writes.

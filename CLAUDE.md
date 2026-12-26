@@ -2227,6 +2227,24 @@ non-empty project), an app's gate `approval`/`freeze`, `confirm`;
 (a refused one cannot be confirmed), `flotila env delete` prints it and
 asks (`-yes`), MCP `delete_impact`; `server/deleteimpact.go`,
 `cmd/flotila/deleteimpact.go`, docs/guide/trash.md#before-you-delete-impact-preview).
+change sets in the audit log (#827: `auditDiffRoutes` by ServeMux pattern
+(apps, databases, projects, env groups, alert rules, users, teams, global
+policies and settings records through their own GET handler minus runtime
+fields) read before the handler in `need()` and again after a 2xx other
+than 202 (leader reads `GetFresh`/`GetDBFresh`/...), flattened like the
+deploy diff, secret paths (env, `secretPathRe`) only `(set)`/`(changed)`,
+never hashes (`hideSecrets` before flattening: unnamed list items, header
+values); approval replays too (`replay` finds the pattern with
+`s.mux.Handler`); project-less events' changes for cluster admins only;
+migration 4 (no-op) makes older replicas read-only so they never rewrite a
+segment without change sets; `store.Event` `changes` + `changes_more`, capped by
+`capEventChanges` so an event stays within `eventBytesMax` (a segment
+under 64 KiB), omitted when empty (old hashes unchanged); `GET
+/api/events?field=&name=`, export and audit streaming carry them; Events
+page expandable diff + Changed setting filter, app Activity paths,
+database Recent changes card, `flotila events [-diff]`;
+`server/auditdiff.go`, `AuditChanges.svelte`, `RecentChanges.svelte`,
+`cmd/flotila/events.go`, docs/guide/events.md#what-changed-in-each-write).
 
 What is planned next: the open GitHub issues.
 

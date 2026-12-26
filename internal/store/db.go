@@ -19,8 +19,13 @@ import (
 const dbPrefix = "flotila/dbs/"
 
 // GetDB returns the database record.
-func (s *Store) GetDB(id string) (*app.Database, error) {
-	v, _, err := s.c.Variables().Peek(dbPrefix+id, Stale)
+func (s *Store) GetDB(id string) (*app.Database, error) { return s.getDB(id, Stale) }
+
+// GetDBFresh is GetDB from the leader.
+func (s *Store) GetDBFresh(id string) (*app.Database, error) { return s.getDB(id, nil) }
+
+func (s *Store) getDB(id string, q *api.QueryOptions) (*app.Database, error) {
+	v, _, err := s.c.Variables().Peek(dbPrefix+id, q)
 	if err != nil {
 		return nil, err
 	}

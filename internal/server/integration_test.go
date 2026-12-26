@@ -26547,6 +26547,61 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(200, "GET", "/api/apps/"+appID, nil)
 	})
 
+	run("audit change sets", func(t *testing.T) {
+		root.t = t
+		pr := "itaudit"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "description": "one"})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/projects/"+pr+"/env-groups/shared?environment=prod", nil)
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "description": "two"})
+		g := "/api/projects/" + pr + "/env-groups/shared?environment=prod"
+		root.must(200, "PUT", g, map[string]any{"description": "d", "env": map[string]string{"API_KEY": "hunter2-secret", "MODE": "a"}})
+		root.must(200, "PATCH", g, map[string]any{"env": map[string]any{"API_KEY": "hunter3-secret", "MODE": nil, "NEW": "b"}})
+		s.flushEvents()
+		var evs []any
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			evs, _ = get(root.must(200, "GET", "/api/events?type=audit&project="+pr+"&limit=20", nil), "events").([]any)
+			if len(evs) >= 4 || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		raw := fmt.Sprint(evs)
+		if strings.Contains(raw, "hunter") {
+			t.Fatalf("a secret value in the log: %s", raw)
+		}
+		changes := func(method, path string) string {
+			for _, e := range evs {
+				if get(e, "method") == method && get(e, "path") == path {
+					return fmt.Sprint(get(e, "changes"))
+				}
+			}
+			t.Fatalf("no audit event %s %s in %s", method, path, raw)
+			return ""
+		}
+		if c := changes("PUT", "/api/projects/"+pr); !strings.Contains(c, "description") {
+			t.Errorf("project: %s", c)
+		}
+		c := changes("PATCH", "/api/projects/"+pr+"/env-groups/shared")
+		for _, want := range []string{"env.API_KEY", "(changed)", "env.MODE", "removed", "env.NEW", "(set)"} {
+			if !strings.Contains(c, want) {
+				t.Errorf("env group patch: %q missing in %s", want, c)
+			}
+		}
+		// Filters: a changed setting, one record.
+		got := get(root.must(200, "GET", "/api/events?type=audit&project="+pr+"&field=env.new", nil), "events").([]any)
+		if len(got) != 1 || get(got[0], "method") != "PATCH" {
+			t.Errorf("field filter: %v", got)
+		}
+		if got := get(root.must(200, "GET", "/api/events?type=audit&name=nothing-here&project="+pr, nil), "events").([]any); len(got) != 0 {
+			t.Errorf("name filter: %v", got)
+		}
+		if rep := root.must(200, "GET", "/api/events/verify", nil); get(rep, "ok") != true {
+			t.Errorf("chain with change sets: %v", rep)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

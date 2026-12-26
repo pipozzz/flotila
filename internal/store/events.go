@@ -54,12 +54,91 @@ type Event struct {
 	Method string `json:"method,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Status int    `json:"status,omitempty"`
+	// Changes (audit of a write to a record: an app, a database, a
+	// project, settings...): what changed, settings flattened into paths;
+	// secret values never, only that they changed. Capped (CapChanges):
+	// ChangesMore counts the changes left out.
+	Changes     []Change `json:"changes,omitempty"`
+	ChangesMore int      `json:"changes_more,omitempty"`
 	// The hash chain (tamper evidence): Prev is the Hash of the event
 	// before (Seq-1; "" for the first one, or one recorded before the
 	// chain), Hash is EventHash of this one. Changing, removing or
 	// reordering an event breaks the chain at that point.
 	Prev string `json:"prev,omitempty"`
 	Hash string `json:"hash,omitempty"`
+}
+
+// Change is one setting an API write changed.
+type Change struct {
+	Path string `json:"path"`           // services[web].cpu, env.API_KEY
+	Kind string `json:"kind"`           // added | removed | changed
+	From string `json:"from,omitempty"` // secrets: never ("(changed)", "(set)")
+	To   string `json:"to,omitempty"`
+}
+
+// Change set limits: an event segment (EventsPerSegment events) must stay
+// under a variable's 64 KiB, so an event with its changes stays within
+// eventBytesMax and the changes get at most ChangesBytes of it.
+const (
+	ChangesBytes    = 520
+	eventBytesMax   = 1250
+	changeValueMax  = 60
+	changePathMax   = 100
+	changePathsOnly = 160 // bytes kept for path-only entries once values do not fit
+)
+
+// capEventChanges fits an event's changes into what its other fields leave
+// of eventBytesMax (Prev and Hash, set later, counted).
+func capEventChanges(e *Event) {
+	if len(e.Changes) == 0 {
+		return
+	}
+	base := *e
+	base.Changes, base.ChangesMore = nil, len(e.Changes)+e.ChangesMore
+	base.Prev, base.Hash = strings.Repeat("0", 64), strings.Repeat("0", 64)
+	b, _ := json.Marshal(base)
+	budget := min(ChangesBytes, eventBytesMax-len(b)-len(`,"changes":`))
+	e.Changes, e.ChangesMore = CapChanges(e.Changes, e.ChangesMore, budget)
+}
+
+// CapChanges keeps changes within budget bytes of JSON: values clipped,
+// whole entries while they fit, then entries without their values, the
+// rest counted in more.
+func CapChanges(cs []Change, more, budget int) ([]Change, int) {
+	if len(cs) == 0 {
+		return nil, more
+	}
+	out := make([]Change, 0, len(cs))
+	size := 2
+	for i, c := range cs {
+		c.Path = clip(c.Path, changePathMax)
+		c.From, c.To = clip(c.From, changeValueMax), clip(c.To, changeValueMax)
+		n := changeSize(c)
+		if size+n > budget-min(changePathsOnly, budget/3) {
+			// The rest: paths alone while they fit.
+			for _, c := range cs[i:] {
+				c = Change{Path: clip(c.Path, changePathMax), Kind: c.Kind}
+				if n := changeSize(c); size+n <= budget {
+					out = append(out, c)
+					size += n
+				} else {
+					more++
+				}
+			}
+			break
+		}
+		out = append(out, c)
+		size += n
+	}
+	if len(out) == 0 {
+		return nil, more
+	}
+	return out, more
+}
+
+func changeSize(c Change) int {
+	b, _ := json.Marshal(c)
+	return len(b) + 1
 }
 
 // EventHash is the event's hash: SHA-256 (hex) over its JSON without
@@ -122,6 +201,7 @@ func (s *Store) AppendEvents(evs []Event) ([]Event, error) {
 		evs[i].Detail = clip(evs[i].Detail, 240)
 		evs[i].Path = clip(evs[i].Path, 200)
 		evs[i].Name = clip(evs[i].Name, 128)
+		capEventChanges(&evs[i])
 		// The stored form hashes the same after a round trip.
 		evs[i].Time = evs[i].Time.UTC().Round(0)
 		if evs[i].Time.IsZero() {
