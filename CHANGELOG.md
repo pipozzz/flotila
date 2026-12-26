@@ -13,6 +13,36 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-26
+
+Say what an app needs and what a deploy changed, and see its exceptions
+from OpenTelemetry next to the ones in its logs.
+
+### Breaking / action needed
+
+- An app with an `env_schema` refuses a save (422) that drops a
+  `required` key it had; changing `env_schema` with an API token needs the
+  `env` scope.
+- Error groups now record their `sources`; older groups show as `logs`.
+
+### Added
+
+- Env schema per app: `env_schema` KEY -> `required`, `type` (string,
+  int, bool, url, email, enum, regexp), `enum`, `pattern`, `description`;
+  checked on every save against the app's own, service, group and link
+  keys, problems as `warnings` with key and problem only (secrets checked
+  for presence only), listed on the env card, carried by export and plan
+  (#872).
+- Release notes per deploy: `GET/PUT /api/apps/{id}/deploys/{seq}/notes`
+  generates Markdown from the commits since the previous deploy (grouped
+  Features / Fixes / Other) and the settings it changed (names, never
+  values), or keeps a deployer's own text; Release notes in the Deploys
+  tab (#874).
+- Error groups from OpenTelemetry: while tracing runs, spans' `exception`
+  events join the same error groups as log errors (one group for the same
+  exception from both), with a link to the trace and the group's sources
+  on the Errors tab (#888).
+
 ## [0.62.0] - 2026-12-26
 
 At the edge and in the database: cache responses, keep countries out, and
