@@ -323,6 +323,14 @@ count. When several match, the command lists them and opens nothing. The browser
 with `xdg-open` (Linux), `open` (macOS) or `rundll32` (Windows); when that
 fails the URL is printed. `-metrics` opens the app's Metrics tab.
 
+## Version
+
+`flotila version` prints the CLI's release and, when signed in, the
+control plane's. `-check` adds the result of the control plane's daily
+[update check](/guide/upgrading#what-s-new-and-the-update-check): each
+newer release with its Breaking / action needed text; it exits 1 when one
+is out. `-json` prints JSON.
+
 ## Doctor
 
 `flotila doctor` (admins) prints the [platform health

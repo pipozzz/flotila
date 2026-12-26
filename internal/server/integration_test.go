@@ -25822,6 +25822,73 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("whats new and update check", func(t *testing.T) {
+		root.t = t
+		// The embedded changelog: releases after a version, newest first.
+		wn := root.must(200, "GET", "/api/system/whats-new?since=0.49.0", nil).(map[string]any)
+		rels, _ := wn["releases"].([]any)
+		if len(rels) < 2 || get(rels[0], "version") == "0.49.0" || get(rels[1], "version") == "0.49.0" {
+			t.Fatalf("whats-new: %v", wn)
+		}
+		for _, r := range rels {
+			if get(r, "version") == "0.49.0" {
+				t.Fatalf("since is not exclusive: %v", wn)
+			}
+		}
+		root.must(400, "GET", "/api/system/whats-new?since=latest", nil)
+
+		// seen_version follows a user; a viewer reads the notes and the check.
+		root.must(200, "PUT", "/api/users/itwhatsnew", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itwhatsnew", nil)
+		tok := root.must(200, "POST", "/api/users/itwhatsnew/tokens", map[string]any{"name": "notes"})
+		v := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		v.must(200, "PUT", "/api/me/prefs", map[string]any{"seen_version": "0.49.0"})
+		if p := v.must(200, "GET", "/api/me/prefs", nil); get(p, "seen_version") != "0.49.0" {
+			t.Fatalf("prefs: %v", p)
+		}
+		v.must(422, "PUT", "/api/me/prefs", map[string]any{"seen_version": "next"})
+		v.must(403, "PUT", "/api/system/update", map[string]any{"enabled": false})
+		v.must(403, "POST", "/api/system/update/check", nil)
+
+		// The update check against a fake GitHub (never the real one).
+		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`[{"tag_name":"v99.0.0","html_url":"https://github.com/pipozzz/flotila/releases/tag/v99.0.0","published_at":"2026-12-20T10:00:00Z","body":"## Breaking / action needed\n\n- Re-run bootstrap.sh.\n"},{"tag_name":"v0.1.0"}]`))
+		}))
+		defer gh.Close()
+		if u := root.must(200, "GET", "/api/system/update", nil); get(u, "configured") != false || get(u, "available") != false {
+			t.Fatalf("before: %v", u)
+		}
+		root.must(409, "POST", "/api/system/update/check", nil) // no URL: off like dev mode
+		s.SetUpdateCheckURL(gh.URL)
+		defer s.SetUpdateCheckURL("")
+		u := root.must(200, "POST", "/api/system/update/check", nil)
+		// The test binary runs "dev": nothing is newer than an unknown release.
+		if get(u, "available") != false || get(u, "error") != nil || get(u, "ok") == nil {
+			t.Fatalf("checked: %v", u)
+		}
+		st, err := s.store.GetUpdateState()
+		if err != nil || len(st.Releases) != 2 || st.Releases[0].Version != "99.0.0" || st.Releases[0].Breaking != "- Re-run bootstrap.sh." {
+			t.Fatalf("state: %+v %v", st, err)
+		}
+		vu := v.must(200, "GET", "/api/system/update", nil)
+		if get(vu, "enabled") != true || get(vu, "by") != nil {
+			t.Fatalf("viewer: %v", vu)
+		}
+		root.must(200, "PUT", "/api/system/update", map[string]any{"enabled": false})
+		root.must(409, "POST", "/api/system/update/check", nil)
+		root.must(200, "PUT", "/api/system/update", map[string]any{"enabled": true})
+		checks := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
+		found := false
+		for _, c := range get(checks, "checks").([]any) {
+			if get(c, "id") == "version" {
+				found = get(c, "status") == "ok"
+			}
+		}
+		if !found {
+			t.Fatalf("health: %v", checks)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

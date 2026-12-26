@@ -10,6 +10,7 @@
   import Registries from '../components/Registries.svelte'
   import BackupRepository from '../components/BackupRepository.svelte'
   import Announcements from '../components/Announcements.svelte'
+  import UpdateCheck from '../components/UpdateCheck.svelte'
   import BackupCopy from '../components/BackupCopy.svelte'
   import Policies from '../components/Policies.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
@@ -145,6 +146,7 @@
     </section>
   {/if}
 
+  <UpdateCheck />
   <BackupRepository />
   <Announcements />
   <GitHubApps />

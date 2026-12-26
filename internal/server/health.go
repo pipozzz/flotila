@@ -150,6 +150,7 @@ func (s *Server) runHealthChecks(parent context.Context) *healthReport {
 		func() []healthCheck { return []healthCheck{s.checkDormancy()} },
 		func() []healthCheck { return []healthCheck{s.checkHostBinds()} },
 		func() []healthCheck { return []healthCheck{s.checkSchema()} },
+		func() []healthCheck { return []healthCheck{s.checkVersion()} },
 	}
 	results := make([][]healthCheck, len(groups))
 	var wg sync.WaitGroup

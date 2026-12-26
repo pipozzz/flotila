@@ -45,6 +45,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/database-replicas#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/database-users#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/database-insights#maintenance)), `db_refresh_failed` ([refresh from another database](/guide/database-backups#refresh-from-another-database)), `db_import_failed` ([imports](/guide/database-backups#importing-an-external-database)), `db_update_available` and `db_update_failed` ([minor version updates](/guide/database-replicas#minor-version-updates)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `db_refreshed`, `db_imported`, `db_updated`, `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/database-backups#restore-drills)),
 `health_check_failed` ([health checks](/guide/cluster#health-checks)),
+`flotila_update_available` (a newer flotila release, [update check](/guide/upgrading#what-s-new-and-the-update-check), by default),
 `audit_stream_failed` ([audit log streaming](/guide/events#audit-log-streaming), by default),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
 `root_token_used` ([break-glass root token](/guide/hardening#break-glass-only), by default),

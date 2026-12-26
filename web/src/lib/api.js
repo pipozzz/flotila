@@ -173,6 +173,12 @@ export const api = {
   reauthPasskeyOptions: () => req('POST', '/api/me/reauth/passkey/options'),
   // Build, data schema, read-only reason, migrations, backups (admin).
   system: () => req('GET', '/api/system'),
+  // The embedded changelog: releases after ?since= or the caller's seen_version.
+  whatsNew: (since) => req('GET', `/api/system/whats-new${since ? `?since=${enc(since)}` : ''}`),
+  // The daily update check (GitHub releases): a newer release and its Breaking / action needed.
+  updateCheck: () => req('GET', '/api/system/update'),
+  putUpdateCheck: (enabled) => req('PUT', '/api/system/update', { enabled }),
+  checkUpdateNow: () => req('POST', '/api/system/update/check'),
   // An image's config from its registry: ports, volumes, user, health and hints for the app form.
   inspectImage: (image, project) => req('GET', `/api/images/inspect?image=${enc(image)}${project ? `&project=${enc(project)}` : ''}`),
   // The API's OpenAPI 3.1 description, saved as a file (fetched into a

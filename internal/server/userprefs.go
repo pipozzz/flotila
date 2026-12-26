@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/changelog"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -62,7 +63,7 @@ func pinVisible(id identity, p store.Pin) bool {
 }
 
 func (s *Server) prefsView(id identity, p *store.UserPrefs, idx uint64) userPrefsView {
-	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance, Dismissed: p.Dismissed}, Version: idx, Available: true,
+	return userPrefsView{UserPrefs: &store.UserPrefs{Pins: visiblePins(id, p.Pins), Views: p.Views, Appearance: p.Appearance, Dismissed: p.Dismissed, SeenVersion: p.SeenVersion}, Version: idx, Available: true,
 		Limits: prefsLimits()}
 }
 
@@ -85,7 +86,7 @@ func (s *Server) getUserPrefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.prefsView(id, p, idx))
 }
 
-// putUserPrefs: PUT /api/me/prefs {"pins","views","appearance","version"}. Omitted fields keep
+// putUserPrefs: PUT /api/me/prefs {"pins","views","appearance","seen_version","version"}. Omitted fields keep
 // their stored values; version (from GET) makes the write fail with 409
 // when the record moved since.
 func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
@@ -94,10 +95,11 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Pins       *[]store.Pin      `json:"pins"`
-		Views      *[]store.ListView `json:"views"`
-		Appearance *store.Appearance `json:"appearance"`
-		Version    uint64            `json:"version"`
+		Pins        *[]store.Pin      `json:"pins"`
+		Views       *[]store.ListView `json:"views"`
+		Appearance  *store.Appearance `json:"appearance"`
+		SeenVersion *string           `json:"seen_version"`
+		Version     uint64            `json:"version"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -109,8 +111,20 @@ func (s *Server) putUserPrefs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.SeenVersion != nil {
+		v := strings.TrimSpace(*body.SeenVersion)
+		if v != "" && changelog.Canon(v) == "" {
+			httpErr(w, 422, fmt.Errorf("seen_version %q: a release such as 0.52.0", v))
+			return
+		}
+		v = changelog.Canon(v)
+		body.SeenVersion = &v
+	}
 	id := who(r)
 	p, idx, err := s.store.UpdateUserPrefs(user, body.Version, func(cur *store.UserPrefs) error {
+		if body.SeenVersion != nil {
+			cur.SeenVersion = *body.SeenVersion
+		}
 		if body.Appearance != nil {
 			cur.Appearance = body.Appearance
 		}

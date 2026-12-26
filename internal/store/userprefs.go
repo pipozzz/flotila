@@ -43,6 +43,9 @@ type UserPrefs struct {
 	// Dismissed: IDs of announcements the user closed (#794), newest
 	// last, at most UserDismissedMax.
 	Dismissed []string `json:"dismissed,omitempty"`
+	// SeenVersion: the newest release whose What's new the user has seen
+	// (#795); the dialog opens once after an upgrade past it.
+	SeenVersion string `json:"seen_version,omitempty"`
 }
 
 // Appearance is how the UI looks for the user (#758). An empty value
@@ -136,7 +139,7 @@ func (s *Store) UpdateUserPrefs(user string, expect uint64, fn func(*UserPrefs) 
 		if n := len(p.Dismissed); n > UserDismissedMax {
 			p.Dismissed = p.Dismissed[n-UserDismissedMax:]
 		}
-		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil && len(p.Dismissed) == 0 {
+		if len(p.Pins) == 0 && len(p.Views) == 0 && p.Appearance == nil && len(p.Dismissed) == 0 && p.SeenVersion == "" {
 			if idx == 0 {
 				return p, 0, nil
 			}

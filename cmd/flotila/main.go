@@ -89,6 +89,15 @@ func main() {
 	}
 	srv := server.New(nc, token, build)
 	srv.SetDev(dev)
+	// The daily update check (GitHub releases): off in dev mode and with
+	// FLOTILA_UPDATE_CHECK_URL=off; another URL serves a mirror.
+	if u := os.Getenv("FLOTILA_UPDATE_CHECK_URL"); u == "off" || (dev && u == "") {
+		srv.SetUpdateCheckURL("")
+	} else if u != "" {
+		srv.SetUpdateCheckURL(u)
+	} else {
+		srv.SetUpdateCheckURL(server.UpdateCheckURL)
+	}
 	// The bearer token of GET /metrics; empty: one generated and stored.
 	srv.SetMetricsToken(os.Getenv("FLOTILA_METRICS_TOKEN"))
 	// Uploaded sources (flotila deploy -dir): builds download them from this
@@ -146,6 +155,7 @@ func main() {
 	go srv.IdleApps(ctx, 10*time.Minute)
 	go srv.Dormancy(ctx, 10*time.Minute)
 	go srv.HealthChecks(ctx, time.Hour)
+	go srv.UpdateCheck(ctx, 10*time.Minute)
 	go srv.Sleep(ctx, time.Minute)
 	go srv.Schedules(ctx, 30*time.Second)
 	go srv.EnvSchedules(ctx, 30*time.Second)

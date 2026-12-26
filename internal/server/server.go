@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
@@ -41,6 +42,10 @@ type Server struct {
 	build render.BuildOpts
 	// sourceURL is where builds reach this replica for uploaded sources.
 	sourceURL string
+	// updateURL: the releases the update check reads ("" = no check;
+	// whatsnew.go); runningVersion: tests pretend to run that release.
+	updateURL      atomic.Pointer[string]
+	runningVersion string
 
 	keyMu sync.Mutex
 	// tokenUse: when this replica last recorded each token's use (tokens.go).
@@ -166,6 +171,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/system", s.need(V, s.system))
 	mux.HandleFunc("GET /api/openapi.json", s.need(V, s.getOpenAPI)) // this description (routes, roles, scopes, schemas)
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
+	mux.HandleFunc("GET /api/system/whats-new", s.need(V, s.getWhatsNew))        // embedded changelog: releases since ?since= or the user's seen_version (whatsnew.go)
+	mux.HandleFunc("GET /api/system/update", s.need(V, s.getUpdate))             // a newer release (daily check of the GitHub releases) and its Breaking / action needed
+	mux.HandleFunc("PUT /api/system/update", s.need(A, s.putUpdate))             // {"enabled"}: turn the update check off or on
+	mux.HandleFunc("POST /api/system/update/check", s.need(A, s.checkUpdateNow)) // check now
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
 	mux.HandleFunc("GET /api/projects/{project}", s.need(V, s.getProject)) // one project, with its ETag
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))

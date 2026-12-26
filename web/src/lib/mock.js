@@ -6302,6 +6302,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }, components: { schemas: {}, securitySchemes: { token: { type: 'http', scheme: 'bearer' } } } }
     return raw ? new Response(JSON.stringify(doc, null, 2), { headers: { 'Content-Type': 'application/json' } }) : doc
   }
+  if (p === '/api/system/whats-new' || p.startsWith('/api/system/update')) return whatsNewMock(method, p, body, url)
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p === '/api/detect') return detectMock(url)
   if (p === '/api/import/compose') return importMock(body, url)
@@ -9273,6 +9274,56 @@ let myViews = freshMock ? [] : [
 ]
 let prefsVersion = 0
 let myAppearance = null
+let mySeenVersion = ''
+
+// What's new (#795): a short sample of the changelog; the dialog opens on
+// load only with ?mock&whatsnew (lib/whatsnew.svelte.js).
+const mockReleases = [
+  { version: '0.52.0', date: '2026-12-26', intro: 'Know what changed: release notes after each upgrade and a daily check for new releases.', sections: [
+    { title: 'Breaking / action needed', body: '- The control plane asks `api.github.com` once a day for new releases. Turn it off on the System page or with `FLOTILA_UPDATE_CHECK_URL=off`.' },
+    { title: 'Added', body: "- What's new after an upgrade: each user sees the release notes since the release they last saw, once (#795).\n- Update check: `GET /api/system/update`, `flotila version -check`, the `flotila_update_available` event (#795)." },
+  ] },
+  { version: '0.51.0', date: '2026-12-25', intro: 'From your laptop to the cluster with less friction.', sections: [
+    { title: 'Breaking / action needed', body: '- None. The new `POST /api/as-code` changes nothing and works in read-only mode.' },
+    { title: 'Added', body: '- `flotila dev [-a APP] -- CMD`: a local command with the app\'s databases tunnelled to local ports (#787).\n- Build failure explanations on the Builds tab (#788).' },
+  ] },
+  { version: '0.50.1', date: '2026-12-25', intro: '', sections: [
+    { title: 'Breaking / action needed', body: '- Re-run `deploy/bootstrap.sh` on every node to pick up the new agent.' },
+    { title: 'Fixed', body: '- The command palette keeps its group when the page changes.' },
+  ] },
+]
+let updateMock = { enabled: true, configured: true, version: 'dev', checked: new Date(Date.now() - 3 * 3600e3).toISOString(), ok: new Date(Date.now() - 3 * 3600e3).toISOString(), available: false, releases: [], releases_url: 'https://github.com/pipozzz/flotila/releases' }
+if (new URLSearchParams(location.search).has('update')) {
+  updateMock.releases = [{ version: '0.52.0', url: 'https://github.com/pipozzz/flotila/releases/tag/v0.52.0', published: new Date(Date.now() - 86400e3).toISOString(), breaking: mockReleases[0].sections[0].body }]
+  updateMock.available = true
+  updateMock.latest = updateMock.releases[0]
+}
+
+function whatsNewMock(method, p, body, url) {
+  if (p === '/api/system/whats-new') {
+    const since = url.searchParams.get('since')
+    if (since && !/^v?\d+\.\d+\.\d+$/.test(since)) fail(400, `since "${since}": a release such as 0.50.0`)
+    const cmp = (a, b) => { const x = a.split('.').map(Number), y = b.replace(/^v/, '').split('.').map(Number); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] }
+    if (since) return { version: 'dev', since: since.replace(/^v/, ''), show: false, releases: structuredClone(mockReleases.filter((r) => cmp(r.version, since) > 0)) }
+    // The running release is a development build in the mock: show the
+    // newest two as if the user had seen 0.50.1.
+    const show = new URLSearchParams(location.search).has('whatsnew') && mySeenVersion !== '0.52.0'
+    return show ? { version: '0.52.0', seen: '0.50.1', since: '0.50.1', show: true, releases: structuredClone(mockReleases.slice(0, 2)) }
+      : { version: 'dev', ...(mySeenVersion ? { seen: mySeenVersion } : {}), show: false, releases: structuredClone(mockReleases.slice(0, 1)) }
+  }
+  if (me.role !== 'admin' && method !== 'GET') fail(403, 'admin only')
+  if (p === '/api/system/update' && method === 'PUT') {
+    if (typeof body?.enabled !== 'boolean') fail(400, 'body: {"enabled": true|false}')
+    updateMock = { ...updateMock, enabled: body.enabled, by: me.name }
+  } else if (p === '/api/system/update/check') {
+    if (!updateMock.enabled) fail(409, 'the update check is turned off; turn it on first')
+    updateMock = { ...updateMock, checked: new Date().toISOString(), ok: new Date().toISOString() }
+  }
+  const out = structuredClone(updateMock)
+  if (me.role !== 'admin') { delete out.error; delete out.by }
+  return out
+}
+
 function prefsMock(method, body) {
   if (method === 'PUT') {
     if (body.version && body.version !== prefsVersion) fail(409, 'preferences changed since they were read; read them again')
@@ -9310,7 +9361,11 @@ function prefsMock(method, body) {
       }
       myAppearance = Object.keys(a).length ? a : null
     }
-    if (body.pins || body.views || body.appearance) prefsVersion++
+    if (body.seen_version !== undefined) {
+      if (body.seen_version && !/^v?\d+\.\d+\.\d+$/.test(body.seen_version)) fail(422, `seen_version "${body.seen_version}": a release such as 0.52.0`)
+      mySeenVersion = (body.seen_version ?? '').replace(/^v/, '')
+    }
+    if (body.pins || body.views || body.appearance || body.seen_version !== undefined) prefsVersion++
   }
-  return { pins: structuredClone(myPins), views: structuredClone(myViews), ...(myAppearance ? { appearance: { ...myAppearance } } : {}), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
+  return { pins: structuredClone(myPins), views: structuredClone(myViews), ...(myAppearance ? { appearance: { ...myAppearance } } : {}), ...(mySeenVersion ? { seen_version: mySeenVersion } : {}), version: prefsVersion, available: true, limits: { pins: 50, views: 20 } }
 }
