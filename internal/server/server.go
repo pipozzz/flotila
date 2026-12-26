@@ -284,6 +284,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/templates/{name}/deploy", s.needAny(D, s.deployTemplate))
 	mux.HandleFunc("POST /api/apps/{name}/template", s.need(V, s.appTemplate))
 	mux.HandleFunc("POST /api/apps/{name}/fit", s.need(D, s.fitAppRoute)) // capacity check of a spec (capacity.go)
+	mux.HandleFunc("GET /api/apps/{name}/template-update", s.need(V, s.getTemplateUpdate))   // what a newer version of its template would change
+	mux.HandleFunc("POST /api/apps/{name}/template-update", s.need(D, s.postTemplateUpdate)) // apply the chosen changes as one PATCH (or a rollout with backup)
+	mux.HandleFunc("GET /api/template-updates", s.need(V, s.listTemplateUpdates))            // apps from templates and the newer versions found
 	mux.HandleFunc("POST /api/apps/{name}/clone", s.need(D, s.cloneApp))
 	mux.HandleFunc("GET /api/template-registries", s.need(V, s.listTemplateRegistries))
 	mux.HandleFunc("GET /api/template-registries/{name}", s.need(V, s.getTemplateRegistry))
@@ -1709,6 +1712,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteDeployHooks(name)
 	s.store.DeleteSecretLeaks(name)    // printed secrets' keys (masksecrets.go)
+	s.store.DeleteTemplateOrigin(name) // the template it came from (templateupdates.go)
 	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
 	if rec != nil {
 		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)

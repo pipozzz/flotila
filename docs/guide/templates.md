@@ -123,6 +123,61 @@ apps:
 A template may carry a `version:` (quoted, e.g. `"1.2.0"`). Apps deployed
 from it then also get the label `template-version`.
 
+## Update an app from its template
+
+Templates pin image tags and get new versions. An app deployed from a
+template remembers where it came from: the template's ref and version,
+the instance name, the params you gave that differ from their defaults
+(a default the template changes in a newer version is followed) and how
+the template set each setting. Secret params are never recorded, and an
+update never generates them again: settings holding one keep the app's
+value.
+
+Every 15 minutes flotila compares each such app with its template. When
+the template has a newer `version:` (or, for a template without
+versions, expands differently), the app page shows a *Template update*
+banner, the Templates page counts the apps that can update on each card
+("2 apps can update") and a `template_update_available` notification
+goes out once per version.
+
+*Review…* lists what the newer version changes in the app, setting by
+setting: a new image tag, new env keys (values are never shown), changed
+resources, new or dropped services, cron entries and volumes. A setting
+you changed since the deploy is marked *you changed this* and kept unless
+you tick it. A new setting that needs a secret param (*needs a secret*)
+is not applied; set it by hand. Linked databases are not changed: when
+the template moves a database's version, the dialog says so and the
+database's [minor version updates](/guide/database-replicas#minor-version-updates) or a major upgrade
+do it.
+
+Applying sends the chosen changes as one `PATCH` as you: approvals of a
+protected environment, deploy freezes, policies and quotas apply as for
+any change. *Back up the linked databases first* runs it as a one-app
+[rollout](/guide/rollouts) instead, which backs them up before the change
+and puts the old settings back when the deploy fails (a rollout changes
+existing services only). After an update the newer version is the app's
+baseline: changes you left out count as yours from then on.
+
+```
+GET  /api/apps/{id}/template-update
+POST /api/apps/{id}/template-update  {"changes": ["image", "env.NEW_KEY"], "backup": false}
+GET  /api/template-updates
+```
+
+From the command line:
+
+```sh
+flotila apps template-update shop/prod/blog             # what would change
+flotila apps template-update shop/prod/blog -apply      # the changes you did not make yourself
+flotila apps template-update shop/prod/blog -apply -change services[web].memory_mb
+flotila apps template-update shop/prod/blog -apply -all -backup
+```
+
+Not compared: linked databases, config files and `basic_auth` (stored as
+hashes), and a git app's image (its builds). Apps deployed before this
+feature, or created while waiting for an approval, have no record and
+are not offered updates.
+
 ## Save an app as a template
 
 An app that is set up well (services, resources, env keys, databases,

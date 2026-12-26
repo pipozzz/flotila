@@ -9,7 +9,7 @@ export const eventGroups = [
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'access_review_due', 'root_token_used', 'admin_approval_bypassed', 'lockdown_enabled', 'lockdown_lifted', 'announcement_created', 'terminal_session', 'file_copy'] },
   { label: 'Security', types: ['suspicious_activity', 'token_new_address', 'vulnerabilities_found', 'hardening_changed', 'network_isolation_changed', 'job_drift', 'job_drift_restored', 'job_drift_accepted'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed', 'db_refreshed', 'db_refresh_failed', 'db_imported', 'db_import_failed', 'db_updated', 'db_update_failed'] },
-  { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover', 'db_update_available', 'dns_records_changed'] },
+  { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover', 'db_update_available', 'template_update_available', 'dns_records_changed'] },
   { label: 'Cluster', types: ['node_maintenance', 'backup_key_rotation_started', 'backup_key_rotated', 'backup_key_rotation_failed', 'audit_stream_failed'] },
   { label: 'Alerts', types: alertTypes },
 ]

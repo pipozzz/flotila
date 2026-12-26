@@ -7157,6 +7157,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/template-update$/))) return templateUpdateMock(method, decodeURIComponent(m[1]), body)
+  if (p === '/api/template-updates') return templateUpdatesMock()
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scheduled(?:\/([^/]+))?$/))) return scheduledDeploysMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/hooks(?:\/([^/]+))?$/))) {
     const app = decodeURIComponent(m[1])
@@ -7585,6 +7587,43 @@ const deployHooksMock = {}
 const scheduledDeploysStore = {}
 // Scheduled deploys of an app: pending ones with a countdown, one waiting
 // for a freeze, finished ones; env values never listed.
+// ---- template updates (templateupdates.go) ----
+// The sites' Ghost apps came from the official registry's template: acme and bistro
+// at 1.0.0 with 1.1.0 out (a new image tag, a key, more memory), the
+// others already updated.
+const tmplOrigins = Object.fromEntries(['acme', 'bistro', 'studio', 'clinic'].map((n, i) => [`sites--production--${n}`,
+  { ref: 'official:ghost', template: 'ghost', source: 'official', instance: n, version: i < 2 ? '1.0.0' : '1.1.0', params: { domain: `${n}.example.com` },
+    deployed_at: mins(60 * 24 * (40 + i)), deployed_by: 'eva', ...(i >= 2 ? { updated_at: mins(60 * 24 * 3) } : {}) }]))
+function tmplChanges(app) {
+  const a = apps.find((x) => x.id === app)
+  const mem = a?.services?.[0]?.memory_mb
+  return [
+    { path: 'image', kind: 'changed', from: JSON.stringify(a?.image ?? 'ghost:5.116'), to: '"ghost:6-alpine"', default: true },
+    { path: 'env.NODE_OPTIONS', kind: 'added', hidden: true, default: true },
+    { path: 'labels.template-version', kind: 'changed', from: '"1.0.0"', to: '"1.1.0"', default: true },
+    { path: 'services[ghost].memory_mb', kind: 'changed', from: String(mem && mem !== 512 ? mem : 768), to: '640', user_changed: true, default: false },
+    { path: 'services[ghost].health_path', kind: 'added', to: '"/ghost/api/admin/site/"', default: true },
+  ]
+}
+function templateUpdatesMock() {
+  return Object.entries(tmplOrigins).map(([app, o]) => ({ app, project: app.split('--')[0], ref: o.ref, template: o.template, version: o.version,
+    ...(o.version !== '1.1.0' ? { available: '1.1.0', found: mins(60 * 5) } : {}) }))
+}
+function templateUpdateMock(method, app, body) {
+  const o = tmplOrigins[app] ?? fail(404, 'the app was not deployed from a template')
+  const behind = o.version !== '1.1.0'
+  const changes = behind ? tmplChanges(app) : []
+  if (method === 'GET') return { app, ...o, latest: '1.1.0', available: behind, changes, databases: [] }
+  if (method !== 'POST') fail(405, 'method not allowed')
+  const chosen = body?.changes ? changes.filter((c) => body.changes.includes(c.path)) : changes.filter((c) => c.default)
+  if (body?.dry_run) return { app, version: '1.1.0', changes: chosen, status: 'planned', dry_run: true }
+  const a = apps.find((x) => x.id === app)
+  if (a && chosen.some((c) => c.path === 'image')) a.image = 'ghost:6-alpine'
+  Object.assign(o, { version: '1.1.0', updated_at: new Date().toISOString() })
+  if (body?.backup) return { app, version: '1.1.0', changes: chosen, status: 'rollout', rollout: startRollout({ selector: { labels: a?.labels ?? { template: 'ghost' }, project: 'sites', apps: [app] }, patch: { image: 'ghost:6-alpine' }, batch_size: 1, first_batch: 1, wait_seconds: 0, backup: true }).id }
+  return { app, version: '1.1.0', changes: chosen, status: chosen.length ? 'applied' : 'up to date' }
+}
+
 function scheduledDeploysMock(method, app, sid, body) {
   const ahead = (n) => new Date(Date.now() + n * 60e3).toISOString()
   const [project, environment] = app.split('--')

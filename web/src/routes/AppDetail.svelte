@@ -60,6 +60,7 @@
   import BaseImages from '../components/BaseImages.svelte'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
+  import TemplateUpdate from '../components/TemplateUpdate.svelte'
   import DeployProgress from '../components/DeployProgress.svelte'
   import Announce from '../components/Announce.svelte'
   import ActionMenu from '../components/ActionMenu.svelte'
@@ -346,6 +347,8 @@
     <Announce text={builds[0] ? `Build #${builds[0].id} ${(bstat[builds[0].status]?.[2] ?? builds[0].status).toLowerCase()}.` : ''} />
     <AppSummary {id} {app} {sum} envKeys={detail?.env_keys ?? []} serviceEnvKeys={detail?.service_env_keys ?? {}} class="mt-5" />
   {/if}
+
+  {#if onOverview}{#key id}<TemplateUpdate {id} onchange={reload} class="mt-5" />{/key}{/if}
 
   {#each updates as u (u.watch)}
     <div class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-info/30 bg-info/[.06] px-4 py-2.5 text-[13px]">

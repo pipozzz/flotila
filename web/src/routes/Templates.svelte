@@ -21,6 +21,19 @@
   let { deploy = '' } = $props()
 
   loadTemplates(true)
+  // Apps deployed from a template whose newer version the check found.
+  let tmplUpdates = $state([])
+  api.templateUpdates().then((r) => (tmplUpdates = r.filter((u) => u.available))).catch(() => {})
+  // A bare ref finds what the server finds: custom, then a registry's,
+  // then built in.
+  function cardOf(ref) {
+    const list = tpl.list ?? []
+    if (ref.includes(':')) return list.find((t) => refOf(t) === ref)
+    return list.find((t) => t.name === ref && sourceLabel(t) === 'custom')
+      ?? list.find((t) => t.name === ref && !['built-in', 'custom'].includes(sourceLabel(t)))
+      ?? list.find((t) => t.name === ref && sourceLabel(t) === 'built-in')
+  }
+  const updatesOf = (t) => tmplUpdates.filter((u) => cardOf(u.ref) === t).length
   const builtinsAll = $derived((tpl.list ?? []).filter((t) => sourceLabel(t) === 'built-in'))
   const builtins = $derived(builtinsAll.filter((t) => !t.shadowed_by))
   const replaced = $derived(builtinsAll.filter((t) => t.shadowed_by))
@@ -130,6 +143,17 @@
       <p>The template <span class="mono">{missing}</span> is not in this cluster.{missingHint}</p>
     </div>
   {/if}
+  {#if tmplUpdates.length}
+    <section class="mt-4 rounded-xl border border-accent/30 bg-accent/[.06] p-4 text-[13px]" aria-labelledby="h-tmpl-updates">
+      <h2 id="h-tmpl-updates" class="font-medium">Template updates · {tmplUpdates.length}</h2>
+      <p class="mt-0.5 text-muted">Apps deployed from an older version of their template. Open one to review what the update changes.</p>
+      <ul class="mt-2 flex flex-wrap gap-2">
+        {#each tmplUpdates as u (u.app)}
+          <li><a class="chip hover:border-accent/50" href={href.app(u.app)}><span class="mono">{u.app}</span><span class="text-muted">{u.template} {u.version || '–'} → {u.available === 'changed' ? 'changed' : u.available}</span></a></li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
   {#if tpl.error && tpl.list}<ErrorState error={tpl.error} retry={() => loadTemplates(true)} what="the templates" compact class="mt-4" />{/if}
 
   {#if !tpl.list}
@@ -139,7 +163,7 @@
       <ul class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {#each list as t (refOf(t))}
           <li class="flex">
-            <TemplateCard {t}>
+            <TemplateCard {t} updates={updatesOf(t)}>
               {#if can.deployAny()}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openUse(t)}><Icon name="rocket" class="size-3.5" />Use…</button>{/if}
               {#if can.admin() && sourceLabel(t) === 'custom'}
                 <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" onclick={() => openEdit(t)}>Edit</button>
