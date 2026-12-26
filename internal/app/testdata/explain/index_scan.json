@@ -1,0 +1,20 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Index Scan",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Scan Direction": "Forward",
+      "Index Name": "items_pkey",
+      "Relation Name": "items",
+      "Schema": "public",
+      "Alias": "items",
+      "Startup Cost": 0.29,
+      "Total Cost": 8.30,
+      "Plan Rows": 1,
+      "Plan Width": 36,
+      "Output": ["items.id", "items.note"],
+      "Index Cond": "(items.id = $1)"
+    }
+  }
+]

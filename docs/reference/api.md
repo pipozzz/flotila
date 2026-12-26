@@ -2889,6 +2889,18 @@ POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer)
                                  TRUNCATE the statement digests (409 without
                                  performance_schema); mongodb: empty every database's
                                  system.profile (409 without profile); rabbitmq, qdrant, redpanda: 422
+GET    /api/dbs/{id}/insights/indexes/advice   postgres (deployer): missing index
+                                 suggestions from the plans (EXPLAIN, generic plan on 16+,
+                                 never ANALYZE, read-only) of the 15 heaviest statements →
+                                 {"kind","statements" (pg_stat_statements loaded),
+                                 "generic_plans","explained","failed","suggestions" [{schema,
+                                 table,columns,statement (CREATE INDEX CONCURRENTLY …),reason,
+                                 rows,seq_scans,total_ms,queries [{id,query,calls,total_ms}]}]
+                                 (most total time first, up to 10),"tables" [{schema,name,
+                                 rows,seq_scans,seq_rows,index_scans}] (most rows read by
+                                 sequential scans)}; nothing is created; 422 for other kinds,
+                                 409 when not running; see
+                                 [Index advice](/guide/database-insights#index-advice)
 GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
                                  database number by MEMORY USAGE, a sample: the scan stops
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,

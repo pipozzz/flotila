@@ -2509,6 +2509,21 @@ while the edge job's template lacks `flotila_cache` (`edgeTemplateHas`);
 Edge page route chip, app chip, form section; `app/cache.go`,
 `render/cache.go`, `server/edgecache.go`, `render/cache_test.go`,
 docs/guide/edge.md#http-cache).
+`store/comments.go`, `cmd/flotila/comment.go`, docs/guide/ui.md#comments).
+postgres missing index advice (#871: `GET
+/api/dbs/{id}/insights/indexes/advice` deployer: setup as the superuser
+(console role + `pg_read_all_stats`), then one psql exec as `consoleRole`
+read-only: a DO block EXPLAINs (VERBOSE, `GENERIC_PLAN` on 16+, never
+ANALYZE) the 15 heaviest SELECT/WITH `pg_stat_statements` entries into the
+transaction-local setting `flotila.advice`, plus table scan stats and valid
+btree key columns; `app.AdviseIndexes` finds filtered Seq Scans
+(`FilterColumns`: equality, then one range, top-level OR skipped), skips
+tables < 1000 rows or scans over a fifth of the table and candidates an
+index starts with; suggestions with `CREATE INDEX CONCURRENTLY IF NOT
+EXISTS`, nothing applied; Index advice card under Insights; fixtures in
+`internal/app/testdata/explain`; `app/indexadvice.go`,
+`server/indexadvice.go`, `IndexAdvice.svelte`,
+docs/guide/database-insights.md#index-advice).
 
 What is planned next: the open GitHub issues.
 

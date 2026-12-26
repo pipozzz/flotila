@@ -1228,6 +1228,30 @@ function mockMaintenance(id, method, body) {
     running: structuredClone(st.running), runs: structuredClone(st.runs), warn_percent: 50, fail_percent: 75, data, ...(data ? {} : { error: 'the database is not running' }) }
 }
 
+// Postgres index advice: two suggestions for the shop's main database.
+function mockIndexAdvice(id) {
+  const d = dbs.find((x) => x.id === id)
+  if (d?.status === 'stopped') fail(409, 'the database is not running')
+  const big = id === 'shop--production--main'
+  const q = (id, query, calls, total_ms) => ({ id, query, calls, total_ms })
+  return { kind: 'postgres', statements: true, generic_plans: true, explained: big ? 14 : 3, failed: big ? 1 : 0,
+    suggestions: big ? [
+      { schema: 'public', table: 'orders', columns: ['customer_id', 'status'], statement: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_id_status_idx ON public.orders (customer_id, status);',
+        reason: 'Sequential scan of orders (about 911700 rows) filtering by equality on customer_id, status; about 14 rows match. The table had 48210 sequential scans reading 43951236000 rows since the table statistics were last reset.',
+        rows: 911_700, seq_scans: 48_210, total_ms: 1_284_400,
+        queries: [q('-812734', 'SELECT id, total, created_at FROM orders WHERE customer_id = $1 AND status = $2 ORDER BY created_at DESC LIMIT $3', 48_100, 1_270_100), q('39911', 'SELECT count(*) FROM orders WHERE customer_id = $1 AND status = $2', 110, 14_300)] },
+      { schema: 'public', table: 'events', columns: ['kind', 'created_at'], statement: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS events_kind_created_at_idx ON public.events (kind, created_at);',
+        reason: 'Sequential scan of events (about 8210000 rows) filtering by equality on kind, then a range on created_at; about 1731 rows match. The table had 312 sequential scans reading 2561520000 rows since the table statistics were last reset.',
+        rows: 8_210_000, seq_scans: 312, total_ms: 402_900,
+        queries: [q('77120', 'SELECT count(*) FROM events WHERE created_at >= $1 AND kind = ANY($2)', 290, 402_900)] },
+    ] : [],
+    tables: big ? [
+      { schema: 'public', name: 'orders', rows: 911_700, seq_scans: 48_210, seq_rows: 43_951_236_000, index_scans: 18_234 },
+      { schema: 'public', name: 'events', rows: 8_210_000, seq_scans: 312, seq_rows: 2_561_520_000, index_scans: 2_210 },
+      { schema: 'public', name: 'audit_log', rows: 1_400_000, seq_scans: 4, seq_rows: 5_600_000, index_scans: 0 },
+    ] : [] }
+}
+
 // MySQL/MariaDB insights: performance_schema on for mysql, off for the
 // mariadb (forum) database (tables, redundant indexes and connections only).
 function mockMyInsights(id, kind) {
@@ -7768,6 +7792,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/indexes\/advice$/))) return mockIndexAdvice(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/db-params\/([^/]+)$/))) return mockParamDefs(decodeURIComponent(m[1]))

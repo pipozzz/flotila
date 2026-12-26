@@ -1,0 +1,61 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Hash Join",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Join Type": "Inner",
+      "Startup Cost": 1937.01,
+      "Total Cost": 4512.53,
+      "Plan Rows": 9,
+      "Plan Width": 40,
+      "Output": ["o.id", "u.email"],
+      "Inner Unique": false,
+      "Hash Cond": "(o.user_id = u.id)",
+      "Plans": [
+        {
+          "Node Type": "Seq Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Relation Name": "orders",
+          "Schema": "public",
+          "Alias": "o",
+          "Startup Cost": 0.00,
+          "Total Cost": 2041.00,
+          "Plan Rows": 100000,
+          "Plan Width": 8,
+          "Output": ["o.id", "o.user_id"]
+        },
+        {
+          "Node Type": "Hash",
+          "Parent Relationship": "Inner",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 1937.00,
+          "Total Cost": 1937.00,
+          "Plan Rows": 1,
+          "Plan Width": 36,
+          "Output": ["u.email", "u.id"],
+          "Plans": [
+            {
+              "Node Type": "Seq Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Relation Name": "users",
+              "Schema": "app",
+              "Alias": "u",
+              "Startup Cost": 0.00,
+              "Total Cost": 1937.00,
+              "Plan Rows": 1,
+              "Plan Width": 36,
+              "Output": ["u.email", "u.id"],
+              "Filter": "((lower((u.email)::text) = $1) OR ((u.\"Login\")::text = ($1)::text))"
+            }
+          ]
+        }
+      ]
+    }
+  }
+]
