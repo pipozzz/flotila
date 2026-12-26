@@ -2192,6 +2192,26 @@ fields, flotila.yaml project `backups`, Terraform `backup.anomaly_*` and
 `flotila_project.backup_anomaly`; `app/backupanomaly.go`,
 `store/backupstats.go`, `server/backupstats.go`, `BackupStats.svelte`,
 `BackupAnomalyPolicy.svelte`, docs/guide/database-backups.md#backup-anomalies).
+domain registration expiry (#826: a loop under a lease every 10 min looks
+up over RDAP (`internal/rdap`, stdlib: IANA's bootstrap file cached a day
+per replica, `netguard.Public`, fake `rdaptest`) the registrable domain
+(`rdap.Registrable`: a small built-in list of two-label suffixes, on a 404
+one label longer, `rdap.Longer`) of every app domain/`redirect_from`,
+status page domain, the apps domain and flotila's own domain
+(FLOTILA_PUBLIC_URL or the flotila job's `flotila.domain` tag), daily (an
+error after an hour, keeping the last answer), 30 lookups a pass; registrar,
+expiry, EPP statuses, name servers in `flotila/domain-expiry/<domain, dots
+as _>`, records of domains no longer served removed; TLDs without RDAP
+`unknown`, never failing; `domain_expiring` once per warning day crossed
+(`flotila/domain-expiry-settings` `warn_days`, default 30/14/7/1, earlier
+steps kept firing until renewed) and `domain_status` for hold/redemption
+statuses, per project using the domain (names under the apps domain and
+flotila's own: the cluster); `GET /api/domains/expiry` (admin),
+`GET /api/projects/{p}/domains/expiry` (project admin, its names only),
+`POST .../refresh {domain?}`, `PUT /api/domains/expiry/settings`; health
+check `domains`; Domain registrations card on the Edge page and in the
+project's Domains card; `server/domainexpiry.go`, `store/domainexpiry.go`,
+`DomainExpiry.svelte`, docs/guide/domains.md#registration-expiry).
 
 What is planned next: the open GitHub issues.
 

@@ -288,6 +288,29 @@ shows the change: **Restore** registers flotila's version again,
 flotila](/guide/hardening#jobs-changed-outside-flotila)). Find out who
 holds a Nomad token that can do this.
 
+## Domain expiring {#domain-expiring}
+
+The registration of a domain flotila serves runs out (or ran out): every
+name under it stops resolving when the registry deletes it.
+
+- Renew it at the registrar the alert names, and turn on auto-renew.
+- Check the payment method on the registrar's account: auto-renew that
+  fails is the usual cause.
+- The Edge page's **Domain registrations** card (and the project's Domains
+  card) shows the new expiry after **Refresh**; the alert resolves then.
+
+## Domain on hold {#domain-status}
+
+The registry shows a hold (`clientHold`, `serverHold`) or the steps before
+deletion (`redemptionPeriod`, `pendingDelete`, `pendingRestore`) for a
+domain flotila serves: its names may no longer resolve.
+
+- `clientHold` is set by the registrar: an unpaid renewal, an unverified
+  contact email or an abuse complaint. Ask the registrar.
+- `redemptionPeriod`: the registration expired and was deleted; the
+  registrar can still restore it, usually for a fee. Act at once.
+- `serverHold` is set by the registry: the registrar has to sort it out.
+
 ## Pool capacity low {#capacity-low}
 
 A node pool's instances reserve most of its CPU or memory: new deploys and

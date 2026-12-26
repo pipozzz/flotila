@@ -852,6 +852,10 @@ export const api = {
   managedDNS: (project) => req('GET', `/api/projects/${enc(project)}/dns`),
   putManagedDNS: (project, b) => req('PUT', `/api/projects/${enc(project)}/dns`, b),
   syncManagedDNS: (project) => req('POST', `/api/projects/${enc(project)}/dns/sync`),
+  domainExpiry: () => req('GET', '/api/domains/expiry'),
+  projectDomainExpiry: (project) => req('GET', `/api/projects/${enc(project)}/domains/expiry`),
+  refreshDomainExpiry: (project, b) => req('POST', project ? `/api/projects/${enc(project)}/domains/expiry/refresh` : '/api/domains/expiry/refresh', b),
+  putDomainExpirySettings: (b) => req('PUT', '/api/domains/expiry/settings', b),
   domainSettings: () => req('GET', '/api/domain-settings'),
   // The cluster's apps domain (admin): {domain, since, by, wildcard, example, edge_dns: {configured, wildcard}, dns: {name, addresses, edge_ips, status, finding, checked}}.
   appsDomain: () => req('GET', '/api/cluster/apps-domain'),

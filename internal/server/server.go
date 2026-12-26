@@ -22,6 +22,7 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/ciauth"
+	"github.com/pipozzz/flotila/internal/rdap"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -71,6 +72,14 @@ type Server struct {
 	// baseDigest looks up a base image's digest (baseupdates.go; nil: the registry).
 	baseDigest func(ctx context.Context, image string) (string, error)
 	baseState  baseState
+	// rdap looks domain registrations up (domainexpiry.go; nil: IANA's
+	// bootstrap and the registries' RDAP servers).
+	rdap            *rdap.Client
+	rdapOnce        sync.Once
+	domainRefreshMu sync.Mutex
+	domainUsesMu    sync.Mutex
+	domainUsesV     map[string]*domainUse
+	domainUsesAt    time.Time
 
 	upgradeMu  sync.Mutex  // one upgrade step at a time per replica
 	latest     latestCache // newest Nomad, Consul and flotila releases
@@ -313,6 +322,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{project}/trash/{id}/restore", s.need(A, s.restoreTrash))
 	mux.HandleFunc("DELETE /api/projects/{project}/trash/{id}", s.need(A, s.deleteTrash))
 	mux.HandleFunc("GET /api/certificates", s.need(A, s.listAllCertificates))
+	mux.HandleFunc("GET /api/domains/expiry", s.need(A, s.getDomainExpiry))                                 // registrations of every served domain (domainexpiry.go)
+	mux.HandleFunc("POST /api/domains/expiry/refresh", s.need(A, s.refreshDomainExpiry))                    // {domain?}: look up now
+	mux.HandleFunc("PUT /api/domains/expiry/settings", s.need(A, s.putDomainExpirySettings))                // {warn_days}
+	mux.HandleFunc("GET /api/projects/{project}/domains/expiry", s.need(A, s.getProjectDomainExpiry))       // the project's domains
+	mux.HandleFunc("POST /api/projects/{project}/domains/expiry/refresh", s.need(A, s.refreshDomainExpiry)) // {domain?}
 	mux.HandleFunc("GET /api/projects/{project}/certificates", s.need(A, s.listCertificates))
 	mux.HandleFunc("POST /api/projects/{project}/certificates", s.need(A, s.createCertificate))
 	mux.HandleFunc("DELETE /api/projects/{project}/certificates/{id}", s.need(A, s.deleteCertificate))

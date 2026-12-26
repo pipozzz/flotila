@@ -68,7 +68,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 ([scheduled deploys](/guide/scheduled-deploys)), `pipeline_promoted`, `pipeline_held`
 ([release pipelines](/guide/promote#release-pipelines))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `backup_anomaly`, `dns_record_failed`, `job_drift`, `capacity_low`, `log_match`, `metric`), and
+`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `backup_anomaly`, `dns_record_failed`, `job_drift`, `domain_expiring`, `domain_status`, `capacity_low`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -483,6 +483,8 @@ alerts.
 | `backup_anomaly` | a database's or app's newest backup is much smaller or slower than the median of the 7 before it, or the last ones failed in a row ([backup anomalies](/guide/database-backups#backup-anomalies); thresholds in `backups.anomaly` and a database's `backup.anomaly`) | at once |
 | `backup_check_failed` | the newest [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) failed (resolved by one that succeeds) | at once |
 | `job_drift` | a job flotila renders was [changed outside flotila](/guide/hardening#jobs-changed-outside-flotila) (resolved by Restore, Accept or the next save) | at once |
+| `domain_expiring` | the [registration of a domain](/guide/domains#registration-expiry) flotila serves runs out: once at each of the cluster's warning days (30, 14, 7 and 1 by default) and once expired, resolved when it is renewed; scoped to the projects using it, the cluster for the apps domain and flotila's own (no threshold in the rule) | at once |
+| `domain_status` | the registry shows a hold or redemption status (`clientHold`, `serverHold`, `redemptionPeriod`, `pendingDelete`, `pendingRestore`) for a domain flotila serves | at once |
 | `capacity_low` | how much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes ([capacity](/guide/cluster#capacity)); a pool an autoscaling group can still grow is left out | 85% for 15 minutes |
 | `dns_record_failed` | a domain with [managed DNS records](/guide/domains#managed-dns-records) has A records flotila did not create, or the provider refuses changes (resolved when the name is in sync or no longer managed) | 10 min |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |

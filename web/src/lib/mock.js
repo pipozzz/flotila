@@ -6498,6 +6498,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     return structuredClone(domainSettings)
   }
+  if (p === '/api/domains/expiry' || p === '/api/domains/expiry/refresh' || p === '/api/domains/expiry/settings') return domainExpiryMock(method, '', p, body)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/domains\/expiry(\/refresh)?$/))) return domainExpiryMock(method, decodeURIComponent(m[1]), p, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/dns(\/sync)?$/))) return managedDNSMock(method, decodeURIComponent(m[1]), !!m[2], body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/domains(?:\/([^/]+)(\/verify)?)?$/))) {
     const pj = decodeURIComponent(m[1]), list = (domainClaims[pj] ??= [])
@@ -8651,6 +8653,45 @@ const domainClaims = {
     { domain: '*.shop.example.com', status: 'verified', token: 'a3f9c1d2e4b5', created: new Date(Date.now() - 30 * 86400e3).toISOString(), created_by: 'admin', verified: new Date(Date.now() - 30 * 86400e3).toISOString() },
     { domain: 'shop.example.org', status: 'pending', token: '5d1e8f0a7c2b4e6f9a3d1c8b0e7f2a4d', created: new Date(Date.now() - 3600e3).toISOString(), created_by: 'admin', tries: 0 },
   ],
+}
+
+// ---- domain registration expiry (RDAP) ----
+const dayMs = 86400e3
+let domainWarnDays = [30, 14, 7, 1]
+const domainRecords = [
+  { domain: 'example.com', names: ['api.shop.example.com', 'blog.example.com', 'shop.example.com', 'stats.example.com', 'www.shop.example.com'], projects: ['blog', 'shop'], cluster: true,
+    byProj: { shop: ['api.shop.example.com', 'shop.example.com', 'www.shop.example.com'], blog: ['blog.example.com'] },
+    state: 'ok', registrar: 'Example Registrar, Inc.', expires: Date.now() + 287 * dayMs, status: ['clientTransferProhibited'], nameservers: ['ns1.dns.example.net', 'ns2.dns.example.net'] },
+  { domain: 'acme-shop.io', names: ['acme-shop.io', 'www.acme-shop.io'], projects: ['shop'], state: 'ok', registrar: 'Gandi SAS', expires: Date.now() + 12 * dayMs,
+    status: ['clientTransferProhibited'], nameservers: ['ns-1.gandi.net', 'ns-2.gandi.net'] },
+  { domain: 'oldbrand.co.uk', names: ['oldbrand.co.uk'], projects: ['shop'], state: 'ok', registrar: 'Nominet Registrar Ltd', expires: Date.now() + 40 * dayMs,
+    status: ['clientHold'], nameservers: ['ns1.example.co.uk'] },
+  { domain: 'example.zz', names: ['status.example.zz'], projects: ['blog'], state: 'unknown' },
+]
+function domainExpiryMock(method, pj, p, body) {
+  if (pj && !projects.some((x) => x.name === pj)) fail(404, `project ${pj} not found`)
+  if (p.endsWith('/settings')) {
+    const d = [...new Set((body.warn_days ?? []).map(Number))]
+    if (d.some((x) => !Number.isInteger(x) || x < 1 || x > 365)) fail(422, 'warn_days: each 1 to 365')
+    if (d.length > 6) fail(422, 'warn_days: at most 6 values')
+    domainWarnDays = d.length ? d.sort((a, b) => b - a) : [30, 14, 7, 1]
+    return { warn_days: domainWarnDays }
+  }
+  const now = Date.now()
+  if (p.endsWith('/refresh')) for (const r of domainRecords) if ((!pj || r.projects.includes(pj)) && (!body?.domain || r.domain === body.domain || r.names.includes(body.domain))) r.checked = now
+  const view = (r) => {
+    const v = { ...structuredClone(r), checked: new Date(r.checked ?? now - 5 * 3600e3).toISOString() }
+    if (pj) { v.names = r.byProj?.[pj] ?? r.names; delete v.projects; delete v.cluster }
+    delete v.byProj
+    if (r.expires) {
+      v.expires = new Date(r.expires).toISOString()
+      v.days_left = Math.ceil((r.expires - now) / dayMs)
+    }
+    v.holds = (r.status ?? []).filter((s) => ['clientHold', 'serverHold', 'redemptionPeriod', 'pendingDelete', 'pendingRestore'].includes(s))
+    v.level = v.holds.length || (v.days_left != null && v.days_left <= domainWarnDays.at(-1)) ? 'critical' : v.days_left != null && v.days_left <= domainWarnDays[0] ? 'warn' : r.state === 'ok' ? 'ok' : 'unknown'
+    return v
+  }
+  return { warn_days: domainWarnDays, domains: domainRecords.filter((r) => !pj || r.projects.includes(pj)).map(view) }
 }
 
 // ---- managed DNS records of app domains ----

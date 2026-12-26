@@ -210,3 +210,43 @@ to another provider, the records at the old one are left there (flotila has
 no credentials for it any more) and the names start over at the new one.
 
 Changes are recorded in the event log as `dns_records_changed`.
+
+## Registration expiry
+
+Certificates renew themselves; the registration of the domain does not, and
+an expired domain takes every site under it down. flotila looks up, once a
+day, the registration of every domain it serves: the registrable domain
+(one label below its public suffix: `example.com` for `shop.example.com`,
+`example.co.uk` for `www.example.co.uk`) of each app domain and
+`redirect_from` name, each status page domain, the [apps
+domain](#the-apps-domain) and flotila's own domain (`FLOTILA_PUBLIC_URL`
+or the control plane's domain).
+
+The lookup uses [RDAP](https://about.rdap.org/), the registries' JSON
+successor of whois: which server answers for a TLD comes from IANA's
+bootstrap file, and every request goes over HTTPS to public addresses
+only. flotila records the registrar, the expiry, the status codes and the
+name servers. A TLD whose registry has no RDAP server is shown as
+**unknown** and never fails anything; a lookup that fails is tried again
+after an hour and keeps the last answer.
+
+- **Where**: the Edge page's **Domain registrations** card lists every
+  domain (with the projects using it); the project's **Domains** card shows
+  the project's own (for its admins). **Refresh** looks them up at once.
+- **Alerts**: `domain_expiring` fires once at each warning day the expiry
+  crosses (30, 14, 7 and 1 days by default; set them on the Edge page's
+  card) and once more when it has expired; it resolves when the
+  registration is renewed. `domain_status` fires while the registry shows a
+  hold or redemption status (`clientHold`, `serverHold`,
+  `redemptionPeriod`, `pendingDelete`, `pendingRestore`): the names may not
+  resolve. A domain several projects use alerts each of them; the apps
+  domain and flotila's own domain alert the cluster. See the
+  [runbook](/guide/runbooks#domain-expiring).
+- **Health check**: `domains` warns within the largest warning day and
+  fails for an expired domain, one on hold or within the smallest warning
+  day.
+
+Public suffixes: flotila knows the common two-label suffixes of country
+registries (`co.uk`, `com.au`, `co.jp`, ...). For one it does not know, the
+registry answers that the shorter name is not registered and flotila asks
+for the name one label longer.
