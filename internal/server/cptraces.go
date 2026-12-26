@@ -155,7 +155,7 @@ func finishRequestTrace(tr *cptrace.Trace, r *http.Request, code int, streamed b
 // userKinds are the kinds of caller a request span names (identity.Via's
 // first word); never who.
 var userKinds = map[string]bool{"session": true, "token": true, "root": true, "open": true, "ci": true, "hook": true,
-	"pipeline": true, "scheduled": true, "git": true, "notify": true, "calendar": true}
+	"pipeline": true, "rotation": true, "scheduled": true, "git": true, "notify": true, "calendar": true}
 
 func userKind(via string) string {
 	k := via

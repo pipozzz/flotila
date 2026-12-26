@@ -700,6 +700,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.DeletePipelineState(name)
+	s.store.DeleteSecretRotations(name) // secretrotations.go
 	if err := s.store.DeleteProject(name); err != nil {
 		httpErr(w, 500, err)
 		return

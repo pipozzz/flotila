@@ -176,6 +176,7 @@ func main() {
 	go srv.EnvSchedules(ctx, 30*time.Second)
 	go srv.ProjectArchives(ctx, 15*time.Second)
 	go srv.Pipelines(ctx, 30*time.Second)
+	go srv.SecretRotations(ctx, 5*time.Minute)
 	go srv.Webhooks(ctx, 5*time.Second)
 	go srv.AuditStream(ctx, 10*time.Second)
 	go srv.Anomalies(ctx, 20*time.Second)

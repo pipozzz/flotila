@@ -411,6 +411,7 @@ var routeScopes = map[string]string{
 	"GET /api/dbs/{name}/notes/versions/{version}":               scopeRead,
 	"GET /api/apps/{name}/env/ages":                              scopeRead, // key names and times only
 	"GET /api/projects/{project}/stale-secrets":                  scopeRead,
+	"GET /api/projects/{project}/secret-rotations":               scopeRead,
 	"GET /api/projects/{project}/idle":                           scopeRead,
 	"GET /api/projects/{project}/archive":                        scopeRead,
 	"GET /api/dbs/{name}/refresh":                                scopeRead,

@@ -218,8 +218,16 @@ type apiQuota struct {
 }
 
 type secretsModel struct {
-	MaxAgeDays types.Int64 `tfsdk:"max_age_days"`
-	Patterns   types.List  `tfsdk:"patterns"`
+	MaxAgeDays types.Int64       `tfsdk:"max_age_days"`
+	Patterns   types.List        `tfsdk:"patterns"`
+	AutoRotate []autoRotateModel `tfsdk:"auto_rotate"`
+}
+
+type autoRotateModel struct {
+	Patterns     types.List   `tfsdk:"patterns"`
+	EveryDays    types.Int64  `tfsdk:"every_days"`
+	Environments types.List   `tfsdk:"environments"`
+	Format       types.String `tfsdk:"format"`
 }
 
 type pipelineModel struct {
@@ -359,6 +367,12 @@ type apiProject struct {
 	Secrets *struct {
 		MaxAgeDays int64    `json:"max_age_days"`
 		Patterns   []string `json:"patterns,omitempty"`
+		AutoRotate []struct {
+			Patterns     []string `json:"patterns,omitempty"`
+			EveryDays    int64    `json:"every_days"`
+			Environments []string `json:"environments,omitempty"`
+			Format       string   `json:"format,omitempty"`
+		} `json:"auto_rotate,omitempty"`
 	} `json:"secrets,omitempty"`
 	TrashDays *int64 `json:"trash_days,omitempty"`
 	Backups   *struct {
@@ -537,10 +551,18 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"paused": schema.BoolAttribute{Optional: true, Description: "Promote nothing for now."},
 				}},
 			"secrets": schema.SingleNestedAttribute{Optional: true,
-				Description: "Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Description: "Stale secret reminders and scheduled rotation: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest; auto_rotate gives keys of its apps new generated values on a schedule. Omitted keeps what the project has. Setting it needs the admin role in the project.",
 				Attributes: map[string]schema.Attribute{
-					"max_age_days": schema.Int64Attribute{Required: true, Description: "Days a secret may go unchanged (1-3650)."},
-					"patterns":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Globs of env key names (* and ?, case ignored); default [\"*_KEY\", \"*_SECRET\", \"*_TOKEN\", \"*PASSWORD*\"]."},
+					"max_age_days": schema.Int64Attribute{Optional: true, Description: "Days a secret may go unchanged (1-3650); may be left out when auto_rotate is set."},
+					"auto_rotate": schema.ListNestedAttribute{Optional: true,
+						Description: "Scheduled rotation (up to 10 rules): env keys of the project's apps a rule covers get a new generated value of the same shape once they have not changed for every_days, through the same approvals, freezes and policies as a rotation by hand. The first rule that covers a key applies.",
+						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+							"patterns":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Globs of env key names; default: the secrets patterns."},
+							"every_days":   schema.Int64Attribute{Required: true, Description: "Days a key keeps a value (1-365)."},
+							"environments": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Only apps in these environments; default: all."},
+							"format":       schema.StringAttribute{Optional: true, Description: "The new values' format, <alphabet>[:<length>] (hex, HEX, digits, alnum, base64, base64url, uuid); default: each current value's shape."},
+						}}},
+					"patterns": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Globs of env key names (* and ?, case ignored); default [\"*_KEY\", \"*_SECRET\", \"*_TOKEN\", \"*PASSWORD*\"]."},
 				}},
 			"log_exclusions": schema.ListNestedAttribute{Optional: true,
 				Description: "Log exclusion filters (up to 20): lines of the project's apps the log collector drops, or samples, before central logs and log drains. A rule matches a line when all of its fields do. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project.",
@@ -699,6 +721,23 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			var ps []string
 			sc.Patterns.ElementsAs(ctx, &ps, false)
 			sb["patterns"] = ps
+		}
+		if sc.AutoRotate != nil {
+			rules := []map[string]any{}
+			for _, r := range sc.AutoRotate {
+				rm := map[string]any{"every_days": r.EveryDays.ValueInt64()}
+				if ps := strList(ctx, r.Patterns); len(ps) > 0 {
+					rm["patterns"] = ps
+				}
+				if es := strList(ctx, r.Environments); len(es) > 0 {
+					rm["environments"] = es
+				}
+				if f := r.Format.ValueString(); f != "" {
+					rm["format"] = f
+				}
+				rules = append(rules, rm)
+			}
+			sb["auto_rotate"] = rules
 		}
 		b["secrets"] = sb
 	}
@@ -1014,7 +1053,18 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			m.Secrets = nil
 		} else {
 			prior := *m.Secrets
-			sc := &secretsModel{MaxAgeDays: types.Int64Value(p.Secrets.MaxAgeDays), Patterns: prior.Patterns}
+			sc := &secretsModel{MaxAgeDays: optInt(p.Secrets.MaxAgeDays, prior.MaxAgeDays), Patterns: prior.Patterns}
+			if len(p.Secrets.AutoRotate) > 0 || prior.AutoRotate != nil {
+				sc.AutoRotate = []autoRotateModel{}
+				for i, r := range p.Secrets.AutoRotate {
+					var pr autoRotateModel
+					if i < len(prior.AutoRotate) {
+						pr = prior.AutoRotate[i]
+					}
+					sc.AutoRotate = append(sc.AutoRotate, autoRotateModel{Patterns: listOf(r.Patterns, pr.Patterns), EveryDays: types.Int64Value(r.EveryDays),
+						Environments: listOf(r.Environments, pr.Environments), Format: optString(r.Format, pr.Format)})
+				}
+			}
 			if len(p.Secrets.Patterns) > 0 || !prior.Patterns.IsNull() {
 				vals := []attr.Value{}
 				for _, v := range p.Secrets.Patterns {

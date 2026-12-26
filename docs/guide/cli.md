@@ -496,6 +496,7 @@ Every change of an app's variables is a version in its
 flotila env stale -p shop                  # keys older than the project's secrets policy
 flotila env stale -p shop -all             # every secret key with its age
 flotila env stale -a shop/production/web   # when each of an app's keys last changed
+flotila env rotate -schedule -p shop       # what the scheduled rotation rotates and when
 ```
 
 [Stale secrets](/guide/env#stale-secrets): key names and ages (`>=` when

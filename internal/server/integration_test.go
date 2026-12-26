@@ -27221,6 +27221,113 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	run("secret auto rotate", func(t *testing.T) {
+		// Scheduled rotation (#863): a project's secrets.auto_rotate rule,
+		// the preview (a key that cannot rotate skipped with the reason),
+		// one pass of the loop rotating the due keys as rotation:<project>
+		// with an auto secret_rotated event, nothing due right after, and
+		// a protected environment holding it as an approval.
+		root.t = t
+		const p = "itautorot"
+		id := p + "--prod--worker"
+		rules := map[string]any{"auto_rotate": []any{map[string]any{"patterns": []string{"*_KEY", "SESSION_*"}, "every_days": 7}}}
+		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"},
+			"secrets": map[string]any{"auto_rotate": []any{map[string]any{"every_days": 400}}}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "secrets": rules})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		oldKey := "sk_" + strings.Repeat("c3d4", 10)
+		oldSess := strings.Repeat("ab", 16)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"env": map[string]string{"API_KEY": oldKey, "SESSION_SECRET": oldSess, "PORT_X": "8080",
+				"TLS_KEY": "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}})
+
+		deadline := time.Now().Add(15 * time.Second)
+		var prev any
+		for {
+			prev = root.must(200, "GET", "/api/projects/"+p+"/secret-rotations", nil)
+			if fmt.Sprint(get(prev, "counts", "scheduled"), get(prev, "counts", "skipped")) == "2 1" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("preview: %v", prev)
+			}
+			time.Sleep(time.Second)
+		}
+		for _, it := range get(prev, "items").([]any) {
+			if get(it, "key") == "TLS_KEY" && !strings.Contains(fmt.Sprint(get(it, "skip")), "key or certificate") {
+				t.Fatalf("skip reason: %v", it)
+			}
+		}
+		if strings.Contains(fmt.Sprint(prev), oldKey) {
+			t.Fatal("the preview names a value")
+		}
+
+		// Nothing is due yet; a week later both keys rotate in one pass.
+		s.secretRotationsOnce(time.Now().UTC().Add(24 * time.Hour))
+		if a, _ := s.store.Get(id); a.Env["API_KEY"] != oldKey {
+			t.Fatal("rotated before it was due")
+		}
+		s.secretRotationsOnce(time.Now().UTC().Add(8 * 24 * time.Hour))
+		var a *app.App
+		for deadline = time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+			a, _ = s.store.Get(id)
+			if a != nil && a.Env["API_KEY"] != oldKey && a.Env["SESSION_SECRET"] != oldSess {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("not rotated")
+			}
+		}
+		if nv := a.Env["API_KEY"]; len(nv) != len(oldKey) || !strings.HasPrefix(nv, "sk_") || len(a.Env["SESSION_SECRET"]) != len(oldSess) ||
+			!strings.HasPrefix(a.Env["TLS_KEY"], "-----BEGIN") || a.Env["PORT_X"] != "8080" {
+			t.Fatal("rotated values: another shape, or other keys changed")
+		}
+		st, err := s.store.GetSecretRotations(p)
+		if err != nil || st.Items[store.RotationKey(id, "API_KEY")] == nil || st.Items[store.RotationKey(id, "API_KEY")].Status != "rotated" {
+			t.Fatalf("state: %+v %v", st, err)
+		}
+		s.flushEvents()
+		ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=secret_rotated&project="+p, nil))
+		if !strings.Contains(ev, "auto:true") || !strings.Contains(ev, "rotation:"+p) || strings.Contains(ev, a.Env["API_KEY"]) {
+			t.Fatalf("events: %v", ev)
+		}
+		ages := root.must(200, "GET", "/api/apps/"+id+"/env/ages", nil)
+		found := false
+		for _, k := range get(ages, "keys").([]any) {
+			if get(k, "key") == "API_KEY" {
+				found = get(k, "auto_rotate") == true && get(k, "next_rotation") != nil
+			}
+		}
+		if !found {
+			t.Fatalf("env ages: %v", ages)
+		}
+
+		// A protected environment: the rotation waits for an approval.
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "secrets": rules,
+			"protected": []any{map[string]any{"environment": "prod"}}})
+		cur := a.Env["API_KEY"]
+		s.secretRotationsOnce(time.Now().UTC().Add(16 * 24 * time.Hour))
+		st, _ = s.store.GetSecretRotations(p)
+		rec := st.Items[store.RotationKey(id, "API_KEY")]
+		if rec == nil || rec.Status != "pending_approval" || rec.Approval == "" {
+			t.Fatalf("held: %+v", rec)
+		}
+		if a, _ := s.store.Get(id); a.Env["API_KEY"] != cur {
+			t.Fatal("rotated before the approval")
+		}
+		root.must(200, "POST", "/api/approvals/"+rec.Approval+"/approve", nil)
+		s.secretRotationsOnce(time.Now().UTC()) // settles the approval; the next rotation is a week away
+		st, _ = s.store.GetSecretRotations(p)
+		if rec = st.Items[store.RotationKey(id, "API_KEY")]; rec == nil || rec.Status != "rotated" {
+			t.Fatalf("after the approval: %+v", rec)
+		}
+		if a, _ := s.store.GetFresh(id); a.Env["API_KEY"] == cur {
+			t.Fatal("not rotated when approved")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

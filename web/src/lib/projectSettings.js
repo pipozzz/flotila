@@ -26,6 +26,7 @@ export const settingsSections = [
     { id: 'secret-stores', title: 'Secret stores', find: 'Vault 1Password Infisical' },
     { id: 'sealed', title: 'Sealed values' },
     { id: 'stale-secrets', title: 'Stale secrets' },
+    { id: 'secret-rotation', title: 'Scheduled rotation', find: 'rotate secrets automatically schedule auto_rotate' },
   ] },
   { id: 'safety', title: 'Deploy safety', short: 'Deploy safety', icon: 'shieldCheck', cards: [
     { id: 'security', title: 'Security score', find: 'checklist hardening non-root' },

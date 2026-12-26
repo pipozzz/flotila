@@ -205,6 +205,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/env-matrix", s.need(V, s.getEnvMatrix))        // one app's env keys across environments (envmatrix.go)
 	mux.HandleFunc("POST /api/projects/{project}/env-matrix/copy", s.need(D, s.copyEnvMatrix)) // a key's value to other environments, server-side
 	mux.HandleFunc("GET /api/projects/{project}/stale-secrets", s.need(V, s.getStaleSecrets))
+	mux.HandleFunc("GET /api/projects/{project}/secret-rotations", s.need(V, s.getSecretRotations))           // what the rotation schedule rotates and when (secretrotations.go)
 	mux.HandleFunc("GET /api/projects/{project}/dashboards", s.need(V, s.listDashboards))                     // the project's dashboards
 	mux.HandleFunc("GET /api/projects/{project}/dashboards/{id}", s.need(V, s.getDashboard))                  // one dashboard with its panels' problems
 	mux.HandleFunc("PUT /api/projects/{project}/dashboards/{id}", s.need(D, s.putDashboard))                  // create or replace a dashboard

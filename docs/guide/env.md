@@ -450,6 +450,73 @@ app's own secret, one shared through an env group or a
 [reference](#references)): a client outside would need the new value,
 which flotila does not hand out.
 
+## Scheduled rotation
+
+Generated secrets can also rotate on a schedule. A project's
+`secrets.auto_rotate` rules name the keys and how often:
+
+```json
+PUT /api/projects/shop
+{"environments": ["production", "staging"],
+ "secrets": {"max_age_days": 90,
+   "auto_rotate": [
+     {"patterns": ["SESSION_*", "*_SIGNING_KEY"], "every_days": 30},
+     {"patterns": ["INTERNAL_API_KEY"], "every_days": 90, "environments": ["production"], "format": "hex:64"}]}}
+```
+
+- `patterns`: globs of key names like the [secrets policy's](#stale-secrets);
+  left out, the policy's patterns (or the four defaults).
+- `every_days` (1-365): a key rotates once it has not changed for this
+  many days. A change by hand counts, so a key you just set waits a full
+  period.
+- `environments`: only apps in these environments (left out: all).
+- `format`: the new values' format as for [Rotate a secret](#rotate-a-secret);
+  left out, each current value's shape.
+
+The first rule that covers a key applies; up to 10 rules. `max_age_days`
+may be left out (0) when the project only wants rotation. Rules cover the
+keys of the project's apps, their own env and their services' (`worker:TOKEN`);
+env groups are rotated by hand. Only an admin of the project sets them.
+
+A loop under a lease checks every few minutes and sends the same request a
+person would (`POST /api/apps/{id}/env/rotate`, one per app, service and
+format) as `rotation:<project>`, a deployer of the project:
+
+- in a [protected environment](/guide/approvals) it waits for an approval
+  (the value is made when it is approved); a declined or expired one is
+  asked again after the next period;
+- a [deploy freeze](/guide/freezes), a [lockdown](/guide/hardening#lockdown)
+  or an [archived project](/guide/pausing#archiving-a-project) holds it
+  until it ends;
+- any other failure is tried again hourly and raises
+  `secret_rotation_failed` once (a [notification](/guide/notifications)
+  sent by default).
+
+Keys a new value cannot be generated for are skipped with the reason: a
+[reference](#references), an [external secret](#external-secrets), a
+[sealed value](#sealed-values), a key or certificate, a provider's
+credential (unless the rule has a `format`) and keys in the app's
+`not_secret_keys`. A rotation is an ordinary one: an env history version
+marked "rotated", the app redeployed, and a `secret_rotated` event with
+`"auto": true`.
+
+- **UI**: project settings → Env → Scheduled rotation edits the rules and
+  lists each key with its next rotation, what holds it or why it is
+  skipped; the app's Environment variables card and the Stale secrets list
+  show the next rotation per key.
+- **API**: `GET /api/projects/{p}/secret-rotations` (the preview: each key,
+  `next`, `due`, `skip`, `status`); `GET /api/apps/{id}/env/ages` and
+  `GET /api/projects/{p}/stale-secrets?all=true` carry `next_rotation`.
+- **CLI**: `flotila env rotate -schedule -p shop` (or `-a shop/production/web`).
+- **Digest**: a line with the keys rotated in the period, the ones waiting
+  and the ones failing.
+- As code: `secrets` in [flotila.yaml](/guide/as-code) and Terraform's
+  `flotila_project.secrets.auto_rotate`.
+
+What the loop did per app and key is kept in
+`flotila/secret-rotations/<project>` (times, status, the approval it
+waits for); never a value.
+
 ## Credentials in env values
 
 A value can be a credential under a key no pattern names: `GREETING`

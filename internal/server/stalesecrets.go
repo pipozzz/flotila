@@ -41,6 +41,22 @@ type secretKeyAge struct {
 	// the value), when the patterns do not name the key.
 	Credential string `json:"credential,omitempty"`
 	Stale      bool   `json:"stale"` // a secret older than max_age_days
+	// Scheduled rotation (secretrotations.go): when the key rotates next,
+	// or why a rule that covers it cannot rotate it.
+	AutoRotate   bool      `json:"auto_rotate,omitempty"`
+	NextRotation time.Time `json:"next_rotation,omitzero"`
+	RotateSkip   string    `json:"rotate_skip,omitempty"`
+	RotateStatus string    `json:"rotate_status,omitempty"`
+}
+
+// withRotations notes each key's scheduled rotation (by flat key).
+func withRotations(ks []secretKeyAge, next map[string]rotationItem) []secretKeyAge {
+	for i := range ks {
+		if it, ok := next[ks[i].Key]; ok {
+			ks[i].AutoRotate, ks[i].NextRotation, ks[i].RotateSkip, ks[i].RotateStatus = true, it.Next, it.Skip, it.Status
+		}
+	}
+	return ks
 }
 
 // staleOwner is an app or env group with its secret keys.
@@ -89,7 +105,7 @@ func keyAges(pol *app.SecretAge, owner *app.App, changes map[string]store.EnvKey
 // env groups (all: every secret key with its age).
 func (s *Server) staleSecrets(p *app.Project, now time.Time, all bool) (*staleReport, error) {
 	pol := p.Secrets
-	rep := &staleReport{Project: p.Name, Configured: pol != nil, Patterns: pol.KeyPatterns(), Apps: []staleOwner{}, Groups: []staleOwner{}}
+	rep := &staleReport{Project: p.Name, Configured: pol != nil && pol.MaxAgeDays > 0, Patterns: pol.KeyPatterns(), Apps: []staleOwner{}, Groups: []staleOwner{}}
 	if pol != nil {
 		rep.MaxAgeDays = pol.MaxAgeDays
 	}
@@ -171,6 +187,9 @@ func (s *Server) getStaleSecrets(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	for i := range rep.Apps { // each key's scheduled rotation (secretrotations.go)
+		rep.Apps[i].Keys = withRotations(rep.Apps[i].Keys, s.nextRotations(p, rep.Apps[i].ID))
+	}
 	writeJSON(w, rep)
 }
 
@@ -187,9 +206,10 @@ func (s *Server) envAges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var pol *app.SecretAge
+	var proj *app.Project
 	if a.Project != "" {
 		if p, err := s.store.GetProject(a.Project); err == nil {
-			pol = p.Secrets
+			pol, proj = p.Secrets, p
 		}
 	}
 	changes, err := s.store.EnvKeyChanges(a.ID)
@@ -197,7 +217,7 @@ func (s *Server) envAges(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	out := map[string]any{"patterns": pol.KeyPatterns(), "keys": keyAges(pol, a, changes, time.Now().UTC(), false)}
+	out := map[string]any{"patterns": pol.KeyPatterns(), "keys": withRotations(keyAges(pol, a, changes, time.Now().UTC(), false), s.nextRotations(proj, a.ID))}
 	if pol != nil {
 		out["max_age_days"] = pol.MaxAgeDays
 	}

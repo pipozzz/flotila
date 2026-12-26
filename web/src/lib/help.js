@@ -74,6 +74,7 @@ export const help = {
   'db.replicas': { topic: 'Replicas and failover', doc: 'guide/database-replicas' },
   'db.users': { topic: 'Database users', doc: 'guide/database-users' },
   'db.params': { topic: 'Configuration parameters', doc: 'guide/database-engines#configuration-parameters' },
+  'project.secretRotation': { topic: 'Scheduled secret rotation', doc: 'guide/env#scheduled-rotation' },
 
   // Cards
   'ui.install': { topic: 'Install as an app', doc: 'guide/ui#install-as-an-app' },
