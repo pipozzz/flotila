@@ -13,6 +13,40 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-26
+
+A faster loop from laptop to cluster: a CLI that updates itself, deploys
+on every save and builds from any git server over SSH.
+
+### Breaking / action needed
+
+- `flotila deploy -dir` now also honours a `.flotilaignore` file next to
+  `.dockerignore`; files it names are no longer uploaded.
+- A new app with an SSH repository does not build on its first save: it
+  answers `waiting: deploy_key` until the shown public key is added to the
+  repository. Copies and clones of SSH apps get their own key.
+
+### Added
+
+- CLI self-update: `flotila upgrade` (alias `self-update`) installs the
+  release the control plane recommends (`cli` in `GET /api/system`),
+  `-version` or `-latest`, downloaded from GitHub over HTTPS with the
+  tarball's SHA-256 checked against `SHA256SUMS` before the binary is
+  replaced; `-check`, never a downgrade without `-force`; a daily notice
+  when the CLI is older than the control plane's minor
+  (`FLOTILA_NO_UPDATE_CHECK`) (#831).
+- Watch mode: `flotila deploy -dir DIR -watch` uploads, builds and
+  deploys again after each quiet period of changes (`-debounce`, default
+  2 s), on one status line; failures wait for the next change, network
+  errors retry; `-once-healthy`; protected environments and image apps
+  refused up front (#846).
+- Git over SSH: `git@host:org/repo.git` or `ssh://` repositories with a
+  per-app ed25519 deploy key (private half only in the build's variable),
+  strict host key checking with `source.known_hosts` or a key pinned at
+  the first fetch; Deploy key card with rotate/pin and a branch list,
+  `flotila apps deploy-key`, Terraform `source.known_hosts` and
+  `deploy_key`; Bitbucket push webhooks (#832).
+
 ## [0.57.0] - 2026-12-26
 
 Know what changed, see what a delete would break, and keep keys out of
