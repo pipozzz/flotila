@@ -13,6 +13,38 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-26
+
+Work together where you already talk: share a frozen view, approve from
+Slack, and keep the why next to the deploy.
+
+### Breaking / action needed
+
+- Incident notes now show in the incident's comment thread on the
+  Incident page instead of the timeline; the notes API is unchanged, and
+  any viewer of the project may comment.
+- The hardening settings record is written item by item; nothing to do,
+  but a record edited by hand keeps its other items now.
+
+### Added
+
+- Share links: a frozen, masked snapshot of a log search (up to 1000
+  lines), a trace, a deploy diff or an error group at `/s/<token>`, made
+  on the server with the caller's access, 1 hour to 7 days, for signed-in
+  project members by default; public links only with the hardening
+  setting `public_shares`; revoke, lists with view counts,
+  `share_created`/`share_revoked` events, `flotila share` (#836).
+- Approve, reject and acknowledge from Slack: a Slack channel with its
+  app's signing secret gets buttons on approval requests and on-call
+  pages; clicks are verified (signature, 5-minute window, replays refused
+  on every replica) and run as the linked flotila user with all the
+  usual rules; users link with a one-time code from the Account page
+  (`/flotila link CODE`) or, when enabled, a matching SSO email (#837).
+- Comments with @mentions on deploys, builds, approvals and incidents:
+  Markdown without HTML, edit your own, admins delete any; `@user` and
+  `@team` notify through personal notification settings, only people who
+  can see the project; `comment_added` event, `flotila comment` (#838).
+
 ## [0.59.0] - 2026-12-26
 
 Easier every day: install the UI on a phone, pick a size instead of
