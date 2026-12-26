@@ -95,6 +95,7 @@ type policyModel struct {
 	MaxMemMaxMB  types.Int64           `tfsdk:"max_memory_max_mb"`
 	Backups      types.Bool            `tfsdk:"backups"`
 	Capacity     types.Bool            `tfsdk:"capacity"`
+	SecretScan   types.String          `tfsdk:"secret_scan"`
 	Licenses     *policyLicensesModel  `tfsdk:"licenses"`
 	NodePools    types.List            `tfsdk:"node_pools"`
 	Container    *policyContainerModel `tfsdk:"container"`
@@ -140,6 +141,7 @@ type apiPolicy struct {
 	MaxMemMaxMB  int64               `json:"max_memory_max_mb,omitempty"`
 	Backups      bool                `json:"backups,omitempty"`
 	Capacity     bool                `json:"capacity,omitempty"`
+	SecretScan   string              `json:"secret_scan,omitempty"`
 	Licenses     *apiPolicyLicenses  `json:"licenses,omitempty"`
 	NodePools    []string            `json:"node_pools,omitempty"`
 	Container    *apiPolicyContainer `json:"container,omitempty"`
@@ -443,6 +445,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max_memory_mb":     schema.Int64Attribute{Optional: true, Description: "Memory (MB) per instance at most, apps and databases."},
 					"max_memory_max_mb": schema.Int64Attribute{Optional: true, Description: "Memory (MB) an app's instance may use at most: its memory_max_mb, or memory_mb without one."},
 					"backups":           schema.BoolAttribute{Optional: true, Description: "Databases and services with volumes have a backup schedule."},
+					"secret_scan":       schema.StringAttribute{Optional: true, Description: "Git apps scan their builds for committed secrets at least in this mode: warn or block (an app's source.secret_scan)."},
 					"capacity":          schema.BoolAttribute{Optional: true, Description: "A save whose instances do not fit the free resources of their node pools is refused (mode deny) or warned about; without it such a save only warns. A pool an autoscaling group can grow passes."},
 					"node_pools":        schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Node pools the project's services, one-off jobs and databases may run in: names or globs with * and ?, {project} for the project's name. default is the pool of everything without a placement; list it to allow that."},
 					"licenses": schema.SingleNestedAttribute{Optional: true,
@@ -622,7 +625,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 				Registries: strList(ctx, p.Registries), NoLatest: p.NoLatest.ValueBool(), Digest: p.Digest.ValueBool(),
 				MinInstances: p.MinInstances.ValueInt64(), Verify: p.Verify.ValueBool(), MaxCPU: p.MaxCPU.ValueInt64(),
 				MaxMemoryMB: p.MaxMemoryMB.ValueInt64(), MaxMemMaxMB: p.MaxMemMaxMB.ValueInt64(), Backups: p.Backups.ValueBool(),
-				Capacity: p.Capacity.ValueBool(), NodePools: strList(ctx, p.NodePools)})
+				Capacity: p.Capacity.ValueBool(), SecretScan: p.SecretScan.ValueString(), NodePools: strList(ctx, p.NodePools)})
 			if l := p.Licenses; l != nil {
 				ps[len(ps)-1].Licenses = &apiPolicyLicenses{Allow: strList(ctx, l.Allow), Deny: strList(ctx, l.Deny), Missing: l.Missing.ValueString()}
 			}
@@ -848,7 +851,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			prior := policyModel{Environments: types.ListNull(types.StringType), Mode: types.StringNull(), Registries: types.ListNull(types.StringType),
 				NoLatest: types.BoolNull(), Digest: types.BoolNull(), MinInstances: types.Int64Null(), Verify: types.BoolNull(),
 				MaxCPU: types.Int64Null(), MaxMemoryMB: types.Int64Null(), MaxMemMaxMB: types.Int64Null(), Backups: types.BoolNull(),
-				Capacity: types.BoolNull(), NodePools: types.ListNull(types.StringType)}
+				Capacity: types.BoolNull(), SecretScan: types.StringNull(), NodePools: types.ListNull(types.StringType)}
 			if i < len(m.Policies) {
 				prior = m.Policies[i]
 			}
@@ -867,7 +870,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 				NoLatest: optBool(po.NoLatest, prior.NoLatest), Digest: optBool(po.Digest, prior.Digest), MinInstances: optInt(po.MinInstances, prior.MinInstances),
 				Verify: optBool(po.Verify, prior.Verify), MaxCPU: optInt(po.MaxCPU, prior.MaxCPU), MaxMemoryMB: optInt(po.MaxMemoryMB, prior.MaxMemoryMB),
 				MaxMemMaxMB: optInt(po.MaxMemMaxMB, prior.MaxMemMaxMB), Backups: optBool(po.Backups, prior.Backups),
-				Capacity: optBool(po.Capacity, prior.Capacity), NodePools: pools})
+				Capacity: optBool(po.Capacity, prior.Capacity), SecretScan: optString(po.SecretScan, prior.SecretScan), NodePools: pools})
 			if l := po.Licenses; l != nil {
 				pl := policyLicensesModel{Allow: types.ListNull(types.StringType), Deny: types.ListNull(types.StringType), Missing: types.StringNull()}
 				if prior.Licenses != nil {

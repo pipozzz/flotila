@@ -2245,6 +2245,29 @@ page expandable diff + Changed setting filter, app Activity paths,
 database Recent changes card, `flotila events [-diff]`;
 `server/auditdiff.go`, `AuditChanges.svelte`, `RecentChanges.svelte`,
 `cmd/flotila/events.go`, docs/guide/events.md#what-changed-in-each-write).
+secret scanning of git builds (#829: `internal/secretscan` rules (AWS,
+GCP, Azure, GitHub/GitLab, Slack, Stripe, private keys, JWT, generic
+high-entropy assignments) as POSIX EREs without backslashes, `Scan` in Go
+the reference and `AWK()` the same algorithm for busybox awk, both run on
+the same inputs in tests (log2 by arithmetic: busybox may lack libm;
+rules unrolled as regex literals behind literal `Anchors`: busybox
+recompiles string regexes and its function calls are slow); the build
+script's `fss` step (`render.secretScanStep`, every step checked: `set -e`
+is off in a function called with `||`) after the fetch: `git grep -z -I
+-l ''` text files, only those changed since `BuildOpts.ScanBase` (the
+newest build's commit when its scan was clean under the same
+`secretscan.ConfigHash`; none after findings or `no_cache`), > 1 MiB
+skipped, ignore globs as an ERE, values only in files under `$W`, the log gets `flotila-secret: <rule> <hash16> <line> <b64 first
+4 bytes> <b64 path>` + a summary line; `source.secret_scan` {mode
+warn(default)/block/off, ignore globs or hashes}, block exits before
+BuildKit (explain kind `secrets`); the reconciler records the newest
+finished build per app in `flotila/secret-scans/<app>` (20, CAS),
+`secrets_found` from the notify loop, `secrets` on the build list, `GET
+/api/apps/{id}/secret-scans`, checklist `secret_scan`, guardrail policy
+`secret_scan` warn|block; chip + `SecretFindings.svelte` on the Builds tab,
+form fields, `flotila builds findings`, Terraform `source.secret_scan`/
+`secret_scan_ignore` and `policies.secret_scan`; `app/secretscan.go`,
+`server/secretscan.go`, `store/secretscans.go`, docs/guide/builds.md#secret-scanning).
 
 What is planned next: the open GitHub issues.
 

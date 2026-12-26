@@ -35,6 +35,7 @@ func (s *Server) securityFacts(ctx context.Context, a *app.App, set *store.ScanS
 	// a.Env and the services' env as read by store.Get (values stay here)
 	f.EnvRead = true
 	f.Credentials = a.UnnamedCredentials(s.secretNames(a.Project), app.FlatEnv(a.Env, a.ServiceEnv()))
+	f.SecretScan = s.secretScanFacts(a)
 	if a.Image == "" {
 		return f
 	}

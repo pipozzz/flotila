@@ -712,6 +712,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/runs/{run}", s.need(V, s.getRun))
 	mux.HandleFunc("DELETE /api/apps/{name}/runs/{run}", s.need(D, s.stopRun))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
+	mux.HandleFunc("GET /api/apps/{name}/secret-scans", s.need(V, s.getSecretScans))        // the secret scans of the newest builds: findings as file, line, rule, hash (never a value)
 	mux.HandleFunc("GET /api/apps/{name}/base-images", s.need(V, s.getBaseImages))          // the base images of the newest build, their digests and updates
 	mux.HandleFunc("POST /api/apps/{name}/base-images/check", s.need(D, s.checkBaseImages)) // look up the base images now and act by source.base_updates
 	mux.HandleFunc("GET /api/apps/{name}/images", s.need(V, s.listAppImages))

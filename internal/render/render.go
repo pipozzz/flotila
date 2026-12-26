@@ -675,6 +675,9 @@ type BuildOpts struct {
 	// pushes and loops). The build's events (and the deploy that follows)
 	// name them, for their desktop notifications (#800).
 	By string
+	// ScanBase: the commit of the app's last build whose secret scan was
+	// clean: the scan reads only files changed since then ("" all files).
+	ScanBase string
 }
 
 // CacheTag is the build registry tag holding an app's BuildKit cache.
@@ -769,7 +772,12 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	if o.Insecure {
 		output += ",registry.insecure=true"
 	}
-	script := buildScript(a.Source, ref, upload, image, output, cacheFlags(job.Meta["flotila.cache"], o.CacheRef(a.ID), o.Insecure))
+	script := buildScript(a.Source, ref, upload, image, output, cacheFlags(job.Meta["flotila.cache"], o.CacheRef(a.ID), o.Insecure),
+		secretScanStep(a.Source, o.ScanBase, upload != ""))
+	if m := a.Source.SecretScanMode(); m != app.SecretScanOff {
+		job.Meta["flotila.secret_scan"] = m
+		job.Meta["flotila.secret_scan_config"] = a.Source.SecretScanConfig()
+	}
 
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
@@ -838,7 +846,7 @@ const (
 // downloads the uploaded one, picks the builder (auto: the Dockerfile if the
 // context has one, Railpack otherwise) and runs BuildKit with the local
 // context.
-func buildScript(g *app.GitSource, ref, upload, image, output, cache string) string {
+func buildScript(g *app.GitSource, ref, upload, image, output, cache, scan string) string {
 	builder := g.Builder
 	if builder == "" { // records from before builders
 		builder = app.BuilderAuto
@@ -883,7 +891,7 @@ fi`, cp, app.MaxRepoConfig, app.MaxRepoConfig>>10, RepoConfigMark, RepoConfigNon
 	return fmt.Sprintf(`set -e
 echo "flotila: building %[1]s"
 W=$(mktemp -d)
-%[2]s
+%[2]s%[19]s
 CTX="%[4]s"
 B='%[5]s'
 if [ "$B" = auto ]; then
@@ -935,7 +943,7 @@ exec buildctl-daemonless.sh build --progress=plain \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
-		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark)
+		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark, scan)
 }
 
 // cacheNote is the build log line's description of the cache flags.

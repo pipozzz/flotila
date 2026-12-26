@@ -257,6 +257,11 @@ function mockSecurity(a) {
     ? ck('secret_output', 'Output prints no secrets', 'fail', `printed the value of ${leaks.map((l) => l.key).join(', ')} (last ${new Date(leaks[0].last_seen).toISOString().slice(0, 16).replace('T', ' ')} UTC); flotila masks it, log drains and the app's own files do not`, 'Stop printing these values (a startup banner, debug logging of the env or of URLs with passwords), then rotate them if the output reached anyone; dismiss the finding afterwards.')
     : logMaskSecrets[a.project] === false ? ck('secret_output', 'Output prints no secrets', 'warn', 'masking of secret values in the output is off for this project (logs.mask_secrets: false)', 'Turn masking back on in the project\'s log settings (Logs page, Exclusion filters card).')
       : ck('secret_output', 'Output prints no secrets', 'pass', 'no secret value seen in the output in the last 30 days'))
+  if (a.source) {
+    const sm = a.source.secret_scan?.mode || 'warn'
+    checks.push(sm === 'off' ? ck('secret_scan', 'Repository scanned, no committed secrets', 'warn', 'secret scanning of builds is off', 'Set source.secret_scan to warn or block (app settings, Source) and build again.')
+      : ck('secret_scan', 'Repository scanned, no committed secrets', 'pass', 'build 7: no secrets found'))
+  }
   const all = [...checks, ...services.flatMap((x) => x.checks)]
   const n = (st) => all.filter((c) => c.status === st).length
   const score = all.length ? Math.round(100 * (n('pass') + n('warn') / 2) / all.length) : 100
@@ -2214,11 +2219,37 @@ function buildsFor(id) {
   return (builds[id] ??= [
     { id: '8', ref: '4e1f0c9a2b7d5e3f6a8c1b0d9e2f4a6c8b1d3e5f', image: '', status: 'skipped', deployed: false,
       reason: 'no changed file matches source.watch_paths (2 files changed)', files: ['docs/deploy.md', 'services/web/src/app.ts'] },
-    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry', provenance: 'signed' },
+    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry', provenance: 'signed', secrets: { status: 'clean', findings: 0 } },
     { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
-    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh', provenance: 'unsigned' },
+    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh', provenance: 'unsigned', secrets: { status: 'findings', findings: 2 } },
     { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
   ])
+}
+
+// Secret scans of a git app's builds (GET /api/apps/{id}/secret-scans):
+// build 5 found two credentials (and one on the ignore list), build 7 none.
+const secretRules = [['private_key', 'Private key'], ['aws_access_key', 'AWS access key ID'], ['gcp_api_key', 'Google Cloud API key'], ['azure_storage_key', 'Azure storage account key'],
+  ['azure_client_secret', 'Azure client secret'], ['github_token', 'GitHub token'], ['github_pat', 'GitHub fine-grained token'], ['gitlab_token', 'GitLab token'], ['slack_token', 'Slack token'],
+  ['slack_webhook', 'Slack webhook URL'], ['stripe_key', 'Stripe live key'], ['jwt', 'JSON Web Token'], ['generic_secret', 'High-entropy value assigned to a secret-looking name']]
+function secretScansMock(id, build) {
+  const a = appDetail(id).app
+  if (!a.source) fail(422, `app ${id} is not built by flotila`)
+  const src = a.source.from_app ? appDetail(a.source.from_app).app.source : a.source
+  const sum = (scope, scanned, total, ignored) => ({ mode: src.secret_scan?.mode || 'warn', scope, scanned, skipped: 1, excluded: 3, total, ignored })
+  let scans = [
+    { build: '7', ref: 'main', recorded: hAgo(26), status: 'clean', summary: sum('changed', 4, 0, 0), findings: [] },
+    { build: '5', ref: 'v1.14.0', recorded: hAgo(120), status: 'findings', summary: sum('all', 412, 3, 0), findings: [
+      { file: 'config/production.env', line: 12, rule: 'aws_access_key', hash: '3f2a9c1e0b7d4a55', prefix: 'AKIA' },
+      { file: 'scripts/deploy.sh', line: 4, rule: 'github_token', hash: '9b0c7e21d4f8a613', prefix: 'ghp_' },
+      { file: 'test/fixtures/jwt.txt', line: 1, rule: 'jwt', hash: 'c41d0e9f7a2b8836', prefix: 'eyJh', ignored: true },
+    ] },
+  ]
+  if (build) {
+    scans = scans.filter((s) => s.build === build)
+    if (!scans.length) fail(404, `no secret scan of build ${build}`)
+  }
+  return { app: id, ...(a.source.from_app ? { from: a.source.from_app } : {}), mode: src.secret_scan?.mode || 'warn', ignore: src.secret_scan?.ignore ?? ['test/fixtures/'],
+    rules: secretRules.map(([name, title]) => ({ name, title })), scans: structuredClone(scans) }
 }
 
 // A build's SLSA provenance (GET /api/apps/{id}/builds/{build}/provenance).
@@ -7300,6 +7331,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/base-images(\/check)?$/))) return baseImagesMock(method, decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/secret-scans$/))) return secretScansMock(decodeURIComponent(m[1]), url.searchParams.get('build'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/images(?:\/([^/]+))?$/))) return imagesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/progress$/))) return progressMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/diagnose$/))) return diagnoseMock(decodeURIComponent(m[1]))

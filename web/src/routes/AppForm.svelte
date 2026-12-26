@@ -116,7 +116,7 @@
     imgApplied = done.length ? `Filled in: ${done.join(', ')}.` : 'Nothing to fill in: the form already has these.'
   }
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: 'off' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: 'off', secret_scan: 'warn', secret_scan_ignore: '' })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
@@ -425,7 +425,7 @@
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), base_updates: a.source.base_updates || 'off', token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), base_updates: a.source.base_updates || 'off', secret_scan: a.source.secret_scan?.mode || 'warn', secret_scan_ignore: (a.source.secret_scan?.ignore ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => {
         const keys = service_env_keys?.[s.name] ?? []
         return withGroups({ ...svc(s, true), web: !!s.port, open: a.services.length < 3, senv: { keys, mode: keys.length ? 'keep' : 'replace', text: '' } })
@@ -777,6 +777,8 @@
       if (src.build_secrets.length) b.source.build_secrets = [...src.build_secrets]
       if (src.platforms.length) b.source.platforms = [...src.platforms]
       if (src.base_updates !== 'off' && !(mode === 'upload' && src.base_updates === 'rebuild')) b.source.base_updates = src.base_updates
+      const ssIgnore = src.secret_scan_ignore.split('\n').map((l) => l.trim()).filter(Boolean)
+      if (src.secret_scan !== 'warn' || ssIgnore.length) b.source.secret_scan = { ...(src.secret_scan !== 'warn' ? { mode: src.secret_scan } : {}), ...(ssIgnore.length ? { ignore: ssIgnore } : {}) }
       if (src.builder === 'static') {
         b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
         if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
@@ -1104,7 +1106,7 @@
     if (g === 'build') {
       add(src.builder !== 'railpack' && src.builder !== 'static' && src.dockerfile.trim(), 'Dockerfile'); add(src.context.trim(), 'context')
       add(mode === 'git' && src.config_path.trim(), 'config file'); add(mode === 'git' && src.watch_paths.trim(), 'watch paths'); add(src.keep_images !== '', 'images to keep')
-      add(src.build_args.trim(), 'build arguments'); add(src.build_secrets.length, 'build secrets'); add(src.platforms.length, 'platforms'); add(!src.cache, 'no cache'); add(src.base_updates !== 'off', 'base image updates')
+      add(src.build_args.trim(), 'build arguments'); add(src.build_secrets.length, 'build secrets'); add(src.platforms.length, 'platforms'); add(!src.cache, 'no cache'); add(src.base_updates !== 'off', 'base image updates'); add(src.secret_scan !== 'warn' || src.secret_scan_ignore.trim(), 'secret scan')
     } else { add(release.trim(), 'release command'); add(labels.length, 'labels') }
     return out
   }
@@ -1446,6 +1448,20 @@
                       {#if mode !== 'upload'}<option value="rebuild">Rebuild and notify</option>{/if}
                     </select>
                   </Field>
+                  <Field label="Secret scan" id="f-sscan" hint="Each build scans the repository for committed credentials (cloud keys, tokens, private keys, high-entropy values) before it builds. Warn reports them, block fails the build. Values are never shown or stored: a hash and the first 4 characters.">
+                    <select id="f-sscan" class="input" bind:value={src.secret_scan}>
+                      <option value="warn">Warn</option>
+                      <option value="block">Block the build</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </Field>
+                  {#if src.secret_scan !== 'off'}
+                  <div class="sm:col-span-2">
+                    <Field label="Secret scan: ignore" id="f-sscan-ign" optional hint="One per line: a path glob (** spans directories, a name without / matches anywhere, dir/ a directory) or a finding's hash (16 hex digits, from the Builds tab) for a false positive.">
+                      <textarea id="f-sscan-ign" class="input mono min-h-16 py-2" rows="2" bind:value={src.secret_scan_ignore} placeholder={'testdata/\n3f2a9c1e0b7d4a55'}></textarea>
+                    </Field>
+                  </div>
+                  {/if}
                   <Field label="Build images to keep" id="f-keep" optional hint="The newest kept in the build registry; images in use (the live one, deploys you can roll back to, previews) always stay. Empty: the cluster default.">
                     <input id="f-keep" class="input mono" type="number" min="1" max="1000" bind:value={src.keep_images} placeholder="20" />
                   </Field>

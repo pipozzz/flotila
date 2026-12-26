@@ -284,6 +284,7 @@ export const api = {
   // An app's build images in the build registry: kept (newest, in use) or not.
   appImages: (id) => req('GET', `/api/apps/${enc(id)}/images`),
   baseImages: (id) => req('GET', `/api/apps/${enc(id)}/base-images`),
+  secretScans: (id, build) => req('GET', `/api/apps/${enc(id)}/secret-scans${build ? `?build=${enc(build)}` : ''}`),
   checkBaseImages: (id) => req('POST', `/api/apps/${enc(id)}/base-images/check`),
   deleteAppImage: (id, tag) => req('DELETE', `/api/apps/${enc(id)}/images/${enc(tag)}`),
   dbVolumes: (id) => req('GET', `/api/dbs/${enc(id)}/volumes`),

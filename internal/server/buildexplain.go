@@ -16,6 +16,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/secretscan"
 )
 
 // buildExplanation of a failed build; Kind "" while it has not failed.
@@ -91,6 +92,10 @@ var npmTrailer = regexp.MustCompile(`(?i)npm (err!|error) (code|path|command|lif
 // compile and dependencies the failed step's command decides when it
 // names one (classifyBuild).
 var buildRules = []buildRule{
+	{kind: "secrets", patterns: buildRes(`^` + regexp.QuoteMeta(secretscan.BlockedLine)),
+		summary: "the secret scan found credentials in the repository and blocked the build",
+		hint:    "remove the secrets from the repository and rotate them; list a false positive's hash or path in source.secret_scan.ignore (the Builds tab shows the findings)",
+		docs:    buildDocs + "secret-scanning"},
 	{kind: "platform", patterns: buildRes(`is not available on the build node`, `(?i)exec format error`, `(?i)no match for platform in manifest`),
 		summary: "the build node cannot build for a requested platform",
 		hint:    "install QEMU binfmt handlers on the build nodes (docker run --privileged --rm tonistiigi/binfmt --install all) or remove the platform from source.platforms",
@@ -194,7 +199,7 @@ func classifyBuild(lines []string, ts *api.TaskState, clientStatus string) build
 	// The build's own marker lines carry base64 (a Dockerfile, the config
 	// file): never classified.
 	lines = slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
-		for _, m := range []string{render.DockerfileMark, render.BaseImageMark, render.BuildInputMark, render.RepoConfigMark, render.CommitTimeMark} {
+		for _, m := range []string{render.DockerfileMark, render.BaseImageMark, render.BuildInputMark, render.RepoConfigMark, render.CommitTimeMark, secretscan.FindingMark, secretscan.SummaryMark} {
 			if strings.HasPrefix(l, m) {
 				return true
 			}

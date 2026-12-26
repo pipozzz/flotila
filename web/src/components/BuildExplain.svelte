@@ -17,7 +17,7 @@
   })
   const kinds = {
     dockerfile_missing: 'Dockerfile missing', stack_unknown: 'Stack not detected', git: 'Clone failed', platform: 'Platform not available',
-    build_secret: 'Build secret missing', disk_full: 'Disk full', oom: 'Out of memory', push: 'Push refused', base_image: 'Base image',
+    secrets: 'Secrets found', build_secret: 'Build secret missing', disk_full: 'Disk full', oom: 'Out of memory', push: 'Push refused', base_image: 'Base image',
     dependencies: 'Dependencies', compile: 'Compile error', timeout: 'Timed out', repo_config: 'Config file', start: 'Did not start', lost: 'Node lost', unknown: 'Failed',
   }
 </script>

@@ -611,6 +611,8 @@ Optional:
 - `platforms` (List of String) Build a multi-platform image (an image index) for these platforms, at most 4 of linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/386, linux/ppc64le, linux/s390x, linux/riscv64; the app then runs only on nodes of their architectures. Platforms the build node does not run natively need QEMU binfmt handlers on it. Empty: the build node's platform.
 - `ref` (String) Branch, tag or commit (default main).
 - `repo` (String) https URL (required unless upload or from_app).
+- `secret_scan` (String) Secret scanning of each build (the checked-out tree, before it builds): warn (default: findings reported, the secrets_found event), block (a finding fails the build) or off. Findings show a hash and the first 4 characters, never the value.
+- `secret_scan_ignore` (List of String) Paths (globs: `**`, `*`, `?`; without `/` in any directory, `dir/` a directory's files) left out of the secret scan, and findings' hashes (16 hex digits) that are not reported. At most 100.
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.
 - `upload` (Boolean) No repository: the app is built only from directories uploaded with flotila deploy -dir.
 - `watch_paths` (List of String) Glob patterns relative to the repository root (`**` for any directories, `!` in front excludes, e.g. ["services/api/**", "!**/*.md"]): a push builds only when one of its changed files matches. Empty: every push builds. Manual builds and deploy hooks always build.

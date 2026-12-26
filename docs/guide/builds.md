@@ -370,6 +370,63 @@ project's key when the project [signs its builds](/guide/signatures). The
 `signatures.require_provenance` makes deploys refuse images without a
 trusted one.
 
+## Secret scanning
+
+Keys committed to a repository end up in the images flotila builds and
+runs. Every git build (and every upload) therefore scans the checked-out
+tree for credentials before BuildKit starts, in the build job itself:
+
+- **What it reads**: the text files of the tree (binary files are left
+  out, files over 1 MiB are skipped and counted, at most 10,000 files).
+  Git submodules are not scanned. After a build whose scan was clean, the
+  next build reads only the files changed since that build's commit (for
+  apps with a GitHub, GitLab or Gitea connection, whose builds record the
+  commit); after findings, a failed scan, a changed ignore list or new
+  rules, or with *Rebuild without cache*, it reads every file again, so
+  findings keep showing until they are fixed or ignored.
+- **What it looks for**: AWS access key IDs, Google Cloud API keys, Azure
+  storage account keys and client secrets, GitHub and GitLab tokens, Slack
+  tokens and webhook URLs, Stripe live keys, private keys (PEM headers),
+  JSON Web Tokens, and long random-looking values assigned to names like
+  `*_KEY`, `*_SECRET`, `*_TOKEN` or `password` (at least 16 characters,
+  letters and digits, 3.5 bits of entropy per character).
+- **What it keeps**: a finding is a file, a line, the rule, the first 16
+  hex digits of the value's SHA-256 and at most its first 4 characters. The
+  value never leaves the build job: it is not printed, stored or returned.
+
+`source.secret_scan` sets what happens:
+
+```yaml
+source:
+  repo: https://github.com/acme/shop.git
+  secret_scan:
+    mode: block            # warn (default), block or off
+    ignore:
+      - testdata/          # a directory's files
+      - "*.example.env"    # a name without / matches in any directory
+      - docs/**/*.md       # ** spans directories
+      - 3f2a9c1e0b7d4a55   # a finding's hash: a false positive
+```
+
+- `warn` (the default): the build goes on; the findings are on the build in
+  the **Builds** tab (a *N secrets* chip; the list above the build's log
+  with a copy button for each hash), in the `secrets_found` event and
+  notification, and in the app's [security checklist](/guide/security-checklist)
+  (`secret_scan`: fails while the newest scan has findings).
+- `block`: a finding not on the ignore list fails the build before it
+  builds (the failure's kind is `secrets`). A scan that cannot run, or a
+  file it cannot open (a name with a line break), fails a blocking build
+  too.
+- `off`: no scan (the checklist warns).
+
+A finding in the repository is in its history too: remove it **and rotate
+the credential**. A [guardrail policy](/guide/policies)'s `secret_scan:
+warn|block` makes a project's git apps scan at least that way.
+
+`flotila builds findings -a APP [BUILD]` prints the newest (or that) build's
+findings (`-all` with the ignored ones), and
+`GET /api/apps/{id}/secret-scans` answers them for the newest 20 builds.
+
 ## When a build fails
 
 A failed build says why at the top of its log on the app's **Builds** tab:
@@ -381,6 +438,7 @@ scope).
 
 | Kind | What happened | What to change |
 |---|---|---|
+| `secrets` | the [secret scan](#secret-scanning) found credentials and `source.secret_scan` is `block` | remove (and rotate) them, or ignore a false positive's hash or path |
 | `git` | the repository could not be cloned: private (no access), gone, the ref does not exist, or the git host is unreachable | the repository connection or git token ([private repositories](#private-repositories)), `source.repo`, `source.ref` |
 | `dockerfile_missing` | the Dockerfile is not at `source.dockerfile` (relative to `source.context`) | the path, or the builder `auto` ([builders](#builders)) |
 | `stack_unknown` | no Dockerfile and Railpack found no stack it knows | a Dockerfile, `source.context` in a monorepo, a committed `package.json`/`go.mod`/... ([Railpack](#without-a-dockerfile-railpack)) |

@@ -204,6 +204,9 @@ const devUsage = `
   flotila builds  -a APP [BUILD] [-n N] [-json] the app's builds, failed ones with why;
                                                with BUILD: why it failed, a hint, the
                                                matching log lines
+  flotila builds findings -a APP [BUILD] [-all] [-json]
+                                               the secret scan of the newest (or that)
+                                               build: file, line, rule, hash
   flotila undo [-a APP] [-dry-run] [-json]     undo the app's last change (settings, env,
                                                scale, image, pause) unless it changed since
   flotila release -a APP [retry]               the release command's last run

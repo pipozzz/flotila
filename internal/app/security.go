@@ -37,6 +37,7 @@ const (
 	SecProvenance = "image_provenance"
 	SecOutput     = "secret_output"
 	SecEnvCreds   = "env_credentials"
+	SecRepoScan   = "secret_scan"
 	secFixPrefix  = "services"
 )
 
@@ -101,6 +102,20 @@ type SecurityFacts struct {
 	// runs (nil: the check is left out, the image is not a flotila build
 	// and has no verified provenance).
 	Provenance *ProvenanceFacts
+	// SecretScan: the secret scan of the app's builds (nil: the check is
+	// left out, the app is not built by flotila).
+	SecretScan *SecretScanFacts
+}
+
+// SecretScanFacts: the source's mode and the newest scan.
+type SecretScanFacts struct {
+	Mode string
+	// Build: the newest scanned build ("" none yet), Status its scan's
+	// status (store.SecretScanRun), Findings those not ignored now and
+	// Where the first few as "file:line (rule)".
+	Build, Status string
+	Findings      int
+	Where         []string
 }
 
 // ProvenanceFacts: what was attested for the running build.
@@ -163,6 +178,9 @@ func Security(a *App, f SecurityFacts) AppSecurity {
 	}
 	if f.EnvRead {
 		out.Checks = append(out.Checks, secEnvCredentials(f.Credentials))
+	}
+	if f.SecretScan != nil {
+		out.Checks = append(out.Checks, secRepoScan(f.SecretScan))
 	}
 	for i := range a.Services {
 		sv := &a.Services[i]
@@ -482,5 +500,33 @@ func secEnvCredentials(fs []CredentialFinding) SecurityCheck {
 	c.Status = SecWarn
 	c.Detail = "looks like a credential: " + strings.Join(found, ", ") + "; masked and reminded as a secret already"
 	c.Fix = "Confirm each in the app's secret_keys (or not_secret_keys when it is not a credential), or add a matching pattern to the project's secret patterns; in flotila.yaml keep the value sealed (flotila seal)."
+	return c
+}
+
+func secRepoScan(f *SecretScanFacts) SecurityCheck {
+	c := SecurityCheck{ID: SecRepoScan, Title: "Repository scanned, no committed secrets"}
+	switch {
+	case f.Mode == SecretScanOff:
+		c.Status, c.Detail = SecWarn, "secret scanning of builds is off"
+		c.Fix = "Set source.secret_scan to warn or block (app settings, Source) and build again."
+	case f.Findings > 0:
+		c.Status = SecFail
+		c.Detail = fmt.Sprintf("build %s: %d secrets found: %s", f.Build, f.Findings, strings.Join(f.Where, ", "))
+		if f.Findings > len(f.Where) {
+			c.Detail += ", ..."
+		}
+		c.Fix = "Remove the secrets from the repository and rotate them; a false positive goes to source.secret_scan.ignore (its hash or path). The Builds tab lists the findings."
+	case f.Build == "":
+		c.Status, c.Detail = SecWarn, "no build scanned yet"
+		c.Fix = "Build the app: each build scans the repository."
+	case f.Status == "failed" || f.Status == "none":
+		c.Status, c.Detail = SecWarn, "the newest build ("+f.Build+") was not scanned"
+		c.Fix = "Build again; the build's log says why the scan did not run."
+	default:
+		c.Status, c.Detail = SecPass, "build "+f.Build+": no secrets found"
+		if f.Mode == SecretScanBlock {
+			c.Detail += "; builds with findings are blocked"
+		}
+	}
 	return c
 }
