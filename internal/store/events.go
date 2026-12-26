@@ -42,6 +42,12 @@ type Event struct {
 	Resolved bool   `json:"resolved,omitempty"`
 	// Runbook: a firing alert's runbook link (its rule's, or the docs').
 	Runbook string `json:"runbook,omitempty"`
+	// Alert: the alert's condition key (kind/target[#rule]): one service,
+	// volume or member of a name, so a resolved event matches its firing
+	// one (TV mode works out what fires from them); Silenced: recorded
+	// while a silence muted it.
+	Alert    string `json:"alert,omitempty"`
+	Silenced bool   `json:"silenced,omitempty"`
 	// Lead (deploy_succeeded of a build's first deploy): seconds from its
 	// commit to the healthy deploy (DORA lead time).
 	Lead int64 `json:"lead_s,omitempty"`

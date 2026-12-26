@@ -1250,6 +1250,26 @@ Left out, `dashboards` keeps the project's dashboards; listed, plan and
 apply create and update the ones it names, and `--prune` removes the others.
 The API is in the [reference](/reference/api) (`/api/projects/{project}/dashboards`).
 
+### TV mode
+
+**TV mode** on a dashboard opens it full screen for a TV in the office
+(`#/tv/<project>/<dashboard>`): no sidebar or header, large type that grows
+with the screen's width, dark unless the address ends in `?theme=light`, the
+time and date, and a strip of the project's alerts that are firing now (read
+from the project's [event log](/guide/events): an alert's newest event
+decides). The panels refresh themselves every minute; the dashboard and the
+alerts are read again every 30 seconds. When flotila cannot be reached, a
+banner says so and the page keeps the last data and retries every 10 seconds.
+
+To show several dashboards in turn, list them in the address:
+`#/tv/shop/overview?rotate=on-call,checkout&every=30s` shows `overview`,
+then `on-call` and `checkout`, each for 30 seconds (`every` takes seconds
+or minutes such as `2m`, between 10 seconds and an hour).
+
+TV mode uses the session of whoever opens it: sign in on the TV's browser
+with an account that sees the project, ideally one with only the viewer
+role in it. **Exit** goes back to the dashboard.
+
 ## Terminal
 
 App and database pages have a **Terminal** card: a shell (bash, else sh) in a

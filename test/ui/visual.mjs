@@ -89,6 +89,7 @@ const pages = [
   { name: 'components', route: '#/components' },
   { name: 'autoscaling', route: '#/autoscaling' },
   { name: 'system', route: '#/system' },
+  { name: 'tv', route: '#/tv/shop/overview' },
   { name: 'setup', route: '#/setup', fresh: true, narrowDark: true },
 ]
 const themes = ['light', 'dark', 'hc-light', 'hc-dark']

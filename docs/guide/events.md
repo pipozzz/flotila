@@ -103,8 +103,11 @@ An event:
 ```
 
 `audit` events add `user`, `method`, `path` and `status` (and `detail`:
-how the user signed in, e.g. `via token`); alerts add `rule` and
-`resolved`. `seq` numbers events in the order they were recorded and is
+how the user signed in, e.g. `via token`); alerts add `rule`,
+`resolved`, `alert` (the condition's key, `kind/target[#rule]`: the
+service, volume or member of the name, so a cleared alert's event matches
+the one that fired) and `silenced` (recorded while a silence muted it).
+`type=alerts` stands for every alert kind. `seq` numbers events in the order they were recorded and is
 the cursor. Events of the cluster (a node down, a sign-in) have no
 `project`.
 

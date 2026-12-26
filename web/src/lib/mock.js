@@ -8520,7 +8520,13 @@ const evLog = (() => {
   add(1440 + 15, { type: 'root_token_used', user: 'root', name: 'root', detail: 'the root token was used from 198.51.100.23 (GET /api/me): SSO provider down, ticket OPS-4711' })
   audit(1440 + 12, 'root', 'PUT', '/api/sso/providers/okta', 200, '', '', 'via root; break glass: SSO provider down, ticket OPS-4711')
   out.sort((a, b) => a.time.localeCompare(b.time))
-  return out.map((e, i) => ({ seq: 4200 + i + 1, ...e }))
+  // Alerts of shop firing for days, older than the rest (the TV mode's
+  // strip, #873); numbered below it so the other events keep their numbers.
+  const firing = [
+    { time: new Date(Date.now() - (3 * 1440 + 200) * 6e4).toISOString(), type: 'latency_high', project: 'shop', name: 'shop--production--api', rule: 'latency_high', alert: 'latency_high/shop--production--api/api', detail: 'p95 latency 1.84 s, over 1 s for 5 min' },
+    { time: new Date(Date.now() - (3 * 1440 + 150) * 6e4).toISOString(), type: 'cert_expiring', project: 'shop', name: 'shop--production--web', rule: 'cert_expiring', alert: 'cert_expiring/shop.example.com', detail: 'the certificate of shop.example.com expires in 9 days' },
+  ]
+  return [...firing.map((e, i) => ({ seq: 4200 - firing.length + i + 1, ...e })), ...out.map((e, i) => ({ seq: 4200 + i + 1, ...e }))]
 })()
 
 const hooksMock = [
@@ -8548,7 +8554,7 @@ function eventsMock(method, p, body, url) {
     const types = q.get('type')?.split(',').filter(Boolean)
     const project = q.get('project')
     const field = q.get('field')?.toLowerCase(), name = q.get('name')
-    const keep = (e) => (!project || e.project === project) && (!types || types.includes(e.type)) && (!name || e.name === name) &&
+    const keep = (e) => (!project || e.project === project) && (!types || types.includes(e.type) || (types.includes('alerts') && e.rule && !e.type.startsWith('incident_'))) && (!name || e.name === name) &&
       (!field || (e.changes ?? []).some((c) => c.path.toLowerCase().includes(field)))
     const limit = +(q.get('limit') || 100)
     if (q.has('after') && notifyDemo && types?.includes('deploy_succeeded') && notifyDemoN++ % 2 === 1) {
