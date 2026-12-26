@@ -1367,7 +1367,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Whether the instances fit the pools' free resources (capacity.go).
-	if cv := s.appCapacity(r.Context(), ps, &a); len(cv.Deny) > 0 {
+	if cv := s.appCapacity(r.Context(), ps, &a, old); len(cv.Deny) > 0 {
 		httpErr(w, 422, cv.Error())
 		return
 	} else {

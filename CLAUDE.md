@@ -2044,12 +2044,16 @@ groups (`AppDemands`: count × GroupCPU/GroupMemoryMB, `disk_mb`, GPUs;
 `DBDemands`: members + pooler) on the free resources of ready, eligible
 nodes per pool, largest first, each on the node with the most free
 memory, preferred pool then default; the server's snapshot (one node and
-one allocation list over all namespaces, cached 30 s, re-read before a
-warning) gives back the job's own allocations except canary/blue-green
-groups, groups with volumes stay on their nodes; misfits are `capacity:`
+one allocation list over all namespaces, read outside the lock within
+5 s, cached 30 s, re-read before a warning when older than 5 s) checks two
+steps: `Peak` new instances beside the old ones (render's canary 1,
+blue-green Count, none with volumes/global), then all with the job's own
+allocations given back; groups with volumes stay on their nodes; asleep/
+restoring/scheduled-off services ask for none; misfits are `capacity:`
 warnings in putApp/putDB/plans and the dry run, a pool with an enabled
-autoscaling group below max `grows` instead, a guardrail policy's
-`capacity: true` refuses (422); `POST /api/apps/{id}/fit` for the form
+autoscaling group below max `grows` instead (an instance no bigger than
+the pool's biggest node), a guardrail policy's `capacity: true` refuses
+(422) only groups the change grows (`app.Grew`); `POST /api/apps/{id}/fit` for the form
 (`FitCheck.svelte`, read-only allowed, not audited); `GET
 /api/cluster/capacity` per pool with largest free node, 30-day trend of
 `nomad_client_(un)allocated_*` by `node_pool` and `app.FullInDays`;

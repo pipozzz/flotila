@@ -170,15 +170,15 @@ func (s *Server) planAppViolations(ps []app.Policy, want, cur *app.App) app.Viol
 	}
 	nr := s.checkNonRoot(context.Background(), ps, want)
 	v.Deny, v.Warn = append(v.Deny, nr.Deny...), append(v.Warn, nr.Warn...)
-	cv := s.appCapacity(context.Background(), ps, want) // capacity.go
+	cv := s.appCapacity(context.Background(), ps, want, cur) // capacity.go
 	v.Deny, v.Warn = append(v.Deny, cv.Deny...), append(v.Warn, cv.Warn...)
 	return v
 }
 
 // planDBViolations: dbViolations and whether its servers fit (capacity.go).
-func (s *Server) planDBViolations(ps []app.Policy, want *app.Database) app.Violations {
+func (s *Server) planDBViolations(ps []app.Policy, want, cur *app.Database) app.Violations {
 	v := dbViolations(ps, want)
-	cv := s.dbCapacity(context.Background(), ps, want)
+	cv := s.dbCapacity(context.Background(), ps, want, cur)
 	v.Deny, v.Warn = append(v.Deny, cv.Deny...), append(v.Warn, cv.Warn...)
 	return v
 }

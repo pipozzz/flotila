@@ -43,6 +43,10 @@ const (
 	capacityFailPct = 95.0
 	capacityTrend   = 30 * 24 * time.Hour
 	capacityStep    = 6 * time.Hour
+	// capacityReadFor bounds the Nomad reads; capacityFreshAfter: a check
+	// that finds no room reads again only when the snapshot is older.
+	capacityReadFor    = 5 * time.Second
+	capacityFreshAfter = 5 * time.Second
 )
 
 type capacityCache struct {
@@ -76,18 +80,42 @@ type capSnapshot struct {
 	Grows map[string]string
 	// Groups: pool → its autoscaling groups.
 	Groups map[string][]string
+	// Biggest: pool → the largest capacity (CPU, memory) of one of its
+	// ready nodes: what a new node of its autoscaling group is taken to
+	// hold at most (its cloud's sizes are not known here).
+	Biggest map[string][2]int64
+	at      time.Time
 }
 
 func devKey(vendor, typ, model string) string { return vendor + "/" + typ + "/" + model }
 
-// capacitySnapshot reads the nodes and allocations (fresh: now, else at
-// most capacityCacheTTL old).
+// capacitySnapshot reads the nodes and allocations (fresh: unless read
+// in the last capacityFreshAfter, else at most capacityCacheTTL old). The
+// reads run outside the lock and within capacityReadFor: a slow Nomad
+// holds up one caller, never the others' cached answers.
 func (s *Server) capacitySnapshot(ctx context.Context, fresh bool) (*capSnapshot, error) {
 	s.capacity.mu.Lock()
-	defer s.capacity.mu.Unlock()
-	if !fresh && s.capacity.snap != nil && time.Since(s.capacity.at) < capacityCacheTTL {
-		return s.capacity.snap, nil
+	snap, at := s.capacity.snap, s.capacity.at
+	s.capacity.mu.Unlock()
+	if snap != nil && time.Since(at) < capacityCacheTTL && (!fresh || time.Since(at) < capacityFreshAfter) {
+		return snap, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, capacityReadFor)
+	defer cancel()
+	snap, err := s.readCapacity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.capacity.mu.Lock()
+	if snap.at.After(s.capacity.at) {
+		s.capacity.snap, s.capacity.at = snap, snap.at
+	}
+	s.capacity.mu.Unlock()
+	return snap, nil
+}
+
+// readCapacity reads the node list and the allocation list.
+func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 	stubs, _, err := s.nomad.Nodes().List((&api.QueryOptions{AllowStale: true, Params: map[string]string{"resources": "true"}}).WithContext(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("nomad nodes: %w", err)
@@ -99,7 +127,8 @@ func (s *Server) capacitySnapshot(ctx context.Context, fresh bool) (*capSnapshot
 	if err != nil {
 		return nil, fmt.Errorf("nomad allocations: %w", err)
 	}
-	snap := &capSnapshot{Jobs: map[string][]capAlloc{}, Pools: map[string]int{}, Grows: map[string]string{}, Groups: map[string][]string{}}
+	snap := &capSnapshot{Jobs: map[string][]capAlloc{}, Pools: map[string]int{}, Grows: map[string]string{}, Groups: map[string][]string{},
+		Biggest: map[string][2]int64{}, at: time.Now()}
 	used := map[string]*capAlloc{} // per node
 	for _, a := range allocs {
 		if a.DesiredStatus != "run" || a.ClientStatus != "running" && a.ClientStatus != "pending" || a.AllocatedResources == nil {
@@ -155,6 +184,9 @@ func (s *Server) capacitySnapshot(ctx context.Context, fresh bool) (*capSnapshot
 			u = &capAlloc{}
 		}
 		n.CPU, n.MemoryMB, n.DiskMB = n.TotalCPU-u.CPU, n.TotalMemoryMB-u.MemoryMB, n.TotalDiskMB-u.DiskMB
+		if b := snap.Biggest[pool]; n.TotalMemoryMB > b[1] || n.TotalMemoryMB == b[1] && n.TotalCPU > b[0] {
+			snap.Biggest[pool] = [2]int64{n.TotalCPU, n.TotalMemoryMB}
+		}
 		for _, d := range devicesOf(nr) {
 			if d.Type != app.GPUDeviceType {
 				continue
@@ -172,7 +204,6 @@ func (s *Server) capacitySnapshot(ctx context.Context, fresh bool) (*capSnapshot
 			}
 		}
 	}
-	s.capacity.snap, s.capacity.at = snap, time.Now()
 	return snap, nil
 }
 
@@ -187,10 +218,20 @@ func groupRoom(g *store.ScalingGroup, stubs []*api.NodeListStub) bool {
 	return n < g.Max
 }
 
-// fitJob places demands with the job's own instances given back: every
-// group's but those in keep (canary and blue-green services). A group in
-// volumes stays on the nodes its instances run on now.
-func (snap *capSnapshot) fitJob(job string, demands []app.CapDemand, keep, volumes map[string]bool) app.FitResult {
+// grows names the autoscaling group that adds a node for d in pool: one
+// that can still grow, when the pool's biggest node could hold an
+// instance (a pool without a ready node: trusted).
+func (snap *capSnapshot) grows(pool string, d app.CapDemand) string {
+	g := snap.Grows[pool]
+	if b, ok := snap.Biggest[pool]; g != "" && ok && (int64(d.CPU) > b[0] || int64(d.MemoryMB) > b[1]) {
+		return ""
+	}
+	return g
+}
+
+// nodesFor are the ready nodes' free resources with the job's own
+// allocations given back (back) or still held.
+func (snap *capSnapshot) nodesFor(job string, back bool) []app.CapNode {
 	nodes := make([]app.CapNode, len(snap.Nodes))
 	idx := map[string]int{}
 	for i, n := range snap.Nodes {
@@ -198,13 +239,12 @@ func (snap *capSnapshot) fitJob(job string, demands []app.CapDemand, keep, volum
 		nodes[i].GPUs = slices.Clone(n.GPUs)
 		idx[n.ID] = i
 	}
-	on := map[string][]string{}
+	if !back {
+		return nodes
+	}
 	for _, a := range snap.Jobs[job] {
-		if !slices.Contains(on[a.Group], a.Node) {
-			on[a.Group] = append(on[a.Group], a.Node)
-		}
 		i, ok := idx[a.Node]
-		if !ok || keep[a.Group] {
+		if !ok {
 			continue
 		}
 		n := &nodes[i]
@@ -213,61 +253,93 @@ func (snap *capSnapshot) fitJob(job string, demands []app.CapDemand, keep, volum
 			n.GPUs[g].Free += a.Devices[devKey(n.GPUs[g].Vendor, n.GPUs[g].Type, n.GPUs[g].Model)]
 		}
 	}
+	return nodes
+}
+
+// fitJob places a job's demands the way a deploy proceeds: first the new
+// instances Nomad starts beside the old ones (Peak: a rolling update's or
+// a canary's first one, blue-green's whole set) with the old ones still
+// held, then every instance with the job's own allocations given back
+// (the old version is gone by the end). A group in volumes stays on the
+// nodes its instances run on now. A group fits when both steps fit.
+func (snap *capSnapshot) fitJob(job string, demands []app.CapDemand, volumes map[string]bool) app.FitResult {
+	on := map[string][]string{}
+	for _, a := range snap.Jobs[job] {
+		if !slices.Contains(on[a.Group], a.Node) {
+			on[a.Group] = append(on[a.Group], a.Node)
+		}
+	}
 	for i := range demands {
 		if volumes[demands[i].Group] && len(on[demands[i].Group]) > 0 {
 			demands[i].Nodes = on[demands[i].Group]
 		}
 	}
-	res := app.Fit(nodes, demands)
-	res.SetGrows(snap.Grows, demands)
+	res := app.Fit(snap.nodesFor(job, true), demands)
+	res.SetGrows(snap.grows, demands)
+	var peak []app.CapDemand
+	var at []int
+	for i, d := range demands {
+		if d.Peak > 0 && len(on[d.Group]) > 0 && res.Groups[i].Fits() {
+			p := d
+			p.Count, p.Peak = min(d.Peak, d.Count), 0
+			p.Label += " (the new version's first instances, while the old ones still run)"
+			peak, at = append(peak, p), append(at, i)
+		}
+	}
+	if len(peak) > 0 {
+		pr := app.Fit(snap.nodesFor(job, false), peak)
+		pr.SetGrows(snap.grows, peak)
+		for k, g := range pr.Groups {
+			if !g.Fits() {
+				res.Groups[at[k]], res.Fits = g, false
+			}
+		}
+	}
 	return res
 }
 
 // fitApp: how a's instances fit (nil: Nomad could not be read).
-func (s *Server) fitApp(ctx context.Context, a *app.App) *app.FitResult {
+func (s *Server) fitApp(ctx context.Context, a *app.App) (*app.FitResult, []app.CapDemand) {
 	snap, err := s.capacitySnapshot(ctx, false)
 	if err != nil {
 		slog.Debug("capacity: snapshot", "err", err)
-		return nil
+		return nil, nil
 	}
-	keep, vols := map[string]bool{}, map[string]bool{}
+	vols := map[string]bool{}
 	for _, sv := range a.Services {
-		if sv.Staged() {
-			keep[sv.Name] = true
-		}
 		if len(sv.Volumes) > 0 {
 			vols[sv.Name] = true
 		}
 	}
 	s.setGlobalNodes(a)
-	res := snap.fitJob(a.ID, app.AppDemands(a), keep, vols)
-	if !res.Fits && len(res.Warnings()) > 0 {
+	res := snap.fitJob(a.ID, app.AppDemands(a), vols)
+	if len(res.Warnings()) > 0 {
 		// A node or room that appeared a moment ago? Read again once.
 		if snap, err = s.capacitySnapshot(ctx, true); err == nil {
-			res = snap.fitJob(a.ID, app.AppDemands(a), keep, vols)
+			res = snap.fitJob(a.ID, app.AppDemands(a), vols)
 		}
 	}
-	return &res
+	return &res, app.AppDemands(a)
 }
 
 // fitDB: how a database's servers fit (nil: Nomad could not be read).
-func (s *Server) fitDB(ctx context.Context, d *app.Database) *app.FitResult {
+func (s *Server) fitDB(ctx context.Context, d *app.Database) (*app.FitResult, []app.CapDemand) {
 	snap, err := s.capacitySnapshot(ctx, false)
 	if err != nil {
 		slog.Debug("capacity: snapshot", "err", err)
-		return nil
+		return nil, nil
 	}
 	vols := map[string]bool{}
 	for i := range d.Members() {
 		vols[app.MemberGroup(i)] = true
 	}
-	res := snap.fitJob(d.ID, app.DBDemands(d), nil, vols)
-	if !res.Fits && len(res.Warnings()) > 0 {
+	res := snap.fitJob(d.ID, app.DBDemands(d), vols)
+	if len(res.Warnings()) > 0 {
 		if snap, err = s.capacitySnapshot(ctx, true); err == nil {
-			res = snap.fitJob(d.ID, app.DBDemands(d), nil, vols)
+			res = snap.fitJob(d.ID, app.DBDemands(d), vols)
 		}
 	}
-	return &res
+	return &res, app.DBDemands(d)
 }
 
 // capacityPolicies are the policies with the capacity rule that cover env.
@@ -282,14 +354,11 @@ func capacityPolicies(ps []app.Policy, env string) []*app.Policy {
 }
 
 // capacityViolations: what does not fit is a warning; a deny capacity
-// rule refuses it.
-func capacityViolations(ps []app.Policy, env string, res *app.FitResult) app.Violations {
+// rule refuses it for the groups the change grows (grew), so a save that
+// adds nothing (an env change while a node is down) still goes through.
+func capacityViolations(ps []app.Policy, env string, res *app.FitResult, grew map[string]bool) app.Violations {
 	var v app.Violations
 	if res == nil {
-		return v
-	}
-	msgs := res.Warnings()
-	if len(msgs) == 0 {
 		return v
 	}
 	deny := ""
@@ -299,24 +368,37 @@ func capacityViolations(ps []app.Policy, env string, res *app.FitResult) app.Vio
 			break
 		}
 	}
-	for _, m := range msgs {
-		if deny != "" {
-			v.Deny = append(v.Deny, deny+": capacity: "+m)
+	for _, g := range res.Groups {
+		if g.Fits() || g.Grows != "" {
+			continue
+		}
+		if deny != "" && grew[g.Group] {
+			v.Deny = append(v.Deny, deny+": capacity: "+g.Message)
 		} else {
-			v.Warn = append(v.Warn, "capacity: "+m)
+			v.Warn = append(v.Warn, "capacity: "+g.Message)
 		}
 	}
 	return v
 }
 
-// appCapacity: the capacity violations of saving a.
-func (s *Server) appCapacity(ctx context.Context, ps []app.Policy, a *app.App) app.Violations {
-	return capacityViolations(ps, a.Environment, s.fitApp(ctx, a))
+// appCapacity: the capacity violations of saving a over old (nil: new).
+func (s *Server) appCapacity(ctx context.Context, ps []app.Policy, a, old *app.App) app.Violations {
+	res, demands := s.fitApp(ctx, a)
+	var was []app.CapDemand
+	if old != nil {
+		was = app.AppDemands(old)
+	}
+	return capacityViolations(ps, a.Environment, res, app.Grew(was, demands))
 }
 
-// dbCapacity: the capacity violations of saving d.
-func (s *Server) dbCapacity(ctx context.Context, ps []app.Policy, d *app.Database) app.Violations {
-	return capacityViolations(ps, d.Environment, s.fitDB(ctx, d))
+// dbCapacity: the capacity violations of saving d over old (nil: new).
+func (s *Server) dbCapacity(ctx context.Context, ps []app.Policy, d, old *app.Database) app.Violations {
+	res, demands := s.fitDB(ctx, d)
+	var was []app.CapDemand
+	if old != nil {
+		was = app.DBDemands(old)
+	}
+	return capacityViolations(ps, d.Environment, res, app.Grew(was, demands))
 }
 
 // fitAppRoute: POST /api/apps/{name}/fit with the app as for PUT (a dry
@@ -351,10 +433,8 @@ func (s *Server) fitAppRoute(w http.ResponseWriter, r *http.Request) {
 		if len(a.Services) == 0 {
 			a.Services = old.Services
 		}
-		if a.Paused == nil {
-			a.Paused = old.Paused
-		}
 	case errors.Is(err, store.ErrNotFound):
+		old = nil
 		var p, e, n string
 		json.Unmarshal(present["project"], &p)
 		json.Unmarshal(present["environment"], &e)
@@ -367,24 +447,48 @@ func (s *Server) fitAppRoute(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	a.Defaults()
-	for _, sv := range a.Services {
-		if sv.Count < 0 || sv.Count > 100 {
-			httpErr(w, 422, fmt.Errorf("service %s: count must be 0-100", sv.Name))
-			return
-		}
+	// The platform's state of the stored app, as putApp keeps it: what
+	// sleeps, is paused, waits for a restore, the schedule entry in force.
+	a.KeepSleep(old)
+	a.KeepPause(old)
+	a.Scheduled, a.Restoring, a.Filling = nil, nil, nil
+	if old != nil {
+		a.Scheduled, a.Restoring, a.Filling = old.Scheduled, old.Restoring, old.Filling
 	}
-	res := s.fitApp(r.Context(), &a)
-	if res == nil {
-		httpErr(w, 502, fmt.Errorf("capacity: the nodes could not be read from Nomad"))
+	a.Defaults()
+	a.ApplySchedule(time.Now().UTC())
+	if err := a.Validate(); err != nil {
+		httpErr(w, 422, err)
 		return
 	}
+	// Only pools the app may use: as a save would refuse it.
 	ps, err := s.policiesFor(a.Project)
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	v := capacityViolations(ps, a.Environment, res)
+	if err := appViolations(ps, &a).Error(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	var pls []*app.Placement
+	for _, sv := range a.Services {
+		pls = append(pls, sv.Placement)
+	}
+	if err := s.checkPools(pls...); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	res, demands := s.fitApp(r.Context(), &a)
+	if res == nil {
+		httpErr(w, 502, fmt.Errorf("capacity: the nodes could not be read from Nomad"))
+		return
+	}
+	var was []app.CapDemand
+	if old != nil {
+		was = app.AppDemands(old)
+	}
+	v := capacityViolations(ps, a.Environment, res, app.Grew(was, demands))
 	writeJSON(w, map[string]any{"fits": res.Fits, "groups": res.Groups, "warnings": orEmpty(v.Warn), "deny": orEmpty(v.Deny)})
 }
 

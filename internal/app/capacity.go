@@ -57,6 +57,11 @@ type CapDemand struct {
 	// Nodes: only these node IDs (a group whose volumes live there); empty:
 	// any node of the pools.
 	Nodes []string
+	// Peak: new instances a deploy starts while the old ones still run
+	// (Nomad's canaries: one for a rolling update or a canary, Count for
+	// blue-green); 0: each old instance stops before its new one starts
+	// (volumes, global services).
+	Peak int
 }
 
 // GroupFit is how one task group fits.
@@ -169,6 +174,9 @@ func Fit(nodes []CapNode, demands []CapDemand) FitResult {
 					g.Placed++
 				}
 			}
+			if g.Count == 0 {
+				g.Count = 1 // no node at all: nowhere to run (the message says so)
+			}
 		} else {
 			for range d.Count {
 				placed := false
@@ -276,16 +284,45 @@ func fitMessage(g GroupFit, d CapDemand) string {
 }
 
 // SetGrows marks the groups that do not fit in a pool an autoscaling
-// group can grow (grows: pool → group), and rewrites their message.
-func (f *FitResult) SetGrows(grows map[string]string, demands []CapDemand) {
+// group will grow for them (grows: the group's name, "" none), and
+// rewrites their message. A group bound to its volumes' node cannot move
+// to a new one.
+func (f *FitResult) SetGrows(grows func(pool string, d CapDemand) string, demands []CapDemand) {
 	for i := range f.Groups {
 		g := &f.Groups[i]
-		if g.Fits() || grows[g.Pool] == "" || i >= len(demands) || len(demands[i].Nodes) > 0 {
-			continue // a group bound to its volumes' node cannot move to a new one
+		if g.Fits() || i >= len(demands) || len(demands[i].Nodes) > 0 {
+			continue
 		}
-		g.Grows = grows[g.Pool]
-		g.Message = fitMessage(*g, demands[i])
+		if name := grows(g.Pool, demands[i]); name != "" {
+			g.Grows = name
+			g.Message = fitMessage(*g, demands[i])
+		}
 	}
+}
+
+// Grew lists the groups of after that ask for more than in before: new,
+// more instances, bigger ones or another pool (a capacity rule refuses
+// only those: a save that adds nothing is never in the way).
+func Grew(before, after []CapDemand) map[string]bool {
+	was := map[string]CapDemand{}
+	for _, d := range before {
+		was[d.Group] = d
+	}
+	out := map[string]bool{}
+	for _, d := range after {
+		o, ok := was[d.Group]
+		gpus := func(c CapDemand) int {
+			if c.GPU == nil {
+				return 0
+			}
+			return c.GPU.Count
+		}
+		if !ok || d.Count > o.Count || d.Global && !o.Global || d.CPU > o.CPU || d.MemoryMB > o.MemoryMB || d.DiskMB > o.DiskMB ||
+			gpus(d) > gpus(o) || !slices.Equal(d.Pools, o.Pools) {
+			out[d.Group] = true
+		}
+	}
+	return out
 }
 
 // Warnings: the messages of groups that do not fit and that no
@@ -301,21 +338,44 @@ func (f FitResult) Warnings() []string {
 }
 
 // AppDemands are the task groups an app's services ask for (sidecars
-// included as Nomad sizes the group). A paused app asks for none; an
-// autoscaled service for its count (the deploy keeps the live one).
+// included as Nomad sizes the group), with the counts render gives them:
+// a paused app, a sleeping service, one waiting for a volume restore and
+// one whose schedule entry is off ask for none; a schedule entry sets
+// the count (or bounds it); an autoscaled service asks for its count
+// (the deploy keeps the live one), at least its minimum.
 func AppDemands(a *App) []CapDemand {
 	if a.IsPaused() {
 		return nil
 	}
 	var out []CapDemand
 	for _, sv := range a.Services {
+		if a.Asleep(sv.Name) || a.RestoringService(sv.Name) {
+			continue
+		}
 		d := CapDemand{Group: sv.Name, Label: "service " + sv.Name, Pools: sv.Placement.pools(), Count: sv.Count, Global: sv.Global(),
 			CPU: sv.GroupCPU(), MemoryMB: sv.GroupMemoryMB(), DiskMB: cmp.Or(sv.DiskMB, DefaultDiskMB), GPU: sv.GPU}
 		if sv.Autoscale != nil && sv.Autoscale.Min > d.Count {
 			d.Count = sv.Autoscale.Min
 		}
+		if sc, ok := a.Scheduled[sv.Name]; ok {
+			switch {
+			case sc.Off():
+				continue
+			case sv.Autoscale != nil:
+				d.Count = max(sc.Min, min(d.Count, sc.Max))
+			default:
+				d.Count = sc.Count
+			}
+		}
 		if d.Count <= 0 && !d.Global {
 			continue
+		}
+		// What render's update block starts beside the old instances.
+		if !d.Global && len(sv.Volumes) == 0 {
+			d.Peak = 1
+			if sv.Staged() && sv.Deploy.Strategy == StrategyBlueGreen {
+				d.Peak = d.Count
+			}
 		}
 		out = append(out, d)
 	}
@@ -330,9 +390,17 @@ func DBDemands(d *Database) []CapDemand {
 	if d.HA() {
 		n = d.Members()
 	}
+	// The setup task beside the server (render/db.go: pgSetupTask, s3SetupTask).
+	cpu, mem := d.CPU, d.MemoryMB
+	switch {
+	case d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil || d.HA()):
+		cpu, mem = cpu+100, mem+64
+	case d.Kind == "s3":
+		cpu, mem = cpu+50, mem+32
+	}
 	var out []CapDemand
 	for i := range n {
-		out = append(out, CapDemand{Group: MemberGroup(i), Label: "database server " + MemberGroup(i), Pools: pools, Count: 1, CPU: d.CPU, MemoryMB: d.MemoryMB, DiskMB: DefaultDiskMB})
+		out = append(out, CapDemand{Group: MemberGroup(i), Label: "database server " + MemberGroup(i), Pools: pools, Count: 1, CPU: cpu, MemoryMB: mem, DiskMB: DefaultDiskMB})
 	}
 	if d.Pooler != nil && d.Kind == "postgres" {
 		out = append(out, CapDemand{Group: "pool", Label: "connection pooler", Pools: pools, Count: 1, CPU: PoolerCPU, MemoryMB: PoolerMemoryMB, DiskMB: DefaultDiskMB})

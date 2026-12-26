@@ -1412,7 +1412,8 @@ POST   /api/apps/{id}/fit    the app as for PUT (deployer): whether its instance
                                  {"fits","groups":[{"service","pool","count","placed","cpu",
                                  "memory_mb","disk_mb","gpus","short_cpu","short_memory_mb",
                                  "short_disk_mb","largest_free_node","grows","message"}],
-                                 "warnings","deny"}; PUT/PATCH (and plans, database saves) give
+                                 "warnings","deny"}; 422 for what a save would refuse (invalid, a
+                                 policy, a pool without nodes); PUT/PATCH (and plans, database saves) give
                                  the same as "capacity: …" warnings; see [Capacity](/guide/cluster#capacity)
 GET    /api/apps/{id}/progress  the latest deploy as steps for the app page's progress panel:
                                  {"status":"none|running|waiting|succeeded|failed","active","key",

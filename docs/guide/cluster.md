@@ -83,11 +83,15 @@ the fact. flotila checks before:
   apply` plans) places its instances on the free resources of the ready,
   eligible nodes of their pools: each instance (with its sidecars, GPUs
   and ephemeral disk) on the node with the most free memory that has room,
-  the largest first. The app's own running instances are given back first,
-  since the new version replaces them (a [canary or
-  blue-green](/guide/canary) service keeps them while the new ones start);
-  a service or database server with volumes stays on its node. What does
-  not fit comes back as a warning, and the save goes through:
+  the largest first. It follows the deploy's two steps: first the new
+  instances Nomad starts beside the old ones (one for a rolling update or
+  a [canary](/guide/canary), the whole set for blue-green) while the old
+  ones still hold their room, then every instance with the app's own
+  running instances given back, since the new version replaces them. A
+  service or database server with volumes is replaced in place on the
+  node that holds them. Sleeping, paused and scheduled-off services ask
+  for nothing; a schedule entry's count counts. What does not fit comes
+  back as a warning, and the save goes through:
 
   ```
   capacity: service web: 2 of 3 instances do not fit in pool default
@@ -101,16 +105,22 @@ the fact. flotila checks before:
   the details a click away.
 - **A pool with an autoscaling group** that can still add a node
   ([autoscaling](/guide/autoscaling)) reports that it will grow instead of
-  warning. A group bound to its volumes' node cannot move to a new node
-  and still warns.
+  warning, as long as an instance is no bigger than the pool's biggest
+  node (the cloud's server sizes are not known here). A group bound to
+  its volumes' node cannot move to a new node and still warns.
 - **A guardrail policy** with `capacity: true`
   ([policies](/guide/policies)) refuses a save that does not fit (422) in
-  the environments it covers; with `mode: warn` it stays a warning.
+  the environments it covers, when the save asks for more than before (a
+  new service, more or bigger instances, another pool): a change that
+  adds nothing, such as an env change while a node is down, only warns.
+  With `mode: warn` it stays a warning.
 
 The nodes and what their instances reserve are read once and cached for
 30 seconds; a check that finds no room reads them again before it warns.
-When Nomad cannot be read the check is skipped: it never blocks a save on
-its own. Spread, affinities and Nomad's own bin packing may place
+When Nomad cannot be read within 5 seconds the check is skipped: it never
+blocks a save on its own. Jobs in Nomad namespaces the control plane may
+not read (anything but `default`, `flotila-system` and `flotila-ops`) are
+not seen: their reservations count as free. Spread, affinities and Nomad's own bin packing may place
 instances differently, but an instance that fits nowhere here cannot be
 placed there either.
 

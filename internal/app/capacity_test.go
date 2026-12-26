@@ -100,12 +100,17 @@ func TestFitNoNodeAndVolumesAndGlobal(t *testing.T) {
 	if g := res.Groups[0]; g.Count != 2 || g.Placed != 1 {
 		t.Fatalf("global: %+v", g)
 	}
+	// A global service in a pool without a node does not fit.
+	res = Fit(capNodes(), []CapDemand{{Group: "agent", Label: "service agent", Pools: []string{"edge"}, Global: true, CPU: 10, MemoryMB: 10}})
+	if res.Fits || !strings.Contains(res.Groups[0].Message, "no ready, eligible node in pool edge") {
+		t.Fatalf("global without nodes: %+v", res.Groups[0])
+	}
 }
 
 func TestFitGrows(t *testing.T) {
 	d := []CapDemand{{Group: "w", Count: 5, CPU: 10, MemoryMB: 512, DiskMB: 300}}
 	res := Fit(capNodes(), d)
-	res.SetGrows(map[string]string{"default": "workers"}, d)
+	res.SetGrows(func(pool string, _ CapDemand) string { return map[string]string{"default": "workers"}[pool] }, d)
 	if len(res.Warnings()) != 0 || res.Groups[0].Grows != "workers" || !strings.Contains(res.Groups[0].Message, "autoscaling group workers adds nodes") {
 		t.Fatalf("grows: %+v", res.Groups[0])
 	}
@@ -122,13 +127,36 @@ func TestAppAndDBDemands(t *testing.T) {
 		strings.Join(ds[1].Pools, ",") != "gpu,default" {
 		t.Fatalf("app demands: %+v", ds)
 	}
+	if ds[0].Peak != 1 {
+		t.Fatalf("a rolling update starts one new instance first: %+v", ds[0])
+	}
+	// Asleep, restoring or off by schedule: none; a schedule count wins.
+	a.Sleeping = map[string]time.Time{"web": {}}
+	if ds := AppDemands(a); len(ds) != 1 || ds[0].Group != "ml" {
+		t.Fatalf("asleep: %+v", ds)
+	}
+	a.Sleeping = nil
+	a.Scheduled = map[string]Scheduled{"web": {}, "ml": {Count: 3}}
+	if ds := AppDemands(a); len(ds) != 1 || ds[0].Count != 3 {
+		t.Fatalf("scheduled: %+v", ds)
+	}
+	a.Scheduled = nil
+	a.Services[0].Deploy = &DeployStrategy{Strategy: StrategyBlueGreen}
+	a.Services[0].Volumes = nil
+	if ds := AppDemands(a); ds[0].Peak != 2 {
+		t.Fatalf("blue-green starts the whole new set: %+v", ds[0])
+	}
+	a.Services[0].Volumes = []Volume{{Name: "data", Path: "/data"}}
+	if ds := AppDemands(a); ds[0].Peak != 0 {
+		t.Fatalf("a service with volumes replaces in place: %+v", ds[0])
+	}
 	a.Paused = &Pause{}
 	if AppDemands(a) != nil {
 		t.Fatal("a paused app asks for nothing")
 	}
 	db := &Database{Kind: "postgres", CPU: 500, MemoryMB: 1024, Replicas: 1, Pooler: &DBPooler{}}
 	dd := DBDemands(db)
-	if len(dd) != 3 || dd[1].Group != "db-1" || dd[2].Group != "pool" || dd[2].MemoryMB != PoolerMemoryMB {
+	if len(dd) != 3 || dd[1].Group != "db-1" || dd[1].MemoryMB != 1024+64 || dd[2].Group != "pool" || dd[2].MemoryMB != PoolerMemoryMB {
 		t.Fatalf("db demands: %+v", dd)
 	}
 }
@@ -148,6 +176,22 @@ func TestFullInDays(t *testing.T) {
 	}
 	if _, ok := FullInDays(pts[:2], now); ok {
 		t.Fatal("too little history")
+	}
+}
+
+func TestGrew(t *testing.T) {
+	before := []CapDemand{{Group: "web", Count: 2, CPU: 100, MemoryMB: 256, Pools: []string{"default"}}}
+	same := []CapDemand{{Group: "web", Count: 2, CPU: 100, MemoryMB: 256, Pools: []string{"default"}}}
+	if g := Grew(before, same); len(g) != 0 {
+		t.Fatalf("same: %v", g)
+	}
+	less := []CapDemand{{Group: "web", Count: 1, CPU: 100, MemoryMB: 128, Pools: []string{"default"}}}
+	if g := Grew(before, less); len(g) != 0 {
+		t.Fatalf("less: %v", g)
+	}
+	more := []CapDemand{{Group: "web", Count: 3, CPU: 100, MemoryMB: 256, Pools: []string{"default"}}, {Group: "worker", Count: 1}}
+	if g := Grew(before, more); !g["web"] || !g["worker"] {
+		t.Fatalf("more: %v", g)
 	}
 }
 
