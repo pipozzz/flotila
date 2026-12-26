@@ -118,7 +118,7 @@ func copyRecorded(w http.ResponseWriter, rec *httptest.ResponseRecorder) {
 func (s *Server) secretRotated(r *http.Request, project, name string, keys []string) {
 	addAuditNote(r, "rotated "+strings.Join(keys, ", "))
 	s.emit(store.Event{Time: time.Now().UTC(), Type: "secret_rotated", Project: project, Name: name,
-		Detail: strings.Join(keys, ", "), User: who(r).Name})
+		Detail: strings.Join(keys, ", "), User: who(r).Name, Auto: who(r).Via == "rotation"})
 }
 
 // rotateAppEnv: POST /api/apps/{name}/env/rotate {keys, service?, format?}

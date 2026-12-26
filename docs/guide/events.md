@@ -30,7 +30,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `announcement_created` | an admin (or a node maintenance window or upgrade) published an [announcement](/guide/ui#announcements) (`detail`: the level and title) |
 | `lockdown_enabled`, `lockdown_lifted` | an admin turned the [lockdown](/guide/hardening#lockdown) on or lifted it (`detail`: the scope, the reason, how long it lasted); sent to every notification channel |
 | `share_created`, `share_revoked` | a deployer made a [share link](/guide/ui#share-links) or someone revoked one: `name` the link's ID, the detail its kind, title, who may open it and its expiry |
-| `secret_rotated` | env keys of an app or env group got [new generated values](/guide/env#rotate-a-secret): `name` the app or group, the detail the keys (never values) |
+| `secret_rotated` | env keys of an app or env group got [new generated values](/guide/env#rotate-a-secret): `name` the app or group, the detail the keys (never values); `"auto": true` when the [rotation schedule](/guide/env#scheduled-rotation) did it |
 | `comment_added` | a [comment](/guide/ui#comments) on a deploy, build, approval or incident: `name` `<kind>/<id>`, `user` its author, the detail the start of the text |
 | `comment_mention` | a comment mentioned a user who sees the project: `user` the mentioned user (their [inbox](/guide/notifications#in-app-inbox)) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
@@ -46,6 +46,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `account_dormant`, `token_dormant` | the [dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens) warned that an account will be disabled or an API token revoked, or did it (`user` and `name`: the account or the token's owner) |
 | `deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed` | a [scheduled deploy](/guide/scheduled-deploys) was created, applied (or held for an approval) or failed (`name`: the app) |
 | `pipeline_promoted`, `pipeline_held` | a [release pipeline](/guide/promote#release-pipelines) promoted an app's image to the next stage, or holds it there after its soak (`name`: the app in the next stage, `detail`: the image and why) |
+| `secret_rotation_failed` | the [scheduled rotation](/guide/env#scheduled-rotation) of an app's env key failed (`name`: the app, `detail`: the key and the reason); once per run of failures, tried again hourly |
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `flotila_update_available` | the [update check](/guide/upgrading#what-s-new-and-the-update-check) found a newer flotila release, once per version (`name`: the version, `detail`: its Breaking / action needed) |

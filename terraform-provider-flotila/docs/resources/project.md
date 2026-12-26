@@ -39,8 +39,12 @@ resource "flotila_project" "shop" {
   budget = { monthly = 500, environments = { production = 350 } }
   # No terminal into these apps unless it is recorded.
   terminal = { require_recording = true, require_reason = true }
-  # Remind about API keys, tokens and passwords not rotated in 90 days.
-  secrets = { max_age_days = 90 }
+  # Remind about API keys, tokens and passwords not rotated in 90 days;
+  # session secrets get a new generated value every 30 days.
+  secrets = {
+    max_age_days = 90
+    auto_rotate  = [{ patterns = ["SESSION_*"], every_days = 30 }]
+  }
   # Images move to production after a day without alerts in staging.
   pipeline = { stages = [{ environment = "staging", soak = "1d" }, { environment = "production" }] }
   # At most 50 apps, and 500 GB of measured volume sizes (set by a global admin).
@@ -71,7 +75,7 @@ resource "flotila_project" "shop" {
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
 - `quota` (Attributes) Limits on what the project's apps and databases reserve; a save that grows a resource past its limit is refused. 0 or omitted: no limit. Omitted keeps what the project has; all limits 0 removes it. Setting it needs a global admin. (see [below for nested schema](#nestedatt--quota))
-- `secrets` (Attributes) Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--secrets))
+- `secrets` (Attributes) Stale secret reminders and scheduled rotation: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest; auto_rotate gives keys of its apps new generated values on a schedule. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--secrets))
 - `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
 - `terminal` (Attributes) Sessions inside the project's apps and databases (terminals, interactive runs, file copies, proxies, SQL console writes). Terminals are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--terminal))
 - `trash_days` (Number) Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project.
@@ -283,13 +287,25 @@ Optional:
 <a id="nestedatt--secrets"></a>
 ### Nested Schema for `secrets`
 
+Optional:
+
+- `auto_rotate` (Attributes List) Scheduled rotation (up to 10 rules): env keys of the project's apps a rule covers get a new generated value of the same shape once they have not changed for every_days, through the same approvals, freezes and policies as a rotation by hand. The first rule that covers a key applies. (see [below for nested schema](#nestedatt--secrets--auto_rotate))
+- `max_age_days` (Number) Days a secret may go unchanged (1-3650); may be left out when auto_rotate is set.
+- `patterns` (List of String) Globs of env key names (* and ?, case ignored); default ["*_KEY", "*_SECRET", "*_TOKEN", "*PASSWORD*"].
+
+<a id="nestedatt--secrets--auto_rotate"></a>
+### Nested Schema for `secrets.auto_rotate`
+
 Required:
 
-- `max_age_days` (Number) Days a secret may go unchanged (1-3650).
+- `every_days` (Number) Days a key keeps a value (1-365).
 
 Optional:
 
-- `patterns` (List of String) Globs of env key names (* and ?, case ignored); default ["*_KEY", "*_SECRET", "*_TOKEN", "*PASSWORD*"].
+- `environments` (List of String) Only apps in these environments; default: all.
+- `format` (String) The new values' format, <alphabet>[:<length>] (hex, HEX, digits, alnum, base64, base64url, uuid); default: each current value's shape.
+- `patterns` (List of String) Globs of env key names; default: the secrets patterns.
+
 
 
 <a id="nestedatt--signatures"></a>

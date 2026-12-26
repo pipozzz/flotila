@@ -169,6 +169,9 @@ const devUsage = `
   flotila env rotate [-a APP|-g GROUP] [-s SVC] [-format F] KEY...
                                                new generated values of the same shape
                                                (secrets the apps make up; never shown)
+  flotila env rotate -schedule [-p PROJECT|-a APP]
+                                               the project's scheduled rotation: each
+                                               key, when it rotates next, or why not
   flotila env stale [-p PROJECT] [-all]       secret keys older than the project's
                                                secrets policy, per app and env group
   flotila env stale -a APP                     when each of an app's keys last changed
@@ -1222,9 +1225,17 @@ func cmdEnv(args []string) error {
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
 	dry := a.fs.Bool("dry-run", false, "env set|unset|rotate: show what the change would do (diff, restarts, approvals) and change nothing")
 	format := a.fs.String("format", "", "env rotate: the new values' format, <alphabet>[:<length>] (hex, HEX, digits, alnum, base64, base64url, uuid); default: each current value's")
+	schedule := a.fs.Bool("schedule", false, "env rotate: list what the project's scheduled rotation rotates and when (-p PROJECT, or -a APP for one app)")
+	project := projectFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
+	}
+	if *schedule {
+		if sub != "rotate" || len(pos) > 0 {
+			return errors.New("env rotate -schedule: want [-p PROJECT] or -a APP, no keys")
+		}
+		return envRotateSchedule(*project, *a.app)
 	}
 	svc := strings.TrimSpace(*a.service)
 	path, isGroup := "", *group != ""

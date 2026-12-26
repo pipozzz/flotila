@@ -1166,6 +1166,9 @@ type ProjectFile struct {
 	// Backups: the project's backup settings (max_pinned, anomaly);
 	// omitted keeps them, {} removes them (admins only).
 	Backups *BackupPolicy `json:"backups,omitempty"`
+	// Secrets: the stale secret policy and scheduled rotation
+	// (secrets.auto_rotate); omitted keeps it, {} removes it (admins only).
+	Secrets *SecretAge `json:"secrets,omitempty"`
 	// Dashboards by ID (server/dashboards.go); omitted keeps them, and
 	// with --prune a listed set removes the dashboards it leaves out.
 	Dashboards map[string]map[string]any `json:"dashboards,omitempty"`

@@ -10,7 +10,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
 
 const projects = [
-  { name: 'shop', secrets: { max_age_days: 90 }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
+  { name: 'shop', secrets: { max_age_days: 90, auto_rotate: [{ patterns: ['*_TOKEN', '*_API_KEY', 'SECRET_KEY_BASE'], every_days: 30, environments: ['production'] }] }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
     branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }, { name: 'no-copyleft', environments: ['production'], licenses: { deny: ['GPL-3.0-only', 'AGPL-3.0-only'] } }, { name: 'known-licenses', mode: 'warn', licenses: { deny: ['unknown'] } }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
@@ -159,6 +159,34 @@ function mockKeyAges(pol, keys, hist = []) {
     return { key: k, changed, age_days, ...(v ? {} : { estimated: true }), secret, stale: !!(secret && pol?.max_age_days && age_days >= pol.max_age_days) }
   })
 }
+// Scheduled rotation (secretrotations.go): each key a project's
+// secrets.auto_rotate rule covers, with its next rotation or why it is
+// skipped (a provider's key without a format). Names and times only.
+function mockRotationPlan(pr, only) {
+  const pol = pr.secrets
+  const out = []
+  if (!pol?.auto_rotate?.length) return out
+  const ids = [...apps.map((x) => x.id), ...Object.keys(defs)].filter((id, i, l) => id.startsWith(pr.name + '--') && l.indexOf(id) === i && (!only || id === only)).sort()
+  for (const id of ids) {
+    const [, env, name] = id.split('--')
+    for (const k of mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id))) {
+      const bare = k.key.split(':').pop()
+      const rule = pol.auto_rotate.findIndex((r) => (!r.environments?.length || r.environments.includes(env)) && isSecret({ patterns: r.patterns?.length ? r.patterns : secretPats(pol) }, bare))
+      if (rule < 0) continue
+      const r = pol.auto_rotate[rule]
+      const skip = /PAYMENTS|STRIPE/.test(bare) && !r.format ? 'it looks like a Stripe secret key issued by its provider: rotate it there, or give a format' : ''
+      const next = new Date(Math.max(Date.parse(k.changed) + r.every_days * 864e5, Date.now() + 3 * 3600e3)).toISOString()
+      out.push({ app: id, environment: env, name, key: k.key, rule, every_days: r.every_days, ...(r.format ? { format: r.format } : {}), changed: k.changed,
+        ...(k.estimated ? { estimated: true } : {}), ...(skip ? { skip } : { next }), due: false })
+    }
+  }
+  return out
+}
+const withRotation = (keys, plan) => keys.map((k) => {
+  const it = plan.find((x) => x.key === k.key)
+  return it ? { ...k, auto_rotate: true, ...(it.next ? { next_rotation: it.next } : {}), ...(it.skip ? { rotate_skip: it.skip } : {}) } : k
+})
+
 // Idle apps (GET /api/projects/{p}/idle): no requests but bots, no
 // deploy and low CPU over the window; analytics has no central logs, so
 // its app is unknown rather than idle.
@@ -272,10 +300,10 @@ function mockSecurity(a) {
 function mockStaleSecrets(pr, all) {
   const pol = pr.secrets
   const keep = (ks) => ks.filter((k) => k.secret && (all || k.stale))
-  const out = { project: pr.name, configured: !!pol, ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), stale: 0, apps: [], groups: [] }
+  const out = { project: pr.name, configured: !!pol?.max_age_days, ...(pol?.max_age_days ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), stale: 0, apps: [], groups: [] }
   for (const a of [...apps.map((x) => x.id), ...Object.keys(defs)].filter((id, i, l) => id.startsWith(pr.name + '--') && l.indexOf(id) === i).sort()) {
     const keys = keep(mockKeyAges(pol, [...(envKeys[a] ?? appDetail(a).env_keys ?? []), ...svcEnvFlat(a)], envHistory(a)))
-    if (keys.length) out.apps.push({ id: a, environment: a.split('--')[1], name: a.split('--')[2], keys })
+    if (keys.length) out.apps.push({ id: a, environment: a.split('--')[1], name: a.split('--')[2], keys: withRotation(keys, mockRotationPlan(pr, a)) })
   }
   for (const g of envGroups.filter((x) => x.project === pr.name)) {
     const keys = keep(mockKeyAges(pol, Object.keys(g.env)))
@@ -6751,7 +6779,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/ages$/))) {
     const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
-    return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)) }
+    const pr = projects.find((x) => x.name === id.split('--')[0])
+    return { ...(pol?.max_age_days ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: withRotation(mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)), pr ? mockRotationPlan(pr, id) : []) }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/security\/secret-leaks$/)) && method === 'DELETE') { delete secretLeaks[decodeURIComponent(m[1])]; return null }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/security$/))) return mockSecurity(appDetail(decodeURIComponent(m[1])).app)
@@ -6780,6 +6809,12 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-matrix(\/copy)?$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     return m[2] ? mockEnvMatrixCopy(pr, body ?? {}) : mockEnvMatrix(pr, url.searchParams.get('app') ?? '')
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/secret-rotations$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const items = mockRotationPlan(pr)
+    const counts = { due: 0, scheduled: items.filter((x) => !x.skip).length, skipped: items.filter((x) => x.skip).length, pending_approval: 0, held: 0, failed: 0 }
+    return { project: pr.name, rules: structuredClone(pr.secrets?.auto_rotate ?? []), checked: hoursBack(0.05), counts, items }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/stale-secrets$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
@@ -6848,8 +6883,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (budget && !(budget.monthly > 0) && !Object.values(budget.environments ?? {}).some((v) => v > 0)) budget = undefined
     if (budget) budget = { ...budget, basis: budget.basis || 'reserved', thresholds: [...new Set(budget.thresholds?.length ? budget.thresholds : [80, 100])].sort((x, y) => x - y) }
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
-    const secrets = body.secrets === undefined ? pr.secrets : body.secrets?.max_age_days || body.secrets?.patterns?.length ? structuredClone(body.secrets) : undefined
-    if (secrets && !(secrets.max_age_days >= 1 && secrets.max_age_days <= 3650)) fail(422, 'secrets.max_age_days: 1-3650')
+    const secrets = body.secrets === undefined ? pr.secrets : body.secrets?.max_age_days || body.secrets?.patterns?.length || body.secrets?.auto_rotate?.length ? structuredClone(body.secrets) : undefined
+    if (secrets && !(secrets.max_age_days >= 1 && secrets.max_age_days <= 3650) && !(secrets.auto_rotate?.length && !secrets.max_age_days)) fail(422, 'secrets.max_age_days: 1-3650')
+    if (secrets?.auto_rotate?.some((r) => !(r.every_days >= 1 && r.every_days <= 365))) fail(422, 'secrets.auto_rotate[0].every_days: 1-365')
     pr.secrets = secrets
     const pipeline = body.pipeline === undefined ? pr.pipeline : body.pipeline?.stages?.length ? structuredClone(body.pipeline) : undefined
     if (pipeline) {

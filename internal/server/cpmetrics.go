@@ -182,6 +182,7 @@ var cpLoops = map[string]*cpLoop{
 	"autoscale-queues":     {prefixes: []string{"autoscale queues"}, lease: "autoscale-queues"},
 	"pipelines":            {prefixes: []string{"pipeline", "pipelines", "pipeline promote"}, lease: "pipelines"},
 	"idempotency":          {prefixes: []string{"idempotency"}, lease: "idempotency"},
+	"secret-rotations":     {prefixes: []string{"secret rotation", "secret rotations"}, lease: "secret-rotations"},
 }
 
 // loopByPrefix: the loops a log message prefix belongs to.

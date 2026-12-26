@@ -843,6 +843,7 @@ export const api = {
   },
   // A row's revoke action as the server described it (an existing route).
   accessRevoke: (a) => req(a.method, a.path, a.body),
+  secretRotations: (name) => req('GET', `/api/projects/${enc(name)}/secret-rotations`),
   staleSecrets: (name, all) => req('GET', `/api/projects/${enc(name)}/stale-secrets` + (all ? '?all=true' : '')),
   restoreEnv: (id, version) => req('PATCH', `/api/apps/${enc(id)}`, { env_restore: version }),
   // CI trust rules (keyless deploys from GitHub Actions / GitLab CI).

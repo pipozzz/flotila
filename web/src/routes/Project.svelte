@@ -44,6 +44,7 @@
   import ArchivedBanner from '../components/ArchivedBanner.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
+  import SecretRotation from '../components/SecretRotation.svelte'
   import EnvMatrix from '../components/EnvMatrix.svelte'
   import IdleApps from '../components/IdleApps.svelte'
   import ProjectSecurity from '../components/ProjectSecurity.svelte'
@@ -444,6 +445,9 @@
         </div>
         <div id="ps-stale-secrets" class="scroll-mt-16">
           <StaleSecrets {p} save={(secrets, msg) => put({ secrets }, msg)} />
+        </div>
+        <div id="ps-secret-rotation" class="scroll-mt-16">
+          <SecretRotation {p} save={(secrets, msg) => put({ secrets }, msg)} />
         </div>
       {:else if sec.id === 'safety'}
         <div id="ps-security" class="scroll-mt-16">

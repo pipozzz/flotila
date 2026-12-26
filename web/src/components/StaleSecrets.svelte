@@ -1,5 +1,6 @@
 <script>
   import { plural } from '../lib/plural.js'
+  import { rotationNote, rotationOn } from '../lib/format.js'
   // Project settings: stale secret reminders. Env keys of the project's
   // apps and env groups that match the patterns and have not changed for
   // max_age_days are listed here, marked on the app's env card, alerted
@@ -22,7 +23,7 @@
   let rep = $state(null)
   let err = $state(null)
   $effect(() => {
-    on = !!p.secrets
+    on = !!p.secrets?.max_age_days
     days = p.secrets?.max_age_days ?? 90
     patterns = [...(p.secrets?.patterns ?? [])]
   })
@@ -40,7 +41,9 @@
     if (on && !(Number.isInteger(n) && n >= 1 && n <= 3650)) { toast('Maximum age: 1-3650 days', 'bad'); return }
     busy = true
     try {
-      await save(on ? { max_age_days: n, ...(patterns.length ? { patterns } : {}) } : {}, on ? `Secrets older than ${n} days are reported` : 'Stale secret reminders off')
+      // Scheduled rotation's rules (SecretRotation.svelte) stay as they are.
+      const auto = p.secrets?.auto_rotate?.length ? { auto_rotate: p.secrets.auto_rotate } : {}
+      await save(on ? { max_age_days: n, ...(patterns.length ? { patterns } : {}), ...auto } : { ...(auto.auto_rotate && patterns.length ? { patterns } : {}), ...auto }, on ? `Secrets older than ${n} days are reported` : 'Stale secret reminders off')
     } catch (x) { toast(x.message, 'bad', 6000) } finally { busy = false }
   }
   const owners = $derived(rep ? [
@@ -98,7 +101,7 @@
               {#if o.link}<a class="mono text-accent hover:underline" href={o.link}>{o.label}</a>{:else}<span class="mono">{o.label}</span>{/if}
               <span class="mt-1 flex flex-wrap gap-1">
                 {#each o.keys as k (k.key)}
-                  <span class="chip mono !text-[11px] text-warn" title={k.estimated ? 'No record of a change: at least this old' : 'Last changed ' + new Date(k.changed).toLocaleDateString('en', { dateStyle: 'medium' })}>{k.key} <span class="font-sans">{k.estimated ? '≥' : ''}{k.age_days}d</span>{#if rotatable}<button type="button" class="ml-0.5 rounded text-faint hover:text-accent" title="Rotate: a new generated value" aria-label="Rotate {k.key} of {o.label}" onclick={() => rotate(o, k.key)}><Icon name="rotate" class="size-3" /></button>{/if}</span>
+                  <span class="chip mono !text-[11px] text-warn" title={(k.estimated ? 'No record of a change: at least this old' : 'Last changed ' + new Date(k.changed).toLocaleDateString('en', { dateStyle: 'medium' })) + (rotationNote(k) ? ' · ' + rotationNote(k) : '')}>{k.key} <span class="font-sans">{k.estimated ? '≥' : ''}{k.age_days}d</span>{#if rotationOn(k)}<Icon name="clock" class="size-3 text-accent" />{/if}{#if rotatable}<button type="button" class="ml-0.5 rounded text-faint hover:text-accent" title="Rotate: a new generated value" aria-label="Rotate {k.key} of {o.label}" onclick={() => rotate(o, k.key)}><Icon name="rotate" class="size-3" /></button>{/if}</span>
                 {/each}
               </span>
             </li>

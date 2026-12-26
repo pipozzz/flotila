@@ -2170,6 +2170,24 @@ image noted as `skipped` + `cron_chain_skipped` event; runs carry `after`
 {entry, run}; Cron tab indents chains and links the upstream run, form
 "Runs after", `flotila cron` prints it; `server/cronchain.go`,
 `store/cronruns.go`, docs/guide/cron.md#chains-run-an-entry-after-another).
+scheduled secret rotation (#863: a project's `secrets.auto_rotate`
+rules (patterns like the secrets policy's or its own, `every_days` 1-365,
+`environments`, `format`; up to 10, first match wins, `max_age_days` may
+be 0 with rules); a loop every 5 min under a lease rotates keys of the
+project's apps unchanged for a rule's days (the env history's key times or
+the loop's last rotation) by sending POST `/api/apps/{id}/env/rotate`
+in-process as `rotation:<project>` (deployer: approvals 202 settled on the
+next pass, declined waits a period, freezes/lockdown/archive 423 held, other
+failures retried hourly with `secret_rotation_failed` once per run of
+failures); `app.RotateSkip` skips not_secret_keys and what `RotateFormat`
+refuses; state per app+key in `flotila/secret-rotations/<project>`;
+`secret_rotated` events `auto: true`; `GET /api/projects/{p}/secret-rotations`
+preview, `next_rotation`/`rotate_skip` on env/ages and stale-secrets,
+digest line, Scheduled rotation card in project settings `env`, clock
+marker on env key chips, `flotila env rotate -schedule`, `secrets` in
+export/apply, Terraform `secrets.auto_rotate`; `app/autorotate.go`,
+`store/secretrotations.go`, `server/secretrotations.go`,
+`SecretRotation.svelte`, docs/guide/env.md#scheduled-rotation).
 size presets (#834: named CPU/memory sizes in `flotila/size-presets`
 (admin), `app.DefaultSizePresets` xs-xl while none is stored, per project
 `allow` + own presets replacing the cluster's by name; records keep the

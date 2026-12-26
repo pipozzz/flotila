@@ -18,6 +18,8 @@ type SecretAge struct {
 	// Patterns: globs of env key names (* any run, ? one character),
 	// matched without regard to case; DefaultSecretPatterns when empty.
 	Patterns []string `json:"patterns,omitempty"`
+	// AutoRotate: scheduled rotation of generated values (autorotate.go).
+	AutoRotate []AutoRotateRule `json:"auto_rotate,omitempty"`
 }
 
 // DefaultSecretPatterns are the keys taken for secrets without patterns.
@@ -30,7 +32,7 @@ var secretPatternRe = regexp.MustCompile(`^[A-Za-z0-9_*?]{1,64}$`)
 
 // Empty: no limit ({} removes the policy).
 func (p *SecretAge) Empty() bool {
-	return p == nil || (p.MaxAgeDays == 0 && len(p.Patterns) == 0)
+	return p == nil || (p.MaxAgeDays == 0 && len(p.Patterns) == 0 && len(p.AutoRotate) == 0)
 }
 
 // KeyPatterns are the patterns in force.
@@ -54,11 +56,13 @@ func (p *SecretAge) Matches(key string) bool {
 
 // Validate checks the limit and the patterns.
 func (p *SecretAge) Validate() error {
-	if p == nil {
+	if p.Empty() { // {}: removes the policy
 		return nil
 	}
 	var errs []error
-	if p.MaxAgeDays < 1 || p.MaxAgeDays > MaxSecretAgeDays {
+	switch {
+	case p.MaxAgeDays == 0 && len(p.AutoRotate) > 0: // rotation without reminders
+	case p.MaxAgeDays < 1 || p.MaxAgeDays > MaxSecretAgeDays:
 		errs = append(errs, fmt.Errorf("secrets.max_age_days: 1-%d", MaxSecretAgeDays))
 	}
 	if len(p.Patterns) > 20 {
@@ -71,5 +75,6 @@ func (p *SecretAge) Validate() error {
 			errs = append(errs, fmt.Errorf("secrets.patterns: %q twice", pat))
 		}
 	}
+	errs = append(errs, p.validateAutoRotate()...)
 	return errors.Join(errs...)
 }

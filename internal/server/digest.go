@@ -68,6 +68,8 @@ type digestReport struct {
 	Approvals       int            `json:"approvals_waiting"`
 	// StaleSecrets: env keys older than the project's secrets policy allows.
 	StaleSecrets []digestStale `json:"stale_secrets,omitempty"`
+	// SecretRotations: what the rotation schedule did (secretrotations.go).
+	SecretRotations *digestRotations `json:"secret_rotations,omitempty"`
 	// IdleApps: apps unused over the project's idle window (idle.go).
 	IdleApps     []digestIdle `json:"idle_apps,omitempty"`
 	IdleCurrency string       `json:"idle_currency,omitempty"`
@@ -350,6 +352,14 @@ scan:
 		}
 	}
 
+	if p.Secrets != nil && len(p.Secrets.AutoRotate) > 0 {
+		if st, err := s.store.GetSecretRotations(p.Name); err != nil {
+			fail("secret rotations", err)
+		} else {
+			r.SecretRotations = digestSecretRotations(st, from, to)
+		}
+	}
+
 	if idle, cur, err := s.digestIdleApps(p); err != nil {
 		fail("idle apps", err)
 	} else if len(idle) > 0 {
@@ -508,6 +518,16 @@ func (r *digestReport) lines() []string {
 			u = append(u, fmt.Sprintf("%s %s (%s%d d)", k.Owner, k.Key, at, k.AgeDays))
 		}
 		l = append(l, fmt.Sprintf("Stale secrets: %d key(s) not rotated in time: %s", n, strings.Join(u, ", ")))
+	}
+	if sr := r.SecretRotations; sr != nil {
+		line := fmt.Sprintf("Secret rotation: %d key(s) rotated on schedule", sr.Rotated)
+		if sr.Waiting > 0 {
+			line += fmt.Sprintf(", %d waiting (approval or hold)", sr.Waiting)
+		}
+		if len(sr.Failed) > 0 {
+			line += fmt.Sprintf(", %d failing: %s", len(sr.Failed), strings.Join(sr.Failed[:min(5, len(sr.Failed))], ", "))
+		}
+		l = append(l, line)
 	}
 	if n := len(r.IdleApps); n > 0 {
 		var u []string

@@ -259,6 +259,9 @@ func projectDoc(p *app.Project) map[string]any {
 	if p.Backups != nil {
 		doc["backups"] = p.Backups
 	}
+	if p.Secrets != nil {
+		doc["secrets"] = p.Secrets
+	}
 	return doc
 }
 
@@ -603,7 +606,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays, Logs: d.Logs, IdleDays: d.IdleDays, Backups: d.Backups}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota, TrashDays: d.TrashDays, Logs: d.Logs, IdleDays: d.IdleDays, Backups: d.Backups, Secrets: d.Secrets}
 	if want.Quota != nil { // {} removes it (sent as {}: omitted would keep it)
 		if err := want.Quota.Validate(); err != nil {
 			return nil, err
@@ -715,6 +718,11 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			want.Backups = old.Backups // omitted: kept
 		} else if !reflect.DeepEqual(norm(old.Backups), norm(want.Backups)) && !(old.Backups == nil && *want.Backups == (app.BackupPolicy{})) {
 			fields = append(fields, "backups") // {} removes them (the PUT's rule)
+		}
+		if d.Secrets == nil {
+			want.Secrets = old.Secrets // omitted: kept
+		} else if !reflect.DeepEqual(norm(old.Secrets), norm(want.Secrets)) && !(old.Secrets == nil && want.Secrets.Empty()) {
+			fields = append(fields, "secrets") // {} removes it (the PUT's rule)
 		}
 		if d.Quota == nil {
 			want.Quota = old.Quota // omitted: kept

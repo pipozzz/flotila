@@ -626,7 +626,10 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  {} removes it), see [Terminal recording](/guide/terminal-recording)
                                  "secrets":{"max_age_days":1-3650,"patterns":["*_KEY",...]}:
                                  stale secret reminders (an admin of the project; omitted keeps
-                                 it, {} removes it), see [Stale secrets](/guide/env#stale-secrets)
+                                 it, {} removes it), see [Stale secrets](/guide/env#stale-secrets);
+                                 "secrets":{"auto_rotate":[{"patterns"?,"every_days":1-365,
+                                 "environments"?,"format"?}]}: scheduled rotation (max_age_days
+                                 may then be 0), see [Scheduled rotation](/guide/env#scheduled-rotation)
                                  "pipeline":{"stages":[{"environment":"staging","soak":"2h",
                                  "allow_alerts":false,"max_burn_rate":2},{"environment":
                                  "production"}],"apps":[names],"paused":false}: the release
@@ -730,7 +733,17 @@ GET    /api/projects/{project}/stale-secrets[?all=true]  env keys of the project
                                  "stale" (count),"apps":[{"id","environment","name","keys":[{"key",
                                  "changed","age_days","estimated","secret","stale"}]}],"groups":
                                  [{"environment","name","keys"}]}; never values; see
-                                 [Stale secrets](/guide/env#stale-secrets)
+                                 [Stale secrets](/guide/env#stale-secrets); with all=true each key
+                                 a rotation rule covers also has "auto_rotate","next_rotation",
+                                 "rotate_skip","rotate_status"
+GET    /api/projects/{project}/secret-rotations  what the project's secrets.auto_rotate rules
+                                 rotate and when: {"project","rules","checked","counts":{due,
+                                 scheduled,skipped,pending_approval,held,failed},"items":[{"app",
+                                 "environment","name","key","rule","every_days","format","changed",
+                                 "estimated","next","due","skip" (why it cannot rotate),"last",
+                                 "status" (rotated|pending_approval|held|failed),"reason",
+                                 "approval"}]}; never values; see
+                                 [Scheduled rotation](/guide/env#scheduled-rotation)
 GET    /api/projects/{project}/idle[?days=1-90]  apps unused over the project's idle_days
                                  (default 14): {"project","days","from","notify","traffic"
                                  and "metrics":{available,reason,covered_days},"currency",
@@ -1658,7 +1671,9 @@ GET    /api/apps/{id}/env/ages  when each key of the app's own env (and its serv
                                  {"max_age_days" (the project's secrets policy; absent: none),
                                  "patterns","keys":[{"key","changed","age_days","estimated"
                                  (no record of a change: at least that old),"secret","stale",
-                                 "credential" (the kind of credential the value looks like)}]};
+                                 "credential" (the kind of credential the value looks like),
+                                 "auto_rotate","next_rotation","rotate_skip","rotate_status" (a
+                                 key a scheduled rotation rule covers)}]};
                                  never values; see [Stale secrets](/guide/env#stale-secrets)
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
                                  "image","build","commit","by" (who saved the change; none for builds

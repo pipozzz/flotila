@@ -24,8 +24,12 @@ resource "flotila_project" "shop" {
   budget = { monthly = 500, environments = { production = 350 } }
   # No terminal into these apps unless it is recorded.
   terminal = { require_recording = true, require_reason = true }
-  # Remind about API keys, tokens and passwords not rotated in 90 days.
-  secrets = { max_age_days = 90 }
+  # Remind about API keys, tokens and passwords not rotated in 90 days;
+  # session secrets get a new generated value every 30 days.
+  secrets = {
+    max_age_days = 90
+    auto_rotate  = [{ patterns = ["SESSION_*"], every_days = 30 }]
+  }
   # Images move to production after a day without alerts in staging.
   pipeline = { stages = [{ environment = "staging", soak = "1d" }, { environment = "production" }] }
   # At most 50 apps, and 500 GB of measured volume sizes (set by a global admin).

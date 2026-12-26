@@ -139,3 +139,18 @@ export function linkCompanions(kind, env) {
   }
   return []
 }
+
+// A key's scheduled rotation (#863, env/ages and stale-secrets fields):
+// a short text for a title, "" when no rule covers it.
+export function rotationNote(k) {
+  if (!k?.auto_rotate) return ''
+  if (k.rotate_skip) return `not rotated on schedule: ${k.rotate_skip}`
+  if (k.rotate_status === 'pending_approval') return 'scheduled rotation waits for an approval'
+  if (k.rotate_status === 'held') return 'scheduled rotation held'
+  if (k.rotate_status === 'failed') return 'scheduled rotation failing (retried hourly)'
+  if (!k.next_rotation) return ''
+  const d = Math.ceil((Date.parse(k.next_rotation) - Date.now()) / 864e5)
+  return d <= 0 ? 'rotates on schedule now' : `rotates on schedule in ${d} day${d === 1 ? '' : 's'}`
+}
+// rotationOn: the key rotates on schedule (a chip's small marker).
+export const rotationOn = (k) => !!(k?.auto_rotate && !k.rotate_skip)

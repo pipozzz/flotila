@@ -21,7 +21,7 @@ func TestSecretAge(t *testing.T) {
 		t.Fatal("x-y accepted")
 	}
 	for _, d := range []int{0, -1, MaxSecretAgeDays + 1} {
-		if (&SecretAge{MaxAgeDays: d}).Validate() == nil {
+		if (&SecretAge{MaxAgeDays: d, Patterns: []string{"X_*"}}).Validate() == nil {
 			t.Fatal(d, "accepted")
 		}
 	}
