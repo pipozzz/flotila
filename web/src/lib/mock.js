@@ -3213,6 +3213,7 @@ const alertKinds = [
   { kind: 'cron_slow', title: 'Cron run slow', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it).' },
   { kind: 'backup_check_failed', title: 'Backup repository check failed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: false, metrics: false, help: 'The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds).' },
   { kind: 'dns_record_failed', title: 'DNS record failed', unit: '', default_threshold: 0, default_for_seconds: 600, scoped: true, metrics: false, help: 'A domain of a project with managed DNS records has A records flotila did not create (it never touches them), or the DNS provider refused a change for longer than the rule\'s time (app is the domain\'s app; resolved when the name is in sync or no longer managed).' },
+  { kind: 'capacity_low', title: 'Pool capacity low', unit: 'percent', default_threshold: 85, default_for_seconds: 900, scoped: false, metrics: false, help: "How much of a node pool's CPU or memory (the higher) its instances reserve, of its ready, eligible nodes; new deploys stop fitting near 100%. A pool an autoscaling group can still grow is left out." },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
@@ -5080,6 +5081,63 @@ const cluster = {
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
   scheduler: { algorithm: 'binpack', memory_oversubscription: mockOversub, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
+// Capacity per pool (Cluster page) from the ready, eligible nodes, with a
+// 30-day trend that grows; the batch pool has only its autoscaling group.
+const capNodes = () => cluster.nodes.filter((n) => n.status === 'ready' && n.eligible && !n.drain)
+function capacityMock() {
+  const pools = new Map()
+  for (const pn of [...cluster.pools, ...groups.map((g) => g.node_pool)]) pools.set(pn, { pool: pn, nodes: 0, cpu: 0, cpu_reserved: 0, memory_mb: 0, memory_reserved_mb: 0, disk_mb: 0, disk_reserved_mb: 0 })
+  for (const n of capNodes()) {
+    const pc = pools.get(n.pool)
+    const disk = 150000, diskUsed = 300 * n.allocs
+    pc.nodes++; pc.cpu += n.cpu; pc.cpu_reserved += n.cpu_used; pc.memory_mb += n.memory_mb; pc.memory_reserved_mb += n.memory_used_mb; pc.disk_mb += disk; pc.disk_reserved_mb += diskUsed
+    const free = { id: n.id, name: n.name, pool: n.pool, cpu: n.cpu - n.cpu_used, memory_mb: n.memory_mb - n.memory_used_mb, disk_mb: disk - diskUsed }
+    if (!pc.largest_free_node || free.memory_mb > pc.largest_free_node.memory_mb) pc.largest_free_node = free
+  }
+  const day = 86400, now = Math.floor(Date.now() / 1000)
+  const trend = (from, to) => Array.from({ length: 121 }, (_, i) => [now - (120 - i) * day / 4, Math.round((from + ((to - from) * i) / 120 + Math.sin(i / 3) * 1.5) * 10) / 10])
+  const out = [...pools.values()].map((pc) => {
+    const pct = (u, t) => (t ? Math.round((1000 * u) / t) / 10 : 0)
+    const g = groups.filter((x) => x.node_pool === pc.pool)
+    const v = { ...pc, cpu_percent: pct(pc.cpu_reserved, pc.cpu), memory_percent: pct(pc.memory_reserved_mb, pc.memory_mb), disk_percent: pct(pc.disk_reserved_mb, pc.disk_mb) }
+    if (g.length) { v.autoscaling_groups = g.map((x) => x.name); const grow = g.find((x) => x.enabled && x.desired < x.max); if (grow) v.grows = grow.name }
+    if (pc.nodes) {
+      v.trend = [{ name: 'cpu', points: trend(v.cpu_percent - 12, v.cpu_percent) }, { name: 'memory', points: trend(v.memory_percent - 18, v.memory_percent) }]
+      if (v.memory_percent > 10) { v.full_in_days = Math.round((100 - v.memory_percent) / (18 / 30)); v.full_of = 'memory' }
+    }
+    return v
+  })
+  return { pools: out.sort((a, b) => (a.pool === 'default' ? -1 : b.pool === 'default' ? 1 : a.pool.localeCompare(b.pool))), low_percent: 85 }
+}
+// The capacity check of the app form: instances placed greedily on the
+// free memory of the pool's ready nodes.
+function fitMock(a) {
+  const free = capNodes().map((n) => ({ name: n.name, pool: n.pool, cpu: n.cpu - n.cpu_used, memory_mb: n.memory_mb - n.memory_used_mb }))
+  const groupsOut = (a?.services ?? []).filter((sv) => (sv.count ?? 1) > 0).map((sv) => {
+    const pool = sv.placement?.pool || 'default', cpu = sv.cpu || 100, mem = sv.memory_mb || 256, count = sv.count ?? 1
+    const ns = free.filter((n) => n.pool === pool)
+    const largest = ns.reduce((b, n) => (!b || n.memory_mb > b.memory_mb ? n : b), null)
+    let placed = 0
+    for (let i = 0; i < count; i++) {
+      const n = ns.filter((x) => x.cpu >= cpu && x.memory_mb >= mem).sort((x, y) => y.memory_mb - x.memory_mb)[0]
+      if (!n) continue
+      n.cpu -= cpu; n.memory_mb -= mem; placed++
+    }
+    const g = { service: sv.name, pool, count, placed, cpu, memory_mb: mem, disk_mb: 300 }
+    if (placed < count) {
+      const gib = (mb) => (mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GiB` : `${mb} MiB`)
+      g.largest_free_node = largest
+      g.message = largest
+        ? `service ${sv.name}: ${count - placed} of ${count} instances do not fit in pool ${pool} (each ${cpu} MHz CPU, ${gib(mem)} memory, 300 MiB disk): needs ${gib((count - placed) * mem)} more memory; the largest free node (${largest.name}) has ${largest.cpu} MHz CPU, ${gib(largest.memory_mb)} memory free`
+        : `service ${sv.name}: no ready, eligible node in pool ${pool}`
+      const grow = groups.find((x) => x.node_pool === pool && x.enabled && x.desired < x.max)
+      if (grow) { g.grows = grow.name; g.message += `; autoscaling group ${grow.name} adds nodes` }
+    }
+    return g
+  })
+  const warnings = groupsOut.filter((g) => g.placed < g.count && !g.grows).map((g) => `capacity: ${g.message}`)
+  return { fits: groupsOut.every((g) => g.placed >= g.count), groups: groupsOut, warnings, deny: [] }
+}
 // Node meta: the agents' configuration (static) and what was set through
 // the node meta API (dynamic; null hides a configuration key), like Nomad.
 // Network isolation (Cluster page): audit with one old cross-project link,
@@ -5579,6 +5637,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return { ...rec, apps: 0 }
   }
   if (p === '/api/cluster') { tickUpgrade(); tickNodeMaint(); return structuredClone(cluster) }
+  if (p === '/api/cluster/capacity') return capacityMock()
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/fit$/)) && method === 'POST') return fitMock(body)
   if (p === '/api/cluster/maintenance') { tickNodeMaint(); return structuredClone(nodeMaint).sort((a, b) => a.start.localeCompare(b.start)) }
   if ((m = p.match(/^\/api\/cluster\/maintenance\/([^/]+)(\/end)?$/))) {
     const i = nodeMaint.findIndex((w) => w.id === decodeURIComponent(m[1]))

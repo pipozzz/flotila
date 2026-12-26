@@ -375,6 +375,12 @@ GET    /api/health/checks        platform health checks (admin; ?refresh=true, e
                                  {"checked","status":"ok|warn|fail" (the worst),"counts",
                                  "checks":[{"id","category","title","status","finding","hint",
                                  "docs","items"}]}; see [Health checks](/guide/cluster#health-checks)
+GET    /api/cluster/capacity     per node pool (admin; ?trend=false, ?refresh=true): {"pools":[{"pool",
+                                 "nodes","cpu","cpu_reserved","memory_mb","memory_reserved_mb",
+                                 "disk_mb","disk_reserved_mb","cpu_percent","memory_percent",
+                                 "disk_percent","largest_free_node","autoscaling_groups","grows",
+                                 "trend":[{"name":"cpu|memory","points"}],"full_in_days","full_of"}],
+                                 "low_percent"}; see [Capacity](/guide/cluster#capacity)
 GET    /api/cluster/metrics?range=1h  as the app history: node_cpu, node_memory,
                                  node_disk (percent, a series per node), edge_requests,
                                  edge_traffic (admin)
@@ -1401,6 +1407,13 @@ GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that jo
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
                                  "service","task" (a sidecar, init or post_stop task that
                                  failed),"reason","hint","logs"}
+POST   /api/apps/{id}/fit    the app as for PUT (deployer): whether its instances fit the free
+                                 resources of their pools' ready, eligible nodes, nothing saved:
+                                 {"fits","groups":[{"service","pool","count","placed","cpu",
+                                 "memory_mb","disk_mb","gpus","short_cpu","short_memory_mb",
+                                 "short_disk_mb","largest_free_node","grows","message"}],
+                                 "warnings","deny"}; PUT/PATCH (and plans, database saves) give
+                                 the same as "capacity: …" warnings; see [Capacity](/guide/cluster#capacity)
 GET    /api/apps/{id}/progress  the latest deploy as steps for the app page's progress panel:
                                  {"status":"none|running|waiting|succeeded|failed","active","key",
                                  "version","image","started","finished","steps":[{"key":

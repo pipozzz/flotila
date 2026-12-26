@@ -272,6 +272,19 @@ shows the change: **Restore** registers flotila's version again,
 flotila](/guide/hardening#jobs-changed-outside-flotila)). Find out who
 holds a Nomad token that can do this.
 
+## Pool capacity low {#capacity-low}
+
+A node pool's instances reserve most of its CPU or memory: new deploys and
+bigger reservations stop fitting ([capacity](/guide/cluster#capacity)).
+
+- The Cluster page's **Capacity** card shows the pool, its largest free
+  node and how fast it fills.
+- Add a node to the pool ([add a node](/guide/cluster#add-a-node)) or an
+  [autoscaling group](/guide/autoscaling) for it.
+- Lower reservations that are higher than the use
+  ([right-sizing](/guide/rightsizing)), pause idle apps
+  ([idle apps](/guide/costs#idle-apps)).
+
 ## Log lines {#log-match}
 
 A [log rule](/guide/notifications#log-rules) counted matching lines. The

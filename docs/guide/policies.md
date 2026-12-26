@@ -33,6 +33,7 @@ There are two lists:
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
 | `licenses` | `allow` and/or `deny` lists of SPDX license identifiers for the packages in an app's image, from its [SBOM](/guide/scanning#licenses); see [Licenses](#licenses) |
 | `node_pools` | the [node pools](/guide/placement) the project's services, one-off jobs and databases may run in: names or globs (`*`, `?`), `{project}` for the project's name; see [Node pools](#node-pools) |
+| `capacity` | the instances of a saved app or database fit the free resources of their node pools' ready nodes (a pool an autoscaling group can grow passes); without the rule this is only a warning; see [Capacity](/guide/cluster#capacity) |
 | `container` | [container hardening](/guide/concepts#hardening) of every service and sidecar: `non_root`, `read_only`, `no_new_privileges`, `cap_drop_all`; see [Container hardening](#container-hardening) |
 
 A policy needs at least one rule. Apps and databases are checked as they

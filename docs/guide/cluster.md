@@ -16,6 +16,9 @@
   how many servers a majority needs and how many failures the cluster
   survives.
 - **Health**: the platform checks below, problems first.
+- **Capacity**: per node pool, what the instances reserve and what is
+  free, the node with the most room, a 30-day trend and when the pool is
+  full at that growth ([below](#capacity)).
 - **Control plane**: the replica's own request rate, errors, busiest
   routes and background loops ([below](#control-plane-metrics)).
 
@@ -37,6 +40,7 @@ and says what to do about each:
 | Backups | a database without backups, or none succeeded in 48 h on a daily schedule | no [backup repository](/guide/database-backups#the-backup-repository) is configured, the last run failed, the last [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) or the last test of the repository failed |
 | Raft snapshots | the snapshot job is not installed (with a backup repository), stopped, or stores snapshots [unencrypted](/guide/disaster-recovery#the-snapshot-key) | |
 | Restore drills | none run (once a database exists), or the last older than 45 days | the last drill failed |
+| Pool capacity | a node pool's instances reserve 85% of its CPU or memory ([capacity](#capacity)) | 95% |
 | Volume disk space | a disk with volumes 85% full or full within 14 days at the volumes' growth, measuring failed on a node, or no measurement in 3 hours | 95% full, or full within 3 days ([volume usage](/guide/volumes)) |
 | Transaction ID wraparound | a postgres database past 50% of the way to wraparound ([maintenance](/guide/database-insights#maintenance)) | past 75% |
 | Components | degraded, or older than this release | down |
@@ -66,6 +70,64 @@ Every hour one replica runs the checks and records them; a check that
 turns to fail sends `health_check_failed` to the
 [notification channels](/guide/notifications) that subscribe to it (at
 most once a day per check).
+
+## Capacity
+
+Nomad places an instance only on a node with enough free CPU, memory and
+disk in the service's [node pool](/guide/placement). A deploy that does
+not fit would otherwise fail minutes later, and
+[explain](/guide/concepts#why-a-deploy-failed) would tell you why after
+the fact. flotila checks before:
+
+- **Every save** of an app or database (the form, the API, `flotila
+  apply` plans) places its instances on the free resources of the ready,
+  eligible nodes of their pools: each instance (with its sidecars, GPUs
+  and ephemeral disk) on the node with the most free memory that has room,
+  the largest first. The app's own running instances are given back first,
+  since the new version replaces them (a [canary or
+  blue-green](/guide/canary) service keeps them while the new ones start);
+  a service or database server with volumes stays on its node. What does
+  not fit comes back as a warning, and the save goes through:
+
+  ```
+  capacity: service web: 2 of 3 instances do not fit in pool default
+  (each 500 MHz CPU, 1 GiB memory, 300 MiB disk): needs 2 GiB more
+  memory; the largest free node (fsn1-2) has 3200 MHz CPU, 512 MiB
+  memory, 120 GiB disk free
+  ```
+
+- **The app form** checks while you edit (`POST /api/apps/{id}/fit`,
+  nothing saved) and says *May not fit the cluster* next to Save, with
+  the details a click away.
+- **A pool with an autoscaling group** that can still add a node
+  ([autoscaling](/guide/autoscaling)) reports that it will grow instead of
+  warning. A group bound to its volumes' node cannot move to a new node
+  and still warns.
+- **A guardrail policy** with `capacity: true`
+  ([policies](/guide/policies)) refuses a save that does not fit (422) in
+  the environments it covers; with `mode: warn` it stays a warning.
+
+The nodes and what their instances reserve are read once and cached for
+30 seconds; a check that finds no room reads them again before it warns.
+When Nomad cannot be read the check is skipped: it never blocks a save on
+its own. Spread, affinities and Nomad's own bin packing may place
+instances differently, but an instance that fits nowhere here cannot be
+placed there either.
+
+The **Capacity** card on the Cluster page (`GET /api/cluster/capacity`)
+shows each pool: CPU, memory and disk reserved of its ready, eligible
+nodes, the node with the most free memory, its autoscaling groups, and a
+30-day trend of the reserved memory from the
+[metrics history](/guide/ui#metrics-history) (the Prometheus of app autoscaling).
+"Memory full in ~N days" is a straight line through that trend reaching
+100%; nothing is shown while the pool is not growing or has less than two
+days of history.
+
+The `capacity_low` [alert](/guide/notifications#alerts) fires when a
+pool's instances reserve 85% or more of its CPU or memory for 15 minutes
+(a rule changes the threshold), and the **Pool capacity** health check
+warns at 85% and fails at 95%. Pools an autoscaling group can still grow
+are left out of both.
 
 ## Control plane metrics
 

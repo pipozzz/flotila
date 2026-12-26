@@ -341,5 +341,8 @@ func readOnlyAllowed(r *http.Request) bool {
 	case "/api/plan", "/api/system/restore", "/api/logout", "/api/import/compose", "/api/import/heroku", "/api/import/render", "/api/import/kubernetes", "/api/import/dotenv", "/api/seal", "/api/as-code":
 		return true
 	}
+	if r.Pattern == "POST /api/apps/{name}/fit" { // a capacity check (capacity.go)
+		return true
+	}
 	return isDryRun(r) // only routes whose handlers honour it (dryrun.go)
 }

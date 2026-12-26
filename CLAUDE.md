@@ -2039,6 +2039,24 @@ stderr when new (checked hourly, repeated daily, per server+token, stamp in the 
 `FLOTILA_NO_ANNOUNCEMENTS`), `flotila announcements`;
 `server/announcements.go`, `store/announcements.go`,
 `cmd/flotila/announce.go`, docs/guide/ui.md#announcements).
+capacity check before deploys (#793: `app.Fit` places a save's task
+groups (`AppDemands`: count × GroupCPU/GroupMemoryMB, `disk_mb`, GPUs;
+`DBDemands`: members + pooler) on the free resources of ready, eligible
+nodes per pool, largest first, each on the node with the most free
+memory, preferred pool then default; the server's snapshot (one node and
+one allocation list over all namespaces, cached 30 s, re-read before a
+warning) gives back the job's own allocations except canary/blue-green
+groups, groups with volumes stay on their nodes; misfits are `capacity:`
+warnings in putApp/putDB/plans and the dry run, a pool with an enabled
+autoscaling group below max `grows` instead, a guardrail policy's
+`capacity: true` refuses (422); `POST /api/apps/{id}/fit` for the form
+(`FitCheck.svelte`, read-only allowed, not audited); `GET
+/api/cluster/capacity` per pool with largest free node, 30-day trend of
+`nomad_client_(un)allocated_*` by `node_pool` and `app.FullInDays`;
+`capacity_low` alert (85%) and health check `capacity` skip growable
+pools; Capacity card on the Cluster page, policy form toggle, Terraform
+`policies.capacity`; `app/capacity.go`, `server/capacity.go`,
+`ClusterCapacity.svelte`, docs/guide/cluster.md#capacity).
 
 What is planned next: the open GitHub issues.
 

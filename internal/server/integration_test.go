@@ -25768,6 +25768,60 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(404, "DELETE", "/api/announcements/"+allID, nil)
 	})
 
+	run("capacity", func(t *testing.T) {
+		// Capacity check before deploys (#793): the Cluster page's pools,
+		// the form's fit check and the save's warning for instances no
+		// node has room for. The dev agent is one node whose free room
+		// depends on the earlier steps: only the impossible is asserted.
+		root.t = t
+		const pr = "itcap"
+		id := pr + "--prod--big"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		capv := root.must(200, "GET", "/api/cluster/capacity?refresh=true&trend=false", nil)
+		var def any
+		for _, p := range get(capv, "pools").([]any) {
+			if get(p, "pool") == "default" {
+				def = p
+			}
+		}
+		if def == nil || get(def, "nodes").(float64) < 1 || get(def, "cpu").(float64) <= 0 || get(def, "memory_mb").(float64) <= 0 || get(def, "largest_free_node") == nil {
+			t.Fatalf("capacity: %v", capv)
+		}
+		huge := map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "web", "count": 2, "cpu": 100, "memory_mb": 400000, "command": []string{"sleep", "3600"}}}}
+		fit := root.must(200, "POST", "/api/apps/"+id+"/fit", huge)
+		g := get(fit, "groups").([]any)
+		if get(fit, "fits") != false || len(g) != 1 || get(g[0], "placed").(float64) != 0 || !strings.Contains(fmt.Sprint(get(fit, "warnings")), "capacity: service web: 2 of 2 instances do not fit in pool default") {
+			t.Fatalf("fit of 2 x 390 GiB: %v", fit)
+		}
+		small := map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 20, "memory_mb": 16, "command": []string{"sleep", "3600"}}}}
+		fit = root.must(200, "POST", "/api/apps/"+id+"/fit", small)
+		if len(get(fit, "groups").([]any)) != 1 {
+			t.Fatalf("fit of a small one: %v", fit)
+		}
+		t.Logf("a 16 MiB instance fits: %v", get(fit, "fits"))
+		// A save (here its dry run) warns and is not refused.
+		rev := root.must(200, "PUT", "/api/apps/"+id+"?dry_run=true", huge)
+		if !strings.Contains(fmt.Sprint(get(rev, "warnings")), "capacity: service web") {
+			t.Fatalf("dry run warnings: %v", rev)
+		}
+		// A capacity policy refuses it.
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "policies": []any{map[string]any{"name": "fit", "capacity": true}}})
+		if code, body := root.call("PUT", "/api/apps/"+id+"?dry_run=true", huge); code != 422 || !strings.Contains(fmt.Sprint(body), "fit: capacity:") {
+			t.Fatalf("policy: %d %v", code, body)
+		}
+		checks := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
+		found := false
+		for _, c := range get(checks, "checks").([]any) {
+			found = found || get(c, "id") == "capacity"
+		}
+		if !found {
+			t.Fatalf("no capacity health check: %v", checks)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

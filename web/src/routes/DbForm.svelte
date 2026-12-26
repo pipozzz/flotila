@@ -298,7 +298,7 @@
       draft.clear()
       toast(editing ? 'Saved' : res?.approval ? 'Waiting for approval: the database is created once it is approved' : 'Creating database…')
       if (res?.warning) toast(res.warning, 'bad', 8000)
-      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
+      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       // The record exists now (it need not run yet): link the chosen apps,
       // one PATCH each through the normal gated route.
       if (!editing && linkChosen.length) {

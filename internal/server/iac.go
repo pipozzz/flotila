@@ -783,7 +783,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 					return nil, fmt.Errorf("database %s/%s: kind cannot change (%s → %s)", e, n, cur.Kind, want.Kind)
 				}
 				if f := diff(canonDB(cur), canonDB(&want)); len(f) > 0 {
-					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(dbViolations(policies, &want))})
+					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(s.planDBViolations(policies, &want))})
 					if slices.ContainsFunc(f, func(x string) bool { return strings.HasPrefix(x, "params.") }) {
 						pl.Notes = append(pl.Notes, "database "+dbID+": changing params restarts it (a few seconds without connections)")
 					}
@@ -792,7 +792,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				if _, ok := appAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("database %s/%s: an app has this name", e, n)
 				}
-				pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "create", body: body, Policy: violations(dbViolations(policies, &want))})
+				pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "create", body: body, Policy: violations(s.planDBViolations(policies, &want))})
 			}
 		}
 	}
