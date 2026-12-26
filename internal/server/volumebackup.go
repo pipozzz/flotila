@@ -110,6 +110,7 @@ func (s *Server) restoreVolumes(w http.ResponseWriter, r *http.Request, a *app.A
 		undo(err, 502)
 		return
 	}
+	s.resetBackupStats(a.ID, "restore")
 	slog.Info("volume restore started", "app", a.ID, "service", sv.Name, "snapshot", body.Snapshot, "restore", restoreID)
 	writeJSON(w, map[string]string{"name": a.ID, "restore_id": restoreID, "service": sv.Name})
 }

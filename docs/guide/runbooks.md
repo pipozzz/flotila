@@ -254,6 +254,22 @@ found errors: backups in it may not restore.
   repository](/guide/database-backups#backup-retention-and-a-second-repository)
   keeps copies elsewhere.
 
+## Backup anomaly {#backup-anomaly}
+
+A database's or app's newest backup is much smaller or slower than usual,
+or the last backups failed ([backup anomalies](/guide/database-backups#backup-anomalies)).
+
+- Smaller: check the data now (row counts in the SQL console, the app's
+  own view). Lost data or a backup of the wrong database: restore from a
+  snapshot before the drop, and [pin](/guide/database-backups#pinned-backups)
+  it so retention keeps it while you look.
+- An expected drop (a cleanup, a purge): the next normal backups resolve
+  it; a restore, refresh or import starts the comparison afresh by itself.
+- Slower: the repository's storage or network, a busy database, grown
+  data; the backup job's log is on the Backups tab.
+- Failing: the job's log; the repository's credentials or space are the
+  usual cause.
+
 ## DNS record failed {#dns-record-failed}
 
 A domain with [managed DNS records](/guide/domains#managed-dns-records) has

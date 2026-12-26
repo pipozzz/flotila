@@ -35,6 +35,9 @@ export const markerKinds = {
   refresh: { label: 'Refreshed', color: 'var(--accent)' },
   restore: { label: 'Restored', color: 'var(--warn)' },
   failover: { label: 'Failover', color: 'var(--warn)' },
+  import: { label: 'Imported', color: 'var(--warn)' },
+  anomaly: { label: 'Backup anomaly', color: 'var(--bad)' },
+  backup_failed: { label: 'Backup failed', color: 'var(--bad)' },
 }
 export const markerStyle = (kind) => markerKinds[kind] ?? { label: kind, color: 'var(--muted)' }
 

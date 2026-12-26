@@ -60,6 +60,7 @@ resource "flotila_project" "shop" {
 
 - `access` (Attributes) Just-in-time access: users who see the project ask for deployer or admin here for up to max_hours with a reason; an admin of the project (or the approvers team) approves and the role ends by itself. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--access))
 - `archived` (Boolean) Archive the project: every app is paused (cron suspended), databases stop after a final backup (volumes and backups stay) and the project turns read-only until it is unarchived; false unarchives it (databases first, then the apps the archive paused). While it stays archived the other attributes are not written (the project is read-only). Omitted leaves it as it is. Needs the admin role in the project.
+- `backup_anomaly` (Attributes) Thresholds of the backup_anomaly alert for the project's databases and apps (a database's backup.anomaly_* win): a backup much smaller or slower than the median of the 7 before it, or failing several times in a row. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--backup_anomaly))
 - `budget` (Attributes) Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--budget))
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
@@ -91,6 +92,17 @@ Optional:
 - `approvers` (String) A team whose members approve, next to the project's admins.
 - `break_glass` (Boolean) A request may approve itself (notified as access_break_glass).
 - `credentials` (Boolean) Temporary database credentials in the project need an elevation in force and end with it.
+
+
+<a id="nestedatt--backup_anomaly"></a>
+### Nested Schema for `backup_anomaly`
+
+Optional:
+
+- `failures` (Number) Failed backups in a row (1-100, default 3).
+- `off` (Boolean) Turn the alert off for the project.
+- `shrink_percent` (Number) Percent smaller than the median (1-99, default 50).
+- `slow_factor` (Number) Times the median duration (2-100, default 3).
 
 
 <a id="nestedatt--budget"></a>

@@ -68,6 +68,8 @@
   let keep = $state(14)
   let keepWeekly = $state(0)
   let keepMonthly = $state(0)
+  // backup.anomaly (#825): '' = the project's threshold
+  let anom = $state({ off: false, shrink: '', slow: '', failures: '' })
   let copyOn = $state(false)
   let copyRepo = $state(null) // the cluster's second repository (admins see it)
   api.backupCopy().then((c) => (copyRepo = c)).catch(() => {})
@@ -206,6 +208,7 @@
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       keepWeekly = db.backup?.keep_weekly ?? 0; keepMonthly = db.backup?.keep_monthly ?? 0; copyOn = !!db.backup?.copy
+      { const a = db.backup?.anomaly ?? {}; anom = { off: !!a.off, shrink: a.shrink_percent || '', slow: a.slow_factor || '', failures: a.failures || '' } }
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       dbOpen = Object.fromEntries(Object.keys(dbOpen).map((g) => [g, dbSet(g).length > 0]))
       loading = false
@@ -278,6 +281,10 @@
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(+keepWeekly ? { keep_weekly: +keepWeekly } : {}), ...(+keepMonthly ? { keep_monthly: +keepMonthly } : {}), ...(copyOn ? { copy: true } : {}), ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
+    if (b.backup) {
+      const a = { ...(anom.off ? { off: true } : {}), ...(+anom.shrink ? { shrink_percent: +anom.shrink } : {}), ...(+anom.slow ? { slow_factor: +anom.slow } : {}), ...(+anom.failures ? { failures: +anom.failures } : {}) }
+      if (Object.keys(a).length) b.backup.anomaly = a
+    }
     return b
   }
 
@@ -340,7 +347,7 @@
   function dbSet(g) {
     const out = []
     const add = (on, l) => { if (on) out.push(l) }
-    if (g === 'retention') { add(+keepWeekly, 'weekly'); add(+keepMonthly, 'monthly'); add(copyOn, 'copy'); add(kind === 'postgres' && pitr, 'point-in-time recovery') }
+    if (g === 'retention') { add(+keepWeekly, 'weekly'); add(+keepMonthly, 'monthly'); add(copyOn, 'copy'); add(kind === 'postgres' && pitr, 'point-in-time recovery'); add(anom.off || +anom.shrink || +anom.slow || +anom.failures, 'anomaly thresholds') }
     else if (g === 'extensions' && kind === 'postgres') { add(ext, extOf(ext)?.label ?? ext); add(pgExt.length, `${pgExt.length} in the database`) }
     else if (g === 'replicas') { add(replicaKind && replicas, `${plural(replicas, 'replica')}`); add(kind === 'postgres' && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
     else if (g === 'config') {
@@ -395,10 +402,10 @@
   // secret values (flotila generates the passwords).
   const draft = useDraft({
     form: 'db', id: id ?? `new:${where.project}/${where.environment}`, etag: () => etag, ready: () => !loading && !loadError,
-    snapshot: () => ({ name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop }),
+    snapshot: () => ({ name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, anom, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop }),
     restore: (d) => {
-      const cur = { name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop }
-      ;({ name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop } = { ...cur, ...d })
+      const cur = { name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, anom, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop }
+      ;({ name, kind, linkPicks, version, memory, cpu, backupOn, schedule, keep, keepWeekly, keepMonthly, anom, copyOn, pitr, drillOn, drillSchedule, drillCheck, ext, pgExt, replicas, failoverOn, failoverAfter, poolOn, poolMode, poolSize, poolClients, pool, poolPrefer, insights, maxmemory, maxPolicy, slowms, params, maintOn, maintSchedule, updMinor, updCron, updDuration, updTz, rotateOn, rotateEvery, masking, refreshOn, refreshFrom, refreshSchedule, refreshMask, refreshStop } = { ...cur, ...d })
       if (editing) { name = cur.name; kind = cur.kind } // fixed once created
     },
   })
@@ -532,6 +539,16 @@
               </div>
               <Toggle id="d-copy" bind:checked={copyOn} label="Copy to the second repository" disabled={copyRepo && !copyRepo.configured && !copyOn} />
             </div>
+          <fieldset class="border-t border-line pt-5 sm:col-span-2">
+            <legend class="text-[13.5px] font-medium">Backup anomaly alert</legend>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Alerts when a backup is much smaller or slower than the median of the 7 before it, or keeps failing. Empty: the project's threshold (50%, 3×, 3 by default).</p>
+            <div class="mt-2 flex flex-wrap items-end gap-3">
+              <label class="grid gap-1 text-[12px] text-muted" for="d-an-shrink">Smaller by (%)<input id="d-an-shrink" type="number" min="1" max="99" class="input h-9 w-24" bind:value={anom.shrink} placeholder="project" disabled={anom.off} /></label>
+              <label class="grid gap-1 text-[12px] text-muted" for="d-an-slow">Slower by (×)<input id="d-an-slow" type="number" min="2" max="100" class="input h-9 w-24" bind:value={anom.slow} placeholder="project" disabled={anom.off} /></label>
+              <label class="grid gap-1 text-[12px] text-muted" for="d-an-fail">Failures in a row<input id="d-an-fail" type="number" min="1" max="100" class="input h-9 w-24" bind:value={anom.failures} placeholder="project" disabled={anom.off} /></label>
+              <label class="flex h-9 items-center gap-2 text-[13px]"><input id="d-an-off" type="checkbox" bind:checked={anom.off} />Off for this database</label>
+            </div>
+          </fieldset>
           {#if kind === 'postgres'}
             <div class="flex items-start justify-between gap-4 border-t border-line pt-5 sm:col-span-2">
               <div>

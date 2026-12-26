@@ -419,6 +419,7 @@ func (s *Server) importStep(d *app.Database, run *store.ImportRun, now time.Time
 			return "", ""
 		}
 		run.Status, run.Reason = "importing", ""
+		s.resetBackupStats(d.ID, "import")
 		slog.Info("db import: importing", "db", d.ID, "source", run.Source)
 		return "", ""
 	case "importing":

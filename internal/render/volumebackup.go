@@ -55,7 +55,7 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		// Groups run at the same time: the first run's init may race
 		// (retried), prunes wait for each other's lock.
 		script := fmt.Sprintf(`set -e; restic cat config >/dev/null 2>&1 || restic init || restic cat config >/dev/null; `+
-			`restic backup --host flotila %[1]s --tag "`+NodeTag+`$NODE" /data/%[2]s; `+
+			StatsBackup(`--host flotila %[1]s --tag "`+NodeTag+`$NODE" /data/%[2]s`)+
 			`restic forget --retry-lock 10m --host flotila %[1]s --keep-daily %[3]d `+KeepPinned+` --prune`, tags, svc, b.KeepDaily)
 		t := api.NewTask("restic", "docker").
 			SetConfig("image", resticImage).

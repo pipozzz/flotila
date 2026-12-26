@@ -25,6 +25,8 @@ type BackupPolicy struct {
 	// MaxPinned: pinned snapshots per database or app and repository
 	// (0: DefaultMaxPinned).
 	MaxPinned int `json:"max_pinned,omitempty"`
+	// Anomaly: thresholds of the backup_anomaly alert (backupanomaly.go).
+	Anomaly *BackupAnomaly `json:"anomaly,omitempty"`
 }
 
 // Validate checks the limit.
@@ -35,7 +37,7 @@ func (b *BackupPolicy) Validate() error {
 	if b.MaxPinned < 0 || b.MaxPinned > MaxPinnedLimit {
 		return fmt.Errorf("backups: max_pinned must be 0-%d (0: %d)", MaxPinnedLimit, DefaultMaxPinned)
 	}
-	return nil
+	return b.Anomaly.Validate("backups.anomaly")
 }
 
 // MaxPinned is how many pinned snapshots the project allows per database

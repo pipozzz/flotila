@@ -2200,6 +2200,7 @@ POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id"}; bo
                                  "note"}: its snapshots are pinned when it ends → {"eval_id","job",
                                  "pin"} (409 at the project's limit)
 GET    /api/apps/{id}/backups/pins  as for databases, below
+GET    /api/apps/{id}/backups/stats  as for databases, below (the project's thresholds)
 POST   /api/apps/{id}/backups/{snapshot}/pin  as for databases, below
 DELETE /api/apps/{id}/backups/{snapshot}/pin  as for databases, below
 POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the service, restores
@@ -2461,6 +2462,15 @@ GET    /api/dbs/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapsho
                                  project's limit per repository),"error" (why the last pinned
                                  backup pinned nothing)}; see [Pinned
                                  backups](/guide/database-backups#pinned-backups)
+GET    /api/dbs/{id}/backups/stats  backup run statistics (viewer): {"runs":[{"job","at",
+                                 "status":"succeeded"|"failed","seconds","size","added",
+                                 "files","stats" (the sizes were read)}] (oldest first, last
+                                 60),"thresholds":{"off","shrink_percent","slow_factor",
+                                 "failures"} (in force: the database's over the project's),
+                                 "findings":[{"kind":"shrink"|"slow"|"failing","job",
+                                 "message"}],"reset","reset_reason" (the restore, refresh or
+                                 import after which runs are judged afresh); see [Backup
+                                 anomalies](/guide/database-backups#backup-anomalies)
 GET    /api/dbs/{id}/backups/status  backups at a glance (viewer, no restic run):
                                  {"kind","supported" (false: a kind without backups),
                                  "schedule","retention":{"daily","weekly","monthly"},"copy",

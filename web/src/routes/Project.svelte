@@ -36,6 +36,7 @@
   import AccessPolicy from '../components/AccessPolicy.svelte'
   import TerminalPolicy from '../components/TerminalPolicy.svelte'
   import BackupPinPolicy from '../components/BackupPinPolicy.svelte'
+  import BackupAnomalyPolicy from '../components/BackupAnomalyPolicy.svelte'
   import Trash from '../components/Trash.svelte'
   import ArchiveProject from '../components/ArchiveProject.svelte'
   import ArchivedBanner from '../components/ArchivedBanner.svelte'
@@ -412,6 +413,9 @@
         </div>
         <div id="ps-pinned-backups" class="scroll-mt-16">
           <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
+        </div>
+        <div id="ps-backup-anomalies" class="scroll-mt-16">
+          <BackupAnomalyPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
         </div>
       {:else if sec.id === 'domains'}
         <div id="ps-domains" class="scroll-mt-16">

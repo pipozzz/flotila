@@ -118,6 +118,53 @@ snapshots in either repository, and a restore can come from either
 {"snapshot": "…", "repo": "copy"}`). Point-in-time recovery and restore
 drills use the first repository.
 
+## Backup anomalies
+
+A backup that succeeds but is suddenly 90% smaller usually means lost data
+or the wrong database, and it ages out the good backups while nobody
+notices. flotila records each run of a database's or app's backup job
+(within a minute of its end, in `flotila/backup-stats/<id>`, the last 60
+runs): its status, how long it took, and from restic's summary of the
+snapshot its size (the bytes it holds), the data it added to the repository
+and its file count. A volume backup adds up its services' snapshots; the
+second repository's copy is not counted.
+
+The `backup_anomaly` [alert](/guide/notifications#alerts) compares the
+newest successful backup with the median of the 7 successful ones before
+it:
+
+| Finding | When | Threshold (default) |
+| --- | --- | --- |
+| shrink | the backup is that many percent smaller than the median | `shrink_percent` (50) |
+| slow | it took that many times the median duration (a backup under a minute never counts) | `slow_factor` (3) |
+| failing | the last backups failed, that many in a row | `failures` (3) |
+
+Size and duration are judged only with at least 3 earlier successful runs:
+not for a new database's first backups, and not across a restore, a
+[refresh](#refresh-from-another-database) or an
+[import](#importing-an-external-database), which change the data on
+purpose (the runs before one are no baseline; failures still count). Each
+finding is one alert, resolved by the next backup that is normal again.
+
+Set the thresholds for a project's databases and apps under **Project
+settings → General → Backup anomalies** (`backups.anomaly` of the project),
+and per database in its form's **Retention and recovery** group
+(`backup.anomaly`, each value wins over the project's; `off: true` turns
+the alert off):
+
+```json
+"backup": {"schedule": "0 3 * * *", "keep_daily": 14, "anomaly": {"shrink_percent": 30, "failures": 1}}
+```
+
+The **Backups** tab charts each run's size and duration with the anomaly,
+failed runs and the last restore marked, and a banner while an anomaly
+fires; `GET /api/dbs/{id}/backups/stats` (`/api/apps/{id}/...` for an app)
+answers the runs, the thresholds in force and the findings. The `backups`
+[health check](/guide/cluster#health-checks) warns about a firing anomaly.
+A backup job registered before this feature prints no summary: its runs
+are recorded without sizes until the job is registered again (each upgrade
+re-renders the backup jobs, see [upgrading](/guide/upgrading)).
+
 ## Pinned backups
 
 Retention deletes old snapshots; a **pinned** snapshot stays until someone

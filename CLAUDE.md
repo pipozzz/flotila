@@ -2174,6 +2174,24 @@ digest line "New errors"; `GET /api/apps/{id}/errors[/{group}]` (scope logs),
 `AppErrors.svelte` (hidden without `features.logs`), `flotila errors`, MCP
 `app_errors`; `server/errors.go`, `store/errorgroups.go`,
 docs/guide/logs.md#error-tracking).
+backup anomalies (#825: backups print restic's `--json` summary after
+`render.BackupStatsMark` (`render.StatsBackup`, primary repository only);
+a loop every minute under a lease records each finished run of a backup
+job (status, duration from task states, size/added/files summed over the
+allocations' log tails) in `flotila/backup-stats/<id>` (last 60);
+`app.JudgeBackups`: the newest successful run against the median of up to
+7 before it (at least 3, only runs after `reset`): `shrink_percent` (50),
+`slow_factor` (3, runs under a minute never slow), `failures` in a row (3);
+thresholds in the project's `backups.anomaly` with a database's
+`backup.anomaly` over them (`app.EffectiveAnomaly`); restores, refreshes,
+imports and volume fills reset the baseline (`resetBackupStats`);
+`backup_anomaly` alert per owner and finding, `backups` health check warns;
+`GET /api/{dbs,apps}/{id}/backups/stats`; Backup history card with charts
+and markers + banner on the Backups tab, project settings card, DbForm
+fields, flotila.yaml project `backups`, Terraform `backup.anomaly_*` and
+`flotila_project.backup_anomaly`; `app/backupanomaly.go`,
+`store/backupstats.go`, `server/backupstats.go`, `BackupStats.svelte`,
+`BackupAnomalyPolicy.svelte`, docs/guide/database-backups.md#backup-anomalies).
 
 What is planned next: the open GitHub issues.
 

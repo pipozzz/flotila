@@ -159,6 +159,7 @@ func main() {
 	go srv.NetworkIsolation(ctx, 5*time.Second)
 	go srv.ScheduledDeploys(ctx, 30*time.Second)
 	go srv.CronRunsRecord(ctx, 30*time.Second)
+	go srv.BackupStatsRecord(ctx, time.Minute)
 	go srv.AutoscaleQueues(ctx, 20*time.Second)
 	go srv.Digests(ctx, time.Minute)
 	go srv.CostReports(ctx, 10*time.Minute)

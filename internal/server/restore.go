@@ -209,6 +209,7 @@ func (s *Server) beginRestore(name, snapshot string, secrets map[string]string, 
 		return "", 502, err
 	}
 	slog.Info("restore started", "name", name, "snapshot", snapshot, "restore", id)
+	s.resetBackupStats(name, "restore") // the data changed: earlier backups are no baseline
 	return id, 200, nil
 }
 

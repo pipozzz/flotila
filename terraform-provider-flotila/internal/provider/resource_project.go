@@ -265,6 +265,15 @@ type apiLogExclusion struct {
 	Note        string `json:"note,omitempty"`
 }
 
+// backupAnomalyModel: the project's backups.anomaly (thresholds of the
+// backup_anomaly alert).
+type backupAnomalyModel struct {
+	ShrinkPercent types.Int64 `tfsdk:"shrink_percent"`
+	SlowFactor    types.Int64 `tfsdk:"slow_factor"`
+	Failures      types.Int64 `tfsdk:"failures"`
+	Off           types.Bool  `tfsdk:"off"`
+}
+
 type terminalModel struct {
 	RequireRecording types.Bool  `tfsdk:"require_recording"`
 	RequireReason    types.Bool  `tfsdk:"require_reason"`
@@ -308,6 +317,7 @@ type projectModel struct {
 	Quota         *quotaModel         `tfsdk:"quota"`
 	Secrets       *secretsModel       `tfsdk:"secrets"`
 	TrashDays     types.Int64         `tfsdk:"trash_days"`
+	BackupAnomaly *backupAnomalyModel `tfsdk:"backup_anomaly"`
 	Pipeline      *pipelineModel      `tfsdk:"pipeline"`
 	LogExclusions []logExclusionModel `tfsdk:"log_exclusions"`
 	IdleDays      types.Int64         `tfsdk:"idle_days"`
@@ -348,9 +358,18 @@ type apiProject struct {
 		MaxAgeDays int64    `json:"max_age_days"`
 		Patterns   []string `json:"patterns,omitempty"`
 	} `json:"secrets,omitempty"`
-	TrashDays *int64       `json:"trash_days,omitempty"`
-	Pipeline  *apiPipeline `json:"pipeline,omitempty"`
-	Logs      *struct {
+	TrashDays *int64 `json:"trash_days,omitempty"`
+	Backups   *struct {
+		MaxPinned int64 `json:"max_pinned,omitempty"`
+		Anomaly   *struct {
+			Off           bool  `json:"off,omitempty"`
+			ShrinkPercent int64 `json:"shrink_percent,omitempty"`
+			SlowFactor    int64 `json:"slow_factor,omitempty"`
+			Failures      int64 `json:"failures,omitempty"`
+		} `json:"anomaly,omitempty"`
+	} `json:"backups,omitempty"`
+	Pipeline *apiPipeline `json:"pipeline,omitempty"`
+	Logs     *struct {
 		Exclude []apiLogExclusion `json:"exclude,omitempty"`
 	} `json:"logs,omitempty"`
 	IdleDays *int64 `json:"idle_days,omitempty"`
@@ -470,6 +489,14 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				}},
 			"trash_days": schema.Int64Attribute{Optional: true,
 				Description: "Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project."},
+			"backup_anomaly": schema.SingleNestedAttribute{Optional: true,
+				Description: "Thresholds of the backup_anomaly alert for the project's databases and apps (a database's backup.anomaly_* win): a backup much smaller or slower than the median of the 7 before it, or failing several times in a row. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"shrink_percent": schema.Int64Attribute{Optional: true, Description: "Percent smaller than the median (1-99, default 50)."},
+					"slow_factor":    schema.Int64Attribute{Optional: true, Description: "Times the median duration (2-100, default 3)."},
+					"failures":       schema.Int64Attribute{Optional: true, Description: "Failed backups in a row (1-100, default 3)."},
+					"off":            schema.BoolAttribute{Optional: true, Description: "Turn the alert off for the project."},
+				}},
 			"archived": schema.BoolAttribute{Optional: true,
 				Description: "Archive the project: every app is paused (cron suspended), databases stop after a final backup (volumes and backups stay) and the project turns read-only until it is unarchived; false unarchives it (databases first, then the apps the archive paused). While it stays archived the other attributes are not written (the project is read-only). Omitted leaves it as it is. Needs the admin role in the project."},
 			"idle_days": schema.Int64Attribute{Optional: true,
@@ -917,6 +944,18 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	}
 	fillBudget(p.Budget, m)
 	fillQuota(p.Quota, m)
+	if m.BackupAnomaly != nil { // only when managed here
+		prior := *m.BackupAnomaly
+		ba := &backupAnomalyModel{ShrinkPercent: prior.ShrinkPercent, SlowFactor: prior.SlowFactor, Failures: prior.Failures, Off: prior.Off}
+		if p.Backups != nil && p.Backups.Anomaly != nil {
+			a := p.Backups.Anomaly
+			ba.ShrinkPercent, ba.SlowFactor, ba.Failures = optInt(a.ShrinkPercent, prior.ShrinkPercent), optInt(a.SlowFactor, prior.SlowFactor), optInt(a.Failures, prior.Failures)
+			ba.Off = optBool(a.Off, prior.Off)
+		} else {
+			ba.ShrinkPercent, ba.SlowFactor, ba.Failures, ba.Off = optInt(0, prior.ShrinkPercent), optInt(0, prior.SlowFactor), optInt(0, prior.Failures), optBool(false, prior.Off)
+		}
+		m.BackupAnomaly = ba
+	}
 	if !m.TrashDays.IsNull() { // only when managed here
 		days := int64(7) // stored as nothing: the default
 		if p.TrashDays != nil {
@@ -1076,8 +1115,12 @@ func (r *projectResource) write(ctx context.Context, m, prior *projectModel) err
 	// An archived project is read-only: unarchive before the PUT, archive
 	// after it (archived = true/false; omitted leaves it as it is).
 	was := false
+	maxPinned := int64(0) // kept when backup_anomaly writes the project's backups
 	if cur, err := r.get(ctx, name); err == nil {
 		was = cur.Archived != nil
+		if cur.Backups != nil {
+			maxPinned = cur.Backups.MaxPinned
+		}
 	} else if !errors.Is(err, errNotFound) {
 		return err
 	}
@@ -1102,7 +1145,27 @@ func (r *projectResource) write(ctx context.Context, m, prior *projectModel) err
 	if !(was && want) {
 		// The answer is the stored project (a list right after may not have it).
 		var p apiProject
-		if err := r.c.do(ctx, "PUT", base, r.body(ctx, m), &p); err != nil {
+		body := r.body(ctx, m)
+		if ba := m.BackupAnomaly; ba != nil {
+			an := map[string]any{}
+			if ba.Off.ValueBool() {
+				an["off"] = true
+			}
+			for k, v := range map[string]types.Int64{"shrink_percent": ba.ShrinkPercent, "slow_factor": ba.SlowFactor, "failures": ba.Failures} {
+				if !v.IsNull() && !v.IsUnknown() && v.ValueInt64() > 0 {
+					an[k] = v.ValueInt64()
+				}
+			}
+			bk := map[string]any{}
+			if maxPinned > 0 {
+				bk["max_pinned"] = maxPinned
+			}
+			if len(an) > 0 {
+				bk["anomaly"] = an
+			}
+			body["backups"] = bk // {}: removes them
+		}
+		if err := r.c.do(ctx, "PUT", base, body, &p); err != nil {
 			return err
 		}
 		if !want {

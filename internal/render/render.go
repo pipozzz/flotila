@@ -611,10 +611,11 @@ func (b *backup) finish(path string, keep int) *api.Job {
 // backup rather than restic copy: each repository keeps its own
 // credentials (restic copy reads both with one set of S3 keys).
 func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
-	run := fmt.Sprintf(`restic cat config >/dev/null 2>&1 || restic init; `+
-		`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `, b.tag, path)
+	init := `restic cat config >/dev/null 2>&1 || restic init; `
+	tags := fmt.Sprintf(`--host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s`, b.tag, path)
+	run := init + `restic backup ` + tags + `; `
 	forget := fmt.Sprintf(`restic forget --host flotila --tag %s %s `+KeepPinned+` --prune`, b.tag, policy)
-	script := `set -e; ` + run + b.also + forget
+	script := `set -e; ` + init + StatsBackup(tags) + b.also + forget
 	if copy {
 		script += `; echo "flotila: copying to the second repository"; (` + CopyRepoEnv + run + forget + `)`
 	}
@@ -623,6 +624,24 @@ func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
 	b.tg.Tasks = append(b.tg.Tasks, b.restic)
 	b.job.TaskGroups = []*api.TaskGroup{b.tg}
 	return b.job
+}
+
+// --quiet: no progress lines (JSON mode prints them 60 times a second
+// even without a terminal); the summary is printed anyway.
+//
+// BackupStatsMark starts the line a backup prints with restic's summary
+// of the snapshot (JSON: total_bytes_processed, data_added,
+// total_files_processed, total_duration), read by the backup-stats loop
+// (server/backupstats.go) for the backup_anomaly alert.
+const BackupStatsMark = "flotila-backup-stats "
+
+// StatsBackup is a restic backup with args that prints its summary after
+// BackupStatsMark: the JSON output goes to a file outside the backed-up
+// paths, errors still to stderr, and a failed backup still fails the
+// script (set -e); no summary line is no failure.
+func StatsBackup(args string) string {
+	return `restic backup --json --quiet ` + args + ` >/tmp/flotila-backup.json; ` +
+		`grep '"message_type":"summary"' /tmp/flotila-backup.json | tail -n 1 | sed 's/^/` + BackupStatsMark + `/' || true; `
 }
 
 // BuildJobID is the per-app build job; each build is a new job version.

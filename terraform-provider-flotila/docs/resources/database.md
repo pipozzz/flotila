@@ -70,6 +70,10 @@ Required:
 
 Optional:
 
+- `anomaly_failures` (Number) backup_anomaly alert: this many failed backups in a row (1-100; 0: the project's, else 3).
+- `anomaly_off` (Boolean) Turn the backup_anomaly alert off for this database.
+- `anomaly_shrink_percent` (Number) backup_anomaly alert: a backup this many percent smaller than the median of the 7 before it (1-99; 0: the project's backups.anomaly, else 50).
+- `anomaly_slow_factor` (Number) backup_anomaly alert: a backup taking this many times the median duration (2-100; 0: the project's, else 3).
 - `copy` (Boolean) Store each backup in the cluster's second repository too (set by an admin: PUT /api/backups/copy), with the same retention.
 - `drill_check` (String) The drill's check (SQL; mongosh for MongoDB, a command for Redis); an error fails the drill. Default: count the tables.
 - `drill_schedule` (String) Cron for restore drills: restore the latest backup into a throwaway database and run drill_check.

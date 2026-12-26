@@ -243,5 +243,6 @@ func (s *Server) startVolumeFill(a *app.App, rec *store.PreviewData, late bool, 
 		return
 	}
 	rec.Service, rec.RestoreID, rec.Reason = sv, id, ""
+	s.resetBackupStats(a.ID, "restore")
 	slog.Info("volume data: restoring", "app", a.ID, "service", sv, "snapshot", rec.Snapshots[sv])
 }

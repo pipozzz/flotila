@@ -16,7 +16,8 @@
     const n = Number(max)
     if (!(Number.isInteger(n) && n >= 1 && n <= 100)) { toast('Pinned snapshots: 1-100', 'bad'); return }
     busy = true
-    try { await save(n === 10 ? {} : { max_pinned: n }, `Up to ${n} pinned snapshots per database or app`) }
+    const { max_pinned: _, ...rest } = p.backups ?? {} // other backup settings (anomaly) stay
+    try { await save(n === 10 ? rest : { ...rest, max_pinned: n }, `Up to ${n} pinned snapshots per database or app`) }
     catch (x) { toast(x.message, 'bad', 6000) } finally { busy = false }
   }
 </script>
