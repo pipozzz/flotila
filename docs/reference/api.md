@@ -1157,7 +1157,9 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  the whole value),"description"}} (at most 200 keys): checked against
                                  the env, service env, env groups and links on every save; problems are
                                  "warnings" (key and problem, never the value), 422 when the save leaves
-                                 a required key missing that was not missing before; see [Env schema](/guide/env#env-schema)
+                                 a required key missing that was not missing before; secrets checked for
+                                 presence only; omitted = kept, {} clears; a token needs the env scope
+                                 to change it; see [Env schema](/guide/env#env-schema)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
                                  + "etag" (the plan ID and the ETags of the records it changes;

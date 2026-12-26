@@ -1102,6 +1102,9 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 	if _, ok := body["databases"]; !ok {
 		body["databases"] = []any{}
 	}
+	if _, ok := body["env_schema"]; !ok {
+		body["env_schema"] = map[string]any{}
+	}
 	// null env value: keep the current one.
 	envIn, ok := body["env"].(map[string]any)
 	if !ok && body["env"] != nil {

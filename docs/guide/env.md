@@ -608,17 +608,28 @@ Every save of the app (PUT, PATCH, `flotila env set`, apply) checks the
 schema against the keys the app will have: its own env, its services'
 env, its [env groups](#env-groups) and the keys its database links
 give. A key set anywhere counts as present; each value the control plane
-knows is checked against the type. A value that references something
-(`${{db.URL}}`, `${{secret:…}}`, a [sealed value](#sealed-values)) and a
-link's key are checked for presence only.
+knows is checked against the type; an env group's value the app's own
+env replaces is not. A value that references something (`${{db.URL}}`,
+`${{secret:…}}`, a [sealed value](#sealed-values)), a link's key and a
+**secret** (a key the secret patterns or `secret_keys` name, or a value
+that [looks like a credential](#credentials-in-env-values)) are checked
+for presence only, so a pattern can never be used to guess a secret.
 
 - An invalid value is a **warning** naming the key and the problem
   (where it is set when not the app's own env), never the value:
   `env_schema: PORT: not an integer (in service worker)`.
+- A required key set to an empty value is a warning (`is required but
+  empty`): a [clone](/guide/promote) without values or an environment
+  copy starts with empty values to fill in.
 - A save that leaves a **required** key missing is **refused** (422)
   when the key was not already missing before the save: add the key, or
   drop `required`. An app that already misses one (for example after a
   key left an env group) still saves, with a warning.
+
+`enum` values are 1-500 characters without commas, each once; a
+`pattern` is at most 500 characters. A PUT without `env_schema` keeps
+the stored one (`{}` clears it); an API token changes it only with the
+`env` scope, like the env itself.
 
 The app page's Environment variables card lists missing and invalid keys
 with their descriptions, the app form edits the schema (Environment

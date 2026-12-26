@@ -2528,7 +2528,9 @@ env schema per app (#872: an app's `env_schema` KEY → `{required, type
 string|int|bool|url|email|enum|regexp, enum, pattern (RE2, whole value),
 description}`, at most 200; every save (putApp, so PATCH, env set, apply)
 checks it against the app's env, service env, env groups and link keys
-(`app.EnvSources`; references/sealed values and links presence only):
+(`app.EnvSources`; references/sealed values, links and secrets by
+`IsSecretEnv` presence only, so no value can be guessed; omitted in a PUT
+= kept, a token needs the `env` scope to change it):
 invalid values are `warnings` (key + problem + where, never the value),
 a required key the save leaves missing that the stored app did not miss
 is 422 (no force flag); plans show them as the change's policy deny/warn;

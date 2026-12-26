@@ -1,11 +1,13 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 // Env schema per app (#872, app/envschema.go): every save checks the
@@ -18,15 +20,28 @@ import (
 // plane knows (own env, services' env, env groups) and the keys of its
 // database links.
 func (s *Server) envSources(a *app.App) *app.EnvSources {
-	src := app.AppEnvSources(a)
+	pol := s.secretNames(a.Project)
+	secret := func(service, key, value string) bool {
+		return a.IsSecretEnv(pol, service, key, app.CredentialKind(value))
+	}
+	src := app.AppEnvSources(a, secret)
 	for _, gn := range a.EnvGroups {
 		for _, env := range []string{a.Environment, ""} {
 			g, err := s.store.GetEnvGroup(a.Project, env, gn)
-			if err != nil || g == nil {
-				continue // a missing group is refused elsewhere
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			} else if err != nil {
+				break // unreadable: no values from it (a missing group is refused elsewhere)
 			}
 			for k, v := range g.Env {
-				src.Add(k, v, "env group "+gn)
+				switch {
+				case hasKey(a.Env, k):
+					src.Has(k) // the app's own value wins
+				case v != "" && secret("", k, v):
+					src.Has(k)
+				default:
+					src.Add(k, v, "env group "+gn)
+				}
 			}
 			break
 		}

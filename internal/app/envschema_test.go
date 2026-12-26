@@ -43,8 +43,11 @@ func TestEnvSchemaTypes(t *testing.T) {
 			t.Errorf("%q: %s", v, m)
 		}
 	}
-	if m := k.Check(""); !strings.Contains(m, "empty") {
-		t.Errorf("empty required: %q", m)
+	// An empty value of a required key: invalid (a warning), not missing.
+	src := &EnvSources{}
+	src.Add("K", "", "")
+	if ps := CheckEnvSchema(map[string]*EnvSchemaKey{"K": &k}, src); len(ps) != 1 || ps[0].Problem != "invalid" || !strings.Contains(ps[0].Detail, "empty") {
+		t.Errorf("empty required: %+v", ps)
 	}
 }
 
@@ -58,6 +61,8 @@ func TestEnvSchemaValidate(t *testing.T) {
 		"E":     {Pattern: "x"},
 		"F":     {Type: "regexp", Pattern: "("},
 		"G":     nil,
+		"H":     {Type: "enum", Enum: []string{"a,b"}},
+		"I":     {Type: "enum", Enum: []string{"a", "a"}},
 		"OK":    {Type: "url", Required: true},
 		"OK_RE": {Type: "regexp", Pattern: "x+"},
 	}
@@ -67,7 +72,7 @@ func TestEnvSchemaValidate(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, s := range []string{`"1BAD"`, "A: type", "B: type enum", "C: enum is", "D: type regexp", "E: pattern is", "F: pattern", "G: an object"} {
+	for _, s := range []string{`"1BAD"`, "A: type", "B: type enum", "C: enum is", "D: type regexp", "E: pattern is", "F: pattern", "G: an object", "H: enum", "I: enum"} {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("missing %q in %v", s, err)
 		}
@@ -91,8 +96,13 @@ func TestCheckEnvSchema(t *testing.T) {
 		"MISSING":      {Required: true, Description: "the API key"},
 	}
 	a := &App{Env: map[string]string{"PORT": "eighty"}, Services: []Service{{Name: "worker", Env: map[string]string{"MODE": "c"}}}}
-	src := AppEnvSources(a)
+	src := AppEnvSources(a, func(_, key, _ string) bool { return key == "SECRET" })
 	src.Has("DATABASE_URL")
+	a.Env["SECRET"] = "abc"
+	if p := CheckEnvSchema(map[string]*EnvSchemaKey{"SECRET": {Type: "int"}}, AppEnvSources(a, func(_, key, _ string) bool { return key == "SECRET" })); len(p) != 0 {
+		t.Fatalf("a secret checked: %+v", p)
+	}
+	delete(a.Env, "SECRET")
 	ps := CheckEnvSchema(schema, src)
 	if len(ps) != 3 {
 		t.Fatalf("%+v", ps)

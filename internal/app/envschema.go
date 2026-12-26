@@ -19,7 +19,9 @@ import (
 // problem, never the value, and a save that leaves a required key
 // missing that was not missing before is refused (server/envschema.go).
 // A value that references something (${{db.URL}}, ${{secret:…}}, a
-// sealed value) or comes from a link is checked for presence only.
+// sealed value), comes from a link or is a secret (the project's
+// patterns, secret_keys, a credential) is checked for presence only, so
+// a schema cannot be used to guess a value.
 
 // EnvSchemaKey describes one env key.
 type EnvSchemaKey struct {
@@ -88,9 +90,13 @@ func (a *App) validEnvSchema() error {
 		case len(k.Enum) > maxSchemaEnum:
 			bad("enum: at most %d values", maxSchemaEnum)
 		}
-		for _, v := range k.Enum {
-			if len(v) > maxSchemaText {
-				bad("enum: a value of at most %d characters", maxSchemaText)
+		for i, v := range k.Enum {
+			if v == "" || len(v) > maxSchemaText || strings.Contains(v, ",") {
+				bad("enum: values of 1-%d characters without commas", maxSchemaText)
+				break
+			}
+			if slices.Contains(k.Enum[:i], v) {
+				bad("enum: %q twice", v)
 				break
 			}
 		}
@@ -163,15 +169,25 @@ func (s *EnvSources) Has(key string) {
 }
 
 // AppEnvSources: the app's own env and its services' env (groups and
-// links are added by the caller, which can read them).
-func AppEnvSources(a *App) *EnvSources {
+// links are added by the caller, which can read them). secret says
+// whether a value is a secret: a secret is checked for presence only,
+// so the schema's type, enum or pattern never tell anything about its
+// value (nil: none is).
+func AppEnvSources(a *App, secret func(service, key, value string) bool) *EnvSources {
 	src := &EnvSources{}
+	add := func(service, key, value, from string) {
+		if value != "" && secret != nil && secret(service, key, value) {
+			src.Has(key)
+			return
+		}
+		src.Add(key, value, from)
+	}
 	for k, v := range a.Env {
-		src.Add(k, v, "")
+		add("", k, v, "")
 	}
 	for _, sv := range a.Services {
 		for k, v := range sv.Env {
-			src.Add(k, v, "service "+sv.Name)
+			add(sv.Name, k, v, "service "+sv.Name)
 		}
 	}
 	return src
@@ -218,6 +234,8 @@ func (k *EnvSchemaKey) Check(v string) string {
 		return ""
 	}
 	if v == "" {
+		// Set but empty: a warning, not missing (a clone without values
+		// or an environment copy has empty values to fill in).
 		if k.Required {
 			return "is required but empty"
 		}

@@ -63,6 +63,18 @@ func TestEnvSchemaSave(t *testing.T) {
 	if err != nil || len(warn) != 1 || !strings.Contains(warn[0], "API_KEY is required") {
 		t.Fatal(warn, err)
 	}
+	// A secret is checked for presence only: no pattern tells about it.
+	a.Env = map[string]string{"PAY_TOKEN": "tok-abc", "PLAIN": "abc"}
+	a.EnvSchema = map[string]*app.EnvSchemaKey{"PAY_TOKEN": {Type: "regexp", Pattern: "x.*"}, "PLAIN": {Type: "regexp", Pattern: "x.*"}}
+	if ps := s.envSchemaProblems(a); len(ps) != 1 || ps[0].Key != "PLAIN" {
+		t.Fatalf("%+v", ps)
+	}
+	a.SecretKeys = []string{"PLAIN"}
+	if ps := s.envSchemaProblems(a); len(ps) != 0 {
+		t.Fatalf("secret_keys: %+v", ps)
+	}
+	a.Env, a.SecretKeys = nil, nil
+	a.EnvSchema = map[string]*app.EnvSchemaKey{"API_KEY": {Required: true}}
 	// A link gives the key.
 	a.Databases = []app.DBLink{{Name: "db", Env: "API_KEY"}}
 	if ps := s.envSchemaProblems(a); len(ps) != 0 {
