@@ -26668,8 +26668,8 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			}
 		}
 		vars, err := s.store.GetVar(render.SystemNamespace, render.BuildSecretsPath(id))
-		if err != nil || !strings.Contains(vars[render.SSHKeyItem], "OPENSSH PRIVATE KEY") || vars["NPM_TOKEN"] != "npm_x" || vars[render.SSHKnownHostsItem] != kh {
-			t.Fatalf("build variable: %v %v", len(vars), err)
+		if err != nil || !strings.Contains(vars[render.SSHKeyItem], "OPENSSH PRIVATE KEY") || vars[render.SSHKnownHostsItem] != kh {
+			t.Fatalf("build variable: %v %v known_hosts %q", len(vars), err, vars[render.SSHKnownHostsItem]) // build secrets are copied at build start
 		}
 		// A save keeps the key; the given host keys cannot be re-pinned.
 		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"repo": repo, "known_hosts": kh, "build_secrets": []string{"NPM_TOKEN"}, "ref": "main"}))

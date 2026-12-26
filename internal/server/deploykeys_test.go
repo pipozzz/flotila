@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -30,7 +31,9 @@ func sshHost(t *testing.T) (port int, fp func() string, swap func()) {
 		s, _ := ssh.NewSignerFromKey(k)
 		return s
 	}
+	var mu sync.Mutex // the accept loop reads cur while the test rotates it
 	cur := newSigner()
+	signer := func() ssh.Signer { mu.Lock(); defer mu.Unlock(); return cur }
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -43,13 +46,13 @@ func sshHost(t *testing.T) (port int, fp func() string, swap func()) {
 				return
 			}
 			cfg := &ssh.ServerConfig{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, net.ErrClosed }}
-			cfg.AddHostKey(cur)
+			cfg.AddHostKey(signer())
 			go func() { ssh.NewServerConn(c, cfg); c.Close() }()
 		}
 	}()
 	_, p, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ = strconv.Atoi(p)
-	return port, func() string { return ssh.FingerprintSHA256(cur.PublicKey()) }, func() { cur = newSigner() }
+	return port, func() string { return ssh.FingerprintSHA256(signer().PublicKey()) }, func() { k := newSigner(); mu.Lock(); cur = k; mu.Unlock() }
 }
 
 func TestDeployKeys(t *testing.T) {
