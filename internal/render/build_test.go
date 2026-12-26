@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/nomad/api"
+
 	"github.com/pipozzz/flotila/internal/app"
 )
 
@@ -230,5 +232,53 @@ func TestBuildScriptBases(t *testing.T) {
 	}
 	if !strings.Contains(script, `fdf "$W/static/Dockerfile"`) || !strings.Contains(script, `fdf "$CTX/Dockerfile"`) {
 		t.Fatal("fdf calls")
+	}
+}
+
+func TestBuildOverSSH(t *testing.T) {
+	a := buildApp("")
+	a.Source.Repo = "ssh://git@git.example.com:2222/acme/web.git"
+	job := BuildJob(a, "b1", "main", BuildOpts{Registry: "reg:5000"})
+	task := job.TaskGroups[0].Tasks[0]
+	script := task.Config["args"].([]string)[0]
+	for _, s := range []string{
+		"export GIT_SSH_COMMAND='ssh -F /dev/null -i /secrets/ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=/secrets/ssh/known_hosts",
+		"-o StrictHostKeyChecking=yes -o BatchMode=yes",
+		"git remote add origin 'ssh://git@git.example.com:2222/acme/web.git'",
+	} {
+		if !strings.Contains(script, s) {
+			t.Errorf("script misses %q", s)
+		}
+	}
+	if strings.Contains(script, "StrictHostKeyChecking=no") || strings.Contains(script, "accept-new") {
+		t.Error("host key checking is not strict")
+	}
+	if sh, err := exec.LookPath("sh"); err == nil {
+		if out, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
+			t.Errorf("sh -n: %v %s", err, out)
+		}
+	}
+	var key, kh bool
+	for _, tp := range task.Templates {
+		switch *tp.DestPath {
+		case "secrets/ssh/key":
+			key = *tp.Perms == "0600" && *tp.Uid == BuildUID && strings.Contains(*tp.EmbeddedTmpl, `"`+BuildSecretsPath(a.ID)+`"`) && strings.Contains(*tp.EmbeddedTmpl, `"`+SSHKeyItem+`"`)
+		case "secrets/ssh/known_hosts":
+			kh = strings.Contains(*tp.EmbeddedTmpl, `"`+SSHKnownHostsItem+`"`)
+		}
+	}
+	if !key || !kh {
+		t.Errorf("templates: key %v known_hosts %v", key, kh)
+	}
+	// An https repository and an upload get neither.
+	for _, j := range []*api.Job{BuildJob(buildApp(""), "b1", "main", BuildOpts{}), UploadBuildJob(a, "b2", "upload:x", "http://cp/u", BuildOpts{})} {
+		for _, tp := range j.TaskGroups[0].Tasks[0].Templates {
+			if strings.HasPrefix(*tp.DestPath, "secrets/ssh/") {
+				t.Errorf("%s: %s", *j.ID, *tp.DestPath)
+			}
+		}
+		if strings.Contains(j.TaskGroups[0].Tasks[0].Config["args"].([]string)[0], "GIT_SSH_COMMAND") {
+			t.Errorf("%s: GIT_SSH_COMMAND", *j.ID)
+		}
 	}
 }

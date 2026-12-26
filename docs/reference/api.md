@@ -2279,6 +2279,21 @@ POST   /api/apps/{id}/base-images/check   look the app's base images up now (rec
                                  build's first) and act by source.base_updates; the same answer
                                  as GET; 409 while another replica checks, 422 for an app that
                                  does not build (deployer)
+GET    /api/apps/{id}/deploy-key   git over SSH (source.repo git@host:org/repo.git): {app, repo,
+                                 ssh, user, host (as in known_hosts), public_key (an ed25519
+                                 authorized_keys line to add to the git host), fingerprint,
+                                 created, pinned: given (source.known_hosts)|first_fetch|"" (the
+                                 next fetch pins the host's key), host_keys [{hosts, type,
+                                 fingerprint}]}; never the private key; ssh false and nothing
+                                 else for other sources; see [git over SSH](/guide/builds#git-over-ssh)
+POST   /api/apps/{id}/deploy-key   {"action": "rotate"} (default) a new deploy key, or "pin":
+                                 connect and pin the host's current key (after it changed on
+                                 purpose; 409 with source.known_hosts, 502 when the host cannot
+                                 be reached); the same answer as GET (deployer)
+GET    /api/apps/{id}/deploy-key/branches   the SSH repository's branch names, read with the
+                                 deploy key over git-upload-pack and the pinned host key checked;
+                                 409 before a key or a pinned host key, 502 when the host refuses
+                                 (deployer)
 GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
                                  retention (on), images newest first [{tag, digest, size, created,
                                  kept: newest|in use|shared|"" (deleted at the next run), in_use:

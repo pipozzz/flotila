@@ -485,6 +485,7 @@ function putApp(id, b) {
   // Pretend the rollout finishes a few seconds later.
   setTimeout(() => { if (sum.status === 'pending') sum.status = 'running'; sum.services.forEach((v) => (v.running = v.count)) }, 4000)
   if (b.source?.upload && !prev?.image) return { app: id, waiting: 'upload' }
+  if (!prev && /^(ssh:\/\/|[^@/:]+@[^/:]+:)/.test(b.source?.repo ?? '')) return { app: id, waiting: 'deploy_key', public_key: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMk7pQ2xVb9TfW3eRuY1oLs4aD8hGj6nCz05yHf flotila-${id}` }
   if (from) return def.image ? { app: id } : { app: id, waiting: 'build', from_app: from.id }
   return b.source ? { build_id: '1' } : { app: id }
 }
@@ -1855,7 +1856,7 @@ function appDetail(id) {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { watch_paths: ['services/api/**', 'libs/**', '!**/*.md'] } : {}) } : undefined,
-      source: s.from_app ? { from_app: s.from_app } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'], platforms: ['linux/amd64', 'linux/arm64'] } : {}) } : undefined,
+      source: s.from_app ? { from_app: s.from_app } : s.id === 'shop--staging--api' ? { repo: 'git@bitbucket.org:acme/shop-api.git', ref: 'main', builder: 'auto' } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'], platforms: ['linux/amd64', 'linux/arm64'] } : {}) } : undefined,
       databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port && !v.udp_port ? s.domains : undefined,
@@ -2320,6 +2321,25 @@ function baseImagesMock(method, id) {
     notes: ['FROM $RUNTIME: $RUNTIME has a variable without a value; not checked'],
     notified_at: new Date(now - 5 * 3600e3).toISOString(), detail: 'newer base image: gcr.io/distroless/nodejs22-debian12:latest (777777777777 → 999999999999)',
     ...(policy === 'off' ? {} : { next_check: new Date(new Date(checked).getTime() + 6 * 3600e3).toISOString() }) }
+}
+// Git over SSH (#832): GET/POST /api/apps/{id}/deploy-key and its branches.
+const deployKeys = {}
+function deployKeyMock(method, id, rest, body) {
+  const a = appDetail(id).app
+  const repo = a.source?.repo ?? ''
+  const ssh = /^ssh:\/\//.test(repo) || /^[^@/:]+@[^/:]+:/.test(repo)
+  if (!ssh) { if (method === 'POST' || rest) fail(409, "the app's repository is not an SSH address (git@host:org/repo.git)"); return { app: id, repo, ssh: false } }
+  const host = repo.startsWith('ssh://') ? repo.slice(6).split('/')[0].replace(/^[^@]*@/, '') : repo.split('@')[1].split(':')[0]
+  const k = deployKeys[id] ??= { n: 1, created: new Date(Date.now() - 12 * 864e5).toISOString(), pinned: 'first_fetch', pinFp: 'SHA256:zzaNNjHPwjDIq5KEh0ME3cwV8MeY3kVtnaP1oMqvOxo' }
+  const pub = (n) => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${'Mk7pQ2xVb9TfW3eRuY1oLs4aD8hGj6nCz0'.slice(n % 7)}${'q'.repeat(n % 7)}5yHf flotila-${id}`
+  if (rest === '/branches') return ['develop', 'feature/checkout', 'main', 'release/2.4']
+  if (method === 'POST') {
+    if (body?.action === 'pin') { if (k.pinned === 'given') fail(409, 'the host keys come from source.known_hosts: change them there'); k.pinned = 'first_fetch' }
+    else if (!body?.action || body.action === 'rotate') { k.n++; k.created = new Date().toISOString() }
+    else fail(422, 'action: "rotate" or "pin"')
+  }
+  return { app: id, repo, ssh: true, user: 'git', host, public_key: pub(k.n), fingerprint: `SHA256:${k.n}Xq4N3vYbY0m4p7TQnVdC1yJ2s8uP5rW6kE9hG0aLfZs`.slice(0, 50), created: k.created,
+    pinned: k.pinned, host_keys: [{ hosts: [host], type: 'ssh-ed25519', fingerprint: k.pinFp }] }
 }
 function retentionMock(method, p, body) {
   if (p.endsWith('/run')) return { ...retentionRun, last: new Date().toISOString(), deleted: 0, freed: 0 }
@@ -7333,6 +7353,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/base-images(\/check)?$/))) return baseImagesMock(method, decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/secret-scans$/))) return secretScansMock(decodeURIComponent(m[1]), url.searchParams.get('build'))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploy-key(\/branches)?$/))) return deployKeyMock(method, decodeURIComponent(m[1]), m[2], body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/images(?:\/([^/]+))?$/))) return imagesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/progress$/))) return progressMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/diagnose$/))) return diagnoseMock(decodeURIComponent(m[1]))

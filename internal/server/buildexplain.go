@@ -102,13 +102,23 @@ var buildRules = []buildRule{
 		docs:    buildDocs + "multi-platform-builds"},
 	{kind: "git", script: true, patterns: buildRes(`(?i)fatal: could not read (username|password)`, `(?i)authentication failed for`, `(?i)remote: (invalid username or password|repository not found|http basic: access denied)`,
 		`(?i)fatal: repository '.*' not found`, `(?i)fatal: couldn't find remote ref`, `(?i)fatal: unable to access`, `(?i)fatal: invalid refspec`, `(?i)could not read from remote repository`,
-		`(?i)fatal: unable to read tree`, `(?i)fatal: reference is not a tree`),
+		`(?i)fatal: unable to read tree`, `(?i)fatal: reference is not a tree`,
+		`(?i)host key verification failed`, `(?i)remote host identification has changed`, `(?i)no .* host key is known for`, `(?i)permission denied \(publickey`,
+		`flotila: the app's deploy key is missing`, `flotila: no pinned host key`),
 		summary: "the repository could not be cloned",
 		hint:    "check source.repo and that the repository connection (or git token) can still read it",
 		docs:    buildDocs + "private-repositories",
 		refine: func(e *buildExplanation, lines []string) {
 			all := strings.ToLower(strings.Join(lines, "\n"))
 			switch {
+			case strings.Contains(all, "host key verification failed") || strings.Contains(all, "remote host identification has changed") || strings.Contains(all, "host key is known for") || strings.Contains(all, "no pinned host key"):
+				e.Summary = "the git host's SSH key is not the pinned one: the build refused to connect"
+				e.Hint = "if the host's key changed on purpose (check with its admin), pin it again on the app's Deploy key card (flotila apps deploy-key -pin) or set source.known_hosts; otherwise someone may be intercepting the connection"
+				e.Docs = buildDocs + "git-over-ssh"
+			case strings.Contains(all, "permission denied (publickey") || strings.Contains(all, "deploy key is missing"):
+				e.Summary = "the git host refused the app's deploy key"
+				e.Hint = "add the app's public deploy key (Deploy key card, flotila apps deploy-key) to the repository's deploy or access keys with read access, then build again"
+				e.Docs = buildDocs + "git-over-ssh"
 			case strings.Contains(all, "couldn't find remote ref") || strings.Contains(all, "invalid refspec") || strings.Contains(all, "not a tree") || strings.Contains(all, "unable to read tree"):
 				e.Summary = "the branch, tag or commit to build does not exist in the repository"
 				e.Hint = "check source.ref (or the ref you asked to build): it may have been renamed or deleted"

@@ -45,6 +45,7 @@ export const help = {
   // App form: sections and the folded groups of a service
   'app.source': { topic: 'Git builds', doc: 'guide/builds' },
   'app.build': { topic: 'Build settings', doc: 'guide/builds#build-arguments-and-secrets' },
+  'app.deployKey': { topic: 'Git over SSH', doc: 'guide/builds#git-over-ssh' },
   'app.release': { topic: 'Release command', doc: 'guide/concepts#release-command' },
   'app.env': { topic: 'Variables, groups and references', doc: 'guide/env' },
   'app.databases': { topic: 'Linking databases', doc: 'guide/databases#create-a-database-and-link-an-app' },

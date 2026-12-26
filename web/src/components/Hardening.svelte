@@ -28,7 +28,7 @@
     webhooks: ["Project webhooks", "Outgoing webhooks and status page subscribers' webhooks (set by project admins and deployers)."],
     checks: ['Uptime checks', 'HTTP, TCP and DNS checks the control plane runs, e.g. of internal services (set by deployers).'],
     contacts: ['Users\' contact methods', 'Webhook, Slack, ntfy… URLs users give for on-call pages and personal notifications.'],
-    gitops: ['GitOps URLs', 'flotila.yaml files a project follows at a URL (set by project admins).'],
+    gitops: ['GitOps URLs and SSH git hosts', 'flotila.yaml files a project follows at a URL (set by project admins), and git hosts the control plane reaches over SSH for deploy keys (set by deployers).'],
     log_drains: ['Log drains', 'Loki, HTTP and syslog drains (set by project admins).'],
   }
 

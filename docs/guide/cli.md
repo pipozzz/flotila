@@ -139,6 +139,7 @@ flotila apps -p shop                       # state, instances, image, domains
 flotila apps pause shop/staging/web -suspend-cron   # every service to 0, a maintenance page
 flotila apps resume shop/staging/web       # the counts it had when paused
 flotila apps bulk -action redeploy -env shop/staging   # one action on many apps
+flotila apps deploy-key shop/staging/web   # git over SSH: the public key, the pinned host key
 flotila projects archive shop -reason "contract paused"   # pause everything, read-only
 flotila projects unarchive shop            # databases first, then the apps
 flotila trash shop                         # deleted apps and databases kept in the trash
@@ -175,6 +176,10 @@ flotila logs search -saved "Shop errors" -json
 ```
 `apps pause` keeps the job, volumes and backups; see
 [Pausing apps](/guide/pausing).
+`apps deploy-key` prints an SSH repository's deploy key to add to the git
+host and the host key pinned at the first fetch; `-rotate` makes a new key,
+`-pin` pins the host's current key again; see
+[Git over SSH](/guide/builds#git-over-ssh).
 `apps bulk -action A` runs redeploy, restart (in place), pause, resume,
 scale (`-count SVC=N`), env-set (`-set K=V`) or env-unset (`-unset K`) on
 the apps given and/or every app of `-env PROJECT/ENV` (at most 50), each

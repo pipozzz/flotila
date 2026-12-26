@@ -2169,6 +2169,24 @@ without the user's config, then a rename over the old one; `-check` exits
 notice once a day when the CLI is below `cli.min` (stamp in the cache dir,
 `FLOTILA_NO_UPDATE_CHECK`); Account page's Command line box;
 `cmd/flotila/upgrade.go`, docs/guide/cli.md#upgrading-the-cli).
+git over SSH with per-app deploy keys (#832: `source.repo`
+`git@host:org/repo.git` or `ssh://…`, `app.ParseSSHRepo` (plain
+characters only, no token/connection); an ed25519 key made on the app's
+save (`syncDeployKey`), the private half only in the build group's
+variable `render.BuildSecretsPath` (items `ssh-key`, `ssh-known-hosts`,
+`ssh-pinned`, kept by `syncBuildSecrets`), rendered as template files
+`secrets/ssh/key` (uid 1000, 0600) and `known_hosts`, `GIT_SSH_COMMAND`
+with `StrictHostKeyChecking=yes`; `source.known_hosts` given, else the
+control plane pins the host's key at the first fetch (TOFU,
+`internal/gitssh` over `optIn(outGitOps)`), a changed key fails the build
+(explained as `git`); a new SSH app answers `waiting: deploy_key` instead
+of building; `GET/POST /api/apps/{id}/deploy-key` (public key, host key
+fingerprints, rotate/pin), `.../deploy-key/branches` via git-upload-pack's
+ref advertisement; Bitbucket push webhooks (`X-Hub-Signature`); Deploy key
+card on the Builds tab, form's known_hosts and branch list, `flotila apps
+deploy-key [-rotate|-pin]`, Terraform `source.known_hosts` + computed
+`deploy_key`; `app/gitssh.go`, `server/deploykeys.go`, `DeployKey.svelte`,
+`lib/deploykeys.js`, docs/guide/builds.md#git-over-ssh).
 error tracking (#824: a loop every 30 s under a lease reads the new lines of
 apps from central logs (level error, stderr without a level, a trace's
 indented/exception lines; `errLogFilter`, cursor + recent in

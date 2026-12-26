@@ -62,6 +62,8 @@
   import BuildProvenance from '../components/BuildProvenance.svelte'
   import BaseImages from '../components/BaseImages.svelte'
   import SecretFindings from '../components/SecretFindings.svelte'
+  import DeployKey from '../components/DeployKey.svelte'
+  import { isSSHRepo } from '../lib/deploykeys.js'
   import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
   import AppSummary from '../components/AppSummary.svelte'
   import TemplateUpdate from '../components/TemplateUpdate.svelte'
@@ -485,6 +487,7 @@
       {:else if followers.length}
         <p class="mb-3 flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted"><Icon name="layers" class="mt-0.5 size-4 shrink-0" /><span>Each successful build is also deployed to {#each followers as f, i (f.id)}<a class="mono text-accent hover:underline" href={href.app(f.id)}>{f.environment}/{f.name}</a>{i < followers.length - 1 ? ', ' : ''}{/each} (they deploy this app's builds).</span></p>
       {/if}
+      {#if !follows && isSSHRepo(app?.source?.repo ?? '')}<DeployKey {id} class="mb-4" />{/if}
       <div class="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <ol class="card divide-y divide-line overflow-hidden">
           {#each builds as b (b.id)}
