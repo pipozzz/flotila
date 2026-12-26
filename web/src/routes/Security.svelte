@@ -96,7 +96,7 @@
   {#if scans}
     <dl class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
       {#each totals as [s, n] (s)}
-        <div class="card p-4"><dt class="text-[12px] text-muted">Worst: {sevLabel(s).toLowerCase()}</dt><dd class="mt-1 text-[20px] font-semibold {n ? sevTone[s].split(' ')[1] : 'text-faint'}">{n}<span class="text-[13px] font-normal text-faint"> app{n === 1 ? '' : 's'}</span></dd></div>
+        <div class="card p-4"><dt class="text-[12px] text-muted">Worst: {sevLabel(s).toLowerCase()}</dt><dd class="mt-1 text-[20px] font-semibold {n ? sevTone[s].split(' ')[1] : 'text-faint'}">{n}<span class="ml-1 text-[13px] font-normal text-faint">app{n === 1 ? '' : 's'}</span></dd></div>
       {/each}
       <div class="card p-4"><dt class="text-[12px] text-muted">Not scanned yet</dt><dd class="mt-1 text-[20px] font-semibold {unscanned ? '' : 'text-faint'}">{unscanned}</dd></div>
     </dl>

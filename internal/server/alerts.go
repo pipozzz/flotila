@@ -338,7 +338,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		for _, k := range order {
 			if c := by[k]; c.n > 0 {
 				d := fmt.Sprintf("service %s crashed %d times in %s, last %s ago; see its logs",
-					k[1], c.n, crashWindow, now.Sub(c.last).Round(time.Second))
+					k[1], c.n, agoDur(crashWindow), agoDur(now.Sub(c.last)))
 				add("crash_loop", k[0]+"/"+k[1], k[0], float64(c.n), func(float64) string { return d })
 			}
 		}

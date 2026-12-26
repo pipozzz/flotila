@@ -15,7 +15,7 @@ const projects = [
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }, { name: 'no-copyleft', environments: ['production'], licenses: { deny: ['GPL-3.0-only', 'AGPL-3.0-only'] } }, { name: 'known-licenses', mode: 'warn', licenses: { deny: ['unknown'] } }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
-    budget: { monthly: 60, environments: { production: 40 }, basis: 'reserved', thresholds: [80, 100] },
+    budget: { monthly: 1200, environments: { production: 1000 }, basis: 'reserved', thresholds: [80, 100] },
     ephemeral: { preview: { from: 'staging', created_by: 'peter', created: new Date(Date.now() - 3 * 3600e3).toISOString(), expires: new Date(Date.now() + 5 * 3600e3).toISOString(), status: 'active' } },
     apps: { production: 3, staging: 2, preview: 1, 'br-feature-checkout': 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
@@ -2033,7 +2033,7 @@ function diagnoseMock(id) {
   const total = a.services.reduce((n, s) => n + (s.count ?? 1), 0)
   const checks = id === 'analytics--production--plausible' ? [
     { id: 'state', title: 'State', status: 'ok', finding: 'running normally: not paused, asleep or in maintenance', link: link() },
-    { id: 'instances', title: 'Instances', status: 'fail', finding: 'crash loop: plausible keeps restarting', items: ['service plausible: 0 of 1 running, 4 crashes in 15m0s (last 1m12s ago)'],
+    { id: 'instances', title: 'Instances', status: 'fail', finding: 'crash loop: plausible keeps restarting', items: ['service plausible: 0 of 1 running, 4 crashes in 15m (last 1m12s ago)'],
       why: 'an instance that exits again and again serves nothing and its restarts delay', action: 'read the last log lines (Logs tab) for the error it exits with; the Last deploy check explains a failed deploy', link: link('logs') },
     { id: 'deploy', title: 'Last deploy', status: 'fail', finding: 'the last deploy (version 3) failed at its rollout step: Failed due to unhealthy allocations; service plausible exited with code 1 (restarted 3 times)',
       why: 'the new version did not replace the old one; Nomad keeps (or rolled back to) the last good version where it can', action: 'set SECRET_KEY_BASE to at least 64 random bytes (Settings → Environment variables)', link: link('deploys'), docs: '/guide/concepts',
@@ -2049,17 +2049,17 @@ function diagnoseMock(id) {
     { id: 'traffic', title: 'Errors and latency', status: 'ok', finding: 'too few requests in the last 5 minutes to judge', link: link('traffic'), docs: '/guide/slo' },
     { id: 'databases', title: 'Linked databases', status: 'ok', finding: '2 linked databases running and healthy', items: ['events (postgres): running, 12 of 100 connections', 'clickhouse (clickhouse): running'], docs: '/guide/databases' },
     { id: 'env', title: 'Env references and secrets', status: 'ok', finding: 'no references to resolve', link: link('config'), docs: '/guide/env' },
-    { id: 'alerts', title: 'Alerts', status: 'fail', finding: '1 alert firing', items: ['crash_loop firing since ' + new Date(Date.now() - 20 * 60e3).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: service plausible crashed 4 times in 15m0s, last 1m12s ago; see its logs'],
+    { id: 'alerts', title: 'Alerts', status: 'fail', finding: '1 alert firing', items: ['crash_loop firing since ' + new Date(Date.now() - 20 * 60e3).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: service plausible crashed 4 times in 15m, last 1m12s ago; see its logs'],
       why: 'an alert rule saw this condition last long enough to notify', action: 'each alert\'s text says what it measured and its runbook what to do; the checks above usually show the cause', link: '#/notifications', docs: '/guide/notifications',
       links: [{ label: 'Runbook: crash_loop', url: 'https://flotila.dev/guide/runbooks#crash-loop' }] },
     { id: 'image', title: 'Image vulnerabilities', status: 'ok', finding: 'no critical or high vulnerabilities in the last scan', link: link('security'), docs: '/guide/scanning' },
     { id: 'changes', title: 'Freezes and approvals', status: 'ok', finding: 'no freeze in force and no change waiting for approval', docs: '/guide/approvals' },
-    { id: 'logs', title: 'Error logs', status: 'warn', finding: '38 error lines in the last 15m0s', items: ['plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', 'plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long'],
+    { id: 'logs', title: 'Error logs', status: 'warn', finding: '38 error lines in the last 15m', items: ['plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', 'plausible: ** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long'],
       why: 'error lines often name the cause the other checks only see the effect of', action: 'open the search for the whole lines and their context', link: '#/logs?project=analytics&environment=production&app=plausible&level=error', docs: '/guide/logs' },
   ] : [
     { id: 'state', title: 'State', status: a.paused ? 'warn' : 'ok', finding: a.paused ? 'paused: no instance runs and its domains show the maintenance page' : 'running normally: not paused, asleep or in maintenance', link: link() },
     { id: 'instances', title: 'Instances', status: 'ok', finding: `all ${total} ${total === 1 ? 'instance' : 'instances'} run`, items: a.services.map((s) => `service ${s.name}: ${s.count ?? 1} of ${s.count ?? 1} running`), link: link() },
-    { id: 'deploy', title: 'Last deploy', status: 'ok', finding: 'the last deploy (version 6) succeeded 52h0m0s ago', link: link('deploys'), docs: '/guide/concepts' },
+    { id: 'deploy', title: 'Last deploy', status: 'ok', finding: 'the last deploy (version 6) succeeded 2 days ago', link: link('deploys'), docs: '/guide/concepts' },
     { id: 'health', title: 'Health checks', status: 'ok', finding: 'every running instance passes its health check', link: link('logs'), docs: '/guide/concepts' },
     { id: 'memory', title: 'Memory', status: 'ok', finding: 'no OOM kills in the last hour; the busiest instance uses 41% of its memory', link: link('metrics'), docs: '/guide/rightsizing' },
     { id: 'cpu', title: 'CPU', status: 'ok', finding: 'no throttling; the busiest instance uses 18% of its reserved CPU', link: link('metrics'), docs: '/guide/rightsizing' },
@@ -2072,7 +2072,7 @@ function diagnoseMock(id) {
     { id: 'alerts', title: 'Alerts', status: 'ok', finding: 'no alert firing or pending', link: '#/notifications', docs: '/guide/notifications' },
     ...(a.image ? [{ id: 'image', title: 'Image vulnerabilities', status: 'ok', finding: 'no critical or high vulnerabilities in the last scan', link: link('security'), docs: '/guide/scanning' }] : []),
     { id: 'changes', title: 'Freezes and approvals', status: 'ok', finding: 'no freeze in force and no change waiting for approval', docs: '/guide/approvals' },
-    { id: 'logs', title: 'Error logs', status: 'ok', finding: 'no error lines in the last 15m0s', docs: '/guide/logs' },
+    { id: 'logs', title: 'Error logs', status: 'ok', finding: 'no error lines in the last 15m', docs: '/guide/logs' },
   ]
   const counts = { ok: 0, warn: 0, fail: 0, unknown: 0 }
   for (const c of checks) counts[c.status]++
@@ -3787,8 +3787,8 @@ const mins = (n) => new Date(Date.now() - n * 60e3).toISOString()
 const alertHist = [
   { time: mins(4), key: 'log_match/shop-payment-errors#shop-payment-errors', rule: 'shop-payment-errors', kind: 'log_match', name: 'log rule shop-payment-errors', project: 'shop', detail: '7 log lines containing "payment declined" at level error or worse of shop/api in the last 10m0s (threshold 5); latest:\nshop--production--api/api: payment declined: card_expired (order 88412)' },
   { time: mins(12), key: 'latency_high/shop--production--web/web#shop-latency', rule: 'shop-latency', kind: 'latency_high', name: 'shop--production--web', project: 'shop', detail: 'service web responds in 1240 ms at the 95th percentile at the edge (alert at 800 ms)' },
-  { time: mins(95), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', resolved: true, detail: 'service worker crashed 4 times in 15m0s, last 2m ago; see its logs (for 21m)' },
-  { time: mins(116), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', detail: 'service worker crashed 4 times in 15m0s, last 2m ago; see its logs' },
+  { time: mins(95), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', resolved: true, detail: 'service worker crashed 4 times in 15m, last 2m ago; see its logs (for 21m)' },
+  { time: mins(116), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', detail: 'service worker crashed 4 times in 15m, last 2m ago; see its logs' },
   { time: mins(400), key: 'disk_high/fsn1-2/sda1', rule: 'disk_high', kind: 'disk_high', name: 'node fsn1-2', silenced: true, detail: 'disk sda1 on node fsn1-2 is 91% full (alert at 90%)' },
 ]
 function alertsView() {
@@ -9232,7 +9232,7 @@ function sloViews(ids, history) {
         const days = win === '28d' ? 28 : 7
         const h = days * 24 / burns['1h']
         return { kind, objective, target, good, requests, budget_left: left, burn: burns, exhausted: left <= 0, fast_burn: fast, slow_burn: slow,
-          budget_lasts: burns['1h'] > 0 ? (h >= 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)}h0m0s`) : undefined }
+          budget_lasts: burns['1h'] > 0 ? (h >= 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)}h`) : undefined }
       }
       const objectives = []
       const hot = id === 'shop--production--web'

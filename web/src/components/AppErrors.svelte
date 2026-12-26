@@ -114,7 +114,7 @@
             </p>
             <p class="mt-0.5 text-[12px] text-muted">
               <span class="mono">{g.service}</span>{#if g.culprit} · at <span class="mono">{g.culprit}</span>{/if}
-              · last {ago(g.last_seen)} · first {ago(g.first_seen)}{#if g.first_deploy} (deploy #{g.first_deploy.seq}){/if}
+              · last {ago(g.last_seen)} · first {ago(g.first_seen)}{#if g.first_deploy}{' '}(deploy #{g.first_deploy.seq}){/if}
             </p>
           </button>
           <svg class="h-6 w-28 shrink-0 text-bad sm:w-40" viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="{g.count} errors, per hour over 7 days">
