@@ -2157,6 +2157,18 @@ project list; Danger zone card `ArchiveProject.svelte`, `ArchivedBanner`,
 Overview's Archived projects, `flotila projects [archive|unarchive|status]`,
 Terraform `archived`; `app/archive.go`, `server/archive.go`,
 docs/guide/pausing.md#archiving-a-project).
+CLI self-update (#831: `flotila upgrade` (alias `self-update`) installs
+`cli.recommended` of `GET /api/system` (the control plane's release, `min`
+its minor's .0, absent on non-release builds; `server/cliversions.go`),
+`-version V` or `-latest` (the redirect of `releases/latest`); downloads
+only from GitHub over HTTPS or `-base-url`, redirects checked, sizes
+capped, the tarball's SHA-256 checked against `SHA256SUMS` before
+anything is written next to the binary, the new binary's `version` run
+without the user's config, then a rename over the old one; `-check` exits
+1 when it differs, never older without `-force`; other commands print a
+notice once a day when the CLI is below `cli.min` (stamp in the cache dir,
+`FLOTILA_NO_UPDATE_CHECK`); Account page's Command line box;
+`cmd/flotila/upgrade.go`, docs/guide/cli.md#upgrading-the-cli).
 error tracking (#824: a loop every 30 s under a lease reads the new lines of
 apps from central logs (level error, stderr without a level, a trace's
 indented/exception lines; `errLogFilter`, cursor + recent in

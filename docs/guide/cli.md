@@ -17,6 +17,7 @@ installs it elsewhere, `FLOTILA_VERSION=v0.23.0` picks a release. Or get
 the archive from the [releases](https://github.com/pipozzz/flotila/releases)
 yourself (`flotila_<version>_<os>_<arch>.tar.gz`, checksums in
 `SHA256SUMS`), or `go install github.com/pipozzz/flotila/cmd/flotila@latest`.
+To update it later, run [`flotila upgrade`](#upgrading-the-cli).
 A step-by-step first deploy with the CLI is in the
 [tutorial](/guide/getting-started#_4b-deploy-from-the-command-line).
 
@@ -342,6 +343,42 @@ control plane's. `-check` adds the result of the control plane's daily
 [update check](/guide/upgrading#what-s-new-and-the-update-check): each
 newer release with its Breaking / action needed text; it exits 1 when one
 is out. `-json` prints JSON.
+
+## Upgrading the CLI
+
+`flotila upgrade` (or `flotila self-update`) replaces the running binary
+with the release the control plane you are signed in to runs (`GET
+/api/system` answers it as `cli.recommended`). `-version v0.55.0` installs
+that release instead, `-latest` the newest GitHub release (no sign-in
+needed). `-check` only prints the CLI's release and the target and exits 1
+when they differ.
+
+```sh
+flotila upgrade            # the control plane's release
+flotila upgrade -latest    # the newest release on GitHub
+flotila upgrade -check     # report only
+```
+
+It downloads the release's `flotila_<version>_<os>_<arch>.tar.gz` and
+`SHA256SUMS` from GitHub over HTTPS only (redirects to any other host are
+refused, sizes are capped), checks the archive's SHA-256 against
+`SHA256SUMS`, writes the new binary next to the old one, runs its
+`version` and only then renames it over the old one, so a failed or
+interrupted upgrade leaves the old binary as it was. Releases are built
+for Linux and macOS (amd64, arm64); the checksums are not signed yet, so
+the check catches a broken or truncated download, not a compromised
+release. When the binary's directory is not
+writable (`/usr/local/bin`), run it with `sudo` or reinstall with the
+install script. It does not go below the CLI's own release unless
+`-force` is given. `-base-url` reads the releases from a mirror with the
+same layout (`BASE/latest`, `BASE/download/<version>/<file>`) over https
+(plain http only on localhost); downloads may then also come from the
+mirror's host, and its `SHA256SUMS` is trusted like GitHub's.
+
+Once a day, any command signed in to a control plane on a newer minor
+release than the CLI prints one line on stderr suggesting `flotila
+upgrade` (a stamp in the user's cache directory);
+`FLOTILA_NO_UPDATE_CHECK=1` turns that off.
 
 ## Doctor
 

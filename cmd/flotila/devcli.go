@@ -40,6 +40,7 @@ var devCommands = map[string]func(args []string) error{
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "errors": cmdErrors, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
+	"upgrade": cmdUpgrade, "self-update": cmdUpgrade,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -81,6 +82,10 @@ const devUsage = `
   flotila version [-check] [-json]             this CLI's and the control plane's release;
                                                -check: a newer release and its Breaking /
                                                action needed (exit 1 when one is out)
+  flotila upgrade [-check] [-version V | -latest] [-force]   (alias self-update)
+                                               install the control plane's release of the
+                                               CLI (checked against SHA256SUMS) in place of
+                                               this binary; -check only reports
   flotila doctor [-q] [-json]                  platform health checks (admin): Raft,
                                                nodes, edge, certificates, backups,
                                                components, 2FA...; exit 0 ok, 1 warn,

@@ -85,6 +85,7 @@ func runCLI(args []string) int {
 func cli(args []string) error {
 	cmd := args[1]
 	maybeAnnounce(cmd)
+	maybeUpdateNotice(cmd)
 	if f, ok := devCommands[cmd]; ok {
 		return f(args[2:])
 	}

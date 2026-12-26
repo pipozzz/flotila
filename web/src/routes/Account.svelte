@@ -33,6 +33,10 @@
   let tried = $state(false)
   let saving = $state(false)
   let pwMin = $state(10)
+  // The CLI release this control plane asks for (GET /api/system "cli"), for `flotila upgrade`.
+  let cliVersion = $state('')
+  api.system().then((v) => { cliVersion = v.cli?.recommended ?? '' }).catch(() => {})
+  const cliInstall = 'curl -fsSL https://flotila.dev/cli.sh | sh'
   if (session.me?.via === 'session') api.passwordPolicy().then((p) => { pwMin = p.min_length || 10 }).catch(() => {})
   const nextCheck = $derived(strength(next, { min: pwMin, personal: [me.name] }))
   const errs = $derived({
@@ -140,8 +144,12 @@
       <TokenList base="/api/me/tokens" />
       <div class="mt-4 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]">
         <p class="font-medium">Command line</p>
-        <p class="mt-0.5 text-muted">Run this, then approve the code it shows here in the browser; it then deploys, tails logs and opens a shell from a terminal (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli" target="_blank" rel="noopener">CLI guide</a>):</p>
-        <p class="mono mt-1.5 flex items-center gap-1 break-all">flotila login {location.origin}<Copy text={`flotila login ${location.origin}`} label="Copy command" /></p>
+        <p class="mt-0.5 text-muted">Deploys, tails logs and opens a shell from a terminal (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli" target="_blank" rel="noopener">CLI guide</a>). Install the CLI:</p>
+        <p class="mono mt-1 flex items-center gap-1 break-all">{cliInstall}<Copy text={cliInstall} label="Copy the install command" /></p>
+        <p class="mt-1.5 text-muted">Then sign in and approve the code it shows here in the browser:</p>
+        <p class="mono mt-1 flex items-center gap-1 break-all">flotila login {location.origin}<Copy text={`flotila login ${location.origin}`} label="Copy command" /></p>
+        <p class="mt-1.5 text-muted">Already installed? This updates it{cliVersion ? ` to ${cliVersion}, the release this control plane runs` : ''}, checked against the release's checksums:</p>
+        <p class="mono mt-1 flex items-center gap-1 break-all">flotila upgrade<Copy text="flotila upgrade" label="Copy the upgrade command" /></p>
       </div>
       <McpConnect />
     {:else}
