@@ -13,6 +13,51 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-26
+
+Run it in production with fewer surprises: know whether a deploy fits
+before it is stuck, tell users about maintenance inside flotila, and see
+what changed after an upgrade and when a new release is out.
+
+### Breaking / action needed
+
+- None. The update check asks the GitHub releases API once a day (a plain
+  GET, no identifying data); turn it off on the System page or with
+  `FLOTILA_UPDATE_CHECK_URL=off`. Saves that do not fit the cluster only
+  warn unless a guardrail policy sets `capacity: true`.
+
+### Added
+
+- Capacity check before deploys: app and database saves, plans and dry
+  runs check whether the instances fit the free CPU, memory, disk and
+  GPUs of their pool's ready nodes (counting the extra instance a rolling
+  update starts) and answer a `capacity:` warning; policy `capacity: true`
+  refuses saves that ask for more than before; `POST /api/apps/{id}/fit`
+  for the form; a Capacity card per pool on the Cluster page with a
+  30-day trend and "full in ~N days" (`GET /api/cluster/capacity`), the
+  `capacity_low` alert (85 %) and the `capacity` health check; pools an
+  autoscaling group can grow say so instead (#793).
+- Announcements: cluster admins publish banners (Markdown, info/warning/
+  critical, start/end, all users or projects, dismissible, optionally
+  public on the sign-in page and sent to channels) at
+  `/api/announcements`; node maintenance windows and rolling upgrades can
+  announce themselves; the CLI prints new ones on stderr
+  (`FLOTILA_NO_ANNOUNCEMENTS=1`), `flotila announcements`;
+  `announcement_created` events (#794).
+- What's new and an update check: the binary carries the CHANGELOG;
+  each user sees the releases since their last seen one once after an
+  upgrade (`GET /api/system/whats-new`, `seen_version` in prefs), from
+  the palette, System page and sidebar too; a daily check of the GitHub
+  releases (`GET/PUT /api/system/update`, `POST .../check`) shows admins
+  "vY available" with its Breaking / action needed,
+  `flotila_update_available` events, the `version` health check, and the
+  new `flotila version [-check] [-json]` (#795).
+
+### Fixed
+
+- `GET /api/alerts` finds built-in rules by name, so a built-in alert kind
+  listed after a custom kind no longer panics.
+
 ## [0.52.0] - 2026-12-26
 
 Respond to a suspected compromise with one switch, and rotate a secret
