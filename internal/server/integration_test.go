@@ -26720,6 +26720,52 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(409, "POST", "/api/apps/"+id+"/deploy-key", map[string]any{"action": "rotate"})
 	})
 
+	run("size presets", func(t *testing.T) {
+		root.t = t
+		const proj, id = "itsz", "itsz--prod--web"
+		root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.call("DELETE", "/api/projects/"+proj, nil)
+		defer root.call("DELETE", "/api/size-presets", nil)
+		root.must(422, "PUT", "/api/size-presets", map[string]any{"presets": []any{map[string]any{"name": "Bad Name", "cpu": 100, "memory_mb": 128}}})
+		root.must(200, "PUT", "/api/size-presets", map[string]any{
+			"presets":  []any{map[string]any{"name": "s", "cpu": 200, "memory_mb": 256}, map[string]any{"name": "m", "cpu": 500, "memory_mb": 512}},
+			"projects": map[string]any{proj: map[string]any{"allow": []string{"s"}}},
+		})
+		root.must(200, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"prod"},
+			"quota":    map[string]any{"cpu": 1000, "memory_mb": 1024},
+			"policies": []any{map[string]any{"name": "sizes", "sizes": []string{"s"}}}})
+		body := func(cpu, mem int) map[string]any {
+			return map[string]any{"source": map[string]any{"upload": true}, // no build on save
+				"services": []any{map[string]any{"name": "web", "port": 80, "cpu": cpu, "memory_mb": mem}}}
+		}
+		if out := root.must(422, "PUT", "/api/apps/"+id, body(500, 512)); !strings.Contains(fmt.Sprint(out), "matches none of the sizes s") {
+			t.Fatalf("policy: %v", out)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, body(200, 256))
+		// fits = how many more of s the quota (1000 MHz / 1024 MB) holds
+		// beside what the project reserves now (the quota's own count).
+		want := func(out any) string {
+			c, _ := get(out, "used", "cpu").(float64)
+			m, _ := get(out, "used", "memory_mb").(float64)
+			return fmt.Sprint(min(int(1000-c)/200, int(1024-m)/256))
+		}
+		var out any
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			out = root.must(200, "GET", "/api/size-presets?project="+proj, nil)
+			ps, _ := get(out, "presets").([]any)
+			if len(ps) == 1 && get(ps[0], "name") == "s" && get(out, "used", "apps") == 1.0 && fmt.Sprint(get(ps[0], "fits")) == want(out) || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if ps, _ := get(out, "presets").([]any); len(ps) != 1 || get(out, "used", "apps") != 1.0 || fmt.Sprint(get(ps[0], "fits")) != want(out) || get(out, "record") == nil {
+			t.Fatalf("presets: %v", out)
+		}
+		root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.call("DELETE", "/api/projects/"+proj, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

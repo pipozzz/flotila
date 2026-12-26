@@ -24,7 +24,7 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, capacity: false, secret_scan: '', lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false, capacity: false, secret_scan: '', lic_allow: '', lic_deny: '', lic_missing: 'warn', node_pools: '', sizes: '', projects: '', c_non_root: false, c_read_only: false, c_no_new_privileges: false, c_cap_drop_all: false }
   }
 
   // Node pools for the picker under the field (GET /api/pools).
@@ -61,10 +61,12 @@
     if (both && !e.lic_deny) e.lic_deny = `${both} is also allowed.`
     const bad = split(f.node_pools).find((x) => !poolPat(x))
     if (bad) e.node_pools = `${bad}: a pool name or glob of letters, digits, -, _, * and ?, or {project}.`
+    const badSize = split(f.sizes).find((x) => !/^[a-z0-9]([a-z0-9-]{0,14}[a-z0-9])?$/i.test(x))
+    if (badSize) e.sizes = `${badSize}: a size preset's name.`
     const badp = split(f.projects).find((x) => !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(x.replace(/^!/, '')))
     if (badp) e.projects = `${badp}: a project name, or !name to leave it out.`
     const lic = la.length || ld.length || f.lic_missing === 'deny'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || f.capacity || f.secret_scan || lic || split(f.node_pools).length || CONTAINER.some(([k]) => f['c_' + k])
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups || f.capacity || f.secret_scan || lic || split(f.node_pools).length || split(f.sizes).length || CONTAINER.some(([k]) => f['c_' + k])
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
@@ -89,6 +91,8 @@
     for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
     const np = split(f.node_pools)
     if (np.length) p.node_pools = np
+    const sz = split(f.sizes).map((x) => x.toLowerCase())
+    if (sz.length) p.sizes = sz
     const ct = CONTAINER.filter(([k]) => f['c_' + k])
     if (ct.length) p.container = Object.fromEntries(ct.map(([k]) => [k, true]))
     const pr = envs ? [] : split(f.projects)
@@ -108,7 +112,7 @@
     f = { ...blank(), ...p, mode: p.mode || 'deny', envs: [...(p.environments ?? [])], envText: (p.environments ?? []).join(', '), registries: (p.registries ?? []).join(', '),
       min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '', max_memory_max_mb: p.max_memory_max_mb || '',
       lic_allow: (p.licenses?.allow ?? []).join(', '), lic_deny: (p.licenses?.deny ?? []).join(', '), lic_missing: p.licenses?.missing || 'warn',
-      node_pools: (p.node_pools ?? []).join(', '), projects: (p.projects ?? []).join(', '),
+      node_pools: (p.node_pools ?? []).join(', '), sizes: (p.sizes ?? []).join(', '), projects: (p.projects ?? []).join(', '),
       ...Object.fromEntries(CONTAINER.map(([k]) => ['c_' + k, !!p.container?.[k]])) }
     editing = i
     open = true
@@ -148,6 +152,7 @@
     if (p.capacity) r.push('fits the cluster')
     if (p.secret_scan) r.push(`secret scan ${p.secret_scan}`)
     if (p.node_pools?.length) r.push(`node pools ${p.node_pools.join(', ')}`)
+    if (p.sizes?.length) r.push(`sizes ${p.sizes.join(', ').toUpperCase()}`)
     if (p.licenses?.allow?.length) r.push(`licenses only ${p.licenses.allow.length > 4 ? `${p.licenses.allow.slice(0, 4).join(', ')} +${p.licenses.allow.length - 4}` : p.licenses.allow.join(', ')}`)
     if (p.licenses?.deny?.length) r.push(`no ${p.licenses.deny.length > 4 ? `${p.licenses.deny.slice(0, 4).join(', ')} +${p.licenses.deny.length - 4}` : p.licenses.deny.join(', ')}`)
     if (p.licenses?.missing === 'deny') r.push('an SBOM')
@@ -283,6 +288,9 @@
           </Field>
           <Field label="Max memory limit per instance" id="pol-mmx-{project}" error={tried ? err.max_memory_max_mb : ''} hint="MB an app may burst to (memory_max_mb, or its memory without one)">
             <input id="pol-mmx-{project}" type="number" min="0" class="input" bind:value={f.max_memory_max_mb} placeholder="none" />
+          </Field>
+          <Field label="Allowed sizes" id="pol-sizes-{project}" error={tried ? err.sizes : ''} hint="Size presets every service and database must match (CPU and memory), comma separated; empty: any numbers.">
+            <input id="pol-sizes-{project}" class="input mono" bind:value={f.sizes} placeholder="s, m, l" autocomplete="off" spellcheck="false" aria-invalid={tried && !!err.sizes} />
           </Field>
         </div>
         <fieldset class="grid gap-3 rounded-lg border border-line p-3">

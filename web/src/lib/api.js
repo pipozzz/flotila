@@ -620,6 +620,10 @@ export const api = {
   pricing: () => req('GET', '/api/pricing'),
   putPricing: (p) => req('PUT', '/api/pricing', p),
   deletePricing: () => req('DELETE', '/api/pricing'),
+  // Size presets: { presets: [{name, cpu, memory_mb, memory_max_mb, monthly, fits}], currency, defaults, memory_oversubscription, quota, used, record (admins) }
+  sizePresets: (project = '') => req('GET', `/api/size-presets${project ? `?project=${enc(project)}` : ''}`),
+  putSizePresets: (rec) => req('PUT', '/api/size-presets', rec),
+  deleteSizePresets: () => req('DELETE', '/api/size-presets'),
   projectRightsizing: (name, range = '7d') => req('GET', `/api/projects/${enc(name)}/rightsizing?range=${range}`),
   appRightsizing: (id, range = '7d') => req('GET', `/api/apps/${enc(id)}/rightsizing?range=${range}`),
   envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
@@ -679,7 +683,7 @@ export const api = {
   // files: {path: text} of the local files the compose file references (env_file, configs, secrets).
   // The deploy button: {repo, ref, path, github, git, project, environment} → what the repository needs (changes nothing).
   detectRepo: (params) => req('GET', `/api/detect?${new URLSearchParams(params)}`),
-  importCompose: (src, project, env, files) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`,
+  importCompose: (src, project, env, files, sizePresets = false) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}${sizePresets ? '&size_presets=true' : ''}`,
     files && Object.keys(files).length ? { compose: src, files } : src, { text: !(files && Object.keys(files).length) }),
   // A docker run command → the compose import's answer. Changes nothing.
   importDockerRun: (command, project, env, files) => req('POST', `/api/import/docker-run?project=${enc(project)}&environment=${enc(env)}`,

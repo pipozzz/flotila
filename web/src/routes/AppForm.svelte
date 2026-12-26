@@ -39,7 +39,9 @@
   import RefWarn from '../components/RefWarn.svelte'
   import { loadRefs } from '../lib/refs.js'
   import { credentialKind, namedSecret, secretKeyRe } from '../lib/credentials.js'
-  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
+  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, schedules } from '../lib/forms.js'
+  import SizePresetPicker from '../components/SizePresetPicker.svelte'
+  import { defaultPresets, loadPresets } from '../lib/sizes.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null, section: sectionProp = '' } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
@@ -1225,7 +1227,15 @@
     envRows.splice(i, envRows[i].k || envRows[i].v ? 0 : 1, ...rows)
     toast(`Pasted ${rows.length} variables`)
   }
-  const sizeOf = (s) => sizes.find((z) => z.cpu === +s.cpu && z.mem === +s.memory_mb)?.key
+  // Size presets (#834): the project's, with costs; a pick sets the numbers.
+  let sizeInfo = $state({ presets: defaultPresets, currency: '' })
+  loadPresets(where.project ?? '').then((r) => { sizeInfo = r })
+  function pickSize(s, p) {
+    s.cpu = p.cpu
+    s.memory_mb = p.memory_mb
+    const burst = p.memory_max_mb > p.memory_mb && (sizeInfo.memory_oversubscription ?? sys.info?.memory_oversubscription) === true
+    s.memmax = burst ? { on: true, mb: p.memory_max_mb } : { ...s.memmax, on: false }
+  }
   const back = editing ? href.app(id) : href.env(where.project, where.environment)
 
   const sections = [
@@ -1589,15 +1599,7 @@
                     {#if !s.global}<Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />{/if}
                     <label class="mt-1.5 flex items-center gap-2 text-[13px]"><input type="checkbox" id="s{s.key}-global" bind:checked={s.global} /> Run on every node</label>
                   </Field>
-                  <div>
-                    <p class="mb-1.5 text-[13px] font-medium">Size</p>
-                    <div class="flex gap-1.5" role="radiogroup" aria-label="Service size">
-                      {#each sizes as z}
-                        <button type="button" role="radio" aria-checked={sizeOf(s) === z.key} onclick={() => { s.cpu = z.cpu; s.memory_mb = z.mem }} title="{z.cpu} MHz · {z.mem} MB"
-                          class="h-10 flex-1 rounded-lg border text-[13px] font-semibold transition-colors {sizeOf(s) === z.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong hover:text-ink'}">{z.key}</button>
-                      {/each}
-                    </div>
-                  </div>
+                  <SizePresetPicker id="s{s.key}-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={s.cpu} mem={s.memory_mb} max={s.memmax.on ? s.memmax.mb : 0} onpick={(p) => pickSize(s, p)} label="Service size" />
                   <Field label="CPU" id="s{s.key}-cpu"><Stepper id="s{s.key}-cpu" bind:value={s.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
                   <Field label="Memory" id="s{s.key}-mem" hint={s.memmax.on ? 'Reserved: what scheduling, quotas and costs count.' : ''}><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
                   <div class="sm:col-span-2">

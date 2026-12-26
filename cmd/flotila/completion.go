@@ -51,6 +51,7 @@ var completions = map[string]*compSpec{
 		"clone":           {flags: "a=app domain= values no-values suspend-cron", args: []string{"app", ""}},
 		"pause":           {flags: "a=app suspend-cron", args: []string{"app"}},
 		"resume":          {flags: "a=app", args: []string{"app"}},
+		"scale":           {flags: "a=app s= size= count= list", args: []string{"app"}},
 		"bulk":            {flags: "action=redeploy|restart|pause|resume|scale|env-set|env-unset env= count= set= unset= suspend-cron json", args: []string{"app..."}},
 		"template-update": {flags: "a=app apply change= all backup json override-freeze", args: []string{"app"}},
 		"deploy-key":      {flags: "a=app rotate pin json", args: []string{"app"}},
@@ -119,7 +120,7 @@ var completions = map[string]*compSpec{
 	"plan":   {flags: "f=file prune"},
 	"apply":  {flags: "f=file prune yes"},
 	"import": {subs: map[string]*compSpec{
-		"compose":    {flags: "f=file project=project env=env o=file"},
+		"compose":    {flags: "f=file project=project env=env o=file size-presets"},
 		"docker-run": {flags: "project=project env=env o=file"},
 		"heroku":     {flags: "project=project env=env repo= branch= o=file", args: []string{"dir"}},
 		"render":     {flags: "f=file project=project env=env repo= branch= o=file", args: []string{"file"}},

@@ -2839,7 +2839,10 @@ function rightsize(a, range) {
       else if (wantMem < mem * 0.7 && mem - wantMem >= 64) Object.assign(m, { verdict: 'over', suggested: wantMem, reason: `peaked at ${Math.round(memPeak)} MB of ${mem} reserved` })
     }
     const verdict = c.verdict === 'unknown' ? 'unknown' : c.verdict === 'under' || m.verdict === 'under' ? 'under' : c.verdict === 'over' || m.verdict === 'over' ? 'over' : 'ok'
-    return { app: a.id, service: sv.name, count: sv.count ?? 1, cpu: c, memory: m, oom_kills: oom, throttled: 0, hours, verdict, autoscaled: !!sv.autoscale || undefined }
+    const ps = sizeRec?.presets ?? defaultSizes
+    const cur = ps.find((x) => x.cpu === cpu && x.memory_mb === mem && Math.max(mx, mem) <= Math.max(x.memory_max_mb || 0, x.memory_mb))
+    const near = verdict === 'unknown' ? null : (ps.filter((x) => x.cpu >= c.suggested && x.memory_mb >= m.suggested).sort((x, y) => x.cpu + x.memory_mb - y.cpu - y.memory_mb)[0] ?? ps.at(-1))
+    return { app: a.id, service: sv.name, count: sv.count ?? 1, cpu: c, memory: m, oom_kills: oom, throttled: 0, hours, verdict, autoscaled: !!sv.autoscale || undefined, current_preset: cur?.name, preset: near?.name }
   })
   return out
 }
@@ -6777,6 +6780,41 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       .sort((a, b) => rank[a.verdict] - rank[b.verdict] || `${a.app}/${a.service}`.localeCompare(`${b.app}/${b.service}`))
     return { range, services, savings: sizeSavings(services), quota: pr.quota }
   }
+  if (p === '/api/size-presets') {
+    if (method === 'PUT') {
+      const ps = body.presets ?? []
+      if (!ps.length) fail(422, 'presets: at least one')
+      for (const x of ps) {
+        if (!/^[a-z0-9]([a-z0-9-]{0,14}[a-z0-9])?$/.test(x.name ?? '')) fail(422, `preset ${JSON.stringify(x.name)}: a name of lowercase letters, digits and dashes, at most 16`)
+        if (!(x.cpu >= 10) || !(x.memory_mb >= 16)) fail(422, `preset ${x.name}: cpu 10-256000 MHz, memory_mb 16-1048576`)
+      }
+      sizeRec = { presets: [...ps].sort((a, b) => a.memory_mb - b.memory_mb || a.cpu - b.cpu), projects: body.projects ?? {}, updated_by: 'admin' }
+      return { record: sizeRec, presets: sizeRec.presets }
+    }
+    if (method === 'DELETE') { sizeRec = null; return null }
+    const project = url.searchParams.get('project') ?? ''
+    let ps = (sizeRec?.presets ?? defaultSizes).map((x) => ({ ...x }))
+    const own = sizeRec?.projects?.[project]
+    if (own?.presets?.length) ps = [...ps.filter((x) => !own.presets.some((o) => o.name === x.name)), ...own.presets]
+    if (own?.allow?.length) ps = ps.filter((x) => own.allow.includes(x.name))
+    ps.sort((a, b) => a.memory_mb - b.memory_mb || a.cpu - b.cpu)
+    const pr = project && projects.find((x) => x.name === project)
+    let used = null
+    if (pr?.quota && (pr.quota.cpu || pr.quota.memory_mb)) {
+      used = { cpu: 0, memory_mb: 0 }
+      for (const a of apps.filter((x) => x.project === project)) for (const sv of appDetail(a.id).app.services ?? []) { used.cpu += (sv.cpu || 200) * (sv.count ?? 1); used.memory_mb += (sv.memory_mb || 256) * (sv.count ?? 1) }
+      for (const d of dbs.filter((x) => x.project === project)) { used.cpu += d.cpu || 500; used.memory_mb += d.memory_mb || 512 }
+    }
+    const fits = (x) => {
+      if (!used) return undefined
+      const n = [pr.quota.cpu ? Math.floor(Math.max(0, pr.quota.cpu - used.cpu) / x.cpu) : Infinity, pr.quota.memory_mb ? Math.floor(Math.max(0, pr.quota.memory_mb - used.memory_mb) / x.memory_mb) : Infinity]
+      return Math.min(...n)
+    }
+    const r2 = (x) => Math.round(x * 100) / 100
+    const out = ps.map((x) => ({ ...x, ...(pricing ? { monthly: r2(r2((x.cpu / 1000) * pricing.cpu_ghz_month) + r2((x.memory_mb / 1024) * pricing.memory_gb_month)) } : {}), ...(used ? { fits: fits(x) } : {}) }))
+    return { presets: out, defaults: !sizeRec, memory_oversubscription: true, ...(pricing ? { currency: pricing.currency } : {}), ...(used ? { quota: pr.quota, used } : {}),
+      record: sizeRec ?? { presets: defaultSizes } }
+  }
   if (p === '/api/pricing') {
     if (method === 'PUT') {
       const n = body.node
@@ -9170,6 +9208,17 @@ function wafMock(domain) {
   const domains = Object.values(by).map(({ hits, ...x }) => ({ ...x, top_rules: Object.values(hits).sort((a, b) => b.count - a.count).slice(0, 5) }))
   return { checked: new Date().toISOString(), nodes: ['edge-1', 'edge-2'], since: recent.at(-1)?.time ?? null, domains, recent }
 }
+// Size presets (#834): the defaults until an admin saves a list; shop
+// adds a bigger size and offers only some.
+const defaultSizes = [
+  { name: 'xs', cpu: 100, memory_mb: 128, memory_max_mb: 256 },
+  { name: 's', cpu: 200, memory_mb: 256, memory_max_mb: 512 },
+  { name: 'm', cpu: 500, memory_mb: 512, memory_max_mb: 1024 },
+  { name: 'l', cpu: 1000, memory_mb: 1024, memory_max_mb: 2048 },
+  { name: 'xl', cpu: 2000, memory_mb: 2048, memory_max_mb: 4096 },
+]
+let sizeRec = null
+
 // Cluster prices for cost estimates (PUT /api/pricing): derived from a
 // server's monthly price.
 let pricing = { currency: 'EUR', cpu_ghz_month: 1.6, memory_gb_month: 1, volume_gb_month: 0.05, volume_size_gb: 10, gpu_hour: 0.6, node: { name: '4 vCPU / 16 GB server', monthly: 32, cpu_ghz: 10, memory_gb: 16 }, updated_by: 'admin' }

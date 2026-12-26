@@ -35,6 +35,10 @@ type serviceSize struct {
 	Verdict   string       `json:"verdict"`
 	// Autoscaled: Count is the current count; the quota counts the max.
 	Autoscaled bool `json:"autoscaled,omitempty"`
+	// CurrentPreset: the size preset the reservation matches ("" none);
+	// Preset: the nearest preset that holds the suggestion (#834).
+	CurrentPreset string `json:"current_preset,omitempty"`
+	Preset        string `json:"preset,omitempty"`
 }
 
 // sizeSavings: what applying every suggestion frees (negative: needs), in
@@ -97,6 +101,7 @@ func (s *Server) appSizes(ctx context.Context, prom string, a *app.App, rng time
 		return nil, firstErr
 	}
 	out := []serviceSize{}
+	presets := s.sizePresetsFor(a.Project)
 	for _, sv := range a.Services {
 		// As rendered: a record may leave the defaults out.
 		sv.CPU, sv.MemoryMB = cmp.Or(sv.CPU, app.DefaultCPU), cmp.Or(sv.MemoryMB, app.DefaultMemoryMB)
@@ -107,8 +112,15 @@ func (s *Server) appSizes(ctx context.Context, prom string, a *app.App, rng time
 		if sv.Bursts() {
 			m = app.RightsizeMemoryMax(sv.MemoryMB, sv.MemoryMaxMB, u)
 		}
-		out = append(out, serviceSize{App: a.ID, Service: g, Count: sv.Count, CPU: c, Memory: m, OOMKills: u.OOMKills,
-			Throttled: u.Throttled, Hours: u.Hours, Verdict: app.Verdict(c, m), Autoscaled: sv.Autoscale != nil})
+		size := serviceSize{App: a.ID, Service: g, Count: sv.Count, CPU: c, Memory: m, OOMKills: u.OOMKills,
+			Throttled: u.Throttled, Hours: u.Hours, Verdict: app.Verdict(c, m), Autoscaled: sv.Autoscale != nil,
+			CurrentPreset: app.MatchPreset(presets, sv.CPU, sv.MemoryMB, sv.MemoryMaxMB)}
+		if size.Verdict != app.SizeUnknown {
+			if p, ok := app.NearestPreset(presets, c.Suggested, m.Suggested); ok {
+				size.Preset = p.Name
+			}
+		}
+		out = append(out, size)
 	}
 	return out, nil
 }

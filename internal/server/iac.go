@@ -741,7 +741,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	if err != nil {
 		return nil, err
 	}
-	policies = app.ForProject(policies, d.Project, want.Policies)
+	policies = s.withSizeDefs(app.ForProject(policies, d.Project, want.Policies), d.Project)
 	violations := func(v app.Violations) *app.Violations {
 		if v.Empty() {
 			return nil
@@ -1451,6 +1451,16 @@ func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpErr(w, 400, err)
 		return
+	}
+	if q.Get("size_presets") == "true" {
+		// Resources rounded up to the project's nearest size presets, only
+		// when asked (#834).
+		// Another project's overrides only for those who see it.
+		sp := doc.Project
+		if !who(r).sees(sp) {
+			sp = ""
+		}
+		warnings = append(warnings, app.SnapToPresets(doc, s.sizePresetsFor(sp))...)
 	}
 	out, err := compose.YAML(doc)
 	if err != nil {

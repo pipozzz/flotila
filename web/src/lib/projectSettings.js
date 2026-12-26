@@ -47,6 +47,7 @@ export const settingsSections = [
     { id: 'costs', title: 'Cost estimate', find: 'budget' },
     { id: 'cost-reports', title: 'Monthly cost reports' },
     { id: 'rightsizing', title: 'Right-sizing' },
+    { id: 'size-presets', title: 'Size presets', find: 'sizes cpu memory' },
     { id: 'idle', title: 'Idle apps' },
     { id: 'traffic', title: 'Traffic' },
     { id: 'dora', title: 'Delivery performance', find: 'DORA' },

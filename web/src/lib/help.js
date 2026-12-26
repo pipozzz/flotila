@@ -79,6 +79,8 @@ export const help = {
   'ui.install': { topic: 'Install as an app', doc: 'guide/ui#install-as-an-app' },
   'tab.errors': { topic: 'Error tracking', doc: 'guide/logs#error-tracking' },
   'card.domains': { topic: 'Custom domains', doc: 'guide/domains' },
+  'card.sizePresets': { topic: 'Size presets', doc: 'guide/concepts#size-presets' },
+  'form.sizePresets': { topic: 'Size presets', doc: 'guide/concepts#size-presets' },
   'card.domainExpiry': { topic: 'Domain registration expiry', doc: 'guide/domains#registration-expiry' },
   'card.envGroups': { topic: 'Env groups', doc: 'guide/env#env-groups' },
   'card.previews': { topic: 'Pull request previews', doc: 'guide/previews' },

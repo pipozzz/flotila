@@ -609,7 +609,7 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  "policies":[{"name","environments","mode","registries",
                                  "no_latest","digest","min_instances","verify","max_cpu",
                                  "max_memory_mb","max_memory_max_mb","backups","licenses":{"allow",
-                                 "deny","missing"}}]: guardrail policies (an admin of
+                                 "deny","missing"},"sizes":[preset names]}]: guardrail policies (an admin of
                                  the project; omitted keeps them, [] removes them), see
                                  [Policies](/guide/policies)
                                  "access":{"max_hours","approvers","break_glass"}: just-in-time
@@ -1173,7 +1173,7 @@ GET    /api/detect               ?repo=<https URL>&ref=&path=&github=&git=&proje
                                  lists one directory and reads only the files detection knows through the
                                  connection that sees the repository, or anonymously (public); 404 not found,
                                  422 bad input or a refused address; see [Deploy button](/guide/deploy-button)
-POST   /api/import/compose       body: a docker-compose file, or JSON {compose, files: {path: content}} with the files it references (env_file, configs/secrets file:, 64 KiB each); ?project=&environment= → {yaml, warnings, files: [{path, kind, services, required, provided}]} (changes nothing)
+POST   /api/import/compose       body: a docker-compose file, or JSON {compose, files: {path: content}} with the files it references (env_file, configs/secrets file:, 64 KiB each); ?project=&environment=[&size_presets=true: CPU/memory rounded up to the project's nearest size preset] → {yaml, warnings, files: [{path, kind, services, required, provided}]} (changes nothing)
 POST   /api/import/heroku        {"procfile","app_json"} (either may be empty, not both);
                                  ?project=&environment=&repo=&branch= → {project, yaml, warnings}
                                  (changes nothing; project defaults to app.json's name);
@@ -1882,7 +1882,8 @@ GET    /api/apps/{id}/rightsizing?range=7d  the app's services: {"range","servic
                                  "count","cpu","memory":{"reserved","busy","peak","suggested",
                                  "reserved_max","suggested_max" (memory_max_mb, a service
                                  that bursts),"verdict","reason"},"oom_kills","throttled",
-                                 "hours","verdict"}],"savings":{"cpu","memory_mb"} (reserved)}; verdict under, over, ok or
+                                 "hours","verdict","current_preset","preset" (the nearest size preset
+                                 that holds the suggestion)}],"savings":{"cpu","memory_mb"} (reserved)}; verdict under, over, ok or
                                  unknown; apply with PATCH. See [Right-sizing](/guide/rightsizing)
 GET    /api/apps/{id}/slo      services with objectives: {"services":[{"service","window","slo",
                                  "objectives":[{"kind","objective","target","good","requests",
@@ -2004,6 +2005,19 @@ PUT    /api/pricing              the cluster's prices for cost estimates; "node"
                                  memory prices from a server's monthly price (admin); see
                                  [Cost estimates](/guide/costs)
 DELETE /api/pricing              remove the prices (admin)
+GET    /api/size-presets?project=  the size presets offered (a project's with its overrides and allow
+                                 list): {"presets":[{name,cpu,memory_mb,memory_max_mb,monthly (with
+                                 prices),fits (instances the project's quota still has room for, -1
+                                 no limit)}],"currency","defaults" (none stored),"memory_oversubscription",
+                                 "quota","used"}; cluster admins (not limited to projects) also get
+                                 "record" (with every project's overrides); see
+                                 [Size presets](/guide/concepts#size-presets)
+PUT    /api/size-presets          {"presets":[{name,cpu,memory_mb,memory_max_mb}],"projects":{project:
+                                 {"allow":[names],"presets":[...]}},"version"}: the cluster's presets and
+                                 each project's overrides (cluster admins only, 403 for admins limited to
+                                 projects); "version" from the GET's record, 409 when it changed since;
+                                 apps and databases keep numbers
+DELETE /api/size-presets          back to the defaults xs-xl (cluster admins only)
 GET    /api/domain-settings      {"require","free_suffixes","since","by"}: domain verification
 PUT    /api/domain-settings      {"require","free_suffixes"} (admin); turning require on records the
                                  domains in use as grandfathered claims; see

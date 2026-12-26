@@ -30,6 +30,7 @@ There are two lists:
 | `verify` | services with domains [verify their deploys](/guide/verification) |
 | `max_cpu`, `max_memory_mb` | per instance, for app services and databases |
 | `max_memory_max_mb` | what an app service's instance may use: its [`memory_max_mb`](/guide/concepts#memory-above-the-reservation), or `memory_mb` without one (`max_memory_mb` caps the reservation alone) |
+| `sizes` | every app service and database matches one of these [size presets](/guide/concepts#size-presets) by name: the same CPU and memory, a service's `memory_max_mb` at most the preset's limit |
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
 | `licenses` | `allow` and/or `deny` lists of SPDX license identifiers for the packages in an app's image, from its [SBOM](/guide/scanning#licenses); see [Licenses](#licenses) |
 | `node_pools` | the [node pools](/guide/placement) the project's services, one-off jobs and databases may run in: names or globs (`*`, `?`), `{project}` for the project's name; see [Node pools](#node-pools) |

@@ -688,6 +688,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.deleteBadgesOf(name, "", "")
+	if err := s.store.DropProjectSizes(name); err != nil {
+		slog.Warn("projects: size preset overrides not removed", "project", name, "err", err)
+	}
 	if err := s.deleteProjectCertificates(name); err != nil {
 		httpErr(w, 500, err)
 		return

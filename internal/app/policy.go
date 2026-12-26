@@ -66,6 +66,13 @@ type Policy struct {
 	// SecretScan: git apps scan their builds for credentials at least in
 	// this mode (warn or block; source.secret_scan, app/secretscan.go).
 	SecretScan string `json:"secret_scan,omitempty"`
+	// Sizes: every service's and database's CPU and memory match one of
+	// these size presets by name (sizepresets.go; a service's
+	// memory_max_mb at most the preset's).
+	Sizes []string `json:"sizes,omitempty"`
+	// SizeDefs: the presets the project has (filled by the server before a
+	// check; nil = DefaultSizePresets). Not stored.
+	SizeDefs []SizePreset `json:"-"`
 }
 
 // ContainerPolicy: container hardening a policy asks of each service and
@@ -221,12 +228,21 @@ func (p *Policy) validate(envs []string, global bool) error {
 	if p.SecretScan != "" && p.SecretScan != SecretScanWarn && p.SecretScan != SecretScanBlock {
 		errs = append(errs, errors.New(pre+"secret_scan: warn or block"))
 	}
+	if len(p.Sizes) > MaxSizePresets {
+		errs = append(errs, fmt.Errorf(pre+"sizes: at most %d", MaxSizePresets))
+	}
+	for i, n := range p.Sizes {
+		p.Sizes[i] = strings.ToLower(strings.TrimSpace(n))
+		if !ValidPresetName(p.Sizes[i]) {
+			errs = append(errs, fmt.Errorf(pre+"sizes %q: a size preset's name", n))
+		}
+	}
 	if p.Licenses != nil {
 		if err := p.Licenses.Validate(pre); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity && p.SecretScan == "" {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity && p.SecretScan == "" && len(p.Sizes) == 0 {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)
@@ -307,6 +323,7 @@ func (p *Policy) CheckApp(a *App) []string {
 		if p.MaxMemoryMB > 0 && sv.MemoryMB > p.MaxMemoryMB {
 			out = append(out, fmt.Sprintf(pre+"%d MB memory, at most %d", sv.MemoryMB, p.MaxMemoryMB))
 		}
+		out = append(out, p.checkSizes(pre, sv.CPU, sv.MemoryMB, sv.MemoryMaxMB)...)
 		if lim := sv.MemoryLimit(); p.MaxMemoryMaxMB > 0 && lim > p.MaxMemoryMaxMB {
 			out = append(out, fmt.Sprintf(pre+"may use %d MB memory (memory_max_mb), at most %d", lim, p.MaxMemoryMaxMB))
 		}
@@ -415,6 +432,7 @@ func (p *Policy) CheckDB(d *Database) []string {
 	if p.MaxMemoryMB > 0 && d.MemoryMB > p.MaxMemoryMB {
 		out = append(out, fmt.Sprintf("%d MB memory, at most %d", d.MemoryMB, p.MaxMemoryMB))
 	}
+	out = append(out, p.checkSizes("", d.CPU, d.MemoryMB, 0)...)
 	if p.Backups && d.Backup == nil && !Kinds[d.Kind].NoBackup {
 		out = append(out, "set a backup schedule")
 	}

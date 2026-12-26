@@ -227,6 +227,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/pricing", s.need(V, s.getPricing))
 	mux.HandleFunc("PUT /api/pricing", s.need(A, s.putPricing))
 	mux.HandleFunc("DELETE /api/pricing", s.need(A, s.deletePricing))
+	mux.HandleFunc("GET /api/size-presets", s.need(V, s.getSizePresets))       // named CPU/memory sizes (a project's with ?project=)
+	mux.HandleFunc("PUT /api/size-presets", s.need(A, s.putSizePresets))       // the cluster's presets and projects' overrides
+	mux.HandleFunc("DELETE /api/size-presets", s.need(A, s.deleteSizePresets)) // back to the default presets
 	mux.HandleFunc("DELETE /api/projects/{project}", s.need(A, s.deleteProject))
 	mux.HandleFunc("GET /api/projects/{project}/archive", s.need(V, s.getArchive))          // the archive in force, or what an archive would stop (archive.go)
 	mux.HandleFunc("POST /api/projects/{project}/archive", s.need(A, s.archiveProject))     // pause apps, stop databases after a final backup, read-only

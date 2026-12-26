@@ -20,6 +20,7 @@
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import LiveUsage from '../components/LiveUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
+  import SizePresets from '../components/SizePresets.svelte'
   import ProjectCostReports from '../components/ProjectCostReports.svelte'
   import ProjectDORA from '../components/ProjectDORA.svelte'
   import ProjectTraffic from '../components/ProjectTraffic.svelte'
@@ -639,6 +640,9 @@
         </div>
         <div id="ps-rightsizing" class="scroll-mt-16">
           <Rightsizing {project} />
+        </div>
+        <div id="ps-size-presets" class="scroll-mt-16">
+          <SizePresets {project} />
         </div>
         <div id="ps-idle" class="scroll-mt-16">
           <IdleApps {p} save={(idle_days, msg) => put({ idle_days }, msg)} />
