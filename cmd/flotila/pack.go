@@ -3,7 +3,7 @@ package main
 // Packing a directory for flotila deploy -dir: the files git would commit
 // (tracked and untracked, without what .gitignore leaves out) when the
 // directory is in a git work tree, else every file; then without what the
-// directory's .dockerignore excludes, and never .git.
+// directory's .dockerignore and .flotilaignore exclude, and never .git.
 
 import (
 	"archive/tar"
@@ -33,22 +33,15 @@ func packDir(dir string) ([]byte, int, error) {
 	if !st.IsDir() {
 		return nil, 0, fmt.Errorf("%s is not a directory", dir)
 	}
-	files, err := contextFiles(dir)
+	files, err := uploadFiles(dir)
 	if err != nil {
 		return nil, 0, err
-	}
-	var rules []ignoreRule
-	if b, err := os.ReadFile(filepath.Join(dir, ".dockerignore")); err == nil {
-		rules = parseIgnore(string(b))
 	}
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
 	n := 0
 	for _, rel := range files {
-		if rel == ".git" || strings.HasPrefix(rel, ".git/") || ignored(rules, rel) {
-			continue
-		}
 		full := filepath.Join(dir, filepath.FromSlash(rel))
 		fi, err := os.Lstat(full)
 		if err != nil {
@@ -101,6 +94,49 @@ func packDir(dir string) ([]byte, int, error) {
 		return nil, 0, fmt.Errorf("the source is over %d MiB compressed: leave out what the build does not need (.dockerignore)", maxUpload>>20)
 	}
 	return buf.Bytes(), n, nil
+}
+
+// uploadFiles lists what packDir uploads from dir (slash paths, sorted):
+// contextFiles without .git and what the ignore files exclude. Files that
+// git tracks but that are deleted are still listed.
+func uploadFiles(dir string) ([]string, error) {
+	files, err := contextFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	sets := uploadIgnoreRules(dir)
+	out := files[:0]
+	for _, rel := range files {
+		if rel == ".git" || strings.HasPrefix(rel, ".git/") || ignoredAny(sets, rel) {
+			continue
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+// uploadIgnoreRules: the rules of dir's .dockerignore and of its
+// .flotilaignore (same syntax, for what only the upload leaves out). Each
+// file is read on its own, so a "!" line in one never brings back what
+// the other excludes.
+func uploadIgnoreRules(dir string) [][]ignoreRule {
+	var sets [][]ignoreRule
+	for _, name := range []string{".dockerignore", ".flotilaignore"} {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			sets = append(sets, parseIgnore(string(b)))
+		}
+	}
+	return sets
+}
+
+// ignoredAny: whether any of the rule sets excludes p.
+func ignoredAny(sets [][]ignoreRule, p string) bool {
+	for _, rules := range sets {
+		if ignored(rules, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // contextFiles lists dir's files as slash paths relative to it: from git

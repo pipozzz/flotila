@@ -1537,6 +1537,9 @@ func cmdDeploy(args []string) error {
 	note := a.fs.String("note", "", "a note for a scheduled deploy (-at)")
 	scheduled := a.fs.Bool("scheduled", false, "list the app's scheduled deploys")
 	cancel := a.fs.String("cancel", "", "cancel a scheduled deploy by its ID")
+	watch := a.fs.Bool("watch", false, "with -dir: upload, build and deploy again whenever a file in the directory changes")
+	debounce := a.fs.Duration("debounce", 2*time.Second, "with -watch: start a round once the files have not changed for this long")
+	onceHealthy := a.fs.Bool("once-healthy", false, "with -watch: exit after the first healthy deploy")
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -1589,6 +1592,18 @@ func cmdDeploy(args []string) error {
 		return nil
 	case *note != "":
 		return errors.New("-note goes with -at")
+	case !*watch && (*onceHealthy || flagSet(a.fs, "debounce")):
+		return errors.New("-once-healthy and -debounce go with -watch")
+	case *watch:
+		switch {
+		case *dir == "":
+			return errors.New("-watch goes with -dir DIR")
+		case *image != "" || *ref != "" || *noCache:
+			return errors.New("-watch builds a local directory (-dir): not with -image, -ref or -no-cache")
+		case *debounce < 0:
+			return errors.New("-debounce: a duration of 0 or more (2s)")
+		}
+		return c.watchDeploy(id, *dir, watchOpts{debounce: *debounce, onceHealthy: *onceHealthy})
 	}
 	var cur struct {
 		App struct {
@@ -1721,6 +1736,16 @@ func (c *client) jobVersion(id string) int64 {
 func (c *client) waitBuild(id, build string) error {
 	fmt.Fprintf(os.Stderr, "Build %s: waiting", build)
 	defer fmt.Fprintln(os.Stderr)
+	err := c.pollBuild(id, build, func() { fmt.Fprint(os.Stderr, ".") })
+	if err == nil {
+		fmt.Fprint(os.Stderr, ": succeeded")
+	}
+	return err
+}
+
+// pollBuild waits for a build to finish, calling tick after each look at
+// it: nil when it succeeded, the failure with its explanation otherwise.
+func (c *client) pollBuild(id, build string, tick func()) error {
 	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
 		var bs []struct{ ID, Status string }
 		if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
@@ -1732,7 +1757,6 @@ func (c *client) waitBuild(id, build string) error {
 			}
 			switch b.Status {
 			case "succeeded":
-				fmt.Fprint(os.Stderr, ": succeeded")
 				return nil
 			case "failed":
 				err := fmt.Errorf("build %s failed (its log: the Builds tab in the UI, or flotila builds -a %s %s)", build, id, build)
@@ -1742,7 +1766,7 @@ func (c *client) waitBuild(id, build string) error {
 				return err
 			}
 		}
-		fmt.Fprint(os.Stderr, ".")
+		tick()
 	}
 	return errors.New("build did not finish in an hour")
 }
@@ -1752,13 +1776,23 @@ func (c *client) waitBuild(id, build string) error {
 func (c *client) waitDeployment(id string, before int64) error {
 	fmt.Fprint(os.Stderr, "Rollout: waiting") // the step names of the UI's progress panel
 	defer fmt.Fprintln(os.Stderr)
+	msg, err := c.pollDeployment(id, before, func() { fmt.Fprint(os.Stderr, ".") })
+	if err == nil {
+		fmt.Fprint(os.Stderr, ": "+msg)
+	}
+	return err
+}
+
+// pollDeployment is waitDeployment without its output but for tick after
+// each look: what is live when it is done.
+func (c *client) pollDeployment(id string, before int64, tick func()) (string, error) {
 	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
 		var rel struct {
 			Status, Image, Error string
 			Pending              bool
 		}
 		if c.getJSON(appPath(id, "/release"), &rel) == nil && rel.Pending && rel.Status == "failed" {
-			return fmt.Errorf("release command failed for %s: %s (flotila release -a %s)", rel.Image, rel.Error, id)
+			return "", fmt.Errorf("release command failed for %s: %s (flotila release -a %s)", rel.Image, rel.Error, id)
 		}
 		var d struct {
 			Version    *int64 `json:"version"`
@@ -1773,27 +1807,25 @@ func (c *client) waitDeployment(id string, before int64) error {
 			d.Deployment != nil && d.Deployment.Version == *d.Version {
 			switch d.Deployment.Status {
 			case "successful":
-				fmt.Fprintf(os.Stderr, ": version %d is live", *d.Version)
-				return nil
+				return fmt.Sprintf("version %d is live", *d.Version), nil
 			case "failed", "cancelled":
 				err := fmt.Errorf("deployment %s: %s", d.Deployment.Status, d.Deployment.Description)
 				if why := c.explain(id, *d.Version); why != "" {
 					err = fmt.Errorf("%w\n%s", err, why)
 				}
-				return err
+				return "", err
 			case "running":
 				// A canary or blue-green version waiting for promotion: done
 				// waiting once every new instance is healthy.
 				var cv canaryState
 				if c.getJSON(appPath(id, "/canary"), &cv) == nil && cv.Active && cv.Ready && cv.Version == *d.Version {
-					fmt.Fprintf(os.Stderr, ": version %d is healthy and waits for promotion (%s)", *d.Version, cv.next(id))
-					return nil
+					return fmt.Sprintf("version %d is healthy and waits for promotion (%s)", *d.Version, cv.next(id)), nil
 				}
 			}
 		}
-		fmt.Fprint(os.Stderr, ".")
+		tick()
 	}
-	return errors.New("the deployment did not finish in 30 minutes")
+	return "", errors.New("the deployment did not finish in 30 minutes")
 }
 
 // explain: why version v of an app failed, as indented lines ("" when

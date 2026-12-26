@@ -519,7 +519,7 @@
           {:else}
             <li class="px-4 py-8 text-center text-[13px] text-faint">No builds yet.</li>
           {/each}
-          {#if !follows}<li class="px-4 py-2.5 text-[12px] text-muted">Build what you have locally, without a push: <span class="mono">flotila deploy -dir .</span> (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#deploy-and-roll-back" target="_blank" rel="noopener">CLI</a>)</li>{/if}
+          {#if !follows}<li class="px-4 py-2.5 text-[12px] text-muted">Build what you have locally, without a push: <span class="mono">flotila deploy -dir .</span>, or <span class="mono">-watch</span> to deploy again after every change (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#deploy-and-roll-back" target="_blank" rel="noopener">CLI</a>)</li>{/if}
         </ol>
         <div class="card overflow-hidden">
           <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? (openSkipped ? `Push #${openBuild} (skipped)` : `Build #${openBuild} log`) : 'Select a build to see its log'}</div>

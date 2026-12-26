@@ -1365,7 +1365,7 @@
                 </div>
               {/if}
               {#if mode === 'upload'}
-                <p class="flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted sm:col-span-2"><Icon name="upload" class="mt-0.5 size-4 shrink-0" /><span>No repository: the app is built from a directory you upload, with <code class="mono">flotila deploy -a {where.project}/{where.environment}/{name || 'NAME'} -dir .</code> (or set up with <code class="mono">flotila init</code>). Nothing is built until the first upload.</span></p>
+                <p class="flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted sm:col-span-2"><Icon name="upload" class="mt-0.5 size-4 shrink-0" /><span>No repository: the app is built from a directory you upload, with <code class="mono">flotila deploy -a {where.project}/{where.environment}/{name || 'NAME'} -dir .</code> (or set up with <code class="mono">flotila init</code>). Nothing is built until the first upload; add <code class="mono">-watch</code> to deploy again after every change.</span></p>
               {:else if src.conn}
                 <div class="sm:col-span-2">
                   <Field label="Repository" id="f-repo" error={err('repo') || repoError} hint={repos && !repos.length && !repoError ? (connKind === 'gh' ? 'The app sees no repositories: install it on an account under System → GitHub.' : 'The connection\'s token sees no repositories.') : connKind === 'git' ? 'Saving adds flotila\'s webhook to the repository.' : ''}>

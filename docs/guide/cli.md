@@ -569,6 +569,7 @@ flotila deploy -wait                                 # a git app: build its bran
 flotila deploy -ref v1.5.0                           # ... or a tag or commit
 flotila deploy -no-cache                             # ... every step again, without the build cache
 flotila deploy -dir . -wait                          # ... or this directory as it is
+flotila deploy -dir . -watch                         # ... and again after every change
 flotila rollback                                     # the previous successful build
 flotila rollback 20261210-141501-ab12                # or a given one
 flotila undo                                         # undo the last change (-dry-run: show it)
@@ -579,6 +580,45 @@ flotila builds findings                              # the newest build's secret
 
 `-dir` builds a local directory without a commit or push, with the app's
 builder and its settings (see [Git builds](/guide/builds#from-a-local-directory)).
+
+### Watch mode
+
+`flotila deploy -dir . -watch` deploys the directory, then keeps watching
+it and deploys again whenever a file changes:
+
+```text
+Watching . for changes (Ctrl-C to stop)…
+14:02:11 #1: 38 files (0.2 MiB) → build 20261226-140211-ab12 ...... built → rollout .... version 7 is live (41s)
+Watching for changes…
+14:05:40 #2: 38 files (0.2 MiB) → build 20261226-140540-cd34 ... failed (12s)
+build 20261226-140540-cd34 failed (its log: …)
+  why: …
+```
+
+- It looks at the files the upload takes (the same list: git's view with
+  `.gitignore`, `.dockerignore`, `.flotilaignore`, never `.git`) every half
+  second, by size, modification time and mode; no file system events, no
+  extra tools. Leave large folders the build does not need (`node_modules`)
+  out with `.gitignore` or `.flotilaignore`, so each look stays cheap.
+- A round starts once the files have not changed for `-debounce` (default
+  `2s`), and prints one line: the upload, the build's progress and the
+  deploy's result. Rounds never overlap: what changes while one runs is
+  built after it, once, from the newest state (states in between are
+  skipped).
+- A failed build or deployment prints [why](/guide/builds#when-a-build-fails)
+  and watching goes on; the next change tries again. An upload that got no
+  answer, a server error or a rate limit is tried again after 10 seconds;
+  a [freeze](/guide/freezes) or a source over the size limit waits for the
+  next change. A refused upload (the role, an app that cannot take
+  uploads, a change held for approval) ends watching.
+- Ctrl-C stops after the running round (a second Ctrl-C quits at once);
+  `-once-healthy` exits after the first healthy deploy (in a script: deploy,
+  then run tests against it).
+- Only for apps that build from uploads (`source.upload`, or a git app
+  you may upload to as a deployer). A [protected environment](/guide/approvals)
+  is refused: its changes wait for approvals, which does not fit deploying
+  every save. Each round is a normal upload and build, so it counts
+  against the [API rate limits](/guide/sign-in#rate-limits) like any other.
 
 `-wait` follows the build, the [release command](/guide/concepts#release-command)
 and the deployment, and fails when one of them fails; a failed deployment
