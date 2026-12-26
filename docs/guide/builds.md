@@ -609,7 +609,10 @@ then deploys. Run it from the repository's root.
 - Packed are the files git would commit (tracked and untracked files
   that `.gitignore` does not exclude) when the directory is in a git work
   tree, else every file; then without what the directory's
-  `.dockerignore` excludes, and never `.git`. At most 100 MiB compressed.
+  `.dockerignore` or `.flotilaignore` excludes (the same syntax;
+  `.flotilaignore` is for what only the upload should leave out, and its
+  `!` lines never bring back what `.dockerignore` excludes), and never
+  `.git`. At most 100 MiB compressed.
 - The build shows as **local upload** (ref `upload:<sha256 prefix>`) and
   stays in the history for a rollback like any build. The next push builds
   from the repository again.
@@ -625,6 +628,8 @@ then deploys. Run it from the repository's root.
   remote; *Local directory* in the UI). Saving it builds nothing
   (`{"waiting": "upload"}`); each `flotila deploy -dir` builds and
   deploys. Builds from a ref, pushes and previews do not apply to it.
+- `flotila deploy -dir . -watch` builds and deploys again after every
+  change; see [Watch mode](/guide/cli#watch-mode).
 
 ## Apps that deploy another app's builds
 

@@ -2280,6 +2280,18 @@ finished build per app in `flotila/secret-scans/<app>` (20, CAS),
 form fields, `flotila builds findings`, Terraform `source.secret_scan`/
 `secret_scan_ignore` and `policies.secret_scan`; `app/secretscan.go`,
 `server/secretscan.go`, `store/secretscans.go`, docs/guide/builds.md#secret-scanning).
+watch mode for local deploys (#846: `flotila deploy -dir DIR -watch`
+polls the upload's own file list (`uploadFiles`: git's view, `.dockerignore`
++ `.flotilaignore`, no `.git`) every 500 ms by size/mtime/mode
+(`snapshotDir`), a round once quiet for `-debounce` (2 s, `debouncer`):
+upload, `pollBuild`, `pollDeployment` on one line; rounds synchronous, so
+the newest state wins; build/deploy failures, 413 and 423 wait for the
+next change, no answer/408/429/5xx retried after 10 s, other refusals and
+a 202 held for approval end it; `.flotilaignore` read apart from
+`.dockerignore` (its `!` never re-includes); protected environments and image
+apps refused up front (`watchCheck`); Ctrl-C after the round, twice quits;
+`-once-healthy`; hints on the Builds tab and the upload app form;
+`cmd/flotila/watch.go`, docs/guide/cli.md#watch-mode).
 
 What is planned next: the open GitHub issues.
 

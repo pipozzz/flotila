@@ -75,7 +75,7 @@ var completions = map[string]*compSpec{
 		"delete":   {flags: "purge yes", args: []string{"project", "env"}},
 		"schedule": {flags: "pause= resume= tz= exclude= suspend-cron now=pause|resume delete json", args: []string{"project", "env"}},
 	}},
-	"deploy":   {flags: "a=app image= ref= dir=dir wait no-cache at= note= scheduled cancel="},
+	"deploy":   {flags: "a=app image= ref= dir=dir wait no-cache at= note= scheduled cancel= watch debounce= once-healthy"},
 	"promote":  {flags: "p=project resources env=keys|values no-image dry-run", args: []string{"env", "env", "app..."}},
 	"rollback": {flags: "a=app"},
 	"builds": {flags: "a=app n= json", args: []string{""}, subs: map[string]*compSpec{
