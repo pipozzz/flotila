@@ -13,6 +13,41 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-26
+
+At the edge and in the database: cache responses, keep countries out, and
+find the index a slow query is missing.
+
+### Breaking / action needed
+
+- The edge image moves to `2.11-7` (Souin cache and MaxMind geolocation
+  modules). Edge caching needs at least `2.11-6` and country rules
+  `2.11-7`; until the edge job runs that image, turning them on is
+  refused (422). Re-run the edge component update on the Components page.
+- Re-running `install.sh` registers the edge job without the country
+  database: services with an `allow` list then refuse everyone until the
+  database is set again on the Edge page.
+- The SQL console's read-only role (`flotila_console`) is granted
+  `pg_read_all_stats` on postgres, so console reads see every role's
+  statement texts (as the query insights already show deployers).
+
+### Added
+
+- HTTP caching at the edge: a web service's `cache` (`ttl`, `exclude`
+  paths) caches GET/HEAD responses without cookies or authorization,
+  honours the app's `Cache-Control`, never stores responses that set a
+  cookie, `X-Flotila-Cache: HIT|MISS|BYPASS`; every deploy starts with an
+  empty cache; the edge job's `cache_mb` sizes the store (#866).
+- Country rules per web service: `geo` `allow` or `deny` lists of ISO
+  country codes answered with 403 at the edge, before the cache; the
+  country database (e.g. DB-IP Lite, CC BY 4.0) is fetched by the edge
+  job from a URL and sha256 set on the Edge page (#867).
+- Postgres missing index advice: `GET /api/dbs/{id}/insights/indexes/advice`
+  plans the heaviest statements (EXPLAIN only, as the read-only console
+  role) and suggests `CREATE INDEX CONCURRENTLY` for filtered sequential
+  scans not covered by an existing index; Index advice card under
+  Insights (#871).
+
 ## [0.61.0] - 2026-12-26
 
 Less to remember: secrets rotate on their own, a bad deploy rolls itself
