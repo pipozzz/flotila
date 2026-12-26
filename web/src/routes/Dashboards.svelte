@@ -264,6 +264,7 @@
         </div>
         {#if !editing}
           <button type="button" class="btn-ghost size-9 px-0" onclick={() => tick++} aria-label="Refresh every panel" title="Refresh every panel"><Icon name="rotate" /></button>
+          <a class="btn-outline" href={href.tv(project, dash.id)} title="Full screen for a TV: large type, a clock and firing alerts, refreshed by itself"><Icon name="monitor" class="size-3.5" />TV mode</a>
           <button type="button" class="btn-outline" onclick={startEdit} disabled={!editor} title={editor ? 'Arrange, add and remove panels' : noEdit}><Icon name="settings" class="size-3.5" />Edit</button>
         {:else}
           <button type="button" class="btn-ghost" onclick={openSettings}>Settings</button>

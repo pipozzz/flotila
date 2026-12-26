@@ -6,7 +6,8 @@
 // (lib/pins.svelte.js registers that as the sync and adopts what the
 // server has after sign-in). Classes on <html>: dark, hc, reduce-motion.
 const read = (k) => { try { return localStorage.getItem(k) ?? 'system' } catch { return 'system' } }
-export const theme = $state({ mode: read('theme'), contrast: read('contrast'), motion: read('motion') })
+// force: 'dark' or 'light' over the mode while a page needs it (TV mode), never stored.
+export const theme = $state({ mode: read('theme'), contrast: read('contrast'), motion: read('motion'), force: null })
 const mq = matchMedia('(prefers-color-scheme: dark)')
 const mqContrast = matchMedia('(prefers-contrast: more)')
 const mqMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -14,7 +15,7 @@ const mqMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const keep = (k, v) => { try { v === 'system' ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
 
 // What applies now, the OS's answers included.
-export const isDark = () => theme.mode === 'dark' || (theme.mode === 'system' && mq.matches)
+export const isDark = () => (theme.force ? theme.force === 'dark' : theme.mode === 'dark' || (theme.mode === 'system' && mq.matches))
 export const isHighContrast = () => theme.contrast === 'high' || (theme.contrast === 'system' && mqContrast.matches)
 export const reducedMotion = () => theme.motion === 'reduce' || mqMotion.matches
 // scrollIntoView/scrollTo's behavior: no smooth scrolling under reduced motion.

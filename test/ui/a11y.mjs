@@ -361,6 +361,7 @@ const fixed = [
   { name: 'database', route: `#/dbs/${db}`, tabs: true },
   { name: 'database-form', route: `#/dbs/${db}/edit` },
   { name: 'dashboards', route: '#/dashboards/shop' },
+  { name: 'tv', route: '#/tv/shop/overview' },
 ]
 // The main dialogs: the page, how to open it, and an action before Escape.
 // open: the text (or aria-label) of the button that opens it; key: a

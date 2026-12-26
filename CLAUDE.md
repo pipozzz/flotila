@@ -1301,7 +1301,13 @@ in `flotila/dashboards/<project>/<id>`, export/apply `dashboards` (kind
 `dashboard`, prune); `#/dashboards/<p>[/<id>]` with drag to arrange;
 `app/dashboard.go`, `store/dashboards.go`, `server/dashboards.go`,
 `Dashboards.svelte`, `DashboardPanel.svelte`, `lib/dashboards.js`,
-docs/guide/ui.md).
+docs/guide/ui.md; TV mode #873, UI only: `#/tv/<p>/<id>[?rotate=a,b&every=30s&theme=light]`
+full screen without the sidebar, dark, zoom by width, clock, the project's
+firing alerts worked out from `GET /api/events?type=alerts` (`alerts` = every
+alert kind; alert events carry `alert`, the condition key, and `silenced`;
+the newest event per key decides), reread every 30 s (10 s + a banner while unreachable), the
+viewer's own session; `routes/Tv.svelte`, `lib/tv.js`,
+`test/ui/tv.test.mjs`, docs/guide/ui.md#tv-mode).
 `MarkersToggle.svelte`, docs/guide/ui.md); sidebar sections (Overview and Projects, then Deliver/Observe/Respond/Admin
 collapsible, kept in localStorage, the open page's section expanded, one
 table with the command palette in `web/src/lib/nav.js`); pages of parts not

@@ -170,7 +170,7 @@ func (s *Server) logNotified(fresh []event) {
 			user = pr.deployer(e)
 		}
 		evs = append(evs, store.Event{Time: e.Time.UTC(), Type: e.Event, Project: e.Project, Name: e.Name,
-			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Runbook: e.Runbook, Lead: e.Lead, User: user})
+			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Runbook: e.Runbook, Alert: e.alertKey, Silenced: e.silenced, Lead: e.Lead, User: user})
 	}
 	s.emit(evs...)
 }
@@ -215,7 +215,13 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	var types []string
 	if v := q.Get("type"); v != "" {
-		types = strings.Split(v, ",")
+		for _, t := range strings.Split(v, ",") {
+			if t == "alerts" { // every alert kind
+				types = append(types, alertEvents...)
+			} else {
+				types = append(types, t)
+			}
+		}
 		for _, t := range types {
 			if !slices.Contains(eventTypes, t) {
 				httpErr(w, 400, fmt.Errorf("unknown event type %q", t))

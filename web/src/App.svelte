@@ -59,6 +59,7 @@
   import DeployRepo from './routes/DeployRepo.svelte'
   import Project from './routes/Project.svelte'
   import Dashboards from './routes/Dashboards.svelte'
+  import Tv from './routes/Tv.svelte'
   import Environment from './routes/Environment.svelte'
   import AppDetail from './routes/AppDetail.svelte'
   import DbDetail from './routes/DbDetail.svelte'
@@ -245,6 +246,8 @@
   <Invite token={cur.token} />
 {:else if !session.me}
   <Login />
+{:else if cur.name === 'tv' && !blocked}
+  {#key `${cur.project}/${cur.id}/${cur.rotate.join(',')}/${cur.every}/${cur.theme}`}<Tv project={cur.project} id={cur.id} rotate={cur.rotate} every={cur.every} light={cur.theme === 'light'} />{/key}
 {:else}
   <div class="flex min-h-screen">
     <aside bind:this={asideEl} id="sidebar" inert={!wide && !navOpen} class="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-surface transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full'}" aria-label="Navigation">

@@ -18,6 +18,7 @@
 //   #/p/<project>/settings[/<section>[/<card>]]  project settings (admin): sections of lib/projectSettings.js, General without one
 //                            (?app=<name> picks the env matrix's app)
 //   #/dashboards/<project>[/<id>]  project dashboards (viewers read, deployers edit)
+//   #/tv/<project>[/<id>][?rotate=a,b&every=30s&theme=light]  a dashboard full screen for a TV (no sidebar)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
 //   #/import[/<p>/<e>][?from=docker-run|heroku|render]  docker-compose, docker run, Heroku or Render → flotila.yaml (then plan)
@@ -53,6 +54,7 @@ function parse(h) {
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
+    case 'tv': { const q = new URLSearchParams(qs); return { name: 'tv', project: parts[1] ?? '', id: parts[2] ?? '', rotate: (q.get('rotate') ?? '').split(',').map((x) => x.trim()).filter(Boolean), every: q.get('every') ?? '', theme: q.get('theme') ?? '' } }
     case 'users': return { name: 'users' }
     case 'invite': return { name: 'invite', token: parts[1] ?? '' }
     case 'account': return { name: 'account' }
@@ -177,6 +179,7 @@ export const href = {
   fromTemplate: (p, e, t) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/template${t ? '/' + encodeURIComponent(t) : ''}`,
   project: (p, section, card) => `#/p/${encodeURIComponent(p)}/settings${section ? '/' + encodeURIComponent(section) + (card ? '/' + encodeURIComponent(card) : '') : ''}`,
   dashboards: (p, id) => `#/dashboards/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
+  tv: (p, id) => `#/tv/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
   db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }
 export const go = (h) => { location.hash = h }
