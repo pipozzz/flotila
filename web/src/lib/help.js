@@ -77,6 +77,7 @@ export const help = {
   // Cards
   'tab.errors': { topic: 'Error tracking', doc: 'guide/logs#error-tracking' },
   'card.domains': { topic: 'Custom domains', doc: 'guide/domains' },
+  'card.domainExpiry': { topic: 'Domain registration expiry', doc: 'guide/domains#registration-expiry' },
   'card.envGroups': { topic: 'Env groups', doc: 'guide/env#env-groups' },
   'card.previews': { topic: 'Pull request previews', doc: 'guide/previews' },
   'card.costs': { topic: 'Cost estimates', doc: 'guide/costs' },

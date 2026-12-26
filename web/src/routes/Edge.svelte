@@ -15,6 +15,7 @@
   import CrowdSec from '../components/CrowdSec.svelte'
   import DomainVerification from '../components/DomainVerification.svelte'
   import AppsDomain from '../components/AppsDomain.svelte'
+  import DomainExpiry from '../components/DomainExpiry.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -249,6 +250,7 @@
   {/if}
 
   <AppsDomain />
+  <DomainExpiry />
   <DomainVerification />
   <EdgeDNS />
   {#if wafRoutes.length}<EdgeWAF domains={wafRoutes} />{/if}

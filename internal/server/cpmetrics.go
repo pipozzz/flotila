@@ -164,6 +164,7 @@ var cpLoops = map[string]*cpLoop{
 	"autoscaling":          {prefixes: []string{"autoscaling"}},
 	"edge-dns":             {prefixes: []string{"edge dns"}},
 	"managed-dns":          {prefixes: []string{"managed dns"}, lease: "dns-records"},
+	"domain-expiry":        {prefixes: []string{"domain expiry"}, lease: "domain-expiry"},
 	"upgrades":             {prefixes: []string{"upgrade"}},
 	"scans":                {prefixes: []string{"scans"}, lease: "scans"},
 	"volume-usage":         {prefixes: []string{"volume usage"}, lease: "volumes"},

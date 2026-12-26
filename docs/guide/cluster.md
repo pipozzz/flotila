@@ -37,6 +37,7 @@ and says what to do about each:
 | Clocks | a node's clock 2 s off the control plane's | 30 s off |
 | Edge nodes | one edge node only, or some unhealthy | no edge, or none healthy, while apps have domains |
 | Certificates | an edge domain's expiring within 14 days, or from Let's Encrypt's staging CA (`--acme-staging`); an [uptime check's](/guide/uptime#tls-certificates) expiring within its `cert_expiry_days` or not verifying | an edge domain's expired, untrusted or missing; an uptime check's expired |
+| Domain registrations | a [domain's registration](/guide/domains#registration-expiry) expires within the largest warning day (30 by default), or its registry could not be read for two days | one expired, expiring within the smallest warning day (1 by default) or on hold at its registry (TLDs without RDAP never fail) |
 | Backups | a database without backups, or none succeeded in 48 h on a daily schedule | no [backup repository](/guide/database-backups#the-backup-repository) is configured, the last run failed, the last [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) or the last test of the repository failed |
 | Raft snapshots | the snapshot job is not installed (with a backup repository), stopped, or stores snapshots [unencrypted](/guide/disaster-recovery#the-snapshot-key) | |
 | Restore drills | none run (once a database exists), or the last older than 45 days | the last drill failed |

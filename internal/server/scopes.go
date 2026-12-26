@@ -742,4 +742,11 @@ var routeScopes = map[string]string{
 	"POST /api/volumes/measure":                                  scopeAdmin,
 	"POST /api/projects/{project}/trash/{id}/restore":            scopeDeploy,
 	"DELETE /api/projects/{project}/trash/{id}":                  scopeAdmin,
+
+	// Domain registration expiry (domainexpiry.go).
+	"GET /api/domains/expiry":                             scopeRead,
+	"POST /api/domains/expiry/refresh":                    scopeAdmin,
+	"PUT /api/domains/expiry/settings":                    scopeAdmin,
+	"GET /api/projects/{project}/domains/expiry":          scopeRead,
+	"POST /api/projects/{project}/domains/expiry/refresh": scopeAdmin,
 }

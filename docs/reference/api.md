@@ -294,6 +294,19 @@ GET    /api/edge/certificates    ?refresh=true: each domain's certificate as ser
                                  issuer, not_after, acme_error); an uploaded one is judged by its
                                  expiry, and pending until the edge serves it; cached 2 min (admin)
 GET    /api/certificates         every project's uploaded certificates (admin), as below
+GET    /api/domains/expiry       registrations of every domain flotila serves (admin): {"warn_days",
+                                 "domains":[{domain,names,projects,cluster,state:ok|unknown|
+                                 not_found|error|pending,level:ok|warn|critical|unknown,days_left,
+                                 registrar,expires,status,holds,nameservers,looked_up,error,
+                                 checked}]}, see [Registration expiry](/guide/domains#registration-expiry)
+POST   /api/domains/expiry/refresh  {"domain"?}: look the domains (or one) up over RDAP now (admin;
+                                 names looked up in the last 5 minutes are skipped); answers the list
+PUT    /api/domains/expiry/settings  {"warn_days":[30,14,7,1]} (admin): 1-6 days of 1-365 at which
+                                 domain_expiring fires; [] = the defaults
+GET    /api/projects/{p}/domains/expiry  the project's domains as above, its own names only (project
+                                 admin)
+POST   /api/projects/{p}/domains/expiry/refresh  {"domain"?}: as above, the project's domains
+                                 (project admin)
 GET    /api/edge/waf             ?domain=: what the WAF matched, from the end of each edge node's
                                  log: {"nodes","since","domains":[{domain,blocked,would_block,
                                  matched,top_rules:[{id,msg,count}]}],"recent":[{time,node,domain,

@@ -70,6 +70,8 @@ import (
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/netguard"
 	"github.com/pipozzz/flotila/internal/netiso"
+	"github.com/pipozzz/flotila/internal/rdap"
+	"github.com/pipozzz/flotila/internal/rdap/rdaptest"
 	"github.com/pipozzz/flotila/internal/registry"
 	"github.com/pipozzz/flotila/internal/registry/regtest"
 	"github.com/pipozzz/flotila/internal/render"
@@ -26421,6 +26423,104 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			}
 			if time.Now().After(deadline) {
 				t.Fatalf("record after the removal: %v %v", st, err)
+			}
+		}
+	})
+
+	run("domain expiry", func(t *testing.T) {
+		root.t = t
+		fake := rdaptest.New("com")
+		defer fake.Close()
+		fake.Set("itdx-example.com", rdaptest.Domain{Registrar: "IT Registrar", Expires: time.Now().Add(10 * 24 * time.Hour),
+			Status: []string{"client hold"}, Nameservers: []string{"ns1.itdx-example.net"}})
+		s.rdapOnce.Do(func() {}) // the fake, not the registries
+		s.rdap = &rdap.Client{HTTP: fake.Client(), Bootstrap: fake.BootstrapURL(), AllowHTTP: true}
+		pr := "itdx"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{
+			"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"},
+			"domains": []string{"www.itdx-example.com", "dx.it.localhost"}}}})
+		find := func(list any, domain string) any {
+			for _, d := range get(list, "domains").([]any) {
+				if get(d, "domain") == domain {
+					return d
+				}
+			}
+			return nil
+		}
+		// Not looked up yet; a .localhost name is never a registered domain.
+		l := root.must(200, "GET", "/api/domains/expiry", nil)
+		if d := find(l, "itdx-example.com"); d == nil || get(d, "state") != "pending" || find(l, "it.localhost") != nil {
+			t.Fatalf("before: %v", l)
+		}
+		var d any
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(300 * time.Millisecond) {
+			s.domainExpiryOnce(context.Background(), time.Now().UTC()) // 30 lookups a pass
+			d = find(root.must(200, "GET", "/api/domains/expiry", nil), "itdx-example.com")
+			if get(d, "state") == "ok" || time.Now().After(end) {
+				break
+			}
+		}
+		if get(d, "registrar") != "IT Registrar" || get(d, "level") != "critical" || fmt.Sprint(get(d, "holds")) != "[clientHold]" ||
+			fmt.Sprint(get(d, "days_left")) != "10" || fmt.Sprint(get(d, "projects")) != "["+pr+"]" {
+			t.Fatalf("after: %v", d)
+		}
+		// The project's admins see their own names, not other projects.
+		pd := find(root.must(200, "GET", "/api/projects/"+pr+"/domains/expiry", nil), "itdx-example.com")
+		if pd == nil || get(pd, "projects") != nil || fmt.Sprint(get(pd, "names")) != "[www.itdx-example.com]" {
+			t.Fatalf("project view: %v", pd)
+		}
+		// Refresh: names looked up a moment ago are skipped; an unknown one is 404.
+		n := fake.Count("itdx-example.com")
+		root.must(200, "POST", "/api/projects/"+pr+"/domains/expiry/refresh", map[string]any{"domain": "www.itdx-example.com"})
+		if fake.Count("itdx-example.com") != n {
+			t.Fatal("looked up again within 5 minutes")
+		}
+		root.must(404, "POST", "/api/domains/expiry/refresh", map[string]any{"domain": "nope.example.org"})
+		// Alerts: domain_expiring at the 14-day step and domain_status.
+		s.domainUsesMu.Lock() // an earlier step's notifyOnce cached the list before this app existed
+		s.domainUsesV = nil
+		s.domainUsesMu.Unlock()
+		obs, keep, err := s.domainObservations(time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []string
+		for _, o := range obs {
+			if strings.HasPrefix(o.target, "itdx-example.com/"+pr+"/") {
+				kinds = append(kinds, o.kind+" "+o.target[strings.LastIndex(o.target, "/")+1:])
+			}
+		}
+		slices.Sort(kinds)
+		if len(kinds) != 2 || !strings.HasSuffix(kinds[0], "@14") || kinds[1] != "domain_status clientHold" || len(keep) == 0 {
+			t.Fatalf("observations: %v %v", kinds, keep)
+		}
+		// Warning days.
+		root.must(422, "PUT", "/api/domains/expiry/settings", map[string]any{"warn_days": []int{0}})
+		if w := root.must(200, "PUT", "/api/domains/expiry/settings", map[string]any{"warn_days": []int{7, 60}}); fmt.Sprint(get(w, "warn_days")) != "[60 7]" {
+			t.Fatalf("settings: %v", w)
+		}
+		root.must(200, "PUT", "/api/domains/expiry/settings", map[string]any{"warn_days": []int{}})
+		// The health check fails for the domain on hold.
+		found := false
+		for _, c := range get(root.must(200, "GET", "/api/health/checks?refresh=true", nil), "checks").([]any) {
+			if get(c, "id") == "domains" {
+				found = get(c, "status") == "fail" && strings.Contains(fmt.Sprint(get(c, "items")), "itdx-example.com")
+			}
+		}
+		if !found {
+			t.Fatal("no failing domains health check")
+		}
+		// The app goes: so does the record.
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge=true", nil)
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(300 * time.Millisecond) {
+			s.domainExpiryOnce(context.Background(), time.Now().UTC())
+			if r, _ := s.store.GetDomainExpiry("itdx-example.com"); r == nil {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("record kept after the app went")
 			}
 		}
 	})
