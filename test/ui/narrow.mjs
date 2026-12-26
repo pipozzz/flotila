@@ -44,6 +44,7 @@ const pages = [
   { name: 'environment', route: '#/p/shop/production' },
   { name: 'environment-list', route: '#/p/shop/production?view=list&cols=type,status,instances,labels,cpu,cost,deployed&group=status&scope=project' },
   { name: 'app', route: `#/apps/${app}`, tabs: true },
+  { name: 'app-config', route: `#/apps/${app}/config` },
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },
   { name: 'app-form', route: `#/apps/${app}/edit` },
   { name: 'database', route: `#/dbs/${db}`, tabs: true },
@@ -65,6 +66,7 @@ const dialogs = [
   { name: 'new project', page: 'overview', open: 'New project' },
   { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
   { name: 'db delete', page: 'database', open: 'Delete' },
+  { name: 'env rotate', page: 'app-config', open: 'Rotate ' },
 ]
 if (opt.list) {
   for (const p of pages) console.log(p.name.padEnd(20), p.route, p.tabs ? '(+ tabs)' : '')

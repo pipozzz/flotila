@@ -28,7 +28,7 @@ import (
 
 // eventTypes are the types in the event log: API writes and sign-ins
 // ("audit") and everything notifications know about.
-var eventTypes = append([]string{"audit", "incident_opened", "incident_acknowledged", "incident_resolved", "db_credential", "terminal_session", "file_copy", "build_skipped", "jobs_rerendered", "db_user", "trashed", "trash_restored", "trash_purged", "node_meta_changed", "dns_records_changed", "sso_groups_synced", "backup_key_rotation_started", "backup_key_rotated", "backup_key_rotation_failed", "backup_repository_changed", "hardening_changed", "network_isolation_changed", "registry_credentials_rotated", "apps_domain_changed", "cli_login", "secret_in_logs", "token_new_address", "job_drift_restored", "job_drift_accepted"}, notifyEvents...)
+var eventTypes = append([]string{"audit", "incident_opened", "incident_acknowledged", "incident_resolved", "db_credential", "terminal_session", "file_copy", "build_skipped", "jobs_rerendered", "db_user", "trashed", "trash_restored", "trash_purged", "node_meta_changed", "dns_records_changed", "sso_groups_synced", "backup_key_rotation_started", "backup_key_rotated", "backup_key_rotation_failed", "backup_repository_changed", "hardening_changed", "network_isolation_changed", "registry_credentials_rotated", "apps_domain_changed", "cli_login", "secret_in_logs", "token_new_address", "job_drift_restored", "job_drift_accepted", "secret_rotated"}, notifyEvents...)
 
 // eventQueue batches events of one replica: emit returns at once and one
 // goroutine appends what has queued up.

@@ -785,6 +785,9 @@ export const api = {
   noteVersion: (kind, id, v) => req('GET', `/api/${kind}/${enc(id)}/notes/versions/${v}`),
   // Stale secrets: when each env key last changed (names, never values).
   envAges: (id) => req('GET', `/api/apps/${enc(id)}/env/ages`),
+  // New generated values for env keys (#792): {keys, service?, format?}; never returned.
+  rotateEnv: (id, body) => req('POST', `/api/apps/${enc(id)}/env/rotate`, body),
+  rotateGroupEnv: (project, name, env, body) => req('POST', `/api/projects/${enc(project)}/env-groups/${enc(name)}/rotate${env ? `?environment=${enc(env)}` : ''}`, body),
   // Idle apps: {project, days, notify, traffic, metrics, currency, apps: [{id, status, signals, reasons, monthly_cost, suggestions, ...}], idle, unknown, idle_cost}.
   idleApps: (name, days) => req('GET', `/api/projects/${enc(name)}/idle` + (days ? `?days=${days}` : '')),
   // Access review (admin of the project): rows with flags and revoke actions; attest; reminder interval.

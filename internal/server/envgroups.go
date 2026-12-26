@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"time"
@@ -700,17 +701,40 @@ func (s *Server) patchEnvGroup(w http.ResponseWriter, r *http.Request) {
 		Description *string            `json:"description"`
 		Env         map[string]*string `json:"env"`
 		EnvImport   *envImport         `json:"env_import"` // dotenvimport.go
+		EnvRotate   *rotateBody        `json:"env_rotate"` // envrotate.go
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
 	g, err := s.store.GetEnvGroup(project, env, r.PathValue("group"))
-	if errors.Is(err, store.ErrNotFound) {
+	missing := errors.Is(err, store.ErrNotFound)
+	if missing {
 		g = &app.EnvGroup{Project: project, Environment: env, Name: r.PathValue("group")}
 	} else if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	var rotated []string
+	if in.EnvRotate != nil {
+		if in.Env != nil || in.EnvImport != nil {
+			httpErr(w, 422, errors.New("env_rotate and env or env_import: one or the other"))
+			return
+		}
+		if missing { // a new group: nothing to rotate
+			httpErr(w, 404, fmt.Errorf("env group %s not found", g.Name))
+			return
+		}
+		if _, err := decodeRotate(in.EnvRotate); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		pe, keys, err := rotateGroup(g, in.EnvRotate)
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		in.Env, rotated = pe, keys
 	}
 	if in.EnvImport != nil {
 		if in.Env != nil {
@@ -744,6 +768,15 @@ func (s *Server) patchEnvGroup(w http.ResponseWriter, r *http.Request) {
 		} else {
 			g.Env[k] = *v
 		}
+	}
+	if rotated != nil {
+		rec := httptest.NewRecorder()
+		s.saveEnvGroup(rec, r, g)
+		copyRecorded(w, rec)
+		if rec.Code == http.StatusOK && !s.dryRun(r) {
+			s.secretRotated(r, g.Project, g.Name, rotated)
+		}
+		return
 	}
 	s.saveEnvGroup(w, r, g)
 }

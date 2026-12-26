@@ -123,6 +123,30 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 			patch["env"] = pe
 		}
 	}
+	// "env_rotate": {"keys": [...], "service"?, "format"?} gives the keys
+	// new generated values (envrotate.go): an env patch of those keys.
+	var rotated []string
+	if v, ok := patch["env_rotate"]; ok {
+		for _, k := range []string{"env", "env_restore", "env_import", "services"} {
+			if _, ok := patch[k]; ok {
+				httpErr(w, 422, fmt.Errorf("env_rotate and %s: one or the other", k))
+				return
+			}
+		}
+		pe, svc, keys, err := rotatePatch(old, v)
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		delete(patch, "env_rotate")
+		if svc != "" {
+			patch["services"] = map[string]any{svc: map[string]any{"env": pe}}
+		} else {
+			patch["env"] = pe
+		}
+		rotated = keys
+		r = r.WithContext(context.WithValue(r.Context(), envRotateKey{}, keys))
+	}
 	body, err := mergedApp(old, patch)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -130,6 +154,10 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
+	if rotated != nil {
+		s.putRotated(w, r, old, rotated)
+		return
+	}
 	s.putApp(w, r)
 }
 

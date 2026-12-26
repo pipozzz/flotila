@@ -172,6 +172,9 @@ func activityEnv(id string, vs []store.EnvVersion) []ActivityItem {
 		if v.Restored > 0 {
 			it.Detail = fmt.Sprintf("restored from version %d", v.Restored)
 		}
+		if len(v.Rotated) > 0 {
+			it.Detail = "rotated " + strings.Join(v.Rotated, ", ")
+		}
 		out = append(out, it)
 	}
 	return out

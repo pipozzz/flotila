@@ -35,6 +35,7 @@ type EnvVersion struct {
 	Changed  []string  `json:"changed,omitempty"`
 	Removed  []string  `json:"removed,omitempty"`
 	Restored int       `json:"restored,omitempty"` // restored from this version
+	Rotated  []string  `json:"rotated,omitempty"`  // keys given new generated values (#792)
 	// Env: the values after the change. Never returned by the API.
 	Env map[string]string `json:"env,omitempty"`
 }
@@ -194,7 +195,7 @@ func envDiff(old, cur map[string]string) (added, changed, removed []string) {
 // recordEnv appends a version (check-and-set, retried on a conflict) and
 // moves the key times on. created: when the env was created (zero: now),
 // the estimate for old keys the history has no change of.
-func (s *Store) recordEnv(id string, old, cur map[string]string, by string, restored int, created time.Time) error {
+func (s *Store) recordEnv(id string, old, cur map[string]string, by string, restored int, rotated []string, created time.Time) error {
 	added, changed, removed := envDiff(old, cur)
 	if len(added)+len(changed)+len(removed) == 0 {
 		return nil
@@ -220,7 +221,7 @@ func (s *Store) recordEnv(id string, old, cur map[string]string, by string, rest
 			n = vs[len(vs)-1].Version + 1
 		}
 		vs = append(vs, EnvVersion{Version: n, Time: now, By: by, Added: added, Changed: changed, Removed: removed,
-			Restored: restored, Env: maps.Clone(cur)})
+			Restored: restored, Rotated: rotated, Env: maps.Clone(cur)})
 		if len(vs) > envHistoryMax {
 			vs = vs[len(vs)-envHistoryMax:]
 		}

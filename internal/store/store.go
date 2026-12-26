@@ -256,7 +256,7 @@ func (s *Store) noteEnv(a *app.App, old, cur map[string]string, created int64) {
 	if by == "" {
 		by = "flotila"
 	}
-	if err := s.recordEnv(a.ID, old, cur, by, a.EnvRestored, nanoTime(created)); err != nil {
+	if err := s.recordEnv(a.ID, old, cur, by, a.EnvRestored, a.EnvRotated, nanoTime(created)); err != nil {
 		slog.Warn("env history", "app", a.ID, "err", err)
 	}
 }

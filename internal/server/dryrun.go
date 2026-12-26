@@ -30,6 +30,7 @@ import (
 var dryRunRoutes = map[string]bool{
 	"PUT /api/apps/{name}":               true,
 	"PATCH /api/apps/{name}":             true,
+	"POST /api/apps/{name}/env/rotate":   true, // = PATCH env_rotate (envrotate.go)
 	"POST /api/autoscaling/{name}/check": true,
 	"POST /api/watches/{name}/check":     true,
 }

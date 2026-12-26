@@ -7,6 +7,7 @@
   import ErrorState from './ErrorState.svelte'
   import Icon from './Icon.svelte'
   import TagInput from './form/TagInput.svelte'
+  import RotateSecret from './RotateSecret.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -43,9 +44,20 @@
     } catch (x) { toast(x.message, 'bad', 6000) } finally { busy = false }
   }
   const owners = $derived(rep ? [
-    ...rep.apps.map((a) => ({ label: a.id.replaceAll('--', '/'), link: href.app(a.id), keys: a.keys })),
-    ...rep.groups.map((g) => ({ label: `env group ${g.environment ? g.environment + '/' : ''}${g.name}`, link: '', keys: g.keys })),
+    ...rep.apps.map((a) => ({ label: a.id.replaceAll('--', '/'), link: href.app(a.id), keys: a.keys, app: a.id })),
+    ...rep.groups.map((g) => ({ label: `env group ${g.environment ? g.environment + '/' : ''}${g.name}`, link: '', keys: g.keys, group: g.name, environment: g.environment })),
   ] : [])
+  // Rotate (#792): a stale key gets a new generated value; deployers.
+  const rotatable = $derived(can.deploy(p.name))
+  let rotOpen = $state(false)
+  let rotTarget = $state(null)
+  let rotKey = $state('')
+  function rotate(o, key) {
+    const i = key.indexOf(':') // a service's own key: "<service>:<KEY>"
+    rotTarget = o.group ? { project: p.name, group: o.group, environment: o.environment } : { app: o.app, service: i > 0 ? key.slice(0, i) : '' }
+    rotKey = i > 0 ? key.slice(i + 1) : key
+    rotOpen = true
+  }
 </script>
 
 <form class="card mt-6 p-5" onsubmit={submit} novalidate aria-labelledby="h-stale">
@@ -86,7 +98,7 @@
               {#if o.link}<a class="mono text-accent hover:underline" href={o.link}>{o.label}</a>{:else}<span class="mono">{o.label}</span>{/if}
               <span class="mt-1 flex flex-wrap gap-1">
                 {#each o.keys as k (k.key)}
-                  <span class="chip mono !text-[11px] text-warn" title={k.estimated ? 'No record of a change: at least this old' : 'Last changed ' + new Date(k.changed).toLocaleDateString('en', { dateStyle: 'medium' })}>{k.key} <span class="font-sans">{k.estimated ? '≥' : ''}{k.age_days}d</span></span>
+                  <span class="chip mono !text-[11px] text-warn" title={k.estimated ? 'No record of a change: at least this old' : 'Last changed ' + new Date(k.changed).toLocaleDateString('en', { dateStyle: 'medium' })}>{k.key} <span class="font-sans">{k.estimated ? '≥' : ''}{k.age_days}d</span>{#if rotatable}<button type="button" class="ml-0.5 rounded text-faint hover:text-accent" title="Rotate: a new generated value" aria-label="Rotate {k.key} of {o.label}" onclick={() => rotate(o, k.key)}><Icon name="rotate" class="size-3" /></button>{/if}</span>
                 {/each}
               </span>
             </li>
@@ -96,3 +108,4 @@
     </div>
   {/if}
 </form>
+{#if rotatable}<RotateSecret bind:open={rotOpen} target={rotTarget} key={rotKey} ondone={load} />{/if}

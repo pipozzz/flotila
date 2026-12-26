@@ -341,6 +341,17 @@ func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []
 				}
 				continue
 			}
+			if k == "env_rotate" { // envrotate.go: the keys to get new values
+				if in, err := decodeRotate(v); err == nil {
+					for _, ek := range in.Keys {
+						if in.Service != "" {
+							ek = in.Service + app.ServiceEnvSep + ek
+						}
+						fields = append(fields, k+"."+ek)
+					}
+					continue
+				}
+			}
 			fields = append(fields, k)
 		}
 		slices.Sort(fields)

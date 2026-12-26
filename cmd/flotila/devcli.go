@@ -141,6 +141,9 @@ const devUsage = `
   flotila env unset -a APP KEY...              remove variables and deploy
   flotila env history -a APP                   who changed which variables, by version
   flotila env rollback -a APP VERSION          put a version's variables back and deploy
+  flotila env rotate [-a APP|-g GROUP] [-s SVC] [-format F] KEY...
+                                               new generated values of the same shape
+                                               (secrets the apps make up; never shown)
   flotila env stale [-p PROJECT] [-all]       secret keys older than the project's
                                                secrets policy, per app and env group
   flotila env stale -a APP                     when each of an app's keys last changed
@@ -1151,14 +1154,15 @@ func cmdEnv(args []string) error {
 		return cmdEnvironment(args[0], args[1:])
 	}
 	sub := ""
-	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list" || args[0] == "history" || args[0] == "rollback") {
+	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list" || args[0] == "history" || args[0] == "rollback" || args[0] == "rotate") {
 		sub, args = args[0], args[1:]
 	}
 	a := newAppFlags("env", true)
 	*a.service = ""
 	a.fs.Lookup("s").Usage = "service: its own env (over the app's)"
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
-	dry := a.fs.Bool("dry-run", false, "env set|unset: show what the change would do (diff, restarts, approvals) and change nothing")
+	dry := a.fs.Bool("dry-run", false, "env set|unset|rotate: show what the change would do (diff, restarts, approvals) and change nothing")
+	format := a.fs.String("format", "", "env rotate: the new values' format, <alphabet>[:<length>] (hex, HEX, digits, alnum, base64, base64url, uuid); default: each current value's")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -1198,6 +1202,7 @@ func cmdEnv(args []string) error {
 			Changed  []string  `json:"changed"`
 			Removed  []string  `json:"removed"`
 			Restored int       `json:"restored"`
+			Rotated  []string  `json:"rotated"`
 		}
 		if err := c.getJSON(path+"/env/history", &vs); err != nil {
 			return err
@@ -1220,6 +1225,9 @@ func cmdEnv(args []string) error {
 			if v.Restored > 0 {
 				note = fmt.Sprintf(" (restored v%d)", v.Restored)
 			}
+			if len(v.Rotated) > 0 {
+				note = " (rotated)"
+			}
 			fmt.Printf("v%-3d %s  %-20s %s%s\n", v.Version, v.Time.Local().Format("2006-01-02 15:04"), v.By, strings.Join(parts, " "), note)
 		}
 		return nil
@@ -1239,6 +1247,9 @@ func cmdEnv(args []string) error {
 		}
 		fmt.Printf("Restored the env of v%d; %s\n", n, deployedMsg(out))
 		return nil
+	}
+	if sub == "rotate" {
+		return envRotate(c, path, isGroup, svc, *format, *dry, pos)
 	}
 	if sub == "" || sub == "list" {
 		var res struct {
@@ -1330,6 +1341,63 @@ func cmdEnv(args []string) error {
 		msg = groupMsg(out)
 	}
 	fmt.Printf("%s %d variable(s); %s\n", map[string]string{"set": "Set", "unset": "Removed"}[sub], len(env), msg)
+	printWarnings(out)
+	return nil
+}
+
+// envRotate: flotila env rotate KEY... gives the keys new generated
+// values (POST .../env/rotate or .../env-groups/{g}/rotate); the values
+// are never shown.
+func envRotate(c *client, path string, isGroup bool, svc, format string, dry bool, keys []string) error {
+	if len(keys) == 0 {
+		return errors.New("env rotate: name the keys")
+	}
+	if dry && isGroup {
+		return errors.New("env rotate -dry-run: for apps (-a), not env groups")
+	}
+	for _, k := range keys {
+		if strings.Contains(k, "=") {
+			return fmt.Errorf("env rotate: %q: name the key only, the value is generated", k)
+		}
+	}
+	if svc != "" {
+		if err := c.serviceExists(path, svc); err != nil {
+			return err
+		}
+	}
+	body := map[string]any{"keys": keys}
+	if svc != "" {
+		body["service"] = svc
+	}
+	if format != "" {
+		body["format"] = format
+	}
+	b, _ := json.Marshal(body)
+	target, query, _ := strings.Cut(path, "?")
+	if isGroup {
+		target += "/rotate"
+	} else {
+		target += "/env/rotate"
+	}
+	if query != "" {
+		target += "?" + query
+	}
+	if dry {
+		out, _, err := c.do("POST", target+"?dry_run=true", b)
+		if err != nil {
+			return err
+		}
+		return printReview(os.Stdout, out)
+	}
+	out, _, err := c.do("POST", target, b)
+	if err != nil {
+		return err
+	}
+	msg := deployedMsg(out)
+	if isGroup {
+		msg = groupMsg(out)
+	}
+	fmt.Printf("Rotated %s; %s\n", strings.Join(keys, ", "), msg)
 	printWarnings(out)
 	return nil
 }

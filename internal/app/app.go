@@ -44,6 +44,8 @@ type App struct {
 	// (store/envhistory.go): who made it, and the version it restores.
 	EnvBy       string `json:"-"`
 	EnvRestored int    `json:"-"`
+	// EnvRotated: the keys (flat, app.FlatEnv) the change rotated (#792).
+	EnvRotated []string `json:"-"`
 	// DeployBy: the user whose request deploys this record (deploy
 	// history, personal notifications of one's own deploys).
 	DeployBy string `json:"-"`
