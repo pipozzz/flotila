@@ -7244,7 +7244,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     list.push(c)
     const pw = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
     const name = db.split('--').pop()
-    return { credential: c, password: pw, connection: { user: c.user, database: name, address: '10.0.3.12:5432', url: `postgres://${c.user}:${pw}@10.0.3.12:5432/${name}` } }
+    const my = ['mysql', 'mariadb'].includes(dbs.find((x) => x.id === db)?.kind)
+    const addr = my ? '10.0.3.12:3306' : '10.0.3.12:5432'
+    return { credential: c, password: pw, connection: { user: c.user, database: name, address: addr, url: `${my ? 'mysql' : 'postgres'}://${c.user}:${pw}@${addr}/${name}` } }
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))

@@ -1870,6 +1870,14 @@ paint (`public/theme.js`); `.hc` tokens at AAA (7:1) in light and dark,
 scrolling (`smooth()`); `Announce.svelte` live region for build/rollout
 status; a11y.mjs/visual.mjs themes `hc-light`/`hc-dark`;
 `lib/theme.svelte.js`, `Appearance.svelte`, docs/guide/ui.md#appearance);
+a Connect dialog per database (#797, UI only: postgres, mysql, mariadb,
+mongodb, redis, valkey; tabs URL, the client command, JDBC, Prisma,
+SQLAlchemy/Django, Node, Go, Rails from the app's credentials or a
+temporary user made in the dialog (the default for non-admins), from the
+machine (`flotila proxy` on 127.0.0.1) or inside the cluster; masked until
+Reveal, nothing stored, forgotten on close; pure formatters in
+`web/src/lib/connstrings.js` tested by `test/ui/connstrings.test.mjs`;
+`DbConnect.svelte`, docs/guide/databases.md#connect-from-a-client);
 the demo app (`examples/hello`, its own Go module with only pgx:
 web/worker/migrate/cleanup roles, a colour per `APP_VERSION`, a Redis queue
 that passes the trace on, Prometheus text and OTLP/HTTP JSON written by

@@ -170,6 +170,53 @@ reach one from your machine, use `flotila proxy` or
 [`flotila db connect`](/guide/database-users#temporary-credentials) (see
 the [CLI](/guide/cli)).
 
+## Connect from a client
+
+**Database page → Connection → Connect…** (also in the page's "⋯" menu)
+writes the connection for you, for postgres, MySQL, MariaDB, MongoDB,
+Redis and Valkey: a tab per format, each with a copy button.
+
+| Tab | What it gives |
+| --- | --- |
+| URL | `postgres://…`, `mysql://…`, `mongodb://…?authSource=admin`, `redis://…/0` |
+| Client | the `psql`, `mysql`, `mariadb`, `mongosh`, `redis-cli` or `valkey-cli` command; the password goes in `PGPASSWORD`, `MYSQL_PWD` or `REDISCLI_AUTH` (out of the process list, but in your shell history unless it skips lines starting with a space), mongosh asks for it |
+| JDBC | URL, user and password (postgres, MySQL, MariaDB) |
+| Prisma | `DATABASE_URL` for `.env` and the `datasource` block (not for Redis/Valkey; MongoDB writes need a replica set, which flotila does not run) |
+| SQLAlchemy / Django | an engine URL and `DATABASES` (PyMongo, redis-py for the others) |
+| Node | `pg`, `mysql2`, `mongodb` or `ioredis` |
+| Go | pgx, go-sql-driver/mysql, the mongo driver or go-redis |
+| Rails | `config/database.yml` (a Redis URL for Redis and Valkey; none for MongoDB) |
+
+Two switches pick what goes into them:
+
+- **Credentials.** *App's credentials* loads the app's user and password
+  (`GET /api/dbs/{id}/credentials`: deployers, recorded in the audit log,
+  a step-up when the cluster asks for one). For postgres, MySQL and
+  MariaDB, *Temporary user* creates your own user for 15 minutes to a day
+  (`POST /api/dbs/{id}/temp-credentials`, the same as [temporary
+  credentials](/guide/database-users#temporary-credentials): readonly, or
+  readwrite for the project's admins, and only under just-in-time access
+  where the project's access policy asks for it), so a person can connect
+  without the app's password. For those three kinds the dialog opens on
+  the temporary user for everyone but the project's admins.
+- **From my machine** fills in `127.0.0.1` and the kind's usual port,
+  with the proxy command to run first. The command pins the port with
+  `-p`, so it stops with an error rather than quietly taking another
+  port when that one is busy (pick another with `-p` and change the
+  strings to match). With the connection pooler ticked (the app's
+  credentials only: the pooler knows the app's user alone) it adds
+  `-pool` and port 6432. `flotila db connect` does all of it in one go
+  (postgres, MySQL, MariaDB). **Inside the cluster** uses the running
+  instance's address. That address changes when the database moves to
+  another node; an app should [link](#create-a-database-and-link-an-app)
+  the database instead.
+
+Passwords show as `••••••••` until **Reveal**; the copy button always
+copies the real text. Nothing is kept in the browser: closing the dialog
+forgets the credentials it loaded, and a temporary user's password is not
+shown again after that (the user stays until it expires or is revoked
+under **Temporary credentials**).
+
 ## Where to go next
 
 | Page | Covers |
