@@ -13,6 +13,42 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-26
+
+Keep apps current and find your way: update apps deployed from a
+template, connect to a database from any client, and get help where you
+are.
+
+### Breaking / action needed
+
+- None. Apps deployed from a template before this release get no update
+  offers (their origin was not recorded).
+
+### Added
+
+- Template updates: an app deployed from a template records the template,
+  its version, the instance name and its non-secret params (secret ones by
+  name only) with a hash of every setting; `GET /api/apps/{id}/template-update`
+  compares it with the newer template re-expanded with those params
+  (image tags, new env keys, resources, services), marks what the user
+  changed since (kept unless chosen) and never generates secrets again;
+  `POST` applies the chosen changes as one PATCH (approvals, freezes,
+  policies; optional pre-change backup of linked databases);
+  `template_update_available` once per version; a banner and review
+  dialog on the app page, "N apps can update" in the gallery, `flotila
+  apps template-update [-apply]` (#796).
+- Database Connect dialog: the URL, the client command (psql, mysql,
+  mariadb, mongosh, redis-cli, valkey-cli), JDBC, Prisma, SQLAlchemy/
+  Django, Node, Go and Rails snippets, with the app's credentials or a
+  temporary user made on the spot, from a laptop (`flotila proxy` on a
+  fixed port, the pooler too) or inside the cluster; passwords hidden
+  until revealed and never stored (#797).
+- Contextual help and docs search: "?" links to the matching docs on page
+  titles, form sections and key cards from one table checked against the
+  docs at build time, rewritten hints for the trickiest fields, and a
+  Docs group in the command palette from an index built with the UI
+  (#798).
+
 ## [0.53.0] - 2026-12-26
 
 Run it in production with fewer surprises: know whether a deploy fits
