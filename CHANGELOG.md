@@ -13,6 +13,42 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-26
+
+See inside the control plane, hear back when your work is done, and put
+a finished project away.
+
+### Breaking / action needed
+
+- None. Control-plane traces start only while the trace collector runs
+  (or `FLOTILA_OTEL_ENDPOINT` is set); `FLOTILA_TRACE_SAMPLE` (default
+  0.1) sets the share of ordinary requests kept.
+
+### Added
+
+- Traces of the control plane: a trace per API request (route pattern,
+  method, status, kind of caller) and per background loop run with child
+  spans for Nomad API calls and outbound requests (host only), sent as
+  OTLP/HTTP JSON; tail-sampled (errors, 5xx and runs over 1 s always
+  kept), a bounded queue that drops on overflow; visible to admins only,
+  who get `X-Flotila-Trace` and have their `traceparent` continued; a
+  Control plane filter on the Traces page, error messages and toasts link
+  the trace (#799).
+- Desktop notifications: an opt-in per user (`desktop` in
+  `/api/me/prefs`) shows browser notifications while a flotila tab is
+  open for builds and deploys the user started (builds record their
+  starter), runs from the Runs tab and approvals waiting for them; one
+  tab polls for all; "Notify me when done" on the deploy progress (#800).
+- Archive a project: `POST /api/projects/{p}/archive` and `.../unarchive`
+  (project admin): apps paused and cron suspended, databases stopped
+  after a final backup (volumes and backups kept), previews, pipelines,
+  schedules, GitOps, rollouts and pushed builds wait, writes answer 423
+  `archived`; unarchive starts the databases first, then resumes the apps
+  with their counts; lists filter by `?archived`, costs, idle apps,
+  digests, budgets and uptime leave it out; Danger zone card and banner,
+  `flotila projects archive|unarchive|status`, Terraform `archived`
+  (#801).
+
 ## [0.54.0] - 2026-12-26
 
 Keep apps current and find your way: update apps deployed from a
