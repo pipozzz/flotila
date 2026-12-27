@@ -231,5 +231,9 @@ var openBrowser = func(u string) error {
 	default:
 		cmd = exec.Command("xdg-open", u)
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() // flotila ui runs on: leave no zombie
+	return nil
 }

@@ -65,15 +65,23 @@ type sessionAccessInfo struct {
 // or "addons") needs and, without a grant where one is needed, asks for one
 // and waits for the decision.
 func (c *client) sessionReady(kind, id string, f sessionFlags) error {
-	reason := f.apply()
-	var info sessionAccessInfo
+	return c.sessionGranted(kind, id, f.apply(), *f.minutes, *f.noWait)
+}
+
+// sessionAccess: what a session in the app or add-on needs.
+func (c *client) sessionAccess(kind, id string) (info sessionAccessInfo, err error) {
 	b, code, err := c.do("GET", "/api/"+kind+"/"+url.PathEscape(id)+"/session-access", nil)
 	if code == 404 || code == 405 {
-		return nil // a control plane from before it: it checks nothing
+		return info, nil // a control plane from before it: it checks nothing
 	} else if err != nil {
-		return err
+		return info, err
 	}
-	if err := json.Unmarshal(b, &info); err != nil {
+	return info, json.Unmarshal(b, &info)
+}
+
+func (c *client) sessionGranted(kind, id, reason string, minutes int, noWait bool) error {
+	info, err := c.sessionAccess(kind, id)
+	if err != nil {
 		return err
 	}
 	if !info.RequireApproval || info.Grant != nil {
@@ -91,16 +99,16 @@ func (c *client) sessionReady(kind, id string, f sessionFlags) error {
 			return usagef("environment %s is protected: sessions need an approved request; give -reason \"…\" to ask for one", info.Environment)
 		}
 		var a cliAccess
-		if err := c.doJSON("POST", "/api/access", map[string]any{"kind": "session", "target": id, "minutes": *f.minutes, "reason": reason}, &a); err != nil {
+		if err := c.doJSON("POST", "/api/access", map[string]any{"kind": "session", "target": id, "minutes": minutes, "reason": reason}, &a); err != nil {
 			return err
 		}
 		req = a.ID
-		fmt.Fprintf(os.Stderr, "Asked for approval of sessions in %s for %d min (request %s): an admin of the project approves it on the Access page or with `flotila access approve %s`.\n", id, *f.minutes, req, req)
+		fmt.Fprintf(os.Stderr, "Asked for approval of sessions in %s for %d min (request %s): an admin of the project approves it on the Access page or with `flotila access approve %s`.\n", id, minutes, req, req)
 	}
-	if *f.noWait {
+	if noWait {
 		return approvalError{msg: fmt.Sprintf("request %s waits for approval; run the command again once it is approved", req)}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(c.context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return c.waitAccess(ctx, req, accessPoll)
 }
@@ -119,7 +127,7 @@ func (c *client) waitAccess(ctx context.Context, id string, every time.Duration)
 			if a.ID == id {
 				state = a.State
 				if state == "approved" {
-					fmt.Fprintf(os.Stderr, "Approved by %s until %s.\n", a.DecidedBy, a.Until.Local().Format("15:04"))
+					fmt.Fprintf(os.Stderr, "Approved by %s until %s.\n", plain(a.DecidedBy), a.Until.Local().Format("15:04"))
 					return nil
 				}
 				if state != "pending" {

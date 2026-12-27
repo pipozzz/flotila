@@ -1,0 +1,24 @@
+ flotila  admin.example.com  jana (deployer)                   ! 1 alert firing
+ shop / production                                             updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────
+  PROJECTS        │  NAME                STATE        INST    CPU MHz    MEM MB
+  All projects   5│▸ api                 ● running     1/1     60/200   128/256
+  blog           1│  web                 ◐ degraded    3/4    135/800  390/1024
+    production   1│  main postgres       ● running     1/1     40/200   180/256
+  shop           4│
+▸   production   3│
+    staging      1│
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+────────────────────────────────────────────────────────────────────────────────
+ ? Deploy shop/production/api? It builds https://git.example.com/shop/web
+   (main) and deploys the result.
+ y yes  n no

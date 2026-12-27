@@ -1,0 +1,24 @@
+ flotila  admin.example.com  jana (deployer)                   ! 1 alert firing
+ Logs of shop/production/web                                   updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────
+  ● following                                                           3 lines
+ web/1f2e3d4c | GET / 200 3ms
+ web/1f2e3d4c | ERROR payment failed
+ worker/9e8d7c6b | job 17 done
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ↑↓ scroll  ←→ sideways  / search  G follow  ? help  q back

@@ -155,6 +155,7 @@ var completions = map[string]*compSpec{
 	"metrics":   {flags: "a=app range=1h|6h|24h|7d|15d json"},
 	"security":  {flags: "a=app p=project e=env fix json", args: []string{"app"}},
 	"top":       {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
+	"ui":        {flags: "p=project e=env"},
 	"trash":     {flags: "json data", args: []string{"list|restore|purge", "project"}},
 	"projects": {flags: "archived active reason= keep-backups yes json", args: []string{"list|archive|unarchive|status", "project"}, subs: map[string]*compSpec{
 		"create": {flags: "e= description= f=file json"},

@@ -489,6 +489,37 @@ type client struct {
 	stream      func(ctx context.Context, path string) (io.ReadCloser, error)
 	tls         *tls.Config
 	last        []byte // the body of the last answer (printAnswer)
+	// ctx ends the client's requests and waits (flotila ui; nil: never),
+	// reason is a session's reason in place of FLOTILA_REASON.
+	ctx    context.Context
+	reason string
+}
+
+func (c *client) context() context.Context {
+	if c.ctx == nil {
+		return context.Background()
+	}
+	return c.ctx
+}
+
+// sleep waits for d, or less with the error of the client's context.
+func (c *client) sleep(d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-c.context().Done():
+		return c.context().Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// authorize sets the client's credential and the reason it was given.
+func (c *client) authorize(h http.Header) {
+	authorize(h, c.token)
+	if c.reason != "" {
+		h.Set("X-Flotila-Reason", c.reason)
+	}
 }
 
 // newClient: FLOTILA_URL and FLOTILA_TOKEN, else what login stored.
@@ -632,14 +663,14 @@ func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
 
 // doHeader is do with extra request headers (If-Match).
 func (c *client) doHeader(method, path string, body []byte, hdr map[string]string) ([]byte, int, error) {
-	req, err := http.NewRequest(method, c.base+overrideFreeze(method, path), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(c.context(), method, c.base+overrideFreeze(method, path), bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	authorize(req.Header, c.token)
+	c.authorize(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {

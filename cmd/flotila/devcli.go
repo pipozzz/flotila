@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/muesli/cancelreader"
 	"github.com/pipozzz/flotila/internal/app"
 	"golang.org/x/term"
 )
@@ -39,7 +40,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
 	"addon": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "comment": cmdComment, "errors": cmdErrors, "share": cmdShare, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "ui": cmdUI, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "comment": cmdComment, "errors": cmdErrors, "share": cmdShare, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 	"upgrade": cmdUpgrade, "self-update": cmdUpgrade,
 	"api":     cmdAPI,
 	"deploys": cmdDeploys, "domains": cmdDomains, "alerts": cmdAlerts, "incidents": cmdIncidents, "costs": cmdCosts, "metrics": cmdMetrics,
@@ -398,6 +399,8 @@ const devUsage = `
   flotila metrics [-a APP] [-range 1h|6h|24h|7d|15d] [-json]
                                                CPU, memory, requests, errors and latency: now,
                                                average, maximum and a sparkline
+  flotila ui [-p P] [-e E]                     the terminal UI: projects, apps and add-ons
+                                               live, logs, shell, deploy and rollback by key
   flotila top [-p P] [-e E] [-sort cpu|mem|restarts|name] [-n 2s] [-once] [-json]
                                                live CPU, memory, instances and restarts
                                                of services and databases against what
@@ -600,8 +603,11 @@ func (a appArgs) appID() (string, error) {
 	return id, nil
 }
 
-func appPath(id string, rest ...string) string {
-	return "/api/apps/" + url.PathEscape(id) + strings.Join(rest, "")
+func appPath(id string, rest ...string) string { return recordPath("apps", id, rest...) }
+
+// recordPath: kind is "apps" or "addons".
+func recordPath(kind, id string, rest ...string) string {
+	return "/api/" + kind + "/" + url.PathEscape(id) + strings.Join(rest, "")
 }
 
 func cmdApps(args []string) error {
@@ -970,8 +976,13 @@ func (in instance) hasTask(task string) bool {
 }
 
 func (c *client) instances(id, service string) ([]instance, error) {
+	return c.instancesOf("apps", id, service)
+}
+
+// instancesOf: kind is "apps" or "addons".
+func (c *client) instancesOf(kind, id, service string) ([]instance, error) {
 	var all []instance
-	if err := c.getJSON(appPath(id, "/status"), &all); err != nil {
+	if err := c.getJSON(recordPath(kind, id, "/status"), &all); err != nil {
 		return nil, err
 	}
 	var out []instance
@@ -987,6 +998,16 @@ func (c *client) instances(id, service string) ([]instance, error) {
 		return out[i].Version > out[j].Version
 	})
 	return out, nil
+}
+
+// firstRunning: the ID of the first running instance with the task.
+func firstRunning(ins []instance, task string) string {
+	for _, in := range ins {
+		if in.Status == "running" && in.hasTask(task) {
+			return in.ID
+		}
+	}
+	return ""
 }
 
 func cmdStatus(args []string) error {
@@ -1085,22 +1106,38 @@ func cmdLogs(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	return c.instanceLogs(ctx, "apps", id, running, *task, *tail, *follow, func(in instance, line string) {
+		if *asJSON {
+			printLogLine(logLine{Service: in.Service, Instance: in.ID, Task: *task, Line: line})
+			return
+		}
+		fmt.Println(logPrefix(in, len(running)) + line)
+	})
+}
+
+// logPrefix names a line's instance when there are several.
+func logPrefix(in instance, n int) string {
+	if n < 2 {
+		return ""
+	}
+	return in.Service + "/" + in.ID + " | "
+}
+
+// instanceLogs streams the logs of several instances at once, calling each
+// for one line at a time, until all of them end or ctx does (no error).
+func (c *client) instanceLogs(ctx context.Context, kind, id string, ins []instance, task string, tail int, follow bool, each func(in instance, line string)) error {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	errs := make(chan error, len(running))
-	for _, in := range running {
-		prefix := ""
-		if len(running) > 1 {
-			prefix = in.Service + "/" + in.ID + " | "
-		}
+	errs := make(chan error, len(ins))
+	for _, in := range ins {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			q := url.Values{"alloc": {in.ID}, "tail": {fmt.Sprint(*tail)}, "follow": {fmt.Sprint(*follow)}}
-			if *task != "" {
-				q.Set("task", *task)
+			q := url.Values{"alloc": {in.ID}, "tail": {fmt.Sprint(tail)}, "follow": {fmt.Sprint(follow)}}
+			if task != "" {
+				q.Set("task", task)
 			}
-			body, err := c.stream(ctx, appPath(id, "/logs?"+q.Encode()))
+			body, err := c.stream(ctx, recordPath(kind, id, "/logs?"+q.Encode()))
 			if err != nil {
 				errs <- err
 				return
@@ -1109,10 +1146,7 @@ func cmdLogs(args []string) error {
 			logLines(body, func(line string) error {
 				mu.Lock()
 				defer mu.Unlock()
-				if *asJSON {
-					return printLogLine(logLine{Service: in.Service, Instance: in.ID, Task: *task, Line: line})
-				}
-				fmt.Println(prefix + line)
+				each(in, line)
 				return nil
 			})
 		}()
@@ -1173,13 +1207,7 @@ func cmdExec(args []string) error {
 		if err != nil {
 			return err
 		}
-		for _, in := range ins {
-			if in.Status == "running" && in.hasTask(*task) {
-				alloc = in.ID
-				break
-			}
-		}
-		if alloc == "" {
+		if alloc = firstRunning(ins, *task); alloc == "" {
 			return errors.New("no running instance")
 		}
 	}
@@ -1190,6 +1218,14 @@ func cmdExec(args []string) error {
 	return c.terminal(appPath(id, "/exec?"+q.Encode()))
 }
 
+// dialError is a session the server refused: its status and message.
+type dialError struct {
+	code     int
+	msg, err string
+}
+
+func (e dialError) Error() string { return e.err }
+
 // terminal connects the local terminal to an exec websocket; the remote
 // command's exit status becomes an exitCode.
 func (c *client) terminal(path string) error {
@@ -1197,16 +1233,17 @@ func (c *client) terminal(path string) error {
 	u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
 	d := websocket.Dialer{Subprotocols: []string{"flotila"}, HandshakeTimeout: 30 * time.Second, TLSClientConfig: c.tls}
 	h := http.Header{}
-	authorize(h, c.token)
-	conn, res, err := d.Dial(u.String(), h)
+	c.authorize(h)
+	conn, res, err := d.DialContext(c.context(), u.String(), h)
 	if err != nil {
 		if res != nil {
 			b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-			return fmt.Errorf("exec: %s: %s", res.Status, apiError(b))
+			return dialError{res.StatusCode, apiError(b), fmt.Sprintf("exec: %s: %s", res.Status, apiError(b))}
 		}
 		return err
 	}
 	defer conn.Close()
+	defer context.AfterFunc(c.context(), func() { conn.Close() })()
 
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
@@ -1229,18 +1266,39 @@ func (c *client) terminal(path string) error {
 		}
 	}
 	resize()
-	winch := make(chan os.Signal, 1)
+	winch, done := make(chan os.Signal, 1), make(chan struct{})
+	defer close(done)
 	signal.Notify(winch, syscall.SIGWINCH)
 	defer signal.Stop(winch)
 	go func() {
-		for range winch {
-			resize()
+		for {
+			select {
+			case <-winch:
+				resize()
+			case <-done:
+				return
+			}
 		}
 	}()
+	// The reader ends with the session: left behind it would take the
+	// first key typed into what runs next (flotila ui).
+	var stdin io.Reader = os.Stdin
+	read := make(chan struct{})
+	if cr, err := cancelreader.NewReader(os.Stdin); err == nil {
+		stdin = cr
+		defer func() {
+			conn.Close() // a write that hangs ends too
+			if cr.Cancel() {
+				<-read
+			}
+			cr.Close()
+		}()
+	}
 	go func() {
+		defer close(read)
 		buf := make([]byte, 4096)
 		for {
-			n, err := os.Stdin.Read(buf)
+			n, err := stdin.Read(buf)
 			if n > 0 && send(websocket.BinaryMessage, buf[:n]) != nil {
 				return
 			}
@@ -1936,7 +1994,7 @@ func (c *client) waitBuild(id, build string) error {
 // pollBuild waits for a build to finish, calling tick after each look at
 // it: nil when it succeeded, the failure with its explanation otherwise.
 func (c *client) pollBuild(id, build string, tick func()) error {
-	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); {
 		var bs []struct{ ID, Status string }
 		if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
 			return err
@@ -1957,6 +2015,9 @@ func (c *client) pollBuild(id, build string, tick func()) error {
 			}
 		}
 		tick()
+		if err := c.sleep(3 * time.Second); err != nil {
+			return err
+		}
 	}
 	return errors.New("build did not finish in an hour")
 }
@@ -2010,7 +2071,7 @@ func (c *client) verifyNote(id string) string {
 // pollDeployment is waitDeployment without its output but for tick after
 // each look: what is live when it is done.
 func (c *client) pollDeployment(id string, before int64, tick func()) (string, error) {
-	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); {
 		var rel struct {
 			Status, Image, Error string
 			Pending              bool
@@ -2048,6 +2109,9 @@ func (c *client) pollDeployment(id string, before int64, tick func()) (string, e
 			}
 		}
 		tick()
+		if err := c.sleep(3 * time.Second); err != nil {
+			return "", err
+		}
 	}
 	return "", errors.New("the deployment did not finish in 30 minutes")
 }
@@ -2166,6 +2230,35 @@ func cmdCanary(args []string) error {
 	return nil
 }
 
+// previousBuild: the newest successful build older than the one running.
+func (c *client) previousBuild(id string) (string, error) {
+	var app struct {
+		App struct {
+			Image string `json:"image"`
+		} `json:"app"`
+	}
+	if err := c.getJSON(appPath(id), &app); err != nil {
+		return "", err
+	}
+	var bs []struct {
+		ID, Status, Image string
+	}
+	if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
+		return "", err
+	}
+	seen := false
+	for _, b := range bs { // newest first
+		if b.Image == app.App.Image {
+			seen = true
+			continue
+		}
+		if seen && b.Status == "succeeded" {
+			return b.ID, nil
+		}
+	}
+	return "", errors.New("no earlier successful build (rollback works for git apps; image apps: deploy -image)")
+}
+
 func cmdRollback(args []string) error {
 	a := newAppFlags("rollback", false)
 	asJSON := jsonFlag(a.fs)
@@ -2181,39 +2274,11 @@ func cmdRollback(args []string) error {
 	if err != nil {
 		return err
 	}
-	var app struct {
-		App struct {
-			Image string `json:"image"`
-		} `json:"app"`
-	}
-	if err := c.getJSON(appPath(id), &app); err != nil {
-		return err
-	}
-	var bs []struct {
-		ID, Status, Image string
-	}
-	if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
-		return err
-	}
 	target := ""
 	if len(pos) > 0 {
 		target = pos[0]
-	} else {
-		// The newest successful build older than the one running.
-		seen := false
-		for _, b := range bs { // newest first
-			if b.Image == app.App.Image {
-				seen = true
-				continue
-			}
-			if seen && b.Status == "succeeded" {
-				target = b.ID
-				break
-			}
-		}
-	}
-	if target == "" {
-		return errors.New("no earlier successful build (rollback works for git apps; image apps: deploy -image)")
+	} else if target, err = c.previousBuild(id); err != nil {
+		return err
 	}
 	out, _, err := c.do("POST", appPath(id, "/builds/"+url.PathEscape(target)+"/deploy"), nil)
 	if err != nil {
