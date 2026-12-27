@@ -1,5 +1,5 @@
 <script>
-  // Postgres insights (GET /api/dbs/{id}/insights): the slowest, most
+  // Postgres insights (GET /api/addons/{id}/insights): the slowest, most
   // frequent and heaviest queries (pg_stat_statements), table and index
   // sizes with unused indexes, and the client connections, which an admin
   // can cancel or terminate.

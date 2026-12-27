@@ -112,7 +112,7 @@
   {#each [
     { label: 'Healthy apps', value: healthyApps, of: fleet.apps.length, icon: 'box', tone: worst(fleet.apps.map(appHealth)) },
     { label: 'Running instances', value: running, of: desired, icon: 'layers', tone: instTone(running, desired) },
-    { label: 'Databases and services', value: fleet.dbs.filter((d) => dbHealth(d) === 'healthy').length, of: fleet.dbs.length, icon: 'db', tone: worst(fleet.dbs.map(dbHealth)) },
+    { label: 'Add-ons', value: fleet.dbs.filter((d) => dbHealth(d) === 'healthy').length, of: fleet.dbs.length, icon: 'db', tone: worst(fleet.dbs.map(dbHealth)) },
     { label: 'Projects', value: fleet.projects.length, of: null, icon: 'grid', sub: plural(fleet.projects.reduce((n, p) => n + p.environments.length, 0), 'environment') },
   ] as s, i}
     <div class="card animate-rise relative overflow-hidden p-4" style="animation-delay:{i * 50}ms">
@@ -163,7 +163,7 @@
                     {#if !st.hs.length}<span class="text-xs text-faint">empty</span>{/if}
                   </span>
                   {#if st.apps.some((a) => a.paused)}<span class="chip shrink-0" title="Paused apps: scaled to 0 until resumed"><Icon name="pause" class="size-3" />{st.apps.filter((a) => a.paused).length} paused</span>{/if}
-                  <span class="min-w-0 shrink-0 truncate whitespace-nowrap text-xs text-faint tabular-nums" title="{plural(st.apps.length, 'app')} · {plural(st.dbs.length, 'database')}">{plural(st.apps.length, 'app')} · {plural(st.dbs.length, 'database')}</span>
+                  <span class="min-w-0 shrink-0 truncate whitespace-nowrap text-xs text-faint tabular-nums" title="{plural(st.apps.length, 'app')} · {plural(st.dbs.length, 'add-on')}">{plural(st.apps.length, 'app')} · {plural(st.dbs.length, 'add-on')}</span>
                 </a>
               </li>
             {/each}

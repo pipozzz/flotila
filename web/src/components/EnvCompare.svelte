@@ -154,14 +154,14 @@
         </tbody>
       </table>
     </div>
-    {#if c.databases.length}
+    {#if c.addons.length}
       <div class="mt-3 overflow-x-auto rounded-lg border border-line">
         <table class="w-full text-left text-[13px]">
           <thead class="bg-surface-2 text-[12px] text-muted">
-            <tr><th class="px-3 py-2 font-medium">Database</th><th class="px-3 py-2 font-medium">Status</th><th class="px-3 py-2 font-medium mono">{from}</th><th class="px-3 py-2 font-medium mono">{to}</th><th class="px-3 py-2 font-medium">Differences</th></tr>
+            <tr><th class="px-3 py-2 font-medium">Add-on</th><th class="px-3 py-2 font-medium">Status</th><th class="px-3 py-2 font-medium mono">{from}</th><th class="px-3 py-2 font-medium mono">{to}</th><th class="px-3 py-2 font-medium">Differences</th></tr>
           </thead>
           <tbody class="divide-y divide-line">
-            {#each c.databases as d (d.name)}
+            {#each c.addons as d (d.name)}
               <tr>
                 <td class="mono px-3 py-2 font-medium">{d.name}</td>
                 <td class="px-3 py-2"><span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold {badge[d.status]}">{label(d.status)}</span></td>

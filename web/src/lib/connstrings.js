@@ -1,5 +1,5 @@
 // Ready-made connection strings for a database (#797): the database
-// page's Connect dialog turns the credentials (GET /api/dbs/{id}/credentials
+// page's Connect dialog turns the credentials (GET /api/addons/{id}/credentials
 // or a temporary credential) into a URL, a client command and snippets for
 // common frameworks. Pure functions: nothing is sent, stored or logged.
 //

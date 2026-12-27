@@ -21,7 +21,7 @@ export const usable = (list) => (list ?? []).filter((t) => !t.shadowed_by)
 // order a person would write it.
 export function templateYAML(t) {
   const o = {}
-  for (const k of ['name', 'title', 'version', 'description', 'notes', 'params', 'databases', 'apps']) {
+  for (const k of ['name', 'title', 'version', 'description', 'notes', 'params', 'addons', 'apps']) {
     if (t[k] !== undefined && t[k] !== '' && !(Array.isArray(t[k]) && !t[k].length)) o[k] = t[k]
   }
   return toYAML(o)

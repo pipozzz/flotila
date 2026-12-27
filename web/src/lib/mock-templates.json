@@ -79,7 +79,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -92,12 +92,12 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      },
      {
-      "db": "${name}-redis"
+      "addon": "${name}-redis"
      }
     ],
     "env": {
@@ -168,7 +168,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -178,9 +178,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "DB_DATABASE",
        "host": "DB_HOST",
@@ -254,7 +254,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -267,12 +267,12 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      },
      {
-      "db": "${name}-redis"
+      "addon": "${name}-redis"
      }
     ],
     "env": {
@@ -340,7 +340,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -350,9 +350,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "FORGEJO__database__NAME",
        "hostport": "FORGEJO__database__HOST",
@@ -421,7 +421,7 @@
     "default": "5-alpine"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -431,9 +431,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "database__connection__database",
        "host": "database__connection__host",
@@ -498,7 +498,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -508,9 +508,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "GITEA__database__NAME",
        "hostport": "GITEA__database__HOST",
@@ -585,7 +585,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -595,9 +595,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "GF_DATABASE_NAME",
        "hostport": "GF_DATABASE_HOST",
@@ -666,7 +666,7 @@
     "default": "main"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -679,6 +679,14 @@
   },
   "apps": {
    "${name}": {
+    "addons": [
+     {
+      "addon": "${name}-db"
+     },
+     {
+      "addon": "${name}-redis"
+     }
+    ],
     "cron": [
      {
       "command": [
@@ -687,14 +695,6 @@
       "max_duration": "5m",
       "name": "cleanup",
       "schedule": "17 * * * *"
-     }
-    ],
-    "databases": [
-     {
-      "db": "${name}-db"
-     },
-     {
-      "db": "${name}-redis"
      }
     ],
     "env": {
@@ -796,7 +796,7 @@
     "title": "Machine learning"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -812,13 +812,13 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env": "DB_URL"
      },
      {
-      "db": "${name}-redis",
+      "addon": "${name}-redis",
       "env_parts": {
        "host": "REDIS_HOSTNAME",
        "password": "REDIS_PASSWORD",
@@ -919,7 +919,7 @@
     "default": "Etc/UTC"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -929,9 +929,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "LISTMONK_db__database",
        "host": "LISTMONK_db__host",
@@ -995,7 +995,7 @@
     "default": "12.2.1"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1005,9 +1005,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env": "MM_SQLSETTINGS_DATASOURCE"
      }
     ],
@@ -1082,7 +1082,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1092,9 +1092,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "MB_DB_DBNAME",
        "host": "MB_DB_HOST",
@@ -1167,7 +1167,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1177,9 +1177,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "DB_POSTGRESDB_DATABASE",
        "host": "DB_POSTGRESDB_HOST",
@@ -1249,7 +1249,7 @@
     "default": "512M"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1262,9 +1262,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "POSTGRES_DB",
        "hostport": "POSTGRES_HOST",
@@ -1273,7 +1273,7 @@
       }
      },
      {
-      "db": "${name}-redis",
+      "addon": "${name}-redis",
       "env_parts": {
        "host": "REDIS_HOST",
        "password": "REDIS_HOST_PASSWORD",
@@ -1350,7 +1350,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1360,9 +1360,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      }
     ],
     "env": {
@@ -1431,7 +1431,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1444,12 +1444,12 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      },
      {
-      "db": "${name}-redis"
+      "addon": "${name}-redis"
      }
     ],
     "env": {
@@ -1534,7 +1534,7 @@
     "default": "UTC"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1547,9 +1547,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "PAPERLESS_DBNAME",
        "host": "PAPERLESS_DBHOST",
@@ -1559,7 +1559,7 @@
       }
      },
      {
-      "db": "${name}-redis",
+      "addon": "${name}-redis",
       "env": "PAPERLESS_REDIS"
      }
     ],
@@ -1639,7 +1639,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1652,12 +1652,12 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      },
      {
-      "db": "${name}-events",
+      "addon": "${name}-events",
       "env": "CLICKHOUSE_DATABASE_URL"
      }
     ],
@@ -1762,7 +1762,7 @@
     "secret": true
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1772,9 +1772,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      }
     ],
     "env": {
@@ -1869,7 +1869,7 @@
     "default": "true"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1879,9 +1879,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db"
+      "addon": "${name}-db"
      }
     ],
     "env": {
@@ -1939,7 +1939,7 @@
     "default": "6-apache"
    }
   ],
-  "databases": {
+  "addons": {
    "${name}-db": {
     "backup": {
      "schedule": "0 3 * * *"
@@ -1949,9 +1949,9 @@
   },
   "apps": {
    "${name}": {
-    "databases": [
+    "addons": [
      {
-      "db": "${name}-db",
+      "addon": "${name}-db",
       "env_parts": {
        "database": "WORDPRESS_DB_NAME",
        "hostport": "WORDPRESS_DB_HOST",

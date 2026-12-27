@@ -27,7 +27,7 @@
     { key: 'cpu', label: 'CPU', unit: 'MHz' },
     { key: 'memory_mb', label: 'Memory', unit: 'MB' },
     { key: 'apps', label: 'Apps', unit: '' },
-    { key: 'databases', label: 'Databases and services', unit: '' },
+    { key: 'addons', label: 'Add-ons', unit: '' },
     { key: 'volumes', label: 'Volumes', unit: '' },
     { key: 'volume_gb', label: 'Volume size', unit: 'GB' },
     { key: 'gpus', label: 'GPUs', unit: '' },
@@ -108,13 +108,13 @@
     {#if envs.length}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-[12.5px]">
-          <thead class="text-left text-muted"><tr><th class="py-1.5 pr-3 font-medium">Environment</th><th class="pr-3 font-medium">CPU</th><th class="pr-3 font-medium">Memory</th><th class="pr-3 font-medium">Apps</th><th class="pr-3 font-medium">Databases and services</th><th class="pr-3 font-medium">Volumes</th><th class="pr-3 font-medium">Volume size</th><th class="font-medium">Running CPU / memory</th></tr></thead>
+          <thead class="text-left text-muted"><tr><th class="py-1.5 pr-3 font-medium">Environment</th><th class="pr-3 font-medium">CPU</th><th class="pr-3 font-medium">Memory</th><th class="pr-3 font-medium">Apps</th><th class="pr-3 font-medium">Add-ons</th><th class="pr-3 font-medium">Volumes</th><th class="pr-3 font-medium">Volume size</th><th class="font-medium">Running CPU / memory</th></tr></thead>
           <tbody class="tabular-nums">
             {#each envs as [e, x] (e)}
               <tr class="border-t border-line">
                 <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a></td>
                 <td class="pr-3">{fmt(x.reserved.cpu, 'MHz')}</td><td class="pr-3">{fmt(x.reserved.memory_mb, 'MB')}</td>
-                <td class="pr-3">{x.reserved.apps}</td><td class="pr-3">{x.reserved.databases}</td><td class="pr-3">{x.reserved.volumes}</td>
+                <td class="pr-3">{x.reserved.apps}</td><td class="pr-3">{x.reserved.addons}</td><td class="pr-3">{x.reserved.volumes}</td>
                 <td class="pr-3">{x.reserved.volumes_sized ? bytes(x.reserved.volume_bytes) : '—'}{#if volLim && x.reserved.volume_bytes}<span class="text-faint"> · {Math.round((100 * val(x.reserved, 'volume_gb')) / volLim)}% of quota</span>{/if}</td>
                 <td class="text-faint">{x.running ? `${fmt(x.running.cpu, 'MHz')} / ${fmt(x.running.memory_mb, 'MB')}` : '—'}</td>
               </tr>

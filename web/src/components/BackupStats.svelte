@@ -9,7 +9,7 @@
   import { api } from '../lib/api.js'
   import { bytes } from '../lib/format.js'
 
-  // kind: 'dbs' or 'apps'
+  // kind: 'addons' or 'apps'
   let { kind, id } = $props()
   let v = $state(null)
   let err = $state('')

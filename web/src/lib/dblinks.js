@@ -28,14 +28,14 @@ export async function linkToApps(db, picks) {
   for (const p of picks) {
     try {
       const { app, etag } = await api.app(p.app)
-      const all = app.databases ?? []
+      const all = app.addons ?? []
       const cur = all.map(({ name, kind, ...l }) => l) // name and kind are filled in by the platform
-      if (cur.some((l) => l.db === db.id && !l.replica)) { out.push({ app: p.app, status: 'already' }); continue }
+      if (cur.some((l) => l.addon === db.id && !l.replica)) { out.push({ app: p.app, status: 'already' }); continue }
       // The kind's default (or nothing) moves aside when another link has it.
       const taken = all.map((l) => l.env || dbKind[l.kind]?.env).filter(Boolean)
       const want = (p.env ?? '').trim()
       const env = !want || (want === (dbKind[db.kind]?.env ?? 'DATABASE_URL') && taken.includes(want)) ? linkEnv(db, taken) : want
-      const r = await api.patchApp(p.app, { databases: [...cur, { db: db.id, env }] }, etag || undefined)
+      const r = await api.patchApp(p.app, { addons: [...cur, { addon: db.id, env }] }, etag || undefined)
       out.push({ app: p.app, env, status: r?.approval ? 'pending' : 'linked' })
     } catch (e) {
       out.push({ app: p.app, status: 'failed', error: e.conflict ? 'the app changed while linking; try again' : e.message })

@@ -6,7 +6,7 @@
   import { tint, sourceLabel } from '../lib/templates.svelte.js'
 
   let { t, href = null, updates = 0, children } = $props()
-  const kinds = $derived([...new Set(Object.values(t.databases ?? {}).map((d) => d.kind))])
+  const kinds = $derived([...new Set(Object.values(t.addons ?? {}).map((d) => d.kind))])
   const apps = $derived(Object.keys(t.apps ?? {}).length)
   // Image with the params' defaults filled in (ghost:5-alpine, not ghost:${version}).
   const image = $derived((Object.values(t.apps ?? {})[0]?.image ?? '').replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (m, k) => t.params?.find((p) => p.name === k)?.default || m))

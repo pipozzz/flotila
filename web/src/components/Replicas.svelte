@@ -1,5 +1,5 @@
 <script>
-  // A database with replicas (GET /api/dbs/{id}/members): each member's role,
+  // A database with replicas (GET /api/addons/{id}/members): each member's role,
   // node and replication lag; promote a replica to primary, or make one
   // copy the data again (resync).
   import ErrorState from './ErrorState.svelte'

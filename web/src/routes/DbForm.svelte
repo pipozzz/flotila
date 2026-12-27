@@ -193,7 +193,7 @@
 
   function loadDB() {
     loading = true; loadError = null
-    api.db(id).then(({ db, etag: et }) => {
+    api.db(id).then(({ addon: db, etag: et }) => {
       etag = et ?? ''
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       ext0 = ext = db.extensions?.[0] ?? ''
@@ -427,10 +427,10 @@
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.project}</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
-      <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new database or service'}</span>
+      <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new add-on'}</span>
     </nav>
     <div class="mt-2">
-      <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
+      <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New add-on'}</h1>
       <HelpLink class="ml-1" key="page.db" />
     </div>
     <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password (or keys); linked apps get them automatically.</p>

@@ -60,7 +60,7 @@ export const dbKind = {
 }
 
 // isService: kinds that are not databases (s3, meilisearch, nats, rabbitmq,
-// qdrant, redpanda). They share the API's "databases" (/api/dbs), but the UI
+// qdrant, redpanda). They share the API's "databases" (/api/addons), but the UI
 // names them "service" (#896); dbNoun picks the word for one record.
 export const isService = (kind) => !!dbKind[kind]?.service
 export const dbNoun = (kind) => (isService(kind) ? 'service' : 'database')
@@ -74,7 +74,7 @@ export const dbDefaults = { postgres: { version: '17-alpine', mem: 512 }, mysql:
 // (insights, key browser, console, memory limit; app.RedisLike).
 export const redisLike = (kind) => kind === 'redis' || kind === 'valkey'
 
-// Credential keys of GET /api/dbs/{id}/credentials, in display order;
+// Credential keys of GET /api/addons/{id}/credentials, in display order;
 // secret ones are masked until revealed.
 export const credFields = [
   { key: 'address', label: 'Address' },

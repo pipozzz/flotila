@@ -89,7 +89,7 @@
 
   // What the instance creates, from the template's keys.
   const creates = $derived(!t ? [] : [
-    ...Object.keys(t.databases ?? {}).map((k) => ({ kind: 'database', n: k.replaceAll('${name}', name || '…') })),
+    ...Object.keys(t.addons ?? {}).map((k) => ({ kind: 'addon', n: k.replaceAll('${name}', name || '…') })),
     ...Object.keys(t.apps ?? {}).map((k) => ({ kind: 'app', n: k.replaceAll('${name}', name || '…') })),
   ])
   const clash = $derived(name ? creates.filter((c) => taken.has(c.n)).map((c) => c.n) : [])
@@ -131,7 +131,7 @@
   const linkOf = (c) => {
     if (result?.dry) return null
     if (c.kind === 'app' && fleet.apps.some((a) => a.id === c.id)) return href.app(c.id)
-    if (c.kind === 'database' && fleet.dbs.some((d) => d.id === c.id)) return href.db(c.id)
+    if (c.kind === 'addon' && fleet.dbs.some((d) => d.id === c.id)) return href.db(c.id)
     return null
   }
 
@@ -204,7 +204,7 @@
     <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <form class="card space-y-5 p-5 sm:p-6" onsubmit={(e) => { e.preventDefault(); run(true) }} novalidate {@attach draft.track}>
         <Field label="Instance name" id="tp-name" error={tried || nameTaken || clash.length ? errs.name : ''}
-          hint="Names the app{Object.keys(t.databases ?? {}).length ? ' and its database' : ''}. Lowercase letters, digits and dashes.">
+          hint="Names the app{Object.keys(t.addons ?? {}).length ? ' and its database' : ''}. Lowercase letters, digits and dashes.">
           <input id="tp-name" class="input mono" bind:value={name} autocomplete="off" spellcheck="false" placeholder="e.g. news"
             aria-invalid={!!errs.name && (tried || !!clash.length)} aria-describedby={errs.name ? 'tp-name-err' : 'tp-name-hint'} />
         </Field>
@@ -270,7 +270,7 @@
             {@const to = linkOf(c)}
             <li class="flex flex-wrap items-start gap-x-3 gap-y-1 px-5 py-2.5">
               <span class="w-3 shrink-0 text-center font-bold {lk.tone}" aria-hidden="true">{lk.sym}</span>
-              <span class="w-16 shrink-0 text-faint">{c.kind}</span>
+              <span class="w-16 shrink-0 text-faint">{c.kind === 'addon' ? 'add-on' : c.kind}</span>
               <span class="min-w-0 flex-1">
                 {#if to}<a href={to} class="font-medium text-ink hover:text-accent">{short(c.id)}</a>{:else}<span class="font-medium text-ink">{short(c.id)}</span>{/if}
                 <span class="sr-only">{result.dry ? `will be ${lk.label}d` : ''}</span>

@@ -1,5 +1,5 @@
 <script>
-  // Redis insights (GET /api/dbs/{id}/insights for a redis or valkey database):
+  // Redis insights (GET /api/addons/{id}/insights for a redis or valkey database):
   // memory against maxmemory, hit rate, evictions, persistence, key space
   // per database, the clients (an admin can kill one), the slow log and a
   // sampled scan for the biggest keys (GET .../insights/keys); the key

@@ -73,28 +73,28 @@
   $effect(() => {
     load()
     let alive = true
-    const poll = () => api.status('dbs', id).then((s) => alive && (allocs = s)).catch(() => {})
+    const poll = () => api.status('addons', id).then((s) => alive && (allocs = s)).catch(() => {})
     poll()
     const t = setInterval(() => !document.hidden && poll(), 5000)
     return () => { alive = false; clearInterval(t) }
   })
-  const k = $derived(dbKind[sum?.kind ?? detail?.db?.kind] ?? { label: sum?.kind, short: '?', color: '#64748b' })
+  const k = $derived(dbKind[sum?.kind ?? detail?.addon?.kind] ?? { label: sum?.kind, short: '?', color: '#64748b' })
   // "database" or "service" (NATS, S3, …) in sentences about this record (#896).
-  const noun = $derived(dbNoun(sum?.kind ?? detail?.db?.kind))
+  const noun = $derived(dbNoun(sum?.kind ?? detail?.addon?.kind))
   const Noun = $derived(noun[0].toUpperCase() + noun.slice(1))
   // flotila proxy: the usual local port of the kind (the CLI's default).
   const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, valkey: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900, rabbitmq: 5672, qdrant: 6333, redpanda: 9092 }
   const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
-  const proxyPort = $derived(proxyPorts[detail?.db?.kind] ?? 8080)
-  // Kinds the SQL console runs queries in (POST /api/dbs/{id}/query).
+  const proxyPort = $derived(proxyPorts[detail?.addon?.kind] ?? 8080)
+  // Kinds the SQL console runs queries in (POST /api/addons/{id}/query).
   const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
-    ...(['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq', 'qdrant', 'redpanda'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
-    ...(consoleKinds.includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
-    ...(['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'schema', label: 'Schema', icon: 'list', href: href.db(id, 'schema') }] : []),
-    ...((sum?.kind ?? detail?.db?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
+    ...(['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq', 'qdrant', 'redpanda'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
+    ...(consoleKinds.includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
+    ...(['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id) ? [{ key: 'schema', label: 'Schema', icon: 'list', href: href.db(id, 'schema') }] : []),
+    ...((sum?.kind ?? detail?.addon?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
     ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
     ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
@@ -118,7 +118,7 @@
   async function linkApps() {
     linkBusy = true
     try {
-      const d = detail.db
+      const d = detail.addon
       linkResults = await linkToApps({ id, name: d.name, kind: d.kind }, linkChosen.map(([app, p]) => ({ app, env: p.env.trim() })))
       const ok = linkSummary(linkResults)
       if (ok) toast(ok)
@@ -130,7 +130,7 @@
   const mask = (s) => (reveal ? s : s.replace(/:([^:@/]+)@/, ':••••••••@'))
 
   // A point-in-time restore: its progress until the database starts.
-  const origin = $derived(detail?.db?.origin)
+  const origin = $derived(detail?.addon?.origin)
   let originLogs = $state('')
   $effect(() => {
     if (!origin) return
@@ -148,7 +148,7 @@
     return () => { alive = false; clearInterval(t) }
   })
   // A major version upgrade into this database: its steps until ready.
-  const upgrade = $derived(detail?.db?.upgrade)
+  const upgrade = $derived(detail?.addon?.upgrade)
   const upgrading = $derived(upgrade && ['backing_up', 'starting', 'copying'].includes(upgrade.status))
   let upgradeLogs = $state('')
   let upgradeNow = $state(null)
@@ -183,11 +183,11 @@
   // Connect (#797): connection strings for clients and frameworks.
   let connectOpen = $state(false)
   let tempKey = $state(0)
-  const canConnect = $derived(can.deploy(id) && connectKinds.includes(sum?.kind ?? detail?.db?.kind))
-  const canBackup = $derived(can.deploy(id) && !k.noBackup && !!detail?.db?.backup)
+  const canConnect = $derived(can.deploy(id) && connectKinds.includes(sum?.kind ?? detail?.addon?.kind))
+  const canBackup = $derived(can.deploy(id) && !k.noBackup && !!detail?.addon?.backup)
   const menu = $derived([
     can.deploy(id) && canBackup && { label: 'Edit settings', icon: 'settings', href: href.editDB(id) },
-    !k.noBackup && { label: detail?.db?.backup ? 'Snapshots and restore' : 'Backups', icon: 'shield', href: href.db(id, 'backups') },
+    !k.noBackup && { label: detail?.addon?.backup ? 'Snapshots and restore' : 'Backups', icon: 'shield', href: href.db(id, 'backups') },
     tabs.some((t) => t.key === 'console') && { label: 'Query console', icon: 'code', href: href.db(id, 'console') },
     canConnect && { label: 'Connect…', icon: 'link', dialog: true, title: 'Connection strings for clients and frameworks', onclick: () => (connectOpen = true) },
     { label: 'Copy the proxy command', icon: 'terminal', title: proxyCmd, onclick: () => navigator.clipboard?.writeText(proxyCmd).then(() => toast('Copied: ' + proxyCmd), () => toast('Could not copy', 'bad')) },
@@ -231,7 +231,7 @@
         {:else if can.deploy(id)}<a class="btn-outline" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
         <ActionMenu label="More actions for {sum?.name ?? ids.name}" items={menu} />
         <ShowAsCode kind="database" {id} button={false} bind:open={codeOpen} />
-        <DbConnect {id} kind={sum?.kind ?? detail?.db?.kind} pooler={!!detail?.db?.pooler} {creds} bind:open={connectOpen} onmade={() => tempKey++} />
+        <DbConnect {id} kind={sum?.kind ?? detail?.addon?.kind} pooler={!!detail?.addon?.pooler} {creds} bind:open={connectOpen} onmade={() => tempKey++} />
       </div>
     </div>
   </div>
@@ -239,7 +239,7 @@
   <!-- The summary first, above the banners (#708), like the app page's:
        how to connect, who uses it, backups, size and version. -->
   {#if tab === 'overview' || !tabs.some((t) => t.key === tab)}
-    <DbSummary {id} db={detail?.db} {sum} linked={detail?.linked_apps ?? []} onlink={detail ? openLink : null} class="mt-5" />
+    <DbSummary {id} db={detail?.addon} {sum} linked={detail?.linked_apps ?? []} onlink={detail ? openLink : null} class="mt-5" />
   {/if}
 
   <FreezeBanner {id} />
@@ -271,7 +271,7 @@
       <div class="flex flex-wrap items-center gap-3 px-5 py-3 {u.status === 'failed' ? 'bg-bad/[.06]' : upgrading ? 'bg-info/[.06]' : ''}">
         <span class={u.status === 'failed' ? 'text-bad' : upgrading ? 'text-info' : 'text-ok'}><Icon name={u.status === 'failed' ? 'x' : upgrading ? 'rotate' : 'check'} class="size-4 {upgrading ? 'animate-spin' : ''}" /></span>
         <h2 id="h-upgrade" class="text-[13.5px] font-medium">
-          {u.status === 'failed' ? 'Upgrade failed' : upgrading ? 'Upgrading' : 'Upgraded'} from <a class="text-accent hover:underline" href={href.db(u.from)}>{src.name}</a> ({u.from_version} → {detail.db.version})
+          {u.status === 'failed' ? 'Upgrade failed' : upgrading ? 'Upgrading' : 'Upgraded'} from <a class="text-accent hover:underline" href={href.db(u.from)}>{src.name}</a> ({u.from_version} → {detail.addon.version})
         </h2>
         {#if u.status === 'failed'}<span class="text-[12.5px] text-bad">{u.error}</span>{/if}
         {#if u.status === 'switched' && u.error}<span class="text-[12.5px] text-warn">{u.error}</span>{/if}
@@ -290,7 +290,7 @@
         <details class="border-t border-line px-5 py-2.5 text-[12.5px]" open={u.status === 'failed'}>
           <summary class="cursor-pointer text-muted">{u.tables.length} tables checked{u.tables.some((t) => t.source !== t.target) ? ` · ${u.tables.filter((t) => t.source !== t.target).length} differ` : ' · row counts match'}</summary>
           <table class="mt-2 w-full max-w-xl text-left">
-            <thead><tr class="text-faint"><th class="py-1 font-medium">Table</th><th class="py-1 text-right font-medium">{src.name}</th><th class="py-1 text-right font-medium">{detail.db.name}</th></tr></thead>
+            <thead><tr class="text-faint"><th class="py-1 font-medium">Table</th><th class="py-1 text-right font-medium">{src.name}</th><th class="py-1 text-right font-medium">{detail.addon.name}</th></tr></thead>
             <tbody>{#each u.tables as t (t.name)}<tr class={t.source !== t.target ? 'text-bad' : ''}><td class="mono py-0.5">{t.name}</td><td class="mono py-0.5 text-right">{t.source < 0 ? '–' : t.source}</td><td class="mono py-0.5 text-right">{t.target < 0 ? '–' : t.target}</td></tr>{/each}</tbody>
           </table>
         </details>
@@ -310,72 +310,72 @@
     {#if tab === 'logs'}
       {@const sid = splitId(id)}
       <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
-      <Logs kind="dbs" {id} {allocs} />
+      <Logs kind="addons" {id} {allocs} />
     {:else if tab === 'shell' && can.admin(id)}
-      <Shell kind="dbs" {id} {allocs} />
+      <Shell kind="addons" {id} {allocs} />
     {:else if tab === 'console' && can.deploy(id)}
-      <SqlConsole {id} kind={sum?.kind ?? detail?.db?.kind} />
+      <SqlConsole {id} kind={sum?.kind ?? detail?.addon?.kind} />
     {:else if tab === 'schema' && can.deploy(id)}
-      <SchemaBrowser {id} kind={sum?.kind ?? detail?.db?.kind} />
+      <SchemaBrowser {id} kind={sum?.kind ?? detail?.addon?.kind} />
     {:else if tab === 'browser' && can.deploy(id)}
       <S3Browser {id} />
-    {:else if tab === 'insights' && redisLike(sum?.kind ?? detail?.db?.kind)}
+    {:else if tab === 'insights' && redisLike(sum?.kind ?? detail?.addon?.kind)}
       <RedisInsights {id} />
-    {:else if tab === 'insights' && ['mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind)}
+    {:else if tab === 'insights' && ['mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}
       <MySQLInsights {id} />
-    {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'mongodb'}
+    {:else if tab === 'insights' && (sum?.kind ?? detail?.addon?.kind) === 'mongodb'}
       <MongoInsights {id} />
-    {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'rabbitmq'}
+    {:else if tab === 'insights' && (sum?.kind ?? detail?.addon?.kind) === 'rabbitmq'}
       <RabbitInsights {id} />
-    {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'qdrant'}
+    {:else if tab === 'insights' && (sum?.kind ?? detail?.addon?.kind) === 'qdrant'}
       <QdrantInsights {id} />
-    {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'redpanda'}
+    {:else if tab === 'insights' && (sum?.kind ?? detail?.addon?.kind) === 'redpanda'}
       <RedpandaInsights {id} />
     {:else if tab === 'insights'}
       <div class="grid gap-4">
-        <Insights {id} enabled={!!detail?.db?.insights} />
-        {#if (sum?.kind ?? detail?.db?.kind) === 'postgres'}<IndexAdvice {id} />{/if}
+        <Insights {id} enabled={!!detail?.addon?.insights} />
+        {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres'}<IndexAdvice {id} />{/if}
         <PgMaintenance {id} />
       </div>
     {:else if tab === 'backups' && !k.noBackup}
       {#if detail}
-        <Backups o={{ kind: 'dbs', id, name: detail.db.name, engine: detail.db.kind, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
-          target: `${detail.db.name} (${ids.project} / ${ids.environment})`,
-          warn: redisLike(detail.db.kind) ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
-            : detail.db.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
-            : detail.db.kind === 'mongodb' ? 'Collections in the backup are dropped and re-created; current data in them is replaced. Apps stay running.'
+        <Backups o={{ kind: 'addons', id, name: detail.addon.name, engine: detail.addon.kind, backup: detail.addon.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
+          target: `${detail.addon.name} (${ids.project} / ${ids.environment})`,
+          warn: redisLike(detail.addon.kind) ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
+            : detail.addon.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
+            : detail.addon.kind === 'mongodb' ? 'Collections in the backup are dropped and re-created; current data in them is replaced. Apps stay running.'
             : 'Tables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.' }} />
-        {#if detail.db.kind === 'postgres' && detail.db.backup?.pitr}
-          <div class="mt-6"><PointInTime {id} name={detail.db.name} /></div>
+        {#if detail.addon.kind === 'postgres' && detail.addon.backup?.pitr}
+          <div class="mt-6"><PointInTime {id} name={detail.addon.name} /></div>
         {/if}
-        <div class="mt-6"><RestoreDrills {id} hasBackup={!!detail.db.backup} /></div>
+        <div class="mt-6"><RestoreDrills {id} hasBackup={!!detail.addon.backup} /></div>
         <div class="mt-6"><DbRefresh {id} /></div>
-        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(detail.db.kind)}
-          <div class="mt-6"><DbImport {id} name={detail.db.name} kind={detail.db.kind} /></div>
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(detail.addon.kind)}
+          <div class="mt-6"><DbImport {id} name={detail.addon.name} kind={detail.addon.kind} /></div>
         {/if}
-        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey', 'libsql'].includes(detail.db.kind)}
-          <div class="mt-6"><Dumps {id} hasBackup={!!detail.db.backup} /></div>
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey', 'libsql'].includes(detail.addon.kind)}
+          <div class="mt-6"><Dumps {id} hasBackup={!!detail.addon.backup} /></div>
         {/if}
       {:else}
         <div class="card h-40 animate-pulse"></div>
       {/if}
     {:else}
       <PreviewData {id} />
-      <Metrics kind="dbs" {id} />
+      <Metrics kind="addons" {id} />
       <section class="mt-6" aria-labelledby="h-hist">
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
-        <History kind="dbs" {id} />
+        <History kind="addons" {id} />
       </section>
-      <Notes kind="dbs" {id} focus={note} class="mt-6" />
+      <Notes kind="addons" {id} focus={note} class="mt-6" />
       <RecentChanges {id} class="mt-6" />
       <div class="mt-6 grid gap-6 lg:grid-cols-2">
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-inst">
           <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-5 py-3">
             <h2 id="h-inst" class="text-[14px] font-semibold">Instance</h2>
-            {#if detail?.db}
-              <span class="text-[12.5px] text-muted">{detail.db.cpu ? `${detail.db.cpu} MHz` : 'default CPU'} · {detail.db.memory_mb ? `${detail.db.memory_mb} MB` : 'default memory'}</span>
-              <span class="text-[12.5px] text-muted">{#if detail.db.replicas}{detail.db.replicas + 1} servers (primary and {detail.db.replicas === 1 ? 'a replica' : `${detail.db.replicas} replicas`}), each on its own volume <span class="mono">{id}-data[-n]</span>{:else}data on volume <span class="mono">{id}-data</span>{#if sum?.node}{' '}on <span class="mono">{sum.node}</span>{/if}{/if}</span>
-              {#if detail.db.pooler}<span class="text-[12.5px] text-muted">PgBouncer ({detail.db.pooler.mode}, pool {detail.db.pooler.pool_size}) at <span class="mono">{id}--pool</span></span>{/if}
+            {#if detail?.addon}
+              <span class="text-[12.5px] text-muted">{detail.addon.cpu ? `${detail.addon.cpu} MHz` : 'default CPU'} · {detail.addon.memory_mb ? `${detail.addon.memory_mb} MB` : 'default memory'}</span>
+              <span class="text-[12.5px] text-muted">{#if detail.addon.replicas}{detail.addon.replicas + 1} servers (primary and {detail.addon.replicas === 1 ? 'a replica' : `${detail.addon.replicas} replicas`}), each on its own volume <span class="mono">{id}-data[-n]</span>{:else}data on volume <span class="mono">{id}-data</span>{#if sum?.node}{' '}on <span class="mono">{sum.node}</span>{/if}{/if}</span>
+              {#if detail.addon.pooler}<span class="text-[12.5px] text-muted">PgBouncer ({detail.addon.pooler.mode}, pool {detail.addon.pooler.pool_size}) at <span class="mono">{id}--pool</span></span>{/if}
             {/if}
           </div>
           {#if allocs.filter((a) => a.status !== 'complete').length}
@@ -384,7 +384,7 @@
               <tbody class="divide-y divide-line">
                 {#each allocs.filter((a) => a.status !== 'complete') as a (a.id)}
                   <tr>
-                    <td class="mono px-5 py-2">{a.id}{#if detail?.db?.replicas || detail?.db?.pooler}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
+                    <td class="mono px-5 py-2">{a.id}{#if detail?.addon?.replicas || detail?.addon?.pooler}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
                     <td class="mono px-5 py-2 text-muted">{a.node}</td>
                     <td class="px-5 py-2"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} /></td>
                     <td class="mono px-5 py-2 text-muted">v{a.version}</td>
@@ -396,9 +396,9 @@
             <p class="px-5 py-4 text-[13px] text-faint">Not running.</p>
           {/if}
         </section>
-        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind)}<DbHealth {id} class="lg:col-span-2" />{/if}
-        <VolumeSizes kind="dbs" {id} class="lg:col-span-2" />
-        {#if detail?.db?.replicas}<Replicas {id} kind={detail.db.kind} failover={detail.db.failover} failovers={detail.db.failovers ?? []} onchange={load} />{/if}
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}<DbHealth {id} class="lg:col-span-2" />{/if}
+        <VolumeSizes kind="addons" {id} class="lg:col-span-2" />
+        {#if detail?.addon?.replicas}<Replicas {id} kind={detail.addon.kind} failover={detail.addon.failover} failovers={detail.addon.failovers ?? []} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">
             <h2 id="h-conn" class="text-[14px] font-semibold">Connection</h2>
@@ -432,29 +432,29 @@
               <p class="font-medium">From your machine</p>
               <p class="mt-0.5 text-muted">A local port tunnelled through flotila, for psql, a GUI client or a script; nothing is exposed (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#proxy" target="_blank" rel="noopener">CLI guide</a>):</p>
               <p class="mono mt-1.5 flex items-center gap-1 break-all">{proxyCmd}<Copy text={proxyCmd} label="Copy command" /></p>
-              <p class="mt-1 text-faint">Then connect to <code class="mono">127.0.0.1:{proxyPort}</code> with the credentials above.{#if detail?.db?.pooler}{' '}Add <code class="mono">-pool</code> for the connection pooler.{/if}{#if detail?.db?.kind === 'rabbitmq'}{' '}Add <code class="mono">-management</code> for the management UI on <code class="mono">127.0.0.1:15672</code>.{/if}{#if detail?.db?.kind === 'qdrant'}{' '}Add <code class="mono">-grpc</code> for the gRPC API on <code class="mono">127.0.0.1:6334</code>.{/if}{#if detail?.db?.kind === 'redpanda'}{' '}Use SASL {creds?.sasl_mechanism ?? 'SCRAM-SHA-256'}. The port must be 9092: the broker tells clients of the tunnel to come back to <code class="mono">127.0.0.1:9092</code>.{/if}</p>
+              <p class="mt-1 text-faint">Then connect to <code class="mono">127.0.0.1:{proxyPort}</code> with the credentials above.{#if detail?.addon?.pooler}{' '}Add <code class="mono">-pool</code> for the connection pooler.{/if}{#if detail?.addon?.kind === 'rabbitmq'}{' '}Add <code class="mono">-management</code> for the management UI on <code class="mono">127.0.0.1:15672</code>.{/if}{#if detail?.addon?.kind === 'qdrant'}{' '}Add <code class="mono">-grpc</code> for the gRPC API on <code class="mono">127.0.0.1:6334</code>.{/if}{#if detail?.addon?.kind === 'redpanda'}{' '}Use SASL {creds?.sasl_mechanism ?? 'SCRAM-SHA-256'}. The port must be 9092: the broker tells clients of the tunnel to come back to <code class="mono">127.0.0.1:9092</code>.{/if}</p>
             </div>
           {/if}
         </section>
         <DbUsers db={id} />
-        {#if (sum?.kind ?? detail?.db?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
-        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}<DbParams {id} />{/if}
-        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
+        {#if (sum?.kind ?? detail?.addon?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}<DbParams {id} />{/if}
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id)}{#key tempKey}<TempCredentials db={id} />{/key}{/if}
         <section class="card p-5" aria-labelledby="h-bk">
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
           {#if k.noBackup}
             <p class="mt-3 text-[13px] text-muted">{k.noBackup}</p>
-          {:else if detail?.db?.backup}
-            <p class="mt-3 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>Schedule <code class="chip">{detail.db.backup.schedule}</code>{#if detail.db.backup.keep_daily}, keeps {detail.db.backup.keep_daily} days{/if}</p>
-            {#if detail.db.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
-            {#if detail.db.backup.drill}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="check" /></span>Restore drill <code class="chip">{detail.db.backup.drill.schedule}</code></p>{/if}
+          {:else if detail?.addon?.backup}
+            <p class="mt-3 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>Schedule <code class="chip">{detail.addon.backup.schedule}</code>{#if detail.addon.backup.keep_daily}, keeps {detail.addon.backup.keep_daily} days{/if}</p>
+            {#if detail.addon.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
+            {#if detail.addon.backup.drill}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="check" /></span>Restore drill <code class="chip">{detail.addon.backup.drill.schedule}</code></p>{/if}
           {:else}
             <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This {noun} is not backed up.</p>
           {/if}
-          <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
+          <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.addon?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.addon?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
         </section>
-        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(detail.db.kind) && !detail.db.replicas}
-          <PasswordRotation {id} kind={detail.db.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
+        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(detail.addon.kind) && !detail.addon.replicas}
+          <PasswordRotation {id} kind={detail.addon.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
         {/if}
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
           <div class="flex items-center justify-between gap-3 border-b border-line px-5 py-2.5">
@@ -476,21 +476,21 @@
           </ul>
         </section>
         {#if can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
-          <div class="lg:col-span-2"><SwitchApps {id} name={detail.db.name} peers={detail.peers ?? []} from={origin?.db ?? upgrade?.from ?? ''} done={load} /></div>
+          <div class="lg:col-span-2"><SwitchApps {id} name={detail.addon.name} peers={detail.peers ?? []} from={origin?.db ?? upgrade?.from ?? ''} done={load} /></div>
         {/if}
         {#if detail && !upgrading && (!origin || origin.status === 'ready')}
           <div class="lg:col-span-2"><DbUpdates {id} onchange={load} /></div>
         {/if}
-        {#if can.admin(id) && detail && ['postgres', 'mysql', 'mariadb'].includes(detail.db.kind) && !upgrading && upgrade?.status !== 'failed' && (!origin || origin.status === 'ready')}
-          <div class="lg:col-span-2"><DbUpgrade {id} db={detail.db} /></div>
+        {#if can.admin(id) && detail && ['postgres', 'mysql', 'mariadb'].includes(detail.addon.kind) && !upgrading && upgrade?.status !== 'failed' && (!origin || origin.status === 'ready')}
+          <div class="lg:col-span-2"><DbUpgrade {id} db={detail.addon} /></div>
         {/if}
         {#if can.admin(id) && detail && detail.linked_apps?.length}
-          <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this {noun}, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Databases and services).</p>
+          <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this {noun}, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Add-ons).</p>
         {:else if can.admin(id) && detail}
           <div class="lg:col-span-2">
-            <DangerZone what={noun} name={detail.db.name} dataLabel="Also delete the data (the {noun} volume)"
+            <DangerZone what={noun} name={detail.addon.name} dataLabel="Also delete the data (the {noun} volume)"
               trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteDBImpact(id, purge, final)}
-              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `${Noun} ${detail.db.name} deleted` : `${Noun} ${detail.db.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
+              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `${Noun} ${detail.addon.name} deleted` : `${Noun} ${detail.addon.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
           </div>
         {/if}
       </div>
@@ -499,8 +499,8 @@
 {/if}
 
 {#if detail}
-  <Modal bind:open={linkOpen} wide title="Link {detail.db.name} to apps">
-    <LinkApps db={{ name: detail.db.name, kind: detail.db.kind, project: ids.project, environment: ids.environment }} linked={detail.linked_apps ?? []} bind:picks={linkPicks} />
+  <Modal bind:open={linkOpen} wide title="Link {detail.addon.name} to apps">
+    <LinkApps db={{ name: detail.addon.name, kind: detail.addon.kind, project: ids.project, environment: ids.environment }} linked={detail.linked_apps ?? []} bind:picks={linkPicks} />
     {#if linkResults.some((r) => r.status === 'failed')}
       <ul class="mt-3 space-y-1 rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-[12.5px] text-bad" role="alert">
         {#each linkResults.filter((r) => r.status === 'failed') as r (r.app)}<li><b>{splitId(r.app).name}:</b> {r.error}</li>{/each}

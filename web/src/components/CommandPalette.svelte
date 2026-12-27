@@ -91,7 +91,7 @@
 
   const types = {
     app: { group: 'Apps', icon: 'box' },
-    database: { group: 'Databases and services', icon: 'db' },
+    database: { group: 'Add-ons', icon: 'db' },
     project: { group: 'Projects', icon: 'grid' },
     environment: { group: 'Environments', icon: 'layers' },
     service: { group: 'Services', icon: 'cpu' },
@@ -293,7 +293,7 @@
       const tunnel = `flotila proxy ${path(id)}`
       it('copy', 'Copy the connection command', copy(tunnel, 'Command'), `${tunnel}: a local port tunnelled to it`)
       if (['postgres', 'mysql', 'mariadb'].includes(kind)) {
-        const c = `flotila db connect ${path(id)}`
+        const c = `flotila addon connect ${path(id)}`
         it('copy', 'Copy the command for a temporary login', copy(c, 'Command'), `${c}: your own user for a while`)
       }
       if (consoleKinds.includes(kind) && can.deploy(id)) it('code', 'SQL console', () => go(href.db(id, 'console')))
@@ -314,7 +314,7 @@
           const group = ctx.kind === 'env' ? `This environment: ${ctx.project} / ${e}` : `This project: ${ctx.project}`
           const where = ctx.kind === 'env' ? 'here' : `in ${e}`
           out.push({ group, icon: 'plus', title: `New app ${where}`, run: () => go(href.newApp(ctx.project, e)) })
-          out.push({ group, icon: 'db', title: `New database or service ${where}`, run: () => go(href.newDB(ctx.project, e)) })
+          out.push({ group, icon: 'db', title: `New add-on ${where}`, run: () => go(href.newDB(ctx.project, e)) })
           out.push({ group, icon: 'template', title: `From a template ${where}`, run: () => go(href.fromTemplate(ctx.project, e)) })
         }
       if (ctx.kind === 'env' && can.admin(ctx.project)) out.push({ group: `This environment: ${ctx.project} / ${ctx.env}`, icon: 'settings', title: 'Project settings', run: () => go(href.project(ctx.project)) })
@@ -358,7 +358,7 @@
       for (const e of p.environments)
         if (can.deploy(p.name)) {
           out.push({ group: 'Create', icon: 'plus', title: `New app in ${p.name} / ${e}`, run: () => go(href.newApp(p.name, e)) })
-          out.push({ group: 'Create', icon: 'db', title: `New database or service in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
+          out.push({ group: 'Create', icon: 'db', title: `New add-on in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
           out.push({ group: 'Create', icon: 'upload', title: `Import docker-compose into ${p.name} / ${e}`, run: () => go(href.importCompose(p.name, e)) })
         }
     out.push(

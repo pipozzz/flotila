@@ -39,7 +39,7 @@ export function refEntries(refs, { self = '', where = 'env' } = {}) {
       for (const k of refs.address_keys ?? []) out.push({ group, ref: ref(a.name, k, s.name), label: `${s.name}.${k}`, note: `address of ${what} (port ${s.port}), rendered on the node` })
     }
   }
-  for (const d of refs.databases ?? []) {
+  for (const d of refs.addons ?? []) {
     const group = `${d.name} (${d.kind})`
     for (const k of d.keys ?? []) out.push({ group, ref: ref(d.name, k), label: k, note: where === 'file' ? 'a link to the database, written into the file' : 'a link to the database: the whole value of a variable' })
   }
@@ -69,7 +69,7 @@ export function refProblems(value, refs, { self = '', where = 'env' } = {}) {
     const a = (refs.apps ?? []).find((x) => x.name === name)
     if (!a) {
       if (name === self) continue // a new app: not stored yet
-      const d = (refs.databases ?? []).find((x) => x.name === name)
+      const d = (refs.addons ?? []).find((x) => x.name === name)
       if (d && !svc) {
         if (!d.keys.includes(key)) out.push(`database "${name}" has no ${key} (it has ${d.keys.join(', ')})`)
         else if (where === 'env' && value.trim() !== whole) out.push(`\${{${at}}}: a database reference must be the whole value (KEY=\${{${name}.URL}})`)

@@ -73,7 +73,7 @@
     try { file = await api.exportProject(fromProject); error = '' } catch (err) { error = err.message } finally { busy = ''; fromProject = '' }
   }
   const linkOf = (c) => c.kind === 'app' && fleet.apps.some((a) => a.id === c.id) ? href.app(c.id)
-    : c.kind === 'database' && fleet.dbs.some((d) => d.id === c.id) ? href.db(c.id)
+    : c.kind === 'addon' && fleet.dbs.some((d) => d.id === c.id) ? href.db(c.id)
     : c.kind === 'notes' && fleet.apps.some((a) => a.id === c.id) ? href.app(c.id)
     : c.kind === 'notes' && fleet.dbs.some((d) => d.id === c.id) ? href.db(c.id)
     : c.kind === 'project' && fleet.projects.some((p) => p.name === c.id) ? href.project(c.id)
@@ -83,7 +83,7 @@
   const shortId = (c) => c.kind === 'project' || c.kind === 'dashboard' ? c.id
     : c.kind === 'env_group' ? (c.id.split('/').length === 2 ? `${c.id.split('/')[1]} (all environments)` : c.id.split('/').slice(1).join(' / '))
     : c.id.split('--').slice(1).join(' / ')
-  const kindLabel = (k) => k === 'env_group' ? 'env group' : k
+  const kindLabel = (k) => k === 'env_group' ? 'env group' : k === 'addon' ? 'add-on' : k
 </script>
 
 <div class="mx-auto max-w-5xl pb-10">

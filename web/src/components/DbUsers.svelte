@@ -83,7 +83,7 @@
       </ul>
       <p class="mt-2 text-[12px] text-faint">Other linked apps use the shared user <span class="mono">{v.shared_user}</span>.</p>
     {:else}
-      <p class="mt-1 text-[13px] text-muted">Every linked app uses the shared user <span class="mono">{v.shared_user}</span>. Give a link a role (app → Edit → Databases → User) for a user of its own with only the rights it needs.</p>
+      <p class="mt-1 text-[13px] text-muted">Every linked app uses the shared user <span class="mono">{v.shared_user}</span>. Give a link a role (app → Edit → Add-ons → User) for a user of its own with only the rights it needs.</p>
     {/if}
 
     <h3 class="mt-4 text-[12.5px] font-medium text-muted">Made by hand</h3>

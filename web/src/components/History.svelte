@@ -9,7 +9,7 @@
   import { api } from '../lib/api.js'
   import { ranges, fmtValue } from '../lib/metrics.js'
 
-  let { kind, id = '' } = $props() // kind: apps | dbs | cluster
+  let { kind, id = '' } = $props() // kind: apps | addons | cluster
   let range = $state(stored() ?? '1h')
   let h = $state(null)
   let error = $state('')

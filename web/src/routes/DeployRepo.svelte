@@ -126,7 +126,7 @@
       const body = $state.snapshot(found.app)
       body.services[0].port = Number(port)
       if (domain.trim()) body.services[0].domains = [domain.trim()]
-      if (withDB && found.database) body.databases = [{ db: dbID }]
+      if (withDB && found.database) body.addons = [{ addon: dbID }]
       await api.putApp(appID, body)
       await refresh()
       toast(`${name} is building from ${found.repo.replace(/^https:\/\//, '')}`)

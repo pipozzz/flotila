@@ -45,7 +45,7 @@
     const m = Math.max(0, Math.round((Date.parse(t) - Date.now()) / 60000))
     return m >= 90 ? `${Math.round(m / 60)} h left` : `${m} min left`
   }
-  const connectCmd = $derived(`flotila db connect ${db.replaceAll('--', '/')}`)
+  const connectCmd = $derived(`flotila addon connect ${db.replaceAll('--', '/')}`)
 </script>
 
 <section class="card p-5" aria-labelledby="h-tmp">

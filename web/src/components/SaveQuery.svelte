@@ -1,5 +1,5 @@
 <script>
-  // Save the console's text as a saved query (POST /api/dbs/{id}/queries):
+  // Save the console's text as a saved query (POST /api/addons/{id}/queries):
   // name, description, mine or shared with the project, this database or
   // every database of its kind, writes (the project's admins), and a type
   // and default per :name parameter found in the text.

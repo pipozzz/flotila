@@ -10,7 +10,7 @@
   import { since } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { id, hasBackup, kind = 'dbs' } = $props()
+  let { id, hasBackup, kind = 'addons' } = $props()
   const isApp = $derived(kind === 'apps')
 
   let v = $state(null)

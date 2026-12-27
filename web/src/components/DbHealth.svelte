@@ -1,5 +1,5 @@
 <script>
-  // A postgres, mysql or mariadb database's health (GET /api/dbs/{id}/health):
+  // A postgres, mysql or mariadb database's health (GET /api/addons/{id}/health):
   // connections against max_connections, the oldest open transaction and
   // each replica's lag, measured every minute for the alerts
   // db_connections, db_long_transaction and db_replication_lag, with the

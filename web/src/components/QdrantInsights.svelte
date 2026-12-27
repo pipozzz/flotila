@@ -1,5 +1,5 @@
 <script>
-  // Qdrant insights (GET /api/dbs/{id}/insights for a qdrant service): the
+  // Qdrant insights (GET /api/addons/{id}/insights for a qdrant service): the
   // server's version and its collections with points, indexed vectors,
   // segments, vector parameters, aliases and the size on disk and in RAM,
   // read by the control plane from Qdrant's REST API.

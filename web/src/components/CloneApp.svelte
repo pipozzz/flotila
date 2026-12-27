@@ -119,7 +119,7 @@
     <p class="flex items-center gap-2 text-[13px] text-ink"><Icon name={result.status === 'created' ? 'check' : 'clock'} class="size-4" />
       {result.status === 'created' ? 'Created' : 'Waiting for an approval:'} <span class="mono">{short(result.app)}</span>{#if result.build_id}<span class="text-faint">, building</span>{/if}</p>
     {#if result.links?.length}
-      <p class="label mb-1.5 mt-4">Database links</p>
+      <p class="label mb-1.5 mt-4">Add-on links</p>
       <ul class="divide-y divide-line rounded-lg border border-line text-[12.5px]">
         {#each result.links as l (l.from)}
           <li class="flex items-center gap-2 px-3 py-1.5">

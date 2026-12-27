@@ -1,5 +1,5 @@
 <script>
-  // Redpanda insights (GET /api/dbs/{id}/insights for a redpanda service):
+  // Redpanda insights (GET /api/addons/{id}/insights for a redpanda service):
   // the broker's version and disk, the topics with partitions, messages and
   // retention, and the consumer groups with their lag per topic, read by
   // rpk through exec in the broker's task. Topic and group names are the

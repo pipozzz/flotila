@@ -3,10 +3,10 @@
 //   #/p/<project>/<env>[?view=list&cols=…&sort=…&group=…&scope=project&q=…&saved=…]
 //                            environment map, or its list with a view (lib/listviews.js)
 //   #/apps/<id>[/<tab>]      app detail (?note=<anchor>: scrolled to that heading of the notes, a runbook link)
-//   #/dbs/<id>[/<tab>]       database detail
-//   #/p/<p>/<e>/new|newdb    create app / database
-//   #/apps|dbs/<id>/edit     edit
-//   #/apps/<id>/edit?section=source|services|cron|dbs|env|backup  the form scrolled to a section
+//   #/addons/<id>[/<tab>]       database detail
+//   #/p/<p>/<e>/new|newaddon create app / add-on
+//   #/apps|addons/<id>/edit     edit
+//   #/apps/<id>/edit?section=source|services|cron|addons|env|backup  the form scrolled to a section
 //   #/users                  users (admin)
 //   #/account                own password and API tokens
 //   #/inbox                  the in-app inbox: what concerns the signed-in user
@@ -48,11 +48,11 @@ function parse(h) {
     case 'p':
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
       if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
-      if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
+      if (parts[3] === 'newaddon') return { name: 'dbForm', project: parts[1], env: parts[2] }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
-    case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
+    case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'tv': { const q = new URLSearchParams(qs); return { name: 'tv', project: parts[1] ?? '', id: parts[2] ?? '', rotate: (q.get('rotate') ?? '').split(',').map((x) => x.trim()).filter(Boolean), every: q.get('every') ?? '', theme: q.get('theme') ?? '' } }
     case 'users': return { name: 'users' }
@@ -136,9 +136,9 @@ export const href = {
   env: (p, e, query) => { const q = new URLSearchParams(query ?? {}).toString(); return `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}${q ? '?' + q : ''}` },
   app: (id, tab) => `#/apps/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
   newApp: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/new`,
-  newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newdb`,
+  newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newaddon`,
   editApp: (id, section) => `#/apps/${encodeURIComponent(id)}/edit${section ? `?section=${encodeURIComponent(section)}` : ''}`,
-  editDB: (id) => `#/dbs/${encodeURIComponent(id)}/edit`,
+  editDB: (id) => `#/addons/${encodeURIComponent(id)}/edit`,
   users: () => '#/users',
   account: () => '#/account',
   inbox: () => '#/inbox',
@@ -180,6 +180,6 @@ export const href = {
   project: (p, section, card) => `#/p/${encodeURIComponent(p)}/settings${section ? '/' + encodeURIComponent(section) + (card ? '/' + encodeURIComponent(card) : '') : ''}`,
   dashboards: (p, id) => `#/dashboards/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
   tv: (p, id) => `#/tv/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
-  db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
+  db: (id, tab) => `#/addons/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }
 export const go = (h) => { location.hash = h }

@@ -462,16 +462,16 @@
       })
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
-      for (const l of a.databases ?? []) {
+      for (const l of a.addons ?? []) {
         const env = l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL')
         if (l.replica) { // the read-only endpoint, next to (or without) the primary's link
-          links[l.db] ??= { on: false, env: dbKind[l.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
-          links[l.db].ro = { on: true, env }
-          if (l.role) links[l.db].role = l.role
+          links[l.addon] ??= { on: false, env: dbKind[l.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
+          links[l.addon].ro = { on: true, env }
+          if (l.role) links[l.addon].role = l.role
           continue
         }
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
-        links[l.db] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, role: l.role ?? '', ro: links[l.db]?.ro ?? { on: false, env: replicaEnv(env) } }
+        links[l.addon] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, role: l.role ?? '', ro: links[l.addon]?.ro ?? { on: false, env: replicaEnv(env) } }
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
@@ -983,15 +983,15 @@
     }))
     b.release = parseCommand(release)
     b.labels = tagsToLabels(labels)
-    b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
+    b.addons = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
       const role = roleKinds.includes(envDbs.find((d) => d.id === db)?.kind) ? l.role : ''
       const pooled = !role && l.pooled && envDbs.find((d) => d.id === db)?.pooler
-      return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}), ...(role ? { role } : {}) }
+      return { addon: db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}), ...(role ? { role } : {}) }
     })
     for (const [db, l] of Object.entries(links)) {
       const role = roleKinds.includes(envDbs.find((d) => d.id === db)?.kind) ? l.role : ''
-      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.databases.push({ db, env: l.ro.env.trim(), replica: true, ...(role ? { role } : {}) })
+      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.addons.push({ addon: db, env: l.ro.env.trim(), replica: true, ...(role ? { role } : {}) })
     }
     b.env_groups = envGroups
     b.secret_keys = secretKeys
@@ -1251,7 +1251,7 @@
     }
     out.push(
       { key: 'cron', label: 'Cron jobs', where: 'Cron jobs', target: 'f-cronadd', keywords: 'cron schedule periodic job' },
-      { key: 'dbs', label: 'Databases and services', where: 'Databases and services', target: 'h-dbs', keywords: 'database link postgres redis DATABASE_URL' },
+      { key: 'addons', label: 'Add-ons', where: 'Add-ons', target: 'h-dbs', keywords: 'add-on addon database service link postgres redis DATABASE_URL' },
       { key: 'env', label: 'Environment variables', where: 'Variables', target: 'h-env', keywords: 'env secrets variables' },
       { key: 'envg', label: 'Env groups', where: 'Variables', target: 'h-env', keywords: 'env group shared' },
       { key: 'backup', label: 'Backup', where: 'Backup', target: 'h-bk', keywords: 'backup restic' },
@@ -1289,7 +1289,7 @@
     { id: 'sec-source', label: 'Source', key: 'source', icon: 'box' },
     { id: 'sec-services', label: 'Services', key: 'services', icon: 'layers' },
     { id: 'sec-cron', label: 'Cron jobs', key: 'cron', icon: 'clock' },
-    { id: 'sec-dbs', label: 'Databases', key: 'dbs', icon: 'db' },
+    { id: 'sec-dbs', label: 'Add-ons', key: 'addons', icon: 'db' },
     { id: 'sec-env', label: 'Variables', key: 'env', icon: 'key' },
     { id: 'sec-backup', label: 'Backup', key: 'backup', icon: 'shield' },
   ]
@@ -2695,7 +2695,7 @@
       <!-- Databases -->
       <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
         <div>
-          <h2 id="h-dbs" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Databases and services</h2>
+          <h2 id="h-dbs" tabindex="-1" class="inline text-[16px] font-semibold focus:outline-none">Add-ons</h2>
           <HelpLink class="ml-1" key="app.databases" />
         </div>
         <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
@@ -2776,7 +2776,7 @@
               <div class="flex items-center gap-3">
                 <span aria-hidden="true" class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{nk?.color ?? '#64748b'}">{nk?.short ?? '?'}</span>
                 <div class="min-w-0 flex-1"><h3 id="nd-title" class="text-[14px] font-medium">New {nk?.service ? 'service' : 'database'}</h3><p class="text-[12px] text-faint">Created when you save, before the app{nk?.noBackup ? '' : ', with daily backups'}; change it later on its page.</p></div>
-                <button type="button" class="btn-ghost h-8 px-2 text-[12.5px]" onclick={() => (newDb = null)} aria-label="Remove the new database"><Icon name="x" class="size-3.5" /></button>
+                <button type="button" class="btn-ghost h-8 px-2 text-[12.5px]" onclick={() => (newDb = null)} aria-label="Remove the new add-on"><Icon name="x" class="size-3.5" /></button>
               </div>
               <div class="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
@@ -2805,7 +2805,7 @@
               {#if comp.length}<p class="mt-2 text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
             </div>
           {:else}
-            <button type="button" class="btn-outline h-9" onclick={addNewDb}><Icon name="plus" class="size-3.5" />New database</button>
+            <button type="button" class="btn-outline h-9" onclick={addNewDb}><Icon name="plus" class="size-3.5" />New add-on</button>
           {/if}
         </div>
       </section>

@@ -1,5 +1,5 @@
 <script>
-  // MongoDB insights (GET /api/dbs/{id}/insights for a mongodb database):
+  // MongoDB insights (GET /api/addons/{id}/insights for a mongodb database):
   // a serverStatus summary (connections, operations, memory, WiredTiger
   // cache), the slowest operations from the profiler (the database's
   // profile option), collections with sizes and index sizes, and the client

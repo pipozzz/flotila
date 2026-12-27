@@ -18,4 +18,4 @@ export function counts(changes = []) {
 }
 
 // Changes only an admin may apply (the server refuses them otherwise).
-export const needsAdmin = (c) => c.kind === 'project' || (c.kind === 'database' && c.action === 'delete')
+export const needsAdmin = (c) => c.kind === 'project' || (c.kind === 'addon' && c.action === 'delete')

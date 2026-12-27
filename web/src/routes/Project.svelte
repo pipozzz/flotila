@@ -397,7 +397,7 @@
                     {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
                     {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
                   </a>
-                  <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.dbs?.[e] ?? 0, 'database')}</span>
+                  <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.addons?.[e] ?? 0, 'add-on')}</span>
                   <div class="flex items-center gap-1">
                     <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEnv(e)} title="Copy {e} into a new environment"><Icon name="copy" class="size-3.5" />Copy</button>
                     {#if !isPreview(e) && !why}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askExtend(e)} title={p.ephemeral?.[e] ? `Extend or keep ${e}` : `Remove ${e} automatically after a while`}><Icon name="clock" class="size-3.5" />{p.ephemeral?.[e] ? 'Extend' : 'Expire'}</button>{/if}
@@ -729,7 +729,7 @@
           <p class="mb-1.5 text-[13px] font-medium">Start from</p>
           <Choice bind:value={envFrom} label="Start from" options={[
             { value: '', title: 'Empty', sub: 'Add apps yourself', icon: 'box' },
-            ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.dbs?.[e] ?? 0, 'database')}`, icon: 'copy' })),
+            ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.addons?.[e] ?? 0, 'add-on')}`, icon: 'copy' })),
           ]} />
         </div>
         {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without domains and backups. Everything deploys right away.</p>
@@ -778,9 +778,9 @@
 
 <Modal bind:open={delEnvOpen} title="Tear down {delEnv}?">
   {#snippet children()}
-    <p>Deletes its {plural(p.apps?.[delEnv] ?? 0, 'app')} and {plural(p.dbs?.[delEnv] ?? 0, 'database')}, then removes the environment. This cannot be undone. To confirm, type <b class="mono text-ink">{delEnv}</b>.</p>
+    <p>Deletes its {plural(p.apps?.[delEnv] ?? 0, 'app')} and {plural(p.addons?.[delEnv] ?? 0, 'add-on')}, then removes the environment. This cannot be undone. To confirm, type <b class="mono text-ink">{delEnv}</b>.</p>
     <input class="input mono mt-3" bind:value={delTyped} aria-label="Type the environment name to confirm" autocomplete="off" />
-    {#if (p.dbs?.[delEnv] ?? 0) + (p.apps?.[delEnv] ?? 0) > 0}
+    {#if (p.addons?.[delEnv] ?? 0) + (p.apps?.[delEnv] ?? 0) > 0}
       <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">
         <input type="checkbox" bind:checked={delPurge} class="mt-0.5 size-4 accent-[var(--bad)]" />
         <span>Also delete data on volumes<span class="block text-[12px] text-muted">Unchecked, the data stays on its nodes and a new environment with the same name picks it up again.</span></span>

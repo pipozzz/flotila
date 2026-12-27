@@ -1,5 +1,5 @@
 <script>
-  // RabbitMQ insights (GET /api/dbs/{id}/insights for a rabbitmq service):
+  // RabbitMQ insights (GET /api/addons/{id}/insights for a rabbitmq service):
   // the broker's totals and message rates, memory and disk against their
   // alarms, and the queues of the service's vhost with messages ready and
   // unacknowledged, consumers and rates, read from the management API.

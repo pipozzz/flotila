@@ -111,7 +111,7 @@
     <p>Archiving stops what runs and makes <b class="mono text-ink">{project}</b> read-only:</p>
     <ul class="mt-3 grid gap-1.5 text-[13px]">
       <li class="flex gap-2"><Icon name="pause" class="mt-0.5 size-3.5 shrink-0 text-warn" /><span><b>{plural(running.length, 'app')}</b> paused ({plural(instances, 'instance')}){pv.apps.length > running.length ? `; ${pv.apps.length - running.length} paused already stay paused` : ''}{pv.cron_suspended ? `, ${plural(pv.cron_suspended, 'cron entry', 'cron entries')} suspended` : ''}</span></li>
-      {#each pv.databases as d (d.id)}
+      {#each pv.addons as d (d.id)}
         <li class="flex gap-2"><Icon name="db" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span>Database <span class="mono">{short(d.id)}</span> ({d.kind}) {d.backups ? (keep ? 'keeps running with its scheduled backups' : 'stops after a final backup') : 'stops'}</span></li>
       {/each}
       {#if pv.previews}<li class="flex gap-2"><Icon name="branch" class="mt-0.5 size-3.5 shrink-0 text-faint" /><span>No new preview environments</span></li>{/if}

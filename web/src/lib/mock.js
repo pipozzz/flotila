@@ -13,18 +13,18 @@ const projects = [
   { name: 'shop', secrets: { max_age_days: 90, auto_rotate: [{ patterns: ['*_TOKEN', '*_API_KEY', 'SECRET_KEY_BASE'], every_days: 30, environments: ['production'] }] }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
     branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }, { name: 'no-copyleft', environments: ['production'], licenses: { deny: ['GPL-3.0-only', 'AGPL-3.0-only'] } }, { name: 'known-licenses', mode: 'warn', licenses: { deny: ['unknown'] } }],
-    freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
+    freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, addons: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
     budget: { monthly: 1200, environments: { production: 1000 }, basis: 'reserved', thresholds: [80, 100] },
     ephemeral: { preview: { from: 'staging', created_by: 'peter', created: new Date(Date.now() - 3 * 3600e3).toISOString(), expires: new Date(Date.now() + 5 * 3600e3).toISOString(), status: 'active' } },
-    apps: { production: 3, staging: 2, preview: 1, 'br-feature-checkout': 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
-  { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
+    apps: { production: 3, staging: 2, preview: 1, 'br-feature-checkout': 1 }, addons: { production: 2, staging: 1, 'pr-412': 1 } },
+  { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, addons: { production: 1 },
     freezes: [{ from: new Date(Date.now() - 2 * 3600e3).toISOString(), until: new Date(Date.now() + 30 * 3600e3).toISOString(), reason: 'launch week: content only' }] },
   { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
-    apps: { production: 1, staging: 0 }, dbs: { production: 2 } },
+    apps: { production: 1, staging: 0 }, addons: { production: 2 } },
   { name: 'sites', description: 'Client sites on Ghost', environments: ['production', 'staging'],
-    apps: { production: 4, staging: 1 }, dbs: { production: 1, staging: 1 } },
-  { name: 'default', description: 'Apps from before projects', environments: ['production'], apps: {}, dbs: {} },
+    apps: { production: 4, staging: 1 }, addons: { production: 1, staging: 1 } },
+  { name: 'default', description: 'Apps from before projects', environments: ['production'], apps: {}, addons: {} },
 ]
 
 const svc = (name, port, count, running, extra = {}) => ({ name, port, count, running, ...extra })
@@ -340,7 +340,7 @@ function mockEnvMatrix(pr, name) {
       if (v === `stored-${k}` && (secret(k) || k === 'LOG_LEVEL')) v += e === 'production' ? '-prod' : '-other' // secrets differ per environment
       put(k, e, { cell: { source: 'app', ...(fromGroup[k] ? { group: fromGroup[k], overrides: true } : {}) }, value: v })
     }
-    for (const l of d.app.databases ?? []) if (l.env && !(envKeys[id] ?? d.env_keys ?? []).includes(l.env)) put(l.env, e, { cell: { source: 'link', database: l.name } })
+    for (const l of d.app.addons ?? []) if (l.env && !(envKeys[id] ?? d.env_keys ?? []).includes(l.env)) put(l.env, e, { cell: { source: 'link', database: l.name } })
     for (const [svc, ks] of Object.entries(svcEnvKeys[id] ?? {})) for (const k of ks) put(`${svc}:${k}`, e, { cell: { source: 'service' }, value: svcEnvVals(id, svc)[k] })
   }
   const order = (k) => (k.includes(':') ? k : ':' + k)
@@ -473,8 +473,8 @@ function putApp(id, b) {
     }
   }
   const def = { ...(prev ?? {}), ...b, id, name: prev?.name ?? b.name ?? name, project: prev?.project ?? project, environment: prev?.environment ?? environment }
-  if (!('databases' in b) && prev) def.databases = prev.databases
-  def.databases = (def.databases ?? []).map((l) => { const d = dbs.find((x) => x.id === l.db); return { ...l, name: d?.name, kind: d?.kind } })
+  if (!('addons' in b) && prev) def.addons = prev.addons
+  def.addons = (def.addons ?? []).map((l) => { const d = dbs.find((x) => x.id === l.addon); return { ...l, name: d?.name, kind: d?.kind } })
   if (b.env) {
     const before = envKeys[id] ?? (prev ? appDetail(id).env_keys : [])
     envKeys[id] = Object.keys(b.env).sort()
@@ -499,7 +499,7 @@ function putApp(id, b) {
   if (b.source?.from_app && (!from || !from.builds || from.project !== project)) fail(422, `source.from_app ${b.source.from_app}: not a git app of project ${project}`)
   if (b.source) def.image = from ? (prev?.source?.from_app === from.id ? prev.image : from.image) : prev?.image ?? ''
   defs[id] = def
-  links[id] = def.databases.map((l) => [l.db, l.env, { pooled: l.pooled, replica: l.replica }])
+  links[id] = def.addons.map((l) => [l.addon, l.env, { pooled: l.pooled, replica: l.replica }])
   const sum = {
     id, name: def.name, project: def.project, environment: def.environment, image: def.image ?? '',
     labels: def.labels && Object.keys(def.labels).length ? def.labels : undefined,
@@ -555,14 +555,14 @@ function cloneAppMock(id, b = {}) {
     }
     return o
   })
-  const databases = []
-  for (const l of a.databases ?? []) {
+  const addons = []
+  for (const l of a.addons ?? []) {
     const target = `${project}--${environment}--${l.name}`
-    if (dbs.some((x) => x.id === target)) { databases.push({ ...l, db: target }); links.push({ from: l.db, to: target, env: l.env, status: 'linked' }) }
-    else links.push({ from: l.db, env: l.env, status: 'dropped' })
+    if (dbs.some((x) => x.id === target)) { addons.push({ ...l, addon: target }); links.push({ from: l.addon, to: target, env: l.env, status: 'linked' }) }
+    else links.push({ from: l.addon, env: l.env, status: 'dropped' })
   }
   const keys = [...d.env_keys].sort()
-  const spec = { image: a.image, source: a.source, labels: a.labels, release: a.release, services, databases,
+  const spec = { image: a.image, source: a.source, labels: a.labels, release: a.release, services, addons,
     cron: b.suspend_cron ? a.cron?.map((c) => ({ ...c, suspended: true })) : a.cron, env: Object.fromEntries(keys.map((k) => [k, ''])) }
   const out = putApp(to, spec)
   if (p.protected?.some((x) => x.environment === environment) && !admin) return { app: to, source: id, status: 'pending approval', approval: 'a-clone', links, env_keys: keys, env_values: values, dropped }
@@ -1438,7 +1438,7 @@ function dbMembers(id) {
   })) }
 }
 
-// GET /api/dbs/{id}/health: the latest measurement, thresholds, alerts.
+// GET /api/addons/{id}/health: the latest measurement, thresholds, alerts.
 function mockDbHealth(id) {
   const d = dbs.find((x) => x.id === id)
   if (!d) fail(404, `database ${id} not found`)
@@ -1555,7 +1555,7 @@ function mockCheckParams(kind, params) {
     const m = paramManaged[kind].find(([n]) => n === k)
     if (m) fail(422, `params.${k}: ${m[1]}`)
     const d = paramDefs[kind].find((p) => p.name === k)
-    if (!d) fail(422, `params.${k}: not on the allow list for ${kind} (GET /api/dbs/{id}/params lists it)`)
+    if (!d) fail(422, `params.${k}: not on the allow list for ${kind} (GET /api/addons/{id}/params lists it)`)
     if ((d.type === 'int' || d.type === 'float') && !(+v >= d.min && +v <= d.max)) fail(422, `params.${k}: ${v} is out of range (${d.min} to ${d.max}${d.unit ? ' ' + d.unit : ''})`)
     if (d.type === 'enum' && !d.values.includes(v)) fail(422, `params.${k}: one of ${d.values.join(', ')}`)
     out[k] = String(v).trim()
@@ -1720,7 +1720,7 @@ function dbUpdate(id, method, query) {
     running: updateRunning[id], runs: updateRuns[id] }
 }
 
-// GET /api/dbs/{id}/backups/status (#708): the backup job's newest runs
+// GET /api/addons/{id}/backups/status (#708): the backup job's newest runs
 // without restic; sessions' newest run failed, the staging mysql has had
 // no success for days, the rest ran at 03:00 UTC.
 function mockBackupStatus(id) {
@@ -2013,7 +2013,7 @@ function appDetail(id) {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { watch_paths: ['services/api/**', 'libs/**', '!**/*.md'] } : {}) } : undefined,
       source: s.from_app ? { from_app: s.from_app } : s.id === 'shop--staging--api' ? { repo: 'git@bitbucket.org:acme/shop-api.git', ref: 'main', builder: 'auto' } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'], platforms: ['linux/amd64', 'linux/arm64'] } : {}) } : undefined,
-      databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
+      addons: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { addon: db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port && !v.udp_port ? s.domains : undefined,
         cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port && !v.udp_port ? '/healthz' : undefined,
@@ -2148,7 +2148,7 @@ function diagnoseMock(id) {
       why: 'users reach the app only through a name that resolves to the edge, with a valid certificate and a route to a running instance',
       action: "create an A record for each domain pointing at the edge's public addresses (Edge page), or let flotila manage DNS records (project settings → Domains)", link: '#/edge', docs: '/guide/domains' },
     { id: 'traffic', title: 'Errors and latency', status: 'ok', finding: 'too few requests in the last 5 minutes to judge', link: link('traffic'), docs: '/guide/slo' },
-    { id: 'databases', title: 'Linked databases', status: 'ok', finding: '2 linked databases running and healthy', items: ['events (postgres): running, 12 of 100 connections', 'clickhouse (clickhouse): running'], docs: '/guide/databases' },
+    { id: 'addons', title: 'Linked add-ons', status: 'ok', finding: '2 linked databases running and healthy', items: ['events (postgres): running, 12 of 100 connections', 'clickhouse (clickhouse): running'], docs: '/guide/databases' },
     { id: 'env', title: 'Env references and secrets', status: 'ok', finding: 'no references to resolve', link: link('config'), docs: '/guide/env' },
     { id: 'alerts', title: 'Alerts', status: 'fail', finding: '1 alert firing', items: ['crash_loop firing since ' + new Date(Date.now() - 20 * 60e3).toISOString().slice(0, 16).replace('T', ' ') + ' UTC: service plausible crashed 4 times in 15m, last 1m12s ago; see its logs'],
       why: 'an alert rule saw this condition last long enough to notify', action: 'each alert\'s text says what it measured and its runbook what to do; the checks above usually show the cause', link: '#/notifications', docs: '/guide/notifications',
@@ -2168,7 +2168,7 @@ function diagnoseMock(id) {
       { id: 'edge', title: 'Domains at the edge', status: 'ok', finding: `${doms.length} ${doms.length === 1 ? 'domain' : 'domains'}: DNS points at the edge, certificates are valid, routes have instances`, items: doms.map((d) => `${d}: DNS ok; certificate ok (61 days left); route ok`), link: '#/edge', docs: '/guide/domains' },
       { id: 'traffic', title: 'Errors and latency', status: 'ok', finding: 'errors and latency under the alert rules\' thresholds', link: link('traffic'), docs: '/guide/slo' },
     ] : []),
-    ...(a.databases?.length ? [{ id: 'databases', title: 'Linked databases', status: 'ok', finding: `${a.databases.length} linked ${a.databases.length === 1 ? 'database' : 'databases'} running and healthy`, docs: '/guide/databases' }] : []),
+    ...(a.addons?.length ? [{ id: 'addons', title: 'Linked add-ons', status: 'ok', finding: `${a.addons.length} linked ${a.addons.length === 1 ? 'database' : 'databases'} running and healthy`, docs: '/guide/databases' }] : []),
     { id: 'env', title: 'Env references and secrets', status: 'ok', finding: 'every reference resolves (env groups, ${{…}} references, external secrets, config files)', link: link('config'), docs: '/guide/env' },
     { id: 'alerts', title: 'Alerts', status: 'ok', finding: 'no alert firing or pending', link: '#/notifications', docs: '/guide/notifications' },
     ...(a.image ? [{ id: 'image', title: 'Image vulnerabilities', status: 'ok', finding: 'no critical or high vulnerabilities in the last scan', link: link('security'), docs: '/guide/scanning' }] : []),
@@ -2378,7 +2378,7 @@ let volumesMeasuring = false
 const volumesRun = () => new Date(Date.now() - 23 * 60e3).toISOString()
 function volumesMock(method, p) {
   let m
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/volumes$/))) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/volumes$/))) {
     const vols = volumesOfMock(decodeURIComponent(m[2])) ?? fail(404, 'not found')
     return { volumes: vols, last_run: volumesRun(), every_seconds: 3600 }
   }
@@ -2557,7 +2557,7 @@ const checkRuns = (fail) => Array.from({ length: 6 }, (_, i) => ({ job: `flotila
 // ?fresh): none set up, so the admin banner, the database form's warning and the setup flow show.
 // A repository address with "empty" has no restic repository: the test fails unless
 // init is on; one with "fail" cannot be reached.
-let backupCopy = { configured: true, repository: 's3:https://s3.eu-central-003.backblazeb2.com/acme-flotila-copy', access_key_id: '0034f1c8a2be5d0000000003', databases: ['shop--production--main'] }
+let backupCopy = { configured: true, repository: 's3:https://s3.eu-central-003.backblazeb2.com/acme-flotila-copy', access_key_id: '0034f1c8a2be5d0000000003', addons: ['shop--production--main'] }
 const noBackupsDemo = ['nobackups', 'fresh'].some((k) => new URLSearchParams(location.search).has(k))
 let backupRepo = noBackupsDemo ? { configured: false } : {
   configured: true, repository: 's3:https://s3.eu-central-1.amazonaws.com/acme-flotila-backups', access_key_id: 'AKIA4EXAMPLE7Q2D', region: 'eu-central-1', password_set: true, secret_access_key_set: true,
@@ -2927,7 +2927,7 @@ function markersMock(kind, id, q) {
   if (!(from < to)) fail(400, 'from must be before to')
   const at = (h) => new Date((now - h * 3600) * 1000).toISOString()
   let list
-  if (kind === 'dbs') {
+  if (kind === 'addons') {
     if (!dbs.some((d) => d.id === id || d.name === id)) fail(404, 'not found')
     list = [
       { time: at(0.4), kind: 'change', by: 'peter' },
@@ -3172,7 +3172,7 @@ async function dashboardsMock(method, project, id, panel, url, body) {
       const shape = hh.charts[0].series[0].points
       return { ...out, chart: { key: p.chart, title, unit, series: web.map((v, i) => ({ name: v.name, points: shape.map(([t], j) => [t, Math.max(0, base + amp * Math.sin(t / 5400 + i) + amp * 0.3 * Math.sin(j / 3 + i))]) })) } }
     }
-    case 'db_metric': return one(h('dbs', `${project}--${p.environment}--${p.database}`), p.chart)
+    case 'db_metric': return one(h('addons', `${project}--${p.environment}--${p.database}`), p.chart)
     case 'node_metric': return one(h('cluster', ''), p.chart)
     case 'custom_metric': {
       const r = customMetrics('GET', `${project}--${p.environment}--${p.app}`, '', url, undefined)
@@ -3268,7 +3268,7 @@ function history(kind, id, range) {
       ch('edge_traffic', 'Edge traffic', 'bytes_per_second', [['in', wave(4, 2e5, 1e5, 5e4)], ['out', wave(6, 4e6, 3e6, 1e6)]]),
     ]
   } else {
-    const svcs = kind === 'dbs' ? [{ name: 'db' }] : (apps.find((a) => a.id === id)?.services ?? [{ name: 'web', domains: ['x'] }])
+    const svcs = kind === 'addons' ? [{ name: 'db' }] : (apps.find((a) => a.id === id)?.services ?? [{ name: 'web', domains: ['x'] }])
     const web = svcs.filter((v) => v.domains?.length)
     charts = [
       ch('cpu', 'CPU (of reserved)', 'percent', svcs.map((v, i) => [v.name, wave(i, 25 + 10 * i, 12, 10)])),
@@ -4000,7 +4000,7 @@ function exportDoc(name, format) {
     for (const d of dbs.filter((x) => x.project === name && x.environment === e))
       dd[d.name] = { kind: d.kind, version: d.version, ...(d.backup ? { backup: { schedule: '0 3 * * *', keep_daily: 14 } } : {}) }
     const eg = groupsAsCode(name, e)
-    envs[e] = { ...(eg ? { env_groups: eg } : {}), ...(Object.keys(ad).length ? { apps: ad } : {}), ...(Object.keys(dd).length ? { databases: dd } : {}) }
+    envs[e] = { ...(eg ? { env_groups: eg } : {}), ...(Object.keys(ad).length ? { apps: ad } : {}), ...(Object.keys(dd).length ? { addons: dd } : {}) }
   }
   const doc = JSON.parse(JSON.stringify({ project: name, description: pr.description || undefined, env_groups: groupsAsCode(name, ''), environments: envs }))
   if (format === 'json') return JSON.stringify(doc, null, 2) + '\n'
@@ -4021,8 +4021,8 @@ const registryTemplates = () => templateRegistries.some((r) => r.name === 'offic
   { ...structuredClone(builtinTemplates.find((x) => x.name === 'ghost')), version: '1.1.0', builtin: false, source: 'official', ref: 'official:ghost' },
   { name: 'gitea', title: 'Gitea', version: '1.0.0', description: 'Self-hosted Git service with a PostgreSQL database backed up daily.', builtin: false, source: 'official', ref: 'official:gitea',
     params: [{ name: 'domain', title: 'Domain', required: true }, { name: 'version', default: '1.22' }],
-    databases: { '${name}-db': { kind: 'postgres', backup: { schedule: '0 3 * * *' } } },
-    apps: { '${name}': { image: 'gitea/gitea:${version}', databases: [{ db: '${name}-db' }], services: [{ name: 'web', port: 3000, domains: ['${domain}'] }] } } },
+    addons: { '${name}-db': { kind: 'postgres', backup: { schedule: '0 3 * * *' } } },
+    apps: { '${name}': { image: 'gitea/gitea:${version}', addons: [{ addon: '${name}-db' }], services: [{ name: 'web', port: 3000, domains: ['${domain}'] }] } } },
 ] : []
 const allTemplates = () => {
   const reg = registryTemplates()
@@ -4070,15 +4070,15 @@ function appTemplateMock(id, b = {}) {
   if (a.release?.length) body.release = a.release
   if (a.cron?.length) body.cron = a.cron
   if (a.backup?.kind === 'volumes') body.backup = a.backup
-  const databases = {}, renamed = {}
-  const links = (a.databases ?? []).map((l) => {
-    const db = dbs.find((x) => x.id === l.db)
+  const addons = {}, renamed = {}
+  const links = (a.addons ?? []).map((l) => {
+    const db = dbs.find((x) => x.id === l.addon)
     const n = db.name.startsWith(a.name + '-') ? '${name}' + db.name.slice(a.name.length) : '${name}-' + db.name
     renamed[db.name] = n
-    databases[n] = { kind: db.kind, ...(db.version ? { version: db.version } : {}), ...(db.backup ? { backup: typeof db.backup === 'object' ? db.backup : { schedule: '0 3 * * *' } } : {}) }
-    return { db: n, ...(l.env && l.env !== 'DATABASE_URL' && l.env !== 'REDIS_URL' ? { env: l.env } : {}), ...(l.pooled ? { pooled: true } : {}), ...(l.replica ? { replica: true } : {}), ...(l.role ? { role: l.role } : {}) }
+    addons[n] = { kind: db.kind, ...(db.version ? { version: db.version } : {}), ...(db.backup ? { backup: typeof db.backup === 'object' ? db.backup : { schedule: '0 3 * * *' } } : {}) }
+    return { addon: n, ...(l.env && l.env !== 'DATABASE_URL' && l.env !== 'REDIS_URL' ? { env: l.env } : {}), ...(l.pooled ? { pooled: true } : {}), ...(l.replica ? { replica: true } : {}), ...(l.role ? { role: l.role } : {}) }
   })
-  if (links.length) body.databases = links
+  if (links.length) body.addons = links
   const domain = (dom, title) => { const n = param('domain'); inputs.push({ name: n, title, description: 'was ' + dom, required: true, kind: 'domain', key: dom }); return '${' + n + '}' }
   body.services = a.services.map((sv) => {
     const o = JSON.parse(JSON.stringify(sv))
@@ -4103,7 +4103,7 @@ function appTemplateMock(id, b = {}) {
   if (Object.keys(env).length) body.env = env
   const params = inputs.map(({ kind, key, has_value, ...q }) => q)
   const t = { name, title: b.title || name, description: b.description || `Made from the app ${a.name}.`, params,
-    ...(Object.keys(databases).length ? { databases } : {}), apps: { '${name}': body } }
+    ...(Object.keys(addons).length ? { addons } : {}), apps: { '${name}': body } }
   let saved = false
   if (b.save) {
     if (builtinTemplates.some((x) => x.name === name)) fail(409, `${name} is a built-in template; pick another name`)
@@ -4155,17 +4155,17 @@ function deployMock(t, b) {
     vals[q.name] = v
   }
   const fill = (x) => JSON.parse(JSON.stringify(x ?? {}).replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (_, k) => vals[k] ?? ''))
-  const D = fill(t.databases), A = fill(t.apps)
+  const D = fill(t.addons), A = fill(t.apps)
   const id = (n) => `${project}--${environment}--${n}`
   const taken = [...Object.keys(A), ...Object.keys(D)].filter((n) => apps.some((a) => a.id === id(n)) || dbs.some((d) => d.id === id(n)))
   if (taken.length) fail(409, `already in ${project}/${environment}: ${taken.sort().join(', ')}; pick another name`)
-  const changes = [...Object.keys(D).map((n) => ({ kind: 'database', id: id(n), action: 'create' })),
+  const changes = [...Object.keys(D).map((n) => ({ kind: 'addon', id: id(n), action: 'create' })),
     ...Object.keys(A).map((n) => ({ kind: 'app', id: id(n), action: 'create' }))]
   const notes = (t.notes ?? '').replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (_, k) => vals[k] ?? '')
   if (!dry_run) {
     for (const [n, d] of Object.entries(D)) putDB(id(n), d)
     for (const [n, a] of Object.entries(A)) {
-      putApp(id(n), { ...a, name: n, labels: { template: t.name, ...(a.labels ?? {}) }, databases: (a.databases ?? []).map((l) => ({ ...l, db: id(l.db) })) })
+      putApp(id(n), { ...a, name: n, labels: { template: t.name, ...(a.labels ?? {}) }, addons: (a.addons ?? []).map((l) => ({ ...l, addon: id(l.addon) })) })
     }
     changes.forEach((c) => (c.done = true))
   }
@@ -4520,9 +4520,9 @@ function asCodeMock(body) {
     if (kind === 'database') {
       spec ??= { kind: rec.kind, version: rec.version, ...(rec.backup ? { backup: rec.backup } : {}), ...(rec.pg_extensions ? { pg_extensions: rec.pg_extensions } : {}) }
       const entry = Object.fromEntries(Object.entries(spec).filter(([k, v]) => !['project', 'environment', 'name', 'insights', 'masking', 'placement'].includes(k) && v !== '' && v != null))
-      return { kind, yaml: file({ ...proj(project), environments: { [environment]: { databases: { [name]: entry } } } }), cli: cli(project, [], saved),
-        curl: curl(`/api/dbs/${id}`, { ...entry, project, environment, name }), terraform: tf('flotila_database', name, { project, environment, name, ...entry }),
-        notes: ["The database's password is generated by flotila and never part of its description (flotila db connect, or a link's DATABASE_URL)."] }
+      return { kind, yaml: file({ ...proj(project), environments: { [environment]: { addons: { [name]: entry } } } }), cli: cli(project, [], saved),
+        curl: curl(`/api/addons/${id}`, { ...entry, project, environment, name }), terraform: tf('flotila_addon', name, { project, environment, name, ...entry }),
+        notes: ["The database's password is generated by flotila and never part of its description (flotila addon connect, or a link's DATABASE_URL)."] }
     }
     spec ??= { image: rec.image, env: Object.fromEntries((appDetail(id)?.env_keys ?? ['DATABASE_URL']).map((k) => [k, ''])), env_groups: rec.env_groups,
       services: rec.services.map((s) => ({ name: s.name, ...(s.port ? { port: s.port } : {}), count: s.count, ...(s.domains?.length ? { domains: s.domains } : {}) })) }
@@ -4530,14 +4530,14 @@ function asCodeMock(body) {
     const fill = (to) => Object.fromEntries(Object.entries(env).map(([k, v]) => [k, isRef(v) ? v : to(k)]))
     const entry = Object.fromEntries(Object.entries(spec).filter(([k, v]) => !['project', 'environment', 'name', 'env'].includes(k) && v != null && !(Array.isArray(v) && !v.length)))
     if (entry.source) delete entry.source.token
-    const links = (entry.databases ?? []).map((l) => ({ ...l, db: split(l.db).pop() }))
-    const withEnv = (e, ls) => ({ ...entry, ...(Object.keys(env).length ? { env: e } : {}), ...(ls.length ? { databases: ls } : {}) })
+    const links = (entry.addons ?? []).map((l) => ({ ...l, addon: split(l.addon).pop() }))
+    const withEnv = (e, ls) => ({ ...entry, ...(Object.keys(env).length ? { env: e } : {}), ...(ls.length ? { addons: ls } : {}) })
     const tfEnv = fill((k) => ({ raw: `var.${k.toLowerCase()}` }))
     return { kind, secrets, cli_only: !saved && secrets.length > 0,
       yaml: file({ ...proj(project), environments: { [environment]: { apps: { [name]: withEnv(fill((k) => (saved ? null : '${' + k + '}')), links) } } } }),
       cli: cli(project, saved ? [] : secrets, saved) + (saved && secrets.length ? `\n# Saved env values are never shown (null in the file keeps them); change one with:\n${secrets.map((k) => `flotila env set -a ${project}/${environment}/${name} ${k}='${SET}'`).join('\n')}\n` : ''),
-      curl: curl(`/api/apps/${id}`, { ...withEnv(fill(() => SET), entry.databases ?? []), project, environment, name }),
-      terraform: tf('flotila_app', name, { project, environment, name, ...withEnv(tfEnv, entry.databases ?? []) }, secrets.map((k) => k.toLowerCase())) }
+      curl: curl(`/api/apps/${id}`, { ...withEnv(fill(() => SET), entry.addons ?? []), project, environment, name }),
+      terraform: tf('flotila_app', name, { project, environment, name, ...withEnv(tfEnv, entry.addons ?? []) }, secrets.map((k) => k.toLowerCase())) }
   }
   if (kind === 'project') {
     const pr = spec ?? projects.find((x) => x.name === id)
@@ -4639,10 +4639,10 @@ function importMock(body, url) {
     if (!s.image) warnings.push(`${n}: build cannot be converted: set image or source`)
     const port = s.ports.find((p) => ![22, 443, 5432, 3306, 6379].includes(p))
     if (port && !s.domain) warnings.push(`${n}: no domain: add domains to the service to reach it`)
-    apps[n] = { image: s.image ?? '', ...(Object.keys(databases).length ? { databases: Object.keys(databases).map((db) => ({ db })) } : {}),
+    apps[n] = { image: s.image ?? '', ...(Object.keys(databases).length ? { addons: Object.keys(databases).map((db) => ({ addon: db })) } : {}),
       services: [{ name: port ? 'web' : n, ...(port ? { port } : {}), ...(port && s.domain ? { domains: [s.domain] } : {}) }] }
   }
-  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { addons: databases } : {}) } }, project }
   for (const f of files) if (!f.provided) warnings.push(`${f.kind === 'env_file' ? 'env_file' : f.kind} ${f.path} not read: upload it below`)
   return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings, files }
 }
@@ -4678,11 +4678,11 @@ function importHerokuMock(body, url) {
     if (!kind) { warnings.push(`app.json: add-on ${plan} has no flotila equivalent: set the env it provided (its URL, keys) by hand`); continue }
     const n = kind === 'postgres' ? 'db' : 'redis'
     databases[n] = { kind }
-    ;(app.databases ??= []).push({ db: n, env: kind === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL' })
+    ;(app.addons ??= []).push({ addon: n, env: kind === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL' })
   }
   if (repo === '${GIT_REPO}') warnings.push('no repository named: source.repo is ${GIT_REPO} (the https URL of the code)')
   app.services = services
-  const doc = { environments: { [env]: { apps: { [project]: app }, ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  const doc = { environments: { [env]: { apps: { [project]: app }, ...(Object.keys(databases).length ? { addons: databases } : {}) } }, project }
   return { project, yaml: `# flotila project ${project}, converted from Heroku: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
 }
 // Render import: "- type: …" / "name:" lines become apps, databases
@@ -4707,7 +4707,7 @@ function importRenderMock(src, url) {
       if (cur.type === 'web') warnings.push(`${nm[1]}: no domain: add domains to the web service to reach it`)
     }
   }
-  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { addons: databases } : {}) } }, project }
   return { project, yaml: `# flotila project ${project}, converted from a Render Blueprint: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
 }
 
@@ -4730,7 +4730,7 @@ function importKubernetesMock(src, url) {
     if (db) { databases[name] = { kind: db }; warnings.push(`${name}: data is not migrated: the flotila ${db} starts empty`); continue }
     apps[name] = { image, services: [{ name: 'web', port: Number(doc.match(/containerPort:\s*(\d+)/)?.[1] ?? 0) || undefined }] }
   }
-  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { addons: databases } : {}) } }, project }
   return { project, yaml: `# flotila project ${project}, converted from Kubernetes manifests: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
 }
 
@@ -4773,7 +4773,7 @@ function planMock(p, file, url) {
   const prune = url.searchParams.get('prune') === 'true'
   const first = apps.find((a) => a.project === name)
   const changes = changed.length && first ? [{ kind: 'app', id: first.id, action: 'update', fields: [...new Set(changed.map((l) => l.split(':')[0].replace(/^- /, '')))].slice(0, 4) }] : []
-  if (changed.some((l) => /^kind:/.test(l))) changes.unshift({ kind: 'database', id: `${name}--staging--new`, action: 'create' })
+  if (changed.some((l) => /^kind:/.test(l))) changes.unshift({ kind: 'addon', id: `${name}--staging--new`, action: 'create' })
   const notes = [], last = apps.filter((a) => a.project === name).at(-1)
   if (last && last !== first && !file.includes(`${last.name}:`)) {
     if (prune) changes.push({ kind: 'app', id: last.id, action: 'delete' })
@@ -4854,7 +4854,7 @@ function twoFactorState(u) {
 const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString()
 // Token usage (tokenusage.go): what each token used; the report mirrors
 // usageReport (suggestions after 14 days, for tokens at least 14 days old).
-const allScopes = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
+const allScopes = ['read', 'deploy', 'env', 'logs', 'exec', 'addons', 'admin']
 const tokenUsed = {
   '3f9a1c2e': { first: daysAgo(40), last: daysAgo(36), scopes: ['read', 'logs'], projects: ['shop'] },
   a71be004: { first: daysAgo(150), last: hoursAgo(2), scopes: ['read', 'deploy', 'env'], projects: ['shop'] },
@@ -5002,7 +5002,7 @@ function announcementsMock(method, p, q, body) {
   return out.filter((a) => a.active && (!a.dismissed || all)).sort((a, b) => rank[b.level] - rank[a.level] || b.starts.localeCompare(a.starts))
 }
 // scopes as the server writes them: known names, once, in this order.
-const mockScopeOrder = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
+const mockScopeOrder = ['read', 'deploy', 'env', 'logs', 'exec', 'addons', 'admin']
 function mockScopes(list) {
   for (const v of list ?? []) if (!mockScopeOrder.includes(v)) fail(422, `scopes: "${v}" is not one of ${mockScopeOrder.join(', ')}`)
   return mockScopeOrder.filter((v) => (list ?? []).includes(v))
@@ -5165,8 +5165,8 @@ const addressBlocks = [
 ]
 const anomalyAudit = (s, user, method, path, detail, status = 200) => ({ seq: 9000 + s, time: agoIso(s), type: 'audit', user, method, path, status, detail })
 const anomalyFindings = [
-  { id: 'mass_delete-9412', detector: 'mass_delete', subject: 'ci-bot (token)', time: agoIso(1260), detail: 'ci-bot (token) deleted 5 resources within 10m0s, the last /api/dbs/shop--staging--orders',
-    user: 'ci-bot', events: [9408, 9409, 9410, 9411, 9412], behind: ['shop--staging--web', 'shop--staging--worker', 'shop--staging--cron', 'shop--staging--cache'].map((a, i) => anomalyAudit(1500 - i * 60, 'ci-bot', 'DELETE', `/api/apps/${a}`, 'via token')).concat([anomalyAudit(1260, 'ci-bot', 'DELETE', '/api/dbs/shop--staging--orders', 'via token')]) },
+  { id: 'mass_delete-9412', detector: 'mass_delete', subject: 'ci-bot (token)', time: agoIso(1260), detail: 'ci-bot (token) deleted 5 resources within 10m0s, the last /api/addons/shop--staging--orders',
+    user: 'ci-bot', events: [9408, 9409, 9410, 9411, 9412], behind: ['shop--staging--web', 'shop--staging--worker', 'shop--staging--cron', 'shop--staging--cache'].map((a, i) => anomalyAudit(1500 - i * 60, 'ci-bot', 'DELETE', `/api/apps/${a}`, 'via token')).concat([anomalyAudit(1260, 'ci-bot', 'DELETE', '/api/addons/shop--staging--orders', 'via token')]) },
   { id: 'token_new_address-9377', detector: 'token_new_address', subject: 'ana/a3f9c2d1e0', user: 'ana', token: 'a3f9c2d1e0', addresses: ['198.51.100.23'],
     actions: [{ n: 1, action: 'revoke_token', target: 'ana/a3f9c2d1e0', by: 'anomalies', at: agoIso(7390), auto: true },
       { n: 2, action: 'block_address', target: '198.51.100.23/32', by: 'peter', at: agoIso(7000), until: new Date(Date.now() + 3600e3 * 5).toISOString(), block: 'b7e1c0' }], time: agoIso(7400), detail: 'API token "deploy-gh" of ana, created 2h10m0s ago from 203.0.113.0/24, was used from 198.51.100.23 (another network)',
@@ -5797,7 +5797,7 @@ const conflictDemo = typeof location !== 'undefined' && new URLSearchParams(loca
 const conflictShown = new Set()
 const mockETag = (key) => `"mock-${key.replace(/[^a-z0-9]+/gi, '-')}-${mockVersions[key] ?? 1}"`
 function etagKey(p) {
-  const m = p.match(/^\/api\/(apps|dbs|projects)\/([^/]+)$/)
+  const m = p.match(/^\/api\/(apps|addons|projects)\/([^/]+)$/)
   return m ? `${m[1]}:${decodeURIComponent(m[2])}` : ''
 }
 
@@ -5870,7 +5870,7 @@ export async function handle(method, path, body, opts = {}) {
     if (conflictDemo && !conflictShown.has(key)) { conflictShown.add(key); mockVersions[key] = (mockVersions[key] ?? 1) + 1 }
     const cur = mockETag(key)
     if (opts.ifMatch !== '*' && opts.ifMatch !== cur) {
-      const kind = { apps: 'app', dbs: 'database', projects: 'project' }[key.split(':')[0]]
+      const kind = { apps: 'app', addons: 'add-on', projects: 'project' }[key.split(':')[0]]
       const msg = `${kind} ${key.split(':')[1]} changed since you read it: reload it and apply your change again`
       fail(412, msg, { error: msg, code: 'etag_mismatch', etag: cur })
     }
@@ -5954,7 +5954,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   // An archived project is read-only (archive.go): writes 423 but the
   // unarchive and deletes.
   if (method !== 'GET' && method !== 'DELETE' && !/\/(un)?archive$/.test(p) && url.searchParams.get('dry_run') !== 'true') {
-    const am = p.match(/^\/api\/(?:apps|dbs)\/([^/]+?)--/) ?? p.match(/^\/api\/projects\/([^/]+)/)
+    const am = p.match(/^\/api\/(?:apps|addons)\/([^/]+?)--/) ?? p.match(/^\/api\/projects\/([^/]+)/)
     const ap = am && projects.find((x) => x.name === decodeURIComponent(am[1]))
     if (ap?.archived) fail(423, `project ${ap.name} is archived since ${ap.archived.at.slice(0, 16).replace('T', ' ')} UTC: it is read-only until an admin unarchives it`, { code: 'archived', project: ap.name })
   }
@@ -5985,7 +5985,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
         const ported = (a.services ?? []).filter((s) => s.port > 0)
         return { name: a.name, env_keys: [...keys].sort(), keys: a.domains?.length ? ['URL', 'DOMAIN'] : [], services: ported.map((s, i) => ({ name: s.name, port: s.port, ...(i ? {} : { default: true }) })) }
       }).sort(byName),
-      databases: dbs.filter((d) => d.project === project && d.environment === env).map((d) => ({ name: d.name, kind: d.kind,
+      addons: dbs.filter((d) => d.project === project && d.environment === env).map((d) => ({ name: d.name, kind: d.kind,
         keys: [...new Set(['DATABASE', 'HOST', 'HOSTPORT', 'PASSWORD', 'PORT', 'URL', 'USER', kindVar[d.kind] ?? 'URL'])] })).sort(byName),
       secret_stores: secretStores.filter((s) => s.project === project).map((s) => ({ name: s.name, kind: s.kind })).sort(byName),
     }
@@ -6061,8 +6061,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/backups/repositories')) { const r = backupReposMock(method, p, body); if (r !== undefined) return r }
   if (p === '/api/backups/copy') {
     if (method === 'PUT') {
-      if (!body.repository) { backupCopy = { configured: false, databases: [] }; return backupCopy }
-      backupCopy = { configured: true, repository: body.repository, access_key_id: body.access_key_id || undefined, region: body.region || undefined, databases: backupCopy.databases ?? [] }
+      if (!body.repository) { backupCopy = { configured: false, addons: [] }; return backupCopy }
+      backupCopy = { configured: true, repository: body.repository, access_key_id: body.access_key_id || undefined, region: body.region || undefined, addons: backupCopy.addons ?? [] }
     }
     return structuredClone(backupCopy)
   }
@@ -6793,7 +6793,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/comments/')) return commentsMock(method, p, body)
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
-  const sessM = method === 'GET' && p.match(/^\/api\/(apps|dbs)\/([^/]+)\/session-access$/)
+  const sessM = method === 'GET' && p.match(/^\/api\/(apps|addons)\/([^/]+)\/session-access$/)
   if (sessM) return sessionAccessMock(decodeURIComponent(sessM[2]))
   if (p === '/api/cluster/apps-domain' || /^\/api\/projects\/[^/]+\/apps-domain$/.test(p)) return appsDomainMockRoute(method, p, body, url)
   if (p === '/api/domain-settings') {
@@ -6867,7 +6867,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/badges(?:\/([^/]+))?$/))) return badgesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if ((method === 'PUT' || method === 'PATCH') && (m = p.match(/^\/api\/apps\/([^/]+)$/)) && url.searchParams.get('dry_run') === 'true') return dryRunAppMock(method, decodeURIComponent(m[1]), body)
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/)) && method !== 'GET' && !url.searchParams.has('override_freeze')) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)$/)) && method !== 'GET' && !url.searchParams.has('override_freeze')) {
     const [pj, env] = decodeURIComponent(m[2]).split('--')
     const f = freezeState(projects.find((x) => x.name === pj), env, Date.now()).cur
     if (f) fail(423, `environment ${env} of ${pj} is frozen until ${new Date(f.until).toISOString().slice(0, 16).replace('T', ' ')} UTC${f.reason ? ` (${f.reason})` : ''}: deploys wait for the window to end; an admin of the project can override it`, { frozen: f })
@@ -7118,7 +7118,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const pr = url.searchParams.get('project')
     return { recordings: mockRecordings().filter((r) => !pr || r.project === pr), retention_days: recordingDays }
   }
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/files(\/stat)?$/))) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/files(\/stat)?$/))) {
     const path = url.searchParams.get('path') || ''
     if (!path.startsWith('/')) fail(422, 'path: must be absolute')
     const alloc = (url.searchParams.get('alloc') || 'a1b2c3d4').slice(0, 8)
@@ -7207,7 +7207,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     })
     const summary = { same: 0, different: 0, only_from: 0, only_to: 0 }
     for (const a of out) summary[a.status]++
-    return { project: pr.name, from: q.from, to: q.to, apps: out, databases, summary }
+    return { project: pr.name, from: q.from, to: q.to, apps: out, addons: databases, summary }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/map$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
@@ -7309,14 +7309,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
         gpus += k * (appDetail(a.id).app.services.find((x) => x.name === sv.name)?.gpu?.count ?? 0)
         rc += Math.round(k * (sv.cpu || 200) * 0.35); rm += Math.round(k * (sv.memory_mb || 256) * 0.6)
       }
-      items.push({ id: a.id, kind: 'app', environment: a.environment, instances: n, reserved: { cpu, memory_mb: mb, apps: 1, databases: 0, volumes: vols, ...(gpus ? { gpus } : {}) }, cost: price(cpu, mb, vols, gpus), running: { cpu: rc, memory_mb: rm }, running_cost: price(rc, rm, vols, gpus) })
+      items.push({ id: a.id, kind: 'app', environment: a.environment, instances: n, reserved: { cpu, memory_mb: mb, apps: 1, addons: 0, volumes: vols, ...(gpus ? { gpus } : {}) }, cost: price(cpu, mb, vols, gpus), running: { cpu: rc, memory_mb: rm }, running_cost: price(rc, rm, vols, gpus) })
     }
     for (const d of dbs.filter((x) => x.project === pr.name)) {
-      items.push({ id: d.id, kind: 'database', environment: d.environment, instances: 1, reserved: { cpu: 500, memory_mb: 512, apps: 0, databases: 1, volumes: 1 }, cost: price(500, 512, 1), running: { cpu: 120, memory_mb: 300 }, running_cost: price(120, 300, 1) })
+      items.push({ id: d.id, kind: 'database', environment: d.environment, instances: 1, reserved: { cpu: 500, memory_mb: 512, apps: 0, addons: 1, volumes: 1 }, cost: price(500, 512, 1), running: { cpu: 120, memory_mb: 300 }, running_cost: price(120, 300, 1) })
     }
     items.sort((a, b) => (b.cost?.total ?? 0) - (a.cost?.total ?? 0) || a.id.localeCompare(b.id))
     const sumUp = (list) => {
-      const r = { cpu: 0, memory_mb: 0, apps: 0, databases: 0, volumes: 0, gpus: 0 }, run = { cpu: 0, memory_mb: 0 }
+      const r = { cpu: 0, memory_mb: 0, apps: 0, addons: 0, volumes: 0, gpus: 0 }, run = { cpu: 0, memory_mb: 0 }
       for (const it of list) { for (const k in r) r[k] += it.reserved[k] ?? 0; run.cpu += it.running.cpu; run.memory_mb += it.running.memory_mb }
       if (!r.gpus) delete r.gpus
       return { reserved: r, cost: price(r.cpu, r.memory_mb, r.volumes, r.gpus), running: run, running_cost: price(run.cpu, run.memory_mb, r.volumes, r.gpus) }
@@ -7366,7 +7366,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
-    const zero = () => ({ cpu: 0, memory_mb: 0, apps: 0, databases: 0, volumes: 0 })
+    const zero = () => ({ cpu: 0, memory_mb: 0, apps: 0, addons: 0, volumes: 0 })
     const envs = Object.fromEntries(pr.environments.map((e) => [e, { reserved: zero(), running: { cpu: 0, memory_mb: 0 } }]))
     for (const a of apps.filter((x) => x.project === pr.name)) {
       const r = envs[a.environment]?.reserved
@@ -7382,7 +7382,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     for (const d of dbs.filter((x) => x.project === pr.name)) {
       const r = envs[d.environment]?.reserved
       if (!r) continue
-      r.databases++; r.volumes += 1 + (d.replicas ?? 0); r.cpu += 500; r.memory_mb += 512
+      r.addons++; r.volumes += 1 + (d.replicas ?? 0); r.cpu += 500; r.memory_mb += 512
       envs[d.environment].running.cpu += 120; envs[d.environment].running.memory_mb += 300
     }
     const sum = (k, f) => Object.values(envs).reduce((t, e) => t + e[f][k], 0)
@@ -7399,7 +7399,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       volumes: vols.map(({ env, ...v }) => v).sort((a, b) => b.bytes - a.bytes) }
   }
   // Impact preview of a delete (#828): ?dry_run=true deletes nothing.
-  if (method === 'DELETE' && url.searchParams.get('dry_run') === 'true' && (m = p.match(/^\/api\/(?:(apps|dbs)\/([^/]+)|projects\/([^/]+)(?:\/environments\/([^/]+))?)$/))) {
+  if (method === 'DELETE' && url.searchParams.get('dry_run') === 'true' && (m = p.match(/^\/api\/(?:(apps|addons)\/([^/]+)|projects\/([^/]+)(?:\/environments\/([^/]+))?)$/))) {
     return deleteImpactMock(m[1], decodeURIComponent(m[2] ?? m[3]), m[4] && decodeURIComponent(m[4]), url)
   }
   if (method === 'DELETE' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
@@ -7436,7 +7436,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
           return c
         })
         putApp(id, { ...src, services, backup: undefined,
-          databases: (src.databases ?? []).map((l) => ({ ...l, db: `${name}--${to}--${l.name}` })) })
+          addons: (src.addons ?? []).map((l) => ({ ...l, addon: `${name}--${to}--${l.name}` })) })
         created.push({ kind: 'app', id, ...(dropped.length ? { dropped } : {}) })
       }
       const out = { environment: to, created }
@@ -7541,9 +7541,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       ...(body.kind === 'pushover' ? { retry: body.retry || 60, expire: body.expire || 3600, has_token: true } : {}) })
     return structuredClone(c)
   }
-  if (method === 'PUT' && (m = p.match(/^\/api\/dbs\/([^/]+)$/))) return putDB(decodeURIComponent(m[1]), body)
+  if (method === 'PUT' && (m = p.match(/^\/api\/addons\/([^/]+)$/))) return putDB(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/trash(?:\/([^/]+)(\/restore)?)?$/))) return trashMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), !!m[3], url)
-  if (method === 'DELETE' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/))) {
+  if (method === 'DELETE' && (m = p.match(/^\/api\/(apps|addons)\/([^/]+)$/))) {
     const list = m[1] === 'apps' ? apps : dbs, id = decodeURIComponent(m[2])
     const pj = projects.find((x) => x.name === id.split('--')[0])
     const i = list.findIndex((x) => x.id === id)
@@ -7567,15 +7567,15 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return warnings.length ? { app: id, warnings } : null
   }
   if (p === '/api/search') return mockSearch(url.searchParams.get('q') ?? '', +(url.searchParams.get('limit') || 20))
-  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), ...(links[a.id]?.length ? { databases: links[a.id].map(([db, env]) => ({ db, env })) } : {}),
+  if (p === '/api/apps') return apps.map((a) => ({ ...structuredClone(a), ...(links[a.id]?.length ? { addons: links[a.id].map(([db, env]) => ({ addon: db, env })) } : {}),
     // Last deploy: a few hours to some days ago, the same for each app.
     ...(a.status === 'awaiting build' ? {} : { deployed_at: new Date(Date.now() - (([...a.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) * 613) % (9 * 86400)) * 1000 - 1800e3).toISOString() }) }))
-  if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/markers$/))) return markersMock(m[1], decodeURIComponent(m[2]), url.searchParams)
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
+  if (p === '/api/addons') return dbs.map(({ _def, ...d }) => structuredClone(d))
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/markers$/))) return markersMock(m[1], decodeURIComponent(m[2]), url.searchParams)
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if (p === '/api/cluster/metrics') return history('cluster', '', url.searchParams.get('range'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/metrics\/custom(\/[a-z]+)?$/))) return customMetrics(method, decodeURIComponent(m[1]), m[2] ?? '', url, body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/canary(?:\/(promote|abort|weight))?$/))) return canaryMock(method, decodeURIComponent(m[1]), m[2], body)
@@ -7602,7 +7602,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       { time: now - 95 * min, message: 'scaling target from 4 to 2', previous_count: 4, count: 2 },
     ] }))
   }
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/provenance$/))) return provenanceMock(decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/explain$/))) {
     const b = buildsFor(decodeURIComponent(m[1])).find((x) => x.id === decodeURIComponent(m[2]))
@@ -7731,7 +7731,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return { app: decodeURIComponent(m[1]), build_id: b.id }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)$/))) return appDetail(decodeURIComponent(m[1]))
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/users(?:\/([^/]+)(\/rotate)?)?$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/users(?:\/([^/]+)(\/rotate)?)?$/))) {
     const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
     const manual = (dbUsersMock[id] ??= d?.kind === 'postgres' ? [
       { app: '', user: 'metabase', role: 'readonly', schema: 'reporting', manual: true, by: 'ana', created: mins(60 * 24 * 12) },
@@ -7760,7 +7760,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const pw = newPw()
     return { user: structuredClone(nu), password: pw, connection: conn(name, pw) }
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/temp-credentials(?:\/([^/]+))?$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/temp-credentials(?:\/([^/]+))?$/))) {
     const db = decodeURIComponent(m[1])
     const list = (tempCredsMock[db] ??= db.endsWith('--db') ? [
       { user: 'tmp_ana_3f9c2a', db, role: 'readonly', by: 'ana', reason: 'checking yesterday\'s orders', created: mins(25), expires: new Date(Date.now() + 35 * 60e3).toISOString() },
@@ -7778,7 +7778,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const addr = my ? '10.0.3.12:3306' : '10.0.3.12:5432'
     return { credential: c, password: pw, connection: { user: c.user, database: name, address: addr, url: `${my ? 'mysql' : 'postgres'}://${c.user}:${pw}@${addr}/${name}` } }
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     const address = `10.0.0.12:${{ redis: 6379, valkey: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222, rabbitmq: 5672, qdrant: 6333, redpanda: 9092 }[d.kind] ?? 5432}`
     const scheme = { mariadb: 'mysql', clickhouse: 'http' }[d.kind] ?? d.kind
@@ -7794,20 +7794,20 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       ? { password: 'demo-not-a-secret', address, url: `redis://default:demo-not-a-secret@${address}/0` }
       : { user: 'app', password: 'demo-not-a-secret', database: d.name, address, url: `${scheme}://app:demo-not-a-secret@${address}/${d.name}${d.kind === 'mongodb' ? '?authSource=admin' : ''}` }
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)$/))) {
     const id = decodeURIComponent(m[1])
     const d = dbs.find((x) => x.id === id)
     if (d?.upgrade) tickDBUpgrade(d)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
+    return { addon: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
       ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}),
       pooler: _def ? _def.pooler : d.pooler ? { mode: 'transaction', pool_size: 20, max_clients: 1000 } : undefined,
       rotate: _def ? _def.rotate : id === 'shop--production--cache' ? { every: '30d' } : undefined,
       ...(_def ? { failover: _def.failover } : id === 'shop--production--main' ? { failover: { after_seconds: 60 }, failovers: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), from: 1, to: 0, reason: 'node node-3 down since ' + new Date(Date.now() - 3 * 86400e3 - 75e3).toISOString().slice(0, 19) + 'Z' }] } : {}) },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
-  if (method === 'POST' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
+  if (method === 'POST' && (m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/backups$/))) {
     const id = decodeURIComponent(m[2]), job = `flotila-backup-${id}/periodic-${Math.floor(Date.now() / 1000)}`
     if (!body?.pin) return { eval_id: 'e' + Date.now().toString(36) }
     const st = pinsOf(id)
@@ -7816,11 +7816,11 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     st.pending.push({ job, note: body.note || undefined, by: me.name, at: new Date().toISOString() })
     return { eval_id: 'e' + Date.now().toString(36), job, pin: true }
   }
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups\/pins$/))) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/backups\/pins$/))) {
     const st = pinsOf(decodeURIComponent(m[2]))
     return structuredClone({ pins: st.pins, pending: st.pending, max: pinMaxOf(decodeURIComponent(m[2])) })
   }
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups\/([^/]+)\/pin$/))) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/backups\/([^/]+)\/pin$/))) {
     const id = decodeURIComponent(m[2]), sid = decodeURIComponent(m[3]), st = pinsOf(id)
     const repo = method === 'DELETE' ? url.searchParams.get('repo') || '' : body?.repo || ''
     await wait(900) // a restic job tags the snapshot
@@ -7838,16 +7838,16 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) st.pins.push(pin); else st.pins[i] = pin
     return pin
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/drills$/))) return appDrills(decodeURIComponent(m[1]), method)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups\/status$/))) return mockBackupStatus(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/backups\/status$/))) return mockBackupStatus(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/(dbs|apps)\/([^/]+)\/backups\/stats$/))) return mockBackupStats(m[1], decodeURIComponent(m[2]))
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/masking\/check$/))) {
     const known = { users: ['email', 'name', 'phone', 'password_hash'], orders: ['address', 'note'], audit_log: [] }
     return { db: decodeURIComponent(m[1]), checks: (body?.masking ?? []).map((r) => {
       const cols = known[r.table]
@@ -7863,29 +7863,29 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     return { db: id, source: id.replace('pr-412', 'staging'), mode: 'volumes', status: 'done', started: started.toISOString(),
       finished: new Date(started.getTime() + 95e3).toISOString(), filled: ['web'], skipped: ['worker: skipped'], size: 734003200 }
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/preview-data$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/preview-data$/))) {
     const id = decodeURIComponent(m[1])
     if (id !== 'shop--pr-412--main') return {}
     const started = new Date(Date.now() - 3 * 3600e3)
     return { db: id, source: 'shop--staging--main', mode: 'backup', status: 'done', masked: 3, started: started.toISOString(),
       finished: new Date(started.getTime() + 140e3).toISOString(), snapshot: '4f1c2a9e', snapshot_time: new Date(Date.now() - 9 * 3600e3).toISOString() }
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(rotation|rotate)$/))) return rotation(decodeURIComponent(m[1]), method)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/origin$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/(rotation|rotate)$/))) return rotation(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/origin$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     if (!d?.origin) return {}
     const o = d.origin
     return { origin: structuredClone(o), logs: `── restore stdout\nflotila: restoring ${o.db} (base backup ${o.base.slice(0, 8)}, WAL up to ${o.time || 'the end of the archived WAL'}) into ${d.id}\n` +
       (o.status === 'ready' ? `restoring <Snapshot ${o.base.slice(0, 8)}> to /pgdata/flotila-wal/in\nflotila: 214 WAL files, 1.4G restored; Postgres replays to ${o.time || 'the end of the archived WAL'} on its first start\n` : '') }
   }
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/switch$/))) {
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/switch$/))) {
     const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
     if (d?.upgrade && !['ready', 'switched'].includes(tickDBUpgrade(d).status)) fail(409, `the database is an upgrade that is ${d.upgrade.status}`)
     const r = switchDB(id, body.from)
     if (d?.upgrade?.status === 'ready' && d.upgrade.from === body.from) Object.assign(d.upgrade, { status: 'switched', switched: r.apps })
     return r
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/upgrade$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/upgrade$/))) {
     const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
     if (method === 'GET') {
       if (!d?.upgrade) return {}
@@ -7902,16 +7902,16 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     dbs.push({ id: nid, name: body.name, kind: d.kind, version: body.version, status: 'running', running: 1, node: 'node-1', backup: d.backup, project: d.project, environment: d.environment, upgrade })
     return { db: nid, upgrade: structuredClone(upgrade) }
   }
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/indexes\/advice$/))) return mockIndexAdvice(decodeURIComponent(m[1]))
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/indexes\/advice\/create$/))) return mockCreateIndex(decodeURIComponent(m[1]), body)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/db-params\/([^/]+)$/))) return mockParamDefs(decodeURIComponent(m[1]))
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/extensions(?:\/([^/]+))?$/))) return mockPgExtensions(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]))
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(buckets|objects|objects\/usage|object)$/))) {
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/indexes\/advice$/))) return mockIndexAdvice(decodeURIComponent(m[1]))
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/indexes\/advice\/create$/))) return mockCreateIndex(decodeURIComponent(m[1]), body)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/addon-params\/([^/]+)$/))) return mockParamDefs(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/extensions(?:\/([^/]+))?$/))) return mockPgExtensions(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/(buckets|objects|objects\/usage|object)$/))) {
     const q = url.searchParams
     const { d, bucket, objs } = mockS3(decodeURIComponent(m[1]), q)
     const prefix = q.get('prefix') ?? '', key = q.get('key') ?? ''
@@ -7946,24 +7946,24 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       return { deleted: ks.length, more: false }
     }
   }
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/queries(?:\/([^/]+))?$/))) { const r = savedQueriesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body ?? {}); if (r !== undefined) return r }
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/kill$/))) { redisKilled.add(`${decodeURIComponent(m[1])}/${m[2]}`); return { pid: +m[2], action: 'kill' } }
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/schema$/))) return mockSchema(decodeURIComponent(m[1]), url.searchParams)
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/schema\/table$/))) return mockSchemaTable(decodeURIComponent(m[1]), url.searchParams)
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys$/))) return mockRedisKeys(+(url.searchParams.get('db') ?? 0))
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys\/browse$/))) return mockRedisBrowse(decodeURIComponent(m[1]), url.searchParams)
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/key$/))) return mockRedisKey(decodeURIComponent(m[1]), method, url.searchParams, body)
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/resync$/))) {
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/reset$/))) return null
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/queries(?:\/([^/]+))?$/))) { const r = savedQueriesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body ?? {}); if (r !== undefined) return r }
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/connections\/(\d+)\/kill$/))) { redisKilled.add(`${decodeURIComponent(m[1])}/${m[2]}`); return { pid: +m[2], action: 'kill' } }
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/schema$/))) return mockSchema(decodeURIComponent(m[1]), url.searchParams)
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/schema\/table$/))) return mockSchemaTable(decodeURIComponent(m[1]), url.searchParams)
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/keys$/))) return mockRedisKeys(+(url.searchParams.get('db') ?? 0))
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/keys\/browse$/))) return mockRedisBrowse(decodeURIComponent(m[1]), url.searchParams)
+  if ((m = p.match(/^\/api\/addons\/([^/]+)\/insights\/key$/))) return mockRedisKey(decodeURIComponent(m[1]), method, url.searchParams, body)
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/resync$/))) {
     const id = decodeURIComponent(m[1])
     if (body?.member === (primaries[id] ?? 0)) fail(409, `member ${body.member} is the primary; only a replica can copy the data again`)
     dbMembers(id)
     return { member: body?.member }
   }
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/backups$/))) {
     const from = url.searchParams.get('from') || decodeURIComponent(m[2])
     await wait(700) // listing asks restic, which is slow
     const st = pinsOf(from), repo = url.searchParams.get('repo') || ''
@@ -7975,14 +7975,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const vol = def?.backup?.kind === 'volumes' ? def.services.find((v) => v.volumes?.length) : null
     return vol ? list.map((x) => ({ ...x, tags: [...x.tags, 'flotila-svc=' + vol.name], service: vol.name })) : list
   }
-  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups\/([^/]+)\/tables$/))) {
+  if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/backups\/([^/]+)\/tables$/))) {
     const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
     if (me.role !== 'admin') fail(403, 'forbidden: needs the admin role')
     if (!['postgres', 'mysql', 'mariadb'].includes(d?.kind)) fail(422, `${d?.kind} backups do not restore table by table (postgres, mysql and mariadb do)`)
     await wait(1200) // a short job fetches the dump and lists it
     return { snapshot: decodeURIComponent(m[2]), kind: d.kind, tables: mockBackupTables(d.kind) }
   }
-  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/restore$/))) {
+  if ((m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/restore$/))) {
     const id = decodeURIComponent(m[2])
     const cur = restores[id]
     if (method === 'GET') return cur ? restoreView(cur) : {}
@@ -8146,7 +8146,7 @@ function templateUpdateMock(method, app, body) {
   const o = tmplOrigins[app] ?? fail(404, 'the app was not deployed from a template')
   const behind = o.version !== '1.1.0'
   const changes = behind ? tmplChanges(app) : []
-  if (method === 'GET') return { app, ...o, latest: '1.1.0', available: behind, changes, databases: [] }
+  if (method === 'GET') return { app, ...o, latest: '1.1.0', available: behind, changes, addons: [] }
   if (method !== 'POST') fail(405, 'method not allowed')
   const chosen = body?.changes ? changes.filter((c) => body.changes.includes(c.path)) : changes.filter((c) => c.default)
   if (body?.dry_run) return { app, version: '1.1.0', changes: chosen, status: 'planned', dry_run: true }
@@ -8394,10 +8394,10 @@ function mockCast(r) {
 
 export function mockSocket(url) {
   // Parse by hand: in the demo the page origin may be data: or file:.
-  const [, kind = 'apps', rawId = 'app'] = url.match(/\/api\/(apps|dbs)\/([^/?]+)\/exec/) ?? []
+  const [, kind = 'apps', rawId = 'app'] = url.match(/\/api\/(apps|addons)\/([^/?]+)\/exec/) ?? []
   const id = decodeURIComponent(rawId)
   const host = decodeURIComponent(url.match(/[?&]alloc=([^&]+)/)?.[1] ?? 'a1b2c3d4')
-  const isDb = kind === 'dbs'
+  const isDb = kind === 'addons'
   const enc = new TextEncoder()
   const s = { readyState: 0, binaryType: 'arraybuffer', onopen: null, onmessage: null, onclose: null }
   const out = (t) => s.readyState === 1 && s.onmessage?.({ data: enc.encode(t).buffer })
@@ -8516,7 +8516,7 @@ const evLog = (() => {
       { path: 'image', kind: 'changed', from: 'ghcr.io/acme/api:2.3.0', to: 'ghcr.io/acme/api:2.4.0' },
       { path: 'services[api].count', kind: 'changed', from: '2', to: '3' },
     ])
-    audit(b + 500, 'peter', 'PUT', '/api/dbs/shop--production--orders', 200, 'shop', 'shop--production--orders', 'via session', [
+    audit(b + 500, 'peter', 'PUT', '/api/addons/shop--production--orders', 200, 'shop', 'shop--production--orders', 'via session', [
       { path: 'backup.schedule', kind: 'changed', from: '0 3 * * *', to: '0 */6 * * *' },
       { path: 'memory_mb', kind: 'changed', from: '512', to: '1024' },
     ])
@@ -8626,8 +8626,8 @@ function mcpMock(body) {
   const rw = (name, description) => ({ name, description, annotations: { readOnlyHint: false } })
   const tools = [ro('whoami', 'The user of this token'), ro('list_projects', 'Projects'), ro('list_apps', 'Apps'), ro('get_app', 'An app'),
     ro('app_status', 'Instances and deployment'), ro('app_explain', 'Why a deploy failed'), ro('app_traffic', 'Traffic through the edge'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
-    ro('list_databases', 'Databases'), ro('list_events', 'The event log'), ro('env_keys', 'Env variable names'),
-    ...(me.role !== 'viewer' ? [ro('db_schema', 'Database schema'), rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
+    ro('list_addons', 'Databases'), ro('list_events', 'The event log'), ro('env_keys', 'Env variable names'),
+    ...(me.role !== 'viewer' ? [ro('addon_schema', 'Database schema'), rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
   if (body?.method === 'tools/list') return { jsonrpc: '2.0', id: body.id, result: { tools } }
   return { jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32601, message: 'mock: tools/list only' } }
 }
@@ -9299,7 +9299,7 @@ function archiveMock(method, project, verb, body) {
     if (pj.archived) return { project, archived: structuredClone(pj.archived), unarchived: pj.unarchived }
     return { project, archived: null, unarchived: pj.unarchived, preview: {
       apps: pApps.map((a) => ({ id: a.id, environment: a.environment, paused: !!a.paused, instances: a.paused ? 0 : a.services.reduce((n, v) => n + (v.count ?? 0), 0), cron: (a.cron ?? []).filter((c) => !c.suspended).length })),
-      databases: pDBs.map((d) => ({ id: d.id, environment: d.environment, kind: d.kind, backups: !!d.backup })),
+      addons: pDBs.map((d) => ({ id: d.id, environment: d.environment, kind: d.kind, backups: !!d.backup })),
       previews: !!pj.previews, pipeline: !!pj.pipeline, gitops: !!gitopsState[project], digest: !!pj.digest,
       cron_suspended: pApps.reduce((n, a) => n + (a.cron ?? []).filter((c) => !c.suspended).length, 0) } }
   }
@@ -9351,7 +9351,7 @@ const approvals = [
     requested_by: 'dana', via: 'token', requested: hoursAgo(26), status: 'approved', decided_by: 'admin', decided: hoursAgo(25), comment: 'after the sale', approvers: 'release',
     required: 2, approvals: [{ user: 'jana', at: hoursAgo(25.5) }, { user: 'admin', at: hoursAgo(25), comment: 'after the sale' }] },
   { id: 'ap-c4a1f93e07b2', project: 'shop', environment: 'production', kind: 'database', target: 'shop--production--db', action: 'update',
-    summary: 'update database shop/production/db', fields: ['memory_mb'], method: 'PUT', path: '/api/dbs/shop--production--db',
+    summary: 'update database shop/production/db', fields: ['memory_mb'], method: 'PUT', path: '/api/addons/shop--production--db',
     requested_by: 'marek', via: 'session', requested: hoursAgo(50), status: 'rejected', decided_by: 'admin', decided: hoursAgo(49), comment: 'needs a maintenance window', approvers: 'release' },
 ]
 // Comment threads (GET/POST/PATCH/DELETE /api/comments/{kind}/{id}[/{n}]):
@@ -9705,7 +9705,7 @@ function noteView(id) {
     history: n.versions.map(({ text, ...v }) => ({ ...v, bytes: text.length })) }
 }
 function notesMock(method, p, body) {
-  const m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/notes(?:\/versions\/(\d+))?$/)
+  const m = p.match(/^\/api\/(apps|addons)\/([^/]+)\/notes(?:\/versions\/(\d+))?$/)
   if (!m) return undefined
   const id = decodeURIComponent(m[2])
   if (!(m[1] === 'apps' ? apps : dbs).some((x) => x.id === id)) fail(404, 'not found')
@@ -9761,7 +9761,7 @@ function mockSearch(q, limit) {
     for (const d of new Set(a.domains)) add(rank(d), { type: 'domain', id: d, title: d, subtitle: `${a.name} · ${where(a.project, a.environment)}`, url: u, ...ctx })
   }
   for (const d of dbs)
-    add(best(d.name, paths ? `${d.project}/${d.environment}/${d.name}` : ''), { type: 'database', id: d.id, title: d.name, subtitle: `${d.kind} · ${where(d.project, d.environment)}`, url: `#/dbs/${enc(d.id)}`, project: d.project, environment: d.environment })
+    add(best(d.name, paths ? `${d.project}/${d.environment}/${d.name}` : ''), { type: 'database', id: d.id, title: d.name, subtitle: `${d.kind} · ${where(d.project, d.environment)}`, url: `#/addons/${enc(d.id)}`, project: d.project, environment: d.environment })
   for (const p of statusPagesMock)
     add(best(p.name, p.title, p.domain), { type: 'status_page', id: p.name, title: p.title || p.name, subtitle: `status page · ${p.project}`, url: `#/uptime/pages/${enc(p.name)}`, project: p.project })
   for (const [id, n] of Object.entries(notesMockState)) {
@@ -9769,7 +9769,7 @@ function mockSearch(q, limit) {
     if (!o || !n.text) continue
     const i = Math.max(0, n.text.toLowerCase().indexOf(ql) - 25), snip = n.text.slice(i, i + 80).split(/\s+/).join(' ')
     add(Math.min(rank(n.text), 2), { type: 'note', id, title: `${o.name} notes`, subtitle: (i > 0 ? '…' : '') + snip + (i + 80 < n.text.length ? '…' : ''),
-      url: `#/${apps.includes(o) ? 'apps' : 'dbs'}/${enc(id)}`, project: o.project, environment: o.environment })
+      url: `#/${apps.includes(o) ? 'apps' : 'addons'}/${enc(id)}`, project: o.project, environment: o.environment })
   }
   for (const c of checksMock)
     add(best(c.name, c.target), { type: 'check', id: c.id, title: c.name, subtitle: `${c.type} check · ${c.project}`, url: `#/uptime/checks/${enc(c.id)}`, project: c.project })
@@ -10180,7 +10180,7 @@ function deleteImpactMock(kind, id, env, url) {
     if (vols.length) (data ? out.destroyed : out.kept).push(data ? `volumes (purge_data): ${vols.join(', ')}` : `volumes (data), found again by a new ${what} of the same name: ${vols.join(', ')}`)
     out.kept.push('backups already in the backup repository (no new ones are made)')
   }
-  if (kind === 'apps' || kind === 'dbs') {
+  if (kind === 'apps' || kind === 'addons') {
     const pj = projects.find((x) => x.name === id.split('--')[0])
     const days = purge || !pj ? 0 : (pj.trash_days ?? 7)
     Object.assign(out, { kind: kind === 'apps' ? 'app' : 'database', id })

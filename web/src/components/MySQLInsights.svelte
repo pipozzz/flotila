@@ -1,5 +1,5 @@
 <script>
-  // MySQL and MariaDB insights (GET /api/dbs/{id}/insights): statement
+  // MySQL and MariaDB insights (GET /api/addons/{id}/insights): statement
   // digests from performance_schema (slowest, most frequent, most time),
   // table sizes, unused and redundant indexes, and the connections, whose
   // statement or connection an admin can kill.

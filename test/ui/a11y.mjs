@@ -358,8 +358,8 @@ const fixed = [
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },
   { name: 'app-form', route: `#/apps/${app}/edit` },
   { name: 'app-new', route: '#/p/shop/production/new' },
-  { name: 'database', route: `#/dbs/${db}`, tabs: true },
-  { name: 'database-form', route: `#/dbs/${db}/edit` },
+  { name: 'database', route: `#/addons/${db}`, tabs: true },
+  { name: 'database-form', route: `#/addons/${db}/edit` },
   { name: 'dashboards', route: '#/dashboards/shop' },
   { name: 'tv', route: '#/tv/shop/overview' },
 ]

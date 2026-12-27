@@ -1,5 +1,5 @@
 <script>
-  // Postgres missing index advice (GET /api/dbs/{id}/insights/indexes/advice):
+  // Postgres missing index advice (GET /api/addons/{id}/insights/indexes/advice):
   // indexes the plans of the heaviest statements could use, each with its
   // CREATE INDEX CONCURRENTLY statement to copy, and the tables read most
   // by sequential scans. Planning only (EXPLAIN): loaded with the tab and
@@ -57,7 +57,7 @@
       <p class="px-5 pt-4 text-[13px] text-muted">Postgres before 16 cannot plan statements with parameters ($1) without values: {v.failed} of {v.explained + v.failed} statements were skipped.</p>
     {/if}
     {#if v.suggestions.length}
-      {#if admin}<div class="px-5 pt-3"><SessionGate kind="dbs" {id} what="creating an index" bind:ready={gateReady} bind:reason compact /></div>{/if}
+      {#if admin}<div class="px-5 pt-3"><SessionGate kind="addons" {id} what="creating an index" bind:ready={gateReady} bind:reason compact /></div>{/if}
       <ul class="divide-y divide-line">
         {#each v.suggestions as s (s.statement)}
           <li class="px-5 py-3.5">
