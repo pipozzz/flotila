@@ -111,7 +111,7 @@ func preDumpScript(d *app.Database, tables []string) string {
 		}
 		return fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc %s && echo "flotila: the live tables are dumped"`, app.DBUser, strings.Join(ts, " "), d.Name)
 	}
-	bin := "mysqldump"
+	bin := "mysqldump " + noGTID
 	if d.Kind == "mariadb" {
 		bin = "mariadb-dump"
 	}
@@ -248,7 +248,7 @@ func myTableScript(d *app.Database, tr TableRestore, wait string) string {
 		}
 		quoted.WriteString("'" + t.As + "'")
 	}
-	my := fmt.Sprintf(`%s -h "$DBHOST" -P "$DBPORT" -u %s %s`, bin, app.DBUser, d.Name)
+	my := fmt.Sprintf(`%s -h "$DBHOST" -P "$DBPORT" -u %s --default-character-set=utf8mb4 %s`, bin, app.DBUser, d.Name)
 	var b strings.Builder
 	b.WriteString("cd /alloc/data\nexport MYSQL_PWD=\"$PASSWORD\"\n")
 	b.WriteString("awk '" + myFilterAwk(tr) + "' backup.sql > load.sql\n")

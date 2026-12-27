@@ -61,7 +61,7 @@ func TestDrillCheckQuoted(t *testing.T) {
 	if !strings.Contains(s, `CHECK='SELECT 1/count(*) FROM users WHERE name <> '\''it'\'''\''s $${HOME}'\'''`) {
 		t.Fatalf("check must be shell-quoted and escaped from Nomad:\n%s", s)
 	}
-	if !strings.Contains(s, `mysql -h "$DBHOST" -P "$DBPORT" -u app -N -B main -e "$CHECK"`) {
+	if !strings.Contains(s, `mysql -h "$DBHOST" -P "$DBPORT" -u app --default-character-set=utf8mb4 -N -B main -e "$CHECK"`) {
 		t.Fatalf("mysql check:\n%s", s)
 	}
 }

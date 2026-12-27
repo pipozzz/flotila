@@ -199,7 +199,11 @@ func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("point-in-time restore started", "from", src.ID, "db", id, "base", base.ShortID, "target", target)
-	writeJSON(w, map[string]any{"addon": id, "restore_id": d.Origin.RestoreID, "base": base.ID, "target_time": d.Origin.Time})
+	res := map[string]any{"addon": id, "restore_id": d.Origin.RestoreID, "base": base.ID}
+	if !d.Origin.Time.IsZero() {
+		res["target_time"] = d.Origin.Time
+	}
+	writeJSON(w, res)
 }
 
 // pitrStatus reads the restore job of d: queued | running | succeeded |

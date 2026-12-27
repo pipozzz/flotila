@@ -41,8 +41,8 @@ func importSrcCount(kind string) string {
 			cli = "mariadb"
 		}
 		return fmt.Sprintf(`srccount() {
-  MYSQL_PWD="$SRC_PASSWORD" %[1]s -h "$SRC_HOST" -P "$SRC_PORT" -u "$SRC_USER" $SRC_SSL -N -B "$SRC_DB" -e "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY 1" > /alloc/data/src.names
-  while IFS= read -r t; do printf '%%s\t%%s\n' "$t" "$(MYSQL_PWD="$SRC_PASSWORD" %[1]s -h "$SRC_HOST" -P "$SRC_PORT" -u "$SRC_USER" $SRC_SSL -N -B "$SRC_DB" -e "SELECT COUNT(*) FROM %[2]s$t%[2]s")"; done < /alloc/data/src.names; }`, cli, "\\`")
+  MYSQL_PWD="$SRC_PASSWORD" %[1]s -h "$SRC_HOST" -P "$SRC_PORT" -u "$SRC_USER" $SRC_SSL --default-character-set=utf8mb4 -N -B "$SRC_DB" -e "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY 1" > /alloc/data/src.names
+  while IFS= read -r t; do printf '%%s\t%%s\n' "$t" "$(MYSQL_PWD="$SRC_PASSWORD" %[1]s -h "$SRC_HOST" -P "$SRC_PORT" -u "$SRC_USER" $SRC_SSL --default-character-set=utf8mb4 -N -B "$SRC_DB" -e "SELECT COUNT(*) FROM %[2]s$t%[2]s")"; done < /alloc/data/src.names; }`, cli, "\\`")
 	}
 	return ""
 }

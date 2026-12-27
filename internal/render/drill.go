@@ -84,7 +84,7 @@ func drillCheck(d *app.Database) string {
 		if d.Kind == "mariadb" {
 			cli = "mariadb"
 		}
-		return fmt.Sprintf(`out=$(MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s -N -B %s -e "$CHECK")`, cli, app.DBUser, d.Name)
+		return fmt.Sprintf(`out=$(MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --default-character-set=utf8mb4 -N -B %s -e "$CHECK")`, cli, app.DBUser, d.Name)
 	case "mongodb":
 		return fmt.Sprintf(`out=$(mongosh --host "$DBHOST" --port "$DBPORT" -u %s -p "$PASSWORD" --authenticationDatabase admin --quiet %s --eval "$CHECK")`, app.DBUser, d.Name)
 	case "libsql":

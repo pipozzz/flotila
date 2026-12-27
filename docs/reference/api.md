@@ -2824,7 +2824,7 @@ GET    /api/addons/{id}/pitr      postgres with backup.pitr: {"from","to","base_
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/addons/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}
                                  (admin): restore into a new database of the environment
-                                 → {"addon","restore_id","base","target_time"}; 409 when the
+                                 → {"addon","restore_id","base","target_time" (when set)}; 409 when the
                                  name is taken (also by a kept volume), 422 outside the window
 GET    /api/addons/{id}/origin    a restored database: {"origin":{"addon","time","status":
                                  "restoring|ready|failed","error",…},"logs"}

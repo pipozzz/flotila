@@ -66,7 +66,7 @@ func (s *Server) applyMasking(ctx context.Context, d *app.Database, rules []app.
 			return perr
 		}
 		script := "SET FOREIGN_KEY_CHECKS=0;\nSTART TRANSACTION;\n" + strings.Join(sql, ";\n") + ";\nCOMMIT;"
-		_, err = s.execOutFor(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-uroot", db, "-e", script}, maskTimeout)
+		_, err = s.execOutFor(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, myCharset, "-uroot", db, "-e", script}, maskTimeout)
 	default:
 		return fmt.Errorf("%s has no masking", d.Kind)
 	}
@@ -154,7 +154,7 @@ func (s *Server) checkMasking(w http.ResponseWriter, r *http.Request) {
 				httpErr(w, 500, perr)
 				return
 			}
-			res, err = s.execOut(r.Context(), al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-uroot", db, "-N", "-B", "-e", q})
+			res, err = s.execOut(r.Context(), al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, myCharset, "-uroot", db, "-N", "-B", "-e", q})
 		}
 		if err != nil {
 			c.Warning = firstLine(err.Error())

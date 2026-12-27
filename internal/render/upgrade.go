@@ -36,8 +36,8 @@ func upgradeCount(kind, name string) string {
 			cli = "mariadb"
 		}
 		return fmt.Sprintf(`count() { H=$1 P=$2 W=$3
-  MYSQL_PWD="$W" %[1]s -h "$H" -P "$P" -u %[2]s -N -B %[3]s -e "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY 1" |
-  while IFS= read -r t; do printf '%%s\t%%s\n' "$t" "$(MYSQL_PWD="$W" %[1]s -h "$H" -P "$P" -u %[2]s -N -B %[3]s -e "SELECT COUNT(*) FROM %[4]s$t%[4]s")"; done; }`, cli, app.DBUser, name, "\\`")
+  MYSQL_PWD="$W" %[1]s -h "$H" -P "$P" -u %[2]s --default-character-set=utf8mb4 -N -B %[3]s -e "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY 1" |
+  while IFS= read -r t; do printf '%%s\t%%s\n' "$t" "$(MYSQL_PWD="$W" %[1]s -h "$H" -P "$P" -u %[2]s --default-character-set=utf8mb4 -N -B %[3]s -e "SELECT COUNT(*) FROM %[4]s$t%[4]s")"; done; }`, cli, app.DBUser, name, "\\`")
 	}
 }
 
@@ -50,7 +50,7 @@ func upgradeCopy(src, dst *app.Database) string {
 ls -l /alloc/data/dump.pgc
 %[3]s`, app.DBUser, src.Name, timescaleRestore(dst, `PGPASSWORD="$DST_PASSWORD" psql -h "$DSTHOST" -p "$DSTPORT" -U `+app.DBUser+" -d "+dst.Name, restore))
 	case "mysql":
-		return fmt.Sprintf(`MYSQL_PWD="$SRC_PASSWORD" mysqldump -h "$SRCHOST" -P "$SRCPORT" -u %[1]s --single-transaction --no-tablespaces %[2]s > /alloc/data/dump.sql
+		return fmt.Sprintf(`MYSQL_PWD="$SRC_PASSWORD" mysqldump -h "$SRCHOST" -P "$SRCPORT" -u %[1]s --single-transaction --no-tablespaces `+noGTID+` %[2]s > /alloc/data/dump.sql
 ls -l /alloc/data/dump.sql
 MYSQL_PWD="$DST_PASSWORD" mysql -h "$DSTHOST" -P "$DSTPORT" -u %[1]s %[3]s < /alloc/data/dump.sql`, app.DBUser, src.Name, dst.Name)
 	default: // mariadb
