@@ -4949,7 +4949,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		script := func(j *api.Job, task string) string {
 			for _, tk := range j.TaskGroups[0].Tasks {
 				if tk.Name == task {
-					return tk.Config["args"].([]string)[0]
+					return itShell(tk.Config["args"].([]string)[0])
 				}
 			}
 			t.Fatalf("no task %s", task)
@@ -5049,7 +5049,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		script := func(j *api.Job, task string) string {
 			for _, tk := range j.TaskGroups[0].Tasks {
 				if tk.Name == task {
-					return tk.Config["args"].([]string)[0]
+					return itShell(tk.Config["args"].([]string)[0])
 				}
 			}
 			t.Fatalf("no task %s", task)
@@ -5304,7 +5304,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		script := func(j *api.Job, task string) string {
 			for _, tk := range j.TaskGroups[0].Tasks {
 				if tk.Name == task {
-					return tk.Config["args"].([]string)[0]
+					return itShell(tk.Config["args"].([]string)[0])
 				}
 			}
 			t.Fatalf("no task %s", task)
@@ -14076,7 +14076,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			var sc string
 			for _, tk := range j.TaskGroups[0].Tasks {
 				if tk.Name == task {
-					sc = tk.Config["args"].([]string)[0]
+					sc = itShell(tk.Config["args"].([]string)[0])
 				}
 			}
 			out, err := exec.Command("docker", "run", "--rm", "--network", "host", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
@@ -17758,7 +17758,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			var sc string
 			for _, tk := range j.TaskGroups[0].Tasks {
 				if tk.Name == task {
-					sc = tk.Config["args"].([]string)[0]
+					sc = itShell(tk.Config["args"].([]string)[0])
 				}
 			}
 			out, err := exec.Command("docker", "run", "--rm", "--network", "host", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
@@ -28192,6 +28192,12 @@ func itDumpJob(t *testing.T, nc *api.Client, job string) {
 			}
 		}
 	}
+}
+
+// itShell is a rendered script as the container gets it: Nomad reads driver
+// options as templates, in which "$${" stands for "${" and "%%{" for "%{".
+func itShell(script string) string {
+	return strings.NewReplacer("$${", "${", "%%{", "%{").Replace(script)
 }
 
 // itOpsNamespace creates flotila-ops (install.sh does in a cluster).

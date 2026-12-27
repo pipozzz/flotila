@@ -122,8 +122,9 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 	}
 }
 
-// nomadRef is an interpolation Nomad resolves itself.
-var nomadRef = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_.-]*\}`)
+// nomadRef is an interpolation Nomad resolves itself; any other name, like
+// a shell script's "${i}", fails the task.
+var nomadRef = regexp.MustCompile(`^\$\{(NOMAD_[A-Za-z0-9_]+|(node|attr|meta|env|device)\.[A-Za-z0-9_.-]+)\}`)
 
 // badTemplate is the first place in a driver option that Nomad, which reads
 // every string there as an HCL template, would refuse or eat: the task then

@@ -7,6 +7,7 @@ D=/alloc/data/qdrant
 U="http://$DBHOST:$DBPORT"
 api() { curl -fsS -H "api-key: $PASSWORD" "$@"; }
 enc() { printf '%s' "$1" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g'; }
+[ -r "$D/collections" ] || { echo "flotila: the backup's list of collections cannot be read" >&2; exit 1; }
 i=0
 while IFS= read -r c; do
   i=$((i+1))

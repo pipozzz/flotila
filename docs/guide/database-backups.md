@@ -201,7 +201,9 @@ running counts too.
 
 ## Restoring single tables
 
-A restore from the **Backups** tab replaces the whole database. To get back
+A restore from the **Backups** tab puts the whole backup over the current
+data. What the backup does not hold (a table or collection made later) stays;
+Redis, Valkey, S3 and libSQL end up exactly as in the backup. To get back
 a table someone emptied, or to look at last week's rows next to today's,
 restore only chosen tables: postgres, MySQL and MariaDB backups. In the
 restore dialog, tick **Only these tables**: flotila reads the tables the
