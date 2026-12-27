@@ -3,17 +3,31 @@
   // indexes the plans of the heaviest statements could use, each with its
   // CREATE INDEX CONCURRENTLY statement to copy, and the tables read most
   // by sequential scans. Planning only (EXPLAIN): loaded with the tab and
-  // again by Check again.
+  // again by Check again. The project's admin can create a suggestion:
+  // the server builds and runs the statement (POST .../advice/create),
+  // behind the session gate like a console write.
   import ErrorState from './ErrorState.svelte'
   import Copy from './Copy.svelte'
   import HelpLink from './HelpLink.svelte'
   import Icon from './Icon.svelte'
+  import SessionGate from './SessionGate.svelte'
   import { api } from '../lib/api.js'
+  import { can } from '../lib/data.svelte.js'
 
   let { id } = $props()
   let v = $state(null)
   let error = $state(null)
   let busy = $state(false)
+  // Create: per suggestion (by statement) the request running or its answer.
+  let made = $state({})
+  let gateReady = $state(false)
+  let reason = $state('')
+  const admin = $derived(can.admin(id))
+
+  async function create(s) {
+    made[s.statement] = { busy: true }
+    try { made[s.statement] = await api.dbCreateIndex(id, s, reason.trim()) } catch (e) { made[s.statement] = { error: e.message } }
+  }
 
   async function load() {
     busy = true
@@ -29,7 +43,7 @@
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
     <h2 id="h-advice" class="text-[14px] font-semibold">Index advice</h2>
     <HelpLink key="card.indexAdvice" />
-    <span class="mr-auto text-[12.5px] text-muted">from the plans of the heaviest queries; nothing is created</span>
+    <span class="mr-auto text-[12.5px] text-muted">from the plans of the heaviest queries{admin ? '' : '; nothing is created'}</span>
     <button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" disabled={busy} onclick={load}><Icon name="rotate" class="size-3" />{busy ? 'Checking…' : 'Check again'}</button>
   </div>
   {#if error}
@@ -43,6 +57,7 @@
       <p class="px-5 pt-4 text-[13px] text-muted">Postgres before 16 cannot plan statements with parameters ($1) without values: {v.failed} of {v.explained + v.failed} statements were skipped.</p>
     {/if}
     {#if v.suggestions.length}
+      {#if admin}<div class="px-5 pt-3"><SessionGate kind="dbs" {id} what="creating an index" bind:ready={gateReady} bind:reason compact /></div>{/if}
       <ul class="divide-y divide-line">
         {#each v.suggestions as s (s.statement)}
           <li class="px-5 py-3.5">
@@ -53,7 +68,21 @@
             <div class="mt-2 flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-1.5">
               <code class="mono min-w-0 flex-1 break-all text-[12.5px]">{s.statement}</code>
               <Copy text={s.statement} label="Copy the CREATE INDEX statement for {s.table}" />
+              {#if admin}
+                {@const m = made[s.statement]}
+                <button type="button" class="btn-outline h-7 shrink-0 px-2.5 text-[12.5px]" disabled={m?.busy || m?.status || !gateReady}
+                  aria-label="Create the index on {s.table} ({s.columns.join(', ')})" onclick={() => create(s)}><Icon name="plus" class="size-3" />{m?.busy ? 'Creating…' : 'Create index'}</button>
+              {/if}
             </div>
+            {#if made[s.statement] && !made[s.statement].busy}
+              {@const m = made[s.statement]}
+              <p class="mt-1.5 text-[12.5px] {m.error ? 'text-bad' : m.status === 'running' ? 'text-warn' : 'text-ok'}" role={m.error ? 'alert' : 'status'}>
+                {#if m.error}{m.error}
+                {:else if m.status === 'created'}Created {m.index} in {ms(m.ms)}. Check again to see the advice without it; add the statement to your migrations too.
+                {:else if m.status === 'exists'}{m.index} already exists.
+                {:else}{m.message}{/if}
+              </p>
+            {/if}
             <p class="mt-1.5 text-[12.5px] text-muted">{s.reason}</p>
             <details class="mt-1 text-[12.5px]">
               <summary class="cursor-pointer text-accent">Queries</summary>

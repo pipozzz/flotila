@@ -2938,6 +2938,18 @@ GET    /api/dbs/{id}/insights/indexes/advice   postgres (deployer): missing inde
                                  sequential scans)}; nothing is created; 422 for other kinds,
                                  409 when not running; see
                                  [Index advice](/guide/database-insights#index-advice)
+POST   /api/dbs/{id}/insights/indexes/advice/create   postgres (admin, scope db):
+                                 {schema,table,columns} of a suggestion → runs the
+                                 server's own CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                                 for them as the superuser (never SQL from the client):
+                                 table (or materialized view) and columns checked in the
+                                 catalog first (422; a partitioned table 422; an invalid
+                                 or another table's index of that name 409), the session
+                                 gate and the audit log as a console write →
+                                 {statement,index,status ("created", "exists"),ms};
+                                 202 with status "running" when the build outlasts the
+                                 console's 30 s (it goes on in the database); a failed
+                                 statement 422 with postgres's message
 GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
                                  database number by MEMORY USAGE, a sample: the scan stops
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,

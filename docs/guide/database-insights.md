@@ -84,16 +84,31 @@ were last reset)
 and the queries it would help, the ones taking the most time first.
 Below them, the tables that sequential scans read the most rows from.
 
+The project's admin can press **Create index** on a suggestion: flotila
+checks the table and columns in the catalog again and runs its own
+`CREATE INDEX CONCURRENTLY IF NOT EXISTS` statement for them as the
+superuser, like a write from the [SQL console](#sql-console): the
+project's terminal policy (a reason, an approval) applies and the
+statement goes into the audit log. Nothing the browser sends becomes
+SQL. The button waits up to 30 seconds; a larger table keeps building in
+the database after that (its session shows under the connections), so
+**Check again** later. A build that failed leaves an invalid index
+behind: drop it with `DROP INDEX CONCURRENTLY` before trying again.
+Partitioned tables are refused: create their indexes from your
+migrations.
+
 It is a heuristic: check the plan with [Explain](#explain) after creating
 an index, and **Reset statistics** (the query statistics) to see the
 queries' new times. `CREATE INDEX
-CONCURRENTLY` does not block writes but cannot run inside a transaction;
-run it from your migrations or `flotila db connect`.
+CONCURRENTLY` does not block writes but cannot run inside a transaction,
+so keep it in your migrations too (`flotila db connect` runs it by hand),
+or the next environment built from them lacks the index.
 
 Normalized statements have parameters (`$1`) instead of values; postgres 16
 and newer plan them with `GENERIC_PLAN`, older versions skip them. The
 statistics need **Query insights** on. The API is
-`GET /api/dbs/{id}/insights/indexes/advice` (deployer).
+`GET /api/dbs/{id}/insights/indexes/advice` (deployer) and
+`POST /api/dbs/{id}/insights/indexes/advice/create` (admin).
 
 ## MySQL and MariaDB insights
 

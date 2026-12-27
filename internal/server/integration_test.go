@@ -27623,8 +27623,17 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if v["statements"] != true || v["generic_plans"] != true {
 			t.Fatalf("advice %v", v)
 		}
-		if _, err := psql("CREATE INDEX orders_cs ON orders (status, customer_id)"); err != nil {
-			t.Fatal(err)
+		// Create (#897): the server builds the statement from the names.
+		create := "/api/dbs/" + id + "/insights/indexes/advice/create"
+		if e := root.must(422, "POST", create, map[string]any{"schema": "public", "table": "orders", "columns": []string{"nope"}}); !strings.Contains(fmt.Sprint(e), "nope") {
+			t.Fatalf("missing column: %v", e)
+		}
+		body := map[string]any{"schema": "public", "table": "orders", "columns": []string{"customer_id", "status"}}
+		if r := root.must(200, "POST", create, body); get(r, "status") != "created" || get(r, "index") != "orders_customer_id_status_idx" {
+			t.Fatalf("create: %v", r)
+		}
+		if r := root.must(200, "POST", create, body); get(r, "status") != "exists" {
+			t.Fatalf("again: %v", r)
 		}
 		advice(false)
 	})

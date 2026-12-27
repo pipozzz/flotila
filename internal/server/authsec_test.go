@@ -290,6 +290,7 @@ func TestSensitiveRouteRoles(t *testing.T) {
 		{"GET /api/apps/{name}/exec", "deployer", scopeExec},
 		{"GET /api/dbs/{name}/proxy", "deployer", scopeExec},
 		{"POST /api/dbs/{name}/query", "deployer", scopeDB},
+		{"POST /api/dbs/{name}/insights/indexes/advice/create", "admin", scopeDB},
 		{"POST /api/dbs/{name}/dumps", "deployer", scopeDB},
 		{"PUT /api/apps/{name}", "deployer", scopeDeploy},
 		{"POST /api/apps/{name}/hooks", "deployer", scopeDeploy},
