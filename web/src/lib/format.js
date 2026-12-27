@@ -59,6 +59,12 @@ export const dbKind = {
   redpanda: { env: 'KAFKA_BROKERS', label: 'Redpanda', short: 'Rp', color: '#e2401b', service: true, noBackup: 'Topics and messages are not backed up.' },
 }
 
+// isService: kinds that are not databases (s3, meilisearch, nats, rabbitmq,
+// qdrant, redpanda). They share the API's "databases" (/api/dbs), but the UI
+// names them "service" (#896); dbNoun picks the word for one record.
+export const isService = (kind) => !!dbKind[kind]?.service
+export const dbNoun = (kind) => (isService(kind) ? 'service' : 'database')
+
 // The default image tag and memory per kind (mirrors app.Kinds,
 // internal/app/db.go).
 export const dbDefaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 }, valkey: { version: '9.2-alpine', mem: 256 },

@@ -112,7 +112,7 @@
   {#each [
     { label: 'Healthy apps', value: healthyApps, of: fleet.apps.length, icon: 'box', tone: worst(fleet.apps.map(appHealth)) },
     { label: 'Running instances', value: running, of: desired, icon: 'layers', tone: instTone(running, desired) },
-    { label: 'Databases', value: fleet.dbs.filter((d) => dbHealth(d) === 'healthy').length, of: fleet.dbs.length, icon: 'db', tone: worst(fleet.dbs.map(dbHealth)) },
+    { label: 'Databases and services', value: fleet.dbs.filter((d) => dbHealth(d) === 'healthy').length, of: fleet.dbs.length, icon: 'db', tone: worst(fleet.dbs.map(dbHealth)) },
     { label: 'Projects', value: fleet.projects.length, of: null, icon: 'grid', sub: plural(fleet.projects.reduce((n, p) => n + p.environments.length, 0), 'environment') },
   ] as s, i}
     <div class="card animate-rise relative overflow-hidden p-4" style="animation-delay:{i * 50}ms">

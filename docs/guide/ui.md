@@ -917,7 +917,7 @@ answers the usual questions:
 - **Instances** per service, running out of desired;
 - **Last deploy**: when, who, and the commit and build or the image,
   linking to the **Deploys** tab;
-- **Databases** it is linked to, linking to each;
+- **Databases and services** it is linked to, linking to each;
 - **Env**: how many variables it has (its own and its services'),
   linking to **Settings**.
 

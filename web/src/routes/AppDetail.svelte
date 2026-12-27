@@ -778,7 +778,7 @@
             </section>
           {/if}
           <section aria-labelledby="h-db">
-            <h2 id="h-db" class="mb-3 text-[15px] font-semibold">Databases</h2>
+            <h2 id="h-db" class="mb-3 text-[15px] font-semibold">Databases and services</h2>
             <ul class="card divide-y divide-line overflow-hidden">
               {#each app?.databases ?? [] as l (l.db)}
                 {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}

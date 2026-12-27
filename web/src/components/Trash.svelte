@@ -10,7 +10,7 @@
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
   import { can, refresh } from '../lib/data.svelte.js'
-  import { ago } from '../lib/format.js'
+  import { ago, dbNoun, isService } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let { p, save } = $props() // save(trash_days, message)
@@ -38,7 +38,7 @@
   let busy = $state('')
   async function restore(e) {
     busy = e.id
-    try { await api.restoreTrash(project, e.id); toast(`${e.kind === 'db' ? 'Database' : 'App'} ${e.name} restored`); await Promise.all([load(), refresh()]) }
+    try { await api.restoreTrash(project, e.id); toast(`${e.kind === 'db' ? (isService(e.db_kind) ? 'Service' : 'Database') : 'App'} ${e.name} restored`); await Promise.all([load(), refresh()]) }
     catch (x) { toast(x.message, 'bad', 8000) } finally { busy = '' }
   }
   let del = $state(null)
@@ -102,10 +102,10 @@
 </section>
 
 <Modal bind:open={delOpen} title="Purge {del?.name ?? ''}?">
-  <p>The {del?.kind === 'db' ? 'database' : 'app'} is removed for good: its record, env, files and link variables. This cannot be undone.</p>
+  <p>The {del?.kind === 'db' ? dbNoun(del?.db_kind) : 'app'} is removed for good: its record, env, files and link variables. This cannot be undone.</p>
   <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">
     <input type="checkbox" bind:checked={withData} class="mt-0.5 size-4 accent-[var(--bad)]" />
-    <span>Also delete the data on volumes<span class="block text-[12px] text-faint">Unchecked, the data stays on its node and a new {del?.kind === 'db' ? 'database' : 'app'} with the same name picks it up again.</span></span>
+    <span>Also delete the data on volumes<span class="block text-[12px] text-faint">Unchecked, the data stays on its node and a new {del?.kind === 'db' ? dbNoun(del?.db_kind) : 'app'} with the same name picks it up again.</span></span>
   </label>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>

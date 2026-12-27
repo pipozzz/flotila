@@ -1251,7 +1251,7 @@
     }
     out.push(
       { key: 'cron', label: 'Cron jobs', where: 'Cron jobs', target: 'f-cronadd', keywords: 'cron schedule periodic job' },
-      { key: 'dbs', label: 'Databases and services', where: 'Databases', target: 'h-dbs', keywords: 'database link postgres redis DATABASE_URL' },
+      { key: 'dbs', label: 'Databases and services', where: 'Databases and services', target: 'h-dbs', keywords: 'database link postgres redis DATABASE_URL' },
       { key: 'env', label: 'Environment variables', where: 'Variables', target: 'h-env', keywords: 'env secrets variables' },
       { key: 'envg', label: 'Env groups', where: 'Variables', target: 'h-env', keywords: 'env group shared' },
       { key: 'backup', label: 'Backup', where: 'Backup', target: 'h-bk', keywords: 'backup restic' },
