@@ -20,7 +20,7 @@ import (
 )
 
 // Point-in-time recovery restores into a new database (never over the
-// running one); POST /api/dbs/{name}/switch then points the environment's
+// running one); POST /api/addons/{name}/switch then points the environment's
 // apps at it. See render/pitr.go for the jobs.
 
 var defaultW = &api.WriteOptions{Namespace: "default"}
@@ -66,7 +66,7 @@ func (s *Server) pitrWindow(id string) (*pitrWindow, int, error) {
 	return w, 200, nil
 }
 
-// getPITR: GET /api/dbs/{name}/pitr, the window a restore can target.
+// getPITR: GET /api/addons/{name}/pitr, the window a restore can target.
 func (s *Server) getPITR(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -89,7 +89,7 @@ type pitrReq struct {
 	TargetTime *time.Time `json:"target_time"` // omitted: as late as the archive goes
 }
 
-// createPITR: POST /api/dbs/{name}/pitr restores the database as it was at
+// createPITR: POST /api/addons/{name}/pitr restores the database as it was at
 // target_time into a new database of the same environment.
 func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 	src, ok := s.loadDB(w, r.PathValue("name"))
@@ -148,7 +148,7 @@ func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(win.bases) == 0 {
-		httpErr(w, 422, fmt.Errorf("no base backup of %s yet: run a backup (POST /api/dbs/%s/backups) or wait for the schedule", src.Name, src.ID))
+		httpErr(w, 422, fmt.Errorf("no base backup of %s yet: run a backup (POST /api/addons/%s/backups) or wait for the schedule", src.Name, src.ID))
 		return
 	}
 	base := win.bases[0]
@@ -199,7 +199,7 @@ func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("point-in-time restore started", "from", src.ID, "db", id, "base", base.ShortID, "target", target)
-	writeJSON(w, map[string]any{"db": id, "restore_id": d.Origin.RestoreID, "base": base.ID, "target_time": d.Origin.Time})
+	writeJSON(w, map[string]any{"addon": id, "restore_id": d.Origin.RestoreID, "base": base.ID, "target_time": d.Origin.Time})
 }
 
 // pitrStatus reads the restore job of d: queued | running | succeeded |
@@ -228,7 +228,7 @@ func (s *Server) pitrStatus(d *app.Database) (status string, al *api.AllocationL
 	return "queued", nil, false
 }
 
-// getOrigin: GET /api/dbs/{name}/origin, a restored database's origin and
+// getOrigin: GET /api/addons/{name}/origin, a restored database's origin and
 // the restore job's logs.
 func (s *Server) getOrigin(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -321,7 +321,7 @@ func (s *Server) removePITRJob(id string) error {
 	return s.store.PutVar("default", store.EnvPath(render.PITRJobID(id)), nil)
 }
 
-// backupDB: POST /api/dbs/{name}/backups runs the backup job now.
+// backupDB: POST /api/addons/{name}/backups runs the backup job now.
 func (s *Server) backupDB(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -346,7 +346,7 @@ type switchReq struct {
 	From string `json:"from"` // the database the apps use now
 }
 
-// switchDB: POST /api/dbs/{name}/switch points every app of the environment
+// switchDB: POST /api/addons/{name}/switch points every app of the environment
 // that uses the database "from" (links and ${{from.KEY}} references, in the
 // app's env and in the environment's env groups) at this one and redeploys
 // them. Switching back is the same call the other way round.

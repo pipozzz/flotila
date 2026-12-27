@@ -25,9 +25,9 @@ func TestProxy(t *testing.T) {
 		}
 		paths = append(paths, r.URL.RequestURI())
 		switch r.URL.Path {
-		case "/api/dbs/shop--prod--pg":
+		case "/api/addons/shop--prod--pg":
 			io.WriteString(w, `{"kind":"postgres"}`)
-		case "/api/dbs/shop--prod--pg/proxy":
+		case "/api/addons/shop--prod--pg/proxy":
 			c, err := up.Upgrade(w, r, nil)
 			if err != nil {
 				return
@@ -80,7 +80,7 @@ func TestProxy(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(paths, " "), "/api/dbs/shop--prod--pg/proxy?member=1") {
+	if !strings.Contains(strings.Join(paths, " "), "/api/addons/shop--prod--pg/proxy?member=1") {
 		t.Fatalf("paths %v", paths)
 	}
 	// An unknown target.
@@ -94,8 +94,8 @@ func TestProxy(t *testing.T) {
 // nested record.
 func TestProxyRedpandaPort(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/dbs/shop--prod--events" {
-			io.WriteString(w, `{"db":{"kind":"redpanda"}}`)
+		if r.URL.Path == "/api/addons/shop--prod--events" {
+			io.WriteString(w, `{"addon":{"kind":"redpanda"}}`)
 			return
 		}
 		w.WriteHeader(404)

@@ -1,7 +1,7 @@
 package server
 
 // Imports of external databases (app/dbimport.go): POST
-// /api/dbs/{id}/import with an external URL starts the import job
+// /api/addons/{id}/import with an external URL starts the import job
 // (render.ImportJob) that dumps the source with the database's own client
 // tools and loads the dump like a restore. The URL's password goes only
 // into the job's own variable (nomad/jobs/flotila-import-<db>), which is
@@ -51,7 +51,7 @@ type importReq struct {
 	SkipBackup bool `json:"skip_backup"`
 }
 
-// importView is GET /api/dbs/{name}/import.
+// importView is GET /api/addons/{name}/import.
 type importView struct {
 	Supported bool              `json:"supported"`
 	Kind      string            `json:"kind"`
@@ -60,7 +60,7 @@ type importView struct {
 	Runs      []store.ImportRun `json:"runs"`
 }
 
-// getImport: GET /api/dbs/{name}/import, the import in progress (with
+// getImport: GET /api/addons/{name}/import, the import in progress (with
 // its output so far) and the finished ones.
 func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -85,7 +85,7 @@ func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// postImport: POST /api/dbs/{name}/import starts an import; the loop
+// postImport: POST /api/addons/{name}/import starts an import; the loop
 // advances it (202).
 func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -184,10 +184,10 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	slog.Info("db import queued", "db", d.ID, "source", run.Source, "by", run.By)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"db": d.ID, "running": run})
+	json.NewEncoder(w).Encode(map[string]any{"addon": d.ID, "running": run})
 }
 
-// cancelImport: DELETE /api/dbs/{name}/import stops the running import.
+// cancelImport: DELETE /api/addons/{name}/import stops the running import.
 // A load already under way may have changed part of the data (postgres
 // loads in one transaction, which the stop rolls back).
 func (s *Server) cancelImport(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +209,7 @@ func (s *Server) cancelImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run := s.finishImport(d.ID, m.Running.ID, "cancelled", "cancelled by "+who(r).Name)
-	writeJSON(w, map[string]any{"db": d.ID, "run": run})
+	writeJSON(w, map[string]any{"addon": d.ID, "run": run})
 }
 
 // finishImport ends the running import id (if it still runs) and removes

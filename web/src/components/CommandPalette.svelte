@@ -91,7 +91,7 @@
 
   const types = {
     app: { group: 'Apps', icon: 'box' },
-    database: { group: 'Databases and services', icon: 'db' },
+    addon: { group: 'Add-ons', icon: 'db' },
     project: { group: 'Projects', icon: 'grid' },
     environment: { group: 'Environments', icon: 'layers' },
     service: { group: 'Services', icon: 'cpu' },
@@ -107,7 +107,7 @@
   // An entity (a search result or a recent one) as a palette item.
   function entity(r, group) {
     const t = types[r.type] ?? { group: 'Results', icon: 'search' }
-    const a = r.type === 'app' && appOf(r.id), d = r.type === 'database' && dbOf(r.id)
+    const a = r.type === 'app' && appOf(r.id), d = r.type === 'addon' && dbOf(r.id)
     return { group: group ?? t.group, icon: t.icon, title: r.title, sub: r.subtitle, entity: r,
       health: a ? appHealth(a) : d ? dbHealth(d) : undefined, run: () => { remember(r); go(r.url) } }
   }
@@ -170,7 +170,7 @@
         out.push({ group: 'Quick actions', icon: 'terminal', title: `Shell: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.app(r.id, 'shell')) } })
       }
     }
-    for (const r of results.filter((x) => x.type === 'database').slice(0, 2))
+    for (const r of results.filter((x) => x.type === 'addon').slice(0, 2))
       if (consoleKinds.includes(dbOf(r.id)?.kind) && can.deploy(r.id))
         out.push({ group: 'Quick actions', icon: 'code', title: `SQL console: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.db(r.id, 'console')) } })
     return out
@@ -286,14 +286,14 @@
     } else if (ctx.kind === 'db') {
       const d = ctx.db, id = ctx.id, name = d?.name ?? path(id), kind = d?.kind, group = `This ${dbNoun(kind)}: ${name}`
       const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
-      pin(group, 'database', id, name, dbNoun(kind))
+      pin(group, 'addon', id, name, dbNoun(kind))
       const copy = (cmd, what) => async () => {
         try { await navigator.clipboard.writeText(cmd); toast(`${what} copied`) } catch { toast('Copying is not allowed here', 'bad') }
       }
       const tunnel = `flotila proxy ${path(id)}`
       it('copy', 'Copy the connection command', copy(tunnel, 'Command'), `${tunnel}: a local port tunnelled to it`)
       if (['postgres', 'mysql', 'mariadb'].includes(kind)) {
-        const c = `flotila db connect ${path(id)}`
+        const c = `flotila addon connect ${path(id)}`
         it('copy', 'Copy the command for a temporary login', copy(c, 'Command'), `${c}: your own user for a while`)
       }
       if (consoleKinds.includes(kind) && can.deploy(id)) it('code', 'SQL console', () => go(href.db(id, 'console')))
@@ -314,7 +314,7 @@
           const group = ctx.kind === 'env' ? `This environment: ${ctx.project} / ${e}` : `This project: ${ctx.project}`
           const where = ctx.kind === 'env' ? 'here' : `in ${e}`
           out.push({ group, icon: 'plus', title: `New app ${where}`, run: () => go(href.newApp(ctx.project, e)) })
-          out.push({ group, icon: 'db', title: `New database or service ${where}`, run: () => go(href.newDB(ctx.project, e)) })
+          out.push({ group, icon: 'db', title: `New add-on ${where}`, run: () => go(href.newDB(ctx.project, e)) })
           out.push({ group, icon: 'template', title: `From a template ${where}`, run: () => go(href.fromTemplate(ctx.project, e)) })
         }
       if (ctx.kind === 'env' && can.admin(ctx.project)) out.push({ group: `This environment: ${ctx.project} / ${ctx.env}`, icon: 'settings', title: 'Project settings', run: () => go(href.project(ctx.project)) })
@@ -358,7 +358,7 @@
       for (const e of p.environments)
         if (can.deploy(p.name)) {
           out.push({ group: 'Create', icon: 'plus', title: `New app in ${p.name} / ${e}`, run: () => go(href.newApp(p.name, e)) })
-          out.push({ group: 'Create', icon: 'db', title: `New database or service in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
+          out.push({ group: 'Create', icon: 'db', title: `New add-on in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
           out.push({ group: 'Create', icon: 'upload', title: `Import docker-compose into ${p.name} / ${e}`, run: () => go(href.importCompose(p.name, e)) })
         }
     out.push(
@@ -387,7 +387,7 @@
       for (const e of p.environments)
         out.push({ type: 'environment', id: `${p.name}/${e}`, title: `${p.name} / ${e}`, subtitle: 'environment', url: href.env(p.name, e) })
     for (const a of fleet.apps) out.push({ type: 'app', id: a.id, title: a.name, subtitle: `${a.project} / ${a.environment}`, url: href.app(a.id) })
-    for (const d of fleet.dbs) out.push({ type: 'database', id: d.id, title: d.name, subtitle: `${dbKind[d.kind]?.label ?? d.kind} · ${d.project} / ${d.environment}`, url: href.db(d.id) })
+    for (const d of fleet.dbs) out.push({ type: 'addon', id: d.id, title: d.name, subtitle: `${dbKind[d.kind]?.label ?? d.kind} · ${d.project} / ${d.environment}`, url: href.db(d.id) })
     return out.map((r) => ({ r, s: score(r.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 20).map((x) => x.r)
   }
 

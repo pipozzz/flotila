@@ -107,7 +107,7 @@ func cmdEnvDiff(args []string) error {
 	}
 	var out struct {
 		Apps      []cmpItem      `json:"apps"`
-		Databases []cmpItem      `json:"databases"`
+		Databases []cmpItem      `json:"addons"`
 		Summary   map[string]int `json:"summary"`
 	}
 	if err := c.getJSON(path, &out); err != nil {

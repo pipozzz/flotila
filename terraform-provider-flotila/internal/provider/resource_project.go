@@ -38,7 +38,7 @@ type previewsModel struct {
 }
 
 type previewDataModel struct {
-	DB      types.String `tfsdk:"db"`
+	DB      types.String `tfsdk:"addon"`
 	Mode    types.String `tfsdk:"mode"`
 	MaxAge  types.String `tfsdk:"max_age"`
 	App     types.String `tfsdk:"app"`
@@ -47,7 +47,7 @@ type previewDataModel struct {
 }
 
 type apiPreviewData struct {
-	DB      string   `json:"db,omitempty"`
+	DB      string   `json:"addon,omitempty"`
 	Mode    string   `json:"mode"`
 	MaxAge  string   `json:"max_age,omitempty"`
 	App     string   `json:"app,omitempty"`
@@ -201,7 +201,7 @@ type quotaModel struct {
 	CPU       types.Int64 `tfsdk:"cpu"`
 	MemoryMB  types.Int64 `tfsdk:"memory_mb"`
 	Apps      types.Int64 `tfsdk:"apps"`
-	Databases types.Int64 `tfsdk:"databases"`
+	Databases types.Int64 `tfsdk:"addons"`
 	Volumes   types.Int64 `tfsdk:"volumes"`
 	VolumeGB  types.Int64 `tfsdk:"volume_gb"`
 	GPUs      types.Int64 `tfsdk:"gpus"`
@@ -211,7 +211,7 @@ type apiQuota struct {
 	CPU       int64 `json:"cpu,omitempty"`
 	MemoryMB  int64 `json:"memory_mb,omitempty"`
 	Apps      int64 `json:"apps,omitempty"`
-	Databases int64 `json:"databases,omitempty"`
+	Databases int64 `json:"addons,omitempty"`
 	Volumes   int64 `json:"volumes,omitempty"`
 	VolumeGB  int64 `json:"volume_gb,omitempty"`
 	GPUs      int64 `json:"gpus,omitempty"`
@@ -420,7 +420,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max_branches": schema.Int64Attribute{Optional: true, Computed: true, Description: "Branch previews at most (default 5 when branches is set)."},
 					"data": schema.ListNestedAttribute{Optional: true, Description: "What a preview's databases (and apps' volumes) start with; without an entry they start empty.",
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-							"db":            schema.StringAttribute{Optional: true, Description: "The database's name in the source environment (not for mode volumes)."},
+							"addon":         schema.StringAttribute{Optional: true, Description: "The add-on's name in the source environment (not for mode volumes)."},
 							"mode":          schema.StringAttribute{Required: true, Description: "empty, backup (the source's newest backup restored), seed (command run by app) or volumes (app's newest volume backups restored into its copy's volumes before its services start)."},
 							"max_age":       schema.StringAttribute{Optional: true, Description: "backup, volumes: the newest backup is at most this old, e.g. 36h or 7d (default 7d)."},
 							"app":           schema.StringAttribute{Optional: true, Description: "seed: the app (name) whose preview copy runs the command; volumes: the app whose volumes are copied."},
@@ -535,7 +535,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"cpu":       schema.Int64Attribute{Optional: true, Description: "CPU in MHz: every instance of every service (an autoscaled one at its max) plus every database."},
 					"memory_mb": schema.Int64Attribute{Optional: true, Description: "Memory in MB, counted like cpu."},
 					"apps":      schema.Int64Attribute{Optional: true, Description: "Apps in all environments, previews included."},
-					"databases": schema.Int64Attribute{Optional: true, Description: "Databases in all environments, previews included."},
+					"addons":    schema.Int64Attribute{Optional: true, Description: "Add-ons in all environments, previews included."},
 					"volumes":   schema.Int64Attribute{Optional: true, Description: "Service volumes and one per database, counted."},
 					"volume_gb": schema.Int64Attribute{Optional: true, Description: "The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running."},
 					"gpus":      schema.Int64Attribute{Optional: true, Description: "GPUs the services ask for: each instance's gpu.count, counted like cpu."},
@@ -710,7 +710,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	}
 	if q := m.Quota; q != nil {
 		b["quota"] = map[string]int64{"cpu": q.CPU.ValueInt64(), "memory_mb": q.MemoryMB.ValueInt64(), "apps": q.Apps.ValueInt64(),
-			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64(), "gpus": q.GPUs.ValueInt64()} // all 0: removes it
+			"addons": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64(), "gpus": q.GPUs.ValueInt64()} // all 0: removes it
 	}
 	if !m.TrashDays.IsNull() && !m.TrashDays.IsUnknown() {
 		b["trash_days"] = m.TrashDays.ValueInt64()

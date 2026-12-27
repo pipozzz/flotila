@@ -30,7 +30,7 @@ const (
 	myStatementTop = 20
 )
 
-// myInsightsView is GET /api/dbs/{name}/insights for mysql and mariadb.
+// myInsightsView is GET /api/addons/{name}/insights for mysql and mariadb.
 type myInsightsView struct {
 	Kind string `json:"kind"` // mysql or mariadb
 	// Enabled: the database's setting; PerformanceSchema: the running

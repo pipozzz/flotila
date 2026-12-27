@@ -32,7 +32,7 @@ func TestReauthRoutes(t *testing.T) {
 			t.Errorf("reauthRoutes names %q, which is no route behind need()", p)
 		}
 	}
-	for _, p := range []string{"POST /api/me/tokens", "PUT /api/hardening", "GET /api/dbs/{name}/credentials", "DELETE /api/projects/{project}"} {
+	for _, p := range []string{"POST /api/me/tokens", "PUT /api/hardening", "GET /api/addons/{name}/credentials", "DELETE /api/projects/{project}"} {
 		if _, ok := reauthRoutes[p]; !ok {
 			t.Errorf("%s is not a sensitive route", p)
 		}
@@ -43,7 +43,7 @@ func TestReauthRoutes(t *testing.T) {
 	}{
 		{"DELETE /api/apps/{name}", "/api/apps/x", false},
 		{"DELETE /api/apps/{name}", "/api/apps/x?purge=true", true},
-		{"DELETE /api/dbs/{name}", "/api/dbs/x?purge_data=true", true},
+		{"DELETE /api/addons/{name}", "/api/addons/x?purge_data=true", true},
 		{"POST /api/me/tokens", "/api/me/tokens", true},
 		{"GET /api/me", "/api/me", false},
 	} {

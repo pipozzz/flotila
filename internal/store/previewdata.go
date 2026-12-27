@@ -16,7 +16,7 @@ const previewDataPrefix = "flotila/preview-data/"
 // control plane waits for the database to be healthy, then restores the
 // source's latest backup or starts the seed run, and follows it.
 type PreviewData struct {
-	DB     string `json:"db"`     // the preview database's ID
+	DB     string `json:"addon"`  // the preview database's ID
 	Source string `json:"source"` // the source environment's database ID
 	Mode   string `json:"mode"`   // backup | seed
 	// Status: waiting (for the database, or the seed app's image),
@@ -70,7 +70,7 @@ func (s *Store) GetPreviewData(db string) (*PreviewData, error) {
 	if err := json.Unmarshal([]byte(v.Items["state"]), &out); err != nil {
 		return nil, fmt.Errorf("decode preview data %s: %w", db, err)
 	}
-	out.Index = v.ModifyIndex
+	out.DB, out.Index = db, v.ModifyIndex
 	return &out, nil
 }
 

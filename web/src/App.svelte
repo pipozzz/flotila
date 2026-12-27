@@ -174,7 +174,7 @@
     untrack(() => {
       if (c.name === 'app' || c.name === 'db') {
         const x = (c.name === 'app' ? fleet.apps : fleet.dbs).find((a) => a.id === c.id)
-        if (x) remember({ type: c.name === 'app' ? 'app' : 'database', id: x.id, title: x.name, subtitle: `${x.project}/${x.environment}`, url: c.name === 'app' ? href.app(x.id) : href.db(x.id) })
+        if (x) remember({ type: c.name === 'app' ? 'app' : 'addon', id: x.id, title: x.name, subtitle: `${x.project}/${x.environment}`, url: c.name === 'app' ? href.app(x.id) : href.db(x.id) })
       } else if (c.name === 'env' && c.env && fleet.projects.some((p) => p.name === c.project && p.environments.includes(c.env))) {
         remember({ type: 'environment', id: `${c.project}/${c.env}`, title: c.env, subtitle: c.project, url: href.env(c.project, c.env) })
       }
@@ -185,12 +185,12 @@
   function pinGone(p) {
     if (!fleet.loaded) return false
     if (p.type === 'app') return !fleet.apps.some((a) => a.id === p.id)
-    if (p.type === 'database') return !fleet.dbs.some((d) => d.id === p.id)
+    if (p.type === 'addon') return !fleet.dbs.some((d) => d.id === p.id)
     if (p.type === 'project') return !fleet.projects.some((x) => x.name === p.id)
     if (p.type === 'environment') { const [a, b] = p.id.split('/'); return !fleet.projects.some((x) => x.name === a && x.environments.includes(b)) }
     return false
   }
-  const pinHealth = (p) => p.type === 'app' ? fleet.apps.find((a) => a.id === p.id) : p.type === 'database' ? fleet.dbs.find((d) => d.id === p.id) : null
+  const pinHealth = (p) => p.type === 'app' ? fleet.apps.find((a) => a.id === p.id) : p.type === 'addon' ? fleet.dbs.find((d) => d.id === p.id) : null
   // The page open now as the URL a pin or a recent item has.
   const hereURL = $derived(cur.name === 'app' ? href.app(cur.id) : cur.name === 'db' ? href.db(cur.id)
     : cur.name === 'env' ? href.env(cur.project, cur.env ?? envOf(cur.project)) : cur.name === 'dashboards' && cur.id ? href.dashboards(cur.project, cur.id) : '')

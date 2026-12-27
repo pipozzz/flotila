@@ -62,6 +62,7 @@ type undoPlan struct {
 func specDoc(spec json.RawMessage) map[string]any {
 	m := map[string]any{}
 	json.Unmarshal(spec, &m)
+	app.UpgradeAppMap(m) // records from before the add-on rename
 	for _, k := range undoKept {
 		delete(m, k)
 	}

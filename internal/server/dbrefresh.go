@@ -2,7 +2,7 @@ package server
 
 // Database refresh (app/dbrefresh.go): a database's "refresh" names
 // another database of the project; on its schedule, or on demand (POST
-// /api/dbs/{id}/refresh), a loop restores the source's latest backup into
+// /api/addons/{id}/refresh), a loop restores the source's latest backup into
 // it with the normal restore job, the way preview data fills a preview
 // (previewdata.go). The run lives in flotila/db-refresh/<db>: waiting
 // (the source's newest backup, the database healthy, the linked apps
@@ -109,7 +109,7 @@ func newRefreshRun(d *app.Database, by string, now time.Time) *store.RefreshRun 
 		Status: "waiting", Started: now}
 }
 
-// refreshView is GET /api/dbs/{name}/refresh.
+// refreshView is GET /api/addons/{name}/refresh.
 type refreshView struct {
 	Refresh   *app.DBRefresh     `json:"refresh"`
 	Next      time.Time          `json:"next,omitzero"`
@@ -118,7 +118,7 @@ type refreshView struct {
 	Runs      []store.RefreshRun `json:"runs"`
 }
 
-// getRefresh: GET /api/dbs/{name}/refresh, the setting, the next
+// getRefresh: GET /api/addons/{name}/refresh, the setting, the next
 // scheduled run and the runs.
 func (s *Server) getRefresh(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -134,7 +134,7 @@ func (s *Server) getRefresh(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// postRefresh: POST /api/dbs/{name}/refresh starts a refresh now; the
+// postRefresh: POST /api/addons/{name}/refresh starts a refresh now; the
 // loop advances it (202).
 func (s *Server) postRefresh(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -171,7 +171,7 @@ func (s *Server) postRefresh(w http.ResponseWriter, r *http.Request) {
 	slog.Info("db refresh queued", "db", d.ID, "from", run.Source, "by", run.By)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"db": d.ID, "running": run})
+	json.NewEncoder(w).Encode(map[string]any{"addon": d.ID, "running": run})
 }
 
 // DBRefresh runs the schedules and advances the refreshes until ctx ends.

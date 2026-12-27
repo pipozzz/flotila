@@ -264,7 +264,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/security", s.need(V, s.getProjectSecurity))          // the project's apps by security score, lowest first
 	mux.HandleFunc("DELETE /api/apps/{name}/security/secret-leaks", s.need(D, s.dismissSecretLeaks)) // dismiss the secret_output finding (keys the app printed)
 	mux.HandleFunc("GET /api/apps/{name}/volumes", s.need(V, s.getAppVolumes))
-	mux.HandleFunc("GET /api/dbs/{name}/volumes", s.need(V, s.getDBVolumes))
+	mux.HandleFunc("GET /api/addons/{name}/volumes", s.need(V, s.getDBVolumes))
 	mux.HandleFunc("GET /api/volumes", s.need(A, s.listVolumes))
 	mux.HandleFunc("POST /api/volumes/measure", s.need(A, s.measureVolumes))
 	mux.HandleFunc("POST /api/apps/{name}/scan", s.need(D, s.scanApp))
@@ -756,9 +756,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/notes", s.need(V, s.getNote))
 	mux.HandleFunc("PUT /api/apps/{name}/notes", s.need(D, s.putNote))
 	mux.HandleFunc("GET /api/apps/{name}/notes/versions/{version}", s.need(V, s.getNoteVersion))
-	mux.HandleFunc("GET /api/dbs/{name}/notes", s.need(V, s.getNote))
-	mux.HandleFunc("PUT /api/dbs/{name}/notes", s.need(D, s.putNote))
-	mux.HandleFunc("GET /api/dbs/{name}/notes/versions/{version}", s.need(V, s.getNoteVersion))
+	mux.HandleFunc("GET /api/addons/{name}/notes", s.need(V, s.getNote))
+	mux.HandleFunc("PUT /api/addons/{name}/notes", s.need(D, s.putNote))
+	mux.HandleFunc("GET /api/addons/{name}/notes/versions/{version}", s.need(V, s.getNoteVersion))
 	mux.HandleFunc("GET /api/apps/{name}/env/ages", s.need(V, s.envAges))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
@@ -780,39 +780,39 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/rightsizing", s.need(V, s.projectRightsizing))
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
 	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
-	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))
+	mux.HandleFunc("GET /api/addons/{name}/exec", s.need(A, s.exec))
 	mux.HandleFunc("GET /api/apps/{name}/session-access", s.need(D, s.sessionAccess)) // what a terminal, file copy or proxy here needs: reason, approval; the caller's grant
-	mux.HandleFunc("GET /api/dbs/{name}/session-access", s.need(D, s.sessionAccess))
+	mux.HandleFunc("GET /api/addons/{name}/session-access", s.need(D, s.sessionAccess))
 	mux.HandleFunc("GET /api/apps/{name}/files", s.need(D, s.downloadFiles))
 	mux.HandleFunc("PUT /api/apps/{name}/files", s.need(D, s.uploadFiles))
 	mux.HandleFunc("GET /api/apps/{name}/files/stat", s.need(D, s.statFiles))
-	mux.HandleFunc("GET /api/dbs/{name}/files", s.need(A, s.downloadFiles))
-	mux.HandleFunc("PUT /api/dbs/{name}/files", s.need(A, s.uploadFiles))
-	mux.HandleFunc("GET /api/dbs/{name}/files/stat", s.need(A, s.statFiles))
+	mux.HandleFunc("GET /api/addons/{name}/files", s.need(A, s.downloadFiles))
+	mux.HandleFunc("PUT /api/addons/{name}/files", s.need(A, s.uploadFiles))
+	mux.HandleFunc("GET /api/addons/{name}/files/stat", s.need(A, s.statFiles))
 	mux.HandleFunc("GET /api/recordings", s.need(A, s.listRecordings))
 	mux.HandleFunc("GET /api/recordings/settings", s.need(A, s.getRecordingSettings))
 	mux.HandleFunc("PUT /api/recordings/settings", s.need(A, s.putRecordingSettings))
 	mux.HandleFunc("GET /api/recordings/{id}", s.need(A, s.getRecording))
-	mux.HandleFunc("GET /api/dbs/{name}/users", s.need(V, s.getDBUsers))
-	mux.HandleFunc("POST /api/dbs/{name}/users", s.need(A, s.createDBUser))
-	mux.HandleFunc("POST /api/dbs/{name}/users/{user}/rotate", s.need(A, s.rotateDBUser))
-	mux.HandleFunc("DELETE /api/dbs/{name}/users/{user}", s.need(A, s.deleteDBUser))
-	mux.HandleFunc("GET /api/dbs/{name}/proxy", s.need(D, s.proxy))
+	mux.HandleFunc("GET /api/addons/{name}/users", s.need(V, s.getDBUsers))
+	mux.HandleFunc("POST /api/addons/{name}/users", s.need(A, s.createDBUser))
+	mux.HandleFunc("POST /api/addons/{name}/users/{user}/rotate", s.need(A, s.rotateDBUser))
+	mux.HandleFunc("DELETE /api/addons/{name}/users/{user}", s.need(A, s.deleteDBUser))
+	mux.HandleFunc("GET /api/addons/{name}/proxy", s.need(D, s.proxy))
 	mux.HandleFunc("GET /api/apps/{name}/proxy", s.need(D, s.proxy))
-	mux.HandleFunc("GET /api/dbs/{name}/logs", s.need(V, s.logs))
-	mux.HandleFunc("GET /api/dbs/{name}/metrics", s.need(V, s.metrics))
-	mux.HandleFunc("GET /api/dbs/{name}/metrics/history", s.need(V, s.dbHistory))
-	mux.HandleFunc("GET /api/dbs/{name}/markers", s.need(V, s.dbMarkers)) // changes, updates, failovers in a chart's window
-	mux.HandleFunc("GET /api/dbs", s.need(V, s.listDBs))
-	mux.HandleFunc("GET /api/dbs/{name}", s.need(V, s.getDB))
-	mux.HandleFunc("PUT /api/dbs/{name}", s.need(D, s.gate("db.put", s.putDB)))
-	mux.HandleFunc("DELETE /api/dbs/{name}", s.need(A, s.deleteDB))
-	mux.HandleFunc("GET /api/dbs/{name}/status", s.need(V, s.status))
-	mux.HandleFunc("GET /api/dbs/{name}/deployment", s.need(V, s.deployment))
-	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.need(D, s.dbCredentials))
-	mux.HandleFunc("GET /api/dbs/{name}/temp-credentials", s.need(D, s.listTempCredentials))
-	mux.HandleFunc("POST /api/dbs/{name}/temp-credentials", s.need(D, s.createTempCredential))
-	mux.HandleFunc("DELETE /api/dbs/{name}/temp-credentials/{user}", s.need(D, s.revokeTempCredential))
+	mux.HandleFunc("GET /api/addons/{name}/logs", s.need(V, s.logs))
+	mux.HandleFunc("GET /api/addons/{name}/metrics", s.need(V, s.metrics))
+	mux.HandleFunc("GET /api/addons/{name}/metrics/history", s.need(V, s.dbHistory))
+	mux.HandleFunc("GET /api/addons/{name}/markers", s.need(V, s.dbMarkers)) // changes, updates, failovers in a chart's window
+	mux.HandleFunc("GET /api/addons", s.need(V, s.listDBs))
+	mux.HandleFunc("GET /api/addons/{name}", s.need(V, s.getDB))
+	mux.HandleFunc("PUT /api/addons/{name}", s.need(D, s.gate("db.put", s.putDB)))
+	mux.HandleFunc("DELETE /api/addons/{name}", s.need(A, s.deleteDB))
+	mux.HandleFunc("GET /api/addons/{name}/status", s.need(V, s.status))
+	mux.HandleFunc("GET /api/addons/{name}/deployment", s.need(V, s.deployment))
+	mux.HandleFunc("GET /api/addons/{name}/credentials", s.need(D, s.dbCredentials))
+	mux.HandleFunc("GET /api/addons/{name}/temp-credentials", s.need(D, s.listTempCredentials))
+	mux.HandleFunc("POST /api/addons/{name}/temp-credentials", s.need(D, s.createTempCredential))
+	mux.HandleFunc("DELETE /api/addons/{name}/temp-credentials/{user}", s.need(D, s.revokeTempCredential))
 	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
 	mux.HandleFunc("POST /api/apps/{name}/backups", s.need(D, s.idempotent(s.backupApp)))
 	mux.HandleFunc("GET /api/apps/{name}/backups/pins", s.need(D, s.getPins))
@@ -821,73 +821,73 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/apps/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
 	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.idempotent(s.restoreApp)))
 	mux.HandleFunc("GET /api/apps/{name}/restore", s.need(V, s.getRestore))
-	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
-	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.idempotent(s.restoreDB)))
-	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
-	mux.HandleFunc("GET /api/dbs/{name}/preview-data", s.need(V, s.getPreviewData))
+	mux.HandleFunc("GET /api/addons/{name}/backups", s.need(D, s.listBackups))
+	mux.HandleFunc("POST /api/addons/{name}/restore", s.need(A, s.idempotent(s.restoreDB)))
+	mux.HandleFunc("GET /api/addons/{name}/restore", s.need(V, s.getRestore))
+	mux.HandleFunc("GET /api/addons/{name}/preview-data", s.need(V, s.getPreviewData))
 	mux.HandleFunc("GET /api/apps/{name}/preview-data", s.need(V, s.getAppPreviewData))
-	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.idempotent(s.backupDB)))
-	mux.HandleFunc("GET /api/dbs/{name}/backups/pins", s.need(D, s.getPins))
-	mux.HandleFunc("GET /api/dbs/{name}/backups/status", s.need(V, s.getBackupStatus)) // last run and success, next run, retention, repository set (no restic)
-	mux.HandleFunc("GET /api/dbs/{name}/backups/stats", s.need(V, s.getDBBackupStats)) // size, files and duration per run, anomalies (backupstats.go)
-	mux.HandleFunc("GET /api/dbs/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
-	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
-	mux.HandleFunc("DELETE /api/dbs/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
-	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB))                      // SQL console; writes: admin
-	mux.HandleFunc("GET /api/dbs/{name}/queries", s.need(V, s.listSavedQueries))            // saved queries + the built-in library
-	mux.HandleFunc("POST /api/dbs/{name}/queries", s.need(D, s.saveSavedQuery))             // save (own or shared); one that writes: admin
-	mux.HandleFunc("DELETE /api/dbs/{name}/queries/{query}", s.need(D, s.deleteSavedQuery)) // delete a saved query
-	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
-	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
+	mux.HandleFunc("POST /api/addons/{name}/backups", s.need(D, s.idempotent(s.backupDB)))
+	mux.HandleFunc("GET /api/addons/{name}/backups/pins", s.need(D, s.getPins))
+	mux.HandleFunc("GET /api/addons/{name}/backups/status", s.need(V, s.getBackupStatus)) // last run and success, next run, retention, repository set (no restic)
+	mux.HandleFunc("GET /api/addons/{name}/backups/stats", s.need(V, s.getDBBackupStats)) // size, files and duration per run, anomalies (backupstats.go)
+	mux.HandleFunc("GET /api/addons/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
+	mux.HandleFunc("POST /api/addons/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
+	mux.HandleFunc("DELETE /api/addons/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
+	mux.HandleFunc("POST /api/addons/{name}/query", s.need(D, s.queryDB))                      // SQL console; writes: admin
+	mux.HandleFunc("GET /api/addons/{name}/queries", s.need(V, s.listSavedQueries))            // saved queries + the built-in library
+	mux.HandleFunc("POST /api/addons/{name}/queries", s.need(D, s.saveSavedQuery))             // save (own or shared); one that writes: admin
+	mux.HandleFunc("DELETE /api/addons/{name}/queries/{query}", s.need(D, s.deleteSavedQuery)) // delete a saved query
+	mux.HandleFunc("POST /api/addons/{name}/masking/check", s.need(D, s.checkMasking))
+	mux.HandleFunc("GET /api/addons/{name}/drills", s.need(V, s.getDrills))
 	mux.HandleFunc("GET /api/apps/{name}/drills", s.need(V, s.getAppDrills)) // volume backups' restore drills
 	mux.HandleFunc("POST /api/apps/{name}/drills", s.need(D, s.runAppDrill)) // start a volume restore drill now
-	mux.HandleFunc("GET /api/dbs/{name}/refresh", s.need(V, s.getRefresh))
-	mux.HandleFunc("POST /api/dbs/{name}/refresh", s.need(A, s.postRefresh))   // restore the refresh source's latest backup now
-	mux.HandleFunc("GET /api/dbs/{name}/import", s.need(V, s.getImport))       // the import in progress and the last ones
-	mux.HandleFunc("POST /api/dbs/{name}/import", s.need(A, s.postImport))     // fill the database from an external one by URL
-	mux.HandleFunc("DELETE /api/dbs/{name}/import", s.need(A, s.cancelImport)) // stop the running import
-	mux.HandleFunc("GET /api/dbs/{name}/update", s.need(V, s.getDBUpdate))
-	mux.HandleFunc("POST /api/dbs/{name}/update", s.need(D, s.postDBUpdate)) // minor version update now
-	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))
-	mux.HandleFunc("GET /api/dbs/{name}/pitr", s.need(D, s.getPITR))
-	mux.HandleFunc("POST /api/dbs/{name}/pitr", s.need(A, s.createPITR))
-	mux.HandleFunc("GET /api/dbs/{name}/origin", s.need(V, s.getOrigin))
-	mux.HandleFunc("POST /api/dbs/{name}/switch", s.need(D, s.switchDB))
-	mux.HandleFunc("POST /api/dbs/{name}/upgrade", s.need(A, s.upgradeDB))
-	mux.HandleFunc("GET /api/dbs/{name}/upgrade", s.need(V, s.getDBUpgrade))
-	mux.HandleFunc("GET /api/dbs/{name}/members", s.need(V, s.getDBMembers))
-	mux.HandleFunc("GET /api/dbs/{name}/health", s.need(V, s.getDBHealth)) // connections, the longest transaction, replica lag; thresholds and alerts
-	mux.HandleFunc("GET /api/dbs/{name}/rotation", s.need(V, s.getRotation))
-	mux.HandleFunc("POST /api/dbs/{name}/rotate", s.need(D, s.rotateDBPassword))
-	mux.HandleFunc("GET /api/dbs/{name}/buckets", s.need(D, s.listBuckets))
-	mux.HandleFunc("GET /api/dbs/{name}/objects", s.need(D, s.listObjects))
-	mux.HandleFunc("GET /api/dbs/{name}/objects/usage", s.need(D, s.objectsUsage))
-	mux.HandleFunc("GET /api/dbs/{name}/object", s.need(D, s.getObject))
-	mux.HandleFunc("PUT /api/dbs/{name}/object", s.need(D, s.putObject))
-	mux.HandleFunc("DELETE /api/dbs/{name}/object", s.need(D, s.deleteObject))
-	mux.HandleFunc("GET /api/dbs/{name}/dumps", s.need(D, s.listDumps))
-	mux.HandleFunc("POST /api/dbs/{name}/dumps", s.need(D, s.idempotent(s.createDump)))
-	mux.HandleFunc("POST /api/dbs/{name}/dumps/{id}/link", s.need(D, s.dumpLink))
-	mux.HandleFunc("DELETE /api/dbs/{name}/dumps/{id}", s.need(D, s.deleteDump))
-	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
-	mux.HandleFunc("GET /api/dbs/{name}/schema", s.need(D, s.getDBSchema))
-	mux.HandleFunc("GET /api/dbs/{name}/schema/table", s.need(D, s.getDBSchemaTable))
-	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
-	mux.HandleFunc("GET /api/dbs/{name}/insights/indexes/advice", s.need(D, s.getIndexAdvice))             // postgres: missing indexes from the heaviest statements' plans
-	mux.HandleFunc("POST /api/dbs/{name}/insights/indexes/advice/create", s.need(A, s.createAdvisedIndex)) // CREATE INDEX CONCURRENTLY of a suggestion, built by the server
-	mux.HandleFunc("GET /api/dbs/{name}/insights/keys", s.need(D, s.redisBigKeys))
-	mux.HandleFunc("GET /api/dbs/{name}/insights/keys/browse", s.need(D, s.redisBrowseKeys))
-	mux.HandleFunc("GET /api/dbs/{name}/insights/key", s.need(D, s.redisGetKey))
-	mux.HandleFunc("POST /api/dbs/{name}/insights/key", s.need(A, s.redisWriteKey)) // TTL, persist, delete
-	mux.HandleFunc("POST /api/dbs/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))
-	mux.HandleFunc("GET /api/dbs/{name}/maintenance", s.need(D, s.getMaintenance))
-	mux.HandleFunc("POST /api/dbs/{name}/maintenance", s.need(A, s.postMaintenance)) // VACUUM, ANALYZE, REINDEX in the background
-	mux.HandleFunc("GET /api/dbs/{name}/params", s.need(D, s.getDBParams))
-	mux.HandleFunc("GET /api/db-params/{kind}", s.need(V, s.getParamDefs))
-	mux.HandleFunc("GET /api/dbs/{name}/extensions", s.need(D, s.getPGExtensions))
-	mux.HandleFunc("DELETE /api/dbs/{name}/extensions/{ext}", s.need(A, s.dropPGExtension))
-	mux.HandleFunc("POST /api/dbs/{name}/promote", s.need(A, s.promoteDB))
-	mux.HandleFunc("POST /api/dbs/{name}/resync", s.need(A, s.resyncDB))
+	mux.HandleFunc("GET /api/addons/{name}/refresh", s.need(V, s.getRefresh))
+	mux.HandleFunc("POST /api/addons/{name}/refresh", s.need(A, s.postRefresh))   // restore the refresh source's latest backup now
+	mux.HandleFunc("GET /api/addons/{name}/import", s.need(V, s.getImport))       // the import in progress and the last ones
+	mux.HandleFunc("POST /api/addons/{name}/import", s.need(A, s.postImport))     // fill the database from an external one by URL
+	mux.HandleFunc("DELETE /api/addons/{name}/import", s.need(A, s.cancelImport)) // stop the running import
+	mux.HandleFunc("GET /api/addons/{name}/update", s.need(V, s.getDBUpdate))
+	mux.HandleFunc("POST /api/addons/{name}/update", s.need(D, s.postDBUpdate)) // minor version update now
+	mux.HandleFunc("POST /api/addons/{name}/drills", s.need(D, s.runDrill))
+	mux.HandleFunc("GET /api/addons/{name}/pitr", s.need(D, s.getPITR))
+	mux.HandleFunc("POST /api/addons/{name}/pitr", s.need(A, s.createPITR))
+	mux.HandleFunc("GET /api/addons/{name}/origin", s.need(V, s.getOrigin))
+	mux.HandleFunc("POST /api/addons/{name}/switch", s.need(D, s.switchDB))
+	mux.HandleFunc("POST /api/addons/{name}/upgrade", s.need(A, s.upgradeDB))
+	mux.HandleFunc("GET /api/addons/{name}/upgrade", s.need(V, s.getDBUpgrade))
+	mux.HandleFunc("GET /api/addons/{name}/members", s.need(V, s.getDBMembers))
+	mux.HandleFunc("GET /api/addons/{name}/health", s.need(V, s.getDBHealth)) // connections, the longest transaction, replica lag; thresholds and alerts
+	mux.HandleFunc("GET /api/addons/{name}/rotation", s.need(V, s.getRotation))
+	mux.HandleFunc("POST /api/addons/{name}/rotate", s.need(D, s.rotateDBPassword))
+	mux.HandleFunc("GET /api/addons/{name}/buckets", s.need(D, s.listBuckets))
+	mux.HandleFunc("GET /api/addons/{name}/objects", s.need(D, s.listObjects))
+	mux.HandleFunc("GET /api/addons/{name}/objects/usage", s.need(D, s.objectsUsage))
+	mux.HandleFunc("GET /api/addons/{name}/object", s.need(D, s.getObject))
+	mux.HandleFunc("PUT /api/addons/{name}/object", s.need(D, s.putObject))
+	mux.HandleFunc("DELETE /api/addons/{name}/object", s.need(D, s.deleteObject))
+	mux.HandleFunc("GET /api/addons/{name}/dumps", s.need(D, s.listDumps))
+	mux.HandleFunc("POST /api/addons/{name}/dumps", s.need(D, s.idempotent(s.createDump)))
+	mux.HandleFunc("POST /api/addons/{name}/dumps/{id}/link", s.need(D, s.dumpLink))
+	mux.HandleFunc("DELETE /api/addons/{name}/dumps/{id}", s.need(D, s.deleteDump))
+	mux.HandleFunc("GET /api/addons/{name}/insights", s.need(D, s.getInsights))
+	mux.HandleFunc("GET /api/addons/{name}/schema", s.need(D, s.getDBSchema))
+	mux.HandleFunc("GET /api/addons/{name}/schema/table", s.need(D, s.getDBSchemaTable))
+	mux.HandleFunc("POST /api/addons/{name}/insights/reset", s.need(D, s.resetInsights))
+	mux.HandleFunc("GET /api/addons/{name}/insights/indexes/advice", s.need(D, s.getIndexAdvice))             // postgres: missing indexes from the heaviest statements' plans
+	mux.HandleFunc("POST /api/addons/{name}/insights/indexes/advice/create", s.need(A, s.createAdvisedIndex)) // CREATE INDEX CONCURRENTLY of a suggestion, built by the server
+	mux.HandleFunc("GET /api/addons/{name}/insights/keys", s.need(D, s.redisBigKeys))
+	mux.HandleFunc("GET /api/addons/{name}/insights/keys/browse", s.need(D, s.redisBrowseKeys))
+	mux.HandleFunc("GET /api/addons/{name}/insights/key", s.need(D, s.redisGetKey))
+	mux.HandleFunc("POST /api/addons/{name}/insights/key", s.need(A, s.redisWriteKey)) // TTL, persist, delete
+	mux.HandleFunc("POST /api/addons/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))
+	mux.HandleFunc("GET /api/addons/{name}/maintenance", s.need(D, s.getMaintenance))
+	mux.HandleFunc("POST /api/addons/{name}/maintenance", s.need(A, s.postMaintenance)) // VACUUM, ANALYZE, REINDEX in the background
+	mux.HandleFunc("GET /api/addons/{name}/params", s.need(D, s.getDBParams))
+	mux.HandleFunc("GET /api/addon-params/{kind}", s.need(V, s.getParamDefs))
+	mux.HandleFunc("GET /api/addons/{name}/extensions", s.need(D, s.getPGExtensions))
+	mux.HandleFunc("DELETE /api/addons/{name}/extensions/{ext}", s.need(A, s.dropPGExtension))
+	mux.HandleFunc("POST /api/addons/{name}/promote", s.need(A, s.promoteDB))
+	mux.HandleFunc("POST /api/addons/{name}/resync", s.need(A, s.resyncDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.open(s.webhook))
 	for _, m := range []string{"GET", "POST", "HEAD"} { // heartbeat checks, the token is the secret
@@ -927,7 +927,7 @@ type appSummary struct {
 	Builds  bool   `json:"builds,omitempty"`
 	FromApp string `json:"from_app,omitempty"`
 	// Databases: the app's links (database ID and env name).
-	Databases []appLink `json:"databases,omitempty"`
+	Databases []appLink `json:"addons,omitempty"`
 	// DeployedAt: when the app's job was last submitted (its last deploy;
 	// the lists' "Last deploy" column, #752).
 	DeployedAt *time.Time `json:"deployed_at,omitempty"`
@@ -984,7 +984,7 @@ func (s *Server) jobStubs() map[string]*api.JobListStub {
 // appLink: a database link in the app list (the environment page draws
 // them without reading each app).
 type appLink struct {
-	DB  string `json:"db"`
+	DB  string `json:"addon"`
 	Env string `json:"env,omitempty"`
 }
 
@@ -1176,7 +1176,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		} else if a.Backup != nil && a.Backup.Source == "" && old.Backup != nil && old.Backup.Kind == a.Backup.Kind {
 			a.Backup.Source = old.Backup.Source // unchanged: GET never shows it
 		}
-		if _, ok := present["databases"]; !ok {
+		_, links := present["addons"]
+		if _, oldKey := present["databases"]; !links && !oldKey { // databases: the old name
 			a.Databases = old.Databases
 		}
 		if _, ok := present["env_schema"]; !ok {
@@ -1883,7 +1884,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []allocView{}
-	isDB := strings.HasPrefix(r.URL.Path, "/api/dbs/")
+	isDB := strings.HasPrefix(r.URL.Path, "/api/addons/")
 	for _, al := range allocs {
 		v := allocView{ID: al.ID[:8], Node: al.NodeName, Status: al.ClientStatus, Version: al.JobVersion, Service: al.TaskGroup}
 		if al.DeploymentStatus != nil {

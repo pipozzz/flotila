@@ -1,5 +1,5 @@
 <script>
-  // A database's configuration parameters (GET /api/dbs/{id}/params): the
+  // A database's configuration parameters (GET /api/addons/{id}/params): the
   // ones set in its params with the value the running server reports, the
   // ones flotila manages, and the rest of the allow list on request.
   import ErrorState from './ErrorState.svelte'

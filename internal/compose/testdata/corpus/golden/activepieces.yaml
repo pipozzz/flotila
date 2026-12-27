@@ -19,20 +19,29 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        extensions:
+          - vector
+        kind: postgres
+        version: "14"
+      redis:
+        kind: redis
+        version: 7.0.7
     apps:
       app:
-        databases:
-          - db: postgres
-          - db: redis
+        addons:
+          - addon: postgres
+          - addon: redis
         env:
           AP_CONTAINER_TYPE: APP
         image: ghcr.io/activepieces/activepieces:0.95.0
         services:
           - depends_on:
-              - condition: started
-                database: postgres
-              - condition: started
-                database: redis
+              - addon: postgres
+                condition: started
+              - addon: redis
+                condition: started
             name: web
             port: 80
             volumes:
@@ -54,13 +63,4 @@ environments:
             volumes:
               - name: cache
                 path: /usr/src/app/cache
-    databases:
-      postgres:
-        extensions:
-          - vector
-        kind: postgres
-        version: "14"
-      redis:
-        kind: redis
-        version: 7.0.7
 project: activepieces

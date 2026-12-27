@@ -124,7 +124,7 @@ func TestConsoleClientCommands(t *testing.T) {
 		}
 		for _, write := range []bool{false, true} {
 			body := fmt.Sprintf(`{"sql": %q, "write": %v}`, `\! id`, write)
-			r := httptest.NewRequest("POST", "/api/dbs/"+d.ID+"/query", strings.NewReader(body))
+			r := httptest.NewRequest("POST", "/api/addons/"+d.ID+"/query", strings.NewReader(body))
 			r.SetPathValue("name", d.ID)
 			r = r.WithContext(context.WithValue(withAuditNote(r).Context(), idKey{}, identity{Name: "admin", Role: auth.Admin, base: auth.Admin, baseAll: true}))
 			w := httptest.NewRecorder()

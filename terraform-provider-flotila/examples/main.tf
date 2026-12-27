@@ -17,7 +17,7 @@ resource "flotila_project" "shop" {
   environments = ["production", "staging"]
 }
 
-resource "flotila_database" "cache" {
+resource "flotila_addon" "cache" {
   project     = flotila_project.shop.name
   environment = "staging"
   name        = "cache"
@@ -34,7 +34,7 @@ resource "flotila_app" "api" {
   env = {
     API_KEY = var.api_key
   }
-  databases = [{ db = flotila_database.cache.id }]
+  addons = [{ addon = flotila_addon.cache.id }]
   services = [
     { name = "web", port = 80, domains = ["api.localhost"], count = 2 },
     { name = "worker", command = ["/whoami", "--port", "8081"], count = 1 },

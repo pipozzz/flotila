@@ -54,15 +54,24 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        extensions:
+          - vector
+        kind: postgres
+        version: "15"
+      redis:
+        kind: redis
+        version: "6"
     apps:
       backend:
-        databases:
-          - db: db
+        addons:
+          - addon: db
             env_parts:
               database: DATABASE_NAME
               password: DATABASE_PASSWORD
               user: DATABASE_USER
-          - db: redis
+          - addon: redis
             env_parts:
               password: REDIS_PASSWORD
         env:
@@ -377,10 +386,10 @@ environments:
         image: baserow/backend:3.0.2
         services:
           - depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               type: tcp
             name: web
@@ -392,10 +401,10 @@ environments:
           - command:
               - celery-worker
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               command:
                 - /bin/sh
@@ -410,10 +419,10 @@ environments:
           - command:
               - celery-beat
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               command:
                 - /bin/sh
@@ -433,10 +442,10 @@ environments:
           - command:
               - celery-exportworker
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               command:
                 - /bin/sh
@@ -609,13 +618,4 @@ environments:
               type: tcp
             name: web
             port: 3000
-    databases:
-      db:
-        extensions:
-          - vector
-        kind: postgres
-        version: "15"
-      redis:
-        kind: redis
-        version: "6"
 project: baserow

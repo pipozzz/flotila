@@ -162,7 +162,7 @@ func (s *Server) policyViolations(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if v := dbViolations(ps, d); !v.Empty() {
-			out = append(out, policyFinding{Kind: "database", ID: d.ID, Environment: d.Environment, Deny: v.Deny, Warn: v.Warn})
+			out = append(out, policyFinding{Kind: "addon", ID: d.ID, Environment: d.Environment, Deny: v.Deny, Warn: v.Warn})
 		}
 	}
 	slices.SortFunc(out, func(a, b policyFinding) int {

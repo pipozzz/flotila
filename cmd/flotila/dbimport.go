@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// cliImportRun is an import as /api/dbs/{id}/import returns it.
+// cliImportRun is an import as /api/addons/{id}/import returns it.
 type cliImportRun struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
@@ -33,12 +33,12 @@ type cliImportRun struct {
 // importPoll is how often db import asks how the import goes.
 var importPoll = 3 * time.Second
 
-// cmdDBImport: flotila db import DB [URL|-] [-skip-backup] [-nowait]
+// cmdDBImport: flotila addon import DB [URL|-] [-skip-backup] [-nowait]
 // | -status | -cancel fills the database from an external one. The URL
 // (with its password) comes from the argument, stdin ("-") or
 // FLOTILA_IMPORT_URL, so it need not be in the shell's history.
 func cmdDBImport(args []string) error {
-	fs := flag.NewFlagSet("db import", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon import", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	status := fs.Bool("status", false, "print the import in progress and the last ones")
 	cancel := fs.Bool("cancel", false, "stop the running import")
@@ -49,13 +49,13 @@ func cmdDBImport(args []string) error {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("db import: want DB [URL|-] [-skip-backup] [-nowait], DB -status or DB -cancel")
+		return errors.New("addon import: want DB [URL|-] [-skip-backup] [-nowait], DB -status or DB -cancel")
 	}
 	c, err := newClient()
 	if err != nil {
 		return err
 	}
-	base := "/api/dbs/" + url.PathEscape(dashID(pos[0])) + "/import"
+	base := "/api/addons/" + url.PathEscape(dashID(pos[0])) + "/import"
 	type view struct {
 		Supported bool           `json:"supported"`
 		Kind      string         `json:"kind"`
@@ -100,7 +100,7 @@ func cmdDBImport(args []string) error {
 		src = strings.TrimSpace(line)
 	}
 	if src == "" {
-		return errors.New("db import: the source URL: an argument, - (stdin) or FLOTILA_IMPORT_URL")
+		return errors.New("addon import: the source URL: an argument, - (stdin) or FLOTILA_IMPORT_URL")
 	}
 	var started struct {
 		Running cliImportRun `json:"running"`

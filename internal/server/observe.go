@@ -22,7 +22,7 @@ import (
 // the default namespace, so one set of handlers serves both.
 func (s *Server) workload(w http.ResponseWriter, r *http.Request) (job, task string, ok bool) {
 	name := r.PathValue("name")
-	if strings.HasPrefix(r.URL.Path, "/api/dbs/") {
+	if strings.HasPrefix(r.URL.Path, "/api/addons/") {
 		d, okDB := s.loadDB(w, name)
 		if !okDB {
 			return "", "", false
@@ -58,7 +58,7 @@ func (s *Server) workload(w http.ResponseWriter, r *http.Request) (job, task str
 // allocHasTask refuses an instance of an app whose group has no such
 // sidecar (one of another service).
 func allocHasTask(w http.ResponseWriter, r *http.Request, al *api.Allocation, task string) bool {
-	if task == app.MainTask || strings.HasPrefix(r.URL.Path, "/api/dbs/") {
+	if task == app.MainTask || strings.HasPrefix(r.URL.Path, "/api/addons/") {
 		return true // every app group has it; databases choose their own
 	}
 	if al.Job != nil && al.TaskGroup != "" {

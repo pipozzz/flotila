@@ -122,7 +122,7 @@ func (s *Server) diagSpecs() []diagSpec {
 		{"cpu", "CPU", false, diagCPU},
 		{"edge", "Domains at the edge", false, diagEdge},
 		{"traffic", "Errors and latency", false, diagTraffic},
-		{"databases", "Linked databases", false, diagDatabases},
+		{"addons", "Linked add-ons", false, diagDatabases},
 		{"env", "Env references and secrets", false, diagEnvRefs},
 		{"volumes", "Volumes", false, diagVolumes},
 		{"alerts", "Alerts", false, diagAlerts},
@@ -1140,7 +1140,7 @@ func judgeDatabases(a *app.App, dbs []diagDB) *diagCheck {
 	c.Action = "open the database's page: its Overview shows the instances, the Health card connections and long transactions"
 	for _, d := range dbs {
 		if d.Name == bad[0] && !d.Missing {
-			c.Link = "#/dbs/" + d.ID
+			c.Link = "#/addons/" + d.ID
 		}
 	}
 	return c

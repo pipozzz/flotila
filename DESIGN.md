@@ -760,7 +760,7 @@ Volumes: dynamic host volumes `<id>.<volume>-data` (`web`) or
 service's volumes are all created on the node of its first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
-Lists answer in one pass (#550). The UI polls `GET /api/apps`, `/api/dbs`
+Lists answer in one pass (#550). The UI polls `GET /api/apps`, `/api/addons`
 and `/api/projects` every 10 s per tab, so their cost grows with the fleet
 and the number of open browsers. They read each record once (specs only,
 `store.GetSpecs`/`GetDBs`, eight reads in flight: Nomad Variables have no
@@ -772,7 +772,7 @@ to reading each job, so an answer never loses its statuses. The project
 list counts every project from one pass instead of reading the whole fleet
 once per project (with 30 projects and 400 records: about 30,000 variable
 reads per poll before, 460 after). The app list carries each app's links
-(`databases: [{db, env}]`) so the environment map draws its wires without a
+(`addons: [{addon, env}]`) so the environment map draws its wires without a
 request per app. The UI side: `inEnv` indexes the fleet by environment once
 per refresh, long tables show 50 rows with "Show more" and filter after a
 150 ms pause (`lib/lists.svelte.js`); `?mock&large` and `test/ui/perf.mjs`
@@ -1444,7 +1444,7 @@ data, so only the project's admins get them.
   ends) writes base backup, WAL and recovery settings onto the new volume,
   the reconcile loop then registers the database job, and its setup task
   resets the recovery settings after promotion, sets the new password and
-  renames the database inside Postgres. `POST /api/dbs/{id}/switch` then
+  renames the database inside Postgres. `POST /api/addons/{id}/switch` then
   moves the environment's apps (links, references, the environment's own
   groups) through the normal app PUT.
 - **Pinned backups**: a pin is the restic tag `flotila-pinned`, and every
@@ -1526,7 +1526,7 @@ data, so only the project's admins get them.
   is written before the SQL runs, so a crash leaves a user the next sync
   makes; a failed create removes it again. Rotation has no grace period:
   the person asked for the old password to stop. Following the database's
-  rotation is opt-in (`rotate_with_db`), since nobody but the rotating
+  rotation is opt-in (`rotate_with_addon`), since nobody but the rotating
   caller learns the new password.
 - **Data masking** (`Database.Masking`): the rules belong to the source
   database and run in each copy made from it (preview data, environment
@@ -1614,7 +1614,7 @@ data, so only the project's admins get them.
   longest transaction leaves out backups' dumps (a long transaction by
   design) and maintenance statements, and its statement text stays out of
   alert details (they go to chat channels); the database page shows it
-  only to deployers with the `db` scope, like the insights.
+  only to deployers with the `addons` scope, like the insights.
 - **Volume data in copies** (preview data mode `volumes`,
   `server/volumedata.go`): the record is queued before the copy is made,
   and putApp creates an app with a waiting record already held
@@ -1988,7 +1988,7 @@ databases belong to one environment of one project, which is part of their
 ID and cannot change. Copying an environment re-runs the normal create
 handlers as the calling user, so validation and scoping are the same as by
 hand. A user record may list `projects`: the middleware then
-refuses (403) any `/api/apps/{name}` or `/api/dbs/{name}` request for a
+refuses (403) any `/api/apps/{name}` or `/api/addons/{name}` request for a
 resource of another project, lists are filtered, and writes must be inside
 the user's projects. Links and clone sources are checked the
 same way; a cross-project link made by an admin stays editable. The user is
@@ -4189,12 +4189,12 @@ prestart tasks together); chaining them would need a shell in every image.
 
 ### Terraform data sources
 The provider's data sources (`flotila_project`, `flotila_environment`,
-`flotila_app`, `flotila_apps`, `flotila_database`) read the same endpoints
+`flotila_app`, `flotila_apps`, `flotila_addon`) read the same endpoints
 as the UI and add none: the API has no filter by environment, so
 `flotila_apps` and `flotila_environment` list what the token sees and
 filter in the provider, which keeps one code path for project scoping. A
 database's `url` and `host`/`port` come only from the credentials endpoint
-(deployer, and the `db` scope for a scoped token)
+(deployer, and the `addons` scope for a scoped token)
 rather than a new read-only field: a viewer token gets the rest with a
 warning instead of an error, so one configuration plans for every role,
 and `credentials = false` keeps a password out of the state entirely.
@@ -4704,7 +4704,7 @@ save or deploy.
 - Verified by `test/ha` (see its README for numbers).
 
 ### Databases (one-click templates)
-- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
+- `PUT /api/addons/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
   clickhouse | s3 | meilisearch | nats | rabbitmq | qdrant | redpanda
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
@@ -4815,7 +4815,7 @@ save or deploy.
   created once by the control plane; Nomad picks the node. Single writer: no
   canary, the old alloc stops before the new one starts.
 - Registered in Consul (tag `flotila-db`, TCP check); the edge ignores it.
-- **Linking**: app `"databases": [{"db": "maindb", "env": "DATABASE_URL"}]`.
+- **Linking**: app `"addons": [{"addon": "maindb", "env": "DATABASE_URL"}]`.
   The passwords go to `nomad/jobs/<app>/web`, which only the app's task group
   can read; a template builds the URL from the database's current Consul
   address, so instances restart (30 s splay) if the database moves.

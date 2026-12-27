@@ -11,7 +11,7 @@ import (
 )
 
 // ImportKinds can be filled from an external database by URL (POST
-// /api/dbs/{id}/import): a dump with the kind's own client tools, loaded
+// /api/addons/{id}/import): a dump with the kind's own client tools, loaded
 // like a restore.
 var ImportKinds = []string{"postgres", "mysql", "mariadb", "mongodb", "redis", "valkey"}
 

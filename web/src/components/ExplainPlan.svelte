@@ -1,5 +1,5 @@
 <script>
-  // A plan from the SQL console's EXPLAIN (POST /api/dbs/{id}/query with
+  // A plan from the SQL console's EXPLAIN (POST /api/addons/{id}/query with
   // "explain"): the normalized tree with estimates, what ANALYZE measured
   // and each node's share; the most expensive nodes highlighted, hints
   // above, details and the engine's raw JSON on demand.

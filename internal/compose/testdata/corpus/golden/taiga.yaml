@@ -33,21 +33,31 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      taiga-async-rabbitmq:
+        kind: rabbitmq
+        version: 3.8-management-alpine
+      taiga-db:
+        kind: postgres
+        version: "12.3"
+      taiga-events-rabbitmq:
+        kind: rabbitmq
+        version: 3.8-management-alpine
     apps:
       taiga-async:
-        databases:
-          - db: taiga-async-rabbitmq
+        addons:
+          - addon: taiga-async-rabbitmq
             env_parts:
               password: RABBITMQ_PASS
               user: RABBITMQ_USER
-          - db: taiga-db
+          - addon: taiga-db
             env_parts:
               database: POSTGRES_DB
               host: POSTGRES_HOST
               password: POSTGRES_PASSWORD
               port: POSTGRES_PORT
               user: POSTGRES_USER
-          - db: taiga-events-rabbitmq
+          - addon: taiga-events-rabbitmq
             env: TAIGA_EVENTS_RABBITMQ_URL
         env:
           DEFAULT_FROM_EMAIL: ${EMAIL_DEFAULT_FROM}
@@ -66,11 +76,11 @@ environments:
         image: taigaio/taiga-back:latest
         services:
           - depends_on:
-              - condition: started
-                database: taiga-async-rabbitmq
-              - database: taiga-db
-              - condition: started
-                database: taiga-events-rabbitmq
+              - addon: taiga-async-rabbitmq
+                condition: started
+              - addon: taiga-db
+              - addon: taiga-events-rabbitmq
+                condition: started
             entrypoint:
               - /taiga-back/docker/async_entrypoint.sh
             name: taiga-async
@@ -82,11 +92,11 @@ environments:
                 path: /taiga-back/media
                 seed: true
           - depends_on:
-              - condition: started
-                database: taiga-async-rabbitmq
-              - database: taiga-db
-              - condition: started
-                database: taiga-events-rabbitmq
+              - addon: taiga-async-rabbitmq
+                condition: started
+              - addon: taiga-db
+              - addon: taiga-events-rabbitmq
+                condition: started
             name: taiga-back
             volumes:
               - from: taiga-async
@@ -96,20 +106,20 @@ environments:
                 name: taiga-media-data
                 path: /taiga-back/media
       taiga-events:
-        databases:
-          - db: taiga-async-rabbitmq
+        addons:
+          - addon: taiga-async-rabbitmq
             env_parts:
               password: RABBITMQ_PASS
               user: RABBITMQ_USER
-          - db: taiga-events-rabbitmq
+          - addon: taiga-events-rabbitmq
             env: TAIGA_EVENTS_RABBITMQ_URL
         env:
           TAIGA_SECRET_KEY: ${SECRET_KEY}
         image: taigaio/taiga-events:latest
         services:
           - depends_on:
-              - condition: started
-                database: taiga-events-rabbitmq
+              - addon: taiga-events-rabbitmq
+                condition: started
             name: taiga-events
       taiga-front:
         env:
@@ -138,14 +148,4 @@ environments:
         image: taigaio/taiga-protected:latest
         services:
           - name: taiga-protected
-    databases:
-      taiga-async-rabbitmq:
-        kind: rabbitmq
-        version: 3.8-management-alpine
-      taiga-db:
-        kind: postgres
-        version: "12.3"
-      taiga-events-rabbitmq:
-        kind: rabbitmq
-        version: 3.8-management-alpine
 project: taiga

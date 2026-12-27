@@ -35,8 +35,8 @@ type AutoscaleMetric struct {
 
 // AutoscaleQueue is a queue in a database the app links.
 type AutoscaleQueue struct {
-	// Database: the linked database's name (redis, valkey or rabbitmq).
-	Database string `json:"database"`
+	// Database: the linked add-on's name (redis, valkey or rabbitmq).
+	Database string `json:"addon"`
 	// Name: the redis key or the rabbitmq queue (in the vhost named like
 	// the database).
 	Name string `json:"name"`
@@ -86,7 +86,7 @@ func (m *AutoscaleMetric) validate(pre string) []error {
 		}
 	case m.Queue != nil:
 		if !segRe.MatchString(m.Queue.Database) {
-			errs = append(errs, errors.New(pre+"queue: database: the name of a linked redis, valkey or rabbitmq database"))
+			errs = append(errs, errors.New(pre+"queue: addon: the name of a linked redis, valkey or rabbitmq add-on"))
 		}
 		if !queueNameRe.MatchString(m.Queue.Name) {
 			errs = append(errs, errors.New(pre+"queue: name: the redis key or rabbitmq queue, up to 200 of letters, digits and . _ : / @ { } # + -"))
@@ -128,9 +128,9 @@ func (a *App) validateScaleMetrics() []error {
 			l := a.QueueLink(q)
 			switch {
 			case l == nil:
-				errs = append(errs, fmt.Errorf(pre+"queue: database %q: link it to the app first", q.Database))
+				errs = append(errs, fmt.Errorf(pre+"queue: add-on %q: link it to the app first", q.Database))
 			case l.Kind != "" && !QueueKind(l.Kind):
-				errs = append(errs, fmt.Errorf(pre+"queue: database %q is %s: queue depths are read from redis, valkey and rabbitmq", q.Database, l.Kind))
+				errs = append(errs, fmt.Errorf(pre+"queue: add-on %q is %s: queue depths are read from redis, valkey and rabbitmq", q.Database, l.Kind))
 			}
 		}
 	}

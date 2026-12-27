@@ -17,10 +17,10 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// Schema browser: GET /api/dbs/{name}/schema lists a postgres database's
+// Schema browser: GET /api/addons/{name}/schema lists a postgres database's
 // schemas and its tables and views (mysql, mariadb: the one database's
 // tables) with row estimates and sizes, a page at a time and filtered by
-// schema and a name substring; GET /api/dbs/{name}/schema/table shows one
+// schema and a name substring; GET /api/addons/{name}/schema/table shows one
 // table's columns, indexes, foreign keys both ways, checks and a view's
 // definition. Read from the catalogs (pg_catalog, information_schema) in
 // one exec each, like the insights: nothing in the database changes.
@@ -35,7 +35,7 @@ const (
 	schemaSep          = "@@flotila-schema@@ "
 )
 
-// schemaOverview is GET /api/dbs/{name}/schema.
+// schemaOverview is GET /api/addons/{name}/schema.
 type schemaOverview struct {
 	Kind     string `json:"kind"`
 	Database string `json:"database"`
@@ -70,7 +70,7 @@ type schemaTable struct {
 	Comment string `json:"comment,omitempty"`
 }
 
-// schemaTableDetail is GET /api/dbs/{name}/schema/table.
+// schemaTableDetail is GET /api/addons/{name}/schema/table.
 type schemaTableDetail struct {
 	schemaTable
 	Columns      []schemaColumn `json:"columns"`

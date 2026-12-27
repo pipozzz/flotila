@@ -9,7 +9,7 @@ params:
   - {name: secret_key, title: Secret key, description: "Signs sessions and sensitive data; generated if empty, keep it", secret: true}
   - {name: ocr_language, title: OCR language, description: "Tesseract language(s) of your documents, e.g. eng or deu+eng", default: eng}
   - {name: time_zone, title: Time zone, description: "e.g. Europe/Bratislava", default: UTC}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -28,21 +28,21 @@ apps:
       PAPERLESS_TIME_ZONE: "${time_zone}"
       # The edge terminates TLS and sets X-Forwarded-Proto.
       PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO", "https"]'
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           host: PAPERLESS_DBHOST
           port: PAPERLESS_DBPORT
           user: PAPERLESS_DBUSER
           password: PAPERLESS_DBPASS
           database: PAPERLESS_DBNAME
-      - db: "${name}-redis"
+      - addon: "${name}-redis"
         env: PAPERLESS_REDIS       # redis://default:…@host:port/0
     services:
       - name: web
         port: 8000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        depends_on: [{addon: "${name}-db"}, {addon: "${name}-redis"}]
         # With PAPERLESS_URL set, Django answers only that host (400 otherwise).
         health: {path: /accounts/login/, host: "${domain}"}
         memory_mb: 2048      # web server, task workers and OCR in one container

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// cliRefreshRun is a refresh run as /api/dbs/{id}/refresh returns it.
+// cliRefreshRun is a refresh run as /api/addons/{id}/refresh returns it.
 type cliRefreshRun struct {
 	ID           string    `json:"id"`
 	Source       string    `json:"source"`
@@ -27,11 +27,11 @@ type cliRefreshRun struct {
 // refreshPoll is how often db refresh asks how the run goes.
 var refreshPoll = 3 * time.Second
 
-// cmdDBRefresh: flotila db refresh DB [-status] [-nowait] starts a
+// cmdDBRefresh: flotila addon refresh DB [-status] [-nowait] starts a
 // refresh of the database from its refresh source and follows it, or
 // prints the setting and the last runs.
 func cmdDBRefresh(args []string) error {
-	fs := flag.NewFlagSet("db refresh", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon refresh", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	status := fs.Bool("status", false, "print the setting and the last runs")
 	nowait := fs.Bool("nowait", false, "start it and return")
@@ -40,13 +40,13 @@ func cmdDBRefresh(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("db refresh: want DB [-status] [-nowait]")
+		return errors.New("addon refresh: want DB [-status] [-nowait]")
 	}
 	c, err := newClient()
 	if err != nil {
 		return err
 	}
-	base := "/api/dbs/" + url.PathEscape(dashID(pos[0])) + "/refresh"
+	base := "/api/addons/" + url.PathEscape(dashID(pos[0])) + "/refresh"
 	type view struct {
 		Refresh *struct {
 			From     string `json:"from"`

@@ -34,8 +34,8 @@ var auditDiffRoutes = map[string]auditSnap{
 	"DELETE /api/apps/{name}":        snapApp,
 	"POST /api/apps/{name}/pause":    snapApp,
 	"POST /api/apps/{name}/resume":   snapApp,
-	"PUT /api/dbs/{name}":            snapDB,
-	"DELETE /api/dbs/{name}":         snapDB,
+	"PUT /api/addons/{name}":         snapDB,
+	"DELETE /api/addons/{name}":      snapDB,
 	"PUT /api/projects/{project}":    snapProject,
 	"DELETE /api/projects/{project}": snapProject,
 

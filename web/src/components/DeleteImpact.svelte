@@ -21,8 +21,8 @@
       .finally(() => { if (n === seq) loading = false })
   })
   const show = (id) => (id ?? '').replaceAll('--', '/')
-  const link = (d) => d.kind === 'app' || d.kind === 'path_route' ? href.app(d.id) : d.kind === 'database' ? href.db(d.id) : ''
-  const kinds = { app: 'App', path_route: 'Same domain', database: 'Database', dashboard: 'Dashboard', check: 'Uptime check', status_page: 'Status page', alert_rule: 'Alert rule', pipeline: 'Pipeline', gitops: 'GitOps' }
+  const link = (d) => d.kind === 'app' || d.kind === 'path_route' ? href.app(d.id) : d.kind === 'addon' ? href.db(d.id) : ''
+  const kinds = { app: 'App', path_route: 'Same domain', addon: 'Database', dashboard: 'Dashboard', check: 'Uptime check', status_page: 'Status page', alert_rule: 'Alert rule', pipeline: 'Pipeline', gitops: 'GitOps' }
 </script>
 
 <div class="mt-3 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]" aria-live="polite">

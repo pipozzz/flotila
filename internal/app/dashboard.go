@@ -35,7 +35,7 @@ var DashboardRanges = []string{"1h", "6h", "24h", "7d", "15d"}
 // Panel kinds.
 const (
 	PanelAppMetric    = "app_metric"    // Chart of an app's metrics history (Service: its series only)
-	PanelDBMetric     = "db_metric"     // Chart of a database's metrics history
+	PanelDBMetric     = "addon_metric"  // Chart of a database's metrics history
 	PanelCustomMetric = "custom_metric" // saved chart (Chart = its ID) of an app's own metrics
 	PanelNodeMetric   = "node_metric"   // Chart of the cluster's metrics (admins only)
 	PanelCheck        = "check"         // uptime check Check of the project
@@ -76,7 +76,7 @@ type Panel struct {
 
 	Environment string    `json:"environment,omitempty"`
 	App         string    `json:"app,omitempty"`
-	Database    string    `json:"database,omitempty"`
+	Database    string    `json:"addon,omitempty"`
 	Service     string    `json:"service,omitempty"`
 	Chart       string    `json:"chart,omitempty"`
 	Check       string    `json:"check,omitempty"`  // the check's name (its ID is <project>--<name>)
@@ -199,7 +199,7 @@ func (p *Panel) validate() error {
 			return fmt.Errorf("chart: one of %s", strings.Join(AppMetricCharts, ", "))
 		}
 	case PanelDBMetric:
-		need = map[string]bool{"environment": true, "database": true, "chart": true}
+		need = map[string]bool{"environment": true, "addon": true, "chart": true}
 		if !slices.Contains(DBMetricCharts, p.Chart) {
 			return fmt.Errorf("chart: one of %s", strings.Join(DBMetricCharts, ", "))
 		}
@@ -247,14 +247,14 @@ func (p *Panel) validate() error {
 	case PanelUsage:
 		need = map[string]bool{"environment": false}
 	}
-	fields := map[string]string{"environment": p.Environment, "app": p.App, "database": p.Database, "service": p.Service,
+	fields := map[string]string{"environment": p.Environment, "app": p.App, "addon": p.Database, "service": p.Service,
 		"chart": p.Chart, "check": p.Check, "search": p.Search}
 	if p.Log != nil {
 		fields["log"] = "set"
 	} else {
 		fields["log"] = ""
 	}
-	for _, k := range []string{"environment", "app", "database", "service", "chart", "check", "search", "log"} {
+	for _, k := range []string{"environment", "app", "addon", "service", "chart", "check", "search", "log"} {
 		v := fields[k]
 		required, takes := need[k]
 		switch {
@@ -264,7 +264,7 @@ func (p *Panel) validate() error {
 			return fmt.Errorf("%s: required for a %s panel", k, p.Kind)
 		}
 	}
-	for _, x := range []struct{ kind, v string }{{"environment", p.Environment}, {"app", p.App}, {"database", p.Database}, {"service", p.Service}} {
+	for _, x := range []struct{ kind, v string }{{"environment", p.Environment}, {"app", p.App}, {"addon", p.Database}, {"service", p.Service}} {
 		if x.v != "" {
 			if err := ValidSegment(x.kind, x.v); err != nil {
 				return err

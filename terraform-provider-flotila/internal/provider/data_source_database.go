@@ -13,7 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// apiDBSummary is an entry of GET /api/dbs and the summary of GET /api/dbs/{id}.
+// apiDBSummary is an entry of GET /api/addons and the summary of GET /api/addons/{id}.
 type apiDBSummary struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -49,13 +49,13 @@ type databaseDataModel struct {
 }
 
 func (d *databaseDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
-	resp.TypeName = req.ProviderTypeName + "_database"
+	resp.TypeName = req.ProviderTypeName + "_addon"
 }
 
 func (d *databaseDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "An existing database or service (postgres, mysql, redis, s3, ...). Set id, or project, environment and name. " +
-			"host, port and url come from the credentials endpoint, which needs a deployer token of the project (with the db scope if the token is limited to scopes); " +
+		Description: "An existing add-on: a database or service (postgres, mysql, redis, s3, ...). Set id, or project, environment and name. " +
+			"host, port and url come from the credentials endpoint, which needs a deployer token of the project (with the addons scope if the token is limited to scopes); " +
 			"without it they are null and the read warns.",
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Optional: true, Computed: true, Description: "<project>--<environment>--<name>."},
@@ -100,11 +100,11 @@ func (d *databaseDataSource) Read(ctx context.Context, req datasource.ReadReques
 			Kind        string `json:"kind"`
 			Version     string `json:"version"`
 			Replicas    int64  `json:"replicas"`
-		} `json:"db"`
+		} `json:"addon"`
 		Summary    apiDBSummary `json:"summary"`
 		LinkedApps []string     `json:"linked_apps"`
 	}
-	err := d.c.do(ctx, "GET", "/api/dbs/"+url.PathEscape(id), nil, &out)
+	err := d.c.do(ctx, "GET", "/api/addons/"+url.PathEscape(id), nil, &out)
 	if errors.Is(err, errNotFound) {
 		resp.Diagnostics.AddError("database not found", "No database "+id+" (or the token does not see it).")
 		return
@@ -123,7 +123,7 @@ func (d *databaseDataSource) Read(ctx context.Context, req datasource.ReadReques
 
 	if m.Credentials.IsNull() || m.Credentials.ValueBool() {
 		var cred map[string]string
-		err := d.c.do(ctx, "GET", "/api/dbs/"+url.PathEscape(id)+"/credentials", nil, &cred)
+		err := d.c.do(ctx, "GET", "/api/addons/"+url.PathEscape(id)+"/credentials", nil, &cred)
 		switch {
 		case isDenied(err):
 			resp.Diagnostics.AddWarning("database credentials not readable",

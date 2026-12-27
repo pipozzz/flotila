@@ -98,7 +98,7 @@ func cmdTokens(args []string) error {
 	projects := fs.String("projects", "", "create, narrow: limit to these projects (comma-separated)")
 	role := fs.String("role", "", "create: at most this role (viewer, deployer, admin)")
 	allowIP := fs.String("allow-ip", "", "create, allow: only from these addresses or CIDRs (comma-separated; allow without it: anywhere)")
-	scope := fs.String("scope", "", "create, narrow: only for this work (comma-separated: read, deploy, env, logs, exec, db, admin)")
+	scope := fs.String("scope", "", "create, narrow: only for this work (comma-separated: read, deploy, env, logs, exec, addons, admin)")
 	days := fs.Int("days", 30, "unused: idle for at least this many days")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {

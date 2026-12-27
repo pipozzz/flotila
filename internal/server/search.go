@@ -40,7 +40,7 @@ const (
 )
 
 // searchTypes orders the types at equal rank (what people look for most).
-var searchTypes = []string{"app", "database", "project", "environment", "service", "domain", "status_page", "check", "note", "team", "user"}
+var searchTypes = []string{"app", "addon", "project", "environment", "service", "domain", "status_page", "check", "note", "team", "user"}
 
 type searchResult struct {
 	Type        string `json:"type"`
@@ -283,10 +283,10 @@ func (s *Server) searchFor(id identity, q string, limit int) ([]searchResult, bo
 		if !id.sees(d.Project) {
 			continue
 		}
-		owners[d.ID] = searchResult{Title: d.Name, Subtitle: "database · " + where(d.Project, d.Environment), URL: "#/dbs/" + url.PathEscape(d.ID),
+		owners[d.ID] = searchResult{Title: d.Name, Subtitle: "database · " + where(d.Project, d.Environment), URL: "#/addons/" + url.PathEscape(d.ID),
 			Project: d.Project, Environment: d.Environment}
-		ss.add(bestRank(ql, d.Name, path(d.Project, d.Environment, d.Name)), searchResult{Type: "database", ID: d.ID, Title: d.Name,
-			Subtitle: d.Kind + " · " + where(d.Project, d.Environment), URL: "#/dbs/" + url.PathEscape(d.ID), Project: d.Project, Environment: d.Environment})
+		ss.add(bestRank(ql, d.Name, path(d.Project, d.Environment, d.Name)), searchResult{Type: "addon", ID: d.ID, Title: d.Name,
+			Subtitle: d.Kind + " · " + where(d.Project, d.Environment), URL: "#/addons/" + url.PathEscape(d.ID), Project: d.Project, Environment: d.Environment})
 	}
 
 	// Notes of the apps and databases above (one read per note).

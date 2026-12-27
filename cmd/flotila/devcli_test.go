@@ -258,14 +258,14 @@ func TestMaintenance(t *testing.T) {
 
 func TestDBUpgrade(t *testing.T) {
 	f, _ := newFakeAPI(t, map[string]string{
-		"POST /api/dbs/shop--prod--main/upgrade":    `{"db":"shop--prod--main-8-4"}`,
-		"GET /api/dbs/shop--prod--main-8-4/upgrade": `{"upgrade":{"status":"switched","switched":["shop--prod--web"],"tables":[{"name":"t","source":3,"target":3}]}}`,
+		"POST /api/addons/shop--prod--main/upgrade":    `{"addon":"shop--prod--main-8-4"}`,
+		"GET /api/addons/shop--prod--main-8-4/upgrade": `{"upgrade":{"status":"switched","switched":["shop--prod--web"],"tables":[{"name":"t","source":3,"target":3}]}}`,
 	})
 	if err := cmdDB([]string{"upgrade", "shop/prod/main", "8.4", "-switch"}); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]any
-	json.Unmarshal([]byte(f.body["POST /api/dbs/shop--prod--main/upgrade"]), &got)
+	json.Unmarshal([]byte(f.body["POST /api/addons/shop--prod--main/upgrade"]), &got)
 	if got["name"] != "main-8-4" || got["version"] != "8.4" || got["switch"] != true {
 		t.Fatalf("body %v", got)
 	}
@@ -277,10 +277,10 @@ func TestDBUpgrade(t *testing.T) {
 func TestDBDump(t *testing.T) {
 	dumpPoll = time.Millisecond
 	f, _ := newFakeAPI(t, map[string]string{
-		"POST /api/dbs/shop--prod--main/dumps":             `{"id":"dump-1","status":"running","masked":true}`,
-		"GET /api/dbs/shop--prod--main/dumps":              `{"dumps":[{"id":"dump-1","status":"ready","size":7},{"id":"dump-0","status":"expired"}]}`,
-		"POST /api/dbs/shop--prod--main/dumps/dump-1/link": `{"url":"/dl/dump/tok","file":"shop-prod-main.sql.gz"}`,
-		"GET /dl/dump/tok":                                 `PGDMP..`,
+		"POST /api/addons/shop--prod--main/dumps":             `{"id":"dump-1","status":"running","masked":true}`,
+		"GET /api/addons/shop--prod--main/dumps":              `{"dumps":[{"id":"dump-1","status":"ready","size":7},{"id":"dump-0","status":"expired"}]}`,
+		"POST /api/addons/shop--prod--main/dumps/dump-1/link": `{"url":"/dl/dump/tok","file":"shop-prod-main.sql.gz"}`,
+		"GET /dl/dump/tok":                                    `PGDMP..`,
 	})
 	out := filepath.Join(t.TempDir(), "main.sql.gz")
 	if err := cmdDB([]string{"dump", "shop/prod/main", "-backup", "latest", "-o", out}); err != nil {
@@ -289,7 +289,7 @@ func TestDBDump(t *testing.T) {
 	if b, _ := os.ReadFile(out); string(b) != "PGDMP.." {
 		t.Fatalf("file %q", b)
 	}
-	if got := f.body["POST /api/dbs/shop--prod--main/dumps"]; !strings.Contains(got, `"snapshot":"latest"`) || strings.Contains(got, "masked") {
+	if got := f.body["POST /api/addons/shop--prod--main/dumps"]; !strings.Contains(got, `"snapshot":"latest"`) || strings.Contains(got, "masked") {
 		t.Fatalf("body %s", got)
 	}
 	if err := cmdDB([]string{"dump", "shop/prod/main", "-o", out}); err == nil {
@@ -299,7 +299,7 @@ func TestDBDump(t *testing.T) {
 	if err := cmdDB([]string{"dump", "shop/prod/main", "-unmasked", "-o", out}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.body["POST /api/dbs/shop--prod--main/dumps"]; !strings.Contains(got, `"masked":false`) {
+	if got := f.body["POST /api/addons/shop--prod--main/dumps"]; !strings.Contains(got, `"masked":false`) {
 		t.Fatalf("body %s", got)
 	}
 	if err := cmdDB([]string{"dump", "shop/prod/main", "-masked", "-unmasked"}); err == nil {

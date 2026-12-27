@@ -156,7 +156,7 @@ func flatten(prefix string, v any, out map[string]string) {
 // itemName names a list item: services, crons and links by name or db,
 // config files by path.
 func itemName(m map[string]any) string {
-	for _, k := range []string{"name", "db", "path"} {
+	for _, k := range []string{"name", "addon", "db", "path"} {
 		if v, ok := m[k].(string); ok && v != "" {
 			return v
 		}
@@ -176,6 +176,8 @@ func specChanges(old, new json.RawMessage) []specChange {
 	var om, nm map[string]any
 	json.Unmarshal(old, &om)
 	json.Unmarshal(new, &nm)
+	app.UpgradeAppMap(om) // records from before the add-on rename
+	app.UpgradeAppMap(nm)
 	of, nf := map[string]string{}, map[string]string{}
 	flatten("", om, of)
 	flatten("", nm, nf)

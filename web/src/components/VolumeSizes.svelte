@@ -10,7 +10,7 @@
   let { kind = 'apps', id, class: cls = '' } = $props()
   let v = $state(null)
   let error = $state('')
-  const load = () => (kind === 'dbs' ? api.dbVolumes(id) : api.appVolumes(id)).then((r) => { v = r; error = '' }).catch((e) => (error = e))
+  const load = () => (kind === 'addons' ? api.dbVolumes(id) : api.appVolumes(id)).then((r) => { v = r; error = '' }).catch((e) => (error = e))
   $effect(() => {
     id
     load()

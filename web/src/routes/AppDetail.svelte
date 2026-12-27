@@ -778,11 +778,11 @@
             </section>
           {/if}
           <section aria-labelledby="h-db">
-            <h2 id="h-db" class="mb-3 text-[15px] font-semibold">Databases and services</h2>
+            <h2 id="h-db" class="mb-3 text-[15px] font-semibold">Add-ons</h2>
             <ul class="card divide-y divide-line overflow-hidden">
-              {#each app?.databases ?? [] as l (l.db)}
+              {#each app?.addons ?? [] as l (l.addon)}
                 {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}
-                <li><a href={href.db(l.db)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
+                <li><a href={href.db(l.addon)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
                   <span aria-hidden="true" class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
                   <span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium">{l.name}</span><span class="mono block text-[11.5px] text-faint">{l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL')}{#if l.env_parts && Object.keys(l.env_parts).length}{@const ps = Object.entries(l.env_parts)}<span title={ps.map(([k, v]) => `${v} = ${k}`).join('\n')}>{' · '}+{plural(ps.length, 'part')}</span>{/if}</span></span>
                   <span class="text-faint"><Icon name="chevron" /></span>
@@ -791,7 +791,7 @@
                 <li class="px-4 py-5 text-center text-[13px] text-faint">No database</li>
               {/each}
             </ul>
-            {#if can.deploy(id) && (app?.databases ?? []).some((l) => devKinds.includes(l.kind))}
+            {#if can.deploy(id) && (app?.addons ?? []).some((l) => devKinds.includes(l.kind))}
               {@const devCmd = `flotila dev -a ${id.split('--').join('/')} -- <your command>`}
               <div class="mt-2 rounded-lg border border-line px-3 py-2.5 text-[12.5px]" data-testid="dev-locally">
                 <div class="flex items-center gap-2"><span class="font-medium">Develop locally</span><span class="flex-1"></span><Copy text={devCmd} label="Copy the command" /></div>

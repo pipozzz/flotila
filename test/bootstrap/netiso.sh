@@ -25,8 +25,8 @@ check() { # NAME GOT WANT
 echo "==> two projects"
 for p in nia nib; do
   api PUT /api/projects/$p '{"environments":["prod"]}' >/dev/null
-  api PUT /api/dbs/$p--prod--cache '{"kind":"redis","version":"7-alpine"}' >/dev/null
-  api PUT /api/apps/$p--prod--web "{\"image\":\"nginx:1.27-alpine\",\"databases\":[{\"db\":\"$p--prod--cache\",\"env\":\"REDIS_URL\"}],\"services\":[{\"name\":\"web\",\"port\":80,\"count\":1,\"cpu\":100,\"memory_mb\":64,\"domains\":[\"$p.bs.localhost\"]}]}" >/dev/null
+  api PUT /api/addons/$p--prod--cache '{"kind":"redis","version":"7-alpine"}' >/dev/null
+  api PUT /api/apps/$p--prod--web "{\"image\":\"nginx:1.27-alpine\",\"addons\":[{\"addon\":\"$p--prod--cache\",\"env\":\"REDIS_URL\"}],\"services\":[{\"name\":\"web\",\"port\":80,\"count\":1,\"cpu\":100,\"memory_mb\":64,\"domains\":[\"$p.bs.localhost\"]}]}" >/dev/null
 done
 # Jobs outside the projects: one the agent counts as platform, one unknown.
 for ns in flotila-system default; do
@@ -125,7 +125,7 @@ matrix no
 docker exec "$A_NODE" iptables -S | grep -c FLOTILA-ISO | sed 's/^/  rules on the cache node: /'
 
 echo "==> a new deployment connects at once"
-api PUT /api/apps/nia--prod--web '{"image":"nginx:1.27-alpine","env":{"V":"'"$(date +%s)"'"},"databases":[{"db":"nia--prod--cache","env":"REDIS_URL"}],"services":[{"name":"web","port":80,"count":1,"cpu":100,"memory_mb":64,"domains":["nia.bs.localhost"]}]}' >/dev/null
+api PUT /api/apps/nia--prod--web '{"image":"nginx:1.27-alpine","env":{"V":"'"$(date +%s)"'"},"addons":[{"addon":"nia--prod--cache","env":"REDIS_URL"}],"services":[{"name":"web","port":80,"count":1,"cpu":100,"memory_mb":64,"domains":["nia.bs.localhost"]}]}' >/dev/null
 newer() { [ "$(alloc nia--prod--web | cut -d' ' -f1)" != "$AW" ] && running nia--prod--web; }
 wait_for 300 "new nia web allocation" newer
 read -r AW AW_NODE < <(alloc nia--prod--web)

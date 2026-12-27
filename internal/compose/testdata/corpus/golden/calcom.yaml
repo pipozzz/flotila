@@ -23,17 +23,22 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      database:
+        kind: postgres
+      redis:
+        kind: redis
     apps:
       calcom:
-        databases:
-          - db: database
+        addons:
+          - addon: database
         env:
           DATABASE_DIRECT_URL: ${DATABASE_URL}
         image: calcom.docker.scarf.sh/calcom/cal.com
         services:
           - depends_on:
-              - condition: started
-                database: database
+              - addon: database
+                condition: started
             name: web
             port: 3000
           - command:
@@ -41,18 +46,18 @@ environments:
               - prisma
               - studio
             depends_on:
-              - condition: started
-                database: database
+              - addon: database
+                condition: started
             name: studio
             port: 5555
       calcom-api:
-        databases:
-          - db: database
+        addons:
+          - addon: database
             env: DATABASE_READ_URL
-          - db: redis
-          - db: database
+          - addon: redis
+          - addon: database
             env: DATABASE_URL
-          - db: database
+          - addon: database
             env: DATABASE_WRITE_URL
         env:
           API_KEY_PREFIX: ${API_KEY_PREFIX}
@@ -87,15 +92,10 @@ environments:
         image: ""
         services:
           - depends_on:
-              - condition: started
-                database: database
-              - condition: started
-                database: redis
+              - addon: database
+                condition: started
+              - addon: redis
+                condition: started
             name: web
             port: 80
-    databases:
-      database:
-        kind: postgres
-      redis:
-        kind: redis
 project: calcom

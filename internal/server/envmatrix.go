@@ -37,8 +37,8 @@ type matrixCell struct {
 	// the app's own value overrides.
 	Group     string `json:"group,omitempty"`
 	Overrides bool   `json:"overrides,omitempty"`
-	Database  string `json:"database,omitempty"` // source link: the linked database
-	Ref       bool   `json:"ref,omitempty"`      // the value is a ${{...}} reference
+	Database  string `json:"addon,omitempty"` // source link: the linked add-on
+	Ref       bool   `json:"ref,omitempty"`   // the value is a ${{...}} reference
 	// Class: cells of a row with equal values share it (1, 2, ...);
 	// 0 when the value is not known here (links, missing).
 	Class  int      `json:"class,omitempty"`
@@ -322,7 +322,7 @@ func matrixSource(a *app.App, key string) (string, error) {
 	}
 	for _, l := range a.Databases {
 		if slices.Contains(linkKeys(l), k) {
-			return "", fmt.Errorf("%s: %s is set by the link to database %s, not copied", a.ID, k, l.Name)
+			return "", fmt.Errorf("%s: %s is set by the link to add-on %s, not copied", a.ID, k, l.Name)
 		}
 	}
 	if len(a.EnvGroups) > 0 {
@@ -347,7 +347,7 @@ func matrixCopyPatch(dst *app.App, key, value string) (map[string]any, string, s
 	}
 	for _, l := range dst.Databases {
 		if slices.Contains(linkKeys(l), k) {
-			return nil, "skipped", fmt.Sprintf("%s is set by the link to database %s", k, l.Name)
+			return nil, "skipped", fmt.Sprintf("%s is set by the link to add-on %s", k, l.Name)
 		}
 	}
 	if old, ok := dst.Env[k]; ok && old == value {

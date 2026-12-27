@@ -40,7 +40,7 @@
     ev.preventDefault()
     busy = 'new'
     try {
-      made = { ...(await api.createDbUser(db, { user: name.trim(), role, schema: schema.trim() || undefined, rotate_with_db: rotateWithDb })), title: 'User created' }
+      made = { ...(await api.createDbUser(db, { user: name.trim(), role, schema: schema.trim() || undefined, rotate_with_addon: rotateWithDb })), title: 'User created' }
       madeOpen = true
       name = ''; schema = ''; rotateWithDb = false
       await load()
@@ -83,7 +83,7 @@
       </ul>
       <p class="mt-2 text-[12px] text-faint">Other linked apps use the shared user <span class="mono">{v.shared_user}</span>.</p>
     {:else}
-      <p class="mt-1 text-[13px] text-muted">Every linked app uses the shared user <span class="mono">{v.shared_user}</span>. Give a link a role (app → Edit → Databases → User) for a user of its own with only the rights it needs.</p>
+      <p class="mt-1 text-[13px] text-muted">Every linked app uses the shared user <span class="mono">{v.shared_user}</span>. Give a link a role (app → Edit → Add-ons → User) for a user of its own with only the rights it needs.</p>
     {/if}
 
     <h3 class="mt-4 text-[12.5px] font-medium text-muted">Made by hand</h3>
@@ -93,7 +93,7 @@
           <span class="mono font-medium">{u.user}</span>
           <span class="chip !text-[11px] {u.role === 'owner' ? 'text-accent' : u.role === 'readwrite' ? 'text-warn' : ''}">{roles[u.role] ?? u.role}</span>
           {#if u.schema}<span class="text-muted">schema <span class="mono">{u.schema}</span></span>{/if}
-          {#if u.rotate_with_db}<span class="text-faint" title="The database's password rotation gives it a new password too">rotates with the database</span>{/if}
+          {#if u.rotate_with_addon}<span class="text-faint" title="The database's password rotation gives it a new password too">rotates with the database</span>{/if}
           <span class="text-muted">{u.by ? `${u.by} · ` : ''}{u.created ? ago(u.created) : ''}{u.rotated ? ` · rotated ${ago(u.rotated)}` : ''}</span>
           {#if admin}
             <span class="ml-auto flex gap-1">

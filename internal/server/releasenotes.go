@@ -135,7 +135,7 @@ func settingsLines(changes []specChange) []string {
 			items[key] = it
 			order = append(order, key)
 		}
-		if (rest == "name" || rest == "db" || rest == "path") && c.Kind != "changed" {
+		if (rest == "name" || rest == "addon" || rest == "db" || rest == "path") && c.Kind != "changed" {
 			it.whole = c.Kind
 		}
 		it.kinds[c.Kind] = append(it.kinds[c.Kind], rest)
@@ -188,8 +188,8 @@ func itemNoun(list string) string {
 	switch list {
 	case "services":
 		return "Service"
-	case "databases":
-		return "Database link"
+	case "addons":
+		return "Add-on link"
 	case "cron":
 		return "Cron entry"
 	case "files":

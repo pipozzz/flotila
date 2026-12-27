@@ -14,7 +14,7 @@ func TestFormatTop(t *testing.T) {
 			Running: 2, Desired: 2, CPU: n(30), CPUReserved: 200, MemoryMB: n(100), MemoryReservedMB: 256, MemoryMaxMB: 512},
 		{Kind: "app", Project: "shop", Environment: "prod", Name: "web", Service: "worker", Status: "running",
 			Running: 1, Desired: 1, CPU: n(90), CPUReserved: 100, MemoryMB: n(50), MemoryReservedMB: 128, Restarts: 3},
-		{Kind: "db", Project: "shop", Environment: "prod", Name: "pg", DBKind: "postgres", Status: "running",
+		{Kind: "addon", Project: "shop", Environment: "prod", Name: "pg", DBKind: "postgres", Status: "running",
 			Running: 1, Desired: 1, CPU: n(10), CPUReserved: 500, MemoryMB: n(300), MemoryReservedMB: 512},
 	}}
 	var b bytes.Buffer

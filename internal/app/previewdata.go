@@ -13,7 +13,7 @@ import (
 // Without an entry it starts empty.
 type PreviewData struct {
 	// DB is the database's name in the source environment ("main").
-	DB string `json:"db"`
+	DB string `json:"addon"`
 	// Mode: empty, backup (the source database's latest backup restored
 	// into the copy) or seed (Command run in App's image once the copy is up).
 	Mode string `json:"mode"`
@@ -74,7 +74,7 @@ func validatePreviewData(ds []PreviewData) []error {
 		pre := fmt.Sprintf("previews.data[%d]: ", i)
 		if d.Mode == PreviewDataVolume {
 			if d.DB != "" {
-				errs = append(errs, errors.New(pre+"mode volumes takes an app, not a db"))
+				errs = append(errs, errors.New(pre+"mode volumes takes an app, not an addon"))
 			}
 			if err := ValidSegment("app", d.App); err != nil {
 				errs = append(errs, errors.New(pre+"volumes needs app: "+err.Error()))
@@ -84,11 +84,11 @@ func validatePreviewData(ds []PreviewData) []error {
 			}
 			seen["app:"+d.App] = true
 		} else {
-			if err := ValidSegment("db", d.DB); err != nil {
+			if err := ValidSegment("addon", d.DB); err != nil {
 				errs = append(errs, errors.New(pre+err.Error()))
 			}
 			if seen[d.DB] {
-				errs = append(errs, fmt.Errorf(pre+"database %q twice", d.DB))
+				errs = append(errs, fmt.Errorf(pre+"add-on %q twice", d.DB))
 			}
 			seen[d.DB] = true
 		}

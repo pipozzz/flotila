@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. bi.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the metabase/metabase image", default: v0.66.2}
   - {name: encryption_key, title: Encryption key, description: "Encrypts the connection details of the databases Metabase queries; generated if empty, keep it", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -21,8 +21,8 @@ apps:
       MB_SITE_URL: "https://${domain}"
       # The JVM's default heap is a quarter of the memory; Metabase wants more.
       JAVA_OPTS: "-XX:MaxRAMPercentage=75"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           host: MB_DB_HOST
           port: MB_DB_PORT
@@ -33,7 +33,7 @@ apps:
       - name: web
         port: 3000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}]
+        depends_on: [{addon: "${name}-db"}]
         health_path: /api/health
         cpu: 500
         memory_mb: 1536

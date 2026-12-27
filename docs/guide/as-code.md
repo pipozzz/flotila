@@ -25,7 +25,7 @@ environments:
   production:
     env_groups:                                 # this environment's own
       stripe: {description: Live keys, env: {STRIPE_KEY: ${STRIPE_KEY}}}
-    databases:
+    addons:
       blog: {kind: postgres, backup: {schedule: "0 3 * * *"}}
     apps:
       blog:
@@ -35,7 +35,7 @@ environments:
           url: https://blog.example.com
           mail__options__auth__pass: ${MAIL_PASSWORD}   # from the CLI's environment
           database__client: null                        # null: keep the current value
-        databases: [{db: blog}]
+        addons: [{addon: blog}]
         env_groups: [mail, stripe]
         services:
           - {name: web, port: 2368, domains: [blog.example.com], volumes: [{name: content, path: /var/lib/ghost/content}]}
@@ -93,7 +93,7 @@ environments:
   (0-90, default 14, 0: no `app_idle` events or digest section; left out:
   kept; admins only).
 - `quota` is the project's [quota](/guide/concepts#quotas-and-usage)
-  (`cpu`, `memory_mb`, `apps`, `databases`, `volumes`, `volume_gb`; left
+  (`cpu`, `memory_mb`, `apps`, `addons`, `volumes`, `volume_gb`; left
   out: kept; `{}` removes it; only a global admin changes it).
 - `notes` on an app or a database is its [note](/guide/ui#notes)
   (Markdown, up to 32 KiB; left out or `null`: kept; `""` clears it).
@@ -288,7 +288,7 @@ In the UI it is the *docker run* tab of *Import*; the API is
 
 [terraform-provider-flotila](https://github.com/pipozzz/flotila/tree/main/terraform-provider-flotila) manages
 projects, databases, apps, env groups and image watches (`flotila_project`,
-`flotila_database`, `flotila_app`, `flotila_env_group`, `flotila_watch`), and
+`flotila_addon`, `flotila_app`, `flotila_env_group`, `flotila_watch`), and
 [cluster autoscaling groups](/guide/autoscaling) (`flotila_cloud_account`, `flotila_autoscaling_group`), with import and
 waiting for healthy deployments. `flotila.yaml` ([projects as code](/guide/as-code)) covers the same
 ground without Terraform; use one of the two per project.
@@ -316,10 +316,10 @@ or by another Terraform state) without managing it:
 | Data source | Arguments | Gives |
 |---|---|---|
 | `flotila_project` | `name` | `environments`, `protected_environments`, apps and databases per environment |
-| `flotila_environment` | `project`, `name` | names of its `apps` and `databases`, `protected`, `frozen`, `expires` (ephemeral environments) |
+| `flotila_environment` | `project`, `name` | names of its `apps` and `addons`, `protected`, `frozen`, `expires` (ephemeral environments) |
 | `flotila_app` | `id`, or `project` + `environment` + `name` | `image`, `git_repo`, `domains`, `services`, `status`, `version`, `env_keys` (names only, never values), `labels` |
 | `flotila_apps` | `project`, optional `environment` | `ids` and `apps` (id, name, environment, image, domains, status, count, running) |
-| `flotila_database` | `id`, or `project` + `environment` + `name` | `kind`, `version`, `status`, `linked_apps`; `host`, `port` and the sensitive `url` |
+| `flotila_addon` | `id`, or `project` + `environment` + `name` | `kind`, `version`, `status`, `linked_apps`; `host`, `port` and the sensitive `url` |
 
 ```hcl
 data "flotila_app" "api" {
@@ -328,20 +328,20 @@ data "flotila_app" "api" {
   name        = "api"
 }
 
-data "flotila_database" "db" {
+data "flotila_addon" "db" {
   id = "shop--production--db"
 }
 
 output "api_domain" { value = data.flotila_app.api.domains[0] }
 output "db_url" {
-  value     = data.flotila_database.db.url
+  value     = data.flotila_addon.db.url
   sensitive = true
 }
 ```
 
-`flotila_database` reads `host`, `port` and `url` through
-`GET /api/dbs/{id}/credentials`, so only a token that may read the
-database's credentials gets them: deployer in the project, and the `db`
+`flotila_addon` reads `host`, `port` and `url` through
+`GET /api/addons/{id}/credentials`, so only a token that may read the
+database's credentials gets them: deployer in the project, and the `addons`
 scope for a token limited to [scopes](/guide/sign-in#token-scopes).
 With any other token they are null and the read warns; `credentials = false`
 skips them (and keeps the password out of the Terraform state). The address

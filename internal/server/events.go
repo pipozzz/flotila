@@ -137,7 +137,7 @@ func (s *Server) auditTarget(r *http.Request) (project, name string) {
 		if a, err := s.store.Get(name); err == nil {
 			project = a.Project
 		}
-	case strings.HasPrefix(r.URL.Path, "/api/dbs/"):
+	case strings.HasPrefix(r.URL.Path, "/api/addons/"):
 		if d, err := s.store.GetDB(name); err == nil {
 			project = d.Project
 		}

@@ -212,10 +212,10 @@ func cmdDevRun(args []string) error {
 			}
 			// A reason or an approved grant first (protected environments),
 			// so no credential waits for it or is made in vain.
-			if err := c.sessionReady("dbs", l.DB, sf); err != nil {
+			if err := c.sessionReady("addons", l.DB, sf); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
-			base := "/api/dbs/" + url.PathEscape(l.DB) + "/temp-credentials"
+			base := "/api/addons/" + url.PathEscape(l.DB) + "/temp-credentials"
 			var cred struct {
 				Credential struct {
 					User    string    `json:"user"`

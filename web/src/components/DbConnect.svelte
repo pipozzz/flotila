@@ -1,6 +1,6 @@
 <script>
   // Connect (#797): ready-made connection strings for a database. The
-  // credentials come from GET /api/dbs/{id}/credentials (the app's user;
+  // credentials come from GET /api/addons/{id}/credentials (the app's user;
   // deployers, a step-up and the audit log) or from a temporary credential
   // made here (postgres, mysql, mariadb: your own user, readonly unless
   // you are the project's admin). From your machine through `flotila
@@ -53,7 +53,7 @@
   const curReal = $derived(real.find((f) => f.key === cur?.key))
   const noAddress = $derived(side === 'cluster' && active && !active.address)
   const proxyCmd = $derived(proxyCommand(id, kind, { pool: pooled }))
-  const connectCmd = $derived(`flotila db connect ${id.replaceAll('--', '/')}`)
+  const connectCmd = $derived(`flotila addon connect ${id.replaceAll('--', '/')}`)
 
   async function loadMain() {
     busy = 'main'

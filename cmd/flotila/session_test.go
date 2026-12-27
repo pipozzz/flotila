@@ -62,7 +62,7 @@ func TestSessionReady(t *testing.T) {
 		t.Fatalf("no reason: %v", err)
 	}
 	// An older control plane without the route: nothing to check.
-	if err := c.sessionReady("dbs", "old", sf); err != nil {
+	if err := c.sessionReady("addons", "old", sf); err != nil {
 		t.Fatal(err)
 	}
 }

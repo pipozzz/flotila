@@ -84,7 +84,7 @@
   const p = $derived(fleet.projects.find((x) => x.name === project))
   const isPreview = (e) => /^pr-\d+$/.test(e) || e.startsWith('br-')
   const isBranchPreview = (e) => e.startsWith('br-')
-  const count = (e) => (p?.apps?.[e] ?? 0) + (p?.dbs?.[e] ?? 0)
+  const count = (e) => (p?.apps?.[e] ?? 0) + (p?.addons?.[e] ?? 0)
   const empty = $derived(!!p && p.environments.every((e) => count(e) === 0))
   let envScheds = $state([]) // environment schedules (EnvSchedules loads them)
   const schedOf = (e) => envScheds.find((x) => x.environment === e)
@@ -248,7 +248,7 @@
     pvBranches = (p.previews?.branches ?? []).join('\n')
     pvMaxBranches = p.previews?.max_branches || 5
     pvVol = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode === 'volumes').map((d) => [d.app, { on: true, max_age: d.max_age ?? '', skip: [...(d.skip_services ?? [])] }]))
-    pvData = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode !== 'volumes').map((d) => [d.db, {
+    pvData = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode !== 'volumes').map((d) => [d.addon, {
       mode: d.mode, max_age: d.max_age ?? '', app: d.app ?? '',
       command: d.command?.[0] === 'sh' && d.command?.[1] === '-c' && d.command.length === 3 ? d.command[2] : (d.command ?? []).join(' ') }]))
   })
@@ -279,12 +279,12 @@
   }
   const bytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`)
   const dataList = () => [...Object.entries(pvData).filter(([, d]) => d.mode && d.mode !== 'empty').sort(([a], [b]) => a.localeCompare(b)).map(([db, d]) => ({
-    db, mode: d.mode, ...(d.mode === 'backup' && d.max_age.trim() ? { max_age: d.max_age.trim() } : {}),
+    addon: db, mode: d.mode, ...(d.mode === 'backup' && d.max_age.trim() ? { max_age: d.max_age.trim() } : {}),
     ...(d.mode === 'seed' ? { app: d.app, command: ['sh', '-c', d.command.trim()] } : {}) })),
   ...Object.entries(pvVol).filter(([, v]) => v.on).sort(([a], [b]) => a.localeCompare(b)).map(([a, v]) => ({
     mode: 'volumes', app: a, ...(v.max_age.trim() ? { max_age: v.max_age.trim() } : {}), ...(v.skip.length ? { skip_services: [...v.skip].sort() } : {}) }))]
   const pvDataErr = $derived(Object.entries(pvData).find(([, d]) => d.mode === 'seed' && (!d.app || !d.command.trim())) ? 'A seed needs an app and a command.' : '')
-  const dataKey = (d) => (d.mode === 'volumes' ? '~' + d.app : d.db)
+  const dataKey = (d) => (d.mode === 'volumes' ? '~' + d.app : d.addon)
   const sameData = (a, b) => JSON.stringify(a ?? []) === JSON.stringify([...(b ?? [])].sort((x, y) => dataKey(x).localeCompare(dataKey(y))))
   const branchList = () => pvBranches.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
   const pvBranchErr = $derived(branchList().length && branchList().every((x) => x.startsWith('!')) ? 'At least one pattern that is not an exclude (!).' : branchList().length > 20 ? 'At most 20 patterns.' : '')
@@ -397,7 +397,7 @@
                     {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
                     {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
                   </a>
-                  <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.dbs?.[e] ?? 0, 'database')}</span>
+                  <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.addons?.[e] ?? 0, 'add-on')}</span>
                   <div class="flex items-center gap-1">
                     <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEnv(e)} title="Copy {e} into a new environment"><Icon name="copy" class="size-3.5" />Copy</button>
                     {#if !isPreview(e) && !why}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askExtend(e)} title={p.ephemeral?.[e] ? `Extend or keep ${e}` : `Remove ${e} automatically after a while`}><Icon name="clock" class="size-3.5" />{p.ephemeral?.[e] ? 'Extend' : 'Expire'}</button>{/if}
@@ -729,7 +729,7 @@
           <p class="mb-1.5 text-[13px] font-medium">Start from</p>
           <Choice bind:value={envFrom} label="Start from" options={[
             { value: '', title: 'Empty', sub: 'Add apps yourself', icon: 'box' },
-            ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.dbs?.[e] ?? 0, 'database')}`, icon: 'copy' })),
+            ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.addons?.[e] ?? 0, 'add-on')}`, icon: 'copy' })),
           ]} />
         </div>
         {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without domains and backups. Everything deploys right away.</p>
@@ -740,7 +740,7 @@
             {#if p.previews?.data?.some((d) => d.mode && d.mode !== 'empty')}
               <div class="flex items-start gap-3 pt-6">
                 <Toggle id="env-data" bind:checked={envData} label="Fill databases like previews" />
-                <label for="env-data" class="text-[12.5px] text-muted">Fill the databases like previews do ({p.previews.data.filter((d) => d.mode && d.mode !== 'empty').map((d) => `${d.db}: ${d.mode}`).join(', ')}).</label>
+                <label for="env-data" class="text-[12.5px] text-muted">Fill the databases like previews do ({p.previews.data.filter((d) => d.mode && d.mode !== 'empty').map((d) => `${d.addon}: ${d.mode}`).join(', ')}).</label>
               </div>
             {/if}
           </div>
@@ -778,9 +778,9 @@
 
 <Modal bind:open={delEnvOpen} title="Tear down {delEnv}?">
   {#snippet children()}
-    <p>Deletes its {plural(p.apps?.[delEnv] ?? 0, 'app')} and {plural(p.dbs?.[delEnv] ?? 0, 'database')}, then removes the environment. This cannot be undone. To confirm, type <b class="mono text-ink">{delEnv}</b>.</p>
+    <p>Deletes its {plural(p.apps?.[delEnv] ?? 0, 'app')} and {plural(p.addons?.[delEnv] ?? 0, 'add-on')}, then removes the environment. This cannot be undone. To confirm, type <b class="mono text-ink">{delEnv}</b>.</p>
     <input class="input mono mt-3" bind:value={delTyped} aria-label="Type the environment name to confirm" autocomplete="off" />
-    {#if (p.dbs?.[delEnv] ?? 0) + (p.apps?.[delEnv] ?? 0) > 0}
+    {#if (p.addons?.[delEnv] ?? 0) + (p.apps?.[delEnv] ?? 0) > 0}
       <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">
         <input type="checkbox" bind:checked={delPurge} class="mt-0.5 size-4 accent-[var(--bad)]" />
         <span>Also delete data on volumes<span class="block text-[12px] text-muted">Unchecked, the data stays on its nodes and a new environment with the same name picks it up again.</span></span>

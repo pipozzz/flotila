@@ -331,7 +331,7 @@ their project limit allows), their own bindings and their teams'.
 Bindings only raise a role, never lower it.
 
 What a role in a project covers: everything about that project, its apps
-and databases (`/api/apps/{id}`, `/api/dbs/{id}`, including new ones),
+and databases (`/api/apps/{id}`, `/api/addons/{id}`, including new ones),
 `/api/projects/{project}/...` (environments, env groups, webhooks, project
 settings), and the deployer work that names a project: rollouts (they
 pick only apps in projects where you deploy), image watches (they need a
@@ -505,7 +505,7 @@ raise the role: a viewer token with `deploy` still cannot deploy.
 | `env` | changing env: an app's `env` and its services' own (PUT/PATCH, `env_import`, `env_restore`), env groups, `.env` previews |
 | `logs` | app, database and build logs, log search, traces, terminal recordings |
 | `exec` | the terminal, file copy, one-off runs, `flotila proxy` |
-| `db` | database data: SQL console, schema, insights, dumps, credentials, database users, the storage browser, backups, restores, upgrades |
+| `addons` | database data: SQL console, schema, insights, dumps, credentials, database users, the storage browser, backups, restores, upgrades |
 | `admin` | every other change: projects, users, tokens, settings, checks, status pages, on-call, notifications |
 
 A request outside the token's scopes is refused with **403** (`the token's

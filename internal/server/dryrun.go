@@ -35,7 +35,7 @@ var dryRunRoutes = map[string]bool{
 	"POST /api/watches/{name}/check":     true,
 	// Impact previews of deletes (deleteimpact.go).
 	"DELETE /api/apps/{name}":                           true,
-	"DELETE /api/dbs/{name}":                            true,
+	"DELETE /api/addons/{name}":                         true,
 	"DELETE /api/projects/{project}":                    true,
 	"DELETE /api/projects/{project}/environments/{env}": true,
 }

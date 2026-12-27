@@ -43,7 +43,7 @@
   // App → linked databases: in the app list (GET /api/apps), so the map
   // needs no request per app.
   const dbName = $derived(Object.fromEntries(fleet.dbs.map((d) => [d.id, d.name])))
-  const links = $derived(Object.fromEntries(apps.map((a) => [a.id, (a.databases ?? []).map((l) => ({ ...l, name: dbName[l.db] ?? l.db.split('--').at(-1) }))])))
+  const links = $derived(Object.fromEntries(apps.map((a) => [a.id, (a.addons ?? []).map((l) => ({ ...l, name: dbName[l.addon] ?? l.addon.split('--').at(-1) }))])))
 
   // ---- wiring ----
   let canvas = $state()
@@ -68,8 +68,8 @@
       if (from && to) out.push({ id: `edge>${a.id}`, a: 'edge', b: a.id, from, to, live: appHealth(a) === 'healthy', label: a.domains[0] })
     }
     for (const a of apps) for (const l of links[a.id] ?? []) {
-      const from = pt(a.id, 'r'), to = pt(l.db, 'l')
-      if (from && to) out.push({ id: `${a.id}>${l.db}`, a: a.id, b: l.db, from, to, live: appHealth(a) === 'healthy', label: l.env })
+      const from = pt(a.id, 'r'), to = pt(l.addon, 'l')
+      if (from && to) out.push({ id: `${a.id}>${l.addon}`, a: a.id, b: l.addon, from, to, live: appHealth(a) === 'healthy', label: l.env })
     }
     wires = out
   }
@@ -95,7 +95,7 @@
   // One primary action per header (#606): New app; the rest in "⋯".
   let exportOpen = $state(false)
   const menu = $derived([
-    { label: 'New database or service', icon: 'db', href: href.newDB(projectName, env) },
+    { label: 'New add-on', icon: 'db', href: href.newDB(projectName, env) },
     { label: 'From a template', icon: 'template', href: href.fromTemplate(projectName, env) },
     { label: 'Import…', icon: 'upload', title: 'docker-compose, docker run, Heroku or Render', href: href.importCompose(projectName, env) },
     { separator: true },
@@ -277,7 +277,7 @@
 
         <!-- Databases -->
         <div>
-          <p class="label mb-3">Databases and services · {dbs.length}</p>
+          <p class="label mb-3">Add-ons · {dbs.length}</p>
           <ul class="space-y-4">
             {#each dbs as d, i (d.id)}
               {@const k = dbKind[d.kind] ?? { label: d.kind, short: '?', color: '#64748b' }}

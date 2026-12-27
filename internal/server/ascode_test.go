@@ -61,13 +61,13 @@ func TestAsCodeSavedApp(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	noSecret(t, raw, "s3cret-value")
-	for _, want := range []string{"project: shop", "description: The shop", "API_KEY: null", "image: ghost:5", "- db: db"} {
+	for _, want := range []string{"project: shop", "description: The shop", "API_KEY: null", "image: ghost:5", "- addon: db"} {
 		if !strings.Contains(res.YAML, want) {
 			t.Errorf("yaml lacks %q:\n%s", want, res.YAML)
 		}
 	}
 	if !strings.Contains(res.Curl, `"$FLOTILA_URL/api/apps/shop--production--web"`) || strings.Contains(res.Curl, `"env"`) ||
-		!strings.Contains(res.Curl, `"db": "shop--production--db"`) || !strings.Contains(res.Curl, "$FLOTILA_TOKEN") {
+		!strings.Contains(res.Curl, `"addon": "shop--production--db"`) || !strings.Contains(res.Curl, "$FLOTILA_TOKEN") {
 		t.Errorf("curl:\n%s", res.Curl)
 	}
 	if !strings.Contains(res.CLI, "flotila export shop -o flotila.yaml") || !strings.Contains(res.CLI, "flotila env set -a shop/production/web API_KEY='<set me>'") {
@@ -135,7 +135,7 @@ func TestAsCodeScope(t *testing.T) {
 	}
 	// A spec reads nothing, but the project's own settings stay out for
 	// someone who does not see it.
-	code, res, raw := asCodeCall(t, s, secret, `{"kind":"database","id":"shop--production--cache","spec":{"kind":"redis"}}`)
+	code, res, raw := asCodeCall(t, s, secret, `{"kind":"addon","id":"shop--production--cache","spec":{"kind":"redis"}}`)
 	if code != 200 || strings.Contains(res.YAML, "The shop") {
 		t.Errorf("%d %s", code, raw)
 	}
@@ -150,9 +150,9 @@ func TestAsCodeScope(t *testing.T) {
 func TestAsCodeOtherKinds(t *testing.T) {
 	s := asCodeServer(t)
 	// Database.
-	code, res, raw := asCodeCall(t, s, "root-token", `{"kind":"database","id":"shop--production--db","spec":{"kind":"postgres","backup":{"schedule":"0 3 * * *"}}}`)
-	if code != 200 || !strings.Contains(res.YAML, "kind: postgres") || !strings.Contains(res.Terraform, `resource "flotila_database" "db"`) ||
-		!strings.Contains(res.Curl, "/api/dbs/shop--production--db") {
+	code, res, raw := asCodeCall(t, s, "root-token", `{"kind":"addon","id":"shop--production--db","spec":{"kind":"postgres","backup":{"schedule":"0 3 * * *"}}}`)
+	if code != 200 || !strings.Contains(res.YAML, "kind: postgres") || !strings.Contains(res.Terraform, `resource "flotila_addon" "db"`) ||
+		!strings.Contains(res.Curl, "/api/addons/shop--production--db") {
 		t.Errorf("database: %d %s", code, raw)
 	}
 	// Saved project.

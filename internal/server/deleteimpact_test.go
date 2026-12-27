@@ -103,8 +103,8 @@ func TestDeleteImpact(t *testing.T) {
 		t.Fatalf("purge: %d %s", code, body)
 	}
 
-	code, d, body = call("/api/dbs/" + db + "?dry_run=true")
-	if code != 200 || d.Kind != "database" || !strings.Contains(d.Refused, web.ID) || !has(d, "app", web.ID) {
+	code, d, body = call("/api/addons/" + db + "?dry_run=true")
+	if code != 200 || d.Kind != "addon" || !strings.Contains(d.Refused, web.ID) || !has(d, "app", web.ID) {
 		t.Fatalf("db: %d %s", code, body)
 	}
 
@@ -124,7 +124,7 @@ func TestDeleteImpact(t *testing.T) {
 		t.Fatalf("the app went: %v", err)
 	}
 	// Without dry_run the database delete is still refused while linked.
-	if code, _, body := call("/api/dbs/" + db); code != http.StatusConflict {
+	if code, _, body := call("/api/addons/" + db); code != http.StatusConflict {
 		t.Fatalf("real delete: %d %s", code, body)
 	}
 }

@@ -15,12 +15,12 @@ import (
 	"time"
 )
 
-// cmdDBConnect: flotila db connect DB [-rw] [-ttl MIN] [-m REASON]
+// cmdDBConnect: flotila addon connect DB [-rw] [-ttl MIN] [-m REASON]
 // [-print] makes a temporary credential, tunnels the database to a local
 // port and opens psql or mysql with it; the credential is revoked when
 // the client exits (-print: shows the connection and waits for Ctrl-C).
 func cmdDBConnect(args []string) error {
-	fs := flag.NewFlagSet("db connect", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon connect", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	rw := fs.Bool("rw", false, "a readwrite user (the project's admins); default readonly")
 	ttl := fs.Int("ttl", 60, "minutes the credential lasts (15-1440)")
@@ -32,7 +32,7 @@ func cmdDBConnect(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("db connect: want DB (project/environment/name)")
+		return errors.New("addon connect: want DB (project/environment/name)")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -54,7 +54,7 @@ func cmdDBConnect(args []string) error {
 		Password   string            `json:"password"`
 		Connection map[string]string `json:"connection"`
 	}
-	base := "/api/dbs/" + url.PathEscape(id) + "/temp-credentials"
+	base := "/api/addons/" + url.PathEscape(id) + "/temp-credentials"
 	if *reason != "" && os.Getenv(reasonEnv) == "" {
 		os.Setenv(reasonEnv, *reason) // also the session reason a lockdown asks admins for
 	}

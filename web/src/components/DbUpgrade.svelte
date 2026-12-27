@@ -53,7 +53,7 @@
       toast(`Upgrading into ${f.name}`)
       open = false
       await refresh()
-      go(href.db(r.db))
+      go(href.db(r.addon))
     } catch (err) { toast(err.message, 'bad') } finally { busy = false }
   }
 </script>

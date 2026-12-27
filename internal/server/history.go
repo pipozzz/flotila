@@ -238,7 +238,7 @@ func (s *Server) appHistory(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// dbHistory: GET /api/dbs/{name}/metrics/history?range=1h.
+// dbHistory: GET /api/addons/{name}/metrics/history?range=1h.
 func (s *Server) dbHistory(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {

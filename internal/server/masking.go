@@ -106,7 +106,7 @@ type maskingCheck struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-// checkMasking: POST /api/dbs/{name}/masking/check [{"masking": rules}]
+// checkMasking: POST /api/addons/{name}/masking/check [{"masking": rules}]
 // counts the rows each rule (the body's, else the stored ones) would
 // touch in this database; unknown tables or columns are warnings.
 func (s *Server) checkMasking(w http.ResponseWriter, r *http.Request) {
@@ -163,5 +163,5 @@ func (s *Server) checkMasking(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, c)
 	}
-	writeJSON(w, map[string]any{"db": d.ID, "checks": out})
+	writeJSON(w, map[string]any{"addon": d.ID, "checks": out})
 }

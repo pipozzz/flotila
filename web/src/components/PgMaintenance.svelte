@@ -1,5 +1,5 @@
 <script>
-  // Postgres maintenance (GET /api/dbs/{id}/maintenance): transaction ID
+  // Postgres maintenance (GET /api/addons/{id}/maintenance): transaction ID
   // age against wraparound, per table dead rows, (auto)vacuum and analyze
   // times and estimated bloat of tables and indexes; an admin runs VACUUM
   // (ANALYZE), ANALYZE or REINDEX CONCURRENTLY in the background (POST),

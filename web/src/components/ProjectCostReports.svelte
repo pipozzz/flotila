@@ -139,7 +139,7 @@
           <tbody class="tabular-nums">
             {#each shown as it (it.id)}
               <tr class="border-t border-line">
-                <td class="py-1.5 pr-3"><span class="mono">{short(it.id)}</span> <span class="text-faint">{it.environment}{it.kind === 'database' ? ' · database' : ''}</span></td>
+                <td class="py-1.5 pr-3"><span class="mono">{short(it.id)}</span> <span class="text-faint">{it.environment}{it.kind === 'addon' ? ' · database' : ''}</span></td>
                 <td class="pr-3 text-muted">{it.instances} × · {Math.round(it.cpu)} MHz · {Math.round(it.memory_mb)} MB{it.volumes ? ` · ${it.volumes} vol` : ''}</td>
                 <td class="pr-3 text-right">{money(it.reserved.total)}</td>
                 <td class="text-right text-muted">{it.used ? money(it.used.total) : '—'}</td>

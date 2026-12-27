@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // Per-user preferences of the UI (flotila/user-prefs/<user>, item
@@ -95,7 +97,7 @@ type ListView struct {
 	At      time.Time `json:"at,omitzero"` // last saved
 }
 
-// Pin is one pinned item. Type: app | database | project | environment |
+// Pin is one pinned item. Type: app | addon | project | environment |
 // dashboard | log_search. ID: the app's or database's ID, the project's
 // name, "<project>/<environment>", "<project>/<dashboard id>" or the saved
 // search's ID. Project is filled by the server when it is pinned (empty
@@ -119,6 +121,9 @@ func (s *Store) UserPrefsOf(user string) (*UserPrefs, uint64, error) {
 	}
 	if err != nil {
 		return nil, 0, err
+	}
+	for i := range p.Pins {
+		p.Pins[i].Type = app.AddonKind(p.Pins[i].Type)
 	}
 	if p.Pins == nil {
 		p.Pins = []Pin{}

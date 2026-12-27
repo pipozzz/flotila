@@ -12,7 +12,7 @@
   import { toast } from '../lib/toast.svelte.js'
 
   // focus: a heading's anchor to scroll to (a runbook link #/apps/<id>?note=<anchor>).
-  let { kind, id, focus = '', class: cls = '' } = $props() // kind: 'apps' | 'dbs'
+  let { kind, id, focus = '', class: cls = '' } = $props() // kind: 'apps' | 'addons'
   const MAX = 32 << 10
   let note = $state(null)
   let error = $state('')

@@ -70,11 +70,11 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
 
    ```sh
    db=shop--prod--main
-   curl -H "Authorization: Bearer $T" $URL/api/dbs/$db | jq '.db | {kind, version, backup}' > spec.json
-   curl -X PUT -H "Authorization: Bearer $T" $URL/api/dbs/$db -d @spec.json
-   snap=$(curl -H "Authorization: Bearer $T" $URL/api/dbs/$db/backups | jq -r '.[0].id')
+   curl -H "Authorization: Bearer $T" $URL/api/addons/$db | jq '.db | {kind, version, backup}' > spec.json
+   curl -X PUT -H "Authorization: Bearer $T" $URL/api/addons/$db -d @spec.json
+   snap=$(curl -H "Authorization: Bearer $T" $URL/api/addons/$db/backups | jq -r '.[0].id')
    # 409 until the database is healthy: retry
-   curl -X POST -H "Authorization: Bearer $T" $URL/api/dbs/$db/restore -d "{\"snapshot\":\"$snap\"}"
+   curl -X POST -H "Authorization: Bearer $T" $URL/api/addons/$db/restore -d "{\"snapshot\":\"$snap\"}"
    ```
 
    Apps whose data lives in volumes with a `backup`: save the app, then

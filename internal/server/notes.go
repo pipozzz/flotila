@@ -58,8 +58,8 @@ func (s *Server) noteKind(w http.ResponseWriter, r *http.Request) (string, strin
 	id := r.PathValue("name")
 	var err error
 	kind := "app"
-	if strings.HasPrefix(r.URL.Path, "/api/dbs/") {
-		kind = "database"
+	if strings.HasPrefix(r.URL.Path, "/api/addons/") {
+		kind = "addon"
 		_, err = s.store.GetDB(id)
 	} else {
 		_, err = s.store.Get(id)

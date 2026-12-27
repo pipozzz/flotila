@@ -65,7 +65,7 @@ cannot change once the database exists; clone the database into a new
 one instead. Services with volumes keep their pool for the same reason.
 
 ```json
-PUT /api/dbs/shop--production--db
+PUT /api/addons/shop--production--db
 {"kind": "postgres", "placement": {"pool": "db"}}
 ```
 
@@ -77,4 +77,4 @@ GET /api/pools   node pools: {"name","nodes","ready","autoscaling_groups"} (ever
 
 `placement` is a field of each service in the app body and of the
 database body; it is part of `flotila.yaml` and of the Terraform
-resources (`flotila_app` services and `flotila_database`).
+resources (`flotila_app` services and `flotila_addon`).

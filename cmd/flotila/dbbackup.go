@@ -9,11 +9,11 @@ import (
 	"strings"
 )
 
-// cmdDBBackup: flotila db backup DB [-pin] [-note TEXT] runs the backup
-// now (pinned: retention keeps its snapshots); flotila db pin|unpin DB
+// cmdDBBackup: flotila addon backup DB [-pin] [-note TEXT] runs the backup
+// now (pinned: retention keeps its snapshots); flotila addon pin|unpin DB
 // SNAPSHOT pins or unpins a snapshot that exists.
 func cmdDBBackup(sub string, args []string) error {
-	fs := flag.NewFlagSet("db "+sub, flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon "+sub, flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	pin := fs.Bool("pin", false, "pin the backup's snapshots (retention keeps them)")
 	note := fs.String("note", "", "why it is pinned")
@@ -28,7 +28,7 @@ func cmdDBBackup(sub string, args []string) error {
 	}
 	if len(pos) != want {
 		if sub == "backup" {
-			return errors.New("db backup: want DB [-pin] [-note TEXT]")
+			return errors.New("addon backup: want DB [-pin] [-note TEXT]")
 		}
 		return fmt.Errorf("db %s: want DB SNAPSHOT [-copy]", sub)
 	}
@@ -40,7 +40,7 @@ func cmdDBBackup(sub string, args []string) error {
 	if err != nil {
 		return err
 	}
-	base := "/api/dbs/" + url.PathEscape(id) + "/backups"
+	base := "/api/addons/" + url.PathEscape(id) + "/backups"
 	repo := ""
 	if *cp {
 		repo = "copy"

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -209,7 +210,7 @@ func resolvePanel(refs dashRefs, project string, p *app.Panel) (*panelTarget, er
 	switch p.Kind {
 	case app.PanelDBMetric:
 		if t.db, err = refs.db(project, p.Environment, p.Database); err != nil {
-			return nil, notFound(err, "database "+p.Environment+"/"+p.Database)
+			return nil, notFound(err, "add-on "+p.Environment+"/"+p.Database)
 		}
 	case app.PanelCustomMetric:
 		charts, err := refs.charts(t.app.ID)
@@ -397,9 +398,13 @@ func (s *Server) putDashboard(w http.ResponseWriter, r *http.Request) {
 		app.Dashboard
 		Version *int `json:"version"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, app.DashboardSpecMax))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, app.DashboardSpecMax))
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(app.UpgradeDashboard(raw)))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(&body)
+	}
+	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			httpErr(w, 413, fmt.Errorf("a dashboard is at most %d KiB", app.DashboardSpecMax>>10))
@@ -739,7 +744,7 @@ func readDashboardBody(id string, v any) (*app.Dashboard, error) {
 		return nil, fmt.Errorf("dashboard %s: at most %d KiB", id, app.DashboardSpecMax>>10)
 	}
 	var d app.Dashboard
-	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec := json.NewDecoder(bytes.NewReader(app.UpgradeDashboard(b)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&d); err != nil {
 		return nil, fmt.Errorf("dashboard %s: %w", id, err)

@@ -12,14 +12,21 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      cache:
+        kind: redis
+        version: 7.4-alpine
+      database:
+        kind: mariadb
+        version: "11.4"
     apps:
       panel:
-        databases:
-          - db: cache
+        addons:
+          - addon: cache
             env_parts:
               host: REDIS_HOST
               port: REDIS_PORT
-          - db: database
+          - addon: database
             env_parts:
               database: DB_DATABASE
               host: DB_HOST
@@ -50,8 +57,8 @@ environments:
         image: ghcr.io/pterodactyl/panel:latest
         services:
           - depends_on:
-              - database: cache
-              - database: database
+              - addon: cache
+              - addon: database
             extra_ports:
               - name: port-443
                 port: 443
@@ -72,11 +79,4 @@ environments:
                 path: /app/extensions
               - name: extension-assets
                 path: /app/public/assets/extensions
-    databases:
-      cache:
-        kind: redis
-        version: 7.4-alpine
-      database:
-        kind: mariadb
-        version: "11.4"
 project: pterodactyl

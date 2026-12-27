@@ -1,4 +1,4 @@
-resource "flotila_database" "db" {
+resource "flotila_addon" "db" {
   project       = flotila_project.shop.name
   environment   = "production"
   name          = "db"

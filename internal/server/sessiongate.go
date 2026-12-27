@@ -76,7 +76,7 @@ func sessionReason(r *http.Request) (string, error) {
 // database a session route is for.
 func (s *Server) sessionScope(r *http.Request) (project, env string, isDB bool, err error) {
 	name := r.PathValue("name")
-	isDB = strings.HasPrefix(r.URL.Path, "/api/dbs/")
+	isDB = strings.HasPrefix(r.URL.Path, "/api/addons/")
 	if p, e, _ := splitID(name); p != "" {
 		return p, e, isDB, nil
 	}

@@ -471,7 +471,7 @@ PostgreSQL 17.x on x86_64-pc-linux-musl, compiled by gcc ...
 Ask the database something from your terminal, read-only:
 
 ```sh
-flotila db query hello/production/db "select now()"
+flotila addon query hello/production/db "select now()"
 ```
 
 And `flotila open hello/production/web` opens the app's page in the UI.

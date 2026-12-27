@@ -312,7 +312,7 @@ func (s *Server) previewSeed(rec *store.PreviewData, late bool, finish func(stat
 
 // previewDataView is a record as the API shows it.
 type previewDataView struct {
-	DB           string    `json:"db"`
+	DB           string    `json:"addon"`
 	Source       string    `json:"source"`
 	Mode         string    `json:"mode"`
 	Status       string    `json:"status"`
@@ -360,7 +360,7 @@ func (s *Server) getAppPreviewData(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, viewPreviewData(rec))
 }
 
-// getPreviewData: GET /api/dbs/{name}/preview-data, how a preview
+// getPreviewData: GET /api/addons/{name}/preview-data, how a preview
 // database was filled ({} when it was not).
 func (s *Server) getPreviewData(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.loadDB(w, r.PathValue("name")); !ok {

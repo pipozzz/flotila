@@ -68,7 +68,7 @@
           <li class="flex items-start gap-2">
             <Icon name="alert" class="mt-0.5 size-3.5 shrink-0 text-warn" />
             <span>
-              {#if x.id}<a class="mono text-accent hover:underline" href={x.kind === 'database' ? href.db(x.id) : href.app(x.id)}>{short(x.id)}</a>{:else}<span class="font-medium">Project</span>{/if}
+              {#if x.id}<a class="mono text-accent hover:underline" href={x.kind === 'addon' ? href.db(x.id) : href.app(x.id)}>{short(x.id)}</a>{:else}<span class="font-medium">Project</span>{/if}
               <span class="tabular-nums">{money(x.daily)} a day{x.factor ? ` (${x.factor}×)` : ''}</span>
               <span class="text-faint">· {causes[x.cause] ?? x.cause}</span>
               <span class="block text-[11.5px] text-muted">{x.detail}</span>

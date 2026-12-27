@@ -42,6 +42,13 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        kind: postgres
+        version: "17"
+      redis:
+        kind: redis
+        version: "7"
     apps:
       superset:
         image: ""
@@ -86,19 +93,19 @@ environments:
                 name: superset-home
                 path: /app/superset_home
       superset-init:
-        databases:
-          - db: db
-          - db: redis
+        addons:
+          - addon: db
+          - addon: redis
         image: ""
         services:
           - command:
               - /app/docker/docker-init.sh
             count: 0
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             name: superset-init
             volumes:
               - name: docker
@@ -107,8 +114,8 @@ environments:
                 path: /app/superset_home
                 seed: true
       superset-websocket:
-        databases:
-          - db: redis
+        addons:
+          - addon: redis
             env_parts:
               host: REDIS_HOST
               port: REDIS_PORT
@@ -121,16 +128,9 @@ environments:
           - command:
               - /app/docker/entrypoints/run-websocket.sh
             depends_on:
-              - condition: started
-                database: redis
+              - addon: redis
+                condition: started
             health_path: /health
             name: web
             port: 8080
-    databases:
-      db:
-        kind: postgres
-        version: "17"
-      redis:
-        kind: redis
-        version: "7"
 project: superset

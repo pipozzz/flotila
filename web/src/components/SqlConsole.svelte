@@ -1,12 +1,12 @@
 <script>
-  // SQL console (POST /api/dbs/{id}/query): a statement (postgres, mysql,
+  // SQL console (POST /api/addons/{id}/query): a statement (postgres, mysql,
   // mariadb) or a command (redis) run in the database's primary, results
   // as a table. Read-only by default (a role that can only read, redis
   // read commands); admins of the project can switch to write, which runs
   // as the superuser. Every query is in the audit log with its text.
   // Explain / Explain analyze (not redis) show the statement's plan as a
   // tree (ExplainPlan); analyze runs it, rolled back.
-  // The Saved queries sidebar (GET /api/dbs/{id}/queries): own, the
+  // The Saved queries sidebar (GET /api/addons/{id}/queries): own, the
   // project's shared ones and the built-in library; one runs through the
   // same route with "saved" and its typed parameters (SaveQuery saves).
   import Icon from './Icon.svelte'
@@ -132,7 +132,7 @@
               <li class="group flex items-center">
                 <button type="button" class="min-w-0 flex-1 truncate px-4 py-1.5 text-left text-[12.5px] hover:bg-surface-2 {picked?.id === q.id ? 'bg-surface-2 font-medium text-accent' : ''}"
                   aria-pressed={picked?.id === q.id} title={q.description || q.name} onclick={() => pick(q)}>
-                  {q.name}{#if q.write}<span class="ml-1 text-warn">· writes</span>{/if}{#if !q.builtin && !q.database}<span class="ml-1 text-faint">· all {kind}</span>{/if}
+                  {q.name}{#if q.write}<span class="ml-1 text-warn">· writes</span>{/if}{#if !q.builtin && !q.addon}<span class="ml-1 text-faint">· all {kind}</span>{/if}
                 </button>
                 {#if q.can_delete}
                   <button type="button" class="btn-ghost mr-2 h-6 px-1.5 opacity-60 group-hover:opacity-100" aria-label="Delete {q.name}" onclick={() => removeQuery(q)}><Icon name="x" class="size-3" /></button>
@@ -182,7 +182,7 @@
         {/each}
         {#if picked.write}
           <p role="note" class="flex items-center gap-2 text-[12.5px] text-warn"><Icon name="alert" class="size-3.5" />Runs as the superuser.</p>
-          {#if !write}<SessionGate kind="dbs" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />{/if}
+          {#if !write}<SessionGate kind="addons" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />{/if}
         {/if}
         <div><button type="submit" class="btn-primary h-8 px-3 text-[12.5px]" disabled={!!busy || (picked.write && (!can.admin(id) || !gateReady))}><Icon name="play" class="size-3" />{busy === 'saved' ? 'Running…' : 'Run saved query'}</button></div>
       </form>
@@ -194,7 +194,7 @@
     {#if write}
       <p role="note" class="flex items-center gap-2 text-[12.5px] text-warn"><Icon name="alert" class="size-3.5" />
         {redis ? 'Any command runs, including ones that change or delete keys.' : 'Runs as the superuser: statements can change or drop data.'}</p>
-      <SessionGate kind="dbs" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />
+      <SessionGate kind="addons" {id} what="writes from the console" bind:ready={gateReady} bind:reason compact />
     {:else}
       <p class="text-[12.5px] text-muted">{redis ? 'Read-only: only commands that read keys (GET, HGETALL, SCAN, TTL, INFO…).' : 'Read-only: runs as a role that can only read, so writes fail.'}</p>
     {/if}

@@ -267,9 +267,9 @@ Required:
 
 Optional:
 
+- `addon` (String) The add-on's name in the source environment (not for mode volumes).
 - `app` (String) seed: the app (name) whose preview copy runs the command; volumes: the app whose volumes are copied.
 - `command` (List of String) seed: the command, e.g. ["npm", "run", "seed"].
-- `db` (String) The database's name in the source environment (not for mode volumes).
 - `max_age` (String) backup, volumes: the newest backup is at most this old, e.g. 36h or 7d (default 7d).
 - `skip_services` (List of String) volumes: services whose volumes start empty.
 
@@ -293,9 +293,9 @@ Optional:
 
 Optional:
 
+- `addons` (Number) Add-ons in all environments, previews included.
 - `apps` (Number) Apps in all environments, previews included.
 - `cpu` (Number) CPU in MHz: every instance of every service (an autoscaled one at its max) plus every database.
-- `databases` (Number) Databases in all environments, previews included.
 - `gpus` (Number) GPUs the services ask for: each instance's gpu.count, counted like cpu.
 - `memory_mb` (Number) Memory in MB, counted like cpu.
 - `volume_gb` (Number) The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running.

@@ -545,7 +545,7 @@ func (s *Server) getJobDrift(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) driftViewOf(r *store.JobSpec) driftView {
-	v := driftView{ID: r.Key, Namespace: r.Namespace, Job: r.Job, Kind: r.Kind, Owner: r.Owner, Drift: r.Drift, Known: r.Known}
+	v := driftView{ID: r.Key, Namespace: r.Namespace, Job: r.Job, Kind: app.AddonKind(r.Kind), Owner: r.Owner, Drift: r.Drift, Known: r.Known}
 	if a, err := s.store.GetSpec(r.Owner); err == nil {
 		v.Project = a.Project
 	} else if d, err := s.store.GetDB(r.Owner); err == nil {

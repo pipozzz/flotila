@@ -249,7 +249,7 @@ func (s *Server) backupStatsFor(id, project string, own *app.BackupAnomaly) (bac
 	return v, nil
 }
 
-// getDBBackupStats: GET /api/dbs/{name}/backups/stats.
+// getDBBackupStats: GET /api/addons/{name}/backups/stats.
 func (s *Server) getDBBackupStats(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {

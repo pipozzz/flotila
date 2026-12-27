@@ -6,7 +6,7 @@ package server
 // updateCheckEvery, record it in flotila/db-updates/<db> and notify
 // db_update_available once per tag. With minor "apply", an update starts
 // when the maintenance window opens (one try per tag: a failed one waits
-// for a newer tag or a manual start); POST /api/dbs/{id}/update starts
+// for a newer tag or a manual start); POST /api/addons/{id}/update starts
 // one now. An update forces the database's backup job and waits for it
 // (pre-update backup), moves the replicas to the new tag first (a database
 // with replicas: Database.Updating renders their groups with it), then the
@@ -60,7 +60,7 @@ func (s *Server) dbTagsFor(ctx context.Context, image string) ([]string, error) 
 	return s.registryClient().Tags(ctx, image)
 }
 
-// updateView is GET /api/dbs/{name}/update.
+// updateView is GET /api/addons/{name}/update.
 type updateView struct {
 	Updates     *app.DBUpdates      `json:"updates"`
 	Mode        string              `json:"mode"`
@@ -80,7 +80,7 @@ type updateView struct {
 	Updating    *app.DBMemberUpdate `json:"updating,omitempty"`
 }
 
-// getDBUpdate: GET /api/dbs/{name}/update[?check=true], the setting, the
+// getDBUpdate: GET /api/addons/{name}/update[?check=true], the setting, the
 // newest tag of the series (looked up now with check) and the updates.
 func (s *Server) getDBUpdate(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -125,7 +125,7 @@ type updateReq struct {
 	Version string `json:"version"`
 }
 
-// postDBUpdate: POST /api/dbs/{name}/update {"version"} starts an update
+// postDBUpdate: POST /api/addons/{name}/update {"version"} starts an update
 // now; the loop advances it (202).
 func (s *Server) postDBUpdate(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -173,7 +173,7 @@ func (s *Server) postDBUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		to = m.Available
 	} else if !app.InSeries(d, to, s.dbUpdateSameTag) {
-		httpErr(w, 422, fmt.Errorf("version %q: a newer tag of the same series and form as %s (a new major goes through POST /api/dbs/%s/upgrade)", to, d.Version, d.ID))
+		httpErr(w, 422, fmt.Errorf("version %q: a newer tag of the same series and form as %s (a new major goes through POST /api/addons/%s/upgrade)", to, d.Version, d.ID))
 		return
 	} else {
 		// A typo would fail only after the image pull: the tag must exist.
@@ -210,7 +210,7 @@ func (s *Server) postDBUpdate(w http.ResponseWriter, r *http.Request) {
 	slog.Info("db update queued", "db", d.ID, "from", run.From, "to", run.To, "by", run.By)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"db": d.ID, "running": run})
+	json.NewEncoder(w).Encode(map[string]any{"addon": d.ID, "running": run})
 }
 
 func newUpdateRun(d *app.Database, to, by string, now time.Time) *store.UpdateRun {

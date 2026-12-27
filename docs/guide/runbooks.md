@@ -225,7 +225,7 @@ refused.
 A client keeps a transaction or a statement open for long; it holds locks
 and keeps old row versions from being cleaned up.
 
-- The database's Health card names it (for deployers with the `db`
+- The database's Health card names it (for deployers with the `addons`
   scope); the insights' connections list can cancel or terminate it.
 - A migration or report that runs long on purpose: a rule with a higher
   threshold for that database.

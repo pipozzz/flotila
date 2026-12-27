@@ -12,11 +12,18 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      plausible-db:
+        kind: postgres
+        version: 16-alpine
+      plausible-events-db:
+        kind: clickhouse
+        version: 24.12-alpine
     apps:
       plausible:
-        databases:
-          - db: plausible-db
-          - db: plausible-events-db
+        addons:
+          - addon: plausible-db
+          - addon: plausible-events-db
         env:
           BASE_URL: ${BASE_URL}
           CLICKHOUSE_DATABASE_URL: ${CLICKHOUSE_DATABASE_URL}
@@ -57,18 +64,11 @@ environments:
               ulimits:
                 nofile: 65535:65535
             depends_on:
-              - database: plausible-db
-              - database: plausible-events-db
+              - addon: plausible-db
+              - addon: plausible-events-db
             name: plausible
             volumes:
               - name: plausible-data
                 path: /var/lib/plausible
                 seed: true
-    databases:
-      plausible-db:
-        kind: postgres
-        version: 16-alpine
-      plausible-events-db:
-        kind: clickhouse
-        version: 24.12-alpine
 project: plausible

@@ -23,7 +23,7 @@ const MaintKeep = 20
 
 // DBMaint is one database's maintenance record.
 type DBMaint struct {
-	DB      string     `json:"db"`
+	DB      string     `json:"addon"`
 	Running *MaintRun  `json:"running,omitempty"`
 	Runs    []MaintRun `json:"runs,omitempty"` // finished, newest first
 	// Schedule is the schedule LastScheduled belongs to (a changed

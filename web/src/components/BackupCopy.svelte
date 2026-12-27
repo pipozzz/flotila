@@ -38,7 +38,7 @@
     if (ed.secret_access_key) body.secret_access_key = ed.secret_access_key
     try {
       c = await api.putBackupCopy(body)
-      toast(`Second repository saved${c.databases.length ? ` · ${c.databases.length} backup job${c.databases.length === 1 ? '' : 's'} updated` : ''}`)
+      toast(`Second repository saved${c.addons.length ? ` · ${c.addons.length} backup job${c.addons.length === 1 ? '' : 's'} updated` : ''}`)
       open = false
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
   }
@@ -61,11 +61,11 @@
     <div class="card mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-[13px]">
       <span class="mono min-w-0 flex-1 break-all">{c.repository}</span>
       {#if c.access_key_id}<span class="text-muted">key <span class="mono">{c.access_key_id}</span>{c.region ? ` · ${c.region}` : ''}</span>{/if}
-      <span class="text-muted">{c.databases.length ? `${plural(c.databases.length, 'database')} copy to it` : 'No database copies to it yet'}</span>
-      {#if !c.databases.length}<button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={remove}>Remove</button>{/if}
+      <span class="text-muted">{c.addons.length ? `${plural(c.addons.length, 'database')} copy to it` : 'No database copies to it yet'}</span>
+      {#if !c.addons.length}<button type="button" class="btn-ghost h-8 text-[12.5px] text-bad" onclick={remove}>Remove</button>{/if}
     </div>
-    {#if c.databases.length}
-      <p class="mt-2 flex flex-wrap gap-1.5 text-[12px]">{#each c.databases as d (d)}<a class="chip mono hover:text-ink" href={href.db(d, 'backups')}>{d}</a>{/each}</p>
+    {#if c.addons.length}
+      <p class="mt-2 flex flex-wrap gap-1.5 text-[12px]">{#each c.addons as d (d)}<a class="chip mono hover:text-ink" href={href.db(d, 'backups')}>{d}</a>{/each}</p>
     {/if}
   {:else if c}
     <p class="mt-4 text-[13px] text-faint">Not set up: backups live in the cluster's one repository only.</p>

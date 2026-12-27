@@ -46,7 +46,7 @@ type sourceModel struct {
 }
 
 type linkModel struct {
-	DB       types.String `tfsdk:"db"`
+	DB       types.String `tfsdk:"addon"`
 	Env      types.String `tfsdk:"env"`
 	EnvParts types.Map    `tfsdk:"env_parts"`
 	Replica  types.Bool   `tfsdk:"replica"`
@@ -211,14 +211,14 @@ func metricsState(a *apiMetrics, prior *metricsModel) *metricsModel {
 type dependsModel struct {
 	App       types.String `tfsdk:"app"`
 	Service   types.String `tfsdk:"service"`
-	Database  types.String `tfsdk:"database"`
+	Database  types.String `tfsdk:"addon"`
 	Condition types.String `tfsdk:"condition"`
 }
 
 type apiDepends struct {
 	App       string `json:"app,omitempty"`
 	Service   string `json:"service,omitempty"`
-	Database  string `json:"database,omitempty"`
+	Database  string `json:"addon,omitempty"`
 	Condition string `json:"condition,omitempty"`
 }
 
@@ -226,7 +226,7 @@ func dependsBody(ds []dependsModel) []map[string]any {
 	var out []map[string]any
 	for _, d := range ds {
 		m := map[string]any{}
-		for k, x := range map[string]types.String{"app": d.App, "service": d.Service, "database": d.Database, "condition": d.Condition} {
+		for k, x := range map[string]types.String{"app": d.App, "service": d.Service, "addon": d.Database, "condition": d.Condition} {
 			if x.ValueString() != "" {
 				m[k] = x.ValueString()
 			}
@@ -590,7 +590,7 @@ type scaleQueryModel struct {
 }
 
 type scaleQueueModel struct {
-	Database types.String `tfsdk:"database"`
+	Database types.String `tfsdk:"addon"`
 	Name     types.String `tfsdk:"name"`
 }
 
@@ -606,7 +606,7 @@ type scaleMetricJSON struct {
 		Labels   map[string]string `json:"labels,omitempty"`
 	} `json:"query,omitempty"`
 	Queue *struct {
-		Database string `json:"database"`
+		Database string `json:"addon"`
 		Name     string `json:"name"`
 	} `json:"queue,omitempty"`
 }
@@ -631,7 +631,7 @@ func scaleMetricBody(ctx context.Context, m *scaleMetricModel) map[string]any {
 		out["query"] = qm
 	}
 	if q := m.Queue; q != nil {
-		out["queue"] = map[string]any{"database": q.Database.ValueString(), "name": q.Name.ValueString()}
+		out["queue"] = map[string]any{"addon": q.Database.ValueString(), "name": q.Name.ValueString()}
 	}
 	return out
 }
@@ -673,7 +673,7 @@ type appModel struct {
 	SecretKeys     types.List                `tfsdk:"secret_keys"`
 	NotSecretKeys  types.List                `tfsdk:"not_secret_keys"`
 	EnvSchema      map[string]envSchemaModel `tfsdk:"env_schema"`
-	Databases      []linkModel               `tfsdk:"databases"`
+	Databases      []linkModel               `tfsdk:"addons"`
 	Services       []serviceModel            `tfsdk:"services"`
 	WaitForHealthy types.Bool                `tfsdk:"wait_for_healthy"`
 	Backup         *backupModel              `tfsdk:"backup"`
@@ -731,13 +731,13 @@ type apiApp struct {
 		} `json:"drill,omitempty"`
 	} `json:"backup,omitempty"`
 	Databases []struct {
-		DB       string            `json:"db"`
+		DB       string            `json:"addon"`
 		Env      string            `json:"env,omitempty"`
 		EnvParts map[string]string `json:"env_parts,omitempty"`
 		Replica  bool              `json:"replica,omitempty"`
 		Pooled   bool              `json:"pooled,omitempty"`
 		Role     string            `json:"role,omitempty"`
-	} `json:"databases,omitempty"`
+	} `json:"addons,omitempty"`
 	Services []struct {
 		Name       string        `json:"name"`
 		Command    []string      `json:"command,omitempty"`
@@ -880,9 +880,9 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		Description: "Env keys that are not secrets although the project's patterns name them or their value looks like a credential (no warning, not masked)."}
 	attrs["env_schema"] = envSchemaSchema()
 	attrs["labels"] = schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Select apps for rollouts and watches."}
-	attrs["databases"] = schema.ListNestedAttribute{Optional: true, Description: "Linked databases of the same environment.",
+	attrs["addons"] = schema.ListNestedAttribute{Optional: true, Description: "Linked add-ons (databases, s3, nats, ...) of the same environment.",
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-			"db":        schema.StringAttribute{Required: true, Description: "Database ID (flotila_database.x.id)."},
+			"addon":     schema.StringAttribute{Required: true, Description: "Add-on ID (flotila_addon.x.id)."},
 			"env":       schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "URL variable (default DATABASE_URL / REDIS_URL)."},
 			"env_parts": schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Parts as variables: host, port, hostport, user, password, database → name."},
 			"role": schema.StringAttribute{Optional: true,
@@ -923,8 +923,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Description: "Services of this app (with a port), services of other apps of the environment and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order).",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 					"app":       schema.StringAttribute{Optional: true, Description: "Another app of the same environment, by name: the service then names one of its services (default: its first service with a port)."},
-					"service":   schema.StringAttribute{Optional: true, Description: "A service of this app, or of app; set service, app or database."},
-					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
+					"service":   schema.StringAttribute{Optional: true, Description: "A service of this app, or of app; set service, app or addon."},
+					"addon":     schema.StringAttribute{Optional: true, Description: "A linked add-on, by its name in the environment (not the full ID)."},
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
 				}}},
 			"sidecars":    sidecarsSchema(),
@@ -1046,8 +1046,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 								}},
 							"queue": schema.SingleNestedAttribute{Optional: true, Description: "A queue the control plane reads every 20 seconds.",
 								Attributes: map[string]schema.Attribute{
-									"database": schema.StringAttribute{Required: true, Description: "The name of a linked redis, valkey or rabbitmq database."},
-									"name":     schema.StringAttribute{Required: true, Description: "The redis key (a list, sorted set, set or stream) or the rabbitmq queue."},
+									"addon": schema.StringAttribute{Required: true, Description: "The name of a linked redis, valkey or rabbitmq add-on."},
+									"name":  schema.StringAttribute{Required: true, Description: "The redis key (a list, sorted set, set or stream) or the rabbitmq queue."},
 								}},
 						}},
 				}},
@@ -1075,7 +1075,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	b := map[string]any{
 		"project": m.Project.ValueString(), "environment": m.Environment.ValueString(), "name": m.Name.ValueString(),
 		// Sent even when empty: the API keeps omitted env and links.
-		"env": map[string]string{}, "databases": []any{}, "labels": strMap(ctx, m.Labels),
+		"env": map[string]string{}, "addons": []any{}, "labels": strMap(ctx, m.Labels),
 		"env_groups":  strList(ctx, m.EnvGroups),
 		"secret_keys": strList(ctx, m.SecretKeys), "not_secret_keys": strList(ctx, m.NotSecretKeys),
 	}
@@ -1145,7 +1145,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	}
 	var links []any
 	for _, l := range m.Databases {
-		lm := map[string]any{"db": l.DB.ValueString()}
+		lm := map[string]any{"addon": l.DB.ValueString()}
 		if p := strPtr(l.Env); p != nil && *p != "" {
 			lm["env"] = *p
 		}
@@ -1164,7 +1164,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		links = append(links, lm)
 	}
 	if links != nil {
-		b["databases"] = links
+		b["addons"] = links
 	}
 	var svcs []any
 	for _, s := range m.Services {

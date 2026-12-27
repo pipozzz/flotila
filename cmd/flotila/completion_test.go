@@ -212,7 +212,7 @@ func TestCompletionFlagsMatchSource(t *testing.T) {
 func fakeFetch(kind string) []string {
 	return map[string][]string{
 		"app":     {"shop/prod/web", "shop/prod/worker", "blog/prod/ghost"},
-		"db":      {"shop/prod/pg"},
+		"addon":   {"shop/prod/pg"},
 		"project": {"shop", "blog"},
 		"env":     {"prod", "staging"},
 	}[kind]
@@ -224,16 +224,16 @@ func TestComplete(t *testing.T) {
 		want  []string
 	}{
 		{[]string{"dep"}, []string{"deploy"}},
-		{[]string{"d"}, []string{"db", "deploy", "dev", "doctor"}},
+		{[]string{"d"}, []string{"deploy", "dev", "doctor"}},
 		{[]string{"__"}, nil},
 		{[]string{"deploy", "-"}, []string{"-a", "-at", "-cancel", "-debounce", "-dir", "-image", "-no-cache", "-note", "-once-healthy", "-ref", "-scheduled", "-wait", "-watch"}},
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
 		{[]string{"deploy", "-a", "x", "-dir", ""}, []string{":dirs"}},
 		{[]string{"deploy", "-wait", ""}, nil},
-		{[]string{"db", ""}, []string{"backup", "connect", "dump", "import", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
-		{[]string{"db", "dump", ""}, []string{"shop/prod/pg"}},
-		{[]string{"db", "dump", "-o", ""}, []string{":files"}},
-		{[]string{"db", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
+		{[]string{"addon", ""}, []string{"backup", "connect", "dump", "import", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
+		{[]string{"addon", "dump", ""}, []string{"shop/prod/pg"}},
+		{[]string{"addon", "dump", "-o", ""}, []string{":files"}},
+		{[]string{"addon", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
 		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "import", "keep", "list", "matrix", "rollback", "rotate", "schedule", "set", "stale", "unset"}},
 		{[]string{"env", "set", "-a", "shop/prod/web", ""}, nil},
 		{[]string{"env", "diff", "-p", "shop", "s"}, []string{"staging"}},
@@ -295,7 +295,7 @@ func TestCompleteFromAPI(t *testing.T) {
 		t.Fatalf("environments: %q", out)
 	}
 	// An error (here 404) completes nothing and prints nothing.
-	if out := captureStdout(t, func() { cmdComplete([]string{"db", "dump", ""}) }); out != "" {
+	if out := captureStdout(t, func() { cmdComplete([]string{"addon", "dump", ""}) }); out != "" {
 		t.Fatalf("on error: %q", out)
 	}
 	// Not logged in: nothing, no request.
@@ -390,7 +390,7 @@ func TestOpenSearchTerm(t *testing.T) {
 		"GET /api/search": `{"results":[
 			{"type":"app","id":"shop--prod--web","title":"web","subtitle":"shop / prod","url":"#/apps/shop--prod--web","match":"exact"},
 			{"type":"app","id":"blog--prod--web","title":"web","subtitle":"blog / prod","url":"#/apps/blog--prod--web","match":"exact"},
-			{"type":"database","id":"shop--prod--main","title":"main","subtitle":"postgres · shop / prod","url":"#/dbs/shop--prod--main","match":"prefix"}]}`,
+			{"type":"addon","id":"shop--prod--main","title":"main","subtitle":"postgres · shop / prod","url":"#/addons/shop--prod--main","match":"prefix"}]}`,
 	})
 	base := os.Getenv("FLOTILA_URL")
 	openPrint := func(args ...string) (string, error) {
@@ -417,7 +417,7 @@ func TestResolveTerm(t *testing.T) {
 		"GET /api/search": `{"results":[
 			{"type":"project","id":"shop","title":"shop","url":"#/p/shop/prod","match":"exact"},
 			{"type":"app","id":"shop--prod--shopfront","title":"shopfront","url":"#/apps/shop--prod--shopfront","match":"prefix"},
-			{"type":"database","id":"shop--prod--shopdb","title":"shopdb","url":"#/dbs/shop--prod--shopdb","match":"prefix"}]}`,
+			{"type":"addon","id":"shop--prod--shopdb","title":"shopdb","url":"#/addons/shop--prod--shopdb","match":"prefix"}]}`,
 	})
 	if h, err := resolveTerm("shop", false); err != nil || h.ID != "shop" {
 		t.Fatalf("the exact match: %v %v", h, err)

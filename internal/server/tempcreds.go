@@ -70,7 +70,7 @@ func (s *Server) tempCredDB(w http.ResponseWriter, r *http.Request) *app.Databas
 	return d
 }
 
-// listTempCredentials: GET /api/dbs/{name}/temp-credentials.
+// listTempCredentials: GET /api/addons/{name}/temp-credentials.
 func (s *Server) listTempCredentials(w http.ResponseWriter, r *http.Request) {
 	d := s.tempCredDB(w, r)
 	if d == nil {
@@ -84,7 +84,7 @@ func (s *Server) listTempCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, cs)
 }
 
-// createTempCredential: POST /api/dbs/{name}/temp-credentials {"role",
+// createTempCredential: POST /api/addons/{name}/temp-credentials {"role",
 // "ttl_minutes","reason"} → the credential and its password (once).
 func (s *Server) createTempCredential(w http.ResponseWriter, r *http.Request) {
 	d := s.tempCredDB(w, r)
@@ -184,7 +184,7 @@ func orSuffix(sep, s string) string {
 	return sep + s
 }
 
-// revokeTempCredential: DELETE /api/dbs/{name}/temp-credentials/{user}
+// revokeTempCredential: DELETE /api/addons/{name}/temp-credentials/{user}
 // drops the user and ends its sessions now.
 func (s *Server) revokeTempCredential(w http.ResponseWriter, r *http.Request) {
 	d := s.tempCredDB(w, r)

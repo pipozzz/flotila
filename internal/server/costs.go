@@ -68,7 +68,7 @@ func (s *Server) deletePricing(w http.ResponseWriter, r *http.Request) {
 // costItem is one app or database.
 type costItem struct {
 	ID          string        `json:"id"`
-	Kind        string        `json:"kind"` // app | database
+	Kind        string        `json:"kind"` // app | addon
 	Environment string        `json:"environment"`
 	Instances   int           `json:"instances"` // running now
 	Reserved    app.Usage     `json:"reserved"`  // CPU, memory of the running instances; volumes
@@ -181,7 +181,7 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 		if n == 0 { // stopped or not placed: only its volumes
 			u.CPU, u.MemoryMB = 0, 0
 		}
-		rep.Items = append(rep.Items, costItem{ID: d.ID, Kind: "database", Environment: d.Environment, Instances: n, Reserved: u, Cost: price(u)})
+		rep.Items = append(rep.Items, costItem{ID: d.ID, Kind: "addon", Environment: d.Environment, Instances: n, Reserved: u, Cost: price(u)})
 	}
 
 	items := rep.Items

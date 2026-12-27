@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. plausible.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the plausible/community-edition image", default: v3.2}
   - {name: secret_key_base, title: Secret key base, description: "Signs sessions; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -21,9 +21,9 @@ apps:
       BASE_URL: "https://${domain}"
       SECRET_KEY_BASE: "${secret_key_base}"
       DISABLE_REGISTRATION: invite_only
-    databases:
-      - db: "${name}-db"
-      - db: "${name}-events"
+    addons:
+      - addon: "${name}-db"
+      - addon: "${name}-events"
         env: CLICKHOUSE_DATABASE_URL
     # Creates and migrates both databases before each new image starts.
     release: ["/bin/sh", "-c", "/entrypoint.sh db createdb && /entrypoint.sh db migrate"]

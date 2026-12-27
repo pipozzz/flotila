@@ -40,7 +40,7 @@ type mapService struct {
 
 type mapNode struct {
 	ID          string       `json:"id"`   // app or database ID, "edge", "ext:<host>"
-	Kind        string       `json:"kind"` // app, database, edge, external
+	Kind        string       `json:"kind"` // app, addon, edge, external
 	Name        string       `json:"name"`
 	Environment string       `json:"environment,omitempty"`
 	Detail      string       `json:"detail,omitempty"` // a database's kind and version, an app's image
@@ -183,7 +183,7 @@ func (s *Server) buildServiceMap(ctx context.Context, id identity, p *app.Projec
 		if n == 0 {
 			st = "stopped"
 		}
-		b.node(mapNode{ID: d.ID, Kind: "database", Name: d.Name, Environment: d.Environment, Detail: strings.TrimSpace(d.Kind + " " + d.Version), Status: st})
+		b.node(mapNode{ID: d.ID, Kind: "addon", Name: d.Name, Environment: d.Environment, Detail: strings.TrimSpace(d.Kind + " " + d.Version), Status: st})
 	}
 
 	// Links and references.

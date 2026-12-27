@@ -69,7 +69,7 @@ func (r *ciTrustResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"allow_ips": schema.ListAttribute{Optional: true, ElementType: types.StringType,
 				Description: "Up to 20 IPv4/IPv6 CIDR ranges or addresses the exchange and its tokens may be used from (empty: anywhere); requests from elsewhere get 403."},
 			"scopes": schema.ListAttribute{Optional: true, ElementType: types.StringType,
-				Description: "What its tokens are for: read, deploy, env, logs, exec, db, admin (empty: everything the role allows). read comes with any scope; e.g. [\"deploy\"] deploys but cannot read logs, exec or change env."},
+				Description: "What its tokens are for: read, deploy, env, logs, exec, addons, admin (empty: everything the role allows). read comes with any scope; e.g. [\"deploy\"] deploys but cannot read logs, exec or change env."},
 		},
 	}
 }
@@ -103,7 +103,7 @@ func (r *ciTrustResource) fill(t *apiCITrust, m *ciTrustModel) {
 }
 
 // tokenScopes in the order the server stores them.
-var tokenScopes = []string{"read", "deploy", "env", "logs", "exec", "db", "admin"}
+var tokenScopes = []string{"read", "deploy", "env", "logs", "exec", "addons", "admin"}
 
 // canonicalScopes writes scopes as the server stores them (lower case,
 // once each, in tokenScopes order; nil when none).

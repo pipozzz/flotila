@@ -103,11 +103,11 @@
   let typed = $state('')
   let busy = $state(false)
   let mask = $state(false) // databases: run the source's masking rules after
-  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'dbs'; only = false; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
+  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'addons'; only = false; tables = null; tablesErr = null; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
 
   // ---- only these tables (postgres, mysql, mariadb) ----
   const tableKinds = ['postgres', 'mysql', 'mariadb']
-  const byTable = $derived(o.kind === 'dbs' && tableKinds.includes(o.engine))
+  const byTable = $derived(o.kind === 'addons' && tableKinds.includes(o.engine))
   let only = $state(false)
   let tables = $state(null) // the snapshot's tables
   let tablesErr = $state(null)
@@ -312,7 +312,7 @@
           </div>
         {/if}
         <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{only ? (target === 'original' && replace ? 'The rows of the chosen tables are replaced by the ones in the backup, in one transaction. Other tables are not touched.' : 'The chosen tables are created from the backup; nothing that exists is changed.') : o.warn}</span></p>
-        {#if o.kind === 'dbs' && !pick.service && !only}
+        {#if o.kind === 'addons' && !pick.service && !only}
           <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={mask} />
             <span>Mask the data after the restore <span class="block text-[12px] text-faint">Runs the masking rules of {from === o.id ? 'this database' : peerLabel(from)} on the restored copy. Refused when it has none.</span></span></label>
         {/if}

@@ -91,8 +91,8 @@ func TestRateLimitsPolicy(t *testing.T) {
 		{"DELETE", "/api/apps/a", false, "write"},
 		{"GET", "/api/apps/a/exec", false, "exec"},
 		{"GET", "/api/apps/a/logs", true, "exec"},
-		{"PUT", "/api/dbs/d/files", false, "exec"},
-		{"POST", "/api/dbs/d/query", false, "exec"},
+		{"PUT", "/api/addons/d/files", false, "exec"},
+		{"POST", "/api/addons/d/query", false, "exec"},
 		{"GET", "/api/apps/a/metrics/custom/query", false, "read"},
 		{"GET", "/api/projects/p/query", false, "read"},
 	} {

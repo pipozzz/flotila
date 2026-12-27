@@ -52,14 +52,18 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      hoppscotch-db:
+        kind: postgres
+        version: "15"
     apps:
       hoppscotch-aio:
-        databases:
-          - db: hoppscotch-db
+        addons:
+          - addon: hoppscotch-db
         image: ""
         services:
           - depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             extra_ports:
               - name: port-3100
                 port: 3100
@@ -76,7 +80,7 @@ environments:
               - -c
               - pnpm exec prisma migrate deploy
             depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             name: hoppscotch-migrate
       hoppscotch-aio-no-db:
         image: ""
@@ -125,32 +129,28 @@ environments:
             name: hoppscotch-sh-admin
             port: 80
       hoppscotch-backend:
-        databases:
-          - db: hoppscotch-db
+        addons:
+          - addon: hoppscotch-db
         env:
           PORT: "8080"
         image: ""
         services:
           - depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             extra_ports:
               - name: port-3170
                 port: 3170
             name: web
             port: 80
       hoppscotch-old-backend:
-        databases:
-          - db: hoppscotch-db
+        addons:
+          - addon: hoppscotch-db
         env:
           PORT: "3000"
         image: ""
         services:
           - depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             name: web
             port: 3000
-    databases:
-      hoppscotch-db:
-        kind: postgres
-        version: "15"
 project: hoppscotch

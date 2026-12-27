@@ -22,7 +22,7 @@ const RotationKeep = 10
 
 // DBRotation is one database's rotation state.
 type DBRotation struct {
-	DB string `json:"db"`
+	DB string `json:"addon"`
 	// Status: idle, rotating (Pending is being set), grace (the old
 	// password still works until GraceUntil).
 	Status     string        `json:"status"`
@@ -69,7 +69,7 @@ func (s *Store) GetRotation(db string) (*DBRotation, error) {
 	if err := json.Unmarshal([]byte(v.Items["state"]), &out); err != nil {
 		return nil, fmt.Errorf("decode rotation of %s: %w", db, err)
 	}
-	out.Index = v.ModifyIndex
+	out.DB, out.Index = db, v.ModifyIndex
 	return &out, nil
 }
 

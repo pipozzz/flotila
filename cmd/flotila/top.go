@@ -31,7 +31,7 @@ type topRow struct {
 	Environment      string `json:"environment"`
 	Name             string `json:"name"`
 	Service          string `json:"service,omitempty"`
-	DBKind           string `json:"db_kind,omitempty"`
+	DBKind           string `json:"addon_kind,omitempty"`
 	Status           string `json:"status"`
 	Running          int    `json:"running"`
 	Desired          int    `json:"desired"`
@@ -222,7 +222,7 @@ func formatTop(w io.Writer, l *topList, by string, width int, live bool) {
 	fmt.Fprintln(tw, "NAME\tSERVICE\tSTATUS\tINST\tCPU MHz\tCPU%\tMEM MB\tMEM%\tRESTARTS")
 	for _, r := range rows {
 		svc := r.Service
-		if r.Kind == "db" {
+		if r.Kind == "addon" {
 			svc = "(" + r.DBKind + ")"
 		}
 		var cpuV, memV *int

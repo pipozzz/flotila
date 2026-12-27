@@ -150,7 +150,7 @@ func (s *Server) tablesFrom(w http.ResponseWriter, r *http.Request, d *app.Datab
 	return from, true
 }
 
-// getBackupTables: GET /api/dbs/{name}/backups/{snapshot}/tables
+// getBackupTables: GET /api/addons/{name}/backups/{snapshot}/tables
 // [?repo=copy][&from=<db>], the tables a snapshot's dump holds.
 func (s *Server) getBackupTables(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -183,7 +183,7 @@ func (s *Server) getBackupTables(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"snapshot": full, "kind": d.Kind, "tables": tables})
 }
 
-// restoreTables is POST /api/dbs/{name}/restore with tables: they land
+// restoreTables is POST /api/addons/{name}/restore with tables: they land
 // under a new name next to the live ones (target rename, the default) or
 // under their own names (target original: created where missing, or with
 // replace their rows replaced after a pre-restore backup of them).

@@ -37,7 +37,7 @@ func TestSearchResultsOrderAndCaps(t *testing.T) {
 	ss := searchSet{}
 	ss.add(0, searchResult{Type: "app", Title: "never"})
 	ss.add(rankSubstring, searchResult{Type: "app", ID: "p--e--myshop", Title: "myshop"})
-	ss.add(rankPrefix, searchResult{Type: "database", ID: "p--e--shopdb", Title: "shopdb"})
+	ss.add(rankPrefix, searchResult{Type: "addon", ID: "p--e--shopdb", Title: "shopdb"})
 	ss.add(rankPrefix, searchResult{Type: "app", ID: "p--e--shopfront", Title: "shopfront"})
 	ss.add(rankExact, searchResult{Type: "project", ID: "shop", Title: "shop"})
 	for i := range 10 {
@@ -48,7 +48,7 @@ func TestSearchResultsOrderAndCaps(t *testing.T) {
 	for _, r := range res {
 		got = append(got, r.Type+":"+r.Title+":"+r.Match)
 	}
-	want := "project:shop:exact app:shopfront:prefix database:shopdb:prefix service:x-shop0:word service:x-shop1:word service:x-shop2:word app:myshop:substring"
+	want := "project:shop:exact app:shopfront:prefix addon:shopdb:prefix service:x-shop0:word service:x-shop1:word service:x-shop2:word app:myshop:substring"
 	if strings.Join(got, " ") != want || !truncated {
 		t.Fatalf("results %q (truncated %v)\nwant %q", got, truncated, want)
 	}

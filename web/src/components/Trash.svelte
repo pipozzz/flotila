@@ -38,7 +38,7 @@
   let busy = $state('')
   async function restore(e) {
     busy = e.id
-    try { await api.restoreTrash(project, e.id); toast(`${e.kind === 'db' ? (isService(e.db_kind) ? 'Service' : 'Database') : 'App'} ${e.name} restored`); await Promise.all([load(), refresh()]) }
+    try { await api.restoreTrash(project, e.id); toast(`${e.kind === 'addon' ? (isService(e.addon_kind) ? 'Service' : 'Database') : 'App'} ${e.name} restored`); await Promise.all([load(), refresh()]) }
     catch (x) { toast(x.message, 'bad', 8000) } finally { busy = '' }
   }
   let del = $state(null)
@@ -54,7 +54,7 @@
     const h = Math.max(0, Math.round((new Date(t) - Date.now()) / 3600e3))
     return h >= 48 ? `${Math.round(h / 24)} days left` : `${h} h left`
   }
-  const what = (e) => (e.kind === 'db' ? `${e.db_kind ?? 'database'} ${e.version ?? ''}`.trim() : e.image || 'app')
+  const what = (e) => (e.kind === 'addon' ? `${e.addon_kind ?? 'database'} ${e.version ?? ''}`.trim() : e.image || 'app')
 </script>
 
 <section class="card mt-6 p-5" aria-labelledby="h-trash">
@@ -80,7 +80,7 @@
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
       {#each list as e (e.id)}
         <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
-          <span class="flex size-8 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name={e.kind === 'db' ? 'db' : 'box'} class="size-4" /></span>
+          <span class="flex size-8 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name={e.kind === 'addon' ? 'db' : 'box'} class="size-4" /></span>
           <div class="min-w-0 flex-1">
             <p class="truncate text-[13.5px]"><span class="mono font-medium">{e.environment}/{e.name}</span> <span class="text-faint">· {what(e)}</span>
               {#if e.status === 'failed'}<span class="ml-1 rounded-md bg-bad/10 px-1.5 py-0.5 text-[11px] font-semibold text-bad" title={e.error}>purge failed</span>{:else if e.status !== 'trashed'}<span class="ml-1 rounded-md bg-warn/10 px-1.5 py-0.5 text-[11px] font-semibold text-warn">{e.status}…</span>{/if}
@@ -102,10 +102,10 @@
 </section>
 
 <Modal bind:open={delOpen} title="Purge {del?.name ?? ''}?">
-  <p>The {del?.kind === 'db' ? dbNoun(del?.db_kind) : 'app'} is removed for good: its record, env, files and link variables. This cannot be undone.</p>
+  <p>The {del?.kind === 'addon' ? dbNoun(del?.addon_kind) : 'app'} is removed for good: its record, env, files and link variables. This cannot be undone.</p>
   <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">
     <input type="checkbox" bind:checked={withData} class="mt-0.5 size-4 accent-[var(--bad)]" />
-    <span>Also delete the data on volumes<span class="block text-[12px] text-faint">Unchecked, the data stays on its node and a new {del?.kind === 'db' ? dbNoun(del?.db_kind) : 'app'} with the same name picks it up again.</span></span>
+    <span>Also delete the data on volumes<span class="block text-[12px] text-faint">Unchecked, the data stays on its node and a new {del?.kind === 'addon' ? dbNoun(del?.addon_kind) : 'app'} with the same name picks it up again.</span></span>
   </label>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>

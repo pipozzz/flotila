@@ -15,38 +15,38 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      minio:
+        kind: s3
     apps:
       nginx:
-        databases:
-          - db: minio
+        addons:
+          - addon: minio
         image: nginx:1.27-alpine
         services:
           - container:
               hostname: nginx
             depends_on:
-              - condition: started
-                database: minio
+              - addon: minio
+                condition: started
             extra_ports:
               - name: port-9001
                 port: 9001
             name: web
             port: 9000
       uploader:
-        databases:
-          - db: minio
+        addons:
+          - addon: minio
         image: ghcr.io/example/uploader:1.4.2
         services:
           - container:
               hostname: uploader.example.com
               init: true
             depends_on:
-              - condition: started
-                database: minio
+              - addon: minio
+                condition: started
             name: web
             port: 8080
             shutdown:
               signal: SIGINT
-    databases:
-      minio:
-        kind: s3
 project: flotila-minio

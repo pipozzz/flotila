@@ -84,7 +84,7 @@ func (p initPlan) appBody() map[string]any {
 	}
 	body := map[string]any{"source": src, "services": []any{web}}
 	if p.DBName != "" {
-		body["databases"] = []any{map[string]any{"db": app.MakeID(p.Project, p.Env, p.DBName)}}
+		body["addons"] = []any{map[string]any{"addon": app.MakeID(p.Project, p.Env, p.DBName)}}
 	}
 	return body
 }
@@ -92,12 +92,12 @@ func (p initPlan) appBody() map[string]any {
 // projectFile is flotila.yaml for what init sets up.
 func (p initPlan) projectFile() ([]byte, error) {
 	a := p.appBody()
-	if dbs, ok := a["databases"].([]any); ok && len(dbs) > 0 {
-		a["databases"] = []any{map[string]any{"db": p.DBName}} // the file names databases within the environment
+	if dbs, ok := a["addons"].([]any); ok && len(dbs) > 0 {
+		a["addons"] = []any{map[string]any{"addon": p.DBName}} // the file names databases within the environment
 	}
 	envDoc := map[string]any{"apps": map[string]any{p.Name: a}}
 	if p.DBName != "" {
-		envDoc["databases"] = map[string]any{p.DBName: map[string]any{"kind": p.Stack.DB}}
+		envDoc["addons"] = map[string]any{p.DBName: map[string]any{"kind": p.Stack.DB}}
 	}
 	doc := map[string]any{"project": p.Project, "environments": map[string]any{p.Env: envDoc}}
 	var buf bytes.Buffer
@@ -275,8 +275,8 @@ func createInit(p initPlan, dir string) error {
 	}
 	if p.DBName != "" {
 		dbID := app.MakeID(p.Project, p.Env, p.DBName)
-		if _, code, _ := c.do("GET", "/api/dbs/"+url.PathEscape(dbID), nil); code != 200 {
-			if err := c.doJSON("PUT", "/api/dbs/"+url.PathEscape(dbID), map[string]any{"kind": p.Stack.DB}, &map[string]any{}); err != nil {
+		if _, code, _ := c.do("GET", "/api/addons/"+url.PathEscape(dbID), nil); code != 200 {
+			if err := c.doJSON("PUT", "/api/addons/"+url.PathEscape(dbID), map[string]any{"kind": p.Stack.DB}, &map[string]any{}); err != nil {
 				return fmt.Errorf("creating database %s: %w", dbID, err)
 			}
 			fmt.Printf("Created %s database %s (linked as %s)\n", p.Stack.DB, dbID, app.Kinds[p.Stack.DB].EnvVar)

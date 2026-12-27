@@ -53,7 +53,7 @@ repeat
 until cur == '0' or n >= want or rounds >= 100
 return cjson.encode({cur, n, keys, redis.call('DBSIZE')})`
 
-// redisInsightsView is GET /api/dbs/{name}/insights for redis.
+// redisInsightsView is GET /api/addons/{name}/insights for redis.
 type redisInsightsView struct {
 	Kind string            `json:"kind"` // redis or valkey
 	Data redisInsightsData `json:"data"`
@@ -380,7 +380,7 @@ type redisKey struct {
 	TTLMS int64  `json:"ttl_ms"` // -1: no expiry
 }
 
-// redisKeysView is GET /api/dbs/{name}/insights/keys: the biggest keys
+// redisKeysView is GET /api/addons/{name}/insights/keys: the biggest keys
 // among those the scan reached within its budget.
 type redisKeysView struct {
 	DB      int        `json:"db"`

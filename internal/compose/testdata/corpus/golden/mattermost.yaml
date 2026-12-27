@@ -10,10 +10,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        kind: postgres
+        memory_mb: 16384
     apps:
       mattermost:
-        databases:
-          - db: postgres
+        addons:
+          - addon: postgres
         env:
           MM_SERVICESETTINGS_SITEURL: ${MM_SERVICESETTINGS_SITEURL}
           MM_SQLSETTINGS_DATASOURCE: ${MM_SQLSETTINGS_DATASOURCE}
@@ -27,8 +31,8 @@ environments:
                 - path: /tmp
                   size_mb: 64
             depends_on:
-              - condition: started
-                database: postgres
+              - addon: postgres
+                condition: started
             memory_mb: 4096
             name: mattermost
             volumes:
@@ -42,8 +46,4 @@ environments:
                 path: /mattermost/plugins
               - name: mattermost-client-plugins-path
                 path: /mattermost/client/plugins
-    databases:
-      postgres:
-        kind: postgres
-        memory_mb: 16384
 project: mattermost

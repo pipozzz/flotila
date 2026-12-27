@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. cms.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the directus/directus image", default: "12.7.0"}
   - {name: secret, title: Secret, description: "Signs access tokens; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -22,8 +22,8 @@ apps:
       DB_CLIENT: pg
       STORAGE_LOCATIONS: local
       STORAGE_LOCAL_ROOT: /directus/uploads
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           host: DB_HOST
           port: DB_PORT
@@ -34,7 +34,7 @@ apps:
       - name: web
         port: 8055
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}]
+        depends_on: [{addon: "${name}-db"}]
         health_path: /server/ping
         memory_mb: 768
         start_timeout: 5m   # the first start installs the database

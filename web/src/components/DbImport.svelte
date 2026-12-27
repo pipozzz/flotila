@@ -1,6 +1,6 @@
 <script>
   import { plural } from '../lib/plural.js'
-  // Import from an external database by URL (POST /api/dbs/{id}/import):
+  // Import from an external database by URL (POST /api/addons/{id}/import):
   // the import in progress with its output, the finished ones with row
   // counts per table, and the dialog that starts one (the project's
   // admins). The URL's password never comes back: runs show it as ***.

@@ -144,7 +144,7 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 	}
 	slog.Warn("db failover", "db", d.ID, "from", app.MemberGroup(from), "to", app.MemberGroup(to), "reason", reason)
 	s.emit(store.Event{Time: now, Type: "audit", Project: d.Project, Name: d.ID, User: "auto-failover", Method: "POST",
-		Path: "/api/dbs/" + d.ID + "/promote", Status: 200, Detail: fmt.Sprintf("member %d promoted: %s", to, reason)})
+		Path: "/api/addons/" + d.ID + "/promote", Status: 200, Detail: fmt.Sprintf("member %d promoted: %s", to, reason)})
 }
 
 // lsnQuery prints whether the server is in recovery and the newest WAL it

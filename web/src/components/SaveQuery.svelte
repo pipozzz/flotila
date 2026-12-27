@@ -1,5 +1,5 @@
 <script>
-  // Save the console's text as a saved query (POST /api/dbs/{id}/queries):
+  // Save the console's text as a saved query (POST /api/addons/{id}/queries):
   // name, description, mine or shared with the project, this database or
   // every database of its kind, writes (the project's admins), and a type
   // and default per :name parameter found in the text.
@@ -16,7 +16,7 @@
   let name = $state('')
   let description = $state('')
   let shared = $state(false)
-  let scope = $state('database')
+  let scope = $state('addon')
   let writes = $state(false)
   let params = $state([])
   let busy = $state(false)
@@ -56,7 +56,7 @@
       <div>
         <label for="sq-where" class="mb-1.5 block text-[13px] font-medium text-ink">For</label>
         <select id="sq-where" class="input" bind:value={scope}>
-          <option value="database">This database</option>
+          <option value="addon">This database</option>
           <option value="kind">Every {kind} database{shared ? ' of the project' : ''}</option>
         </select>
       </div>

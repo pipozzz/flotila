@@ -1652,7 +1652,7 @@ func placeholderDB(k, v string, a *appSvc, dbs map[string]*dbSvc, order []string
 // removes them from env.
 func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 	n := a.compose
-	links := map[string]*app.DBLink{} // flotila db name → link
+	links := map[string]*app.DBLink{} // flotila addon name → link
 	var extra []app.DBLink            // second URL of the same database
 	link := func(d *dbSvc) *app.DBLink {
 		if links[d.name] == nil {
@@ -1822,7 +1822,7 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 	// role): the app would sign in as it with flotila's password.
 	for _, k := range users {
 		if len(sql) == 1 && links[sql[0].name].EnvParts["user"] == "" && roleKinds[sql[0].kind] && userOf(k, sql[0].kind) {
-			c.warn(n, "%s=%q is a role the database's own setup makes (not its user): it became the link's user %q; give the link a role, or make %q a database user (flotila db users) and set it in the app", k, a.env[k], app.DBUser, a.env[k])
+			c.warn(n, "%s=%q is a role the database's own setup makes (not its user): it became the link's user %q; give the link a role, or make %q a database user (flotila addon users) and set it in the app", k, a.env[k], app.DBUser, a.env[k])
 			setPart(sql[0], "user", k)
 			delete(a.env, k)
 		}
@@ -2022,7 +2022,7 @@ func (c *conv) urlUser(svc, key, v string, d *dbSvc) {
 	}
 	user, _, _ := strings.Cut(auth, ":")
 	if user != "" && !hasPlaceholder(user) && !slices.Contains(d.creds()["user"], user) && user != "root" && user != "postgres" {
-		c.warn(svc, "%s connected as %q, a role the database's own setup makes (not its user): flotila links the user %q; give the link a role, or make %q a database user (flotila db users) and set it in the app", key, user, app.DBUser, user)
+		c.warn(svc, "%s connected as %q, a role the database's own setup makes (not its user): flotila links the user %q; give the link a role, or make %q a database user (flotila addon users) and set it in the app", key, user, app.DBUser, user)
 	}
 }
 

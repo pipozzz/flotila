@@ -25,7 +25,7 @@ nothing (and is not written to the audit log) and answers:
 
 ```
 DELETE /api/apps/shop--staging--web?dry_run=true
-DELETE /api/dbs/shop--staging--pg?dry_run=true
+DELETE /api/addons/shop--staging--pg?dry_run=true
 DELETE /api/projects/shop/environments/qa-42?dry_run=true
 DELETE /api/projects/shop?dry_run=true
 ```
@@ -136,7 +136,7 @@ the expiry it got).
 Who may do what:
 
 - deleting: as before (a deployer for apps, an admin for databases);
-- `?purge=true` on `DELETE /api/apps/{id}` or `/api/dbs/{id}` skips the
+- `?purge=true` on `DELETE /api/apps/{id}` or `/api/addons/{id}` skips the
   trash: the project's admin only;
 - the list: deployers of the project; restore and purge: its admins.
 

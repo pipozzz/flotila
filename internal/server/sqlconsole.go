@@ -22,7 +22,7 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// SQL console: POST /api/dbs/{name}/query runs a statement in the
+// SQL console: POST /api/addons/{name}/query runs a statement in the
 // database's primary through exec (like insights), postgres, mysql and
 // mariadb with their command-line clients, redis commands with
 // redis-cli. Read-only by default, and not by trusting the statement:

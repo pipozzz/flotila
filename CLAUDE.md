@@ -84,6 +84,14 @@ another agent's working tree.
 - **Secrets**: app env and DB passwords live in `nomad/jobs/<job id>`, which
   only that job's tasks read (workload identity). The API never returns env
   values (only `env_keys`); omitted `env` in a PUT keeps the stored values.
+- **Add-ons**: the public name (API `/api/addons`, spec `addons:
+  [{addon}]`, CLI `flotila addon`, Terraform `flotila_addon`, scope
+  `addons`, UI `#/addons`) of what the code calls a database (`Database`,
+  `DBLink`, var paths, job names, event kinds `db_*`). The same word in
+  references (`depends_on: [{addon}]`, `queue.addon`, `previews.data:
+  [{addon}]`, dashboard panels), answers (`"addon": <ID>`) and kinds
+  (`"kind": "addon"`). Old keys (`databases`, `{db}`, `{database}`, scope
+  `db`) still read (`app/addonkeys.go`).
 - **IDs**: apps and databases are `<project>--<environment>--<name>`
   (old records: just the name). Projects list their environments.
 - **The control plane talks to Nomad** via the task API socket with a
@@ -171,18 +179,18 @@ postgres query insights (pg_stat_statements preloaded with
 terminate, read by psql through exec, `server/insights.go`);
 redis insights (the same routes: INFO memory/hit rate/evictions/persistence,
 key space, clients with kill, slow log via `redis-cli --json`, a sampled
-biggest-keys scan `GET /api/dbs/{id}/insights/keys` with a Lua batch of
+biggest-keys scan `GET /api/addons/{id}/insights/keys` with a Lua batch of
 `SCAN` + `MEMORY USAGE` under a 2 s budget; a database's `redis`
 `maxmemory`/`maxmemory_policy` on the command line; `app/redis.go`,
 `server/redisinsights.go`, `RedisInsights.svelte`; a key browser:
-`GET /api/dbs/{id}/insights/keys/browse` pages of a `SCAN` pattern with
+`GET /api/addons/{id}/insights/keys/browse` pages of a `SCAN` pattern with
 type/TTL/memory under the same 2 s budget, `GET .../insights/key` a
 preview (50 items, 1 KiB strings), `POST .../insights/key` expire/persist/
 delete for the project's admin, audited; keys hex-encoded to and from the
 Lua scripts (`key_hex`, binary-safe); `server/rediskeys.go`,
 `RedisKeys.svelte`);
 postgres maintenance (dead rows, (auto)vacuum/analyze times, estimated
-table/btree bloat from `pg_stats`, XID age; `GET/POST /api/dbs/{id}/maintenance`:
+table/btree bloat from `pg_stats`, XID age; `GET/POST /api/addons/{id}/maintenance`:
 VACUUM (ANALYZE)/ANALYZE/REINDEX CONCURRENTLY by the project's admin in the
 background through exec, one per database, leased runs in
 `flotila/db-maintenance/<db>`; a database's `maintenance.schedule` cron
@@ -202,7 +210,7 @@ database's `system.profile`; a database's `profile.slowms` puts
 `--profile=1 --slowms=N` on mongod's command line, `Database.MongoArgs`;
 one mongosh script printing EJSON after a marker, the password from its
 env; `app/mongo.go`, `server/mongoinsights.go`, `MongoInsights.svelte`);
-SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
+SQL console (`POST /api/addons/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;
 `server/sqlconsole.go`; `explain` plan/analyze: postgres JSON plans,
@@ -210,18 +218,18 @@ MySQL/MariaDB `FORMAT=JSON`, MariaDB `ANALYZE`, one statement, analyze
 between BEGIN and ROLLBACK and a write only with `write`, normalized into
 one tree with self/share, hot nodes and hints, raw JSON kept;
 `server/sqlexplain.go`, `server/sqlplan.go`, `ExplainPlan.svelte`,
-`flotila db query -explain`, MCP `db_explain`);
-schema browser (`GET /api/dbs/{id}/schema`: schemas and a page of tables
+`flotila addon query -explain`, MCP `addon_explain`);
+schema browser (`GET /api/addons/{id}/schema`: schemas and a page of tables
 with row estimates and sizes, `schema`/`q`/`limit`/`offset`, partitions
 folded in; `GET .../schema/table`: columns, indexes, foreign keys both
 ways, checks, a view's definition; postgres, mysql, mariadb, one catalog
 exec as the superuser, names only as checked literals; Schema tab,
-`flotila db schema`, MCP `db_schema`; `server/dbschema.go`,
+`flotila addon schema`, MCP `addon_schema`; `server/dbschema.go`,
 `SchemaBrowser.svelte`);
-temporary database credentials (`POST /api/dbs/{id}/temp-credentials`: a user
+temporary database credentials (`POST /api/addons/{id}/temp-credentials`: a user
 `tmp_<who>_<hex>` readonly or readwrite for 15 min-1 day, password once, dropped with its
 sessions by a loop under a lease or on revoke, access policy `credentials` needs an
-elevation, `flotila db connect`; `server/tempcreds.go`, `store/tempcreds.go`);
+elevation, `flotila addon connect`; `server/tempcreds.go`, `store/tempcreds.go`);
 password rotation per database (`rotate`: postgres, mysql, mariadb,
 redis; new password set through exec, stored in the db, backup and link
 variables, apps restarted, mysql/redis keep the old one for a grace
@@ -232,12 +240,12 @@ mysql, mariadb) gives the app its own user `app.LinkUser`, password in
 `flotila/db-users/<db>` and the link variable item `user--<db>`, created,
 granted and dropped through exec on every save, rotated with the
 database; `app/linkuser.go`, `server/dbusers.go`;
-users made by hand per database (`POST /api/dbs/{id}/users` by the
-project's admin: name, role, postgres `schema`, `rotate_with_db`;
+users made by hand per database (`POST /api/addons/{id}/users` by the
+project's admin: name, role, postgres `schema`, `rotate_with_addon`;
 password once on create/rotate, stored with a `_manual_<user>` record
 next to the link users and granted by the same sync, delete ends its
-sessions; `db_user` events; Database users card, `flotila db users`,
-Terraform `flotila_database_user`; `app/dbuser.go`,
+sessions; `db_user` events; Database users card, `flotila addon users`,
+Terraform `flotila_addon_user`; `app/dbuser.go`,
 `server/dbusersmanual.go`);
 data masking per database (`masking` rules: null, fixed, email, hash,
 name, phone, truncate; run in copies after the restore by the preview
@@ -247,7 +255,7 @@ restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`); dumps per database (live or from a backup, a batch
 job keeps the file an hour, a 15-minute download link `/dl/dump/<token>`,
-`flotila db dump`; `render/dump.go`, `server/dumps.go`; masked by default
+`flotila addon dump`; `render/dump.go`, `server/dumps.go`; masked by default
 for a database with `masking` rules: loaded into a throwaway database in the
 dump job, rules run, re-dumped; unmasked needs the project's admin,
 `maskTasks`, `dumpMasked`);
@@ -255,7 +263,7 @@ major version upgrades of postgres, mysql and mariadb (a new database
 with the target version filled by a copy job in its image, pre-upgrade
 backup, row counts per table checked, apps switched; the old one stays;
 in-place major changes refused; `render/upgrade.go`,
-`server/dbupgrade.go`, `flotila db upgrade`);
+`server/dbupgrade.go`, `flotila addon upgrade`);
 backups of service volumes (`backup.kind: volumes`, a restic group per
 service on its node, restore stops the service via `App.Restoring`;
 `render/volumebackup.go`, `server/volumebackup.go`);
@@ -855,8 +863,8 @@ save and build; UI source form, Terraform `source.build_args`/
 extension, `CREATE EXTENSION IF NOT EXISTS` through exec on save when the
 primary runs, else retried by the maintenance loop until in
 `ext_applied` of `flotila/db-maintenance/<db>`; never dropped on removal,
-`DELETE /api/dbs/{id}/extensions/{name}` for the project's admin without
-CASCADE; `GET /api/dbs/{id}/extensions` available/installed with versions,
+`DELETE /api/addons/{id}/extensions/{name}` for the project's admin without
+CASCADE; `GET /api/addons/{id}/extensions` available/installed with versions,
 Extensions card, form checkboxes, export, Terraform `pg_extensions`;
 `app/pgext.go`, `server/pgext.go`, docs/guide/databases.md); token IP allowlists and a session policy (API
 tokens' and CI trust rules' `allow_ips`: up to 20 CIDRs, 403 + a `DENY-IP`
@@ -895,7 +903,7 @@ who in `flotila/backup-pins/<id>` keyed by the snapshot's first ID
 (`original`); `POST …/backups {"pin":true,"note"}` records the forced
 child job as pending, the reconcile loop tags its run's snapshots in both
 repositories; a project's `backups.max_pinned` (default 10) per
-repository; `flotila db backup -pin`, `db pin|unpin`; `app/backuppins.go`,
+repository; `flotila addon backup -pin`, `db pin|unpin`; `app/backuppins.go`,
 `store/backuppins.go`, `server/backuppins.go`, `render/backuppins.go`,
 docs/guide/databases.md); platform jobs re-rendered after an upgrade
 (database/app backup, drill and WAL jobs registered with meta
@@ -913,13 +921,13 @@ reservation (+ `memory_max_mb`), restarts of the current instances, status;
 one job list, one allocation list, two Prometheus queries; `flotila top`
 redraws it with ANSI (`-sort`, `-n`, `-once`, `-json`), Live usage card on
 the project page; `server/usage.go`, `cmd/flotila/top.go`, docs/guide/cli.md); restoring single tables (postgres, mysql, mariadb:
-`POST /api/dbs/{id}/restore` with `tables`, `target` rename
+`POST /api/addons/{id}/restore` with `tables`, `target` rename
 (`<table>_restored_<time>`) or original, `replace` rows after a pre-restore
 dump backed up with tag `pre-restore--<db>` in the same job; postgres
 `pg_restore -L` of a list + awk rename + `psql -1`, mysql awk over the dump;
 `GET .../backups/{snapshot}/tables` by a short job, cached in
 `flotila/backup-tables/<db>`; admin, audited; restore dialog's "Only these
-tables", `flotila db restore -table`; `app/tablerestore.go`,
+tables", `flotila addon restore -table`; `app/tablerestore.go`,
 `render/tablerestore.go`, `server/tablerestore.go`, docs/guide/databases.md); scheduled node maintenance (windows per node:
 start, duration, reason, drain deadline, `force` when no other eligible
 node in the pool; a loop every 30 s drains the node at the start and lifts
@@ -970,8 +978,8 @@ accepted; managed ones (`app.ManagedParams`: preloads,
 performance_schema, maxmemory, replication, ports) refused with the
 field to use; rendered after the platform's options by `PGArgs`/`MyArgs`/
 `MongoArgs`/`RedisArgs` (HA members too), caches below `memory_mb`,
-`max_connections` bounds the pooler; `GET /api/dbs/{id}/params` with
-current values through exec, `GET /api/db-params/{kind}`; plan note on
+`max_connections` bounds the pooler; `GET /api/addons/{id}/params` with
+current values through exec, `GET /api/addon-params/{kind}`; plan note on
 a change, export, Terraform `params`; `app/dbparams.go`,
 `server/dbparams.go`, `DbParams.svelte`, `DbParamsEditor.svelte`,
 docs/guide/databases.md);
@@ -1046,14 +1054,14 @@ from env; compose import maps `redpandadata/redpanda`; `render/redpanda.go`,
 `server/redpandainsights.go`, `RedpandaInsights.svelte`,
 docs/guide/databases.md); database refresh (a database's
 `refresh`: `from` another database of the project and kind with backups,
-`schedule` cron UTC at most hourly or on demand `POST /api/dbs/{id}/refresh`
+`schedule` cron UTC at most hourly or on demand `POST /api/addons/{id}/refresh`
 (admin, 202), `mask` with the source's rules, `stop_apps` pauses the linked
 apps as `refresh:<db>` and resumes them; a loop every 15 s under a run
 lease restores the source's newest backup with the normal restore job,
 runs in `flotila/db-refresh/<db>` (last 20), `db_refreshed`/
 `db_refresh_failed`; set or changed only by the project's admin, refused
 for a protected environment on save and at each start; Backups tab card,
-form section, `flotila db refresh [-status]`, Terraform `refresh`;
+form section, `flotila addon refresh [-status]`, Terraform `refresh`;
 `app/dbrefresh.go`, `server/dbrefresh.go`, `store/dbrefresh.go`,
 `DbRefresh.svelte`, docs/guide/databases.md);
 multi-platform builds (a git source's `platforms`: at most 4 of an allow
@@ -1100,9 +1108,9 @@ in-process calls (`withInternal`) exempt, MCP tools counted, `/_flotila/`
 not limited; `GET/PUT /api/rate-limits`, Rate limits card on the Users
 page; `server/ratelimits.go`, `RateLimits.svelte`, docs/guide/sign-in.md);
 Terraform data sources (`flotila_project`, `flotila_environment`,
-`flotila_app`, `flotila_apps`, `flotila_database`: existing endpoints only,
+`flotila_app`, `flotila_apps`, `flotila_addon`: existing endpoints only,
 apps/databases filtered by environment in the provider, a database's
-`host`/`port`/sensitive `url` from `GET /api/dbs/{id}/credentials`, null
+`host`/`port`/sensitive `url` from `GET /api/addons/{id}/credentials`, null
 with a warning when the token may not, `credentials = false` skips it;
 tested against a fake API by calling Read directly;
 `terraform-provider-flotila/internal/provider/data_source_*.go`,
@@ -1147,7 +1155,7 @@ check-and-set claim lists the image's tags every 6 h (`s.dbTags` in tests),
 newest tag of the same major and shape by `registry.NewestInSeries`
 (`app.MinorSeries`: postgres/redis/valkey 1 number, others 2; floating
 tags reported), `db_update_available` once per tag; apply in the window or
-`POST /api/dbs/{id}/update` (deployer): pre-update backup, replicas first
+`POST /api/addons/{id}/update` (deployer): pre-update backup, replicas first
 via `Database.Updating` (`MemberImage`, `render/ha.go`), then the primary,
 each step waiting for its job version's deployment, a failure writes the
 old tag back; runs in `flotila/db-updates/<db>`, `db_updated`/
@@ -1228,13 +1236,13 @@ running statement (dumps and maintenance left out), each replica's lag via
 `dbMembers` (a postgres replica with nothing to replay is caught up);
 latest values in `flotila/db-health/<db>`, alerts `db_connections` (80%),
 `db_long_transaction` (1800 s, unit `s`), `db_replication_lag` (60 s, a
-replica not replicating is over any threshold); `GET /api/dbs/{id}/health`
+replica not replicating is over any threshold); `GET /api/addons/{id}/health`
 with the thresholds of the rules in force and the database's alerts, the
-statement only for deployers with the `db` scope; Health card on the
+statement only for deployers with the `addons` scope; Health card on the
 database overview; `server/dbhealth.go`, `store/dbhealth.go`,
 `DbHealth.svelte`, docs/guide/notifications.md).
 `store/trash.go`, `server/trash.go`, docs/guide/trash.md); imports of
-external databases (`POST /api/dbs/{id}/import` admin with a URL: postgres,
+external databases (`POST /api/addons/{id}/import` admin with a URL: postgres,
 mysql, mariadb, mongodb, redis, valkey; a per-kind allow list of query
 parameters, the password only in the job's variable
 `nomad/jobs/flotila-import-<db>` (removed at the end, output shown with
@@ -1245,7 +1253,7 @@ throwaway server) and `restore` loads with `restoreScript`; pre-import
 backup unless `skip_backup`, row counts per table on both sides for SQL
 kinds (`mismatched` reported); runs in `flotila/db-imports/<db>` (last 10)
 advanced by a loop under a lease, `DELETE` cancels, `db_imported`/
-`db_import_failed`; Backups tab card + Import dialog, `flotila db import
+`db_import_failed`; Backups tab card + Import dialog, `flotila addon import
 [URL|-]`; `app/dbimport.go`, `render/dbimport.go`, `server/dbimport.go`,
 `store/dbimports.go`, `DbImport.svelte`, docs/guide/databases.md).
 `store/trash.go`, `server/trash.go`, docs/guide/trash.md); optimistic
@@ -1341,7 +1349,7 @@ channel form; `server/notifytemplates.go`, `NotifyTemplates.svelte`,
 docs/guide/notifications.md).
 autoscaling on custom metrics (a service's `autoscale.metric`: `target` per
 instance on a `query` (an app metric as a `MetricQuery` without `by`, some
-service or the named one with `metrics`) or a `queue` (`database`: a linked
+service or the named one with `metrics`) or a `queue` (`addon`: a linked
 redis/valkey/rabbitmq by name, `name`: key or queue); a Prometheus
 target-value check `metric`, totals (queue, rate, sum) divided by the
 running instances; queue depths read every 20 s by a loop under a lease
@@ -1551,7 +1559,7 @@ the CLI, Setup in the sidebar while open; `?mock&fresh` walks the first run;
 fleets (#550: `GET /api/apps|dbs|projects` in one pass: specs via
 `store.GetSpecs`/`GetDBs` eight reads at a time, one job list
 (`jobStubs`), one volume and node list (`readDBFacts`), the project list
-from `allContents` once; the app list's `databases` links feed the
+from `allContents` once; the app list's `addons` links feed the
 environment map; UI `inEnv` index, `lib/lists.svelte.js` (50-row pages,
 debounced filters), `MoreRows.svelte`; `?mock&large` and
 `test/ui/perf.mjs`; docs/guide/ui.md#large-fleets); outbound request
@@ -1638,7 +1646,7 @@ charts (performance, SLOs, history, custom metrics, right-sizing) in the
 `metrics` tab `#/apps/<id>/metrics`, `flotila open -metrics`;
 docs/guide/ui.md#the-app-page; the database Overview starts with
 `DbSummary.svelte` (#708): connect, used by, backups from `GET
-/api/dbs/{id}/backups/status` (the backup job's runs, no restic,
+/api/addons/{id}/backups/status` (the backup job's runs, no restic,
 `server/backupstatus.go`), size, version, health chips;
 docs/guide/ui.md#the-database-page); the apps domain (#602:
 `flotila/apps-domain` (item `domain` from bootstrap.sh `--apps-domain`
@@ -1673,10 +1681,10 @@ policy caps it) and scopes: an API token `cli@<host>` sealed with
 `-no-browser`; `cmd/flotila/link.go`, `store/cliauth.go`,
 `server/cliauth.go`, `CliAuth.svelte`, docs/guide/cli.md); creating and linking databases from
 either side (#603, UI only: AppForm's "New database" creates it with
-`PUT /api/dbs/{id}` before the app's PUT and turns it into an ordinary
+`PUT /api/addons/{id}` before the app's PUT and turns it into an ordinary
 link, a failure keeps the app unsaved; DbForm's "Link to apps" and the
 database page's "Link an app" dialog read each app and send one `PATCH`
-of its whole `databases` list with If-Match, variable by kind or
+of its whole `addons` list with If-Match, variable by kind or
 `<NAME>_<default>` when taken; `web/src/lib/dblinks.js`,
 `LinkApps.svelte`, docs/guide/databases.md#create-and-link-in-one-go); simpler headers and inline env edits
 (#606: one primary action per header (app Deploy = a build for git apps,
@@ -1958,7 +1966,7 @@ README badge via `docs/public/deploy.html` (asks the reader's address) and
 `lib/deploybutton.js`, docs/guide/deploy-button.md); local runs against
 an app's databases (#787: `flotila dev [-a APP] [-role] [-ttl] [-env-file]
 -- CMD`: per linked postgres/mysql/mariadb database a temporary credential
-(`POST /api/dbs/{id}/temp-credentials`, `-reason`) and a tunnel on a free
+(`POST /api/addons/{id}/temp-credentials`, `-reason`) and a tunnel on a free
 port (`serveProxy` quiet), the link's `env`/`env_parts` pointing at
 `127.0.0.1:<port>` with that user, names printed only, other kinds skipped
 with a line, the app's env never fetched, `-env-file` under the links;
@@ -2248,7 +2256,7 @@ in the app and database forms, `SizePresets.svelte` on the Cluster page and
 in project settings `cost`; `app/sizepresets.go`, `store/sizepresets.go`,
 `server/sizepresets.go`, `cmd/flotila/sizes.go`, `lib/sizes.js`,
 docs/guide/concepts.md#size-presets).
-saved console queries (#835: `GET/POST/DELETE /api/dbs/{id}/queries`:
+saved console queries (#835: `GET/POST/DELETE /api/addons/{id}/queries`:
 name, description, text, `write`, `params` `:name` typed int/float/bool/
 string with a default; own in `flotila/sql-queries/user/<name>` or shared
 in `flotila/sql-queries/<project>` (deployer; one that writes: admin), for
@@ -2261,7 +2269,7 @@ console path (role, read-only role, session gate, audit with the name);
 a built-in read-only library per kind (`sqllibrary.go`; mysql/mariadb's
 console user gets SELECT on a few performance_schema tables, never
 statement texts); Saved queries sidebar + Save query dialog + Download CSV,
-`flotila db query -saved NAME -p k=v [-csv] | -list`, MCP `db_saved_query`;
+`flotila addon query -saved NAME -p k=v [-csv] | -list`, MCP `addon_saved_query`;
 `server/sqlqueries.go`, `server/sqlparams.go`, `store/sqlqueries.go`,
 `SaveQuery.svelte`, `lib/sqlqueries.js`,
 docs/guide/database-insights.md#saved-queries).
@@ -2549,7 +2557,7 @@ Edge page route chip, app chip, form section; `app/cache.go`,
 docs/guide/edge.md#http-cache).
 `store/comments.go`, `cmd/flotila/comment.go`, docs/guide/ui.md#comments).
 postgres missing index advice (#871: `GET
-/api/dbs/{id}/insights/indexes/advice` deployer: setup as the superuser
+/api/addons/{id}/insights/indexes/advice` deployer: setup as the superuser
 (console role + `pg_read_all_stats`), then one psql exec as `consoleRole`
 read-only: a DO block EXPLAINs (VERBOSE, `GENERIC_PLAN` on 16+, never
 ANALYZE) the 15 heaviest SELECT/WITH `pg_stat_statements` entries into the

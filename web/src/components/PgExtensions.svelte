@@ -1,5 +1,5 @@
 <script>
-  // Postgres extensions of a database (GET /api/dbs/{id}/extensions): the
+  // Postgres extensions of a database (GET /api/addons/{id}/extensions): the
   // ones on its pg_extensions list (created with CREATE EXTENSION IF NOT
   // EXISTS when saved, or by the maintenance loop once it runs), what else
   // is installed, and what the allow list offers. One taken off the list

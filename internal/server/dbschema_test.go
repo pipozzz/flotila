@@ -9,7 +9,7 @@ import (
 
 func TestSchemaParams(t *testing.T) {
 	for _, bad := range []string{`a\b`, "a\nb", "a\x00b", strings.Repeat("x", 129), "\xff"} {
-		r := httptest.NewRequest("GET", "/api/dbs/x/schema?"+url.Values{"q": {bad}}.Encode(), nil)
+		r := httptest.NewRequest("GET", "/api/addons/x/schema?"+url.Values{"q": {bad}}.Encode(), nil)
 		if _, err := schemaParam(r, "q"); err == nil {
 			t.Errorf("q %q accepted", bad)
 		}

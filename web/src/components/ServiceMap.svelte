@@ -36,10 +36,10 @@
       if (!moved) break
     }
     const appMax = Math.max(1, ...Object.values(rank))
-    const col = (n) => (n.kind === 'edge' ? 0 : n.kind === 'app' ? rank[n.id] : n.kind === 'database' ? appMax + 1 : appMax + 2)
+    const col = (n) => (n.kind === 'edge' ? 0 : n.kind === 'app' ? rank[n.id] : n.kind === 'addon' ? appMax + 1 : appMax + 2)
     const cols = {}
     for (const n of m.nodes) (cols[col(n)] ??= []).push(n)
-    const order = { edge: 0, app: 1, database: 2, external: 3 }
+    const order = { edge: 0, app: 1, addon: 2, external: 3 }
     const pos = {}
     let height = 0
     const used = Object.keys(cols).map(Number).sort((a, b) => a - b)
@@ -66,11 +66,11 @@
     return { pos, edges, width: used.length * (W + GX) - GX + 16, height: height + 40 }
   })
 
-  const nodeHref = (n) => (n.kind === 'app' ? href.app(n.id) : n.kind === 'database' ? href.db(n.id) : null)
+  const nodeHref = (n) => (n.kind === 'app' ? href.app(n.id) : n.kind === 'addon' ? href.db(n.id) : null)
   const stroke = (e) => (e.kind === 'trace' && e.error_pct >= 5 ? 'var(--bad)' : e.kind === 'route' ? 'var(--accent)' : e.kind === 'trace' ? 'var(--info)' : 'var(--muted)')
   const dash = { reference: '6 4', trace: '2 4' }
   const dot = { running: 'bg-ok', partial: 'bg-warn', stopped: 'bg-bad', sleeping: 'bg-faint' }
-  const icon = { app: 'box', database: 'db', edge: 'globe', external: 'external' }
+  const icon = { app: 'box', addon: 'db', edge: 'globe', external: 'external' }
   const title = (e) => `${e.kind}${e.service ? ` → ${e.service}` : ''}${e.labels?.length ? `: ${e.labels.join(', ')}` : ''}${e.kind === 'trace' ? `: ${e.per_minute}/min, ${e.error_pct ?? 0}% errors` : ''}`
   let hover = $state(null)
 </script>
@@ -121,11 +121,11 @@
               style="left: {p.x}px; top: {p.y}px; width: {W}px; height: {H}px" title={n.detail || n.id}>
               <span class="flex items-center gap-1.5 text-[12.5px] font-medium">
                 <Icon name={icon[n.kind]} class="size-3.5 shrink-0 text-muted" />
-                <span class="truncate {n.kind === 'app' || n.kind === 'database' ? 'mono' : ''}">{n.name}</span>
+                <span class="truncate {n.kind === 'app' || n.kind === 'addon' ? 'mono' : ''}">{n.name}</span>
                 {#if n.status}<span class="ml-auto size-2 shrink-0 rounded-full {dot[n.status] ?? 'bg-faint'}" title={n.status}></span>{/if}
               </span>
               <span class="truncate text-[11px] text-faint">
-                {#if n.kind === 'app'}{n.services?.map((s) => `${s.name} ${s.running}/${s.count}`).join(' · ')}{:else if n.kind === 'database'}{n.detail}{:else if n.kind === 'edge'}domains and TCP/UDP ports{:else}external host{/if}
+                {#if n.kind === 'app'}{n.services?.map((s) => `${s.name} ${s.running}/${s.count}`).join(' · ')}{:else if n.kind === 'addon'}{n.detail}{:else if n.kind === 'edge'}domains and TCP/UDP ports{:else}external host{/if}
               </span>
             </svelte:element>
           {/each}

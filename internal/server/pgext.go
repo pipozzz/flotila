@@ -108,7 +108,7 @@ func (s *Server) pgExtStep(ctx context.Context, d *app.Database, m *store.DBMain
 	}
 }
 
-// pgExtRow is one extension of GET /api/dbs/{name}/extensions.
+// pgExtRow is one extension of GET /api/addons/{name}/extensions.
 type pgExtRow struct {
 	Name             string `json:"name"`
 	DefaultVersion   string `json:"default_version,omitempty"`   // the image's
@@ -125,7 +125,7 @@ type pgExtRow struct {
 }
 
 type pgExtView struct {
-	DB      string   `json:"db"`
+	DB      string   `json:"addon"`
 	Wanted  []string `json:"wanted"`
 	Allowed []string `json:"allowed"`
 	Pending []string `json:"pending"`
@@ -195,7 +195,7 @@ func (s *Server) pgExtDB(w http.ResponseWriter, r *http.Request) *app.Database {
 	return d
 }
 
-// getPGExtensions: GET /api/dbs/{name}/extensions.
+// getPGExtensions: GET /api/addons/{name}/extensions.
 func (s *Server) getPGExtensions(w http.ResponseWriter, r *http.Request) {
 	d := s.pgExtDB(w, r)
 	if d == nil {
@@ -231,7 +231,7 @@ func (s *Server) getPGExtensions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// dropPGExtension: DELETE /api/dbs/{name}/extensions/{ext} (the
+// dropPGExtension: DELETE /api/addons/{name}/extensions/{ext} (the
 // project's admin): DROP EXTENSION without CASCADE, so objects that use
 // it keep it.
 func (s *Server) dropPGExtension(w http.ResponseWriter, r *http.Request) {
@@ -269,5 +269,5 @@ func (s *Server) dropPGExtension(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	slog.Info("extension dropped", "db", d.ID, "extension", name)
-	writeJSON(w, map[string]string{"db": d.ID, "dropped": name})
+	writeJSON(w, map[string]string{"addon": d.ID, "dropped": name})
 }

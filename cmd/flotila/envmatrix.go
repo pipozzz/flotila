@@ -21,7 +21,7 @@ type matrixCell struct {
 	Source    string   `json:"source"`
 	Group     string   `json:"group"`
 	Overrides bool     `json:"overrides"`
-	Database  string   `json:"database"`
+	Database  string   `json:"addon"`
 	Ref       bool     `json:"ref"`
 	Class     int      `json:"class"`
 	SameAs    []string `json:"same_as"`

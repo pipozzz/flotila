@@ -27,7 +27,7 @@ type cliTrash struct {
 	Status      string    `json:"status"`
 	Error       string    `json:"error"`
 	Image       string    `json:"image"`
-	DBKind      string    `json:"db_kind"`
+	DBKind      string    `json:"addon_kind"`
 	Version     string    `json:"version"`
 }
 
@@ -101,7 +101,7 @@ func cmdTrash(args []string) error {
 		fmt.Fprintln(tw, "KIND\tNAME\tWHAT\tDELETED\tBY\tPURGED\tSTATUS")
 		for _, e := range out.Items {
 			what := e.Image
-			if e.Kind == "db" {
+			if e.Kind == "addon" {
 				what = strings.TrimSuffix(e.DBKind+" "+e.Version, " ")
 			}
 			status := e.Status

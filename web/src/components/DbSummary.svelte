@@ -15,7 +15,7 @@
   const kind = $derived(db?.kind ?? sum?.kind ?? '')
   const k = $derived(dbKind[kind] ?? { label: kind, env: 'DATABASE_URL' })
   const ids = $derived(splitId(id))
-  // Kinds with temporary credentials (flotila db connect).
+  // Kinds with temporary credentials (flotila addon connect).
   const sqlKinds = ['postgres', 'mysql', 'mariadb']
   const healthKinds = sqlKinds
 
@@ -54,13 +54,13 @@
   // Used by: the env variable each app reads it from (the app list's links).
   const users = $derived(linked.map((a) => {
     const s = fleet.apps.find((x) => x.id === a)
-    const envs = (s?.databases ?? []).filter((l) => l.db === id).map((l) => l.env)
+    const envs = (s?.addons ?? []).filter((l) => l.addon === id).map((l) => l.env)
     return { id: a, name: s?.name ?? splitId(a).name, envs }
   }))
 
   const ref = $derived(id.replaceAll('--', '/'))
   const proxyCmd = $derived(`flotila proxy ${ref}`)
-  const connectCmd = $derived(`flotila db connect ${ref}`)
+  const connectCmd = $derived(`flotila addon connect ${ref}`)
 
   // Backups: warn without a repository, after a failed run or without a
   // success in twice the schedule's interval (stale).

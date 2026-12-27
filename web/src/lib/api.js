@@ -222,22 +222,22 @@ export const api = {
   apps: () => req('GET', '/api/apps'),
   // Global search (command palette): typed results the caller can see.
   search: (q, limit) => req('GET', `/api/search?q=${enc(q)}${limit ? `&limit=${limit}` : ''}`),
-  dbs: () => req('GET', '/api/dbs'),
+  dbs: () => req('GET', '/api/addons'),
 
   // app: { app, env_keys, service_env_keys: { service: [keys] } } (never values).
   app: (id) => req('GET', `/api/apps/${enc(id)}`),
-  db: (id) => req('GET', `/api/dbs/${enc(id)}`),
-  dbCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/credentials`),
-  dbUsers: (id) => req('GET', `/api/dbs/${enc(id)}/users`),
-  createDbUser: (id, body) => req('POST', `/api/dbs/${enc(id)}/users`, body),
-  rotateDbUser: (id, user) => req('POST', `/api/dbs/${enc(id)}/users/${enc(user)}/rotate`),
-  deleteDbUser: (id, user) => req('DELETE', `/api/dbs/${enc(id)}/users/${enc(user)}`),
+  db: (id) => req('GET', `/api/addons/${enc(id)}`),
+  dbCredentials: (id) => req('GET', `/api/addons/${enc(id)}/credentials`),
+  dbUsers: (id) => req('GET', `/api/addons/${enc(id)}/users`),
+  createDbUser: (id, body) => req('POST', `/api/addons/${enc(id)}/users`, body),
+  rotateDbUser: (id, user) => req('POST', `/api/addons/${enc(id)}/users/${enc(user)}/rotate`),
+  deleteDbUser: (id, user) => req('DELETE', `/api/addons/${enc(id)}/users/${enc(user)}`),
 
-  // kind: "apps" | "dbs"
+  // kind: "apps" | "addons"
   status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),
   metrics: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/metrics`),
   // Charts over a range (1h 6h 24h 7d 15d); kind "cluster" for the nodes.
-  // Deploy markers in a chart's window (kind: apps | dbs; unix seconds).
+  // Deploy markers in a chart's window (kind: apps | addons; unix seconds).
   chartMarkers: (kind, id, from, to) => req('GET', `/api/${kind}/${enc(id)}/markers?from=${from}&to=${to}`),
   metricsHistory: (kind, id, range) => req('GET', kind === 'cluster' ? `/api/cluster/metrics?range=${range}` : `/api/${kind}/${enc(id)}/metrics/history?range=${range}`),
   // Custom app metrics (a service's "metrics" endpoint): names and targets,
@@ -290,7 +290,7 @@ export const api = {
   deployKeyBranches: (id) => req('GET', `/api/apps/${enc(id)}/deploy-key/branches`),
   checkBaseImages: (id) => req('POST', `/api/apps/${enc(id)}/base-images/check`),
   deleteAppImage: (id, tag) => req('DELETE', `/api/apps/${enc(id)}/images/${enc(tag)}`),
-  dbVolumes: (id) => req('GET', `/api/dbs/${enc(id)}/volumes`),
+  dbVolumes: (id) => req('GET', `/api/addons/${enc(id)}/volumes`),
   // Admin: every volume, the nodes' disks, the last run; measure now.
   volumes: () => req('GET', '/api/volumes'),
   measureVolumes: () => req('POST', '/api/volumes/measure'),
@@ -362,21 +362,21 @@ export const api = {
   // removed}, impact {kind, summary, services}, warnings, approval, freeze };
   // nothing is stored. Refused like the save would be (422, 412, ...).
   reviewApp: (id, body, etag, method = 'PUT') => req(method, `/api/apps/${enc(id)}?dry_run=true`, body, { ifMatch: etag }),
-  putDB: (id, body, etag) => req('PUT', `/api/dbs/${enc(id)}`, body, { ifMatch: etag }),
-  previewData: (id, kind = 'dbs') => req('GET', `/api/${kind}/${enc(id)}/preview-data`),
+  putDB: (id, body, etag) => req('PUT', `/api/addons/${enc(id)}`, body, { ifMatch: etag }),
+  previewData: (id, kind = 'addons') => req('GET', `/api/${kind}/${enc(id)}/preview-data`),
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
-  dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),
-  dbHealth: (id) => req('GET', `/api/dbs/${enc(id)}/health`),
+  dbMembers: (id) => req('GET', `/api/addons/${enc(id)}/members`),
+  dbHealth: (id) => req('GET', `/api/addons/${enc(id)}/health`),
   // Backups at a glance (no restic): { kind, supported, schedule, retention, copy, pitr, repository, last: {job, status, time}, last_success, running, next, stale }
-  dbBackupStatus: (id) => req('GET', `/api/dbs/${enc(id)}/backups/status`),
+  dbBackupStatus: (id) => req('GET', `/api/addons/${enc(id)}/backups/status`),
   // S3 storage browser (s3 services): buckets, one folder level of
   // objects, totals under a prefix, upload, delete (a key or a prefix).
-  s3Buckets: (id) => req('GET', `/api/dbs/${enc(id)}/buckets`),
-  s3Objects: (id, bucket, prefix = '', token = '') => req('GET', `/api/dbs/${enc(id)}/objects?bucket=${enc(bucket)}&prefix=${enc(prefix)}${token ? `&token=${enc(token)}` : ''}`),
-  s3Usage: (id, bucket, prefix = '') => req('GET', `/api/dbs/${enc(id)}/objects/usage?bucket=${enc(bucket)}&prefix=${enc(prefix)}`),
-  s3Put: (id, bucket, key, file) => req('PUT', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`, file, { blob: true }),
-  s3Delete: (id, bucket, { key, prefix }) => req('DELETE', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&${key ? `key=${enc(key)}` : `prefix=${enc(prefix)}`}`),
+  s3Buckets: (id) => req('GET', `/api/addons/${enc(id)}/buckets`),
+  s3Objects: (id, bucket, prefix = '', token = '') => req('GET', `/api/addons/${enc(id)}/objects?bucket=${enc(bucket)}&prefix=${enc(prefix)}${token ? `&token=${enc(token)}` : ''}`),
+  s3Usage: (id, bucket, prefix = '') => req('GET', `/api/addons/${enc(id)}/objects/usage?bucket=${enc(bucket)}&prefix=${enc(prefix)}`),
+  s3Put: (id, bucket, key, file) => req('PUT', `/api/addons/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`, file, { blob: true }),
+  s3Delete: (id, bucket, { key, prefix }) => req('DELETE', `/api/addons/${enc(id)}/object?bucket=${enc(bucket)}&${key ? `key=${enc(key)}` : `prefix=${enc(prefix)}`}`),
   // Files of a running instance (flotila cp): what a path is, the path as a
   // tar download, a tar (lib/tar.js) extracted into a directory.
   // reason: why (a project may require one; SessionGate.svelte).
@@ -395,46 +395,46 @@ export const api = {
   // A download: a plain link with the session cookie; with a bearer token
   // (or the mock) fetched into a blob first.
   s3Download: async (id, bucket, key) => {
-    const path = `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`
+    const path = `/api/addons/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`
     let href = path
     if (token || isMock) href = URL.createObjectURL(await (await req('GET', path, undefined, { raw: true })).blob())
     Object.assign(document.createElement('a'), { href, download: key.split('/').pop() }).click()
     if (href !== path) setTimeout(() => URL.revokeObjectURL(href), 30000)
   },
   // Insights (postgres, mysql/mariadb, redis, mongodb): query statistics, tables, indexes, connections.
-  dbInsights: (id) => req('GET', `/api/dbs/${enc(id)}/insights`),
-  dbIndexAdvice: (id) => req('GET', `/api/dbs/${enc(id)}/insights/indexes/advice`),
-  dbCreateIndex: (id, s, reason) => req('POST', `/api/dbs/${enc(id)}/insights/indexes/advice/create`, { schema: s.schema, table: s.table, columns: s.columns }, { reason }),
-  resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),
+  dbInsights: (id) => req('GET', `/api/addons/${enc(id)}/insights`),
+  dbIndexAdvice: (id) => req('GET', `/api/addons/${enc(id)}/insights/indexes/advice`),
+  dbCreateIndex: (id, s, reason) => req('POST', `/api/addons/${enc(id)}/insights/indexes/advice/create`, { schema: s.schema, table: s.table, columns: s.columns }, { reason }),
+  resetInsights: (id) => req('POST', `/api/addons/${enc(id)}/insights/reset`),
   // Redis: the biggest keys of a database number, a sample within a time budget.
-  redisKeys: (id, db = 0) => req('GET', `/api/dbs/${enc(id)}/insights/keys?db=${db}`),
+  redisKeys: (id, db = 0) => req('GET', `/api/addons/${enc(id)}/insights/keys?db=${db}`),
   // Redis key browser: a page of keys by a SCAN pattern, one key's preview,
   // and (admins) expire / persist / delete; keys by key_hex (exact bytes).
   redisBrowse: (id, { db = 0, pattern = '', cursor = '0', count = 100 } = {}) =>
-    req('GET', `/api/dbs/${enc(id)}/insights/keys/browse?${new URLSearchParams({ db, pattern, cursor, count })}`),
-  redisKey: (id, db, keyHex) => req('GET', `/api/dbs/${enc(id)}/insights/key?${new URLSearchParams({ db, key_hex: keyHex })}`),
-  redisKeyAction: (id, body) => req('POST', `/api/dbs/${enc(id)}/insights/key`, body),
+    req('GET', `/api/addons/${enc(id)}/insights/keys/browse?${new URLSearchParams({ db, pattern, cursor, count })}`),
+  redisKey: (id, db, keyHex) => req('GET', `/api/addons/${enc(id)}/insights/key?${new URLSearchParams({ db, key_hex: keyHex })}`),
+  redisKeyAction: (id, body) => req('POST', `/api/addons/${enc(id)}/insights/key`, body),
   // Schema browser: schemas and a page of tables (filter by schema and a
   // name substring), and one table's columns, indexes and foreign keys.
   dbSchema: (id, { schema = '', q = '', limit = 200, offset = 0 } = {}) =>
-    req('GET', `/api/dbs/${enc(id)}/schema?${new URLSearchParams({ schema, q, limit, offset })}`),
-  dbSchemaTable: (id, schema, name) => req('GET', `/api/dbs/${enc(id)}/schema/table?${new URLSearchParams({ schema, name })}`),
+    req('GET', `/api/addons/${enc(id)}/schema?${new URLSearchParams({ schema, q, limit, offset })}`),
+  dbSchemaTable: (id, schema, name) => req('GET', `/api/addons/${enc(id)}/schema/table?${new URLSearchParams({ schema, name })}`),
   // SQL console: a read-only query (or a write, admins) in the primary.
-  dbQuery: (id, body, reason) => req('POST', `/api/dbs/${enc(id)}/query`, body, { reason }),
+  dbQuery: (id, body, reason) => req('POST', `/api/addons/${enc(id)}/query`, body, { reason }),
   // Saved queries: own, the project's shared ones and the built-in library.
-  dbQueries: (id) => req('GET', `/api/dbs/${enc(id)}/queries`).then((r) => r.queries),
-  saveDbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/queries`, body),
-  deleteDbQuery: (id, qid) => req('DELETE', `/api/dbs/${enc(id)}/queries/${enc(qid)}`),
-  stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),
+  dbQueries: (id) => req('GET', `/api/addons/${enc(id)}/queries`).then((r) => r.queries),
+  saveDbQuery: (id, body) => req('POST', `/api/addons/${enc(id)}/queries`, body),
+  deleteDbQuery: (id, qid) => req('DELETE', `/api/addons/${enc(id)}/queries/${enc(qid)}`),
+  stopConnection: (id, pid, action) => req('POST', `/api/addons/${enc(id)}/connections/${pid}/${action}`),
   // Postgres maintenance: dead rows, bloat estimates, XID age, runs; VACUUM/ANALYZE/REINDEX in the background.
-  dbMaintenance: (id) => req('GET', `/api/dbs/${enc(id)}/maintenance`),
-  runMaintenance: (id, body) => req('POST', `/api/dbs/${enc(id)}/maintenance`, body),
+  dbMaintenance: (id) => req('GET', `/api/addons/${enc(id)}/maintenance`),
+  runMaintenance: (id, body) => req('POST', `/api/addons/${enc(id)}/maintenance`, body),
   // Postgres extensions: the pg_extensions list, installed ones with versions; drop one left installed (admin).
   // Configuration parameters: a kind's allow list; a database's values with the running server's.
-  dbParamDefs: (kind) => req('GET', `/api/db-params/${enc(kind)}`),
-  dbParams: (id) => req('GET', `/api/dbs/${enc(id)}/params`),
-  dbExtensions: (id) => req('GET', `/api/dbs/${enc(id)}/extensions`),
-  dropDbExtension: (id, name) => req('DELETE', `/api/dbs/${enc(id)}/extensions/${enc(name)}`),
+  dbParamDefs: (kind) => req('GET', `/api/addon-params/${enc(kind)}`),
+  dbParams: (id) => req('GET', `/api/addons/${enc(id)}/params`),
+  dbExtensions: (id) => req('GET', `/api/addons/${enc(id)}/extensions`),
+  dropDbExtension: (id, name) => req('DELETE', `/api/addons/${enc(id)}/extensions/${enc(name)}`),
   // Sleeping services: put one to sleep now, wake one (or all).
   sleepApp: (id, service) => req('POST', `/api/apps/${enc(id)}/sleep`, { service }),
   wakeApp: (id, service) => req('POST', `/api/apps/${enc(id)}/wake`, service ? { service } : {}),
@@ -446,17 +446,17 @@ export const api = {
   // One action on up to 50 apps, each through its own route (bulk.go):
   // {ids, action: redeploy|restart|pause|resume|scale|env_set|env_unset, counts, env, keys, suspend_cron}.
   bulkApps: (body) => req('POST', '/api/apps/bulk', body),
-  promoteDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/promote`, { member }),
-  resyncDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/resync`, { member }),
+  promoteDB: (id, member) => req('POST', `/api/addons/${enc(id)}/promote`, { member }),
+  resyncDB: (id, member) => req('POST', `/api/addons/${enc(id)}/resync`, { member }),
   // purge: also the volumes; final: skip the project's trash (admin).
   deleteApp: (id, purge, final) => req('DELETE', `/api/apps/${enc(id)}${delQuery(purge, final)}`),
-  deleteDB: (id, purge, final) => req('DELETE', `/api/dbs/${enc(id)}${delQuery(purge, final)}`),
+  deleteDB: (id, purge, final) => req('DELETE', `/api/addons/${enc(id)}${delQuery(purge, final)}`),
   // What a delete would break (#828): {dry_run, kind, id, refused, trash, dependents: [{kind, id, detail}], contents, destroyed, kept, cost, confirm, approval, freeze}; deletes nothing.
   deleteAppImpact: (id, purge, final) => req('DELETE', `/api/apps/${enc(id)}${delQuery(purge, final, true)}`),
-  deleteDBImpact: (id, purge, final) => req('DELETE', `/api/dbs/${enc(id)}${delQuery(purge, final, true)}`),
+  deleteDBImpact: (id, purge, final) => req('DELETE', `/api/addons/${enc(id)}${delQuery(purge, final, true)}`),
   deleteEnvImpact: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${delQuery(purge, false, true)}`),
   deleteProjectImpact: (name) => req('DELETE', `/api/projects/${enc(name)}?dry_run=true`),
-  // The project's trash: {trash_days, items: [{id, kind, environment, name, deleted, deleted_by, expires, status, image, domains, db_kind, version}]}.
+  // The project's trash: {trash_days, items: [{id, kind, environment, name, deleted, deleted_by, expires, status, image, domains, addon_kind, version}]}.
   trash: (project) => req('GET', `/api/projects/${enc(project)}/trash`),
   restoreTrash: (project, id) => req('POST', `/api/projects/${enc(project)}/trash/${enc(id)}/restore`),
   purgeTrash: (project, id, data) => req('DELETE', `/api/projects/${enc(project)}/trash/${enc(id)}${data ? '?purge_data=true' : ''}`),
@@ -478,10 +478,10 @@ export const api = {
   // only (databases): { tables, target: 'rename'|'original', replace, from } restores just those tables.
   restore: (kind, id, snapshot, node, repo, service, maskFrom, only) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
   // The tables a snapshot's dump holds (postgres schema.table), read by a short job.
-  backupTables: (id, snapshot, from, repo) => req('GET', `/api/dbs/${enc(id)}/backups/${enc(snapshot)}/tables${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
+  backupTables: (id, snapshot, from, repo) => req('GET', `/api/addons/${enc(id)}/backups/${enc(snapshot)}/tables${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
-  backupNow: (id, kind = 'dbs', pin) => req('POST', `/api/${kind}/${enc(id)}/backups`, pin ? { pin: true, note: pin.note || '' } : undefined),
+  backupNow: (id, kind = 'addons', pin) => req('POST', `/api/${kind}/${enc(id)}/backups`, pin ? { pin: true, note: pin.note || '' } : undefined),
   // Pinned backups: retention keeps a pinned snapshot. pins = recorded
   // pins, pinned backups still running and the project's limit.
   backupPins: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/backups/pins`),
@@ -489,38 +489,38 @@ export const api = {
   pinBackup: (kind, id, snapshot, note, repo) => req('POST', `/api/${kind}/${enc(id)}/backups/${enc(snapshot)}/pin`, { note: note || '', repo: repo || '' }),
   unpinBackup: (kind, id, snapshot, repo) => req('DELETE', `/api/${kind}/${enc(id)}/backups/${enc(snapshot)}/pin${repo ? '?repo=' + enc(repo) : ''}`),
   // Restore drills (backup.drill): recorded runs, start one now.
-  drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
-  runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),
+  drills: (id) => req('GET', `/api/addons/${enc(id)}/drills`),
+  runDrill: (id) => req('POST', `/api/addons/${enc(id)}/drills`),
   appDrills: (id) => req('GET', `/api/apps/${enc(id)}/drills`),
   runAppDrill: (id) => req('POST', `/api/apps/${enc(id)}/drills`),
   // Refresh from another database (refresh): setting, runs, start one now (admin).
-  dbRefresh: (id) => req('GET', `/api/dbs/${enc(id)}/refresh`),
-  runDbRefresh: (id) => req('POST', `/api/dbs/${enc(id)}/refresh`, {}),
+  dbRefresh: (id) => req('GET', `/api/addons/${enc(id)}/refresh`),
+  runDbRefresh: (id) => req('POST', `/api/addons/${enc(id)}/refresh`, {}),
   // Imports from an external database by URL (admin): runs, start, cancel.
-  dbImport: (id) => req('GET', `/api/dbs/${enc(id)}/import`),
-  startDbImport: (id, url, skipBackup) => req('POST', `/api/dbs/${enc(id)}/import`, { url, skip_backup: !!skipBackup }),
-  cancelDbImport: (id) => req('DELETE', `/api/dbs/${enc(id)}/import`),
+  dbImport: (id) => req('GET', `/api/addons/${enc(id)}/import`),
+  startDbImport: (id, url, skipBackup) => req('POST', `/api/addons/${enc(id)}/import`, { url, skip_backup: !!skipBackup }),
+  cancelDbImport: (id) => req('DELETE', `/api/addons/${enc(id)}/import`),
   // Minor version updates (updates): newest tag of the series (check: look
   // in the registry now), runs; start one now (deployer).
-  dbUpdate: (id, check) => req('GET', `/api/dbs/${enc(id)}/update${check ? '?check=true' : ''}`),
-  runDbUpdate: (id, version) => req('POST', `/api/dbs/${enc(id)}/update`, version ? { version } : {}),
+  dbUpdate: (id, check) => req('GET', `/api/addons/${enc(id)}/update${check ? '?check=true' : ''}`),
+  runDbUpdate: (id, version) => req('POST', `/api/addons/${enc(id)}/update`, version ? { version } : {}),
   // Dumps: a logical dump of the live database or a backup, downloaded
   // through a short-lived link (url without signing in).
-  dumps: (id) => req('GET', `/api/dbs/${enc(id)}/dumps`),
-  createDump: (id, snapshot, masked) => req('POST', `/api/dbs/${enc(id)}/dumps`, { snapshot: snapshot || '', ...(masked === undefined ? {} : { masked }) }),
-  dumpLink: (id, dump) => req('POST', `/api/dbs/${enc(id)}/dumps/${enc(dump)}/link`),
-  deleteDump: (id, dump) => req('DELETE', `/api/dbs/${enc(id)}/dumps/${enc(dump)}`),
+  dumps: (id) => req('GET', `/api/addons/${enc(id)}/dumps`),
+  createDump: (id, snapshot, masked) => req('POST', `/api/addons/${enc(id)}/dumps`, { snapshot: snapshot || '', ...(masked === undefined ? {} : { masked }) }),
+  dumpLink: (id, dump) => req('POST', `/api/addons/${enc(id)}/dumps/${enc(dump)}/link`),
+  deleteDump: (id, dump) => req('DELETE', `/api/addons/${enc(id)}/dumps/${enc(dump)}`),
   // Password rotation (rotate): state and recent runs, rotate now.
-  rotation: (id) => req('GET', `/api/dbs/${enc(id)}/rotation`),
-  rotate: (id) => req('POST', `/api/dbs/${enc(id)}/rotate`),
+  rotation: (id) => req('GET', `/api/addons/${enc(id)}/rotation`),
+  rotate: (id) => req('POST', `/api/addons/${enc(id)}/rotate`),
   // Point-in-time recovery (postgres with backup.pitr): the window, a
   // restore into a new database, its progress, and moving apps over.
-  pitrWindow: (id) => req('GET', `/api/dbs/${enc(id)}/pitr`),
-  pitr: (id, name, targetTime) => req('POST', `/api/dbs/${enc(id)}/pitr`, targetTime ? { name, target_time: targetTime } : { name }),
-  dbOrigin: (id) => req('GET', `/api/dbs/${enc(id)}/origin`),
-  switchDB: (id, from) => req('POST', `/api/dbs/${enc(id)}/switch`, { from }),
-  upgradeDB: (id, body) => req('POST', `/api/dbs/${enc(id)}/upgrade`, body),
-  dbUpgrade: (id) => req('GET', `/api/dbs/${enc(id)}/upgrade`),
+  pitrWindow: (id) => req('GET', `/api/addons/${enc(id)}/pitr`),
+  pitr: (id, name, targetTime) => req('POST', `/api/addons/${enc(id)}/pitr`, targetTime ? { name, target_time: targetTime } : { name }),
+  dbOrigin: (id) => req('GET', `/api/addons/${enc(id)}/origin`),
+  switchDB: (id, from) => req('POST', `/api/addons/${enc(id)}/switch`, { from }),
+  upgradeDB: (id, body) => req('POST', `/api/addons/${enc(id)}/upgrade`, body),
+  dbUpgrade: (id) => req('GET', `/api/addons/${enc(id)}/upgrade`),
 
   // Notifications (admin): { channels:[{name,kind,target,events,projects}], events:[…] }
   notifications: () => req('GET', '/api/notifications'),
@@ -576,11 +576,11 @@ export const api = {
   archive: (project) => req('GET', `/api/projects/${enc(project)}/archive`),
   archiveProject: (project, body) => req('POST', `/api/projects/${enc(project)}/archive`, body),
   unarchiveProject: (project) => req('POST', `/api/projects/${enc(project)}/unarchive`, {}),
-  // Quota and usage: { quota (cpu, memory_mb, apps, databases, volumes, volume_gb), reserved (+ volume_bytes measured),
+  // Quota and usage: { quota (cpu, memory_mb, apps, addons, volumes, volume_gb), reserved (+ volume_bytes measured),
   // environments: {env: {reserved, running}}, running, running_error, volumes }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),
   // Live usage per service and database (flotila top): { at, rows: [{kind, id, project, environment, name, service,
-  // db_kind, status, running, desired, cpu, cpu_reserved, memory_mb, memory_reserved_mb, memory_max_mb, restarts}], metrics_error }
+  // addon_kind, status, running, desired, cpu, cpu_reserved, memory_mb, memory_reserved_mb, memory_max_mb, restarts}], metrics_error }
   // Project dashboards (viewer reads, deployer saves): the list, one with its panels'
   // problems, create/replace (version: the one read, 0 = create only; 409 when it
   // moved on), delete, and one panel's data over a range.
@@ -765,11 +765,11 @@ export const api = {
   createIncident: (n, body) => req('POST', `/api/status-pages/${enc(n)}/incidents`, body),
   updateIncident: (n, id, body) => req('POST', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`, body),
   // Masking rules' dry run: {db, checks:[{table,column,rule,rows,warning}]}.
-  checkMasking: (id, body) => req('POST', `/api/dbs/${enc(id)}/masking/check`, body ?? {}),
+  checkMasking: (id, body) => req('POST', `/api/addons/${enc(id)}/masking/check`, body ?? {}),
   // Temporary database credentials: creating answers {credential, password, connection} once.
-  tempCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/temp-credentials`),
-  createTempCredential: (id, body) => req('POST', `/api/dbs/${enc(id)}/temp-credentials`, body, { reason: body?.reason }),
-  revokeTempCredential: (id, user) => req('DELETE', `/api/dbs/${enc(id)}/temp-credentials/${enc(user)}`),
+  tempCredentials: (id) => req('GET', `/api/addons/${enc(id)}/temp-credentials`),
+  createTempCredential: (id, body) => req('POST', `/api/addons/${enc(id)}/temp-credentials`, body, { reason: body?.reason }),
+  revokeTempCredential: (id, user) => req('DELETE', `/api/addons/${enc(id)}/temp-credentials/${enc(user)}`),
   // Deploy hooks of an app: creating one answers its token and url once.
   deployHooks: (id) => req('GET', `/api/apps/${enc(id)}/hooks`),
   createDeployHook: (id, body) => req('POST', `/api/apps/${enc(id)}/hooks`, body),
@@ -828,7 +828,7 @@ export const api = {
   undoApp: (id, etag) => req('POST', `/api/apps/${enc(id)}/undo`, etag ? { etag } : {}),
   // Env history: versions with key names (never values); restore = PATCH env_restore.
   envHistory: (id) => req('GET', `/api/apps/${enc(id)}/env/history`),
-  // Notes of an app or a database (kind 'apps' | 'dbs'): Markdown, previous versions kept.
+  // Notes of an app or a database (kind 'apps' | 'addons'): Markdown, previous versions kept.
   notes: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/notes`),
   // {text, version?} → the note (409 when someone else saved after version)
   putNotes: (kind, id, body) => req('PUT', `/api/${kind}/${enc(id)}/notes`, body),
@@ -905,7 +905,7 @@ export const api = {
   changePassword: (current, next) => req('PUT', '/api/me/password', { current, new: next }),
   tokens: (base) => req('GET', base),
   // opts: { projects, role, allow_ips, scopes } limit the token (empty = the user's access;
-  // scopes: read, deploy, env, logs, exec, db, admin);
+  // scopes: read, deploy, env, logs, exec, addons, admin);
   // expires_in ("90d", "12h") or expires_at set its expiry.
   createToken: (base, name, opts = {}) => req('POST', base, { name, ...opts }),
   revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),

@@ -1,7 +1,7 @@
 <script>
   // Schema browser (the Schema tab of postgres, mysql and mariadb): the
   // schemas and a page of tables and views with row estimates and sizes
-  // (GET /api/dbs/{id}/schema, filtered by schema and a name search), and
+  // (GET /api/addons/{id}/schema, filtered by schema and a name search), and
   // one table's columns, indexes, foreign keys both ways, checks and a
   // view's definition (GET .../schema/table). Read from the catalogs.
   import Skeleton from './Skeleton.svelte'

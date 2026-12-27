@@ -10,7 +10,7 @@ postgres extensions, and the engine settings you can change yourself:
 # flotila.yaml
 environments:
   production:
-    databases:
+    addons:
       main:
         kind: postgres
         version: 17-alpine
@@ -159,7 +159,7 @@ database form's Extensions group; API, `flotila.yaml` and Terraform: `extensions
 | [TimescaleDB](https://docs.timescale.com): hypertables, compression, continuous aggregates | `["timescaledb"]` | `timescale/timescaledb:latest-pg17` (Alpine) | 15-18 |
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "version": "17-alpine", "extensions": ["vector"]}
 ```
 
@@ -219,7 +219,7 @@ every postgres image carries, plus the image's own extension (`vector`,
 # flotila.yaml
 environments:
   production:
-    databases:
+    addons:
       main: {kind: postgres, version: 17-alpine, pg_extensions: [pg_trgm, citext, uuid-ossp]}
 ```
 
@@ -232,12 +232,12 @@ environments:
 - **Never dropped automatically.** Tables may use an extension, so one
   taken off the list stays installed and the database page shows it as
   *left installed*. The project's admin drops it there (or
-  `DELETE /api/dbs/{id}/extensions/{name}`): `DROP EXTENSION` without
+  `DELETE /api/addons/{id}/extensions/{name}`): `DROP EXTENSION` without
   `CASCADE`, refused with what depends on it while a column, index or
   function uses it, and recorded in the audit log.
 - The Extensions card on the database page lists the extensions on the
   list and the installed ones with their versions (and the image's
-  newer version when there is one), from `GET /api/dbs/{id}/extensions`.
+  newer version when there is one), from `GET /api/addons/{id}/extensions`.
 - A `PUT` without `pg_extensions` keeps the list; `[]` empties it (and
   drops nothing). Clones, point-in-time restores, upgrades and
   environment copies take the list along; backups carry the extensions
@@ -256,7 +256,7 @@ database form's Configuration and insights group; API, `flotila.yaml` and Terraf
 # flotila.yaml
 environments:
   production:
-    databases:
+    addons:
       main:
         kind: postgres
         memory_mb: 2048
@@ -294,9 +294,9 @@ environments:
 - The database page's Configuration parameters card shows the ones set
   next to the value the running server reports, the managed ones flotila
   sets, and the rest of the allow list with current values, from
-  `GET /api/dbs/{id}/params` (read through exec: `pg_settings`,
+  `GET /api/addons/{id}/params` (read through exec: `pg_settings`,
   `SHOW GLOBAL VARIABLES`, `getParameter` and `serverStatus`,
-  `CONFIG GET`). `GET /api/db-params/{kind}` lists a kind's allow list.
+  `CONFIG GET`). `GET /api/addon-params/{kind}` lists a kind's allow list.
 - A `PUT` without `params` removes them (like `redis` and `profile`).
   Point-in-time restores, upgrades, environment copies and restore
   drills take them along.

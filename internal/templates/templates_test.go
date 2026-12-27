@@ -242,7 +242,7 @@ func TestMoreTemplates(t *testing.T) {
 		len(env["PAPERLESS_SECRET_KEY"].(string)) != 64 {
 		t.Fatalf("paperless env %v", env)
 	}
-	links := apps["x"]["databases"].([]any)
+	links := apps["x"]["addons"].([]any)
 	if links[1].(map[string]any)["env"] != "PAPERLESS_REDIS" || links[0].(map[string]any)["env_parts"].(map[string]any)["password"] != "PAPERLESS_DBPASS" {
 		t.Fatalf("paperless links %v", links)
 	}
@@ -255,7 +255,7 @@ func TestMoreTemplates(t *testing.T) {
 	if ext, _ := dbs["x-db"]["extensions"].([]any); len(ext) != 1 || ext[0] != "vector" {
 		t.Fatalf("immich database %v", dbs["x-db"])
 	}
-	links = apps["x"]["databases"].([]any)
+	links = apps["x"]["addons"].([]any)
 	if links[0].(map[string]any)["env"] != "DB_URL" || links[1].(map[string]any)["env_parts"].(map[string]any)["host"] != "REDIS_HOSTNAME" {
 		t.Fatalf("immich links %v", links)
 	}
@@ -296,7 +296,7 @@ func TestHelloMatchesExample(t *testing.T) {
 	}
 	var file struct {
 		Environments map[string]struct {
-			Databases map[string]any `json:"databases"`
+			Databases map[string]any `json:"addons"`
 			Apps      map[string]any `json:"apps"`
 		} `json:"environments"`
 	}

@@ -85,7 +85,7 @@ export default defineConfig({
         text: 'Data',
         collapsed: false,
         items: [
-          { text: 'Databases', link: '/guide/databases' },
+          { text: 'Add-ons', link: '/guide/databases' },
           { text: 'Engines and configuration', link: '/guide/database-engines' },
           { text: 'Services: S3, search, messaging', link: '/guide/database-services' },
           { text: 'Backups and restore', link: '/guide/database-backups' },

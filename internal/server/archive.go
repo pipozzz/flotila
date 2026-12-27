@@ -189,7 +189,7 @@ type archivePreviewDB struct {
 
 type archivePreview struct {
 	Apps          []archivePreviewApp `json:"apps"`
-	Databases     []archivePreviewDB  `json:"databases"`
+	Databases     []archivePreviewDB  `json:"addons"`
 	Previews      bool                `json:"previews,omitempty"`
 	Pipeline      bool                `json:"pipeline,omitempty"`
 	GitOps        bool                `json:"gitops,omitempty"`

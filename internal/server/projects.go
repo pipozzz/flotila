@@ -60,7 +60,7 @@ func (s *Server) migrateProjects() error {
 type projectView struct {
 	*app.Project
 	Apps map[string]int `json:"apps"` // per environment
-	DBs  map[string]int `json:"dbs"`
+	DBs  map[string]int `json:"addons"`
 	// Frozen: the deploy freeze in force per environment; NextFreeze: the
 	// next window to start per environment (within a year).
 	Frozen     map[string]*app.FreezeState `json:"frozen,omitempty"`
@@ -891,11 +891,11 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 	for _, id := range dbs[from] {
 		d, err := s.store.GetDB(id)
 		if err != nil {
-			out = append(out, cloneResult{Kind: "db", ID: id, Error: err.Error()})
+			out = append(out, cloneResult{Kind: "addon", ID: id, Error: err.Error()})
 			continue
 		}
 		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB, PGExtensions: d.PGExtensions, Params: maps.Clone(d.Params)}
-		out = append(out, cloneResult{Kind: "db", ID: newID(d.Name), Error: s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
+		out = append(out, cloneResult{Kind: "addon", ID: newID(d.Name), Error: s.internal(r, http.MethodPut, s.putDB, "/api/addons/", newID(d.Name), "", c)})
 	}
 	var tcpUsed map[int]string // loaded when a TCP service is copied
 	var refFailed []app.App    // apps referencing (or waiting for) an app not copied yet
@@ -1103,14 +1103,14 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 		out = append(out, cloneResult{Kind: "app", ID: id, Error: e})
 	}
 	for _, id := range dbs[env] {
-		e := s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", id, q, nil)
+		e := s.internal(r, http.MethodDelete, s.deleteDB, "/api/addons/", id, q, nil)
 		// The apps just deleted can still show up as links in a stale read.
 		for i := 0; i < 10 && strings.Contains(e, "is linked to"); i++ {
 			time.Sleep(time.Second)
-			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", id, q, nil)
+			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/addons/", id, q, nil)
 		}
 		failed = failed || e != ""
-		out = append(out, cloneResult{Kind: "db", ID: id, Error: e})
+		out = append(out, cloneResult{Kind: "addon", ID: id, Error: e})
 	}
 	if failed {
 		return out, nil

@@ -62,7 +62,7 @@ type sessionAccessInfo struct {
 }
 
 // sessionReady checks what a session in the app or database (kind "apps"
-// or "dbs") needs and, without a grant where one is needed, asks for one
+// or "addons") needs and, without a grant where one is needed, asks for one
 // and waits for the decision.
 func (c *client) sessionReady(kind, id string, f sessionFlags) error {
 	reason := f.apply()

@@ -84,7 +84,7 @@ func (s *Server) ifMatch(w http.ResponseWriter, r *http.Request, kind, id string
 	return v.Index, true
 }
 
-var kindNames = map[string]string{"app": "app", "db": "database", "project": "project"}
+var kindNames = map[string]string{"app": "app", "db": "add-on", "project": "project"}
 
 // preconditionFailed answers 412 with the record's current ETag ("": it
 // does not exist).

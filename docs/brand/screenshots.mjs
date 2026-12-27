@@ -28,7 +28,7 @@ const pages = [
   { name: 'overview', route: '#/', text: 'shop' },
   // Metrics poll every 3 s: wait for the sparklines to fill.
   { name: 'app', route: '#/apps/shop--production--web', text: 'shop.example.com', settle: 45000 },
-  { name: 'database', route: '#/dbs/shop--production--main', text: 'postgres', settle: 30000 },
+  { name: 'database', route: '#/addons/shop--production--main', text: 'postgres', settle: 30000 },
   { name: 'templates', route: '#/templates', text: 'WordPress', from: 'h1', h: 800 },
 ]
 // The features page. card: the heading of the card to crop to (its
@@ -45,10 +45,10 @@ const showcase = [
   { name: 'deploys', route: '#/apps/shop--production--web/deploys', text: 'shop:1.14.2', click: ['#3'], from: '[role=tablist]', h: 560 },
   { name: 'pipeline', route: '#/p/shop/settings/safety/pipeline', text: 'Release pipeline', card: 'Release pipeline', width: 1680, maxHeight: 900, settle: 2500 },
   { name: 'approvals', route: '#/approvals', text: 'Approve', from: 'h1', h: 620 },
-  { name: 'insights', route: '#/dbs/shop--production--main/insights', text: 'Largest tables', from: '[role=tablist]', h: 600 },
-  { name: 'console', route: '#/dbs/shop--production--main/console', text: 'SQL console', type: [['#main textarea', 'SELECT id, email, created_at FROM users ORDER BY id DESC LIMIT 20;']], click: ['Run'], from: '[role=tablist]', h: 640, settle: 2500 },
-  { name: 'schema', route: '#/dbs/shop--production--main/schema', text: 'billing.invoices', click: ['billing.invoices'], from: '[role=tablist]', h: 640 },
-  { name: 'backups', route: '#/dbs/shop--production--main/backups', text: 'Backup history', from: '[role=tablist]', h: 640 },
+  { name: 'insights', route: '#/addons/shop--production--main/insights', text: 'Largest tables', from: '[role=tablist]', h: 600 },
+  { name: 'console', route: '#/addons/shop--production--main/console', text: 'SQL console', type: [['#main textarea', 'SELECT id, email, created_at FROM users ORDER BY id DESC LIMIT 20;']], click: ['Run'], from: '[role=tablist]', h: 640, settle: 2500 },
+  { name: 'schema', route: '#/addons/shop--production--main/schema', text: 'billing.invoices', click: ['billing.invoices'], from: '[role=tablist]', h: 640 },
+  { name: 'backups', route: '#/addons/shop--production--main/backups', text: 'Backup history', from: '[role=tablist]', h: 640 },
   { name: 'edge', route: '#/edge', text: 'Certificates', from: 'h1', h: 680 },
   { name: 'edge-routes', route: '#/edge', text: 'Certificates', card: 'Routes', maxHeight: 700 },
   { name: 'domains', route: '#/p/shop/settings/domains', text: 'Domains', card: 'Domains', width: 1680, maxHeight: 700, settle: 2500 },

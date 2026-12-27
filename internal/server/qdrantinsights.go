@@ -26,7 +26,7 @@ import (
 // qdrantMaxCollections caps the collections described one by one.
 const qdrantMaxCollections = 200
 
-// qdrantInsightsView is GET /api/dbs/{name}/insights for qdrant.
+// qdrantInsightsView is GET /api/addons/{name}/insights for qdrant.
 type qdrantInsightsView struct {
 	Kind string             `json:"kind"` // qdrant
 	Data qdrantInsightsData `json:"data"`

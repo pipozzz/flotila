@@ -14,7 +14,7 @@
 # - backup: user 0:0 dropped: user: not root (an image that runs as root does so without user)
 # - backup: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - backup: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
-# - backup: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - backup: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila addon users) and set it in the app
 # - docs: build: ../ dropped: flotila deploys the image docs:dev, so push it to a registry the cluster can pull from (or set source: {repo: https://…} to build from git)
 # - docs: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - init: domains ${virtual_host} dropped: no HTTP port found (set port)
@@ -22,11 +22,11 @@
 # - init: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - init: restart: on-failure: flotila restarts a service whenever it exits
 # - init: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
-# - init: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - init: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila addon users) and set it in the app
 # - memcached: healthcheck: an instance is restarted after 5 failed checks in a row (Docker only marks it unhealthy)
 # - nginx: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - nginx: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
-# - nginx: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - nginx: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila addon users) and set it in the app
 # - photos: no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)
 # - photos: bind mount /etc/localtime:/etc/localtime:ro dropped: a file of the host (the node's own; set TZ for the time zone)
 # - photos: bind mounts ${UPLOAD_LOCATION}, ./cache became empty flotila volumes: copy the data in yourself
@@ -37,11 +37,11 @@
 # - railsserver: healthcheck: an instance is restarted after 3 failed checks in a row (Docker only marks it unhealthy)
 # - railsserver: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - railsserver: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
-# - railsserver: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - railsserver: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila addon users) and set it in the app
 # - scheduler: domains ${virtual_host} dropped: no HTTP port found (set port)
 # - scheduler: volumes start empty (data is not migrated; named volumes are filled from the image like Docker does: seed) and pin the service to one node and one instance
 # - scheduler: POSTGRESQL_DB="helpdesk_production" became the name of the database postgresql ("postgresql")
-# - scheduler: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila db users) and set it in the app
+# - scheduler: POSTGRESQL_USER="helpdesk" is a role the database's own setup makes (not its user): it became the link's user "app"; give the link a role, or make "helpdesk" a database user (flotila addon users) and set it in the app
 # - memcached: port 11211 taken from backup's MEMCACHE_SERVERS (the service has no ports): reachable inside the cluster only, with a TCP check
 # - nginx, backup, init, railsserver, scheduler share the image and env: one app nginx with services web, backup, init, railsserver, scheduler
 # - nginx: MEMCACHE_SERVERS pointed at memcached on the compose network: it now takes the address of memcached's service web (${{memcached.web.HOSTPORT}}), resolved on the node
@@ -64,6 +64,20 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      photos-db:
+        extensions:
+          - vector
+        kind: postgres
+      postgresql:
+        kind: postgres
+        version: 17.6-alpine
+      redis:
+        kind: redis
+        version: 8.2-alpine
+      search:
+        kind: meilisearch
+        version: v1.15
     apps:
       docs:
         env:
@@ -92,15 +106,15 @@ environments:
             name: web
             port: 11211
       nginx:
-        databases:
-          - db: postgresql
+        addons:
+          - addon: postgresql
             env_parts:
               database: POSTGRESQL_DB
               host: POSTGRESQL_HOST
               password: POSTGRESQL_PASS
               port: POSTGRESQL_PORT
               user: POSTGRESQL_USER
-          - db: redis
+          - addon: redis
         env:
           MEMCACHE_SERVERS: ${{memcached.web.HOSTPORT}}
           TZ: Europe/Bratislava
@@ -126,8 +140,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             name: backup
             volumes:
               - from: web
@@ -143,8 +157,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             name: init
             volumes:
               - from: web
@@ -160,8 +174,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             health:
               command:
                 - curl
@@ -187,8 +201,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             name: scheduler
             volumes:
               - from: web
@@ -198,9 +212,9 @@ environments:
                 name: storage
                 path: /opt/helpdesk/storage
       photos:
-        databases:
-          - db: photos-db
-          - db: search
+        addons:
+          - addon: photos-db
+          - addon: search
         env:
           DB_VECTOR_EXTENSION: pgvector
           PHOTOS_CONFIG: |
@@ -210,10 +224,10 @@ environments:
         image: ghcr.io/example/photos-server:release
         services:
           - depends_on:
-              - condition: started
-                database: photos-db
-              - condition: started
-                database: search
+              - addon: photos-db
+                condition: started
+              - addon: search
+                condition: started
             name: web
             port: 2283
             volumes:
@@ -221,18 +235,4 @@ environments:
                 path: /data
               - name: cache
                 path: /cache
-    databases:
-      photos-db:
-        extensions:
-          - vector
-        kind: postgres
-      postgresql:
-        kind: postgres
-        version: 17.6-alpine
-      redis:
-        kind: redis
-        version: 8.2-alpine
-      search:
-        kind: meilisearch
-        version: v1.15
 project: flotila-stack

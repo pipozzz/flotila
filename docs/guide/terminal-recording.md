@@ -108,7 +108,7 @@ A grant's reason counts as the session's reason when none is given.
 
 ### From the CLI
 
-`flotila exec`, `flotila cp`, `flotila proxy` and `flotila db query
+`flotila exec`, `flotila cp`, `flotila proxy` and `flotila addon query
 -write` take `-reason "…"` (or `FLOTILA_REASON`). In a protected
 environment that requires approval, the command asks for a grant with
 that reason and `-minutes` (default 60), prints the request's ID and
@@ -133,7 +133,7 @@ themselves once it is approved.
 HTTP requests carry the reason in the header `X-Flotila-Reason` (or
 base64url in `X-Flotila-Reason-Base64`); a browser's websocket sends the
 subprotocol `reason.<base64url>` next to `flotila`. `GET
-/api/apps/{id}/session-access` (and `/api/dbs/{id}/...`) says what a
+/api/apps/{id}/session-access` (and `/api/addons/{id}/...`) says what a
 session there needs and returns the caller's grant or open request. A
 grant is asked for with `POST /api/access {"kind":"session","target",
 "minutes","reason"}` ([API](/reference/api)).

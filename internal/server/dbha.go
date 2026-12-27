@@ -221,7 +221,7 @@ func (s *Server) haDB(w http.ResponseWriter, r *http.Request) *app.Database {
 	return d
 }
 
-// getDBMembers: GET /api/dbs/{name}/members.
+// getDBMembers: GET /api/addons/{name}/members.
 func (s *Server) getDBMembers(w http.ResponseWriter, r *http.Request) {
 	d := s.haDB(w, r)
 	if d == nil {
@@ -246,7 +246,7 @@ func memberArg(w http.ResponseWriter, r *http.Request, d *app.Database) (int, bo
 	return *req.Member, true
 }
 
-// promoteDB: POST /api/dbs/{name}/promote {"member": n}. The member becomes
+// promoteDB: POST /api/addons/{name}/promote {"member": n}. The member becomes
 // the primary; the old primary, once it notices (or when its node comes
 // back), restarts as a replica and copies the data from the new one.
 // Writes the old primary made after the member's last received WAL are
@@ -273,7 +273,7 @@ func (s *Server) promoteDB(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"primary": n, "previous": old})
 }
 
-// resyncDB: POST /api/dbs/{name}/resync {"member": n}. The replica drops
+// resyncDB: POST /api/addons/{name}/resync {"member": n}. The replica drops
 // its data and copies it from the primary again (after it fell too far
 // behind and its slot lost WAL it needed).
 func (s *Server) resyncDB(w http.ResponseWriter, r *http.Request) {

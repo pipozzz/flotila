@@ -11,7 +11,7 @@ resource "flotila_app" "api" {
   labels      = { tier = "api" }
   env         = { API_KEY = var.api_key }
   env_groups  = [flotila_env_group.mail.name]
-  databases   = [{ db = flotila_database.db.id }]
+  addons      = [{ addon = flotila_addon.db.id }]
   services = [
     {
       name    = "web"

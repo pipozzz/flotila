@@ -7,7 +7,7 @@
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
 
-  let { id, kind = 'dbs' } = $props()
+  let { id, kind = 'addons' } = $props()
   let v = $state(null)
   async function load() { try { v = await api.previewData(id, kind) } catch { v = null } }
   const bytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`)

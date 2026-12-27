@@ -92,14 +92,14 @@ func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet 
 		Kind string `json:"kind"`
 		DB   struct {
 			Kind string `json:"kind"`
-		} `json:"db"`
+		} `json:"addon"`
 	}
-	body, code, dbErr := c.do("GET", "/api/dbs/"+url.PathEscape(id), nil)
+	body, code, dbErr := c.do("GET", "/api/addons/"+url.PathEscape(id), nil)
 	if dbErr == nil && len(parts) != 4 {
 		if err := json.Unmarshal(body, &db); err != nil {
 			return err
 		}
-		if db.DB.Kind != "" { // GET /api/dbs/{id} nests the record under "db"
+		if db.DB.Kind != "" { // GET /api/addons/{id} nests the record under "addon"
 			db.Kind = db.DB.Kind
 		}
 		if *pool {
@@ -120,7 +120,7 @@ func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet 
 		if *member >= 0 {
 			q.Set("member", strconv.Itoa(*member))
 		}
-		path, what = "/api/dbs/"+url.PathEscape(id)+"/proxy", db.Kind+" "+pos[0]
+		path, what = "/api/addons/"+url.PathEscape(id)+"/proxy", db.Kind+" "+pos[0]
 	} else {
 		if dbErr != nil && code != http.StatusNotFound {
 			return dbErr
@@ -134,8 +134,8 @@ func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet 
 		path, what = appPath(id, "/proxy"), "app "+pos[0]
 	}
 	kind := "apps"
-	if strings.HasPrefix(path, "/api/dbs/") {
-		kind = "dbs"
+	if strings.HasPrefix(path, "/api/addons/") {
+		kind = "addons"
 	}
 	if err := c.sessionReady(kind, id, sf); err != nil {
 		return err
@@ -176,7 +176,7 @@ func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet 
 		fmt.Fprintf(os.Stderr, "Forwarding %s → %s (Ctrl-C to stop)\n", ln.Addr(), what)
 	}
 	if db.Kind != "" && !quiet {
-		fmt.Fprintf(os.Stderr, "Credentials: the database page, or GET /api/dbs/%s/credentials; connect to %s.\n", id, ln.Addr())
+		fmt.Fprintf(os.Stderr, "Credentials: the database page, or GET /api/addons/%s/credentials; connect to %s.\n", id, ln.Addr())
 	}
 	if kafka {
 		fmt.Fprintf(os.Stderr, "Kafka clients: bootstrap 127.0.0.1:%d with SASL %s (user app).\n", redpandaLocal, "SCRAM-SHA-256")

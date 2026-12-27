@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // Approvals: changes to protected environments that wait for an admin
@@ -28,7 +30,7 @@ type Approval struct {
 	ID          string            `json:"id"`
 	Project     string            `json:"project"`
 	Environment string            `json:"environment"`
-	Kind        string            `json:"kind"`   // app | database | rollout | release | build | env_group
+	Kind        string            `json:"kind"`   // app | addon | rollout | release | build | env_group
 	Target      string            `json:"target"` // app/database ID, env group, rollout selector
 	Action      string            `json:"action"` // create | update | delete | rollout | release | deploy
 	Summary     string            `json:"summary,omitempty"`
@@ -93,7 +95,9 @@ func (s *Store) GetApproval(id string) (*Approval, uint64, error) {
 		return nil, 0, ErrNotFound
 	}
 	var a Approval
-	return &a, v.ModifyIndex, json.Unmarshal([]byte(v.Items["approval"]), &a)
+	err = json.Unmarshal([]byte(v.Items["approval"]), &a)
+	a.Kind = app.AddonKind(a.Kind)
+	return &a, v.ModifyIndex, err
 }
 
 // ErrChanged: the record changed since it was read (someone else decided).
@@ -132,6 +136,7 @@ func (s *Store) ListApprovals() ([]*Approval, error) {
 		}
 		var a Approval
 		if json.Unmarshal([]byte(v.Items["approval"]), &a) == nil {
+			a.Kind = app.AddonKind(a.Kind)
 			out = append(out, &a)
 		}
 	}

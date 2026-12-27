@@ -40,8 +40,8 @@ func manualUsers(items map[string]string) []roleLink {
 		if u == "" {
 			continue
 		}
-		var m app.ManualDBUser
-		if json.Unmarshal([]byte(v), &m) != nil || items[u] == "" {
+		m, err := app.DecodeManualDBUser(v)
+		if err != nil || items[u] == "" {
 			continue
 		}
 		l := roleLink{User: u, Role: m.Role, Schema: m.Schema, Manual: true, RotateWithDB: m.RotateWithDB, By: m.By}
@@ -60,8 +60,8 @@ func manualUsers(items map[string]string) []roleLink {
 // setManualRotated stamps a manual user's record with the time of its
 // new password.
 func setManualRotated(items map[string]string, user string, at time.Time) {
-	var m app.ManualDBUser
-	if json.Unmarshal([]byte(items[app.ManualDBUserKey(user)]), &m) != nil {
+	m, err := app.DecodeManualDBUser(items[app.ManualDBUserKey(user)])
+	if err != nil {
 		return
 	}
 	m.Rotated = at
@@ -80,7 +80,7 @@ func (s *Server) manualUserConn(d *app.Database, user, pw string) map[string]str
 	return out
 }
 
-// createDBUser: POST /api/dbs/{name}/users {"user","role","schema",
+// createDBUser: POST /api/addons/{name}/users {"user","role","schema",
 // "rotate_with_db"} → the user, its password (once) and how to connect.
 func (s *Server) createDBUser(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -198,7 +198,7 @@ func (s *Server) manualUserOf(w http.ResponseWriter, d *app.Database, user strin
 	return users, true
 }
 
-// rotateDBUser: POST /api/dbs/{name}/users/{user}/rotate → a new
+// rotateDBUser: POST /api/addons/{name}/users/{user}/rotate → a new
 // password (once). The old one stops working at once; open sessions
 // stay.
 func (s *Server) rotateDBUser(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +250,7 @@ func (s *Server) rotateDBUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"user": view, "password": pw, "connection": s.manualUserConn(d, user, pw)})
 }
 
-// deleteDBUser: DELETE /api/dbs/{name}/users/{user} ends the user's
+// deleteDBUser: DELETE /api/addons/{name}/users/{user} ends the user's
 // sessions and drops it (what it owned goes to the shared user).
 func (s *Server) deleteDBUser(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))

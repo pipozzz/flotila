@@ -64,8 +64,8 @@ func markerEvent(e *store.Event) bool {
 		switch {
 		case e.Method == http.MethodPost && strings.HasPrefix(e.Path, "/api/apps/") && strings.HasSuffix(e.Path, "/restart"):
 			return true
-		case strings.HasPrefix(e.Path, "/api/dbs/"):
-			rest := strings.TrimPrefix(e.Path, "/api/dbs/")
+		case strings.HasPrefix(e.Path, "/api/addons/"):
+			rest := strings.TrimPrefix(e.Path, "/api/addons/")
 			return ((e.Method == http.MethodPut || e.Method == http.MethodPatch) && !strings.Contains(rest, "/")) ||
 				(e.Method == http.MethodPost && strings.HasSuffix(rest, "/restore"))
 		}
@@ -330,7 +330,7 @@ func (s *Server) appMarkers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, finishMarkers(from, to, ms))
 }
 
-// dbMarkers: GET /api/dbs/{name}/markers?from=&to=.
+// dbMarkers: GET /api/addons/{name}/markers?from=&to=.
 func (s *Server) dbMarkers(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {

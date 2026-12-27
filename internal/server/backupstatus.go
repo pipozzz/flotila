@@ -11,7 +11,7 @@ import (
 	"github.com/pipozzz/flotila/internal/render"
 )
 
-// backupStatus: GET /api/dbs/{name}/backups/status, what the database
+// backupStatus: GET /api/addons/{name}/backups/status, what the database
 // page's summary shows about backups without listing snapshots (which
 // runs restic): the newest finished run of the backup job and its newest
 // success (children of the periodic job), a run in progress, the next

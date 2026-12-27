@@ -20,7 +20,7 @@ const UpdateKeep = 20
 
 // DBUpdate is one database's update record.
 type DBUpdate struct {
-	DB string `json:"db"`
+	DB string `json:"addon"`
 	// Checked: when the registry was last asked, for the tag Current.
 	Checked time.Time `json:"checked,omitzero"`
 	Current string    `json:"current,omitempty"`

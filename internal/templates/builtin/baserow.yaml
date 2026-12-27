@@ -8,7 +8,7 @@ params:
   - {name: version, title: Version, description: "Tag of the baserow/baserow image", default: "3.0.2"}
   - {name: secret_key, title: Secret key, description: "Django's secret key; generated if empty, keep it", secret: true}
   - {name: jwt_signing_key, title: JWT signing key, description: "Signs sign-in tokens; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -24,14 +24,14 @@ apps:
       BASEROW_PUBLIC_URL: "https://${domain}"
       SECRET_KEY: "${secret_key}"
       BASEROW_JWT_SIGNING_KEY: "${jwt_signing_key}"
-    databases:
-      - db: "${name}-db"          # DATABASE_URL
-      - db: "${name}-redis"       # REDIS_URL
+    addons:
+      - addon: "${name}-db"          # DATABASE_URL
+      - addon: "${name}-redis"       # REDIS_URL
     services:
       - name: web
         port: 80
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        depends_on: [{addon: "${name}-db"}, {addon: "${name}-redis"}]
         # The image's Caddy and Django answer only the public host.
         health: {path: /api/_health/, host: "${domain}"}
         memory_mb: 2048

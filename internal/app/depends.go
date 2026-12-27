@@ -21,7 +21,7 @@ type Dependency struct {
 	// one of its services ("": its first service with a port).
 	App      string `json:"app,omitempty"`
 	Service  string `json:"service,omitempty"`
-	Database string `json:"database,omitempty"`
+	Database string `json:"addon,omitempty"`
 	// Condition: healthy (default: an instance passes its checks) or
 	// started (an instance is registered, whatever its checks say).
 	Condition string `json:"condition,omitempty"`
@@ -143,7 +143,7 @@ func (a *App) validateDepends() []error {
 			}
 			switch {
 			case d.App != "" && d.Database != "":
-				errs = append(errs, errors.New(pre+"each entry names one service, one app or one database"))
+				errs = append(errs, errors.New(pre+"each entry names one service, one app or one add-on"))
 				continue
 			case d.App != "":
 				// The target app is checked by the control plane (it reads
@@ -157,7 +157,7 @@ func (a *App) validateDepends() []error {
 					errs = append(errs, fmt.Errorf(pre+"service %q of app %s is not a valid service name", d.Service, d.App))
 				}
 			case (d.Service == "") == (d.Database == ""):
-				errs = append(errs, errors.New(pre+"each entry names one service, one app or one database"))
+				errs = append(errs, errors.New(pre+"each entry names one service, one app or one add-on"))
 				continue
 			case d.Service == sv.Name:
 				errs = append(errs, errors.New(pre+"a service cannot wait for itself"))
@@ -169,7 +169,7 @@ func (a *App) validateDepends() []error {
 					errs = append(errs, fmt.Errorf(pre+"service %q has no port, so nothing registers it to wait for", d.Service))
 				}
 			case a.DependencyLink(d) == nil:
-				errs = append(errs, fmt.Errorf(pre+"database %q is not linked to this app (databases)", d.Database))
+				errs = append(errs, fmt.Errorf(pre+"add-on %q is not linked to this app (addons)", d.Database))
 			}
 			if seen[d.String()] {
 				errs = append(errs, fmt.Errorf(pre+"%s twice", d))

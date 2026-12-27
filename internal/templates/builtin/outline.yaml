@@ -8,7 +8,7 @@ params:
   - {name: version, title: Version, description: "Tag of the outlinewiki/outline image", default: "1.13.0"}
   - {name: secret_key, title: Secret key, description: "Exactly 64 hex characters; encrypts stored secrets; generated if empty, keep it", secret: true}
   - {name: utils_secret, title: Utils secret, description: "Signs internal requests; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -28,14 +28,14 @@ apps:
       FILE_STORAGE: local
       FILE_STORAGE_LOCAL_ROOT_DIR: /var/lib/outline/data
       WEB_CONCURRENCY: "1"
-    databases:
-      - db: "${name}-db"          # DATABASE_URL
-      - db: "${name}-redis"       # REDIS_URL
+    addons:
+      - addon: "${name}-db"          # DATABASE_URL
+      - addon: "${name}-redis"       # REDIS_URL
     services:
       - name: web
         port: 3000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        depends_on: [{addon: "${name}-db"}, {addon: "${name}-redis"}]
         health_path: /_health
         memory_mb: 1024
         start_timeout: 5m   # the first start migrates the database

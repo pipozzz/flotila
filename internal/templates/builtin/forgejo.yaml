@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. git.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the codeberg.org/forgejo/forgejo image", default: "17.0.4"}
   - {name: secret_key, title: Secret key, description: "Encrypts stored secrets (2FA, tokens); generated if empty, keep it", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -26,8 +26,8 @@ apps:
       FORGEJO__server__DISABLE_SSH: "true"
       FORGEJO__security__INSTALL_LOCK: "true"
       FORGEJO__security__SECRET_KEY: "${secret_key}"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           hostport: FORGEJO__database__HOST
           user: FORGEJO__database__USER
@@ -37,7 +37,7 @@ apps:
       - name: web
         port: 3000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}]
+        depends_on: [{addon: "${name}-db"}]
         health_path: /api/healthz
         memory_mb: 512
         # Repositories, LFS, attachments and app.ini; the image chowns it to git.

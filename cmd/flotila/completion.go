@@ -92,19 +92,19 @@ var completions = map[string]*compSpec{
 	"access": {flags: "all p=project role=deployer|admin for= reason= break-glass m=", args: []string{"request|review|approve|reject|revoke|cancel"}, subs: map[string]*compSpec{
 		"review": {flags: "p=project csv flag=admin|unused_90d|never_expires|no_2fa|broad|disabled|sso_managed|expired attest m="},
 	}},
-	"db": {subs: map[string]*compSpec{
-		"upgrade": {flags: "name= switch nowait", args: []string{"db"}},
-		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"db"}},
-		"connect": {flags: "rw ttl= m= print keep", args: []string{"db"}},
-		"schema":  {flags: "schema= q= limit= json", args: []string{"db"}},
-		"query":   {flags: "write explain=plan|analyze json csv saved= p= list reason= minutes= no-wait", args: []string{"db"}},
-		"backup":  {flags: "pin note=", args: []string{"db"}},
-		"pin":     {flags: "note= copy", args: []string{"db"}},
-		"unpin":   {flags: "note= copy", args: []string{"db"}},
-		"users":   {flags: "role=readonly|readwrite|owner schema= rotate-with-db json", args: []string{"list|create|rotate|delete", "db"}},
-		"restore": {flags: "table= list original replace from= copy nowait", args: []string{"db"}},
-		"refresh": {flags: "status nowait", args: []string{"db"}},
-		"import":  {flags: "skip-backup nowait status cancel", args: []string{"db"}},
+	"addon": {subs: map[string]*compSpec{
+		"upgrade": {flags: "name= switch nowait", args: []string{"addon"}},
+		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"addon"}},
+		"connect": {flags: "rw ttl= m= print keep", args: []string{"addon"}},
+		"schema":  {flags: "schema= q= limit= json", args: []string{"addon"}},
+		"query":   {flags: "write explain=plan|analyze json csv saved= p= list reason= minutes= no-wait", args: []string{"addon"}},
+		"backup":  {flags: "pin note=", args: []string{"addon"}},
+		"pin":     {flags: "note= copy", args: []string{"addon"}},
+		"unpin":   {flags: "note= copy", args: []string{"addon"}},
+		"users":   {flags: "role=readonly|readwrite|owner schema= rotate-with-db json", args: []string{"list|create|rotate|delete", "addon"}},
+		"restore": {flags: "table= list original replace from= copy nowait", args: []string{"addon"}},
+		"refresh": {flags: "status nowait", args: []string{"addon"}},
+		"import":  {flags: "skip-backup nowait status cancel", args: []string{"addon"}},
 	}},
 	"init":    {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
 	"gitops":  {flags: "apply runs=", args: []string{"project", "sync"}},
@@ -269,10 +269,10 @@ func compValues(kind, cur string, fetch func(string) []string) []string {
 			ks = append(ks, k)
 		}
 		return prefixed(append(ks, "none"), cur)
-	case "app", "db", "project", "env":
+	case "app", "addon", "project", "env":
 		return prefixed(fetch(kind), cur)
 	case "target":
-		return prefixed(append(fetch("app"), fetch("db")...), cur)
+		return prefixed(append(fetch("app"), fetch("addon")...), cur)
 	}
 	return prefixed(strings.Split(kind, "|"), cur)
 }
@@ -337,7 +337,7 @@ func (f *compFetcher) fetch(kind string) []string {
 	if f.c == nil {
 		return nil
 	}
-	res := map[string]string{"app": "apps", "db": "dbs", "project": "projects", "env": "projects"}[kind]
+	res := map[string]string{"app": "apps", "addon": "addons", "project": "projects", "env": "projects"}[kind]
 	if res == "" {
 		return nil
 	}

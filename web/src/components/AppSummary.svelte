@@ -70,11 +70,11 @@
   </div>
 
   <div class="min-w-0">
-    <dt class="label mb-1.5">Databases and services</dt>
+    <dt class="label mb-1.5">Add-ons</dt>
     <dd class="min-w-0">
-    {#each app?.databases ?? [] as l (l.db)}
+    {#each app?.addons ?? [] as l (l.addon)}
       {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}
-      <a class="flex min-w-0 items-center gap-1.5 hover:text-accent" href={href.db(l.db)}>
+      <a class="flex min-w-0 items-center gap-1.5 hover:text-accent" href={href.db(l.addon)}>
         <span aria-hidden="true" class="mono flex size-4 shrink-0 items-center justify-center rounded text-[8.5px] font-bold text-white" style="background:{k.color}">{k.short}</span>
         <span class="truncate">{l.name}</span><span class="sr-only"> ({k.label})</span>
       </a>

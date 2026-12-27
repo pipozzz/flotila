@@ -63,7 +63,7 @@ export const tokenScopes = [
   { value: 'env', title: 'Env', sub: 'Change env values and env groups' },
   { value: 'logs', title: 'Logs', sub: 'App and build logs, log search, traces' },
   { value: 'exec', title: 'Exec', sub: 'Terminal, files, one-off runs, proxy' },
-  { value: 'db', title: 'Databases', sub: 'Console, dumps, credentials, backups, restore' },
+  { value: 'addons', title: 'Add-ons', sub: 'Console, dumps, credentials, backups, restore' },
   { value: 'admin', title: 'Admin', sub: 'Every other change: settings, users, tokens, checks' },
 ]
 

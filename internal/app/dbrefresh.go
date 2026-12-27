@@ -10,7 +10,7 @@ import (
 
 // DBRefresh keeps a database a recent copy of another database of the
 // project (staging refreshed from production): on its schedule, or on
-// demand (POST /api/dbs/{id}/refresh), the control plane restores the
+// demand (POST /api/addons/{id}/refresh), the control plane restores the
 // source's latest backup into this database (server/dbrefresh.go), runs
 // the source's masking rules on it with Mask, and with StopApps pauses
 // the apps linked to it while it runs. Each run is recorded in

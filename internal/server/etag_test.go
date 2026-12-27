@@ -73,9 +73,9 @@ func TestIdempotencyNamesAndSeal(t *testing.T) {
 }
 
 func TestIdempotencyRequestHash(t *testing.T) {
-	r1 := httptest.NewRequest("POST", "/api/dbs/a/backups", nil)
-	r2 := httptest.NewRequest("POST", "/api/dbs/a/backups?x=1", nil)
-	r3 := httptest.NewRequest("POST", "/api/dbs/b/backups", nil)
+	r1 := httptest.NewRequest("POST", "/api/addons/a/backups", nil)
+	r2 := httptest.NewRequest("POST", "/api/addons/a/backups?x=1", nil)
+	r3 := httptest.NewRequest("POST", "/api/addons/b/backups", nil)
 	h := idemRequestHash(r1, []byte(`{}`))
 	if h != idemRequestHash(r1, []byte(`{}`)) || h == idemRequestHash(r1, []byte(`{"pin":true}`)) ||
 		h == idemRequestHash(r2, []byte(`{}`)) || h == idemRequestHash(r3, []byte(`{}`)) {
@@ -129,7 +129,7 @@ func TestOpenAPIConcurrencyHeaders(t *testing.T) {
 	if !has("/api/apps/{name}", "put", "If-Match", "412") || !has("/api/projects/{project}", "delete", "If-Match", "412") {
 		t.Fatal("If-Match not described")
 	}
-	if !has("/api/dbs/{name}/backups", "post", "Idempotency-Key", "422") || !has("/api/me/tokens", "post", "Idempotency-Key", "409") {
+	if !has("/api/addons/{name}/backups", "post", "Idempotency-Key", "422") || !has("/api/me/tokens", "post", "Idempotency-Key", "409") {
 		t.Fatal("Idempotency-Key not described")
 	}
 	if has("/api/apps/{name}", "get", "If-Match", "412") {

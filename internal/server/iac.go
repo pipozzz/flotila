@@ -85,7 +85,7 @@ type change struct {
 
 	body  any           // what apply sends
 	group *app.EnvGroup // env_group: which one
-	route string        // notes: "/api/apps/" or "/api/dbs/"
+	route string        // notes: "/api/apps/" or "/api/addons/"
 	env   string        // app: its environment and name in the file
 	name  string
 }
@@ -185,7 +185,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(dd) > 0 {
-			env["databases"] = dd
+			env["addons"] = dd
 		}
 		if len(ad) > 0 {
 			env["apps"] = ad
@@ -322,7 +322,7 @@ func canonApp(a *app.App, token string) map[string]any {
 	links := []map[string]any{}
 	for _, l := range a.Databases {
 		_, _, name := splitID(l.DB)
-		m := map[string]any{"db": name}
+		m := map[string]any{"addon": name}
 		if l.Env != "" && l.Env != app.Kinds[l.Kind].EnvVar {
 			m["env"] = l.Env
 		}
@@ -341,7 +341,7 @@ func canonApp(a *app.App, token string) map[string]any {
 		links = append(links, m)
 	}
 	if len(links) > 0 {
-		c["databases"] = links
+		c["addons"] = links
 	}
 	var svcs []any
 	b, _ := json.Marshal(a.Services)
@@ -791,7 +791,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				dbID = cur.ID
 			}
 			dbIDs[e+"/"+n] = dbID
-			if err := wantNotes.take(d.Environments[e].Databases[n], "database", dbID); err != nil {
+			if err := wantNotes.take(d.Environments[e].Databases[n], "addon", dbID); err != nil {
 				return nil, fmt.Errorf("database %s/%s: %w", e, n, err)
 			}
 			var want app.Database
@@ -811,7 +811,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 					return nil, fmt.Errorf("database %s/%s: kind cannot change (%s → %s)", e, n, cur.Kind, want.Kind)
 				}
 				if f := diff(canonDB(cur), canonDB(&want)); len(f) > 0 {
-					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(s.planDBViolations(policies, &want, cur))})
+					pl.Changes = append(pl.Changes, change{Kind: "addon", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(s.planDBViolations(policies, &want, cur))})
 					if slices.ContainsFunc(f, func(x string) bool { return strings.HasPrefix(x, "params.") }) {
 						pl.Notes = append(pl.Notes, "database "+dbID+": changing params restarts it (a few seconds without connections)")
 					}
@@ -820,7 +820,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				if _, ok := appAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("database %s/%s: an app has this name", e, n)
 				}
-				pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "create", body: body, Policy: violations(s.planDBViolations(policies, &want, nil))})
+				pl.Changes = append(pl.Changes, change{Kind: "addon", ID: dbID, Action: "create", body: body, Policy: violations(s.planDBViolations(policies, &want, nil))})
 			}
 		}
 	}
@@ -941,8 +941,8 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			continue
 		}
 		route := "/api/apps/"
-		if fn.kind == "database" {
-			route = "/api/dbs/"
+		if fn.kind == "addon" {
+			route = "/api/addons/"
 		}
 		action := "update"
 		if cur.Text == "" {
@@ -1051,7 +1051,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		case !admin:
 			return nil, fmt.Errorf("deleting database %s needs the admin role", id)
 		default:
-			pl.Changes = append(pl.Changes, change{Kind: "database", ID: id, Action: "delete", Fields: []string{"data kept on disk"}})
+			pl.Changes = append(pl.Changes, change{Kind: "addon", ID: id, Action: "delete", Fields: []string{"data kept on disk"}})
 		}
 	}
 	h := sha256.New()
@@ -1067,7 +1067,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	h.Write([]byte(pl.ID))
 	for i := range pl.Changes {
 		c := &pl.Changes[i]
-		kind := map[string]string{"project": "project", "database": "db", "app": "app"}[c.Kind]
+		kind := map[string]string{"project": "project", "addon": "db", "app": "app"}[c.Kind]
 		if kind == "" || c.Action == "create" {
 			continue
 		}
@@ -1102,8 +1102,8 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 	if _, ok := body["backup"]; !ok {
 		body["backup"] = nil
 	}
-	if _, ok := body["databases"]; !ok {
-		body["databases"] = []any{}
+	if _, ok := body["addons"]; !ok {
+		body["addons"] = []any{}
 	}
 	if _, ok := body["env_schema"]; !ok {
 		body["env_schema"] = map[string]any{}
@@ -1176,23 +1176,23 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 		}
 	}
 	// Links name databases of the same environment.
-	if links, ok := body["databases"].([]any); ok {
+	if links, ok := body["addons"].([]any); ok {
 		out := []any{}
 		for _, l := range links {
 			m, ok := l.(map[string]any)
 			if !ok {
-				return nil, nil, errors.New("databases: a list of {db: name}")
+				return nil, nil, errors.New("addons: a list of {addon: name}")
 			}
 			m = maps.Clone(m)
-			n, _ := m["db"].(string)
+			n, _ := m["addon"].(string)
 			dbID, ok := dbIDs[env+"/"+n]
 			if !ok {
-				return nil, nil, fmt.Errorf("databases: no database %s in %s/%s", n, project, env)
+				return nil, nil, fmt.Errorf("addons: no add-on %s in %s/%s", n, project, env)
 			}
-			m["db"] = dbID
+			m["addon"] = dbID
 			out = append(out, m)
 		}
-		body["databases"] = out
+		body["addons"] = out
 	}
 
 	var a app.App
@@ -1361,10 +1361,10 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 			e = s.internalDashboard(r, http.MethodPut, pl.Project, c.ID, c.body)
 		case c.Kind == "project":
 			e = s.internalProject(r, c.ID, c.body)
-		case c.Kind == "database" && c.Action == "delete":
-			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", c.ID, "", nil)
-		case c.Kind == "database":
-			e = s.internal(r, http.MethodPut, g("db.put", s.putDB), "/api/dbs/", c.ID, "", c.body)
+		case c.Kind == "addon" && c.Action == "delete":
+			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/addons/", c.ID, "", nil)
+		case c.Kind == "addon":
+			e = s.internal(r, http.MethodPut, g("db.put", s.putDB), "/api/addons/", c.ID, "", c.body)
 		case c.Kind == "env_group" && c.Action == "delete":
 			e = s.internalGroup(r, http.MethodDelete, g("group.delete", s.deleteEnvGroup), c.group, nil)
 		case c.Kind == "env_group":

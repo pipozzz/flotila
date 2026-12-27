@@ -108,7 +108,7 @@ func (s *Server) copyTarget(w http.ResponseWriter, r *http.Request) (*api.Alloca
 		return al, task, true
 	}
 	var group string
-	if strings.HasPrefix(r.URL.Path, "/api/dbs/") {
+	if strings.HasPrefix(r.URL.Path, "/api/addons/") {
 		d, ok := s.loadDB(w, job)
 		if !ok {
 			return nil, "", false

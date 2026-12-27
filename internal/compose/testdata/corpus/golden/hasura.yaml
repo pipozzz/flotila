@@ -9,6 +9,10 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        kind: postgres
+        version: "15"
     apps:
       data-connector-agent:
         env:
@@ -25,10 +29,10 @@ environments:
             name: web
             port: 8081
       graphql-engine:
-        databases:
-          - db: postgres
+        addons:
+          - addon: postgres
             env: HASURA_GRAPHQL_METADATA_DATABASE_URL
-          - db: postgres
+          - addon: postgres
             env: PG_DATABASE_URL
         env:
           HASURA_GRAPHQL_DEV_MODE: "true"
@@ -42,8 +46,4 @@ environments:
                 service: web
             name: web
             port: 8080
-    databases:
-      postgres:
-        kind: postgres
-        version: "15"
 project: hasura

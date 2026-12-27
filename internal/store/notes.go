@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // Notes: a Markdown note per app and per database (runbook, owners,
@@ -26,7 +28,7 @@ const (
 
 // Note is an app's or a database's note.
 type Note struct {
-	Kind    string    `json:"kind"` // app | database
+	Kind    string    `json:"kind"` // app | addon
 	ID      string    `json:"id"`
 	Text    string    `json:"text"`
 	Version int       `json:"version"` // 0: never written
@@ -74,6 +76,7 @@ func decodeNote(v *api.Variable) (*Note, error) {
 	if err := json.Unmarshal([]byte(v.Items["meta"]), &n); err != nil {
 		return nil, err
 	}
+	n.Kind = app.AddonKind(n.Kind)
 	n.Text, n.Index = v.Items["text"], v.ModifyIndex
 	if n.History == nil {
 		n.History = []NoteVersion{}

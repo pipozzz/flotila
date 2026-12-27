@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. lists.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the listmonk/listmonk image", default: v6.2.0}
   - {name: timezone, title: Time zone, description: "For scheduled campaigns, e.g. Europe/Bratislava", default: Etc/UTC}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -20,8 +20,8 @@ apps:
       LISTMONK_app__address: "0.0.0.0:9000"
       LISTMONK_db__ssl_mode: disable
       TZ: "${timezone}"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           host: LISTMONK_db__host
           port: LISTMONK_db__port

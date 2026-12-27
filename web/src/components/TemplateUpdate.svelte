@@ -77,7 +77,7 @@
         {/each}
       </ul>
     {/if}
-    {#each u.databases ?? [] as d (d.name)}
+    {#each u.addons ?? [] as d (d.name)}
       <p class="mt-2 text-[12.5px] text-muted">Database <span class="mono">{d.name}</span>: the template uses {d.to}{d.from ? `, it runs ${d.from}` : ''}. {d.note}.</p>
     {/each}
     {#if u.changes.length > 0}

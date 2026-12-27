@@ -30,7 +30,7 @@ type backupCopyView struct {
 	Repository  string   `json:"repository,omitempty"`
 	AccessKeyID string   `json:"access_key_id,omitempty"`
 	Region      string   `json:"region,omitempty"`
-	Databases   []string `json:"databases"` // databases that copy to it
+	Databases   []string `json:"addons"` // databases that copy to it
 }
 
 // backupCopyReq is PUT /api/backups/copy: omitted secrets keep the stored

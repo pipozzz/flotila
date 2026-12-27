@@ -1,6 +1,6 @@
 <script>
   // Configuration parameters in the database form (a database's params):
-  // rows of a name from the kind's allow list (GET /api/db-params/{kind})
+  // rows of a name from the kind's allow list (GET /api/addon-params/{kind})
   // and a value, checked by the API by type. Changing one restarts the
   // database.
   import ErrorState from './ErrorState.svelte'

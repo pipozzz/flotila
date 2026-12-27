@@ -25,7 +25,7 @@
   onDestroy(() => clearInterval(timer))
 
   const allScopes = [
-    ['deploy', 'Deploy'], ['env', 'Environment variables'], ['logs', 'Logs'], ['exec', 'Shell (exec)'], ['db', 'Databases'], ['admin', 'Settings'],
+    ['deploy', 'Deploy'], ['env', 'Environment variables'], ['logs', 'Logs'], ['exec', 'Shell (exec)'], ['addons', 'Add-ons'], ['admin', 'Settings'],
   ]
 
   async function load(c) {

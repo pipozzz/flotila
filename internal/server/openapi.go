@@ -199,7 +199,7 @@ func (g *schemaGen) fields(t reflect.Type, props map[string]any) {
 	}
 }
 
-// The answers of GET /api/apps/{name} and GET /api/dbs/{name}.
+// The answers of GET /api/apps/{name} and GET /api/addons/{name}.
 type appDetail struct {
 	App          app.App  `json:"app"`
 	EnvKeys      []string `json:"env_keys"`
@@ -209,7 +209,7 @@ type appDetail struct {
 }
 
 type dbDetail struct {
-	DB         app.Database `json:"db"`
+	DB         app.Database `json:"addon"`
 	Summary    dbSummary    `json:"summary"`
 	LinkedApps []string     `json:"linked_apps"`
 	Peers      []string     `json:"peers"`
@@ -220,9 +220,9 @@ var openAPIBodies = map[string]struct{ req, resp any }{
 	"GET /api/apps":               {resp: []appSummary{}},
 	"GET /api/apps/{name}":        {resp: appDetail{}},
 	"PUT /api/apps/{name}":        {req: app.App{}},
-	"GET /api/dbs":                {resp: []dbSummary{}},
-	"GET /api/dbs/{name}":         {resp: dbDetail{}},
-	"PUT /api/dbs/{name}":         {req: app.Database{}},
+	"GET /api/addons":             {resp: []dbSummary{}},
+	"GET /api/addons/{name}":      {resp: dbDetail{}},
+	"PUT /api/addons/{name}":      {req: app.Database{}},
 	"GET /api/projects":           {resp: []projectView{}},
 	"GET /api/projects/{project}": {resp: projectView{}},
 	"PUT /api/projects/{project}": {req: app.Project{}},
@@ -232,7 +232,7 @@ var openAPIBodies = map[string]struct{ req, resp any }{
 // etagRoutes take If-Match (etag.go).
 var etagRoutes = map[string]bool{
 	"PUT /api/apps/{name}": true, "PATCH /api/apps/{name}": true, "DELETE /api/apps/{name}": true,
-	"PUT /api/dbs/{name}": true, "DELETE /api/dbs/{name}": true,
+	"PUT /api/addons/{name}": true, "DELETE /api/addons/{name}": true,
 	"PUT /api/projects/{project}": true, "DELETE /api/projects/{project}": true,
 }
 
