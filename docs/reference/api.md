@@ -1658,6 +1658,7 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  merges per name (null removes, new name adds), "env" per key:
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
+                                 a field the app, a service or a cron entry does not have is 422
                                  {"env_restore":N}: the env of history version N (not with "env")
                                  {"addons":[…]} replaces the whole list of links: the UI's
                                  "Link to apps"/"Link an app" read the app, append the link and

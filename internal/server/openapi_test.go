@@ -162,6 +162,11 @@ func TestGetOpenAPI(t *testing.T) {
 }
 
 func TestHumanize(t *testing.T) {
+	for name, want := range map[string]string{"listDBs": "List add-ons", "getDBUsers": "Get add-on users", "dbMarkers": "Add-on markers", "getPITR": "Get point in time recovery", "dropPGExtension": "Drop postgres extension"} {
+		if got := humanize(name); got != want {
+			t.Errorf("humanize(%s) = %q, want %q", name, got, want)
+		}
+	}
 	if got := humanize("listProjects"); got != "List projects" {
 		t.Error(got)
 	}

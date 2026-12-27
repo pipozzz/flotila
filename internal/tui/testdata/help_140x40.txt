@@ -12,7 +12,7 @@
    l          logs of the running instances, or of the selected one
    s          a shell in it; the list is back when it ends
    d          deploy: build a git app, redeploy any other (asks first)
-   r          roll back a git app to its previous build (asks first)
+   r          roll back to the previous build or image (asks first)
    o          open it in the browser
  Logs
    /          show only lines with a text; G or End follows again

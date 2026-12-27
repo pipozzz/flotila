@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -358,6 +359,32 @@ func TestWaitDeploymentExplains(t *testing.T) {
 	err = c.waitDeployment("shop--prod--web", 3)
 	if err == nil || !strings.Contains(err.Error(), "why: service web exited with code 1") || !strings.Contains(err.Error(), "    Error: DATABASE_URL is not set") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// While a rollout still tries, why it fails is told once.
+func TestPollDeploymentTrouble(t *testing.T) {
+	newFakeAPI(t, map[string]string{
+		"GET /api/apps/shop--prod--web/release":    `{}`,
+		"GET /api/apps/shop--prod--web/deployment": `{"version":4,"deployment":{"version":4,"status":"running"}}`,
+		"GET /api/apps/shop--prod--web/canary":     `{}`,
+		"GET /api/apps/shop--prod--web/explain":    `{"kind":"image","reason":"the image cannot be pulled"}`,
+	})
+	c, err := newClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.ctx = ctx
+	looks, told := 0, []string{}
+	_, err = c.pollDeployment("shop--prod--web", 3, func() {
+		if looks++; looks == 2 {
+			cancel()
+		}
+	}, func(why string) { told = append(told, why) })
+	if err == nil || len(told) != 1 || !strings.Contains(told[0], "the image cannot be pulled") {
+		t.Fatalf("told %q, %v", told, err)
 	}
 }
 

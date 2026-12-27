@@ -13,6 +13,25 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- `PATCH /api/apps/{id}` answers 422 for a field that an app, a service or a
+  cron entry does not have; it used to answer 200 and ignore it (#924).
+
+### Changed
+
+- `flotila deploy -wait` says why new instances fail (an image that does not
+  exist, a crash) while the rollout still tries, not only at the end; so does
+  `flotila ui` (#924).
+- `flotila plan` notes fields it does not know in apps and add-ons (#924).
+
+### Fixed
+
+- `flotila ui` says when an image has no shell instead of returning to the
+  list without a word (#924).
+- Route summaries in `flotila api -list` and the OpenAPI description read
+  "Get add-on", not "Get d b" (#924).
+
 ## [0.67.0] - 2026-12-27
 
 A terminal UI, and help that fits on a screen.

@@ -7,7 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/store"
@@ -147,6 +152,10 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 		rotated = keys
 		r = r.WithContext(context.WithValue(r.Context(), envRotateKey{}, keys))
 	}
+	if ks := unknownKeys(patch); len(ks) > 0 {
+		httpErr(w, 422, fmt.Errorf("unknown field %s; nothing was changed", strings.Join(ks, ", ")))
+		return
+	}
 	body, err := mergedApp(old, patch)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -159,6 +168,57 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.putApp(w, r)
+}
+
+// unknownKeys are the keys of a patch or a file's entry that an app, or a
+// service or cron entry in it, does not have: a typo would otherwise be
+// ignored without a word. Deeper settings are not checked.
+func unknownKeys(m map[string]any) []string {
+	app.UpgradeAppMap(m)
+	out := keysOutside(reflect.TypeFor[app.App](), "", m)
+	for _, in := range []struct {
+		key string
+		t   reflect.Type
+	}{{"services", reflect.TypeFor[app.Service]()}, {"cron", reflect.TypeFor[app.Cron]()}} {
+		switch list := m[in.key].(type) {
+		case map[string]any: // by name
+			for _, name := range slices.Sorted(maps.Keys(list)) {
+				out = append(out, keysOutside(in.t, in.key+"."+name+".", list[name])...)
+			}
+		case []any:
+			for i, v := range list {
+				name := strconv.Itoa(i)
+				if e, _ := v.(map[string]any); e["name"] != nil {
+					name = fmt.Sprint(e["name"])
+				}
+				out = append(out, keysOutside(in.t, in.key+"."+name+".", v)...)
+			}
+		}
+	}
+	return out
+}
+
+// keysOutside are v's keys that name no JSON field of t, after prefix.
+func keysOutside(t reflect.Type, prefix string, v any) []string {
+	m, _ := v.(map[string]any)
+	known, out := jsonKeys(t), []string{}
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if !known[k] {
+			out = append(out, prefix+k)
+		}
+	}
+	return out
+}
+
+// jsonKeys are the names of a struct's JSON fields.
+func jsonKeys(t reflect.Type) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range reflect.VisibleFields(t) {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 // envDiffPatch is the env patch that makes cur want: changed and new

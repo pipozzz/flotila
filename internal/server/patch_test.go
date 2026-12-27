@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -80,5 +81,28 @@ func TestMergedAppOldLinkKeys(t *testing.T) {
 	}
 	if len(a.Databases) != 1 || a.Databases[0].DB != "p--e--b" {
 		t.Fatalf("links = %+v", a.Databases)
+	}
+}
+
+func TestUnknownKeys(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"image":"a:1","env":{"ANY":"x"},"restarted":"now"}`:               "",
+		`{"databases":[{"db":"main","env":"DATABASE_URL"}]}`:                "", // old clients
+		`{"port":80,"domains":["a.example.com"],"count":2}`:                 "", // old clients
+		`{"services":{"web":{"count":2,"health":{"path":"/"}},"old":null}}`: "",
+		`{"services":[{"name":"web","env":{"ANY":"x"}}]}`:                   "",
+		`{"cron":{"clean":{"suspended":true}}}`:                             "",
+		`{"imgae":"a:1","zzz":1}`:                                           "imgae zzz",
+		`{"services":{"web":{"cuont":2}}}`:                                  "services.web.cuont",
+		`{"services":[{"name":"web","cuont":2}]}`:                           "services.web.cuont",
+		`{"cron":{"clean":{"suspend":true}}}`:                               "cron.clean.suspend",
+	} {
+		var patch map[string]any
+		if err := json.Unmarshal([]byte(in), &patch); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(unknownKeys(patch), " "); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
 	}
 }

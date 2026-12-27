@@ -269,7 +269,7 @@ func (c *client) watchRound(w io.Writer, id, dir string, round int) (bool, error
 		return false, err
 	}
 	fmt.Fprint(w, " built → rollout ")
-	msg, err := c.pollDeployment(id, before, tick)
+	msg, err := c.pollDeployment(id, before, tick, func(why string) { fmt.Fprintf(w, "\n%s\n", why) })
 	if err != nil {
 		fmt.Fprintf(w, " failed (%s)\n", took())
 		return false, err

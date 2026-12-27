@@ -83,7 +83,7 @@ func cmdProjects(args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "PROJECT\tSTATE\tENVIRONMENTS\tAPPS\tDATABASES")
+		fmt.Fprintln(tw, "PROJECT\tSTATE\tENVIRONMENTS\tAPPS\tADD-ONS")
 		for _, p := range ps {
 			na, nd := 0, 0
 			for _, n := range p.Apps {
