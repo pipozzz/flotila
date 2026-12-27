@@ -79,6 +79,14 @@ if [ "$(uname)" = Darwin ]; then
   docker run --rm -v "$RUN/volumes:/v" alpine:3 true >/dev/null 2>&1 || true
 fi
 if ! curl -sf http://127.0.0.1:34646/v1/status/leader >/dev/null 2>&1; then
+  # Nomad's ports are in Linux's ephemeral range: keep outgoing connections
+  # off them, or one that got the port first stops Nomad from starting.
+  reserved=/proc/sys/net/ipv4/ip_local_reserved_ports
+  if [ -n "${SUDO:-}" ] && [ -r "$reserved" ]; then
+    old=$(cat "$reserved")
+    $SUDO sysctl -qw "net.ipv4.ip_local_reserved_ports=${old:+$old,}34646-34648" ||
+      echo "up.sh: could not reserve ports 34646-34648" >&2
+  fi
   ${SUDO:-} nomad agent -dev -config "$RUN/nomad.hcl" >"$RUN/nomad.log" 2>&1 &
 fi
 
