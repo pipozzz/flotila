@@ -6874,7 +6874,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr), ...freezeView(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
-    dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
+    addons: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
   if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
   if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) {
     const r = patchApp(decodeURIComponent(m[1]), body)

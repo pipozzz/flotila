@@ -15,7 +15,7 @@ func TestGitOpsPRComment(t *testing.T) {
 	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	pl := &plan{Project: "shop", Changes: []change{
 		{Kind: "app", ID: "shop--prod--web", Action: "update", Fields: []string{"services.web.count", "image"}},
-		{Kind: "database", ID: "shop--staging--db", Action: "create", Policy: &app.Violations{Warn: []string{"no backups | <b>x</b>"}}},
+		{Kind: "addon", ID: "shop--staging--db", Action: "create", Policy: &app.Violations{Warn: []string{"no backups | <b>x</b>"}}},
 		{Kind: "app", ID: "shop--staging--api", Action: "delete", Policy: &app.Violations{Deny: []string{"min instances 2"}}},
 	}, Notes: []string{"environment old is not in the file; it is kept"}}
 	in := prComment{Project: "shop", Path: "deploy/flotila.yaml", Commit: "0123456789abcdef", Mode: app.GitOpsApply, Role: "deployer",
@@ -86,7 +86,7 @@ func TestChangeEnv(t *testing.T) {
 		want string
 	}{
 		{change{Kind: "app", ID: "shop--staging--web"}, "staging"},
-		{change{Kind: "database", ID: "shop--prod--db"}, "prod"},
+		{change{Kind: "addon", ID: "shop--prod--db"}, "prod"},
 		{change{Kind: "env_group", ID: "shop/staging/g"}, "staging"},
 		{change{Kind: "env_group", ID: "shop/g"}, "prod"}, // project-wide: reaches the protected one
 		{change{Kind: "project", ID: "shop"}, ""},

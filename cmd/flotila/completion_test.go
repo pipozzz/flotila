@@ -390,7 +390,7 @@ func TestOpenSearchTerm(t *testing.T) {
 		"GET /api/search": `{"results":[
 			{"type":"app","id":"shop--prod--web","title":"web","subtitle":"shop / prod","url":"#/apps/shop--prod--web","match":"exact"},
 			{"type":"app","id":"blog--prod--web","title":"web","subtitle":"blog / prod","url":"#/apps/blog--prod--web","match":"exact"},
-			{"type":"database","id":"shop--prod--main","title":"main","subtitle":"postgres · shop / prod","url":"#/dbs/shop--prod--main","match":"prefix"}]}`,
+			{"type":"database","id":"shop--prod--main","title":"main","subtitle":"postgres · shop / prod","url":"#/addons/shop--prod--main","match":"prefix"}]}`,
 	})
 	base := os.Getenv("FLOTILA_URL")
 	openPrint := func(args ...string) (string, error) {
@@ -417,7 +417,7 @@ func TestResolveTerm(t *testing.T) {
 		"GET /api/search": `{"results":[
 			{"type":"project","id":"shop","title":"shop","url":"#/p/shop/prod","match":"exact"},
 			{"type":"app","id":"shop--prod--shopfront","title":"shopfront","url":"#/apps/shop--prod--shopfront","match":"prefix"},
-			{"type":"database","id":"shop--prod--shopdb","title":"shopdb","url":"#/dbs/shop--prod--shopdb","match":"prefix"}]}`,
+			{"type":"database","id":"shop--prod--shopdb","title":"shopdb","url":"#/addons/shop--prod--shopdb","match":"prefix"}]}`,
 	})
 	if h, err := resolveTerm("shop", false); err != nil || h.ID != "shop" {
 		t.Fatalf("the exact match: %v %v", h, err)

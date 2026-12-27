@@ -66,3 +66,19 @@ func TestPatchCronByName(t *testing.T) {
 		t.Fatalf("undo: %+v", back.Cron)
 	}
 }
+
+// A patch with the names from before the add-on rename still changes the links.
+func TestMergedAppOldLinkKeys(t *testing.T) {
+	old := &app.App{Image: "x", Databases: []app.DBLink{{DB: "p--e--a"}}}
+	b, err := mergedApp(old, map[string]any{"databases": []any{map[string]any{"db": "p--e--b"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a app.App
+	if err := json.Unmarshal(b, &a); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Databases) != 1 || a.Databases[0].DB != "p--e--b" {
+		t.Fatalf("links = %+v", a.Databases)
+	}
+}

@@ -297,7 +297,7 @@ func (s *Server) gitopsPlanFile(ctx context.Context, h *gitopsHost, project stri
 // environment, like the approvals gate.
 func changeEnv(p *app.Project, c change) string {
 	switch c.Kind {
-	case "app", "database":
+	case "app", "addon":
 		_, env, _ := splitID(c.ID)
 		return env
 	case "env_group":

@@ -1176,7 +1176,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		} else if a.Backup != nil && a.Backup.Source == "" && old.Backup != nil && old.Backup.Kind == a.Backup.Kind {
 			a.Backup.Source = old.Backup.Source // unchanged: GET never shows it
 		}
-		if _, ok := present["addons"]; !ok {
+		_, links := present["addons"]
+		if _, oldKey := present["databases"]; !links && !oldKey { // databases: the old name
 			a.Databases = old.Databases
 		}
 		if _, ok := present["env_schema"]; !ok {

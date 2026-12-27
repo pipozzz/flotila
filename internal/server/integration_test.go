@@ -14375,7 +14375,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		want := map[string]string{
 			"app:" + appID:                     "prefix #/apps/" + appID,
-			"database:" + dbID:                 "prefix #/dbs/" + dbID,
+			"database:" + dbID:                 "prefix #/addons/" + dbID,
 			"service:" + appID + "/findworker": "prefix #/apps/" + appID,
 			"domain:" + host:                   "prefix #/apps/" + appID,
 		}

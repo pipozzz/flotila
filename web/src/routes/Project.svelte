@@ -84,7 +84,7 @@
   const p = $derived(fleet.projects.find((x) => x.name === project))
   const isPreview = (e) => /^pr-\d+$/.test(e) || e.startsWith('br-')
   const isBranchPreview = (e) => e.startsWith('br-')
-  const count = (e) => (p?.apps?.[e] ?? 0) + (p?.dbs?.[e] ?? 0)
+  const count = (e) => (p?.apps?.[e] ?? 0) + (p?.addons?.[e] ?? 0)
   const empty = $derived(!!p && p.environments.every((e) => count(e) === 0))
   let envScheds = $state([]) // environment schedules (EnvSchedules loads them)
   const schedOf = (e) => envScheds.find((x) => x.environment === e)

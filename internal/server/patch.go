@@ -191,6 +191,7 @@ func mergedApp(old *app.App, patch map[string]any) ([]byte, error) {
 	for k, v := range patch {
 		rest[k] = v
 	}
+	app.UpgradeAppMap(rest) // databases: [{db}] from older clients and approvals
 	for _, key := range []string{"services", "cron"} {
 		byName, ok := rest[key].(map[string]any)
 		if !ok {

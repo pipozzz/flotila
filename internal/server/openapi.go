@@ -209,7 +209,7 @@ type appDetail struct {
 }
 
 type dbDetail struct {
-	DB         app.Database `json:"db"`
+	DB         app.Database `json:"addon"`
 	Summary    dbSummary    `json:"summary"`
 	LinkedApps []string     `json:"linked_apps"`
 	Peers      []string     `json:"peers"`

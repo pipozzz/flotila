@@ -176,6 +176,8 @@ func specChanges(old, new json.RawMessage) []specChange {
 	var om, nm map[string]any
 	json.Unmarshal(old, &om)
 	json.Unmarshal(new, &nm)
+	app.UpgradeAppMap(om) // records from before the add-on rename
+	app.UpgradeAppMap(nm)
 	of, nf := map[string]string{}, map[string]string{}
 	flatten("", om, of)
 	flatten("", nm, nf)

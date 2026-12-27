@@ -44,6 +44,22 @@ func (u *UsageSpan) merge(o UsageSpan) {
 	}
 }
 
+// UnmarshalJSON reads the scope "db" of records from before the add-on
+// rename as "addons".
+func (t *TokenUsage) UnmarshalJSON(b []byte) error {
+	type plain TokenUsage
+	if err := json.Unmarshal(b, (*plain)(t)); err != nil {
+		return err
+	}
+	if old, ok := t.Scopes["db"]; ok {
+		sp := t.Scopes["addons"]
+		sp.merge(old)
+		t.Scopes["addons"] = sp
+		delete(t.Scopes, "db")
+	}
+	return nil
+}
+
 // TokenUsage is what one credential used.
 type TokenUsage struct {
 	UsageSpan
