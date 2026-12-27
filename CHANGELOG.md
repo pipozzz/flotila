@@ -13,6 +13,37 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-27
+
+A terminal UI, and help that fits on a screen.
+
+### Breaking / action needed
+
+- Nothing for the cluster. `flotila rollback` on an app that runs an image
+  used to fail; it now deploys the image it ran before (#919).
+
+### Added
+
+- `flotila ui`: projects, environments, apps and add-ons live in the
+  terminal. By key: details, logs, a shell, deploy, rollback, open in the
+  browser. Deploy and rollback ask first (#907).
+- `flotila rollback` and `r` in `flotila ui` work for apps that run an
+  image: back to the image of the newest earlier deploy with another one.
+  Other settings stay as they are (#919).
+
+### Changed
+
+- `flotila help` is a short overview in groups; `flotila help COMMAND` or
+  `COMMAND -h` shows usage, flags and examples, `flotila help environment`
+  the environment variables, app names and exit codes (#917).
+- A mistake prints one line, the usage and where the help is, and a
+  mistyped command suggests the closest one (#917).
+
+### Fixed
+
+- Shell completion of `tokens -scope` offered the old name `db` instead of
+  `addons` (#917).
+
 ## [0.66.0] - 2026-12-27
 
 The CLI can do what the UI does: every API route, records in your editor,
