@@ -17,6 +17,10 @@ the full text with links to the docs.
 
 Fixes only. Upgrade if you build apps from a git repository.
 
+### Breaking / action needed
+
+Nothing: upgrade as usual.
+
 ### Fixed
 
 - A build that clones a git repository failed before it started ("failed to
