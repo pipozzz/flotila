@@ -1643,6 +1643,7 @@ func (c *client) pollBuild(id, build string, tick func()) error {
 			}
 			switch b.Status {
 			case "succeeded":
+				c.built = ":" + build
 				return nil
 			case "failed":
 				err := fmt.Errorf("build %s failed (its log: the Builds tab in the UI, or flotila builds -a %s %s)", build, id, build)
@@ -1718,7 +1719,9 @@ func (c *client) pollDeployment(id string, before int64, tick func(), trouble fu
 			Status, Image, Error string
 			Pending              bool
 		}
-		if c.getJSON(appPath(id, "/release"), &rel) == nil && rel.Pending && rel.Status == "failed" {
+		// After a build the app may still have its old image, with an old
+		// failed release, until the control plane deploys the new one.
+		if c.getJSON(appPath(id, "/release"), &rel) == nil && rel.Pending && rel.Status == "failed" && strings.Contains(rel.Image, c.built) {
 			return "", fmt.Errorf("release command failed for %s: %s (flotila release -a %s)", rel.Image, rel.Error, id)
 		}
 		var d struct {

@@ -170,6 +170,9 @@ func (s *Server) planImpact(a, old *app.App, follow *app.App) deployImpact {
 	imp := deployImpact{Release: a.NeedsRelease()}
 	a.Tracing = s.tracingOn()
 	a.Profiling = s.profilingAddr()
+	if err := s.setShellEntrypoint(a); err != nil {
+		return deployImpact{Kind: "unknown", Summary: err.Error(), Release: imp.Release}
+	}
 	cur, _, err := s.nomad.Jobs().Info(a.ID, nil)
 	switch {
 	case isNotFound(err):

@@ -140,7 +140,7 @@ func ignoredAny(sets [][]ignoreRule, p string) bool {
 }
 
 // contextFiles lists dir's files as slash paths relative to it: from git
-// when dir is in a work tree (so .gitignore applies), else by walking it.
+// when dir is in a work tree, else by walking it with its own .gitignore.
 func contextFiles(dir string) ([]string, error) {
 	if git, err := exec.LookPath("git"); err == nil {
 		cmd := exec.Command(git, "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
@@ -157,6 +157,10 @@ func contextFiles(dir string) ([]string, error) {
 			return files, nil
 		}
 	}
+	var rules []ignoreRule
+	if b, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err == nil {
+		rules = parseGitignore(string(b))
+	}
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -168,6 +172,9 @@ func contextFiles(dir string) ([]string, error) {
 			if rel == ".git" {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if ignored(rules, rel) {
 			return nil
 		}
 		files = append(files, rel)
@@ -204,6 +211,27 @@ func parseIgnore(text string) []ignoreRule {
 		rules = append(rules, ignoreRule{re: re, neg: neg})
 	}
 	return rules
+}
+
+// parseGitignore reads a .gitignore as ignore rules: there a pattern
+// without a slash (but at its end) matches at any depth.
+func parseGitignore(text string) []ignoreRule {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		pat, neg := strings.CutPrefix(l, "!")
+		if !strings.Contains(strings.TrimSuffix(pat, "/"), "/") {
+			pat = "**/" + pat
+		}
+		if neg {
+			pat = "!" + pat
+		}
+		lines[i] = pat
+	}
+	return parseIgnore(strings.Join(lines, "\n"))
 }
 
 func globRe(g string) string {

@@ -3,12 +3,16 @@ package registry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 )
+
+// ErrNoConfig: the image was read, but names no config (so no entrypoint).
+var ErrNoConfig = errors.New("the manifest has no image config (schema 1 manifests are not supported)")
 
 // ImageConfig is what an image's config says about running it: the facts
 // the app form fills in (port, volumes, user, health check). Env values
@@ -129,7 +133,7 @@ func (c *Client) Inspect(ctx context.Context, image string, prefer ...string) (*
 		out.Digest, out.Platform = pick.Digest, pick.Platform
 	}
 	if !strings.HasPrefix(m.Config.Digest, "sha256:") {
-		return nil, fmt.Errorf("%s: the manifest has no image config (schema 1 manifests are not supported)", image)
+		return nil, fmt.Errorf("%s: %w", image, ErrNoConfig)
 	}
 	raw, err := c.Blob(ctx, image, m.Config.Digest)
 	if err != nil {

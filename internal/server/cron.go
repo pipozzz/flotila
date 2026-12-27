@@ -65,6 +65,9 @@ func (s *Server) registerCron(a *app.App) error {
 	if err := s.resolveEnv(a); err != nil {
 		return err
 	}
+	if err := s.setShellEntrypoint(a); err != nil {
+		return err
+	}
 	for _, c := range a.Cron {
 		job := render.CronJob(a, c)
 		// Nomad does not turn a periodic job into a parameterized one or

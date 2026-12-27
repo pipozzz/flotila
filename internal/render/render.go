@@ -208,13 +208,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	}
 
 	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
-	setEntrypoint(task, sv.Entrypoint)
-	if len(sv.Command) > 0 {
-		task.SetConfig("command", literal(sv.Command[0]))
-		if len(sv.Command) > 1 {
-			task.SetConfig("args", literalAll(sv.Command[1:]))
-		}
-	}
+	setCommand(task, a.ShellEntrypoint, sv.Entrypoint, sv.Command)
 	task.Resources = &api.Resources{CPU: ptr(sv.CPU), MemoryMB: ptr(sv.MemoryMB)}
 	if sv.Bursts() {
 		// Used only while Nomad's memory oversubscription is on (putApp checks).
@@ -480,15 +474,11 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
 	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
-	if c.Entrypoint != nil {
-		setEntrypoint(task, c.Entrypoint)
-	} else {
-		setEntrypoint(task, a.BatchEntrypoint())
+	entry := c.Entrypoint
+	if entry == nil {
+		entry = a.BatchEntrypoint()
 	}
-	task.SetConfig("command", literal(c.Command[0]))
-	if len(c.Command) > 1 {
-		task.SetConfig("args", literalAll(c.Command[1:]))
-	}
+	setCommand(task, a.ShellEntrypoint, entry, c.Command)
 	task.Resources = &api.Resources{CPU: ptr(c.CPU), MemoryMB: ptr(c.MemoryMB)}
 	if len(a.RunEnv()) > 0 {
 		task.Templates = []*api.Template{{
@@ -815,7 +805,10 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		task.SetConfig("network_mode", "host")
 	}
 	task.Env = map[string]string{
-		"BUILDKITD_FLAGS": "--oci-worker-no-process-sandbox",
+		// The image declares its data directory a volume, and Nomad 2 leaves
+		// a removed container's anonymous volumes (1-2 GB a build) behind:
+		// the data goes to the allocation, and bk (buildScript) removes it.
+		"BUILDKITD_FLAGS": "--root=" + buildkitRoot + " --oci-worker-no-process-sandbox",
 		"DOCKER_CONFIG":   "/secrets/docker",
 		"FLOTILA_NODE":    "${node.unique.name}", // named in the build's messages
 	}
@@ -845,6 +838,9 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
 }
+
+// buildkitRoot is where a build's BuildKit keeps its data.
+const buildkitRoot = "/alloc/data/buildkit"
 
 // Build log lines carrying the repository's config file (source.config_path).
 const (
@@ -931,6 +927,13 @@ fi`, cp, app.MaxRepoConfig, app.MaxRepoConfig>>10, RepoConfigMark, RepoConfigNon
 	}
 	return fmt.Sprintf(`set -e
 echo "flotila: building %[1]s"
+# buildctl, then BuildKit's data removed (in its user namespace: the files
+# belong to mapped users).
+bk() {
+  rc=0; buildctl-daemonless.sh "$@" || rc=$?
+  rootlesskit rm -rf "%[20]s" >/dev/null 2>&1 || true
+  exit "$rc"
+}
 W=$(mktemp -d)
 %[2]s%[19]s
 CTX="%[4]s"
@@ -951,7 +954,7 @@ SECRET=""
   echo '%[11]s' | base64 -d > "$W/static/Dockerfile"
   echo "%[16]sstatic $(sha256sum "$W/static/Dockerfile" | cut -d' ' -f1)"
   fdf "$W/static/Dockerfile"
-  exec buildctl-daemonless.sh build --progress=plain \
+  bk build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$W/static" \
     --output '%[7]s' $CACHE $SECRET "$@"
@@ -959,7 +962,7 @@ fi
 if [ "$B" = dockerfile ]; then
   echo "%[16]sdockerfile $(sha256sum "$CTX/%[6]s" | cut -d' ' -f1)"
   [ -f "$CTX/%[6]s" ] && fdf "$CTX/%[6]s"
-  exec buildctl-daemonless.sh build --progress=plain \
+  bk build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$CTX" \
     --opt 'filename=%[6]s' \
@@ -978,13 +981,13 @@ mkdir "$W/plan"
 "$W/railpack" prepare "$CTX" --plan-out "$W/plan/railpack-plan.json"%[15]s
 echo "%[16]srailpack $(sha256sum "$W/plan/railpack-plan.json" | cut -d' ' -f1)"
 grep -o '"image": *"[^"]*"' "$W/plan/railpack-plan.json" | sed 's/.*"\([^"]*\)"$/\1/' | sort -u | sed 's/^/%[18]s/' || true
-exec buildctl-daemonless.sh build --progress=plain \
+bk build --progress=plain \
   --frontend gateway.v0 \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
-		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark, scan)
+		buildArgFlags(g)+platformFlags(g), railpackEnv(g), BuildInputMark, DockerfileMark, BaseImageMark, scan, buildkitRoot)
 }
 
 // cacheNote is the build log line's description of the cache flags.

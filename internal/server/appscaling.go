@@ -36,6 +36,9 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 	if a.NeedsRelease() {
 		return nil, s.startRelease(a, false)
 	}
+	if err := s.setShellEntrypoint(a); err != nil {
+		return nil, err
+	}
 	a.Tracing = s.tracingOn()
 	a.Profiling = s.profilingAddr()
 	resp, err := s.registerApp(a)

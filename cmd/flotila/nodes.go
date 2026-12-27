@@ -24,13 +24,17 @@ type cliNodeMaint struct {
 	Error    string    `json:"error"`
 }
 
-// cmdNodes: flotila nodes maintenance [list|add|end|cancel] (admin):
-// scheduled node maintenance windows.
+// cmdNodes: flotila nodes [list] (admin): the cluster's nodes; nodes
+// maintenance [list|add|end|cancel]: scheduled maintenance windows; nodes
+// meta: a node's meta keys.
 func cmdNodes(args []string) error {
+	if len(args) == 0 || args[0] == "list" || strings.HasPrefix(args[0], "-") {
+		return listNodes(args)
+	}
 	if len(args) > 0 && args[0] == "meta" {
 		return cmdNodeMeta(args[1:])
 	}
-	if len(args) == 0 || args[0] != "maintenance" {
+	if args[0] != "maintenance" {
 		return errArgs
 	}
 	fs := flag.NewFlagSet("nodes maintenance", flag.ContinueOnError)
@@ -128,6 +132,87 @@ func cmdNodes(args []string) error {
 		return nil
 	}
 	return errArgs
+}
+
+func listNodes(args []string) error {
+	fs := flag.NewFlagSet("nodes", flag.ContinueOnError)
+	asJSON := jsonFlag(fs)
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 1 || len(pos) == 1 && pos[0] != "list" {
+		return errArgs
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var cl struct {
+		Nodes []cliNode `json:"nodes"`
+	}
+	if err := c.getJSON("/api/cluster", &cl); err != nil {
+		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NODE\tID\tSTATE\tROLES\tPOOL\tADDRESS\tCPU\tMEMORY\tNOMAD")
+	for _, n := range cl.Nodes {
+		fmt.Fprintf(tw, "%s\t%.8s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n.Name, n.ID, n.state(), n.roles(), n.Pool, n.Address, usedPercent(n.CPUUsed, n.CPU), usedPercent(n.MemoryUsed, n.Memory), n.Nomad)
+	}
+	return tw.Flush()
+}
+
+// cliNode is a node of /api/cluster.
+type cliNode struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Address    string    `json:"address"`
+	Pool       string    `json:"pool"`
+	Status     string    `json:"status"`
+	Eligible   bool      `json:"eligible"`
+	Drain      *struct{} `json:"drain"`
+	Server     bool      `json:"server"`
+	Edge       bool      `json:"edge"`
+	Nomad      string    `json:"nomad_version"`
+	CPU        int64     `json:"cpu"`
+	CPUUsed    int64     `json:"cpu_used"`
+	Memory     int64     `json:"memory_mb"`
+	MemoryUsed int64     `json:"memory_used_mb"`
+}
+
+func (n cliNode) state() string {
+	switch {
+	case n.Drain != nil:
+		return n.Status + ", draining"
+	case n.Status == "ready" && !n.Eligible:
+		return "ready, takes no new work"
+	}
+	return n.Status
+}
+
+func (n cliNode) roles() string {
+	var r []string
+	if n.Server {
+		r = append(r, "server")
+	}
+	if n.Edge {
+		r = append(r, "edge")
+	}
+	if len(r) == 0 {
+		return "-"
+	}
+	return strings.Join(r, ",")
+}
+
+// usedPercent is the reserved share of a node's resource.
+func usedPercent(used, total int64) string {
+	if total <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%d%%", used*100/total)
 }
 
 // nodeID finds a node by ID, ID prefix or name.

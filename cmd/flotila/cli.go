@@ -488,6 +488,7 @@ type client struct {
 	// reason is a session's reason in place of FLOTILA_REASON.
 	ctx    context.Context
 	reason string
+	built  string // the tag (":<build>") of the build pollBuild waited for
 }
 
 func (c *client) context() context.Context {

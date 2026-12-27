@@ -401,6 +401,10 @@ func (s *Server) explainBuildView(name string, b *buildView) *buildExplanation {
 		}
 	}
 	c := classifyBuild(lines, ts, status)
+	if len(lines) == 0 && c.Kind == "unknown" {
+		c.Summary = "the build failed, and its log cannot be read from its node"
+		c.Hint = "a node whose disk is nearly full removes finished builds at once: check the node's disk (Cluster page), then build again"
+	}
 	c.Build, c.Status = id, b.Status
 	// Kept only when the log was read (it may lag the build's end by a
 	// moment, or the node be out of reach) or the node is gone.

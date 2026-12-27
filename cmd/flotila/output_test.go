@@ -105,7 +105,7 @@ func TestJSONIsOneDocument(t *testing.T) {
 		"GET /api/me/tokens":                           `[]`,
 		"GET /api/tokens/unused":                       `[]`,
 		"POST /api/me/tokens":                          `{"token":"fl_t","id":"1"}`,
-		"GET /api/cluster":                             `{"nodes":[{"id":"n1","name":"node"}]}`,
+		"GET /api/cluster":                             `{"nodes":[{"id":"n1","name":"node","status":"ready"}]}`,
 		"GET /api/cluster/maintenance":                 `[]`,
 		"GET /api/addons":                              `[{"id":"shop--prod--pg"}]`,
 		"GET /api/projects":                            `[]`,
@@ -129,7 +129,7 @@ func TestJSONIsOneDocument(t *testing.T) {
 	const web = "shop/prod/web"
 	const pg = "shop/prod/pg"
 	for _, line := range []string{
-		"whoami", "apps", "apps -p shop", "apps create shop/prod/new -image nginx", "apps delete " + web + " -yes",
+		"whoami", "apps", "apps -p shop", "apps create shop/prod/new -image nginx", "apps create shop/prod/new -repo https://github.com/a/b -path web", "apps delete " + web + " -yes",
 		"apps clone " + web + " shop/dev", "apps pause " + web, "apps resume " + web, "apps scale " + web + " -count 2",
 		"apps scale " + web + " -list", "apps bulk -action redeploy " + web, "apps template-update " + web + " -apply", "apps deploy-key " + web,
 		"status -a " + web, "status -a " + web + " -s web",
@@ -146,7 +146,7 @@ func TestJSONIsOneDocument(t *testing.T) {
 		"maintenance -a " + web, "maintenance -a " + web + " on",
 		"approvals", "approvals approve ap1", "access", "access request -p shop -reason x", "access approve 1", "access review -p shop", "access review -p shop -attest",
 		"gitops shop", "gitops shop sync", "hooks -a " + web, "hooks -a " + web + " create ci -secret", "hooks -a " + web + " delete ci",
-		"invites", "invites create viewer", "invites revoke i", "nodes maintenance", "nodes maintenance add node -duration 2h", "nodes maintenance end m", "nodes maintenance cancel m",
+		"invites", "invites create viewer", "invites revoke i", "nodes", "nodes list", "nodes maintenance", "nodes maintenance add node -duration 2h", "nodes maintenance end m", "nodes maintenance cancel m",
 		"nodes meta node", "nodes meta node a=b",
 		"tokens", "tokens create ci", "tokens allow 1", "tokens revoke 1", "tokens unused", "tokens usage", "tokens usage 1", "tokens narrow 1 -scope read",
 		"export shop", "plan -f " + file, "apply -yes -f " + file, "seal -print-key",

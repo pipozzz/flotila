@@ -13,6 +13,47 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-27
+
+Upgrade if you build apps with Railpack and run commands of more than one
+word in them: only the first word ran.
+
+### Breaking / action needed
+
+- Apps built with Railpack (no Dockerfile): a release command, cron entry,
+  service command, one-off run or init task of several words, like
+  `node migrate.js`, ran as its first word alone and could end as a success.
+  After the upgrade deploy these apps again, and check that their migrations
+  and scheduled jobs did what they should. Apps with a Dockerfile are not
+  affected, unless its entrypoint is a shell with `-c`. While the build
+  registry does not answer, saving an app with such a command can be refused:
+  flotila has to read how its image starts.
+- With Nomad 2 every build so far left an unused Docker volume of 1-2 GB on
+  its node. New builds clean up after themselves; the old volumes stay. List
+  them on each node with `docker volume ls -f dangling=true`. If nothing but
+  flotila uses Docker there, `docker volume prune` removes them: it takes only
+  unnamed volumes no container uses, and flotila keeps no data in those.
+- `flotila deploy -dir` of a directory outside git now leaves out what its
+  `.gitignore` excludes. Before, it uploaded everything, `.env` too: rotate
+  secrets that got into an image that way.
+
+### Added
+
+- `flotila nodes` lists the cluster's nodes: state, roles, pool, reserved CPU
+  and memory (#934).
+- `flotila apps create -repo URL [-ref REF] [-path DIR]` creates an app built
+  from a repository without a file (#934).
+
+### Fixed
+
+- Commands of several words in images whose entrypoint is a shell with `-c`
+  run whole (#934).
+- Builds leave no volumes behind on Nomad 2 (#934).
+- `flotila deploy -wait` no longer reports the failed release of an older
+  image as the new build's failure (#934).
+- A failed build whose log is gone from its node says so and points at the
+  node's disk (#934).
+
 ## [0.68.2] - 2026-12-27
 
 Fixes only. Upgrade if you run MySQL or MariaDB, above all MySQL with

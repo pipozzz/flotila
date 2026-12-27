@@ -30,13 +30,7 @@ func sidecarTasks(a *app.App, sv *app.Service, main *api.Task) []*api.Task {
 
 func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 	t := api.NewTask(sc.Name, "docker").SetConfig("image", a.SidecarImage(sc))
-	setEntrypoint(t, sc.Entrypoint)
-	if len(sc.Command) > 0 {
-		t.SetConfig("command", literal(sc.Command[0]))
-		if len(sc.Command) > 1 {
-			t.SetConfig("args", literalAll(sc.Command[1:]))
-		}
-	}
+	setCommand(t, sidecarShell(a, sc), sc.Entrypoint, sc.Command)
 	switch sc.LifecycleOf() {
 	case app.LifecycleInit:
 		t.SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: false})
