@@ -96,6 +96,8 @@ type serviceModel struct {
 	WAF          *wafModel         `tfsdk:"waf"`
 	Headers      *headersModel     `tfsdk:"headers"`
 	CORS         *corsModel        `tfsdk:"cors"`
+	Cache        *cacheModel       `tfsdk:"cache"`
+	Geo          *geoModel         `tfsdk:"geo"`
 	Limits       *limitsModel      `tfsdk:"limits"`
 	ClientAuth   *clientAuthModel  `tfsdk:"client_auth"`
 	Redirects    []redirectModel   `tfsdk:"redirects"`
@@ -659,22 +661,23 @@ func scaleMetricModelOf(m *scaleMetricJSON, prior *scaleMetricModel) *scaleMetri
 }
 
 type appModel struct {
-	ID             types.String   `tfsdk:"id"`
-	Project        types.String   `tfsdk:"project"`
-	Environment    types.String   `tfsdk:"environment"`
-	Name           types.String   `tfsdk:"name"`
-	Image          types.String   `tfsdk:"image"`
-	Source         *sourceModel   `tfsdk:"source"`
-	Env            types.Map      `tfsdk:"env"`
-	Labels         types.Map      `tfsdk:"labels"`
-	EnvGroups      types.List     `tfsdk:"env_groups"`
-	SecretKeys     types.List     `tfsdk:"secret_keys"`
-	NotSecretKeys  types.List     `tfsdk:"not_secret_keys"`
-	Databases      []linkModel    `tfsdk:"databases"`
-	Services       []serviceModel `tfsdk:"services"`
-	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
-	Backup         *backupModel   `tfsdk:"backup"`
-	DeployKey      types.String   `tfsdk:"deploy_key"`
+	ID             types.String              `tfsdk:"id"`
+	Project        types.String              `tfsdk:"project"`
+	Environment    types.String              `tfsdk:"environment"`
+	Name           types.String              `tfsdk:"name"`
+	Image          types.String              `tfsdk:"image"`
+	Source         *sourceModel              `tfsdk:"source"`
+	Env            types.Map                 `tfsdk:"env"`
+	Labels         types.Map                 `tfsdk:"labels"`
+	EnvGroups      types.List                `tfsdk:"env_groups"`
+	SecretKeys     types.List                `tfsdk:"secret_keys"`
+	NotSecretKeys  types.List                `tfsdk:"not_secret_keys"`
+	EnvSchema      map[string]envSchemaModel `tfsdk:"env_schema"`
+	Databases      []linkModel               `tfsdk:"databases"`
+	Services       []serviceModel            `tfsdk:"services"`
+	WaitForHealthy types.Bool                `tfsdk:"wait_for_healthy"`
+	Backup         *backupModel              `tfsdk:"backup"`
+	DeployKey      types.String              `tfsdk:"deploy_key"`
 }
 
 type backupModel struct {
@@ -714,10 +717,11 @@ type apiApp struct {
 		} `json:"secret_scan,omitempty"`
 		KnownHosts string `json:"known_hosts,omitempty"`
 	} `json:"source,omitempty"`
-	Labels        map[string]string `json:"labels,omitempty"`
-	EnvGroups     []string          `json:"env_groups,omitempty"`
-	SecretKeys    []string          `json:"secret_keys,omitempty"`
-	NotSecretKeys []string          `json:"not_secret_keys,omitempty"`
+	Labels        map[string]string           `json:"labels,omitempty"`
+	EnvGroups     []string                    `json:"env_groups,omitempty"`
+	SecretKeys    []string                    `json:"secret_keys,omitempty"`
+	NotSecretKeys []string                    `json:"not_secret_keys,omitempty"`
+	EnvSchema     map[string]*apiEnvSchemaKey `json:"env_schema,omitempty"`
 	Backup        *struct {
 		Kind      string `json:"kind"`
 		Schedule  string `json:"schedule"`
@@ -788,6 +792,8 @@ type apiApp struct {
 		WAF        *apiWAF        `json:"waf,omitempty"`
 		Headers    *apiHeaders    `json:"headers,omitempty"`
 		CORS       *apiCORS       `json:"cors,omitempty"`
+		Cache      *apiCache      `json:"cache,omitempty"`
+		Geo        *apiGeo        `json:"geo,omitempty"`
 		Limits     *apiLimits     `json:"limits,omitempty"`
 		ClientAuth *apiClientAuth `json:"client_auth,omitempty"`
 		Redirects  []apiRedirect  `json:"redirects,omitempty"`
@@ -872,6 +878,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		Description: "Env keys that are secrets whatever the project's secret patterns say (masked in output, stale secret reminders): KEY, or <service>:KEY for a service's own env."}
 	attrs["not_secret_keys"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Env keys that are not secrets although the project's patterns name them or their value looks like a credential (no warning, not masked)."}
+	attrs["env_schema"] = envSchemaSchema()
 	attrs["labels"] = schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Select apps for rollouts and watches."}
 	attrs["databases"] = schema.ListNestedAttribute{Optional: true, Description: "Linked databases of the same environment.",
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -975,6 +982,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				}},
 			"headers":     headersSchema(),
 			"cors":        corsSchema(),
+			"cache":       cacheSchema(),
+			"geo":         geoSchema(),
 			"limits":      limitsSchema(),
 			"client_auth": clientAuthSchema(),
 			"gpu":         gpuSchema(),
@@ -1072,6 +1081,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	}
 	if env := strMap(ctx, m.Env); env != nil {
 		b["env"] = env
+	}
+	if m.EnvSchema != nil { // omitted keeps the stored schema
+		b["env_schema"] = envSchemaBody(ctx, m.EnvSchema)
 	}
 	if bk := m.Backup; bk != nil {
 		v := map[string]any{"kind": bk.Kind.ValueString(), "schedule": bk.Schedule.ValueString()}
@@ -1225,6 +1237,12 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.CORS != nil {
 			sm["cors"] = corsBody(ctx, s.CORS)
+		}
+		if s.Cache != nil {
+			sm["cache"] = cacheBody(ctx, s.Cache)
+		}
+		if s.Geo != nil {
+			sm["geo"] = geoBody(ctx, s.Geo)
 		}
 		if s.GPU != nil {
 			sm["gpu"] = gpuBody(s.GPU)
@@ -1467,6 +1485,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 	m.EnvGroups = listOf(a.EnvGroups, m.EnvGroups)
 	m.SecretKeys = listOf(a.SecretKeys, m.SecretKeys)
 	m.NotSecretKeys = listOf(a.NotSecretKeys, m.NotSecretKeys)
+	m.EnvSchema = envSchemaState(a.EnvSchema, m.EnvSchema)
 	if a.Backup == nil {
 		m.Backup = nil
 	} else {
@@ -1555,6 +1574,8 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.WAF = wafState(ctx, s.WAF, p.WAF)
 		sm.Headers = headersState(ctx, s.Headers, p.Headers)
 		sm.CORS = corsState(ctx, s.CORS, p.CORS)
+		sm.Cache = cacheState(ctx, s.Cache, p.Cache)
+		sm.Geo = geoState(ctx, s.Geo, p.Geo)
 		sm.Limits = limitsState(s.Limits, p.Limits)
 		sm.ClientAuth = clientAuthState(s.ClientAuth, p.ClientAuth)
 		sm.Redirects = redirectsState(s.Redirects, p.Redirects)

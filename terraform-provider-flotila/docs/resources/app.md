@@ -58,6 +58,7 @@ resource "flotila_app" "api" {
 - `databases` (Attributes List) Linked databases of the same environment. (see [below for nested schema](#nestedatt--databases))
 - `env` (Map of String, Sensitive) Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values.
 - `env_groups` (List of String) Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name.
+- `env_schema` (Attributes Map) Env schema (docs: Env, Env schema): env key → what the app needs. Each save checks the keys the app will have (its env, services' env, env groups, links): problems are warnings, and a save that leaves a required key missing that was not missing before is refused. Referenced, linked and secret values are checked for presence only. At most 200 keys. Omitted keeps the stored schema (it is then not read back); {} removes it. An API token changes it only with the env scope. (see [below for nested schema](#nestedatt--env_schema))
 - `image` (String) Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build.
 - `labels` (Map of String) Select apps for rollouts and watches.
 - `not_secret_keys` (List of String) Env keys that are not secrets although the project's patterns name them or their value looks like a credential (no warning, not masked).
@@ -82,6 +83,7 @@ Optional:
 - `allow_ips` (List of String) IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed).
 - `autoscale` (Attributes) The Nomad Autoscaler keeps the instances between min and max; targets are per instance, the busiest wins. (see [below for nested schema](#nestedatt--services--autoscale))
 - `basic_auth` (Attributes List) HTTP basic auth at the edge. (see [below for nested schema](#nestedatt--services--basic_auth))
+- `cache` (Attributes) Response cache at the edge (docs: Edge, HTTP cache): GET and HEAD responses are kept as long as their Cache-Control allows, ttl when they say nothing, never with no-store, private or Set-Cookie; each deploy starts with an empty cache. Needs domains. (see [below for nested schema](#nestedatt--services--cache))
 - `client_auth` (Attributes) TLS client certificates (mutual TLS) for the service's domains, checked by the edge (docs: Edge, Client certificates). Needs domains; every service on a domain needs the same client_auth. The app gets the verified certificate as X-Client-Cert-Subject, X-Client-Cert-Issuer and X-Client-Cert-Fingerprint. (see [below for nested schema](#nestedatt--services--client_auth))
 - `command` (List of String) Overrides the image's command.
 - `container` (Attributes) Docker options of the task (docs: Concepts, Container options). Privileged mode, added capabilities, devices, sysctls and other security options are not available. (see [below for nested schema](#nestedatt--services--container))
@@ -96,6 +98,7 @@ Optional:
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
 - `extra_ports` (Attributes List) More ports the service listens on next to port (at most 10): each is reachable inside the cluster by ${{app.<service>--<name>.HOSTPORT}} and optionally published at the edge as TCP or UDP. No domain or health check of their own (docs: Extra ports). (see [below for nested schema](#nestedatt--services--extra_ports))
 - `files` (Attributes List) Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files). (see [below for nested schema](#nestedatt--services--files))
+- `geo` (Attributes) Countries at the edge (docs: Edge, Country rules): allow lists the only countries served, deny the countries refused (one of the two; ISO 3166-1 alpha-2 codes such as DE). Other clients get 403. The country comes from the client IP in the edge's country database (geo_db_url on the Edge page). Needs domains. (see [below for nested schema](#nestedatt--services--geo))
 - `gpu` (Attributes) GPUs each instance asks Nomad for (docs: Concepts, GPUs and ephemeral disk), from a node whose device plugin advertises them; saving is refused while no ready node has enough. (see [below for nested schema](#nestedatt--services--gpu))
 - `headers` (Attributes) Response headers the edge sets or removes on the service's responses (docs: Edge, Response headers). Needs domains; at most 20 set and removed together. (see [below for nested schema](#nestedatt--services--headers))
 - `health` (Attributes) The service's own health check instead of an HTTP GET on health_path (docs: Health checks). health.path wins over health_path, which then only mirrors it. (see [below for nested schema](#nestedatt--services--health))
@@ -196,6 +199,19 @@ Optional:
 - `password_hash` (String) bcrypt hash of the password.
 
 
+<a id="nestedatt--services--cache"></a>
+### Nested Schema for `services.cache`
+
+Required:
+
+- `enabled` (Boolean) Cache responses.
+
+Optional:
+
+- `exclude` (List of String) Paths never cached: an exact path, or * at the start or end (/api/*, *.json).
+- `ttl` (String) How long a response without its own freshness is kept, e.g. 5m, 1h or 1d (1s-7d, default 5m).
+
+
 <a id="nestedatt--services--client_auth"></a>
 ### Nested Schema for `services.client_auth`
 
@@ -291,6 +307,15 @@ Optional:
 - `content` (String) The file's text. For a secret file write-only (the API never returns it): pass a sensitive value.
 - `mode` (String) Octal permissions (default 0644).
 - `secret` (Boolean) The content is never shown again (API, exports, deploy diffs).
+
+
+<a id="nestedatt--services--geo"></a>
+### Nested Schema for `services.geo`
+
+Optional:
+
+- `allow` (List of String) The only countries served (at most 100).
+- `deny` (List of String) Countries refused (at most 100).
 
 
 <a id="nestedatt--services--gpu"></a>
@@ -600,6 +625,18 @@ Optional:
 - `pooled` (Boolean) Connect through the database's pooler (PgBouncer; a postgres database with pooler).
 - `replica` (Boolean) Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL.
 - `role` (String) A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user.
+
+
+<a id="nestedatt--env_schema"></a>
+### Nested Schema for `env_schema`
+
+Optional:
+
+- `description` (String) What the key is for (shown in the UI).
+- `enum` (List of String) type enum: the allowed values.
+- `pattern` (String) type regexp: an RE2 expression the whole value matches.
+- `required` (Boolean) The key must be set.
+- `type` (String) string (default), int, bool, url, email, enum or regexp.
 
 
 <a id="nestedatt--source"></a>

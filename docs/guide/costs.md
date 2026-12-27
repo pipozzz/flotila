@@ -238,7 +238,7 @@ PUT /api/projects/shop  {"costs": {"anomalies": {"enabled": false}}}
 ```
 
 `costs` is changed by an admin of the project (left out: kept, `{}`
-removes it). Not judged: weekday patterns (a weekend dip makes Monday
+removes it; Terraform: `costs` of `flotila_project`). Not judged: weekday patterns (a weekend dip makes Monday
 normal again, not an anomaly) and changes slower than a day.
 
 ## API
