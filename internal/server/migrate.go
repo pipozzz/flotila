@@ -36,6 +36,10 @@ var migrations = []migration{
 	// (#827) when it appends to a segment, breaking the hash chain, so it
 	// must stop writing (read-only) once the data is at this version.
 	{4, "audit events carry change sets", func(*Server) error { return nil }},
+	// Nothing to move: this build reads the old keys (app/addonkeys.go), but
+	// an older replica does not know "addons" and would save an app without
+	// its links, so it must stop writing (#902).
+	{5, "records say addons instead of databases", func(*Server) error { return nil }},
 }
 
 // SchemaVersion is the data version this build reads and writes.

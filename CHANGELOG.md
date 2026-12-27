@@ -38,10 +38,10 @@ NATS, RabbitMQ, Redpanda, Meilisearch and Qdrant.
   - MCP tools are `list_addons`, `addon_schema`, `addon_explain` and
     `addon_saved_query`. The token scope `db` is `addons`; existing tokens
     and CI rules keep working.
-- Do not change apps while the replicas are being upgraded, and do not go
-  back to 0.64 after a change: 0.64 does not know the new keys and would
-  see an app saved by 0.65 without its links. To go back, restore the
-  backup made before the upgrade.
+- The data moves to schema v5: a backup is made first, and replicas still
+  on 0.64 are read-only until they are upgraded (they do not know the new
+  keys). To go back to 0.64, deploy it and restore that backup as in
+  [Upgrading](https://flotila.dev/guide/upgrading).
 - App approvals waiting during the upgrade may show as stale and need
   `force`; database deletes waiting for a second admin have to be asked
   for again. `#/dbs/...` links in messages already sent no longer open.
