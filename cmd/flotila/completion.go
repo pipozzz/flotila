@@ -147,6 +147,7 @@ var completions = map[string]*compSpec{
 	"projects":      {flags: "archived active reason= keep-backups yes json", args: []string{"list|archive|unarchive|status", "project"}},
 	"pipeline":      {flags: "p=project json", args: []string{"status", "project"}},
 	"announcements": {flags: "all json"},
+	"api":           {flags: "d= H= i list", args: []string{"GET|POST|PUT|PATCH|DELETE"}},
 	"upgrade":       {flags: "check version= latest force base-url="},
 	"self-update":   {flags: "check version= latest force base-url="},
 	"lockdown":      {flags: "reason= scope= allow= revoke-sessions revoke-tokens json", args: []string{"on|off|status"}},

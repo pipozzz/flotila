@@ -421,6 +421,26 @@ databases, env references, volumes, alerts, image, freezes and error logs,
 each with what to do. It exits 1 when a check fails, else 0, and takes
 `-q` and `-json` too; `-a .` is the [linked](#link-a-directory) app.
 
+## Calling the API
+
+`flotila api` calls any [API route](/reference/api) with the server and token
+the CLI already has, for what has no command of its own and for scripts:
+
+```sh
+flotila api -list webhooks                           # routes: method, path, summary
+flotila api /api/apps                                # GET
+flotila api /api/apps/shop--production--web/restart -d '{}'  # a body: POST
+flotila api PATCH /api/apps/shop--production--web -d @patch.json -H 'If-Match: "<etag>"'
+generate-spec | flotila api PUT /api/apps/shop--production--web -d -
+```
+
+The answer's body goes to stdout as it is (JSON is indented on a terminal);
+`-i` prints the status and headers before it. An answer other than 2xx goes
+to stderr and the command exits 1. A write to a protected environment
+answers 202 and waits for its approval. Only paths under `/api/` of the
+configured server are accepted and redirects are not followed, so the token
+never goes to another host.
+
 ## Proxy
 
 `flotila proxy` opens a local port that tunnels to a database or an app's
