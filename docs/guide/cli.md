@@ -488,6 +488,41 @@ databases, env references, volumes, alerts, image, freezes and error logs,
 each with what to do. It exits 1 when a check fails, else 0, and takes
 `-q` and `-json` too; `-a .` is the [linked](#link-a-directory) app.
 
+## Scripts: JSON and exit codes {#scripts}
+
+`-json` works on every command that shows or changes something. It prints
+exactly one JSON document on stdout with the API's own fields; progress,
+warnings and questions go to stderr:
+
+```sh
+flotila apps -p shop -json | jq -r '.[].id'
+flotila deploy -a shop/prod/web -image shop:42 -wait -json | jq -r .eval_id
+flotila logs -a shop/prod/web -f -json     # one object per line
+```
+
+- `logs -json` prints an object per line of output: `service`, `instance`
+  (or `run` with `-run`), `task` when one was asked for, and `line`.
+- An answer without a body (most deletes) is `{"ok": true}`.
+- `run -json` prints the run's record and moves the command's output to
+  stderr. `addon dump -json` adds the `file` it wrote.
+- Commands that are a session, a file or a local step (`exec`, `cp`,
+  `proxy`, `dev`, `login`, `import`, …) have no `-json`; `flotila api`
+  prints the API's answer anyway.
+- `-json` does not answer questions: add `-yes` where a command has it.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | done |
+| 1 | failed, also when only some of the changes of a bulk action or an apply failed |
+| 2 | wrong usage: an unknown command or flag, a missing argument |
+| 3 | nothing failed, but the change waits for an [approval](/guide/approvals) (a protected environment, or the [two-person rule](/guide/hardening#two-person-rule)); with `-json` the answer with the approval's ID is on stdout |
+
+`run`, `dev` and `exec` exit with their command's own status, and
+[`doctor`](#doctor) with 1 for warnings and 2 for failures.
+
+The CLI prints no colours, so `NO_COLOR` changes nothing, and `flotila top`
+redraws only on a terminal.
+
 ## Calling the API
 
 `flotila api` calls any [API route](/reference/api) with the server and token
@@ -503,8 +538,8 @@ generate-spec | flotila api PUT /api/apps/shop--production--web -d -
 
 The answer's body goes to stdout as it is (JSON is indented on a terminal);
 `-i` prints the status and headers before it. An answer other than 2xx goes
-to stderr and the command exits 1. A write to a protected environment
-answers 202 and waits for its approval. Only paths under `/api/` of the
+to stderr and the command exits 1. A write held for an approval (HTTP
+202) exits [3](#scripts). Only paths under `/api/` of the
 configured server are accepted and redirects are not followed, so the token
 never goes to another host.
 
@@ -1091,7 +1126,7 @@ hand](/guide/database-users#users-made-by-hand).
 
 In a [protected environment](/guide/approvals) a deployer's `deploy`,
 `env set`, `rollback` and the like are not applied: the command says the
-change waits for an approval and exits with an error. Approvers decide
+change waits for an approval and exits with [3](#scripts). Approvers decide
 from the command line too:
 
 ```sh

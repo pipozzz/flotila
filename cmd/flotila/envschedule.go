@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -32,13 +31,13 @@ func cmdEnvSchedule(args []string) error {
 	suspendCron := fs.Bool("suspend-cron", false, "a scheduled pause also suspends the apps' cron jobs")
 	now := fs.String("now", "", "pause or resume the environment now, until the next entry")
 	del := fs.Bool("delete", false, "remove the schedule (apps it paused stay paused)")
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("env schedule: want PROJECT [ENV]")
+		return usagef("env schedule: want PROJECT [ENV]")
 	}
 	project := pos[0]
 	env := ""
@@ -47,10 +46,10 @@ func cmdEnvSchedule(args []string) error {
 	}
 	set := len(pause) > 0 || len(resume) > 0
 	if (set || *now != "" || *del) && env == "" {
-		return errors.New("env schedule: which environment? PROJECT ENV")
+		return usagef("env schedule: which environment? PROJECT ENV")
 	}
 	if *now != "" && *now != "pause" && *now != "resume" {
-		return errors.New("env schedule: -now pause or -now resume")
+		return usagef("env schedule: -now pause or -now resume")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -62,6 +61,9 @@ func cmdEnvSchedule(args []string) error {
 	case *del:
 		if err := c.doJSON("DELETE", path, nil, nil); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Printf("removed the schedule of %s/%s\n", project, env)
 		return nil
@@ -101,7 +103,7 @@ func cmdEnvSchedule(args []string) error {
 			return err
 		}
 		if *asJSON {
-			return printJSON(list.Schedules)
+			return c.printAnswer()
 		}
 		if len(list.Schedules) == 0 {
 			fmt.Printf("%s has no environment schedules\n", project)
@@ -112,7 +114,7 @@ func cmdEnvSchedule(args []string) error {
 		return nil
 	}
 	if *asJSON {
-		return printJSON(one)
+		return c.printAnswer()
 	}
 	one.print()
 	return nil

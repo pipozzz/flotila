@@ -390,7 +390,7 @@ func TestAppsBulk(t *testing.T) {
 			"summary":{"done":1,"pending approval":1,"skipped":1,"failed":0}}`,
 	})
 	out := captureStdout(t, func() {
-		if err := cmdApps([]string{"bulk", "-action", "scale", "-count", "web=3", "-env", "shop/prod", "blog/prod/x"}); err != nil {
+		if err := cmdApps([]string{"bulk", "-action", "scale", "-count", "web=3", "-env", "shop/prod", "blog/prod/x"}); err != exitCode(exitApproval) {
 			t.Fatal(err)
 		}
 	})
@@ -402,7 +402,7 @@ func TestAppsBulk(t *testing.T) {
 	if !strings.Contains(out, "shop/prod/api") || !strings.Contains(out, "approval ap1") || !strings.Contains(out, "1 done, 1 pending approval, 1 skipped, 0 failed") {
 		t.Fatalf("output %q", out)
 	}
-	if err := cmdApps([]string{"bulk", "-action", "env-unset", "-unset", "A", "shop/prod/web"}); err != nil {
+	if err := cmdApps([]string{"bulk", "-action", "env-unset", "-unset", "A", "shop/prod/web"}); err != exitCode(exitApproval) {
 		t.Fatal(err)
 	}
 	json.Unmarshal([]byte(f.body["POST /api/apps/bulk"]), &body)

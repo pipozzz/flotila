@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -61,15 +60,15 @@ func cmdTop(args []string) error {
 	sortBy := fs.String("sort", "cpu", "order: cpu, mem, restarts or name")
 	interval := fs.String("n", "2s", "refresh interval (a duration, or seconds)")
 	once := fs.Bool("once", false, "print one table and exit")
-	asJSON := fs.Bool("json", false, "print the rows as JSON and exit")
-	if err := fs.Parse(args); err != nil {
+	asJSON := jsonFlag(fs)
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return errors.New("top: no arguments (-p PROJECT, -e ENV)")
+		return usagef("top: no arguments (-p PROJECT, -e ENV)")
 	}
 	if !strings.Contains(" "+strings.Join(topSorts, " ")+" ", " "+*sortBy+" ") {
-		return fmt.Errorf("top: -sort is one of %s", strings.Join(topSorts, ", "))
+		return usagef("top: -sort is one of %s", strings.Join(topSorts, ", "))
 	}
 	every, err := parseInterval(*interval)
 	if err != nil {
@@ -113,7 +112,7 @@ func cmdTop(args []string) error {
 		}
 		return 120
 	}
-	if *once || !tty {
+	if *once || !tty || os.Getenv("TERM") == "dumb" {
 		l, err := fetch()
 		if err != nil {
 			return err
@@ -150,12 +149,12 @@ func parseInterval(s string) (time.Duration, error) {
 	if err != nil {
 		n, nerr := strconv.Atoi(s)
 		if nerr != nil {
-			return 0, fmt.Errorf("top: -n %q: a duration like 2s or seconds", s)
+			return 0, usagef("top: -n %q: a duration like 2s or seconds", s)
 		}
 		d = time.Duration(n) * time.Second
 	}
 	if d < 500*time.Millisecond {
-		return 0, errors.New("top: -n is at least 500ms")
+		return 0, usagef("top: -n is at least 500ms")
 	}
 	return d, nil
 }

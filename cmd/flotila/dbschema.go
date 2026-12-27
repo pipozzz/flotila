@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -20,13 +19,13 @@ func cmdDBSchema(args []string) error {
 	schema := fs.String("schema", "", "postgres schema (default: all; for a table: public)")
 	q := fs.String("q", "", "only tables whose name contains this")
 	limit := fs.Int("limit", 200, "tables to list (1-1000)")
-	asJSON := fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("addon schema: want DB [TABLE]")
+		return usagef("addon schema: want DB [TABLE]")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {

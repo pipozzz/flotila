@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -80,7 +79,7 @@ func short(sha string) string {
 func cmdEnvDiff(args []string) error {
 	fs := flag.NewFlagSet("env diff", flag.ContinueOnError)
 	project := projectFlag(fs)
-	asJSON := fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -89,7 +88,7 @@ func cmdEnvDiff(args []string) error {
 		*project, pos = pos[0], pos[1:]
 	}
 	if len(pos) != 2 || *project == "" {
-		return errors.New("env diff: want [-p PROJECT] FROM TO")
+		return usagef("env diff: want [-p PROJECT] FROM TO")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -183,12 +182,13 @@ func cmdPromote(args []string) error {
 	env := fs.String("env", "", `"keys": add the env keys the target lacks (empty values); "values": with the source's values`)
 	noImage := fs.Bool("no-image", false, "keep the target's image (only -resources / -env)")
 	dry := fs.Bool("dry-run", false, "only show what would change")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 2 || *project == "" {
-		return errors.New("promote: want [-p PROJECT] FROM TO [APP...]")
+		return usagef("promote: want [-p PROJECT] FROM TO [APP...]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -226,7 +226,12 @@ func cmdPromote(args []string) error {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
 	}
-	failed := 0
+	if *asJSON {
+		if err := printBody(raw); err != nil {
+			return err
+		}
+	}
+	failed, held := 0, 0
 	for _, r := range out.Results {
 		var what []string
 		if i := r.Image; i != nil {
@@ -252,13 +257,19 @@ func cmdPromote(args []string) error {
 		if r.Error != "" {
 			line += ": " + r.Error
 		}
-		if r.Status == "failed" {
+		switch r.Status {
+		case "failed":
 			failed++
+		case "pending approval":
+			held++
 		}
-		fmt.Println(line)
+		say(line)
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d app(s) failed", failed)
+	}
+	if held > 0 {
+		return exitCode(exitApproval)
 	}
 	return nil
 }

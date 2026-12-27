@@ -44,12 +44,13 @@ func cmdDBImport(args []string) error {
 	cancel := fs.Bool("cancel", false, "stop the running import")
 	skipBackup := fs.Bool("skip-backup", false, "no backup of the database before the import")
 	nowait := fs.Bool("nowait", false, "start it and return")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("addon import: want DB [URL|-] [-skip-backup] [-nowait], DB -status or DB -cancel")
+		return usagef("addon import: want DB [URL|-] [-skip-backup] [-nowait], DB -status or DB -cancel")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -68,24 +69,30 @@ func cmdDBImport(args []string) error {
 		if err := c.getJSON(base, &v); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		if !v.Supported {
-			fmt.Printf("%s databases cannot be imported\n", v.Kind)
+			sayf("%s databases cannot be imported\n", v.Kind)
 		}
 		if v.Running != nil {
-			fmt.Println("running:", importLine(*v.Running))
+			say("running:", importLine(*v.Running))
 		}
 		for _, r := range v.Runs {
-			fmt.Println(importLine(r))
+			say(importLine(r))
 		}
 		if v.Running == nil && len(v.Runs) == 0 {
-			fmt.Println("no imports yet")
+			say("no imports yet")
 		}
 		return nil
 	case *cancel:
 		if err := c.doJSON("DELETE", base, nil, nil); err != nil {
 			return err
 		}
-		fmt.Println("import cancelled")
+		if *asJSON {
+			return c.printAnswer()
+		}
+		say("import cancelled")
 		return nil
 	}
 	src := os.Getenv("FLOTILA_IMPORT_URL")
@@ -100,7 +107,7 @@ func cmdDBImport(args []string) error {
 		src = strings.TrimSpace(line)
 	}
 	if src == "" {
-		return errors.New("addon import: the source URL: an argument, - (stdin) or FLOTILA_IMPORT_URL")
+		return usagef("addon import: the source URL: an argument, - (stdin) or FLOTILA_IMPORT_URL")
 	}
 	var started struct {
 		Running cliImportRun `json:"running"`
@@ -109,8 +116,11 @@ func cmdDBImport(args []string) error {
 		return err
 	}
 	id := started.Running.ID
-	fmt.Printf("import %s from %s started\n", id, started.Running.Source)
+	sayf("import %s from %s started\n", id, started.Running.Source)
 	if *nowait {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return nil
 	}
 	last := ""
@@ -121,7 +131,7 @@ func cmdDBImport(args []string) error {
 		}
 		if v.Running != nil && v.Running.ID == id {
 			if line := v.Running.Status + " " + v.Running.Reason; line != last {
-				fmt.Println(importLine(*v.Running))
+				say(importLine(*v.Running))
 				last = line
 			}
 			continue
@@ -130,19 +140,22 @@ func cmdDBImport(args []string) error {
 			if r.ID != id {
 				continue
 			}
-			fmt.Println(importLine(r))
+			say(importLine(r))
 			for _, t := range r.Tables {
 				mark := ""
 				if t.Source != t.Target {
 					mark = "  ≠"
 				}
-				fmt.Printf("  %-40s %10s %10s%s\n", t.Name, countStr(t.Source), countStr(t.Target), mark)
+				sayf("  %-40s %10s %10s%s\n", t.Name, countStr(t.Source), countStr(t.Target), mark)
 			}
 			if r.Status != "succeeded" {
 				if r.Log != "" {
 					fmt.Fprintln(os.Stderr, r.Log)
 				}
 				return fmt.Errorf("import %s %s", id, r.Status)
+			}
+			if *asJSON {
+				return printJSON(r)
 			}
 			return nil
 		}

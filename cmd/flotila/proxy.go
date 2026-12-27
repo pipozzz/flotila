@@ -66,11 +66,11 @@ func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet 
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: flotila proxy <project>/<environment>/<name>[/<service>] [-p port]")
+		return usagef("usage: flotila proxy <project>/<environment>/<name>[/<service>] [-p port]")
 	}
 	parts := strings.Split(strings.ReplaceAll(pos[0], "--", "/"), "/")
 	if len(parts) != 1 && len(parts) != 3 && len(parts) != 4 {
-		return fmt.Errorf("%s: want <project>/<environment>/<name>[/<service>]", pos[0])
+		return usagef("%s: want <project>/<environment>/<name>[/<service>]", pos[0])
 	}
 	id := parts[0] // an old record: just the name
 	if len(parts) > 1 {

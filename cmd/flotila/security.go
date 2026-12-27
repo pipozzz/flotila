@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -45,13 +44,13 @@ func cmdSecurity(args []string) error {
 	project := a.fs.String("p", "", "a project's apps by score instead of one app")
 	env := a.fs.String("e", "", "with -p: only this environment")
 	fix := a.fs.Bool("fix", false, "apply the fixes that are safe as is (no-new-privileges, security headers) as one PATCH")
-	asJSON := a.fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 1 || (len(pos) == 1 && *a.app != "" && *a.app != os.Getenv("FLOTILA_APP")) {
-		return errors.New(securityUsage)
+		return usagef(securityUsage)
 	}
 	if len(pos) == 1 {
 		*a.app = pos[0]
@@ -62,7 +61,7 @@ func cmdSecurity(args []string) error {
 	}
 	if *project != "" {
 		if *fix || len(pos) > 0 {
-			return errors.New(securityUsage)
+			return usagef(securityUsage)
 		}
 		q := url.Values{}
 		if *env != "" {
@@ -121,6 +120,9 @@ func cmdSecurity(args []string) error {
 			}
 		}
 		if len(titles) == 0 {
+			if *asJSON {
+				return printJSON(map[string]any{"fixed": []string{}})
+			}
 			fmt.Println("Nothing to fix in one click.")
 			return nil
 		}
@@ -128,6 +130,9 @@ func cmdSecurity(args []string) error {
 		// A protected environment answers 202: do returns that as an error.
 		if _, _, err := c.do("PATCH", appPath(id), b); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Printf("Fixed: %s\n", strings.Join(titles, ", "))
 		return nil

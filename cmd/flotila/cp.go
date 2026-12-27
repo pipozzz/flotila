@@ -54,12 +54,12 @@ func parseCpRemote(s string) (cpRemote, bool, error) {
 	}
 	i := strings.Index(s, ":/")
 	if i < 0 {
-		return r, false, fmt.Errorf("%s: the container path must be absolute (TARGET:/path)", s)
+		return r, false, usagef("%s: the container path must be absolute (TARGET:/path)", s)
 	}
 	target, p := s[:i], s[i+1:]
 	if t, alloc, ok := strings.Cut(target, ":"); ok {
 		if len(alloc) < 8 {
-			return r, false, fmt.Errorf("%s: an instance ID has at least 8 characters", alloc)
+			return r, false, usagef("%s: an instance ID has at least 8 characters", alloc)
 		}
 		target, r.alloc = t, alloc
 	}
@@ -74,13 +74,13 @@ func parseCpRemote(s string) (cpRemote, bool, error) {
 		}
 	default:
 		if r.db {
-			return r, false, fmt.Errorf("%s: want db:project/environment/name:/path", target)
+			return r, false, usagef("%s: want db:project/environment/name:/path", target)
 		}
-		return r, false, fmt.Errorf("%s: want project/environment/app[/service]:/path", target)
+		return r, false, usagef("%s: want project/environment/app[/service]:/path", target)
 	}
 	for _, x := range parts {
 		if x == "" {
-			return r, false, fmt.Errorf("%s: an empty name", target)
+			return r, false, usagef("%s: an empty name", target)
 		}
 	}
 	r.path, r.dir = path.Clean(p), strings.HasSuffix(p, "/")
@@ -129,7 +129,7 @@ func parseSize(s string) (int64, error) {
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n <= 0 {
-		return 0, errors.New("a size like 1G, 500M or 4096")
+		return 0, usagef("a size like 1G, 500M or 4096")
 	}
 	return n * mult, nil
 }
@@ -146,7 +146,7 @@ func cmdCp(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("usage: flotila cp SRC DST, one of them [db:]project/environment/name[/service][:instance]:/path")
+		return usagef("usage: flotila cp SRC DST, one of them [db:]project/environment/name[/service][:instance]:/path")
 	}
 	max, err := parseSize(*maxS)
 	if err != nil {
@@ -162,7 +162,7 @@ func cmdCp(args []string) error {
 	}
 	src.task, dst.task = *task, *task
 	if srcRemote == dstRemote {
-		return errors.New("cp: one side is a container (TARGET:/path), the other a local path or -")
+		return usagef("cp: one side is a container (TARGET:/path), the other a local path or -")
 	}
 	c, err := newClient()
 	if err != nil {

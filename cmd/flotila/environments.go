@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -23,12 +22,13 @@ func cmdEnvironment(sub string, args []string) error {
 	data := fs.String("data", "", "create: \"previews\" fills the databases like the project's previews (backup or seed)")
 	purge := fs.Bool("purge", false, "delete: also delete the databases' volumes")
 	yes := fs.Bool("yes", false, "delete: do not show what goes and ask")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 {
-		return fmt.Errorf("env %s: want PROJECT NAME", sub)
+		return usagef("env %s: want PROJECT NAME", sub)
 	}
 	project, name := pos[0], pos[1]
 	c, err := newClient()
@@ -49,10 +49,11 @@ func cmdEnvironment(sub string, args []string) error {
 		} `json:"ephemeral"`
 		Data map[string]string `json:"data"`
 	}
+	failed := 0
 	switch sub {
 	case "create":
 		if *from == "" {
-			return errors.New("env create: -from is required")
+			return usagef("env create: -from is required")
 		}
 		body := map[string]any{"name": name, "from": *from}
 		if *ttl != "" {
@@ -64,29 +65,28 @@ func cmdEnvironment(sub string, args []string) error {
 		if err := c.doJSON("POST", base, body, &out); err != nil {
 			return err
 		}
-		failed := 0
 		for _, x := range out.Created {
 			if x.Error != "" {
 				failed++
-				fmt.Printf("  %s %s: %s\n", x.Kind, x.ID, x.Error)
+				sayf("  %s %s: %s\n", x.Kind, x.ID, x.Error)
 			}
 		}
-		fmt.Printf("created %s/%s from %s: %d apps and databases", project, name, *from, len(out.Created)-failed)
+		sayf("created %s/%s from %s: %d apps and databases", project, name, *from, len(out.Created)-failed)
 		if failed > 0 {
-			fmt.Printf(", %d failed", failed)
+			sayf(", %d failed", failed)
 		}
-		fmt.Println()
+		say()
 		for _, x := range out.Created {
 			if len(x.Dropped) > 0 {
-				fmt.Printf("  %s: left out without a domain: %s\n", x.ID, strings.Join(x.Dropped, ", "))
+				sayf("  %s: left out without a domain: %s\n", x.ID, strings.Join(x.Dropped, ", "))
 			}
 		}
 		for db, st := range out.Data {
-			fmt.Printf("  data for %s: %s\n", db, st)
+			sayf("  data for %s: %s\n", db, st)
 		}
 	case "extend":
 		if *ttl == "" {
-			return errors.New("env extend: -ttl is required")
+			return usagef("env extend: -ttl is required")
 		}
 		if err := c.doJSON("PATCH", base+"/"+url.PathEscape(name), map[string]any{"ttl": *ttl}, &out); err != nil {
 			return err
@@ -95,7 +95,10 @@ func cmdEnvironment(sub string, args []string) error {
 		if err := c.doJSON("PATCH", base+"/"+url.PathEscape(name), map[string]any{"ttl": ""}, &out); err != nil {
 			return err
 		}
-		fmt.Printf("%s/%s is kept (no expiry)\n", project, name)
+		if *asJSON {
+			return c.printAnswer()
+		}
+		sayf("%s/%s is kept (no expiry)\n", project, name)
 		return nil
 	case "delete":
 		q := ""
@@ -111,11 +114,22 @@ func cmdEnvironment(sub string, args []string) error {
 		if err := c.doJSON("DELETE", base+"/"+url.PathEscape(name)+q, nil, &out); err != nil {
 			return err
 		}
-		fmt.Printf("deleted %s/%s (%d apps and databases)\n", project, name, len(out.Deleted))
+		if *asJSON {
+			return c.printAnswer()
+		}
+		sayf("deleted %s/%s (%d apps and databases)\n", project, name, len(out.Deleted))
 		return nil
 	}
+	if *asJSON {
+		if err := c.printAnswer(); err != nil {
+			return err
+		}
+	}
 	if out.Ephemeral != nil {
-		fmt.Printf("%s/%s expires %s (in %s)\n", project, name, out.Ephemeral.Expires.Local().Format("2006-01-02 15:04"), time.Until(out.Ephemeral.Expires).Round(time.Minute))
+		sayf("%s/%s expires %s (in %s)\n", project, name, out.Ephemeral.Expires.Local().Format("2006-01-02 15:04"), time.Until(out.Ephemeral.Expires).Round(time.Minute))
+	}
+	if failed > 0 {
+		return exitCode(exitFailed)
 	}
 	return nil
 }

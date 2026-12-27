@@ -473,7 +473,7 @@ func cmdLogin(args []string) error {
 		c.URL = strings.TrimSpace(line)
 	}
 	if u, err := url.Parse(c.URL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("server URL %q: want https://host", c.URL)
+		return usagef("server URL %q: want https://host", c.URL)
 	}
 	c.URL = strings.TrimRight(c.URL, "/")
 	var tok []byte
@@ -533,7 +533,14 @@ func cmdLogout([]string) error {
 	return nil
 }
 
-func cmdWhoami([]string) error {
+func cmdWhoami(args []string) error {
+	fs := flag.NewFlagSet("whoami", flag.ContinueOnError)
+	asJSON := jsonFlag(fs)
+	if pos, err := parseInterleaved(fs, args); err != nil {
+		return err
+	} else if len(pos) > 0 {
+		return usagef("usage: flotila whoami [-json]")
+	}
 	c, err := newClient()
 	if err != nil {
 		return err
@@ -544,6 +551,9 @@ func cmdWhoami([]string) error {
 	}
 	if err := c.getJSON("/api/me", &me); err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	fmt.Printf("%s (%s via %s) at %s", me.Name, me.Role, me.Via, c.base)
 	if len(me.Projects) > 0 {
@@ -582,27 +592,12 @@ func (a appArgs) appID() (string, error) {
 		}
 	}
 	if id == "" {
-		return "", errors.New("which app? -a project/environment/name, FLOTILA_APP, or flotila link in this directory")
+		return "", usagef("which app? -a project/environment/name, FLOTILA_APP, or flotila link in this directory")
 	}
 	if strings.Count(id, "/") == 2 {
 		id = strings.ReplaceAll(id, "/", "--")
 	}
 	return id, nil
-}
-
-// parseInterleaved lets flags follow positional arguments (env set -a X K=V).
-func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
-	var pos []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		if fs.NArg() == 0 {
-			return pos, nil
-		}
-		pos = append(pos, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
 }
 
 func appPath(id string, rest ...string) string {
@@ -636,8 +631,8 @@ func cmdApps(args []string) error {
 	}
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	asJSON := jsonFlag(fs)
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	c, err := newClient()
@@ -681,6 +676,7 @@ func appsPause(verb string, args []string) error {
 	if verb == "pause" {
 		suspend = a.fs.Bool("suspend-cron", false, "also suspend the app's cron entries until the resume")
 	}
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -688,7 +684,7 @@ func appsPause(verb string, args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 {
-		return fmt.Errorf("usage: flotila apps %s [-a] APP", verb)
+		return usagef("usage: flotila apps %s [-a] APP", verb)
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -711,6 +707,9 @@ func appsPause(verb string, args []string) error {
 	}
 	if err := c.doJSON("POST", appPath(id, "/"+verb), body, &res); err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	shown := strings.ReplaceAll(id, "--", "/")
 	counts := res.Counts
@@ -744,7 +743,7 @@ func appsBulk(args []string) error {
 		svc, n, ok := strings.Cut(v, "=")
 		c, err := strconv.Atoi(n)
 		if !ok || svc == "" || err != nil {
-			return errors.New("-count SERVICE=N")
+			return usagef("-count SERVICE=N")
 		}
 		counts[svc] = c
 		return nil
@@ -753,7 +752,7 @@ func appsBulk(args []string) error {
 	fs.Func("set", "env-set: KEY=VALUE (repeat)", func(v string) error {
 		k, val, ok := strings.Cut(v, "=")
 		if !ok || k == "" {
-			return errors.New("-set KEY=VALUE")
+			return usagef("-set KEY=VALUE")
 		}
 		set[k] = val
 		return nil
@@ -761,14 +760,14 @@ func appsBulk(args []string) error {
 	var unset []string
 	fs.Func("unset", "env-unset: KEY (repeat)", func(v string) error { unset = append(unset, v); return nil })
 	suspend := fs.Bool("suspend-cron", false, "pause: also suspend the apps' cron entries")
-	asJSON := fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	act := strings.ReplaceAll(*action, "-", "_")
 	if act == "" {
-		return errors.New("usage: flotila apps bulk -action redeploy|restart|pause|resume|scale|env-set|env-unset [-env PROJECT/ENV] [APP...]")
+		return usagef("usage: flotila apps bulk -action redeploy|restart|pause|resume|scale|env-set|env-unset [-env PROJECT/ENV] [APP...]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -784,7 +783,7 @@ func appsBulk(args []string) error {
 	if *env != "" {
 		proj, e, ok := strings.Cut(*env, "/")
 		if !ok || proj == "" || e == "" {
-			return errors.New("-env PROJECT/ENV")
+			return usagef("-env PROJECT/ENV")
 		}
 		var apps []struct{ ID, Project, Environment string }
 		if err := c.getJSON("/api/apps", &apps); err != nil {
@@ -797,7 +796,7 @@ func appsBulk(args []string) error {
 		}
 	}
 	if len(ids) == 0 {
-		return errors.New("which apps? APP... (project/environment/name) or -env PROJECT/ENV")
+		return usagef("which apps? APP... (project/environment/name) or -env PROJECT/ENV")
 	}
 	body := map[string]any{"ids": ids, "action": act}
 	switch {
@@ -825,14 +824,14 @@ func appsBulk(args []string) error {
 		return err
 	}
 	if *asJSON {
-		os.Stdout.Write(out)
-		fmt.Println()
-		return nil
+		if err := printBody(out); err != nil {
+			return err
+		}
 	}
 	if err := json.Unmarshal(out, &res); err != nil {
 		return err
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(textOut(), 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "APP\tRESULT\tDETAIL")
 	for _, r := range res.Results {
 		detail := r.Error
@@ -842,9 +841,12 @@ func appsBulk(args []string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", strings.ReplaceAll(r.ID, "--", "/"), r.Status, detail)
 	}
 	tw.Flush()
-	fmt.Printf("%d done, %d pending approval, %d skipped, %d failed\n", res.Summary["done"], res.Summary["pending approval"], res.Summary["skipped"], res.Summary["failed"])
+	sayf("%d done, %d pending approval, %d skipped, %d failed\n", res.Summary["done"], res.Summary["pending approval"], res.Summary["skipped"], res.Summary["failed"])
 	if res.Summary["failed"] > 0 {
 		return fmt.Errorf("%d of %d apps failed", res.Summary["failed"], len(res.Results))
+	}
+	if res.Summary["pending approval"] > 0 {
+		return exitCode(exitApproval)
 	}
 	return nil
 }
@@ -856,7 +858,7 @@ func appsClone(args []string) error {
 	a.fs.Func("domain", "SERVICE=DOMAIN for the clone (repeat; default: no domains)", func(v string) error {
 		svc, d, ok := strings.Cut(v, "=")
 		if !ok || svc == "" || d == "" {
-			return errors.New("-domain SERVICE=DOMAIN")
+			return usagef("-domain SERVICE=DOMAIN")
 		}
 		domains[svc] = append(domains[svc], d)
 		return nil
@@ -864,6 +866,7 @@ func appsClone(args []string) error {
 	values := a.fs.Bool("values", false, "copy env values and secret files (the source project's admin; the default for them)")
 	noValues := a.fs.Bool("no-values", false, "only env keys, with empty values, and no secret files")
 	suspend := a.fs.Bool("suspend-cron", false, "the clone's cron entries start suspended")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -873,10 +876,10 @@ func appsClone(args []string) error {
 		pos = pos[1:]
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: flotila apps clone [-a] APP PROJECT/ENV[/NAME]")
+		return usagef("usage: flotila apps clone [-a] APP PROJECT/ENV[/NAME]")
 	}
 	if *values && *noValues {
-		return errors.New("-values or -no-values, not both")
+		return usagef("-values or -no-values, not both")
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -884,7 +887,7 @@ func appsClone(args []string) error {
 	}
 	parts := strings.Split(pos[0], "/")
 	if len(parts) < 2 || len(parts) > 3 {
-		return fmt.Errorf("target %q: PROJECT/ENV or PROJECT/ENV/NAME", pos[0])
+		return usagef("target %q: PROJECT/ENV or PROJECT/ENV/NAME", pos[0])
 	}
 	body := map[string]any{"project": parts[0], "environment": parts[1], "suspend_cron": *suspend}
 	if len(parts) == 3 {
@@ -916,30 +919,38 @@ func appsClone(args []string) error {
 	if err := c.doJSON("POST", appPath(id, "/clone"), body, &res); err != nil {
 		return err
 	}
+	if *asJSON {
+		if err := c.printAnswer(); err != nil {
+			return err
+		}
+	}
 	shown := strings.ReplaceAll(res.App, "--", "/")
 	switch {
 	case res.Status == "pending approval":
-		fmt.Printf("%s waits for an approval (%s)\n", shown, res.Approval)
+		sayf("%s waits for an approval (%s)\n", shown, res.Approval)
 	case res.BuildID != "":
-		fmt.Printf("created %s; building (%s)\n", shown, res.BuildID)
+		sayf("created %s; building (%s)\n", shown, res.BuildID)
 	default:
-		fmt.Printf("created %s\n", shown)
+		sayf("created %s\n", shown)
 	}
 	for _, l := range res.Links {
 		if l.Status == "linked" {
-			fmt.Printf("  link %s -> %s\n", strings.ReplaceAll(l.From, "--", "/"), strings.ReplaceAll(l.To, "--", "/"))
+			sayf("  link %s -> %s\n", strings.ReplaceAll(l.From, "--", "/"), strings.ReplaceAll(l.To, "--", "/"))
 		} else {
-			fmt.Printf("  link %s dropped: no database of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
+			sayf("  link %s dropped: no database of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
 		}
 	}
 	if len(res.EnvKeys) > 0 && !res.EnvValues {
-		fmt.Printf("  env keys without values (set them with flotila env set -a %s): %s\n", shown, strings.Join(res.EnvKeys, " "))
+		sayf("  env keys without values (set them with flotila env set -a %s): %s\n", shown, strings.Join(res.EnvKeys, " "))
 	}
 	for _, d := range res.Dropped {
-		fmt.Println("  not copied:", d)
+		say("  not copied:", d)
 	}
 	for _, w := range res.Warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
+	if res.Status == "pending approval" {
+		return exitCode(exitApproval)
 	}
 	return nil
 }
@@ -980,12 +991,13 @@ func (c *client) instances(id, service string) ([]instance, error) {
 
 func cmdStatus(args []string) error {
 	a := newAppFlags("status", true)
-	if err := a.fs.Parse(args); err != nil {
+	asJSON := jsonFlag(a.fs)
+	if err := parseFlags(a.fs, args); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*a.app) == "" {
 		if id, from := implicitApp(); id != "" {
-			fmt.Printf("App %s (from %s)\n", strings.ReplaceAll(id, app.Sep, "/"), from)
+			sayf("App %s (from %s)\n", strings.ReplaceAll(id, app.Sep, "/"), from)
 			a.quiet = true
 		}
 	}
@@ -1000,6 +1012,9 @@ func cmdStatus(args []string) error {
 	ins, err := c.instances(id, *a.service)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return printListJSON(c.last, "service", *a.service)
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "SERVICE\tINSTANCE\tSTATE\tHEALTH\tVERSION\tNODE")
@@ -1025,7 +1040,8 @@ func cmdLogs(args []string) error {
 	tail := a.fs.Int("n", 16<<10, "bytes of earlier output per instance")
 	run := a.fs.String("run", "", "a one-off run (its ID from flotila run -d)")
 	task := a.fs.String("task", "", "a sidecar, init or post_stop task (default: the app's own)")
-	if err := a.fs.Parse(args); err != nil {
+	asJSON := jsonFlag(a.fs)
+	if err := parseFlags(a.fs, args); err != nil {
 		return err
 	}
 	id, err := a.appID()
@@ -1045,6 +1061,9 @@ func cmdLogs(args []string) error {
 			return err
 		}
 		defer body.Close()
+		if *asJSON {
+			return logLines(body, func(line string) error { return printLogLine(logLine{Run: *run, Line: line}) })
+		}
 		io.Copy(os.Stdout, body)
 		return nil
 	}
@@ -1087,13 +1106,15 @@ func cmdLogs(args []string) error {
 				return
 			}
 			defer body.Close()
-			sc := bufio.NewScanner(body)
-			sc.Buffer(make([]byte, 64<<10), 1<<20)
-			for sc.Scan() {
+			logLines(body, func(line string) error {
 				mu.Lock()
-				fmt.Println(prefix + sc.Text())
-				mu.Unlock()
-			}
+				defer mu.Unlock()
+				if *asJSON {
+					return printLogLine(logLine{Service: in.Service, Instance: in.ID, Task: *task, Line: line})
+				}
+				fmt.Println(prefix + line)
+				return nil
+			})
 		}()
 	}
 	wg.Wait()
@@ -1104,12 +1125,35 @@ func cmdLogs(args []string) error {
 	return <-errs
 }
 
+// logLine is what logs -json prints for each line of output.
+type logLine struct {
+	Service  string `json:"service,omitempty"`
+	Instance string `json:"instance,omitempty"`
+	Task     string `json:"task,omitempty"`
+	Run      string `json:"run,omitempty"`
+	Line     string `json:"line"`
+}
+
+func printLogLine(l logLine) error { return json.NewEncoder(os.Stdout).Encode(l) }
+
+// logLines calls each for every line of a log stream until it ends.
+func logLines(r io.Reader, each func(string) error) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		if err := each(sc.Text()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func cmdExec(args []string) error {
 	a := newAppFlags("exec", true)
 	inst := a.fs.String("i", "", "instance (from status; default the first running)")
 	task := a.fs.String("task", "", "a sidecar of the service (default: the app's own task)")
 	sf := addSessionFlags(a.fs)
-	if err := a.fs.Parse(args); err != nil {
+	if err := parseFlags(a.fs, args); err != nil {
 		return err
 	}
 	id, err := a.appID()
@@ -1237,11 +1281,6 @@ func (c *client) terminal(path string) error {
 	}
 }
 
-// exitCode passes a remote command's exit status on.
-type exitCode int
-
-func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
-
 func cmdEnv(args []string) error {
 	if len(args) > 0 && args[0] == "diff" {
 		return cmdEnvDiff(args[1:])
@@ -1273,23 +1312,24 @@ func cmdEnv(args []string) error {
 	format := a.fs.String("format", "", "env rotate: the new values' format, <alphabet>[:<length>] (hex, HEX, digits, alnum, base64, base64url, uuid); default: each current value's")
 	schedule := a.fs.Bool("schedule", false, "env rotate: list what the project's scheduled rotation rotates and when (-p PROJECT, or -a APP for one app)")
 	project := projectFlag(a.fs)
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
 	if *schedule {
 		if sub != "rotate" || len(pos) > 0 {
-			return errors.New("env rotate -schedule: want [-p PROJECT] or -a APP, no keys")
+			return usagef("env rotate -schedule: want [-p PROJECT] or -a APP, no keys")
 		}
-		return envRotateSchedule(*project, *a.app)
+		return envRotateSchedule(*project, *a.app, *asJSON)
 	}
 	svc := strings.TrimSpace(*a.service)
 	path, isGroup := "", *group != ""
 	if isGroup && svc != "" {
-		return errors.New("env: -s names a service of an app (-a), not of an env group")
+		return usagef("env: -s names a service of an app (-a), not of an env group")
 	}
 	if svc != "" && (sub == "history" || sub == "rollback") {
-		return fmt.Errorf("env %s: the app's history covers its services' env too (keys as service:KEY); leave out -s", sub)
+		return usagef("env %s: the app's history covers its services' env too (keys as service:KEY); leave out -s", sub)
 	}
 	if isGroup {
 		if path, err = groupPath(*group); err != nil {
@@ -1307,7 +1347,7 @@ func cmdEnv(args []string) error {
 		return err
 	}
 	if isGroup && (sub == "history" || sub == "rollback") {
-		return fmt.Errorf("env %s: for apps (-a), not env groups", sub)
+		return usagef("env %s: for apps (-a), not env groups", sub)
 	}
 	if sub == "history" {
 		var vs []struct {
@@ -1322,6 +1362,9 @@ func cmdEnv(args []string) error {
 		}
 		if err := c.getJSON(path+"/env/history", &vs); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(vs) == 0 {
 			fmt.Println("no env changes recorded yet")
@@ -1350,22 +1393,25 @@ func cmdEnv(args []string) error {
 	}
 	if sub == "rollback" {
 		if len(pos) != 1 {
-			return errors.New("env rollback: one version number (flotila env history)")
+			return usagef("env rollback: one version number (flotila env history)")
 		}
 		n, err := strconv.Atoi(strings.TrimPrefix(pos[0], "v"))
 		if err != nil {
-			return fmt.Errorf("env rollback: %q is not a version number", pos[0])
+			return usagef("env rollback: %q is not a version number", pos[0])
 		}
 		b, _ := json.Marshal(map[string]any{"env_restore": n})
 		out, _, err := c.do("PATCH", path, b)
 		if err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("Restored the env of v%d; %s\n", n, deployedMsg(out))
 		return nil
 	}
 	if sub == "rotate" {
-		return envRotate(c, path, isGroup, svc, *format, *dry, pos)
+		return envRotate(c, path, isGroup, svc, *format, *dry, *asJSON, pos)
 	}
 	if sub == "" || sub == "list" {
 		var res struct {
@@ -1381,6 +1427,9 @@ func cmdEnv(args []string) error {
 				return err
 			}
 			keys = res.ServiceEnvKeys[svc]
+		}
+		if *asJSON {
+			return printEnvKeys(c.last, svc, isGroup)
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
@@ -1402,10 +1451,10 @@ func cmdEnv(args []string) error {
 		return nil
 	}
 	if len(pos) == 0 {
-		return fmt.Errorf("env %s: name the variables", sub)
+		return usagef("env %s: name the variables", sub)
 	}
 	if *dry && isGroup {
-		return errors.New("env -dry-run: for apps (-a), not env groups")
+		return usagef("env -dry-run: for apps (-a), not env groups")
 	}
 	env := map[string]any{}
 	for _, p := range pos {
@@ -1415,7 +1464,7 @@ func cmdEnv(args []string) error {
 		}
 		k, v, ok := strings.Cut(p, "=")
 		if !ok || k == "" {
-			return fmt.Errorf("%q: want KEY=VALUE", p)
+			return usagef("%q: want KEY=VALUE", p)
 		}
 		env[k] = v
 	}
@@ -1446,11 +1495,17 @@ func cmdEnv(args []string) error {
 		if err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return printReview(os.Stdout, out)
 	}
 	out, _, err := c.doHeader("PATCH", path, b, hdr)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	msg := deployedMsg(out)
 	if isGroup {
@@ -1461,19 +1516,45 @@ func cmdEnv(args []string) error {
 	return nil
 }
 
+// printEnvKeys prints the env_keys part of an app's (or group's) record:
+// the keys, a service's own, or with svc "" both.
+func printEnvKeys(b []byte, svc string, group bool) error {
+	var r struct {
+		EnvKeys        []string            `json:"env_keys"`
+		ServiceEnvKeys map[string][]string `json:"service_env_keys"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return err
+	}
+	out := map[string]any{}
+	if svc == "" {
+		out["env_keys"] = append([]string{}, r.EnvKeys...)
+	}
+	switch {
+	case svc != "":
+		out["service_env_keys"] = map[string][]string{svc: append([]string{}, r.ServiceEnvKeys[svc]...)}
+	case !group:
+		if r.ServiceEnvKeys == nil {
+			r.ServiceEnvKeys = map[string][]string{}
+		}
+		out["service_env_keys"] = r.ServiceEnvKeys
+	}
+	return printJSON(out)
+}
+
 // envRotate: flotila env rotate KEY... gives the keys new generated
 // values (POST .../env/rotate or .../env-groups/{g}/rotate); the values
 // are never shown.
-func envRotate(c *client, path string, isGroup bool, svc, format string, dry bool, keys []string) error {
+func envRotate(c *client, path string, isGroup bool, svc, format string, dry, asJSON bool, keys []string) error {
 	if len(keys) == 0 {
-		return errors.New("env rotate: name the keys")
+		return usagef("env rotate: name the keys")
 	}
 	if dry && isGroup {
-		return errors.New("env rotate -dry-run: for apps (-a), not env groups")
+		return usagef("env rotate -dry-run: for apps (-a), not env groups")
 	}
 	for _, k := range keys {
 		if strings.Contains(k, "=") {
-			return fmt.Errorf("env rotate: %q: name the key only, the value is generated", k)
+			return usagef("env rotate: %q: name the key only, the value is generated", k)
 		}
 	}
 	if svc != "" {
@@ -1503,11 +1584,17 @@ func envRotate(c *client, path string, isGroup bool, svc, format string, dry boo
 		if err != nil {
 			return err
 		}
+		if asJSON {
+			return c.printAnswer()
+		}
 		return printReview(os.Stdout, out)
 	}
 	out, _, err := c.do("POST", target, b)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		return c.printAnswer()
 	}
 	msg := deployedMsg(out)
 	if isGroup {
@@ -1567,7 +1654,7 @@ func groupPath(g string) (string, error) {
 	case 3:
 		path = "/api/projects/" + url.PathEscape(parts[0]) + "/env-groups/" + url.PathEscape(parts[2]) + "?environment=" + url.QueryEscape(parts[1])
 	default:
-		return "", fmt.Errorf("env group %q: want project/name or project/environment/name", g)
+		return "", usagef("env group %q: want project/name or project/environment/name", g)
 	}
 	return path, nil
 }
@@ -1622,7 +1709,8 @@ func cmdDeploy(args []string) error {
 	watch := a.fs.Bool("watch", false, "with -dir: upload, build and deploy again whenever a file in the directory changes")
 	debounce := a.fs.Duration("debounce", 2*time.Second, "with -watch: start a round once the files have not changed for this long")
 	onceHealthy := a.fs.Bool("once-healthy", false, "with -watch: exit after the first healthy deploy")
-	if err := a.fs.Parse(args); err != nil {
+	asJSON := jsonFlag(a.fs)
+	if err := parseFlags(a.fs, args); err != nil {
 		return err
 	}
 	id, err := a.appID()
@@ -1635,11 +1723,14 @@ func cmdDeploy(args []string) error {
 	}
 	switch {
 	case *scheduled:
-		return listScheduledDeploys(c, id)
+		return listScheduledDeploys(c, id, *asJSON)
 	case *cancel != "":
 		out, code, err := c.do("DELETE", appPath(id, "/scheduled/"+url.PathEscape(*cancel)), nil)
 		if err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if code == 204 {
 			fmt.Println("Removed scheduled deploy", *cancel)
@@ -1651,7 +1742,7 @@ func cmdDeploy(args []string) error {
 		return nil
 	case *at != "":
 		if *ref != "" || *dir != "" || *wait || *noCache {
-			return errors.New("-at schedules -image or a redeploy; -ref, -dir, -wait and -no-cache are for deploys now")
+			return usagef("-at schedules -image or a redeploy; -ref, -dir, -wait and -no-cache are for deploys now")
 		}
 		when, err := parseAt(*at, time.Now())
 		if err != nil {
@@ -1668,22 +1759,27 @@ func cmdDeploy(args []string) error {
 		if err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		var d cliScheduledDeploy
 		json.Unmarshal(out, &d)
 		fmt.Printf("Scheduled %s for %s (ID %s; cancel: flotila deploy -a %s -cancel %s)\n", d.Summary, d.At.Local().Format("2006-01-02 15:04 MST"), d.ID, id, d.ID)
 		return nil
 	case *note != "":
-		return errors.New("-note goes with -at")
+		return usagef("-note goes with -at")
 	case !*watch && (*onceHealthy || flagSet(a.fs, "debounce")):
-		return errors.New("-once-healthy and -debounce go with -watch")
+		return usagef("-once-healthy and -debounce go with -watch")
 	case *watch:
 		switch {
+		case *asJSON:
+			return usagef("-watch runs until stopped: not with -json")
 		case *dir == "":
-			return errors.New("-watch goes with -dir DIR")
+			return usagef("-watch goes with -dir DIR")
 		case *image != "" || *ref != "" || *noCache:
-			return errors.New("-watch builds a local directory (-dir): not with -image, -ref or -no-cache")
+			return usagef("-watch builds a local directory (-dir): not with -image, -ref or -no-cache")
 		case *debounce < 0:
-			return errors.New("-debounce: a duration of 0 or more (2s)")
+			return usagef("-debounce: a duration of 0 or more (2s)")
 		}
 		return c.watchDeploy(id, *dir, watchOpts{debounce: *debounce, onceHealthy: *onceHealthy})
 	}
@@ -1707,7 +1803,7 @@ func cmdDeploy(args []string) error {
 	case *noCache && (!isGit || *dir != ""):
 		return errors.New("-no-cache rebuilds a git app from its repository (-ref)")
 	case *dir != "" && *ref != "":
-		return errors.New("-dir or -ref, not both")
+		return usagef("-dir or -ref, not both")
 	case *dir != "":
 		data, n, err := packDir(*dir)
 		if err != nil {
@@ -1734,8 +1830,11 @@ func cmdDeploy(args []string) error {
 	default:
 		return errors.New("an image app: deploy -image IMAGE")
 	}
-	fmt.Println(strings.ToUpper(deployedMsg(out)[:1]) + deployedMsg(out)[1:])
+	sayf("%s\n", strings.ToUpper(deployedMsg(out)[:1])+deployedMsg(out)[1:])
 	if !*wait {
+		if *asJSON {
+			return printBody(out)
+		}
 		return nil
 	}
 	var r struct {
@@ -1747,7 +1846,13 @@ func cmdDeploy(args []string) error {
 			return err
 		}
 	}
-	return c.waitDeployment(id, before)
+	if err := c.waitDeployment(id, before); err != nil {
+		return err
+	}
+	if *asJSON {
+		return printBody(out)
+	}
+	return nil
 }
 
 // cliScheduledDeploy is a scheduled deploy as /api/apps/{id}/scheduled
@@ -1764,10 +1869,13 @@ type cliScheduledDeploy struct {
 	Approval string    `json:"approval"`
 }
 
-func listScheduledDeploys(c *client, id string) error {
+func listScheduledDeploys(c *client, id string, asJSON bool) error {
 	var list []cliScheduledDeploy
 	if err := c.getJSON(appPath(id, "/scheduled"), &list); err != nil {
 		return err
+	}
+	if asJSON {
+		return c.printAnswer()
 	}
 	if len(list) == 0 {
 		fmt.Println("No scheduled deploys.")
@@ -1802,7 +1910,7 @@ func parseAt(s string, now time.Time) (time.Time, error) {
 	if d, err := time.ParseDuration(strings.TrimPrefix(s, "+")); err == nil && d > 0 {
 		return now.Add(d).Truncate(time.Second), nil
 	}
-	return time.Time{}, fmt.Errorf("-at %q: an RFC 3339 time (2026-12-24T02:00:00Z), a local \"2026-12-24 02:00\" or a duration from now (2h)", s)
+	return time.Time{}, usagef("-at %q: an RFC 3339 time (2026-12-24T02:00:00Z), a local \"2026-12-24 02:00\" or a duration from now (2h)", s)
 }
 
 func (c *client) jobVersion(id string) int64 {
@@ -1997,6 +2105,7 @@ func (cv canaryState) next(id string) string {
 // sets the share of traffic its new instances get.
 func cmdCanary(args []string) error {
 	a := newAppFlags("canary", true)
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -2018,7 +2127,7 @@ func cmdCanary(args []string) error {
 	case len(pos) == 2 && pos[0] == "weight":
 		n, perr := strconv.Atoi(strings.TrimSuffix(pos[1], "%"))
 		if perr != nil {
-			return errors.New("canary weight: a percentage, 0-100")
+			return usagef("canary weight: a percentage, 0-100")
 		}
 		svc := *a.service
 		if svc == "" {
@@ -2026,10 +2135,13 @@ func cmdCanary(args []string) error {
 		}
 		err = c.doJSON("PUT", appPath(id, "/canary/weight"), map[string]any{"service": svc, "weight": n}, &cv)
 	default:
-		return errors.New("canary: want nothing (show), promote, abort or weight N")
+		return usagef("canary: want nothing (show), promote, abort or weight N")
 	}
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	if !cv.Active {
 		fmt.Println("no new version waits for promotion")
@@ -2056,6 +2168,7 @@ func cmdCanary(args []string) error {
 
 func cmdRollback(args []string) error {
 	a := newAppFlags("rollback", false)
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -2106,12 +2219,16 @@ func cmdRollback(args []string) error {
 	if err != nil {
 		return err
 	}
+	if *asJSON {
+		return c.printAnswer()
+	}
 	fmt.Printf("Rolling back to build %s: %s\n", target, deployedMsg(out))
 	return nil
 }
 
 func cmdRelease(args []string) error {
 	a := newAppFlags("release", false)
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -2128,6 +2245,9 @@ func cmdRelease(args []string) error {
 		if _, _, err := c.do("POST", appPath(id, "/release"), nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Println("Release started again.")
 		return nil
 	}
@@ -2141,6 +2261,9 @@ func cmdRelease(args []string) error {
 	}
 	if err := c.getJSON(appPath(id, "/release"), &r); err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	if len(r.Command) == 0 {
 		fmt.Println("No release command.")
@@ -2193,14 +2316,15 @@ func cmdRun(args []string) error {
 	interactive := a.fs.Bool("i", term.IsTerminal(int(os.Stdin.Fd())), "a terminal (the command runs through exec)")
 	timeout := a.fs.Duration("timeout", time.Hour, "stopped after this long (1m to 24h)")
 	detach := a.fs.Bool("d", false, "start it and print its ID (not with -i)")
-	if err := a.fs.Parse(args); err != nil {
+	asJSON := jsonFlag(a.fs)
+	if err := parseFlags(a.fs, args); err != nil {
 		return err
 	}
 	cmd := runCommand(a.fs.Args())
 	if len(cmd) == 0 {
-		return errors.New("run: which command? flotila run -a APP -- COMMAND [ARGS...]")
+		return usagef("run: which command? flotila run -a APP -- COMMAND [ARGS...]")
 	}
-	if *detach {
+	if *detach || *asJSON { // -json: a document, no terminal
 		*interactive = false
 	}
 	id, err := a.appID()
@@ -2221,6 +2345,9 @@ func cmdRun(args []string) error {
 		return err
 	}
 	if *detach {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("Started run %s; its output: flotila logs -a %s -run %s\n", rs.ID, *a.app, rs.ID)
 		return nil
 	}
@@ -2271,7 +2398,7 @@ func cmdRun(args []string) error {
 			return
 		}
 		defer body.Close()
-		io.Copy(os.Stdout, body)
+		io.Copy(textOut(), body)
 	}()
 	if err := wait(runState.done); err != nil {
 		return err
@@ -2281,6 +2408,11 @@ func cmdRun(args []string) error {
 	case <-time.After(3 * time.Second):
 		cancel()
 		<-streamed
+	}
+	if *asJSON {
+		if err := c.printAnswer(); err != nil {
+			return err
+		}
 	}
 	switch {
 	case rs.Status == "stopped":
@@ -2299,6 +2431,7 @@ func cmdMaintenance(args []string) error {
 	a := newAppFlags("maintenance", true)
 	msg := a.fs.String("m", "", "the message on the page (on; default: the one set before)")
 	allow := a.fs.String("allow", "", "comma-separated IPs or CIDR ranges that still reach the app (on)")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -2308,7 +2441,7 @@ func cmdMaintenance(args []string) error {
 		sub = pos[0]
 	}
 	if sub != "" && sub != "on" && sub != "off" || len(pos) > 1 {
-		return errors.New("maintenance: want on, off or nothing (show)")
+		return usagef("maintenance: want on, off or nothing (show)")
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -2329,6 +2462,15 @@ func cmdMaintenance(args []string) error {
 	}
 	if err := c.getJSON(appPath(id), &res); err != nil {
 		return err
+	}
+	if sub == "" && *asJSON {
+		out := map[string]*app.Maintenance{} // by service; null: never set
+		for _, sv := range res.App.Services {
+			if len(sv.Domains) > 0 && (*a.service == "" || *a.service == sv.Name) {
+				out[sv.Name] = sv.Maintenance
+			}
+		}
+		return printJSON(out)
 	}
 	var names []string
 	for _, sv := range res.App.Services {
@@ -2381,6 +2523,9 @@ func cmdMaintenance(args []string) error {
 	if _, _, err := c.do("PATCH", appPath(id), b); err != nil {
 		return err
 	}
+	if *asJSON {
+		return c.printAnswer()
+	}
 	fmt.Printf("Maintenance %s for %s.\n", sub, strings.Join(names, ", "))
 	return nil
 }
@@ -2421,6 +2566,7 @@ func cmdApprovals(args []string) error {
 	all := fs.Bool("all", false, "also decided ones (30 days)")
 	msg := fs.String("m", "", "a comment for approve or reject")
 	force := fs.Bool("force", false, "approve a change whose target changed since it was asked for")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -2438,6 +2584,9 @@ func cmdApprovals(args []string) error {
 		var list []cliApproval
 		if err := c.getJSON(path, &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Println("no changes wait for an approval")
@@ -2474,23 +2623,28 @@ func cmdApprovals(args []string) error {
 		if err != nil {
 			return err
 		}
+		if *asJSON {
+			if err := c.printAnswer(); err != nil {
+				return err
+			}
+		}
 		a := out.cliApproval
 		if out.Approval != nil {
 			a = *out.Approval
 		}
 		if pos[0] == "approve" && a.Status == "pending" {
 			// Required approvals: this one is recorded, more are missing.
-			fmt.Printf("%s: approved %d of %d (%s); waiting for %d more from other approvers\n", a.Summary, len(a.Approvals), a.Required, a.approvedBy(), a.Missing)
+			sayf("%s: approved %d of %d (%s); waiting for %d more from other approvers\n", a.Summary, len(a.Approvals), a.Required, a.approvedBy(), a.Missing)
 			return nil
 		}
 		if a.Status == "approved" && len(a.Approvals) > 1 {
-			fmt.Printf("%s: approved by %s and applied\n", a.Summary, a.approvedBy())
+			sayf("%s: approved by %s and applied\n", a.Summary, a.approvedBy())
 			return nil
 		}
-		fmt.Printf("%s: %s\n", a.Summary, a.Status)
+		sayf("%s: %s\n", a.Summary, a.Status)
 		return nil
 	}
-	return errors.New("approvals: want nothing (list), approve ID or reject ID")
+	return usagef("approvals: want nothing (list), approve ID or reject ID")
 }
 
 // cmdDB: flotila addon upgrade DB VERSION, a major version upgrade into a new
@@ -2531,19 +2685,20 @@ func cmdDB(args []string) error {
 		return cmdDBBackup(args[0], args[1:])
 	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("addon: want list [-p PROJECT], create|edit|delete DB, upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
+		return usagef("addon: want list [-p PROJECT], create|edit|delete DB, upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
 	}
 	fs := flag.NewFlagSet("addon upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	name := fs.String("name", "", "the new database (default: <db>-<major>)")
 	sw := fs.Bool("switch", false, "move the environment's apps over once the check passed")
 	nowait := fs.Bool("nowait", false, "start it and return")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("addon upgrade: want DB VERSION")
+		return usagef("addon upgrade: want DB VERSION")
 	}
 	id, version := pos[0], pos[1]
 	if strings.Count(id, "/") == 2 {
@@ -2567,8 +2722,11 @@ func cmdDB(args []string) error {
 	if err := c.doJSON("POST", "/api/addons/"+url.PathEscape(id)+"/upgrade", map[string]any{"name": *name, "version": version, "switch": *sw}, &res); err != nil {
 		return err
 	}
-	fmt.Printf("upgrading into %s (%s)\n", res.DB, version)
+	sayf("upgrading into %s (%s)\n", res.DB, version)
 	if *nowait {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return nil
 	}
 	last := ""
@@ -2589,7 +2747,7 @@ func cmdDB(args []string) error {
 		}
 		u := st.Upgrade
 		if u.Status != last {
-			fmt.Println(u.Status)
+			say(u.Status)
 			last = u.Status
 		}
 		switch u.Status {
@@ -2597,15 +2755,18 @@ func cmdDB(args []string) error {
 			return fmt.Errorf("upgrade failed: %s", u.Error)
 		case "ready", "switched":
 			for _, t := range u.Tables {
-				fmt.Printf("  %-40s %d rows\n", t.Name, t.Target)
+				sayf("  %-40s %d rows\n", t.Name, t.Target)
 			}
 			if u.Status == "switched" {
-				fmt.Printf("apps moved over: %s\n", strings.Join(u.Switched, ", "))
+				sayf("apps moved over: %s\n", strings.Join(u.Switched, ", "))
 				if u.Error != "" {
 					return errors.New(u.Error)
 				}
 			} else {
-				fmt.Printf("check passed; move the apps with: curl -X POST …/api/addons/%s/switch -d '{\"from\":\"%s\"}'\n", res.DB, id)
+				sayf("check passed; move the apps with: curl -X POST …/api/addons/%s/switch -d '{\"from\":\"%s\"}'\n", res.DB, id)
+			}
+			if *asJSON {
+				return c.printAnswer()
 			}
 			return nil
 		}
@@ -2626,15 +2787,19 @@ func cmdDBDump(args []string) error {
 	backup := fs.String("backup", "", "from a backup instead of the live database: latest or a snapshot ID")
 	masked := fs.Bool("masked", false, "apply the database's masking rules (the default when it has any)")
 	unmasked := fs.Bool("unmasked", false, "without the masking rules (the project's admins)")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("addon dump: want DB")
+		return usagef("addon dump: want DB")
+	}
+	if *asJSON && *out == "-" {
+		return usagef("addon dump: -json describes the dump on stdout; give a file with -o")
 	}
 	if *masked && *unmasked {
-		return errors.New("addon dump: -masked or -unmasked, not both")
+		return usagef("addon dump: -masked or -unmasked, not both")
 	}
 	req := map[string]any{"snapshot": *backup}
 	if *masked || *unmasked {
@@ -2714,6 +2879,12 @@ func cmdDBDump(args []string) error {
 	if name != "-" {
 		fmt.Fprintf(os.Stderr, "%s: %d bytes\n", name, n)
 	}
+	if *asJSON {
+		return printJSON(struct {
+			dump
+			File string `json:"file"`
+		}{d, name})
+	}
 	return nil
 }
 
@@ -2723,6 +2894,7 @@ func cmdHooks(args []string) error {
 	a := newAppFlags("hooks", false)
 	tags := a.fs.String("tags", "", "create: comma-separated tag globs the hook deploys (default any)")
 	secret := a.fs.Bool("secret", false, "create: generate a signing secret (calls must be signed)")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -2751,6 +2923,9 @@ func cmdHooks(args []string) error {
 		}
 		if err := c.getJSON(appPath(id, "/hooks"), &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Println("no deploy hooks: flotila hooks -a APP create NAME")
@@ -2799,6 +2974,15 @@ func cmdHooks(args []string) error {
 		if strings.HasPrefix(u, "/") {
 			u = strings.TrimRight(c.base, "/") + u
 		}
+		if *asJSON {
+			doc := map[string]any{}
+			json.Unmarshal(c.last, &doc)
+			doc["url"] = u
+			if sec != "" {
+				doc["secret"] = sec // made here; shown only now, like the URL
+			}
+			return printJSON(doc)
+		}
 		if sec != "" {
 			fmt.Printf("%s\nsecret: %s\n\nShown only now. Calls must be signed (X-Hub-Signature-256, GitHub's webhook secret)\nor carry the secret as Authorization (Harbor's auth header).\n", u, sec)
 			return nil
@@ -2809,8 +2993,11 @@ func cmdHooks(args []string) error {
 		if _, _, err := c.do("DELETE", appPath(id, "/hooks/"+url.PathEscape(pos[1])), nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("deleted deploy hook %s\n", pos[1])
 		return nil
 	}
-	return errors.New("hooks: want nothing (list), create NAME or delete NAME")
+	return usagef("hooks: want nothing (list), create NAME or delete NAME")
 }

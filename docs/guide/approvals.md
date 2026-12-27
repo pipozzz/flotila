@@ -61,7 +61,7 @@ one is marked rejected, "superseded by build …"), so approving always
 ships the latest one you were asked about.
 
 The UI tells you a change waits (a note on the form and a one-line banner
-on the app's page with **Review**; click it for the list); the CLI says so and exits with an error, so a script does
+on the app's page with **Review**; click it for the list); the CLI says so and exits with [code 3](/guide/cli#scripts), so a script does
 not go on as if it were deployed.
 
 ## Approving

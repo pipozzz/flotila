@@ -74,7 +74,7 @@ func cmdUpgrade(args []string) error {
 		return err
 	}
 	if len(pos) > 0 || (*version != "" && *latest) {
-		return errors.New("usage: flotila upgrade [-check] [-version V | -latest] [-force]")
+		return usagef("usage: flotila upgrade [-check] [-version V | -latest] [-force]")
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return fmt.Errorf("upgrade: releases have no %s build; download one by hand", runtime.GOOS)
@@ -94,7 +94,7 @@ func cmdUpgrade(args []string) error {
 	case *version != "":
 		target, from = normVersion(*version), "asked for"
 		if !upgradeVersionPat.MatchString(target) {
-			return fmt.Errorf("upgrade: %q is not a release version (vX.Y.Z)", *version)
+			return usagef("upgrade: %q is not a release version (vX.Y.Z)", *version)
 		}
 	case *latest:
 		if target, err = u.latest(ctx); err != nil {
@@ -180,14 +180,14 @@ func newUpgrader(base string) (*upgrader, error) {
 	}
 	b, err := url.Parse(strings.TrimRight(base, "/"))
 	if err != nil || (b.Scheme != "https" && b.Scheme != "http") || b.Host == "" || b.User != nil {
-		return nil, fmt.Errorf("upgrade: -base-url %q: an http(s) address", base)
+		return nil, usagef("upgrade: -base-url %q: an http(s) address", base)
 	}
 	if b.Scheme == "http" && !isLoopbackHost(b.Hostname()) {
-		return nil, fmt.Errorf("upgrade: -base-url %q: https (plain http only on localhost)", base)
+		return nil, usagef("upgrade: -base-url %q: https (plain http only on localhost)", base)
 	}
 	u.base = b
 	if !u.custom && !u.allowed(b) {
-		return nil, fmt.Errorf("upgrade: %s is not GitHub", base)
+		return nil, usagef("upgrade: %s is not GitHub", base)
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	u.http = &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {

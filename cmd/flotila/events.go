@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -52,13 +51,13 @@ func cmdEvents(args []string) error {
 	n := fs.Int("n", 50, "how many events (1-500)")
 	before := fs.Uint64("before", 0, "older than this event number")
 	diff := fs.Bool("diff", false, "print what each write changed")
-	asJSON := fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 0 {
-		return errors.New(eventsUsage)
+		return usagef(eventsUsage)
 	}
 	q := url.Values{"limit": {strconv.Itoa(*n)}}
 	for k, v := range map[string]string{"project": *project, "type": *types, "name": *name, "field": *field} {

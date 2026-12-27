@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -54,7 +53,7 @@ type cliPipeline struct {
 func cmdPipeline(args []string) error {
 	fs := flag.NewFlagSet("pipeline", flag.ContinueOnError)
 	project := projectFlag(fs)
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -65,10 +64,10 @@ func cmdPipeline(args []string) error {
 	if len(pos) == 1 {
 		*project = pos[0]
 	} else if len(pos) > 1 {
-		return errors.New("usage: flotila pipeline status [-p PROJECT | PROJECT] [-json]")
+		return usagef("usage: flotila pipeline status [-p PROJECT | PROJECT] [-json]")
 	}
 	if *project == "" {
-		return errors.New("pipeline: which project? (-p PROJECT)")
+		return usagef("pipeline: which project? (-p PROJECT)")
 	}
 	c, err := newClient()
 	if err != nil {

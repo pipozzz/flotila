@@ -118,22 +118,22 @@ func cmdDevRun(args []string) error {
 	if i := slices.Index(args, "--"); i >= 0 {
 		args, cmdArgs = args[:i], args[i+1:]
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if len(cmdArgs) == 0 {
 		cmdArgs = fs.Args()
 	} else if fs.NArg() > 0 {
-		return fmt.Errorf("dev: unexpected %q before --", fs.Arg(0))
+		return usagef("dev: unexpected %q before --", fs.Arg(0))
 	}
 	if len(cmdArgs) == 0 {
-		return errors.New("usage: flotila dev [-a APP] [-role readonly|readwrite] [-ttl 1h] [-env-file FILE] -- CMD ARGS...")
+		return usagef("usage: flotila dev [-a APP] [-role readonly|readwrite] [-ttl 1h] [-env-file FILE] -- CMD ARGS...")
 	}
 	if *role != "readonly" && *role != "readwrite" {
-		return errors.New("dev: -role readonly or readwrite")
+		return usagef("dev: -role readonly or readwrite")
 	}
 	if *ttl < 15*time.Minute || *ttl > 24*time.Hour {
-		return errors.New("dev: -ttl 15m to 24h")
+		return usagef("dev: -ttl 15m to 24h")
 	}
 	var fileEnv map[string]string
 	if *envFile != "" {

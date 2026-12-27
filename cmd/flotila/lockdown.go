@@ -2,10 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 )
@@ -43,13 +41,13 @@ func cmdLockdown(args []string) error {
 	fs.Var(&allow, "allow", "a non-admin token that keeps working: USER/TOKEN-ID or ci:PROJECT/RULE (repeatable)")
 	revSessions := fs.Bool("revoke-sessions", false, "end every browser session but yours")
 	revTokens := fs.Bool("revoke-tokens", false, "delete API tokens that do not act as a cluster admin (except -allow ones and yours)")
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New(lockdownUsage)
+		return usagef(lockdownUsage)
 	}
 	c, err := newClient()
 	if err != nil {
@@ -59,7 +57,7 @@ func cmdLockdown(args []string) error {
 	switch pos[0] {
 	case "on":
 		if strings.TrimSpace(*reason) == "" {
-			return errors.New("lockdown on: say why with -reason")
+			return usagef("lockdown on: say why with -reason")
 		}
 		body, _ := json.Marshal(map[string]any{"reason": *reason, "scope": *scope, "allow_tokens": []string(allow),
 			"revoke_sessions": *revSessions, "revoke_tokens": *revTokens})
@@ -69,15 +67,13 @@ func cmdLockdown(args []string) error {
 	case "status":
 		b, _, err = c.do("GET", "/api/hardening/lockdown", nil)
 	default:
-		return errors.New(lockdownUsage)
+		return usagef(lockdownUsage)
 	}
 	if err != nil {
 		return err
 	}
 	if *asJSON {
-		os.Stdout.Write(b)
-		fmt.Println()
-		return nil
+		return printBody(b)
 	}
 	var l cliLockdown
 	if err := json.Unmarshal(b, &l); err != nil {

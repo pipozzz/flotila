@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -31,7 +30,7 @@ func appsTemplateUpdate(args []string) error {
 	all := a.fs.Bool("all", false, "apply every change, also settings you changed since the deploy")
 	backup := a.fs.Bool("backup", false, "back up the linked databases first (runs as a rollout)")
 	override := a.fs.Bool("override-freeze", false, "admins: apply during a deploy freeze (audited)")
-	asJSON := a.fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -39,7 +38,7 @@ func appsTemplateUpdate(args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 {
-		return fmt.Errorf("usage: flotila apps template-update [-a] APP [-apply]")
+		return usagef("usage: flotila apps template-update [-a] APP [-apply]")
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -66,7 +65,7 @@ func appsTemplateUpdate(args []string) error {
 	}
 	if !*apply {
 		if *asJSON {
-			return json.NewEncoder(os.Stdout).Encode(v)
+			return c.printAnswer()
 		}
 		printTemplateUpdate(id, v.Ref, v.Version, v.Latest, v.Available, v.Error, v.Changes)
 		for _, d := range v.Databases {
@@ -106,21 +105,26 @@ func appsTemplateUpdate(args []string) error {
 		return err
 	}
 	if *asJSON {
-		return json.NewEncoder(os.Stdout).Encode(res)
+		if err := c.printAnswer(); err != nil {
+			return err
+		}
 	}
 	shown := strings.ReplaceAll(id, "--", "/")
 	switch res.Status {
 	case "pending approval":
-		fmt.Printf("%s: the update to %s waits for an approval (%s)\n", shown, res.Version, res.Approval)
+		sayf("%s: the update to %s waits for an approval (%s)\n", shown, res.Version, res.Approval)
 	case "rollout":
-		fmt.Printf("%s: updating to %s with backups first: rollout %s\n", shown, res.Version, res.Rollout)
+		sayf("%s: updating to %s with backups first: rollout %s\n", shown, res.Version, res.Rollout)
 	case "up to date":
-		fmt.Printf("%s: up to date with %s %s\n", shown, v.Template, res.Version)
+		sayf("%s: up to date with %s %s\n", shown, v.Template, res.Version)
 	default:
-		fmt.Printf("%s: %d changes of %s %s applied\n", shown, len(res.Changes), v.Template, res.Version)
+		sayf("%s: %d changes of %s %s applied\n", shown, len(res.Changes), v.Template, res.Version)
 	}
 	for _, w := range res.Warnings {
-		fmt.Println("warning:", w)
+		say("warning:", w)
+	}
+	if res.Status == "pending approval" {
+		return exitCode(exitApproval)
 	}
 	return nil
 }

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -63,12 +61,12 @@ func cmdLogSearch(args []string) error {
 	trace := fs.String("trace", "", "lines of this trace ID")
 	rng := fs.String("range", "", "15m, 1h (default), 6h, 24h or 7d")
 	limit := fs.Int("n", 200, "lines, newest first (1 to 1000)")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	asJSON := jsonFlag(fs)
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return errors.New("logs search: no arguments (filters are flags)")
+		return usagef("logs search: no arguments (filters are flags)")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -171,10 +169,4 @@ func cmdLogSearch(args []string) error {
 		fmt.Fprintf(os.Stderr, "(more lines before these: a narrower filter or -n)\n")
 	}
 	return nil
-}
-
-func printJSON(v any) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
 }

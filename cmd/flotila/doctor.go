@@ -7,7 +7,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -35,7 +34,7 @@ type doctorReport struct {
 
 func cmdDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "print the report as JSON")
+	asJSON := jsonFlag(fs)
 	quiet := fs.Bool("q", false, "only the checks that are not ok")
 	refresh := fs.Bool("refresh", true, "check now (false: a result up to 30 s old)")
 	appFlag := fs.String("a", "", "diagnose this app (project/environment/name, or . for the linked one) instead of the platform")
@@ -44,7 +43,7 @@ func cmdDoctor(args []string) error {
 		return err
 	}
 	if len(pos) > 0 {
-		return errors.New("usage: flotila doctor [-q] [-json] | flotila doctor -a APP [-q] [-json]")
+		return usagef("usage: flotila doctor [-q] [-json] | flotila doctor -a APP [-q] [-json]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -75,7 +74,9 @@ func cmdDoctor(args []string) error {
 	} else {
 		printDoctor(os.Stdout, rep, *quiet)
 	}
-	os.Exit(map[string]int{"ok": 0, "warn": 1, "fail": 2}[rep.Status])
+	if n := map[string]int{"warn": 1, "fail": 2}[rep.Status]; n != 0 {
+		return exitCode(n)
+	}
 	return nil
 }
 
@@ -140,7 +141,7 @@ func diagnoseApp(c *client, id string, asJSON, quiet bool) error {
 		printDiagnose(os.Stdout, rep, strings.TrimSuffix(c.base, "/"), quiet)
 	}
 	if rep.Status == "fail" {
-		os.Exit(1)
+		return exitCode(exitFailed)
 	}
 	return nil
 }

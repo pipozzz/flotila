@@ -44,7 +44,7 @@ func cmdProjects(args []string) error {
 	reason := fs.String("reason", "", "archive: why (shown on the project)")
 	keep := fs.Bool("keep-backups", false, "archive: databases with scheduled backups keep running with them")
 	yes := fs.Bool("yes", false, "archive: do not ask")
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -52,7 +52,7 @@ func cmdProjects(args []string) error {
 	if len(pos) == 0 {
 		pos = []string{"list"}
 	}
-	usage := errors.New("usage: flotila projects [list] [-archived|-active] | archive PROJECT [-reason R] [-keep-backups] [-yes] | unarchive PROJECT | status PROJECT | create|edit|delete PROJECT")
+	usage := usagef("usage: flotila projects [list] [-archived|-active] | archive PROJECT [-reason R] [-keep-backups] [-yes] | unarchive PROJECT | status PROJECT | create|edit|delete PROJECT")
 	c, err := newClient()
 	if err != nil {
 		return err
@@ -77,8 +77,7 @@ func cmdProjects(args []string) error {
 			return err
 		}
 		if *asJSON {
-			os.Stdout.Write(b)
-			return nil
+			return printBody(b)
 		}
 		if err := json.Unmarshal(b, &ps); err != nil {
 			return err
@@ -135,8 +134,7 @@ func cmdProjects(args []string) error {
 				return err
 			}
 			if *asJSON {
-				os.Stdout.Write(b)
-				return nil
+				return printBody(b)
 			}
 			if err := json.Unmarshal(b, &view); err != nil {
 				return err
@@ -165,7 +163,7 @@ func cmdProjects(args []string) error {
 						inst += a.Instances
 					}
 				}
-				fmt.Printf("Archiving %s pauses %d app(s) (%d instance(s)), suspends %d cron entr(ies)\n", project, running, inst, pv.CronSuspended)
+				sayf("Archiving %s pauses %d app(s) (%d instance(s)), suspends %d cron entr(ies)\n", project, running, inst, pv.CronSuspended)
 				for _, d := range pv.Databases {
 					what := "stops"
 					if d.Backups && *keep {
@@ -173,9 +171,9 @@ func cmdProjects(args []string) error {
 					} else if d.Backups {
 						what = "stops after a final backup"
 					}
-					fmt.Printf("  database %s (%s) %s\n", strings.ReplaceAll(d.ID, "--", "/"), d.Kind, what)
+					sayf("  database %s (%s) %s\n", strings.ReplaceAll(d.ID, "--", "/"), d.Kind, what)
 				}
-				fmt.Println("and makes the project read-only until it is unarchived. Volumes and backups stay.")
+				say("and makes the project read-only until it is unarchived. Volumes and backups stay.")
 				if !confirmPrompt("Archive " + project + "?") {
 					return errors.New("not archived")
 				}
@@ -186,6 +184,9 @@ func cmdProjects(args []string) error {
 			if err := c.doJSON("POST", path, map[string]any{"reason": *reason, "keep_backups": *keep}, &out); err != nil {
 				return err
 			}
+			if *asJSON {
+				return c.printAnswer()
+			}
 			if out.Archived != nil {
 				printArchive(project, out.Archived)
 			}
@@ -194,10 +195,13 @@ func cmdProjects(args []string) error {
 			if err := c.doJSON("POST", "/api/projects/"+url.PathEscape(project)+"/unarchive", map[string]any{}, &view); err != nil {
 				return err
 			}
-			fmt.Printf("unarchived %s: databases started, then the apps the archive paused\n", project)
+			if *asJSON {
+				return c.printAnswer()
+			}
+			sayf("unarchived %s: databases started, then the apps the archive paused\n", project)
 			if view.Unarchived != nil {
 				for _, e := range view.Unarchived.Errors {
-					fmt.Println("  problem:", e)
+					say("  problem:", e)
 				}
 			}
 			return nil
@@ -229,7 +233,7 @@ func printArchive(project string, ar *cliArchive) {
 
 // confirmPrompt asks on the terminal; only "yes" is accepted.
 func confirmPrompt(q string) bool {
-	fmt.Print(q + " Only 'yes' is accepted: ")
+	fmt.Fprint(textOut(), q+" Only 'yes' is accepted: ")
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	return strings.TrimSpace(line) == "yes"
 }

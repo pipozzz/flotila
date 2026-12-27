@@ -35,7 +35,7 @@ func cmdOpen(args []string) error {
 	case 1:
 		*a.app = pos[0]
 	default:
-		return errors.New("open: one app")
+		return usagef("open: one app")
 	}
 	n := 0
 	for _, b := range []bool{*logs, *metrics, *deploys, *activity, *site} {
@@ -44,7 +44,7 @@ func cmdOpen(args []string) error {
 		}
 	}
 	if n > 1 {
-		return errors.New("open: one of -logs, -metrics, -deploys, -activity or -site")
+		return usagef("open: one of -logs, -metrics, -deploys, -activity or -site")
 	}
 	// A term that is not an app's ID (project/environment/name or
 	// p--e--n) is looked up with the API's search.
@@ -107,7 +107,7 @@ func cmdOpen(args []string) error {
 			tab = "activity"
 		}
 		if id == "" && (*logs || *metrics || *deploys || *activity) {
-			return errors.New("which app? flotila open APP (or -a, FLOTILA_APP)")
+			return usagef("which app? flotila open APP (or -a, FLOTILA_APP)")
 		}
 		u = uiURL(base, id, tab)
 	}

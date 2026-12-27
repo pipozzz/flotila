@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,7 +12,7 @@ import (
 // envRotateSchedule: flotila env rotate -schedule [-p PROJECT|-a APP]
 // lists what the project's secrets.auto_rotate rules rotate and when
 // (GET /api/projects/{p}/secret-rotations); never values.
-func envRotateSchedule(project, appArg string) error {
+func envRotateSchedule(project, appArg string, asJSON bool) error {
 	only := ""
 	if appArg != "" {
 		id, err := appArgs{app: &appArg}.appID()
@@ -31,7 +30,7 @@ func envRotateSchedule(project, appArg string) error {
 		}
 	}
 	if project == "" {
-		return errors.New("env rotate -schedule: which project? -p PROJECT (or -a APP)")
+		return usagef("env rotate -schedule: which project? -p PROJECT (or -a APP)")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -56,6 +55,9 @@ func envRotateSchedule(project, appArg string) error {
 	}
 	if err := c.getJSON("/api/projects/"+url.PathEscape(project)+"/secret-rotations", &out); err != nil {
 		return err
+	}
+	if asJSON {
+		return c.printAnswer()
 	}
 	if len(out.Rules) == 0 {
 		fmt.Printf("Project %s has no scheduled rotation (secrets.auto_rotate in the project's settings).\n", project)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -31,6 +30,7 @@ func appsScale(args []string) error {
 	size := a.fs.String("size", "", "size preset (flotila apps scale -list shows them)")
 	count := a.fs.Int("count", -1, "instances per service")
 	list := a.fs.Bool("list", false, "list the size presets the app's project is offered")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func appsScale(args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 {
-		return errors.New("usage: flotila apps scale [-a] APP [-s SERVICE] -size NAME [-count N] | -list")
+		return usagef("usage: flotila apps scale [-a] APP [-s SERVICE] -size NAME [-count N] | -list")
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -57,6 +57,9 @@ func appsScale(args []string) error {
 		return err
 	}
 	if *list {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "SIZE\tCPU\tMEMORY\tMEMORY MAX\tMONTHLY\tFITS QUOTA")
 		for _, p := range presets.Presets {
@@ -78,7 +81,7 @@ func appsScale(args []string) error {
 		return tw.Flush()
 	}
 	if *size == "" && *count < 0 {
-		return errors.New("give -size NAME and/or -count N (-list shows the sizes)")
+		return usagef("give -size NAME and/or -count N (-list shows the sizes)")
 	}
 	var spec struct {
 		App struct {
@@ -127,6 +130,9 @@ func appsScale(args []string) error {
 	out, _, err := c.do("PATCH", appPath(id), b)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	msg := deployedMsg(out)
 	fmt.Println(strings.ToUpper(msg[:1]) + msg[1:])

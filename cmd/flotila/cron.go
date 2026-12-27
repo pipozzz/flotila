@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -41,7 +40,7 @@ func cmdCron(args []string) error {
 	a := newAppFlags("cron", false)
 	n := a.fs.Int("n", 20, "runs: how many (at most 150)")
 	status := a.fs.String("status", "", "runs: only running, succeeded, failed or lost")
-	asJSON := a.fs.Bool("json", false, "runs: the API's answer as JSON")
+	asJSON := jsonFlag(a.fs)
 	withLog := a.fs.Bool("log", false, "runs: the last lines of each run's output")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
@@ -73,6 +72,9 @@ func cmdCron(args []string) error {
 		}
 		if err := c.getJSON(appPath(id, "/cron"), &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Println("no cron entries")
@@ -128,8 +130,7 @@ func cmdCron(args []string) error {
 			if err != nil {
 				return err
 			}
-			_, err = os.Stdout.Write(append(b, '\n'))
-			return err
+			return printBody(b)
 		}
 		var out struct {
 			Since time.Time `json:"since"`
@@ -182,8 +183,11 @@ func cmdCron(args []string) error {
 		if err := c.doJSON("POST", appPath(id, "/cron/", url.PathEscape(pos[1]), "/run"), nil, &out); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("started %s (evaluation %s); flotila cron -a %s runs %s\n", pos[1], out["eval_id"], *a.app, pos[1])
 		return nil
 	}
-	return errors.New("usage: flotila cron -a APP [runs NAME [-n N] [-status S] [-log] [-json] | run NAME]")
+	return usagef("usage: flotila cron -a APP [runs NAME [-n N] [-status S] [-log] [-json] | run NAME]")
 }

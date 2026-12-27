@@ -154,8 +154,8 @@ func oneLine(s string) string {
 func cmdAnnouncements(args []string) error {
 	fs := flag.NewFlagSet("announcements", flag.ContinueOnError)
 	all := fs.Bool("all", false, "also the dismissed ones (admins: every announcement, scheduled and ended too)")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	asJSON := jsonFlag(fs)
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	c, err := newClient()

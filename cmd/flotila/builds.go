@@ -44,7 +44,7 @@ func cmdBuilds(args []string) error {
 		return cmdBuildFindings(args[1:])
 	}
 	a := newAppFlags("builds", false)
-	asJSON := a.fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(a.fs)
 	n := a.fs.Int("n", 20, "how many builds to list")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
@@ -197,7 +197,7 @@ type secretScanResp struct {
 func cmdBuildFindings(args []string) error {
 	a := newAppFlags("builds findings", false)
 	all := a.fs.Bool("all", false, "also list findings on the ignore list")
-	asJSON := a.fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -50,7 +49,7 @@ var errorIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 func cmdErrors(args []string) error {
 	a := newAppFlags("errors", false)
 	status := a.fs.String("status", "open", "open, resolved, ignored or all")
-	asJSON := a.fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -61,16 +60,16 @@ func cmdErrors(args []string) error {
 	case 1:
 		switch pos[0] {
 		case "show", "resolve", "ignore", "reopen":
-			return fmt.Errorf("errors %s: which group? flotila errors %s ID (flotila errors lists them)", pos[0], pos[0])
+			return usagef("errors %s: which group? flotila errors %s ID (flotila errors lists them)", pos[0], pos[0])
 		}
 		*a.app = pos[0]
 	case 2:
 		action, group = pos[0], pos[1]
 		if !errorIDRe.MatchString(group) {
-			return fmt.Errorf("errors: %q is not a group ID (16 hex digits, see flotila errors)", group)
+			return usagef("errors: %q is not a group ID (16 hex digits, see flotila errors)", group)
 		}
 	default:
-		return errors.New(errorsUsage)
+		return usagef(errorsUsage)
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -108,10 +107,13 @@ func cmdErrors(args []string) error {
 		if err := c.doJSON("POST", appPath(id, "/errors/"+group), map[string]string{"action": action}, &g); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("%s: %s\n", g.ID, g.Status)
 		return nil
 	}
-	return errors.New(errorsUsage)
+	return usagef(errorsUsage)
 }
 
 // spark draws counts as a line of block characters (the last 24 values).

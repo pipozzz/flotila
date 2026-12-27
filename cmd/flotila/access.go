@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -49,6 +48,7 @@ func cmdAccess(args []string) error {
 	reason := fs.String("reason", "", "why (request)")
 	breakGlass := fs.Bool("break-glass", false, "approve it yourself where the project allows it; notified (request)")
 	note := fs.String("m", "", "a note for approve or reject")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -64,6 +64,11 @@ func cmdAccess(args []string) error {
 		}
 		if err := c.getJSON("/api/access", &out); err != nil {
 			return err
+		}
+		if *asJSON {
+			return printFiltered(c.last, "requests", func(r map[string]any) bool {
+				return *all || r["state"] == "pending" || r["state"] == "approved"
+			})
 		}
 		n := 0
 		for _, a := range out.Requests {
@@ -100,13 +105,16 @@ func cmdAccess(args []string) error {
 		return nil
 	case len(pos) == 1 && pos[0] == "request":
 		if *project == "" || strings.TrimSpace(*reason) == "" {
-			return errors.New("access request: -p PROJECT and -reason are needed")
+			return usagef("access request: -p PROJECT and -reason are needed")
 		}
 		hours := int((*dur + time.Hour - 1) / time.Hour)
 		var a cliAccess
 		if err := c.doJSON("POST", "/api/access", map[string]any{"project": *project, "role": *role, "hours": hours,
 			"reason": *reason, "break_glass": *breakGlass}, &a); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if a.State == "approved" {
 			fmt.Printf("%s: %s in %s until %s (break glass: notified)\n", a.ID, a.Role, a.Project, a.Until.Local().Format("2006-01-02 15:04"))
@@ -119,6 +127,9 @@ func cmdAccess(args []string) error {
 		if err := c.doJSON("POST", "/api/access/"+url.PathEscape(pos[1])+"/"+pos[0], map[string]any{"note": *note}, &a); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		if a.Kind == "session" {
 			fmt.Printf("%s: %s: sessions in %s: %s\n", a.ID, a.User, a.Target, a.State)
 		} else {
@@ -126,7 +137,7 @@ func cmdAccess(args []string) error {
 		}
 		return nil
 	}
-	return errors.New("access: want nothing (list), request, review, or approve|reject|revoke|cancel ID")
+	return usagef("access: want nothing (list), request, review, or approve|reject|revoke|cancel ID")
 }
 
 type cliAccessRow struct {
@@ -156,6 +167,7 @@ func cmdAccessReview(args []string) error {
 	only := fs.String("flag", "", "only rows with this flag (admin, unused_90d, never_expires, no_2fa, broad, disabled, sso_managed, expired)")
 	attest := fs.Bool("attest", false, "mark the project's access as reviewed")
 	note := fs.String("m", "", "a note for -attest")
+	asJSON := jsonFlag(fs)
 	if _, err := parseInterleaved(fs, args); err != nil {
 		return err
 	}
@@ -165,7 +177,7 @@ func cmdAccessReview(args []string) error {
 		}
 	}
 	if *project == "" {
-		return errors.New("access review: -p PROJECT is needed (or run it in a linked directory)")
+		return usagef("access review: -p PROJECT is needed (or run it in a linked directory)")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -178,6 +190,9 @@ func cmdAccessReview(args []string) error {
 		}
 		if err := c.doJSON("POST", base+"/attest", map[string]any{"note": *note}, &out); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Printf("%s: marked as reviewed by %s at %s\n", *project, out.LastReview.By, out.LastReview.At.Local().Format("2006-01-02 15:04"))
 		return nil
@@ -199,6 +214,12 @@ func cmdAccessReview(args []string) error {
 	}
 	if err := c.getJSON(base, &rev); err != nil {
 		return err
+	}
+	if *asJSON {
+		return printFiltered(c.last, "rows", func(r map[string]any) bool {
+			flags, _ := r["flags"].([]any)
+			return *only == "" || slices.Contains(flags, any(*only))
+		})
 	}
 	last := "never reviewed"
 	if rev.LastReview != nil {
