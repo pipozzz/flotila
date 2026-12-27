@@ -2603,6 +2603,15 @@ items added/removed, env keys by name, never values); a deployer's own text
 record, empty = generated again; Release notes in an expanded row of the
 Deploys tab; `server/releasenotes.go`, `store/releasenotes.go`,
 `ReleaseNotes.svelte`, docs/guide/concepts.md#release-notes).
+CLI records (#904: `flotila apps|addon|projects list|create|edit|delete`,
+no server code: the record's entry of `GET .../export?format=json` as YAML
+in `$EDITOR` (0600 temp file, env values null), saved as a plan + apply of
+a file naming only it, a plan touching anything else refused, `If-Match`
+with the plan's ETag, the export re-read after the plan to catch changes
+made meanwhile, reopened with the error on top; fields taken out that the
+server would keep are sent cleared (`clearedValues`); a project through its
+PUT; `addon create -link`; `cmd/flotila/records.go`,
+docs/guide/cli.md#create-edit-and-delete).
 
 What is planned next: the open GitHub issues.
 

@@ -35,6 +35,9 @@ type cliArchive struct {
 // PROJECT [-reason R] [-keep-backups] [-yes] | unarchive PROJECT | status
 // PROJECT.
 func cmdProjects(args []string) error {
+	if ok, err := recordCmd("project", args); ok {
+		return err
+	}
 	fs := flag.NewFlagSet("projects", flag.ContinueOnError)
 	archived := fs.Bool("archived", false, "list: archived projects only")
 	active := fs.Bool("active", false, "list: projects that are not archived")
@@ -49,7 +52,7 @@ func cmdProjects(args []string) error {
 	if len(pos) == 0 {
 		pos = []string{"list"}
 	}
-	usage := errors.New("usage: flotila projects [list] [-archived|-active] | archive PROJECT [-reason R] [-keep-backups] [-yes] | unarchive PROJECT | status PROJECT")
+	usage := errors.New("usage: flotila projects [list] [-archived|-active] | archive PROJECT [-reason R] [-keep-backups] [-yes] | unarchive PROJECT | status PROJECT | create|edit|delete PROJECT")
 	c, err := newClient()
 	if err != nil {
 		return err
