@@ -36,6 +36,7 @@ type fake struct {
 	logsEnded chan struct{}
 	deployErr error
 	needs     bool
+	back      RollbackTo
 	calls     []string
 }
 
@@ -104,9 +105,13 @@ func (f *fake) Deploy(_ context.Context, id string, build bool, reason string, s
 	defer f.mu.Unlock()
 	return "version 12 is live", f.deployErr
 }
-func (f *fake) RollbackTarget(context.Context, string) (string, error) { return "b41", nil }
-func (f *fake) Rollback(_ context.Context, id, build, reason string, say func(string)) (string, error) {
-	f.call("rollback %s %s", id, build)
+func (f *fake) RollbackTarget(context.Context, string) (RollbackTo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.back, nil
+}
+func (f *fake) Rollback(_ context.Context, id string, to RollbackTo, reason string, say func(string)) (string, error) {
+	f.call("rollback %s %s", id, to)
 	return "version 13 is live", nil
 }
 func (f *fake) ShellNeedsReason(context.Context, Target) (bool, error) { return f.needs, nil }
@@ -129,6 +134,7 @@ func newFake() *fake {
 	worker := app("shop", "production", "web", "worker", "running", 1, 2, 15, 90)
 	worker.Restarts = 4
 	return &fake{
+		back: RollbackTo{Build: "b41"},
 		usage: Usage{Rows: []UsageRow{db, app("shop", "production", "web", "web", "running", 2, 2, 120, 300), worker,
 			app("shop", "production", "api", "web", "running", 1, 1, 60, 128), app("shop", "staging", "web", "web", "paused", 0, 0, 0, 0),
 			app("blog", "production", "ghost", "web", "running", 0, 1, 0, 0)}},
@@ -422,15 +428,21 @@ func TestActionKeepsItsTarget(t *testing.T) {
 		t.Fatalf("an action on a row nobody selected:\n%s", d.frame())
 	}
 	d.keys("<down>r")
-	d.sees("Roll back shop/production/webshop to build b41?")
+	d.sees("Roll back shop/production/webshop to build b41? Other settings stay.")
 	d.keys("n")
 	d.keys("r")
-	d.sees("to build b41?")
+	d.sees("to build b41? Other settings stay.")
 	d.keys("y")
 	d.sees("version 13 is live")
-	if !f.called("rollback shop--production--webshop b41") {
+	if !f.called("rollback shop--production--webshop build b41") {
 		t.Fatalf("calls %v", f.calls)
 	}
+	// An app that runs an image: the question names it.
+	f.set(func() { f.back = RollbackTo{Image: "ghcr.io/acme/web:1.4", Deploy: 7} })
+	d.keys("r")
+	d.sees("Roll back shop/production/webshop to ghcr.io/acme/web:1.4 (deploy #7)?")
+	d.keys("y")
+	d.until("the rollback", func() bool { return f.called("rollback shop--production--webshop ghcr.io/acme/web:1.4 (deploy #7)") })
 }
 
 func TestRefusals(t *testing.T) {

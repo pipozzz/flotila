@@ -1,7 +1,7 @@
 package main
 
-// Developer commands: login, apps, status, logs, exec, env, deploy,
-// rollback and release, all through the API with an API token.
+// Developer commands: login, apps, status, logs, exec, env, deploy and
+// release, all through the API with an API token.
 
 import (
 	"bufio"
@@ -1865,67 +1865,6 @@ func cmdCanary(args []string) error {
 		}
 		fmt.Println()
 	}
-	return nil
-}
-
-// previousBuild: the newest successful build older than the one running.
-func (c *client) previousBuild(id string) (string, error) {
-	var app struct {
-		App struct {
-			Image string `json:"image"`
-		} `json:"app"`
-	}
-	if err := c.getJSON(appPath(id), &app); err != nil {
-		return "", err
-	}
-	var bs []struct {
-		ID, Status, Image string
-	}
-	if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
-		return "", err
-	}
-	seen := false
-	for _, b := range bs { // newest first
-		if b.Image == app.App.Image {
-			seen = true
-			continue
-		}
-		if seen && b.Status == "succeeded" {
-			return b.ID, nil
-		}
-	}
-	return "", errors.New("no earlier successful build (rollback works for git apps; image apps: deploy -image)")
-}
-
-func cmdRollback(args []string) error {
-	a := newAppFlags("rollback", false)
-	asJSON := jsonFlag(a.fs)
-	pos, err := parseInterleaved(a.fs, args)
-	if err != nil {
-		return err
-	}
-	id, err := a.appID()
-	if err != nil {
-		return err
-	}
-	c, err := newClient()
-	if err != nil {
-		return err
-	}
-	target := ""
-	if len(pos) > 0 {
-		target = pos[0]
-	} else if target, err = c.previousBuild(id); err != nil {
-		return err
-	}
-	out, _, err := c.do("POST", appPath(id, "/builds/"+url.PathEscape(target)+"/deploy"), nil)
-	if err != nil {
-		return err
-	}
-	if *asJSON {
-		return c.printAnswer()
-	}
-	fmt.Printf("Rolling back to build %s: %s\n", target, deployedMsg(out))
 	return nil
 }
 

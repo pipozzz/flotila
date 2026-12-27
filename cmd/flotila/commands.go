@@ -375,11 +375,13 @@ flotila promote -p shop staging production web`,
 		flags: "p=project resources env=keys|values no-image dry-run json", args: []string{"env", "env", "app..."},
 	},
 	"rollback": {
-		line:  "deploy the previous build, or a given one",
+		line:  "go back to the previous build or image",
 		usage: "[-a APP] [BUILD] [-json]",
-		about: "Without BUILD: the newest successful build before the running one\n(flotila builds lists them).",
+		about: `A git app deploys its newest successful build before the running one, or BUILD
+(flotila builds lists them). An app that runs an image goes back to the image
+of its newest earlier deploy with another one; other settings stay.`,
 		examples: `flotila rollback -a shop/production/web
-flotila rollback -a shop/production/web 20261210-141501-ab12`,
+flotila rollback -a shop/production/api 20261210-141501-ab12`,
 		flags: "a=app json", args: []string{""},
 	},
 	"builds": {

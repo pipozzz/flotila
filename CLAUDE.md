@@ -2626,6 +2626,9 @@ command needs its `line`, `usage`, flags and a place in `helpGroups`; flag
 descriptions come from the command's own FlagSet, asked for with -h; a mistake
 returns `usagef`/`errArgs` and `cli` adds the usage line; `cmd/flotila/help.go`,
 docs/guide/cli.md#help).
+CLI rollback (#919: `client.rollbackTarget` for `flotila rollback` and the
+terminal UI: a git app's previous build, else the image of the newest earlier
+deploy with another one as a PATCH of `image`; `cmd/flotila/rollback.go`).
 Terminal UI (#907: `flotila ui [-p] [-e]`, Bubble Tea v2 in
 `internal/tui`: a model over the small `tui.Client`, implemented on the
 CLI's client in `cmd/flotila/ui.go` (`client.ctx` ends its requests and

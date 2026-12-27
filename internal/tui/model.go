@@ -865,14 +865,14 @@ func (m *Model) askDeploy(t Target) tea.Cmd {
 }
 
 func (m *Model) askRollback(t Target) tea.Cmd {
-	return m.asking(t, "Roll back "+t.Name+": looking for the previous build…", func(ctx context.Context) askMsg {
-		build, err := m.c.RollbackTarget(ctx, t.ID)
+	return m.asking(t, "Roll back "+t.Name+": looking for the previous version…", func(ctx context.Context) askMsg {
+		to, err := m.c.RollbackTarget(ctx, t.ID)
 		if err != nil {
 			return askMsg{err: err}
 		}
-		return askMsg{text: "Roll back " + t.Name + " to build " + build + "?", yes: func(string) tea.Cmd {
+		return askMsg{text: "Roll back " + t.Name + " to " + to.String() + "? Other settings stay.", yes: func(string) tea.Cmd {
 			return m.start(t, "rolling back", func(ctx context.Context, reason string, say func(string)) (string, error) {
-				return m.c.Rollback(ctx, t.ID, build, reason, say)
+				return m.c.Rollback(ctx, t.ID, to, reason, say)
 			}, "")
 		}}
 	})

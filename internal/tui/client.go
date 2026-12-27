@@ -6,6 +6,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -27,17 +28,34 @@ type Client interface {
 	// it ends or ctx does; each is called for one line at a time.
 	Logs(ctx context.Context, t Target, instance string, each func(line string)) error
 	// Deploy builds a git app or redeploys any other, and Rollback deploys
-	// an earlier build; both follow it to the end, saying where it is, and
+	// what RollbackTarget found; both follow it to the end, saying where it is, and
 	// return the result.
 	Deploy(ctx context.Context, id string, build bool, reason string, say func(string)) (string, error)
-	RollbackTarget(ctx context.Context, id string) (build string, err error)
-	Rollback(ctx context.Context, id, build, reason string, say func(string)) (string, error)
+	RollbackTarget(ctx context.Context, id string) (RollbackTo, error)
+	Rollback(ctx context.Context, id string, to RollbackTo, reason string, say func(string)) (string, error)
 	// ShellNeedsReason: whether a shell there needs a reason first.
 	ShellNeedsReason(ctx context.Context, t Target) (bool, error)
 	// Shell has the terminal to itself until the session ends.
 	Shell(ctx context.Context, t Target, instance, reason string) error
 	// Open shows the record in the browser and returns its URL.
 	Open(t Target) (string, error)
+}
+
+// RollbackTo is what a rollback deploys: a build of a git app, or the image
+// of an earlier deploy (its number).
+type RollbackTo struct {
+	Build, Image string
+	Deploy       int
+}
+
+func (r RollbackTo) String() string {
+	switch {
+	case r.Build == "":
+		return fmt.Sprintf("%s (deploy #%d)", r.Image, r.Deploy)
+	case r.Image != "":
+		return "build " + r.Build + " (" + r.Image + ")"
+	}
+	return "build " + r.Build
 }
 
 // Error is an answer of the server that is not a success; 202 is a change
