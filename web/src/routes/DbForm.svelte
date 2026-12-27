@@ -509,7 +509,7 @@
     {/if}
     {#if backupOn}
       <div class="mt-5 grid gap-5 sm:grid-cols-2">
-        <Field label="Schedule" id="d-sch" error={err('schedule')} hint="Cron expression, server time.">
+        <Field label="Schedule" id="d-sch" error={err('schedule')} hint="Cron expression in UTC.">
           <input id="d-sch" class="input mono" bind:value={schedule} aria-invalid={!!err('schedule')} />
           <div class="mt-2 flex flex-wrap gap-1.5">
             {#each schedules as sc}<button type="button" class="chip hover:text-ink {schedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (schedule = sc.cron)}>{sc.label}</button>{/each}
@@ -526,7 +526,7 @@
       </div>
       {#if drillOn}
         <div class="mt-5 grid gap-5 sm:grid-cols-2">
-          <Field label="Drill schedule" id="d-drill" error={err('drill')} hint="Cron expression, server time. After the backup it tests.">
+          <Field label="Drill schedule" id="d-drill" error={err('drill')} hint="Cron expression in UTC. After the backup it tests.">
             <input id="d-drill" class="input mono" bind:value={drillSchedule} aria-invalid={!!err('drill')} />
             <div class="mt-2 flex flex-wrap gap-1.5">
               {#each [{ label: 'Weekly (Sunday 5:00)', cron: '0 5 * * 0' }, { label: 'Daily at 5:00', cron: '0 5 * * *' }] as sc}<button type="button" class="chip hover:text-ink {drillSchedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (drillSchedule = sc.cron)}>{sc.label}</button>{/each}

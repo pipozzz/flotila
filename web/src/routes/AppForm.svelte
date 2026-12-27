@@ -2914,7 +2914,7 @@
               </Field>
             </div>
             {/if}
-            <Field label="Schedule" id="f-bsch" hint="Cron expression, server time.">
+            <Field label="Schedule" id="f-bsch" hint="Cron expression in UTC.">
               <input id="f-bsch" class="input mono" bind:value={backup.schedule} placeholder="0 3 * * *" />
               <div class="mt-2 flex flex-wrap gap-1.5">
                 {#each schedules as sc}<button type="button" class="chip hover:text-ink {backup.schedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (backup.schedule = sc.cron)}>{sc.label}</button>{/each}

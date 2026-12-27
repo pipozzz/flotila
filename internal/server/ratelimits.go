@@ -176,7 +176,7 @@ func (l *rateLimiter) refused(cred, class string) bool {
 func (l *rateLimiter) recentRefusals() []rateRefusal {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := slices.Clone(l.recent)
+	out := append([]rateRefusal{}, l.recent...) // [] in JSON, never null
 	slices.Reverse(out)
 	return out
 }

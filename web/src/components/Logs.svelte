@@ -6,20 +6,25 @@
   import Icon from './Icon.svelte'
   import LogLine from './LogLine.svelte'
   import LogViewOptions from './LogViewOptions.svelte'
+  import { instanceHealth } from '../lib/format.js'
   import { api, streamLines } from '../lib/api.js'
   import { parseLine, inherit, atLeast, matches, loadView } from '../lib/logline.js'
 
   let { kind, id, allocs = [] } = $props()
   const running = $derived(allocs.filter((a) => a.status === 'running'))
+  // What crashed can be read too: the newest failed instances (the API lists
+  // the newest first), or without any running one whatever stopped last.
+  const ended = $derived((running.length ? allocs.filter((a) => a.status === 'failed') : allocs.filter((a) => a.status !== 'running')).slice(0, 5))
+  const choices = $derived([...running, ...ended])
   let alloc = $state('')
   // Pick the first instance, and move on when the chosen one goes away (redeploy).
   $effect(() => {
-    if (alloc === '*' ? running.length < 2 : !running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? ''
+    if (alloc === '*' ? running.length < 2 : !choices.some((a) => a.id === alloc)) alloc = choices[0]?.id ?? ''
   })
   // The task: the app's own, or a sidecar, init or post_stop task of the
   // instance's service (the status' tasks).
   let task = $state('app')
-  const tasks = $derived([...new Set((alloc === '*' ? running : running.filter((a) => a.id === alloc)).flatMap((a) => Object.keys(a.tasks ?? {})))].sort())
+  const tasks = $derived([...new Set((alloc === '*' ? running : choices.filter((a) => a.id === alloc)).flatMap((a) => Object.keys(a.tasks ?? {})))].sort())
   $effect(() => { if (task !== 'app' && !tasks.includes(task)) task = 'app' })
 
   let lines = $state.raw([]) // parsed lines (not deep state: thousands of objects)
@@ -38,8 +43,11 @@
   let errMsg = $state('')
   // "*" streams every running instance at once, each line prefixed with its id.
   const targets = $derived(alloc === '*' ? running.filter((a) => task === 'app' || a.tasks?.[task]).map((a) => a.id).join(',') : alloc)
+  // An instance that ended writes nothing more. (A derived value: the
+  // stream starts again only when it changes, not at every poll.)
+  const live = $derived(alloc === '*' || running.some((a) => a.id === alloc))
   $effect(() => {
-    const ids = targets ? targets.split(',') : [], f = follow, t = task
+    const ids = targets ? targets.split(',') : [], f = follow && live, t = task
     if (!ids.length) return
     ctl?.abort()
     ctl = new AbortController()
@@ -87,7 +95,8 @@
     <select id="lg-alloc" bind:value={alloc} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
       {#if running.length > 1}<option value="*">All instances</option>{/if}
       {#each running as a (a.id)}<option value={a.id}>{a.service} · {a.id} · {a.node}</option>{/each}
-      {#if !running.length}<option value="">no running instance</option>{/if}
+      {#each ended as a (a.id)}<option value={a.id}>{a.service} · {a.id} · {a.node} · {instanceHealth(a)}</option>{/each}
+      {#if !choices.length}<option value="">no instance</option>{/if}
     </select>
     {#if tasks.length}
       <label class="sr-only" for="lg-task">Task</label>
@@ -116,11 +125,11 @@
         {#snippet meta()}{#if l.alloc}<span class="shrink-0 text-[#8b96a8]" title="Instance">[{l.alloc}]</span>{/if}{/snippet}
       </LogLine>
     {:else}
-      <p class="px-4 py-6 text-[#848fa0]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter || minLevel ? 'No line matches the filter.' : 'No output from this instance yet.'}</p>
+      <p class="px-4 py-6 text-[#848fa0]">{state === 'streaming' ? 'Waiting for logs…' : state === 'error' ? `Could not load logs${errMsg ? `: ${errMsg}` : '.'}` : filter || minLevel ? 'No line matches the filter.' : live ? 'No output from this instance yet.' : alloc ? 'This instance wrote nothing.' : 'No instance to read from.'}</p>
     {/each}
   </div>
   <div class="flex items-center gap-2 border-t border-line px-3 py-1.5 text-[11.5px] text-faint">
-    {#if state === 'streaming' && follow}<span class="relative flex size-1.5"><span class="animate-ping-soft absolute inset-0 rounded-full bg-ok"></span><span class="relative size-1.5 rounded-full bg-ok"></span></span>live{:else}{state === 'error' ? 'error' : 'paused'}{/if}
+    {#if state === 'streaming' && follow && live}<span class="relative flex size-1.5"><span class="animate-ping-soft absolute inset-0 rounded-full bg-ok"></span><span class="relative size-1.5 rounded-full bg-ok"></span></span>live{:else}{state === 'error' ? 'error' : 'paused'}{/if}
     <span class="ml-auto tabular-nums">{shown.length} lines</span>
   </div>
 </div>

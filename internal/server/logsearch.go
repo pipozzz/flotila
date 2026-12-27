@@ -43,7 +43,7 @@ func (s *Server) logStore() (string, error) {
 		return "", err
 	}
 	if len(regs) == 0 {
-		return "", errors.New("central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)")
+		return "", errors.New("central logs are not running (Components → Central logs)")
 	}
 	return net.JoinHostPort(regs[0].Address, strconv.Itoa(regs[0].Port)), nil
 }

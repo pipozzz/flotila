@@ -351,7 +351,8 @@ PostgreSQL 17.x on x86_64-pc-linux-musl, compiled by gcc ...
 ```
 
 That is your app, on its own certificate, talking to its own database.
-The **Logs** tab streams the instances' output and **Shell** opens a
+The **Logs** tab streams the instances' output (also what a crashed one
+wrote last) and **Shell** opens a
 terminal inside one.
 
 ::: info Something went wrong?

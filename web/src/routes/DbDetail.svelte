@@ -53,7 +53,7 @@
   import { linkToApps, linkSummary, validEnv } from '../lib/dblinks.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
-  import { credFields, dbHealth, dbKind, dbNoun, splitId, redisLike } from '../lib/format.js'
+  import { credFields, instanceHealth, dbHealth, dbKind, dbNoun, splitId, redisLike } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import ActionMenu from '../components/ActionMenu.svelte'
   import ShowAsCode from '../components/ShowAsCode.svelte'
@@ -309,7 +309,7 @@
   <div class="mt-6">
     {#if tab === 'logs'}
       {@const sid = splitId(id)}
-      <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
+      <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances, and what the last failed ones wrote. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
       <Logs kind="addons" {id} {allocs} />
     {:else if tab === 'shell' && can.admin(id)}
       <Shell kind="addons" {id} {allocs} />
@@ -386,7 +386,7 @@
                   <tr>
                     <td class="mono px-5 py-2">{a.id}{#if detail?.addon?.replicas || detail?.addon?.pooler}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
                     <td class="mono px-5 py-2 text-muted">{a.node}</td>
-                    <td class="px-5 py-2"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} /></td>
+                    <td class="px-5 py-2"><Health health={instanceHealth(a)} /></td>
                     <td class="mono px-5 py-2 text-muted">v{a.version}</td>
                   </tr>
                 {/each}

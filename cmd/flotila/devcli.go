@@ -731,10 +731,16 @@ func cmdLogs(args []string) error {
 		}
 	}
 	if len(running) == 0 {
-		if *task != "" {
-			return fmt.Errorf("no running instance with a task %s", *task)
+		// Nothing runs: what the newest instance wrote before it ended.
+		i := slices.IndexFunc(ins, func(in instance) bool { return in.hasTask(*task) })
+		if i < 0 {
+			if *task != "" {
+				return fmt.Errorf("no instance with a task %s", *task)
+			}
+			return errors.New("no instance")
 		}
-		return errors.New("no running instance")
+		running = ins[i : i+1]
+		fmt.Fprintf(os.Stderr, "No instance runs; the last output of %s (%s):\n", running[0].ID, running[0].Status)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

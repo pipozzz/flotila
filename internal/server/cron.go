@@ -274,12 +274,13 @@ func exitCode(ts *api.TaskState) *int {
 
 // taskError is the last event of a failed task that says why.
 func taskError(ts *api.TaskState) string {
+	// The exit first: what follows it ("Policy allows no restarts") says
+	// only that Nomad left it at that.
+	if c := exitCode(ts); c != nil && *c != 0 {
+		return fmt.Sprintf("exit code %d", *c)
+	}
 	for i := len(ts.Events) - 1; i >= 0; i-- {
-		e := ts.Events[i]
-		switch {
-		case e.Type == api.TaskTerminated:
-			return fmt.Sprintf("exit code %d", e.ExitCode)
-		case e.DisplayMessage != "" && e.FailsTask:
+		if e := ts.Events[i]; e.DisplayMessage != "" && e.FailsTask {
 			return e.DisplayMessage
 		}
 	}

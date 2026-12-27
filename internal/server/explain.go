@@ -378,7 +378,7 @@ func crashFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 			case 137:
 				e.Hint = "killed (SIGKILL): usually memory, or a stop that took too long"
 			default:
-				e.Hint = "the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)"
+				e.Hint = "the app stopped by itself: its last log lines usually say why (a missing env variable, a database it cannot reach)"
 			}
 			if task != app.MainTask && ev.ExitCode != 137 {
 				e.Hint = "an init task must exit 0 before the app starts and a sidecar must keep running: the log lines below are the task's own; check its image, command and env"

@@ -696,7 +696,8 @@ GET    /api/usage?project=&environment=  live usage (viewer; projects the caller
                                  memory_reserved_mb,memory_max_mb,restarts}],"metrics_error"};
                                  one row per app service and per database, used = summed over
                                  the running instances from the metrics (cpu/memory_mb absent
-                                 without them), restarts of the current instances; `flotila top`
+                                 without them), restarts of the current instances,
+                                 status "degraded" or "down" with too few running; `flotila top`
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
                                  kind:edge|app|addon|external,name,status,services,detail}],
                                  "edges":[{from,to,kind:route|link|reference|trace,labels,service,

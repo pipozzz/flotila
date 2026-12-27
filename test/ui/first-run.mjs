@@ -148,6 +148,7 @@ const origin = new URL(base).origin
 // logs or tracing (503).
 const expected = (method, path, status) =>
   (status === 401 && /^\/api\/me$/.test(path) && !signedIn) ||
+  (status === 404 && /\/template-update$/.test(path)) || // the mock keeps no template record
   (status === 503 && /^\/api\/(logs|traces)(\/|$|\?)/.test(path))
 let signedIn = false
 const apiCalls = []
@@ -554,7 +555,7 @@ try {
   await step('Create a postgres database with backups and drills, linked to the app', async () => {
     await click('production')
     await click('More actions')
-    await click('New database')
+    await click('New add-on')
     await click('PostgreSQL')
     await fill('Name', names.db)
     if (!(await page(`__fr.find('Back up').el?.getAttribute('aria-checked') === 'true'`))) await click('Back up')
@@ -574,7 +575,7 @@ try {
     await see('DATABASE_URL')
     await click('More actions')
     await click('Edit settings')
-    await click('New database')
+    await click('New add-on')
     await pick('Engine', 'Redis')
     await fill('Database name', 'cache')
     await click('Save and deploy')

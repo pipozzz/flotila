@@ -177,6 +177,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 				row.MemoryMaxMB = row.Desired * (sv.GroupMemoryMB() - sv.MemoryMB + sv.MemoryMaxMB)
 			}
 			fill(&row, sv.Name)
+			row.judge()
 			out.Rows = append(out.Rows, row)
 		}
 	}
@@ -222,6 +223,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 		if used != nil && row.CPU == nil {
 			row.CPU, row.MemoryMB = new(int), new(int)
 		}
+		row.judge()
 		out.Rows = append(out.Rows, row)
 	}
 	sort.SliceStable(out.Rows, func(i, j int) bool {
@@ -275,4 +277,16 @@ func (s *Server) groupsRunning(ctx context.Context, project string, allocs map[s
 		}
 	}
 	return out, nil
+}
+
+// judge names a service whose job runs with too few instances: Nomad calls
+// a job "running" also while every instance of it crashes.
+func (r *usageRow) judge() {
+	switch {
+	case r.Status != "running" || r.Running >= r.Desired:
+	case r.Running == 0:
+		r.Status = "down"
+	default:
+		r.Status = "degraded"
+	}
 }

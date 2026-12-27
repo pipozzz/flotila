@@ -13,6 +13,36 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-27
+
+Every page of the UI was walked in a browser against a live cluster with a
+crashing app. This release fixes what that showed (#942).
+
+### Breaking / action needed
+
+- `GET /api/usage` and `flotila top` report a service with too few running
+  instances as `degraded` or `down`; before, its status stayed `running`. A
+  script that compares the status with `running` now sees the problem.
+
+### Added
+
+- The Logs tab offers failed instances too, and `flotila logs` prints the last
+  output of the newest instance when none runs, so an app that crashes at the
+  start can be read without central logs.
+
+### Fixed
+
+- About 130 missing spaces in the UI's texts ("3 min agoby root").
+- The Users page's rate limits card broke on a cluster that had refused no
+  request yet.
+- A failed instance is shown as *Failed*, not *Stopped*. Diagnose no longer
+  says that health checks pass when no instance runs.
+- A failed cron run shows its exit code instead of "Policy allows no restarts".
+- A value of the wrong type in a file or request is explained:
+  `services[0].command: want a list like ["npm", "start"], got text`.
+- Pages that need a component which is not installed name it and link to the
+  Components page. The backup schedule fields say that times are in UTC.
+
 ## [0.71.0] - 2026-12-27
 
 Databases made from the command line are backed up like those made in the UI,

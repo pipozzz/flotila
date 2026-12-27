@@ -162,6 +162,7 @@ export FLOTILA_APP=shop/production/web
 
 flotila status                             # instances: service, state, health, version, node
 flotila logs -f                            # every running instance, prefixed
+flotila logs                               # nothing runs: the last output of the newest instance
 flotila logs -s worker -n 65536            # one service, the last 64 KiB
 flotila exec                               # a shell in the first running instance
 flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from status)

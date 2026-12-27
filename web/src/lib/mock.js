@@ -2662,7 +2662,7 @@ function explainMock(id, version) {
     logs: ['Loading plausible..', 'Waiting for ClickHouse at plausible-events:8123'] }
   if (id !== 'analytics--production--plausible' || (version !== null && version !== '3')) return { version: +(version ?? 1), status: 'successful' }
   return { version: 3, status: 'failed', kind: 'crash', service: 'plausible', reason: 'service plausible exited with code 1 (restarted 3 times)',
-    hint: 'the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)',
+    hint: 'the app stopped by itself: its last log lines usually say why (a missing env variable, a database it cannot reach)',
     logs: ['Loading plausible..', 'Starting dependencies..', '** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', '    (plausible 3.0.1) config/runtime.exs:58: (file)', '    (elixir 1.17.3) lib/config.ex:296: Config.__eval__!/3'] }
 }
 // Traffic from the edge's access log: made up per app from its id, the
@@ -5959,7 +5959,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (ap?.archived) fail(423, `project ${ap.name} is archived since ${ap.archived.at.slice(0, 16).replace('T', ' ')} UTC: it is read-only until an admin unarchives it`, { code: 'archived', project: ap.name })
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/(archive|unarchive)$/))) return archiveMock(method, decodeURIComponent(m[1]), m[2], body)
-  if (freshMock && (p === '/api/logs' || p === '/api/logs/tail')) fail(503, 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)')
+  if (freshMock && (p === '/api/logs' || p === '/api/logs/tail')) fail(503, 'central logs are not running (Components → Central logs)')
   if (freshMock && p.startsWith('/api/traces')) fail(503, 'tracing is not running (job flotila-traces; install it on the Components page)')
   if (p === '/api/login') {
     if (totp.enabled && !body?.code) fail(401, 'enter the code from your authenticator app', { error: 'enter the code from your authenticator app', totp_required: true, ...(passkeys.length ? { passkey: { state: 'demo', options: { challenge: 'AAAA', allowCredentials: [] } } } : {}) })
@@ -7467,7 +7467,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
   }
   // ---- central logs ----
-  if (p === '/api/logs/status') return freshMock ? { available: false, reason: 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)' } : { available: true }
+  if (p === '/api/logs/status') return freshMock ? { available: false, reason: 'central logs are not running (Components → Central logs)' } : { available: true }
   if (p.startsWith('/api/logs/searches')) { const r = logSearchesMock(method, p, url, body); if (r !== undefined) return r }
   if (p === '/api/logs') return searchLogsMock(url.searchParams)
   if (p === '/api/logs/tail') return tailLogsMock(url.searchParams, signal)

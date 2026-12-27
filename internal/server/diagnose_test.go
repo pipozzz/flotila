@@ -132,6 +132,11 @@ func TestJudgeHealth(t *testing.T) {
 	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now); c.Status != "warn" || !strings.Contains(c.Finding, "restarted 1 time") {
 		t.Fatalf("check_restart: %+v", c)
 	}
+	al = running("web", 5, nil)
+	al.ClientStatus = "failed"
+	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now); c.Status != "unknown" || !strings.Contains(c.Finding, "no instance runs") {
+		t.Fatalf("nothing runs: %+v", c)
+	}
 	if c := judgeHealth(a, job, []*api.AllocationListStub{running("web", 5, ptrB(true))}, now); c.Status != "ok" {
 		t.Fatalf("ok: %+v", c)
 	}

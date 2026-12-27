@@ -334,7 +334,7 @@ func judgeInstances(a *app.App, job *api.Job, allocs []*api.AllocationListStub, 
 			line += " (asleep)"
 		}
 		if st.crashes > 0 {
-			line += fmt.Sprintf(", %d %s in %s (last %s ago)", st.crashes, plural(st.crashes, "crash"), agoDur(crashWindow), agoDur(now.Sub(st.last)))
+			line += fmt.Sprintf(", %d %s in %s (last %s ago)", st.crashes, cond(st.crashes == 1, "crash", "crashes"), agoDur(crashWindow), agoDur(now.Sub(st.last)))
 		}
 		c.Items = append(c.Items, line)
 		if st.run < st.want {
@@ -478,10 +478,12 @@ func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now
 		cur = *job.Version
 	}
 	unhealthy, restarted := map[string]int{}, map[string]int{}
+	running := 0
 	for _, al := range allocs {
 		if al.ClientStatus != api.AllocClientStatusRunning || al.DesiredStatus != api.AllocDesiredStatusRun {
 			continue
 		}
+		running++
 		if al.JobVersion == cur && al.DeploymentStatus != nil && al.DeploymentStatus.Healthy != nil && !*al.DeploymentStatus.Healthy {
 			unhealthy[al.TaskGroup]++
 		}
@@ -522,6 +524,11 @@ func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now
 		c.Action = "look at the Logs tab around the restarts; a slow start needs a longer health grace"
 	case checked == 0:
 		c.Finding = "no service has a health check (workers without one are judged by running alone)"
+	case running == 0:
+		if !a.IsPaused() {
+			c.Status = "unknown"
+		}
+		c.Finding = "no instance runs, so no health check does"
 	default:
 		c.Finding = "every running instance passes its health check"
 	}

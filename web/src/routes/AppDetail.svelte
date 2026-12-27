@@ -49,7 +49,7 @@
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
-  import { appHealth, splitId, dbKind, ago } from '../lib/format.js'
+  import { appHealth, instanceHealth, splitId, dbKind, ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import { takeNote, linkify } from '../lib/templates.svelte.js'
   import { withTag } from '../lib/watches.js'
@@ -418,7 +418,7 @@
   <div class="mt-6">
     {#if tab === 'logs'}
       {@const sid = splitId(id)}
-      <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
+      <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances, and what the last failed ones wrote. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
       <Logs kind="apps" {id} {allocs} />
     {:else if tab === 'diagnose'}
       {#key id}<AppDiagnose {id} />{/key}
@@ -746,7 +746,7 @@
                         <tr>
                           <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3">{a.id}</td>
                           <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">{a.node}</td>
-                          <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} />
+                          <td class="px-5 py-2 max-sm:px-3"><span class="flex flex-wrap items-center gap-1.5"><Health health={instanceHealth(a)} />
                             {#each Object.entries(a.tasks ?? {}).sort() as [t, st] (t)}<span class="chip mono !py-0 text-[11px] {st === 'failed' ? '!border-bad/40 !text-bad' : st === 'running' ? '' : 'text-faint'}" title="Task {t}: {st}">{t} · {st}</span>{/each}</span></td>
                           <td class="mono whitespace-nowrap px-5 py-2 max-sm:px-3 text-muted">v{a.version}</td>
                         </tr>
