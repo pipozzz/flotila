@@ -17,7 +17,6 @@ import (
 // made by hand (the password is printed once).
 func cmdDBUsers(args []string) error {
 	fs := flag.NewFlagSet("addon users", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	role := fs.String("role", "readonly", "readonly, readwrite or owner")
 	schema := fs.String("schema", "", "postgres: limit the user to this schema (default public)")
 	withDB := fs.Bool("rotate-with-db", false, "the database's password rotation rotates this user too")

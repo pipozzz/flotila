@@ -2,9 +2,7 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"net/url"
-	"os"
 	"strings"
 )
 
@@ -13,7 +11,6 @@ import (
 // SNAPSHOT pins or unpins a snapshot that exists.
 func cmdDBBackup(sub string, args []string) error {
 	fs := flag.NewFlagSet("addon "+sub, flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	pin := fs.Bool("pin", false, "pin the backup's snapshots (retention keeps them)")
 	note := fs.String("note", "", "why it is pinned")
 	cp := fs.Bool("copy", false, "the snapshot in the second repository")
@@ -30,7 +27,7 @@ func cmdDBBackup(sub string, args []string) error {
 		if sub == "backup" {
 			return usagef("addon backup: want DB [-pin] [-note TEXT]")
 		}
-		return usagef("db %s: want DB SNAPSHOT [-copy]", sub)
+		return usagef("addon %s: want DB SNAPSHOT [-copy]", sub)
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {

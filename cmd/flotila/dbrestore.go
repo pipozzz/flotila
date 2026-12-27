@@ -14,7 +14,6 @@ import (
 // tables of a backup; -list prints the tables a snapshot holds.
 func cmdDBRestore(args []string) error {
 	fs := flag.NewFlagSet("addon restore", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	var tables []string
 	fs.Func("table", "a table to restore (repeat, or comma-separated; postgres: [schema.]table)", func(v string) error {
 		for _, t := range strings.Split(v, ",") {

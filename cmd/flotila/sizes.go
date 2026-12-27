@@ -38,7 +38,7 @@ func appsScale(args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 {
-		return usagef("usage: flotila apps scale [-a] APP [-s SERVICE] -size NAME [-count N] | -list")
+		return errArgs
 	}
 	id, err := a.appID()
 	if err != nil {

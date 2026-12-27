@@ -29,8 +29,6 @@ type commentThread struct {
 	Comments []commentItem `json:"comments"`
 }
 
-const commentUsage = "usage: flotila comment [-a APP] -deploy SEQ|-build ID | -approval ID | -incident ID [-edit N|-delete N] [-json] [TEXT|-]"
-
 // cmdComment: flotila comment lists a thread, or adds, edits or deletes a
 // comment on a deploy, build, approval or incident.
 func cmdComment(args []string) error {
@@ -72,7 +70,7 @@ func cmdComment(args []string) error {
 		set++
 	}
 	if set != 1 || len(pos) > 1 || (*edit > 0 && *del > 0) {
-		return usagef(commentUsage)
+		return errArgs
 	}
 	text := strings.Join(pos, " ")
 	if text == "-" {
@@ -100,7 +98,7 @@ func cmdComment(args []string) error {
 		return nil
 	case *edit > 0:
 		if text == "" {
-			return usagef(commentUsage)
+			return errArgs
 		}
 		if err := c.doJSON("PATCH", path+"/"+strconv.Itoa(*edit), map[string]string{"text": text}, &one); err != nil {
 			return err

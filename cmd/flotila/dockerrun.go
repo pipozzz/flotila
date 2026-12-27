@@ -19,7 +19,6 @@ func importDockerRun(args []string) error {
 	project := fs.String("project", "", "flotila project (default: the container's name)")
 	env := fs.String("env", "production", "environment")
 	out := fs.String("o", "", "output file (default stdout)")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -63,7 +62,7 @@ func dockerRunArg(args []string, stdin io.Reader) (string, error) {
 			return "", err
 		}
 		if strings.TrimSpace(string(b)) == "" {
-			return "", usagef("usage: flotila import docker-run 'docker run …' (or the command on stdin)")
+			return "", errArgs
 		}
 		return string(b), nil
 	case len(args) == 1:

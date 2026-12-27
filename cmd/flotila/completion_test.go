@@ -17,18 +17,18 @@ import (
 // entry is a command.
 func TestCompletionCoversCommands(t *testing.T) {
 	for name := range devCommands {
-		if name != "__complete" && completions[name] == nil {
-			t.Errorf("command %q has no entry in completions (completion.go)", name)
+		if name != "__complete" && commands[name] == nil {
+			t.Errorf("command %q has no entry in commands (commands.go)", name)
 		}
 	}
 	for _, name := range cliCommands {
-		if completions[name] == nil {
-			t.Errorf("command %q has no entry in completions (completion.go)", name)
+		if commands[name] == nil {
+			t.Errorf("command %q has no entry in commands (commands.go)", name)
 		}
 	}
-	for name := range completions {
+	for name := range commands {
 		if devCommands[name] == nil && !slices.Contains(cliCommands, name) {
-			t.Errorf("completions names %q, which is no command", name)
+			t.Errorf("the table names %q, which is no command", name)
 		}
 	}
 }
@@ -164,7 +164,7 @@ func TestCompletionFlagsMatchSource(t *testing.T) {
 			walk(c.subs)
 		}
 	}
-	walk(completions)
+	walk(commands)
 	has := func(specs []*compSpec, name string, value bool) bool {
 		for _, c := range specs {
 			if f, ok := c.flagMap()[name]; ok && f.value == value {
@@ -179,7 +179,7 @@ func TestCompletionFlagsMatchSource(t *testing.T) {
 		case d.any:
 			specs = all
 		default:
-			c := completions[d.path[0]]
+			c := commands[d.path[0]]
 			for _, p := range d.path[1:] {
 				if c == nil {
 					break
@@ -251,7 +251,7 @@ func TestEveryCommandHasJSON(t *testing.T) {
 			}
 		}
 	}
-	walk("", completions)
+	walk("", commands)
 	for path := range noJSON {
 		if !seen[path] {
 			t.Errorf("noJSON names %q, which is no command", path)
@@ -297,6 +297,11 @@ func TestComplete(t *testing.T) {
 		{[]string{"completion", ""}, []string{"bash", "fish", "zsh"}},
 		{[]string{"open", "-l"}, []string{"-logs"}},
 		{[]string{"run", "-a", "x", "--", ""}, nil},
+		{[]string{"help", "dep"}, []string{"deploy", "deploys"}},
+		{[]string{"help", "envi"}, []string{"environment"}},
+		{[]string{"help", "addon", "us"}, []string{"users"}},
+		{[]string{"help", "addon", "users", "c"}, []string{"create"}},
+		{[]string{"help", "nope", ""}, nil},
 		{[]string{"nope", ""}, nil},
 		{[]string{"apps", "-p="}, nil},
 	}

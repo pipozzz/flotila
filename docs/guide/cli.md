@@ -21,6 +21,18 @@ To update it later, run [`flotila upgrade`](#upgrading-the-cli).
 A step-by-step first deploy with the CLI is in the
 [tutorial](/guide/getting-started#_4b-deploy-from-the-command-line).
 
+## Help
+
+```sh
+flotila help                  # every command in one line, grouped
+flotila help deploy           # usage, flags and examples (also: flotila deploy -h)
+flotila help addon users      # ... of a subcommand
+flotila help environment      # environment variables, app names, exit codes
+```
+
+A wrong flag or argument prints the mistake, the command's usage in one line
+and where its help is; a mistyped command suggests the closest one.
+
 ## Sign in
 
 ```sh

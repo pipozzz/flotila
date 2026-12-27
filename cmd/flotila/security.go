@@ -34,8 +34,6 @@ type secReport struct {
 	} `json:"services"`
 }
 
-const securityUsage = "usage: flotila security [APP] [-a APP] [-fix] [-json] | flotila security -p PROJECT [-e ENV] [-json]"
-
 // cmdSecurity: an app's security checklist, a project's apps by score,
 // or -fix: the one-click fixes as one PATCH (approvals, freezes and
 // policies apply as to any change).
@@ -50,7 +48,7 @@ func cmdSecurity(args []string) error {
 		return err
 	}
 	if len(pos) > 1 || (len(pos) == 1 && *a.app != "" && *a.app != os.Getenv("FLOTILA_APP")) {
-		return usagef(securityUsage)
+		return errArgs
 	}
 	if len(pos) == 1 {
 		*a.app = pos[0]
@@ -61,7 +59,7 @@ func cmdSecurity(args []string) error {
 	}
 	if *project != "" {
 		if *fix || len(pos) > 0 {
-			return usagef(securityUsage)
+			return errArgs
 		}
 		q := url.Values{}
 		if *env != "" {

@@ -64,7 +64,7 @@ func cmdPipeline(args []string) error {
 	if len(pos) == 1 {
 		*project = pos[0]
 	} else if len(pos) > 1 {
-		return usagef("usage: flotila pipeline status [-p PROJECT | PROJECT] [-json]")
+		return errArgs
 	}
 	if *project == "" {
 		return usagef("pipeline: which project? (-p PROJECT)")

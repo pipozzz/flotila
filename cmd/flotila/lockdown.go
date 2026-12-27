@@ -29,10 +29,6 @@ type cliLockdown struct {
 	Exempt          bool      `json:"exempt"`
 }
 
-const lockdownUsage = `usage: flotila lockdown on -reason "…" [-scope cluster|PROJECT] [-allow USER/TOKEN-ID|ci:PROJECT/RULE]... [-revoke-sessions] [-revoke-tokens]
-       flotila lockdown off
-       flotila lockdown status [-json]`
-
 func cmdLockdown(args []string) error {
 	fs := flag.NewFlagSet("lockdown", flag.ContinueOnError)
 	reason := fs.String("reason", "", "why (3-500 characters; required for on)")
@@ -47,7 +43,7 @@ func cmdLockdown(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usagef(lockdownUsage)
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -67,7 +63,7 @@ func cmdLockdown(args []string) error {
 	case "status":
 		b, _, err = c.do("GET", "/api/hardening/lockdown", nil)
 	default:
-		return usagef(lockdownUsage)
+		return errArgs
 	}
 	if err != nil {
 		return err

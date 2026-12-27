@@ -143,7 +143,7 @@ func cmdLink(args []string) error {
 		return err
 	}
 	if len(pos) > 1 {
-		return usagef("usage: flotila link [APP] [-p PROJECT] [-e ENV] [-n NAME]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

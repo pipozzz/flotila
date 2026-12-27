@@ -26,7 +26,7 @@ func cmdSeal(args []string) error {
 		return err
 	}
 	if !*printKey && len(pos) == 0 {
-		return usagef("usage: flotila seal [-p PROJECT] [-key PUBKEY] KEY=VALUE... (KEY=- reads stdin) | -print-key")
+		return errArgs
 	}
 	pub := *key
 	if pub == "" {

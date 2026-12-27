@@ -54,7 +54,6 @@ var topSorts = []string{"cpu", "mem", "restarts", "name"}
 // [-n interval] [-once] [-json].
 func cmdTop(args []string) error {
 	fs := flag.NewFlagSet("top", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	project := fs.String("p", "", "only this project")
 	env := fs.String("e", "", "only this environment")
 	sortBy := fs.String("sort", "cpu", "order: cpu, mem, restarts or name")

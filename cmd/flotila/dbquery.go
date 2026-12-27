@@ -20,7 +20,6 @@ import (
 // parameters, -list lists them.
 func cmdDBQuery(args []string) error {
 	fs := flag.NewFlagSet("addon query", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	write := fs.Bool("write", false, "run as the superuser (the project's admins)")
 	explain := fs.String("explain", "", "the plan instead of the rows: plan or analyze (runs it, rolled back)")
 	asJSON := jsonFlag(fs)

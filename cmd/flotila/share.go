@@ -12,14 +12,6 @@ import (
 	"time"
 )
 
-const shareUsage = `usage: flotila share logs [-a APP | -p P [-e E]] [-service S] [-level L] [-q TEXT] [-trace ID] [-range 1h] [-limit 500] [options]
-       flotila share trace TRACE_ID -p P [-start TIME] [options]
-       flotila share deploy [-a APP] [-from N] [-to N] [options]
-       flotila share error GROUP [-a APP] [options]
-       flotila share list [-p P] [-json]
-       flotila share revoke ID
-options: -expires 24h (1h-7d) -public -title T -json`
-
 type shareItem struct {
 	ID          string    `json:"id"`
 	Kind        string    `json:"kind"`
@@ -38,10 +30,10 @@ type shareItem struct {
 // diff or an error group (a frozen, masked snapshot; docs/guide/ui.md),
 // lists the caller's (or a project's) links and revokes one.
 func cmdShare(args []string) error {
-	if len(args) == 0 {
-		return usagef(shareUsage)
+	verb := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		verb, args = args[0], args[1:]
 	}
-	verb := args[0]
 	a := newAppFlags("share", false)
 	project := a.fs.String("p", "", "project (logs, trace; list: the project's links, admins)")
 	env := a.fs.String("e", "", "environment (logs)")
@@ -58,7 +50,7 @@ func cmdShare(args []string) error {
 	public := a.fs.Bool("public", false, "anyone with the link (when an admin allows public shares); default: signed-in members of the project")
 	title := a.fs.String("title", "", "the page's title (default: generated)")
 	asJSON := jsonFlag(a.fs)
-	pos, err := parseInterleaved(a.fs, args[1:])
+	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
@@ -73,7 +65,7 @@ func cmdShare(args []string) error {
 	switch verb {
 	case "list":
 		if len(pos) != 0 {
-			return usagef(shareUsage)
+			return errArgs
 		}
 		path := "/api/shares"
 		if *project != "" {
@@ -92,7 +84,7 @@ func cmdShare(args []string) error {
 		return nil
 	case "revoke":
 		if len(pos) != 1 {
-			return usagef(shareUsage)
+			return errArgs
 		}
 		if _, _, err := c.do("DELETE", "/api/shares/"+url.PathEscape(pos[0]), nil); err != nil {
 			return err
@@ -104,7 +96,7 @@ func cmdShare(args []string) error {
 		return nil
 	case "logs":
 		if len(pos) != 0 {
-			return usagef(shareUsage)
+			return errArgs
 		}
 		q := map[string]string{"range": *rng, "limit": strconv.Itoa(*limit), "service": *service, "level": *level, "q": *text, "trace": *trace}
 		p, e := *project, *env
@@ -140,7 +132,7 @@ func cmdShare(args []string) error {
 		body["kind"], body["project"], body["query"] = "logs", p, q
 	case "trace":
 		if len(pos) != 1 || *project == "" {
-			return usagef(shareUsage)
+			return errArgs
 		}
 		body["kind"], body["project"], body["trace_id"] = "trace", *project, pos[0]
 		if *start != "" {
@@ -154,17 +146,17 @@ func cmdShare(args []string) error {
 		body["kind"], body["app"] = verb, id
 		if verb == "error" {
 			if len(pos) != 1 {
-				return usagef(shareUsage)
+				return errArgs
 			}
 			body["group"] = pos[0]
 		} else {
 			if len(pos) != 0 {
-				return usagef(shareUsage)
+				return errArgs
 			}
 			body["from"], body["to"] = *from, *to
 		}
 	default:
-		return usagef(shareUsage)
+		return errArgs
 	}
 	var res struct {
 		Share     shareItem `json:"share"`

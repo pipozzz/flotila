@@ -127,7 +127,7 @@ func cmdDevRun(args []string) error {
 		return usagef("dev: unexpected %q before --", fs.Arg(0))
 	}
 	if len(cmdArgs) == 0 {
-		return usagef("usage: flotila dev [-a APP] [-role readonly|readwrite] [-ttl 1h] [-env-file FILE] -- CMD ARGS...")
+		return errArgs
 	}
 	if *role != "readonly" && *role != "readwrite" {
 		return usagef("dev: -role readonly or readwrite")

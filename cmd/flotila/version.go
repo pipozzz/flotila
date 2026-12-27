@@ -25,7 +25,7 @@ func cmdVersion(args []string) error {
 		return err
 	}
 	if len(pos) > 0 {
-		return usagef("usage: flotila version [-check] [-json]")
+		return errArgs
 	}
 	out := versionInfo{CLI: server.Version}
 	c, cerr := newClient()

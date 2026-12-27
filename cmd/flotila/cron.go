@@ -189,5 +189,5 @@ func cmdCron(args []string) error {
 		fmt.Printf("started %s (evaluation %s); flotila cron -a %s runs %s\n", pos[1], out["eval_id"], *a.app, pos[1])
 		return nil
 	}
-	return usagef("usage: flotila cron -a APP [runs NAME [-n N] [-status S] [-log] [-json] | run NAME]")
+	return errArgs
 }

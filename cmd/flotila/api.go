@@ -18,9 +18,6 @@ import (
 	"golang.org/x/term"
 )
 
-const apiUsage = `usage: flotila api [METHOD] /api/PATH [-d JSON|@FILE|-] [-H "Name: value"]... [-i]
-       flotila api -list [TEXT]`
-
 // cmdAPI: flotila api calls any route of the API with the CLI's server
 // and token, or lists the routes from the server's OpenAPI description.
 func cmdAPI(args []string) error {
@@ -62,7 +59,7 @@ func cmdAPI(args []string) error {
 	case 2:
 		method, pos = strings.ToUpper(pos[0]), pos[1:]
 	default:
-		return usagef(apiUsage)
+		return errArgs
 	}
 	p := pos[0]
 	if err := checkAPIPath(p); err != nil {

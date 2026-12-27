@@ -73,8 +73,11 @@ func cmdUpgrade(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) > 0 || (*version != "" && *latest) {
-		return usagef("usage: flotila upgrade [-check] [-version V | -latest] [-force]")
+	if len(pos) > 0 {
+		return errArgs
+	}
+	if *version != "" && *latest {
+		return usagef("upgrade: -version or -latest, not both")
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return fmt.Errorf("upgrade: releases have no %s build; download one by hand", runtime.GOOS)

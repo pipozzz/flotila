@@ -46,7 +46,6 @@ type centralLine struct {
 
 func cmdLogSearch(args []string) error {
 	fs := flag.NewFlagSet("logs search", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	saved := fs.String("saved", "", "run the saved search of this name (other flags change it)")
 	save := fs.String("save", "", "save the filters as a search of this name")
 	shared := fs.Bool("shared", false, "with -save: share it with the project (-p; its deployers)")

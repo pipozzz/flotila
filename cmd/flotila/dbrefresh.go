@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
-	"os"
 	"time"
 )
 
@@ -31,7 +30,6 @@ var refreshPoll = 3 * time.Second
 // prints the setting and the last runs.
 func cmdDBRefresh(args []string) error {
 	fs := flag.NewFlagSet("addon refresh", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	status := fs.Bool("status", false, "print the setting and the last runs")
 	nowait := fs.Bool("nowait", false, "start it and return")
 	asJSON := jsonFlag(fs)

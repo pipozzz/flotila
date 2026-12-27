@@ -24,12 +24,6 @@ type cliNodeMaint struct {
 	Error    string    `json:"error"`
 }
 
-const nodesUsage = `usage: flotila nodes maintenance [list] [-node NODE]
-       flotila nodes maintenance add NODE -duration 2h [-start TIME] [-reason R] [-deadline 10m] [-force]
-       flotila nodes maintenance end|cancel ID
-       flotila nodes meta NODE [-json]
-       flotila nodes meta NODE key=value|key- ... [-yes]`
-
 // cmdNodes: flotila nodes maintenance [list|add|end|cancel] (admin):
 // scheduled node maintenance windows.
 func cmdNodes(args []string) error {
@@ -37,7 +31,7 @@ func cmdNodes(args []string) error {
 		return cmdNodeMeta(args[1:])
 	}
 	if len(args) == 0 || args[0] != "maintenance" {
-		return usagef(nodesUsage)
+		return errArgs
 	}
 	fs := flag.NewFlagSet("nodes maintenance", flag.ContinueOnError)
 	node := fs.String("node", "", "list: only this node's windows (ID or name)")
@@ -133,7 +127,7 @@ func cmdNodes(args []string) error {
 		fmt.Printf("maintenance %s cancelled\n", pos[1])
 		return nil
 	}
-	return usagef(nodesUsage)
+	return errArgs
 }
 
 // nodeID finds a node by ID, ID prefix or name.
@@ -206,7 +200,7 @@ func cmdNodeMeta(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return usagef(nodesUsage)
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

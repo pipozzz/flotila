@@ -24,7 +24,6 @@ import (
 // cmdUI: flotila ui [-p project] [-e env].
 func cmdUI(args []string) error {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	project := fs.String("p", "", "start with this project")
 	env := fs.String("e", "", "start with this environment (with -p)")
 	if err := parseNoArgs(fs, args); err != nil {

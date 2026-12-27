@@ -15,7 +15,6 @@ import (
 // one table: columns, indexes, foreign keys and a view's definition.
 func cmdDBSchema(args []string) error {
 	fs := flag.NewFlagSet("addon schema", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	schema := fs.String("schema", "", "postgres schema (default: all; for a table: public)")
 	q := fs.String("q", "", "only tables whose name contains this")
 	limit := fs.Int("limit", 200, "tables to list (1-1000)")
