@@ -1,0 +1,40 @@
+ flotila  admin.example.com  jana (deployer)                                                                               ! 1 alert firing
+ All projects                                                                                                              updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  PROJECTS                  │  NAME                                            STATE        INST    CPU MHz  CPU%    MEM MB  MEM%  RESTARTS
+▸ All projects             5│▸ blog/production/ghost                           ✗ down        0/1      0/200    0%     0/256    0%         0
+  blog                     1│  shop/production/api                             ● running     1/1     60/200   30%   128/256   50%         0
+    production             1│  shop/production/web                             ◐ degraded    3/4    135/800   17%  390/1024   38%         4
+  shop                     4│  shop/production/main postgres                   ● running     1/1     40/200   20%   180/256   70%         0
+    production             3│  shop/staging/web                                ○ paused      0/0        0/0     -       0/0     -         0
+    staging                1│
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↵ show  l logs  s shell  d deploy  r rollback  o open  / find  ? help  q quit

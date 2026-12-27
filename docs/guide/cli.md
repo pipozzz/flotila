@@ -288,6 +288,55 @@ flotila share revoke 5a1e0c9d3b7f
 the page's heading, `-public` makes it open without a sign-in (only while
 an admin allows public links), `-json` prints the answer.
 
+### Terminal UI
+
+`flotila ui` shows your projects and environments with their apps and
+add-ons live in the terminal, and works on the selected one by a key.
+`-p shop -e production` starts with that project and environment.
+
+```text
+ flotila  admin.example.com  jana (deployer)                   ! 1 alert firing
+ shop / production                                             updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────
+  PROJECTS        │  NAME                STATE        INST    CPU MHz    MEM MB
+  All projects   5│▸ api                 ● running     1/1     60/200   128/256
+  blog           1│  web                 ◐ degraded    3/4    135/800  390/1024
+    production   1│  main postgres       ● running     1/1     40/200   180/256
+  shop           4│
+▸   production   3│
+    staging      1│
+                  │
+────────────────────────────────────────────────────────────────────────────────
+ ↵ show  l logs  s shell  d deploy  r rollback  o open  / find  ? help  q quit
+```
+
+| Key | |
+| --- | --- |
+| `↑` `↓` or `k` `j`, PgUp, PgDn, Home, End | move or scroll |
+| `tab`, `←` `→` | switch between the projects and the apps |
+| `enter` | show a project or environment; an app's services, instances, last deploys and firing alerts |
+| `l` | logs of the running instances, or of the instance selected on the details; `/` shows only lines with a text, `G` follows again |
+| `s` | a shell in the first running instance, or the selected one; the list is back when it ends |
+| `d` | deploy: build a git app, redeploy any other |
+| `r` | roll a git app back to its previous build, as `flotila rollback` does |
+| `o` | open it in the browser |
+| `/` | filter the list by name, kind or state; `esc` clears the filter |
+| `?` | all keys |
+| `q`, `esc` | back; `q` quits from the list, Ctrl-C from anywhere |
+
+Deploy and rollback ask first and name the app and environment. They go
+on on the server when you quit. What the server answers is shown as it
+comes: a missing role, a [freeze](/guide/freezes), a change that waits
+for an [approval](/guide/approvals); a shell asks for a reason where the
+project [requires one](/guide/terminal-recording#reasons-and-approvals).
+
+The state refreshes every 3 seconds, and every 15 when you press no key
+for two minutes or read logs. While the server does not answer, the last
+data stays with the mark *stale since*. The number of firing alerts is
+for cluster admins. The log page keeps the last 5000 lines. It needs a
+terminal of at least 60x12, uses the terminal's own colours and none with
+`NO_COLOR`.
+
 ### Live usage (top)
 
 `flotila top` shows a table of services and databases that redraws every
@@ -505,7 +554,7 @@ flotila logs -a shop/prod/web -f -json     # one object per line
 - An answer without a body (most deletes) is `{"ok": true}`.
 - `run -json` prints the run's record and moves the command's output to
   stderr. `addon dump -json` adds the `file` it wrote.
-- Commands that are a session, a file or a local step (`exec`, `cp`,
+- Commands that are a session, a file or a local step (`exec`, `ui`, `cp`,
   `proxy`, `dev`, `login`, `import`, …) have no `-json`; `flotila api`
   prints the API's answer anyway.
 - `-json` does not answer questions: add `-yes` where a command has it.
@@ -520,8 +569,8 @@ flotila logs -a shop/prod/web -f -json     # one object per line
 `run`, `dev` and `exec` exit with their command's own status, and
 [`doctor`](#doctor) with 1 for warnings and 2 for failures.
 
-The CLI prints no colours, so `NO_COLOR` changes nothing, and `flotila top`
-redraws only on a terminal.
+The CLI prints no colours, except in [`flotila ui`](#terminal-ui), where
+`NO_COLOR` turns them off; `flotila top` redraws only on a terminal.
 
 ## Calling the API
 

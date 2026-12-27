@@ -1,0 +1,40 @@
+ flotila  admin.example.com  jana (deployer)                                                                               ! 1 alert firing
+ shop / production                                                                                                         updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Everywhere
+   ↑ ↓  k j   move or scroll (also PgUp, PgDn, Home, End)
+   q  esc     back; q quits from the list, Ctrl-C from anywhere
+ The list
+   tab  ← →   switch between projects and apps
+   enter      show the project or environment, or the app's details
+   /          filter by name, kind or state; esc clears it
+ On the selected app or add-on
+   l          logs of the running instances, or of the selected one
+   s          a shell in it; the list is back when it ends
+   d          deploy: build a git app, redeploy any other (asks first)
+   r          roll back a git app to its previous build (asks first)
+   o          open it in the browser
+ Logs
+   /          show only lines with a text; G or End follows again
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ q close

@@ -226,6 +226,7 @@ var noJSON = map[string]string{
 	"templates index": "writes index.json", "templates keygen": "writes a key file",
 	"snapshot keygen": "writes a key file", "snapshot encrypt": "a file in, a file out", "snapshot decrypt": "a file in, a file out",
 	"snapshot check": "prints one word", "snapshot copy-binary": "copies this binary",
+	"ui": "a terminal UI",
 }
 
 // Every command that reads or changes something has -json.

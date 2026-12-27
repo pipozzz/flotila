@@ -117,6 +117,7 @@ internal/render       App/Database -> Nomad job specs (service, db, backup, buil
 internal/server       HTTP API, auth, background loops, migrations, embedded UI (ui/)
 internal/templates    one-click templates (builtin/*.yaml) + Expand
 internal/registry     registry tag listing + "newest tag" policies (image watches)
+internal/tui          flotila ui: the terminal UI (model, views, a client interface)
 internal/yamlx        YAML 1.2 -> JSON (so env keys like Y/no stay strings), JSON -> YAML
 web/                  Svelte 5 + Vite + Tailwind 4 UI; builds to internal/server/ui/dist
 examples/hello        the demo app (own Go module: go test there; template `hello`)
@@ -2619,6 +2620,14 @@ through `say`/`sayf` (stderr with -json); errors carry the exit code:
 `usagef` 2, `approvalError` (a held 202, made in `doHeader`) 3,
 `exitCode(n)`, mapped only in `exitStatus`; `cmd/flotila/output.go`,
 docs/guide/cli.md#scripts).
+Terminal UI (#907: `flotila ui [-p] [-e]`, Bubble Tea v2 in
+`internal/tui`: a model over the small `tui.Client`, implemented on the
+CLI's client in `cmd/flotila/ui.go` (`client.ctx` ends its requests and
+polls); an action's `Target` is fixed when its key is pressed, a selected
+row that a refresh removes leaves nothing selected; everything from the
+server goes through `clean` before it is drawn; frames in
+`internal/tui/testdata`, `go test ./internal/tui -update`;
+docs/guide/cli.md#terminal-ui).
 
 What is planned next: the open GitHub issues.
 

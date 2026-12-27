@@ -1,0 +1,24 @@
+ flotila  admin.example.com  jana (deployer)                   ! 1 alert firing
+ shop/production/web                                           updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────
+  ◐ degraded  https://shop.example.com  ….example.com/shop--production--web:41
+
+  FIRING ALERTS
+  ! crash_loop  12m  worker restarted 4 times in 10 min
+
+  SERVICE            STATE        INST    CPU MHz    MEM MB  RESTARTS
+  web                ● running     2/2    120/400   300/512         0
+  worker             ◐ degraded    1/2     15/400    90/512         4
+
+  LAST DEPLOYS
+  ● #12     2h ago  jana             4f2a9c1  …le.com/shop--production--web:41
+    #11     3d ago  ci:shop/main     a01b2c3  …le.com/shop--production--web:40
+
+  INSTANCE   SERVICE        STATE     HEALTH    VERSION  NODE
+▸ 1f2e3d4c   web            running   healthy        12  node-1
+  5a6b7c8d   web            running   healthy        12  node-2
+  9e8d7c6b   worker         running   unhealthy      12  node-1
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ↑↓ instance  l logs  s shell  d deploy  r rollback  o open  ? help  q back

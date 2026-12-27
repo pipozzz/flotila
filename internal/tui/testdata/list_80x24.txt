@@ -1,0 +1,24 @@
+ flotila  admin.example.com  jana (deployer)                   ! 1 alert firing
+ All projects                                                  updated 12:03:04
+────────────────────────────────────────────────────────────────────────────────
+  PROJECTS        │  NAME                STATE        INST    CPU MHz    MEM MB
+▸ All projects   5│▸ …g/production/ghost ✗ down        0/1      0/200     0/256
+  blog           1│  shop/production/api ● running     1/1     60/200   128/256
+    production   1│  shop/production/web ◐ degraded    3/4    135/800  390/1024
+  shop           4│  …op/production/main ● running     1/1     40/200   180/256
+    production   3│  shop/staging/web    ○ paused      0/0        0/0       0/0
+    staging      1│
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+────────────────────────────────────────────────────────────────────────────────
+ ↵ show  l logs  s shell  d deploy  r rollback  o open  / find  ? help  q quit
