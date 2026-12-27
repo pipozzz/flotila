@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/registry"
 )
 
 // Railpack's images have the entrypoint ["/bin/bash", "-c"]: a command of
@@ -31,6 +33,9 @@ func (s *Server) setShellEntrypoint(a *app.App, extra ...[]string) error {
 	cfg, err := s.inspectImage(context.Background(), a.ImageRef())
 	if err == nil {
 		a.ShellEntrypoint = isShellEntrypoint(cfg.Entrypoint)
+		return nil
+	}
+	if errors.Is(err, registry.ErrNoConfig) {
 		return nil
 	}
 	if a.Source != nil {

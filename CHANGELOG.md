@@ -25,7 +25,9 @@ word in them: only the first word ran.
   `node migrate.js`, ran as its first word alone and could end as a success.
   After the upgrade deploy these apps again, and check that their migrations
   and scheduled jobs did what they should. Apps with a Dockerfile are not
-  affected, unless its entrypoint is a shell with `-c`.
+  affected, unless its entrypoint is a shell with `-c`. While the build
+  registry does not answer, saving an app with such a command can be refused:
+  flotila has to read how its image starts.
 - With Nomad 2 every build so far left an unused Docker volume of 1-2 GB on
   its node. New builds clean up after themselves; the old volumes stay. List
   them on each node with `docker volume ls -f dangling=true`. If nothing but
