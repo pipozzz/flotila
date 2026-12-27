@@ -375,10 +375,10 @@ type cliPlan struct {
 	ID      string `json:"plan_id"`
 	ETag    string `json:"etag"`
 	Changes []struct {
-		Kind, ID, Action, Error, Approval string
-		Fields                            []string
-		Done                              bool
-		Policy                            *struct{ Deny, Warn []string }
+		Kind, ID, Action, Error, Approval, ETag string
+		Fields                                  []string
+		Done                                    bool
+		Policy                                  *struct{ Deny, Warn []string }
 	} `json:"changes"`
 	Notes []string `json:"notes"`
 }

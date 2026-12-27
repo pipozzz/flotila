@@ -104,7 +104,17 @@ const devUsage = `
                                                backup (volumes, backups stay), read-only
   flotila projects unarchive PROJECT           databases first, then the apps the archive paused
   flotila projects status PROJECT              the archive and each database's state
-  flotila apps [-p project]                    apps you can see, with their state
+  flotila projects create PROJECT [-e ENV,ENV] [-description TEXT] | -f FILE
+  flotila projects edit PROJECT                its settings as YAML in $EDITOR (see apps edit)
+  flotila projects delete PROJECT [-yes]       an empty project; asks for the name
+  flotila apps [list] [-p project] [-json]     apps you can see, with their state
+  flotila apps create APP -image IMAGE [-port N] [-domain D] [-size S] | -f FILE
+                                               a new app (-f: YAML as apps edit shows it)
+  flotila apps edit [APP] [-yes]               the app as YAML in $VISUAL or $EDITOR; shows
+                                               the plan, asks and saves (env values stay on
+                                               the server: null keeps them)
+  flotila apps delete APP [-yes]               shows the impact, asks for the name, moves it
+                                               to the trash (flotila trash)
   flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
                                                maintenance page (job, volumes, backups stay)
   flotila apps resume [-a] APP                 the counts it had when paused
@@ -245,6 +255,10 @@ const devUsage = `
                                                page (all services with a domain;
                                                -allow: comma-separated IPs/CIDRs
                                                that still get through)
+  flotila addon list [-p PROJECT] [-json]      databases and services you can see
+  flotila addon create DB -kind KIND [-version V] [-size S] [-link APP] | -f FILE [-link APP]
+                                               a new add-on, linked to an app of its environment
+  flotila addon edit DB | delete DB [-yes]     like apps edit and apps delete
   flotila addon upgrade DB VERSION [-name NEW] [-switch] [-nowait]
                                                a major version upgrade into a new
                                                database (default name <db>-<major>):
@@ -596,6 +610,9 @@ func appPath(id string, rest ...string) string {
 }
 
 func cmdApps(args []string) error {
+	if ok, err := recordCmd("app", args); ok {
+		return err
+	}
 	if len(args) > 0 && args[0] == "clone" {
 		return appsClone(args[1:])
 	}
@@ -614,8 +631,12 @@ func cmdApps(args []string) error {
 	if len(args) > 0 && args[0] == "deploy-key" {
 		return appsDeployKey(args[1:])
 	}
+	if len(args) > 0 && args[0] == "list" {
+		args = args[1:]
+	}
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
+	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -629,7 +650,14 @@ func cmdApps(args []string) error {
 		Domains                                       []string
 		Paused                                        *time.Time
 	}
-	if err := c.getJSON("/api/apps", &apps); err != nil {
+	b, _, err := c.do("GET", "/api/apps", nil)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printProjectJSON(b, *project)
+	}
+	if err := json.Unmarshal(b, &apps); err != nil {
 		return err
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
@@ -2469,6 +2497,12 @@ func cmdApprovals(args []string) error {
 // database, followed until it is ready (or failed); flotila addon dump DB, a
 // logical dump downloaded to a file.
 func cmdDB(args []string) error {
+	if ok, err := recordCmd("addon", args); ok {
+		return err
+	}
+	if len(args) > 0 && args[0] == "list" {
+		return addonList(args[1:])
+	}
 	if len(args) > 0 && args[0] == "dump" {
 		return cmdDBDump(args[1:])
 	}
@@ -2497,7 +2531,7 @@ func cmdDB(args []string) error {
 		return cmdDBBackup(args[0], args[1:])
 	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("addon: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
+		return errors.New("addon: want list [-p PROJECT], create|edit|delete DB, upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
 	}
 	fs := flag.NewFlagSet("addon upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }

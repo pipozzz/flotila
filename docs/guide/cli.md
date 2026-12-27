@@ -193,6 +193,45 @@ as its own request; see [Bulk actions](/guide/bulk-actions).
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+### Create, edit and delete
+
+Apps, add-ons (databases and services) and projects have the same four
+commands: `list`, `create`, `edit`, `delete`.
+
+```sh
+flotila projects create shop -e production,staging
+flotila apps create shop/production/web -image ghcr.io/shop/web:1.4 -port 8080 -domain auto -size s
+flotila addon create shop/production/db -kind postgres -link web   # DATABASE_URL in the app
+flotila apps create shop/production/worker -f worker.yaml          # everything else: a file
+
+flotila apps edit shop/production/web      # YAML in $VISUAL or $EDITOR (without a name: the linked app)
+flotila addon edit shop/production/db
+flotila projects edit shop                 # settings and environments (adds them, never removes one)
+
+flotila apps list -p shop -json            # also addon list, projects list
+flotila apps delete shop/production/web    # shows what depends on it, asks for the name
+```
+
+`edit` opens the record as [`flotila export`](/guide/as-code) writes it,
+prints the plan, asks (`-yes` does not) and saves only that record. An
+unchanged file does nothing. When the server refuses the file, or someone
+else changed the record meanwhile, the file opens again with the reason on
+top. Close it unchanged to give up: the command then says where the file is.
+
+Env values never leave the server: `KEY: null` keeps the stored value, a
+text replaces it and a removed line removes the variable. Other fields taken
+out of the file are cleared or go back to their default. Apps of preview
+environments cannot be edited this way.
+
+`create` never changes something that exists. The file of `-f` (`-` for
+stdin) has the shape `edit` shows, with `${NAME}` read from the environment
+as in `flotila apply`. `-link` names the variable after the add-on
+(`DB2_DATABASE_URL`) when the app has the usual one already.
+
+`delete` moves an app or add-on to the [trash](/guide/trash); `flotila trash
+purge` removes it for good. A project must be empty first. Roles, approvals,
+freezes and policies apply to all of them as in the UI.
+
 ### What an image says
 
 `flotila image inspect IMAGE` prints an image's config as the cluster reads
