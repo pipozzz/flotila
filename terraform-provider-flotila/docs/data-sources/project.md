@@ -3,12 +3,12 @@
 page_title: "flotila_project Data Source - flotila"
 subcategory: ""
 description: |-
-  An existing project: its environments and how many apps and databases each has.
+  An existing project: its environments and how many apps and add-ons each has.
 ---
 
 # flotila_project (Data Source)
 
-An existing project: its environments and how many apps and databases each has.
+An existing project: its environments and how many apps and add-ons each has.
 
 ## Example Usage
 
@@ -31,8 +31,8 @@ output "environments" {
 
 ### Read-Only
 
+- `addons` (Map of Number) Number of add-ons per environment.
 - `apps` (Map of Number) Number of apps per environment.
-- `databases` (Map of Number) Number of databases per environment.
 - `description` (String)
 - `environments` (List of String) Environments in order.
 - `id` (String) The project name.

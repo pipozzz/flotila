@@ -3,12 +3,12 @@
 page_title: "flotila_environment Data Source - flotila"
 subcategory: ""
 description: |-
-  An existing environment of a project: its apps and databases.
+  An existing environment of a project: its apps and add-ons.
 ---
 
 # flotila_environment (Data Source)
 
-An existing environment of a project: its apps and databases.
+An existing environment of a project: its apps and add-ons.
 
 ## Example Usage
 
@@ -33,8 +33,8 @@ output "staging_apps" {
 
 ### Read-Only
 
+- `addons` (List of String) Names of the environment's add-ons, sorted.
 - `apps` (List of String) Names of the environment's apps, sorted.
-- `databases` (List of String) Names of the environment's databases, sorted.
 - `expires` (String) When an ephemeral environment is removed (RFC 3339); null for a permanent one.
 - `frozen` (Boolean) A deploy freeze is in force now.
 - `id` (String) <project>/<environment>.

@@ -201,7 +201,7 @@ type quotaModel struct {
 	CPU       types.Int64 `tfsdk:"cpu"`
 	MemoryMB  types.Int64 `tfsdk:"memory_mb"`
 	Apps      types.Int64 `tfsdk:"apps"`
-	Databases types.Int64 `tfsdk:"databases"`
+	Databases types.Int64 `tfsdk:"addons"`
 	Volumes   types.Int64 `tfsdk:"volumes"`
 	VolumeGB  types.Int64 `tfsdk:"volume_gb"`
 	GPUs      types.Int64 `tfsdk:"gpus"`
@@ -211,7 +211,7 @@ type apiQuota struct {
 	CPU       int64 `json:"cpu,omitempty"`
 	MemoryMB  int64 `json:"memory_mb,omitempty"`
 	Apps      int64 `json:"apps,omitempty"`
-	Databases int64 `json:"databases,omitempty"`
+	Databases int64 `json:"addons,omitempty"`
 	Volumes   int64 `json:"volumes,omitempty"`
 	VolumeGB  int64 `json:"volume_gb,omitempty"`
 	GPUs      int64 `json:"gpus,omitempty"`
@@ -535,7 +535,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"cpu":       schema.Int64Attribute{Optional: true, Description: "CPU in MHz: every instance of every service (an autoscaled one at its max) plus every database."},
 					"memory_mb": schema.Int64Attribute{Optional: true, Description: "Memory in MB, counted like cpu."},
 					"apps":      schema.Int64Attribute{Optional: true, Description: "Apps in all environments, previews included."},
-					"databases": schema.Int64Attribute{Optional: true, Description: "Databases in all environments, previews included."},
+					"addons":    schema.Int64Attribute{Optional: true, Description: "Add-ons in all environments, previews included."},
 					"volumes":   schema.Int64Attribute{Optional: true, Description: "Service volumes and one per database, counted."},
 					"volume_gb": schema.Int64Attribute{Optional: true, Description: "The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running."},
 					"gpus":      schema.Int64Attribute{Optional: true, Description: "GPUs the services ask for: each instance's gpu.count, counted like cpu."},
@@ -710,7 +710,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	}
 	if q := m.Quota; q != nil {
 		b["quota"] = map[string]int64{"cpu": q.CPU.ValueInt64(), "memory_mb": q.MemoryMB.ValueInt64(), "apps": q.Apps.ValueInt64(),
-			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64(), "gpus": q.GPUs.ValueInt64()} // all 0: removes it
+			"addons": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64(), "gpus": q.GPUs.ValueInt64()} // all 0: removes it
 	}
 	if !m.TrashDays.IsNull() && !m.TrashDays.IsUnknown() {
 		b["trash_days"] = m.TrashDays.ValueInt64()

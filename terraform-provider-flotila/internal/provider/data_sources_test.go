@@ -28,9 +28,9 @@ func fakeAPI(t *testing.T) *httptest.Server {
 		}
 	}
 	mux.HandleFunc("GET /api/projects", js([]map[string]any{
-		{"name": "other", "environments": []string{"production"}, "apps": map[string]int{}, "dbs": map[string]int{}},
+		{"name": "other", "environments": []string{"production"}, "apps": map[string]int{}, "addons": map[string]int{}},
 		{"name": "shop", "description": "The shop", "environments": []string{"production", "staging", "pr-1"},
-			"apps": map[string]int{"production": 2, "staging": 1}, "dbs": map[string]int{"production": 1},
+			"apps": map[string]int{"production": 2, "staging": 1}, "addons": map[string]int{"production": 1},
 			"protected": []map[string]any{{"environment": "production", "required": 2}},
 			"frozen":    map[string]any{"staging": map[string]any{"until": "2026-12-24T00:00:00Z"}},
 			"ephemeral": map[string]any{"pr-1": map[string]any{"expires": "2026-12-30T12:00:00Z", "status": "ready"}}},
@@ -55,16 +55,16 @@ func fakeAPI(t *testing.T) *httptest.Server {
 		"app":      map[string]any{"id": "shop--production--api", "name": "api", "project": "shop", "environment": "production", "image": "", "source": map[string]any{"repo": "https://github.com/acme/api"}, "services": []map[string]any{{"name": "web", "port": 3000, "count": 1}}},
 		"env_keys": []string{},
 	}))
-	mux.HandleFunc("GET /api/dbs", js([]map[string]any{
+	mux.HandleFunc("GET /api/addons", js([]map[string]any{
 		{"id": "shop--production--db", "name": "db", "project": "shop", "environment": "production", "kind": "postgres"},
 		{"id": "other--production--db", "name": "db", "project": "other", "environment": "production", "kind": "redis"},
 	}))
-	mux.HandleFunc("GET /api/dbs/shop--production--db", js(map[string]any{
-		"db":          map[string]any{"id": "shop--production--db", "name": "db", "project": "shop", "environment": "production", "kind": "postgres", "version": "17", "replicas": 1},
+	mux.HandleFunc("GET /api/addons/shop--production--db", js(map[string]any{
+		"addon":          map[string]any{"id": "shop--production--db", "name": "db", "project": "shop", "environment": "production", "kind": "postgres", "version": "17", "replicas": 1},
 		"summary":     map[string]any{"id": "shop--production--db", "status": "running", "running": 2, "node": "n1"},
 		"linked_apps": []string{"shop--production--web"},
 	}))
-	mux.HandleFunc("GET /api/dbs/shop--production--db/credentials", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/addons/shop--production--db/credentials", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer admin" {
 			w.WriteHeader(http.StatusForbidden)
 			json.NewEncoder(w).Encode(map[string]string{"error": "needs the deployer role"})
@@ -275,7 +275,7 @@ func TestProviderDataSources(t *testing.T) {
 		f().Metadata(context.Background(), datasource.MetadataRequest{ProviderTypeName: "flotila"}, &r)
 		names[r.TypeName] = true
 	}
-	for _, n := range []string{"flotila_project", "flotila_environment", "flotila_app", "flotila_apps", "flotila_database"} {
+	for _, n := range []string{"flotila_project", "flotila_environment", "flotila_app", "flotila_apps", "flotila_addon"} {
 		if !names[n] {
 			t.Errorf("data source %s missing", n)
 		}

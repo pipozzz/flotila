@@ -1,4 +1,4 @@
-data "flotila_database" "db" {
+data "flotila_addon" "db" {
   project     = "shop"
   environment = "production"
   name        = "db"
@@ -7,6 +7,6 @@ data "flotila_database" "db" {
 # url (sensitive) needs a deployer token of the project; otherwise it is
 # null and the read warns. Set credentials = false to skip it.
 output "db_url" {
-  value     = data.flotila_database.db.url
+  value     = data.flotila_addon.db.url
   sensitive = true
 }

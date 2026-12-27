@@ -183,7 +183,7 @@ type apiDB struct {
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
-	resp.TypeName = req.ProviderTypeName + "_database"
+	resp.TypeName = req.ProviderTypeName + "_addon"
 }
 
 func idAttrs(what string) map[string]schema.Attribute {
@@ -213,9 +213,9 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attrs["extensions"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Postgres: one of \"vector\" (pgvector, Postgres 13-18), \"postgis\" (13-18) or \"timescaledb\" (15-18). The database runs an image of the same major that carries it; it cannot be removed once set."}
 	attrs["pg_extensions"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
-		Description: "Postgres: extensions created in the database with CREATE EXTENSION IF NOT EXISTS, from the allow list btree_gin, btree_gist, citext, fuzzystrmatch, hstore, intarray, ltree, pg_stat_statements, pg_trgm, pgcrypto, tablefunc, unaccent, uuid-ossp (plus the image's extension: vector, postgis or timescaledb). Removing one leaves it installed; the project's admin drops it in the UI or with DELETE /api/dbs/{id}/extensions/{name}."}
+		Description: "Postgres: extensions created in the database with CREATE EXTENSION IF NOT EXISTS, from the allow list btree_gin, btree_gist, citext, fuzzystrmatch, hstore, intarray, ltree, pg_stat_statements, pg_trgm, pgcrypto, tablefunc, unaccent, uuid-ossp (plus the image's extension: vector, postgis or timescaledb). Removing one leaves it installed; the project's admin drops it in the UI or with DELETE /api/addons/{id}/extensions/{name}."}
 	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
-		Description: "Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote."}
+		Description: "Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/addons/{id}/promote."}
 	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Daily (or cron) restic backups.",
 		Attributes: map[string]schema.Attribute{
 			"schedule":   schema.StringAttribute{Required: true, Description: "Cron, e.g. \"0 3 * * *\"."},
@@ -258,7 +258,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Description: "Seconds with the primary's node down before a replica is promoted (30-3600)."},
 		}}
 	attrs["rotate"] = schema.SingleNestedAttribute{Optional: true,
-		Description: "Postgres, MySQL 8+, MariaDB, Redis and Valkey without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL, Redis and Valkey keep the old password for 5 minutes. Turning it on restarts the database once.",
+		Description: "Postgres, MySQL 8+, MariaDB, Redis and Valkey without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/addons/{id}/rotate, or on the every schedule); MySQL, Redis and Valkey keep the old password for 5 minutes. Turning it on restarts the database once.",
 		Attributes: map[string]schema.Attribute{
 			"every": schema.StringAttribute{Optional: true,
 				Description: "Rotate on this schedule: days (\"30d\") or a duration (\"720h\"), 1 to 365 days. Unset: on demand only."},
@@ -278,15 +278,15 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Description: "The slow operation threshold in milliseconds, 1 to 60000."},
 		}}
 	attrs["params"] = schema.MapAttribute{Optional: true, ElementType: types.StringType,
-		Description: "Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey: engine configuration parameters from the kind's allow list (GET /api/dbs/{id}/params lists it), e.g. max_connections, work_mem, statement_timeout, innodb_buffer_pool_size; values are checked by type (sizes with units, durations, enums, booleans). Rendered onto the server's command line; changing one restarts the database. Parameters flotila sets itself (shared_preload_libraries, performance_schema, maxmemory, replication) are refused: use insights, redis or profile. Write names and values the way the allow list spells them (e.g. 256MB, off), or the server's canonical form shows as a change."}
+		Description: "Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey: engine configuration parameters from the kind's allow list (GET /api/addons/{id}/params lists it), e.g. max_connections, work_mem, statement_timeout, innodb_buffer_pool_size; values are checked by type (sizes with units, durations, enums, booleans). Rendered onto the server's command line; changing one restarts the database. Parameters flotila sets itself (shared_preload_libraries, performance_schema, maxmemory, replication) are refused: use insights, redis or profile. Write names and values the way the allow list spells them (e.g. 256MB, off), or the server's canonical form shows as a change."}
 	attrs["maintenance"] = schema.SingleNestedAttribute{Optional: true,
-		Description: "Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/dbs/{id}/maintenance).",
+		Description: "Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/addons/{id}/maintenance).",
 		Attributes: map[string]schema.Attribute{
 			"schedule": schema.StringAttribute{Required: true,
 				Description: "A cron expression in UTC, at most once an hour (\"0 3 * * 0\": Sundays at 03:00)."},
 		}}
 	attrs["refresh"] = schema.SingleNestedAttribute{Optional: true,
-		Description: "Refresh this database from another database of the project (staging from production): the control plane restores the source's latest backup into it on the schedule or on demand (POST /api/dbs/{id}/refresh), recorded in GET /api/dbs/{id}/refresh; db_refresh_failed is notified. Refused for a database in a protected environment; setting or changing it needs the project's admin.",
+		Description: "Refresh this database from another database of the project (staging from production): the control plane restores the source's latest backup into it on the schedule or on demand (POST /api/addons/{id}/refresh), recorded in GET /api/addons/{id}/refresh; db_refresh_failed is notified. Refused for a database in a protected environment; setting or changing it needs the project's admin.",
 		Attributes: map[string]schema.Attribute{
 			"from": schema.StringAttribute{Required: true,
 				Description: "The source database's ID (<project>--<environment>--<name>): same project and kind, with a backup schedule."},
@@ -315,7 +315,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
-	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
+	resp.Schema = schema.Schema{Description: "An add-on: a database (PostgreSQL, MySQL, Redis, ...) or a service (s3, nats, ...).", Attributes: attrs}
 }
 
 func (r *databaseResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -456,13 +456,13 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 		}
 		b["backup"] = bk
 	}
-	before := r.c.jobVersion(ctx, "dbs", id)
-	if err := r.c.do(ctx, "PUT", "/api/dbs/"+url.PathEscape(id), b, nil); err != nil {
+	before := r.c.jobVersion(ctx, "addons", id)
+	if err := r.c.do(ctx, "PUT", "/api/addons/"+url.PathEscape(id), b, nil); err != nil {
 		return err
 	}
 	var werr error
 	if m.WaitForHealthy.ValueBool() {
-		werr = r.c.waitHealthy(ctx, "dbs", id, before, 15*time.Minute)
+		werr = r.c.waitHealthy(ctx, "addons", id, before, 15*time.Minute)
 	}
 	if err := r.read(ctx, id, m); err != nil {
 		return err
@@ -472,9 +472,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 
 func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel) error {
 	var out struct {
-		DB apiDB `json:"db"`
+		DB apiDB `json:"addon"`
 	}
-	if err := r.c.do(ctx, "GET", "/api/dbs/"+url.PathEscape(id), nil, &out); err != nil {
+	if err := r.c.do(ctx, "GET", "/api/addons/"+url.PathEscape(id), nil, &out); err != nil {
 		return err
 	}
 	d := out.DB
@@ -633,7 +633,7 @@ func (r *databaseResource) Delete(ctx context.Context, req resource.DeleteReques
 	// An app that linked it may still be going away: retry "is linked to".
 	var err error
 	for range 12 {
-		err = r.c.do(ctx, "DELETE", "/api/dbs/"+url.PathEscape(m.ID.ValueString())+q, nil, nil)
+		err = r.c.do(ctx, "DELETE", "/api/addons/"+url.PathEscape(m.ID.ValueString())+q, nil, nil)
 		if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), "linked to") {
 			break
 		}

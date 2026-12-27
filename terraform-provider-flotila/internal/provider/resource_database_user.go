@@ -52,7 +52,7 @@ type apiDatabaseUserSecret struct {
 }
 
 func (r *databaseUserResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
-	resp.TypeName = req.ProviderTypeName + "_database_user"
+	resp.TypeName = req.ProviderTypeName + "_addon_user"
 }
 
 func (r *databaseUserResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -83,7 +83,7 @@ func (r *databaseUserResource) Configure(_ context.Context, req resource.Configu
 	r.c = clientFrom(req.ProviderData, &resp.Diagnostics)
 }
 
-func dbUsersPath(db string) string { return "/api/dbs/" + url.PathEscape(db) + "/users" }
+func dbUsersPath(db string) string { return "/api/addons/" + url.PathEscape(db) + "/users" }
 
 func (r *databaseUserResource) read(ctx context.Context, m *databaseUserModel) error {
 	db, name, ok := strings.Cut(m.ID.ValueString(), "/")

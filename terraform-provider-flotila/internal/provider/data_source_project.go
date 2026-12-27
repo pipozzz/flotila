@@ -23,7 +23,7 @@ type apiProjectView struct {
 	Description  string         `json:"description,omitempty"`
 	Environments []string       `json:"environments"`
 	Apps         map[string]int `json:"apps"`
-	DBs          map[string]int `json:"dbs"`
+	DBs          map[string]int `json:"addons"`
 	Protected    []struct {
 		Environment string `json:"environment"`
 	} `json:"protected,omitempty"`
@@ -91,7 +91,7 @@ type projectDataModel struct {
 	Environments types.List   `tfsdk:"environments"`
 	Protected    types.List   `tfsdk:"protected_environments"`
 	Apps         types.Map    `tfsdk:"apps"`
-	Databases    types.Map    `tfsdk:"databases"`
+	Databases    types.Map    `tfsdk:"addons"`
 }
 
 func (d *projectDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -100,7 +100,7 @@ func (d *projectDataSource) Metadata(_ context.Context, req datasource.MetadataR
 
 func (d *projectDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "An existing project: its environments and how many apps and databases each has.",
+		Description: "An existing project: its environments and how many apps and add-ons each has.",
 		Attributes: map[string]schema.Attribute{
 			"name":                   schema.StringAttribute{Required: true, Description: "Project name."},
 			"id":                     schema.StringAttribute{Computed: true, Description: "The project name."},
@@ -108,7 +108,7 @@ func (d *projectDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"environments":           schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Environments in order."},
 			"protected_environments": schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Environments whose deploys need an approval."},
 			"apps":                   schema.MapAttribute{Computed: true, ElementType: types.Int64Type, Description: "Number of apps per environment."},
-			"databases":              schema.MapAttribute{Computed: true, ElementType: types.Int64Type, Description: "Number of databases per environment."},
+			"addons":                 schema.MapAttribute{Computed: true, ElementType: types.Int64Type, Description: "Number of add-ons per environment."},
 		},
 	}
 }
@@ -156,7 +156,7 @@ type environmentDataModel struct {
 	Frozen    types.Bool   `tfsdk:"frozen"`
 	Expires   types.String `tfsdk:"expires"`
 	Apps      types.List   `tfsdk:"apps"`
-	Databases types.List   `tfsdk:"databases"`
+	Databases types.List   `tfsdk:"addons"`
 }
 
 func (d *environmentDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -165,7 +165,7 @@ func (d *environmentDataSource) Metadata(_ context.Context, req datasource.Metad
 
 func (d *environmentDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "An existing environment of a project: its apps and databases.",
+		Description: "An existing environment of a project: its apps and add-ons.",
 		Attributes: map[string]schema.Attribute{
 			"project":   schema.StringAttribute{Required: true},
 			"name":      schema.StringAttribute{Required: true, Description: "Environment name."},
@@ -174,7 +174,7 @@ func (d *environmentDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"frozen":    schema.BoolAttribute{Computed: true, Description: "A deploy freeze is in force now."},
 			"expires":   schema.StringAttribute{Computed: true, Description: "When an ephemeral environment is removed (RFC 3339); null for a permanent one."},
 			"apps":      schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Names of the environment's apps, sorted."},
-			"databases": schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Names of the environment's databases, sorted."},
+			"addons":    schema.ListAttribute{Computed: true, ElementType: types.StringType, Description: "Names of the environment's add-ons, sorted."},
 		},
 	}
 }
@@ -212,7 +212,7 @@ func (d *environmentDataSource) Read(ctx context.Context, req datasource.ReadReq
 		return
 	}
 	var dbs []apiDBSummary
-	if err := d.c.do(ctx, "GET", "/api/dbs", nil, &dbs); err != nil {
+	if err := d.c.do(ctx, "GET", "/api/addons", nil, &dbs); err != nil {
 		resp.Diagnostics.AddError("list databases", err.Error())
 		return
 	}

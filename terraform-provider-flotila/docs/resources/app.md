@@ -26,7 +26,7 @@ resource "flotila_app" "api" {
   labels      = { tier = "api" }
   env         = { API_KEY = var.api_key }
   env_groups  = [flotila_env_group.mail.name]
-  databases   = [{ db = flotila_database.db.id }]
+  addons      = [{ addon = flotila_addon.db.id }]
   services = [
     {
       name    = "web"
@@ -54,8 +54,8 @@ resource "flotila_app" "api" {
 
 ### Optional
 
+- `addons` (Attributes List) Linked add-ons (databases, s3, nats, ...) of the same environment. (see [below for nested schema](#nestedatt--addons))
 - `backup` (Attributes) Periodic restic backup of the app's data into the cluster's backup repository. (see [below for nested schema](#nestedatt--backup))
-- `databases` (Attributes List) Linked databases of the same environment. (see [below for nested schema](#nestedatt--databases))
 - `env` (Map of String, Sensitive) Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values.
 - `env_groups` (List of String) Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name.
 - `env_schema` (Attributes Map) Env schema (docs: Env, Env schema): env key → what the app needs. Each save checks the keys the app will have (its env, services' env, env groups, links): problems are warnings, and a save that leaves a required key missing that was not missing before is refused. Referenced, linked and secret values are checked for presence only. At most 200 keys. Omitted keeps the stored schema (it is then not read back); {} removes it. An API token changes it only with the env scope. (see [below for nested schema](#nestedatt--env_schema))
@@ -596,6 +596,22 @@ Optional:
 
 
 
+<a id="nestedatt--addons"></a>
+### Nested Schema for `addons`
+
+Required:
+
+- `addon` (String) Add-on ID (flotila_addon.x.id).
+
+Optional:
+
+- `env` (String) URL variable (default DATABASE_URL / REDIS_URL).
+- `env_parts` (Map of String) Parts as variables: host, port, hostport, user, password, database → name.
+- `pooled` (Boolean) Connect through the database's pooler (PgBouncer; a postgres database with pooler).
+- `replica` (Boolean) Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL.
+- `role` (String) A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user.
+
+
 <a id="nestedatt--backup"></a>
 ### Nested Schema for `backup`
 
@@ -609,22 +625,6 @@ Optional:
 - `drill_schedule` (String) kind volumes: cron for restore drills (restore each service's latest snapshot into a scratch directory and compare it with the snapshot).
 - `keep_daily` (Number) Daily snapshots to keep (default 14).
 - `source` (String, Sensitive) postgres: the database URL; volume: the host path. Write-only. Not with volumes.
-
-
-<a id="nestedatt--databases"></a>
-### Nested Schema for `databases`
-
-Required:
-
-- `db` (String) Database ID (flotila_database.x.id).
-
-Optional:
-
-- `env` (String) URL variable (default DATABASE_URL / REDIS_URL).
-- `env_parts` (Map of String) Parts as variables: host, port, hostport, user, password, database → name.
-- `pooled` (Boolean) Connect through the database's pooler (PgBouncer; a postgres database with pooler).
-- `replica` (Boolean) Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL.
-- `role` (String) A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user.
 
 
 <a id="nestedatt--env_schema"></a>
