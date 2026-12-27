@@ -272,6 +272,34 @@ memory used come from the metrics (Components → Autoscaler and metrics);
 without them those columns show `-` and the table says why. The project
 page's **Live usage** card shows the same rows.
 
+### Overviews
+
+Tables of what the UI shows, for a quick look from the terminal. Each
+takes `-json` for scripts (the API's fields).
+
+```sh
+flotila deploys -a shop/prod/web           # the last 30 deploys: when, who, image, commit, changes
+flotila domains -p shop                    # domains, their app and certificate
+flotila alerts                             # firing alerts (cluster admins)
+flotila incidents                          # open on-call incidents
+flotila incidents ack shop--inc-1a2b3c4d   # or: resolve
+flotila costs -p shop                      # reserved and used per app and add-on, cost a month
+flotila metrics -a shop/prod/web -range 24h
+```
+
+- `deploys` marks the running deploy as current. For why one failed, see
+  `flotila activity` or `flotila doctor -a APP`.
+- `domains` shows certificate states to cluster admins only; without `-p`
+  they also see domains that belong to no app (redirects, status pages).
+- `incidents ack` and `resolve` need the deployer role in the project, and
+  the `admin` scope when the API token is limited to scopes.
+- `costs` needs the cluster's [prices](/guide/costs) for amounts; without
+  them it prints CPU and memory only.
+- `metrics` (ranges `1h`, `6h`, `24h`, `7d`, `15d`) prints the value now,
+  the average and the maximum per service, on a terminal with a sparkline.
+  It needs the [metrics history](/guide/ui#metrics-history); requests,
+  errors and latency are there for services with a domain.
+
 ### Copying files
 
 `flotila cp SRC DST` copies files to or from a running instance. One side

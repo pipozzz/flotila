@@ -2460,6 +2460,12 @@ a 202 held for approval end it; `.flotilaignore` read apart from
 apps refused up front (`watchCheck`); Ctrl-C after the round, twice quits;
 `-once-healthy`; hints on the Builds tab and the upload app form;
 `cmd/flotila/watch.go`, docs/guide/cli.md#watch-mode);
+CLI overviews (#906: `flotila deploys|domains|alerts|incidents
+[ack|resolve ID]|costs|metrics`, existing endpoints as tables, `-json` the
+API's fields; `domains` joins `/api/apps` with the admin-only edge
+certificates; text from users printed through `plain` (no control
+characters), sparklines on a terminal only; `cmd/flotila/overview.go`,
+docs/guide/cli.md#overviews);
 installable UI (#833: `web/public/manifest.webmanifest` (standalone, start
 `/#/`, icons 192/512/maskable + apple-touch from the logo in
 `web/public/icons/`, light/dark `theme-color` metas); the service worker

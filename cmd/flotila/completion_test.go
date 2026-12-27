@@ -223,8 +223,8 @@ func TestComplete(t *testing.T) {
 		words []string
 		want  []string
 	}{
-		{[]string{"dep"}, []string{"deploy"}},
-		{[]string{"d"}, []string{"deploy", "dev", "doctor"}},
+		{[]string{"dep"}, []string{"deploy", "deploys"}},
+		{[]string{"d"}, []string{"deploy", "deploys", "dev", "doctor", "domains"}},
 		{[]string{"__"}, nil},
 		{[]string{"deploy", "-"}, []string{"-a", "-at", "-cancel", "-debounce", "-dir", "-image", "-no-cache", "-note", "-once-healthy", "-ref", "-scheduled", "-wait", "-watch"}},
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
