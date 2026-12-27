@@ -354,7 +354,7 @@ func (s *Server) queryMySQL(ctx context.Context, d *app.Database, al *api.Alloca
 	if req.pinModes {
 		text = mysqlDefaultQuoting + "; " + text
 	}
-	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--binary-mode", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", text}
+	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, myCharset, "-u" + user, "--batch", "--binary-mode", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", text}
 	out, cut, err := s.consoleExec(ctx, al, d.Kind, cmd)
 	if err != nil {
 		return nil, err
@@ -377,7 +377,7 @@ func (s *Server) mysqlConsoleUser(ctx context.Context, d *app.Database, al *api.
 	db := app.EngineDB(d.Kind, d.Name)
 	setup := fmt.Sprintf("CREATE USER IF NOT EXISTS '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; ALTER USER '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; GRANT SELECT, SHOW VIEW ON `%[3]s`.* TO '%[1]s'@'localhost'",
 		consoleRole, pw, db)
-	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", setup}); err != nil {
+	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, myCharset, "-uroot", "-e", setup}); err != nil {
 		return "", "", fmt.Errorf("read-only user: %w", err)
 	}
 	s.mysqlConsoleGrants(ctx, d, al, rootPW)
@@ -415,7 +415,7 @@ func (s *Server) mysqlConsoleGrants(ctx context.Context, d *app.Database, al *ap
 	for _, t := range mysqlConsoleStats[d.Kind] {
 		stmts = append(stmts, fmt.Sprintf("GRANT SELECT ON performance_schema.%s TO '%s'@'localhost'", t, consoleRole))
 	}
-	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", strings.Join(stmts, "; ")}); err != nil {
+	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, myCharset, "-uroot", "-e", strings.Join(stmts, "; ")}); err != nil {
 		slog.Warn("sql console: performance_schema grants", "db", d.ID, "err", err)
 		consoleGrants.Store(al.ID, consoleGrant{at: time.Now()})
 		return
@@ -427,6 +427,11 @@ func (s *Server) mysqlConsoleGrants(ctx context.Context, d *app.Database, al *ap
 // backslashes read (NO_BACKSLASH_ESCAPES, ANSI_QUOTES and ANSI, which
 // includes it) out of the session's sql_mode for a saved query's run.
 const mysqlDefaultQuoting = `SET SESSION sql_mode = TRIM(BOTH ',' FROM REPLACE(REPLACE(REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','), ',ANSI_QUOTES,', ','), ',ANSI,', ','))`
+
+// myCharset makes the mysql and mariadb clients talk UTF-8: without it they
+// take the character set from the container's locale (latin1, or utf8mb3
+// without emoji) and text with diacritics is stored and shown damaged.
+const myCharset = "--default-character-set=utf8mb4"
 
 // mysqlConsoleTimeout is the session's statement time limit.
 func mysqlConsoleTimeout(kind string) string {

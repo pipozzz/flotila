@@ -250,7 +250,7 @@ func (s *Server) dropUserNow(ctx context.Context, d *app.Database, user string) 
 			return err
 		}
 		// Dropping a user leaves its sessions open: kill them first.
-		ids, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-uroot", "-N", "-B", "-e",
+		ids, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, myCharset, "-uroot", "-N", "-B", "-e",
 			fmt.Sprintf("SELECT id FROM information_schema.processlist WHERE user = '%s'", user)})
 		if err != nil {
 			return err

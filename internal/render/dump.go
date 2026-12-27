@@ -163,11 +163,11 @@ func maskTasks(d *app.Database, jobID string) ([]*api.Task, error) {
 		redump = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f %s.tmp`, app.DBUser, d.Name, out)
 		stmts = []string{strings.Join(stmts, ";\n")}
 	case "mysql", "mariadb":
-		cli, dumper := "mysql", "mysqldump"
+		cli, dumper := "mysql", "mysqldump "+noGTID
 		if d.Kind == "mariadb" {
 			cli, dumper = "mariadb", "mariadb-dump"
 		}
-		mask = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s %s -e "$MASK"`, cli, app.DBUser, d.Name)
+		mask = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --default-character-set=utf8mb4 %s -e "$MASK"`, cli, app.DBUser, d.Name)
 		redump = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" %s -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > %s.tmp`, dumper, app.DBUser, d.Name, out)
 		stmts = []string{"SET FOREIGN_KEY_CHECKS=0;\nSTART TRANSACTION;\n" + strings.Join(stmts, ";\n") + ";\nCOMMIT;"}
 	}

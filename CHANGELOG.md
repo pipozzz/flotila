@@ -13,6 +13,32 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-27
+
+Fixes only. Upgrade if you run MySQL or MariaDB, above all MySQL with
+replicas: it had no backups.
+
+### Breaking / action needed
+
+- MySQL with replicas: the first backup runs at the next scheduled time after
+  the upgrade. Run `flotila addon backup DB` to have one now, and check it
+  with `flotila addon backups DB`.
+- Text with diacritics written to MySQL through the SQL console or by a
+  masking rule before this release was stored damaged. What your apps wrote is
+  not affected.
+
+### Fixed
+
+- Every backup, dump and major version upgrade of a MySQL database with
+  replicas failed ("Access denied; you need (at least one of) the RELOAD or
+  FLUSH_TABLES privilege(s)"). Backup jobs are updated on their own after the
+  upgrade (#932).
+- The SQL console, insights, masking and restore drills talk UTF-8 (`utf8mb4`)
+  to MySQL and MariaDB. MySQL used to get latin1, which damaged text with
+  diacritics; MariaDB lost emoji (#932).
+- `POST /api/addons/{id}/pitr` without a `target_time` answers without one,
+  not with the year 1.
+
 ## [0.68.1] - 2026-12-27
 
 Fixes only. Upgrade if you build apps from a git repository.

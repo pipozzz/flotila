@@ -311,14 +311,14 @@ func (s *Server) setDBPassword(ctx context.Context, d *app.Database, al *api.All
 		if d.Kind == "mariadb" {
 			cli, retain = "mariadb", ""
 		}
-		if _, err := s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + next, cli, "-uroot", "-e", "SELECT 1"}); err == nil {
+		if _, err := s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + next, cli, myCharset, "-uroot", "-e", "SELECT 1"}); err == nil {
 			return nil // set already (a run finished by another replica)
 		}
 		var sql strings.Builder
 		for _, u := range []string{"'" + app.DBUser + "'@'%'", "'root'@'%'", "'root'@'localhost'"} {
 			fmt.Fprintf(&sql, "ALTER USER IF EXISTS %s IDENTIFIED BY '%s'%s;", u, next, retain)
 		}
-		_, err := s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + old, cli, "-uroot", "-e", sql.String()})
+		_, err := s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + old, cli, myCharset, "-uroot", "-e", sql.String()})
 		return err
 	case "redis", "valkey":
 		out, err := s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + old, app.RedisCLI(d.Kind), "--no-auth-warning", "ACL", "SETUSER", "default", "on", ">" + next})
@@ -347,7 +347,7 @@ func (s *Server) dropOldPassword(ctx context.Context, d *app.Database, al *api.A
 		for _, u := range []string{"'" + app.DBUser + "'@'%'", "'root'@'%'", "'root'@'localhost'"} {
 			fmt.Fprintf(&sql, "ALTER USER IF EXISTS %s DISCARD OLD PASSWORD;", u)
 		}
-		_, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + next, "mysql", "-uroot", "-e", sql.String()})
+		_, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + next, "mysql", myCharset, "-uroot", "-e", sql.String()})
 	case "redis", "valkey":
 		if old == "" || old == next {
 			return nil

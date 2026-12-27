@@ -316,7 +316,7 @@ func (s *Server) myRoot(ctx context.Context, d *app.Database, al *api.Allocation
 	if err != nil {
 		return "", err
 	}
-	out, err := s.execOutFor(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-uroot", "-N", "-B", "-e", sql}, limit)
+	out, err := s.execOutFor(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, myCharset, "-uroot", "-N", "-B", "-e", sql}, limit)
 	if err != nil {
 		return "", fmt.Errorf("%s: %s", d.Kind, truncate(err.Error(), 500))
 	}

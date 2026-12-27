@@ -256,7 +256,7 @@ func (s *Server) dbExec(ctx context.Context, d *app.Database, al *api.Allocation
 		if err != nil {
 			return err
 		}
-		_, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-uroot", "-e", strings.Join(sql, ";\n")})
+		_, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, myCharset, "-uroot", "-e", strings.Join(sql, ";\n")})
 		return err
 	}
 	return fmt.Errorf("%s has no users per link", d.Kind)

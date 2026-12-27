@@ -424,7 +424,7 @@ DBPORT={{ .Port }}
 			return bj.finishPolicy("/alloc/data/"+DumpFile["postgres"], d.Backup.Retention(), d.Backup.Copy)
 		}
 	case "mysql":
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
+		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces `+noGTID+` %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
 	case "libsql":
 		// sqld's own /dump stops silently at a table whose name needs
 		// quotes; this dump is plain Hrana queries in one read transaction.

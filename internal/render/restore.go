@@ -8,6 +8,12 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
+// noGTID leaves the GTID state out of a mysqldump: a server with replicas
+// has GTIDs on, and with them mysqldump --single-transaction needs the
+// RELOAD privilege, which the app's user does not have, and its dump could
+// not be loaded by that user.
+const noGTID = "--set-gtid-purged=OFF"
+
 // DumpFile is the file a database backup stores (under /alloc/data).
 // ClickHouse, s3 and qdrant store a directory of files (dumpDir).
 var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "valkey": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3", "rabbitmq": "definitions.json", "qdrant": "qdrant"}
