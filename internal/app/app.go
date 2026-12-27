@@ -79,6 +79,10 @@ type App struct {
 	// while it runs, so the services get the profiling env (set by the
 	// control plane for each deploy; "" = none).
 	Profiling string `json:"-"`
+	// ShellEntrypoint: the image's entrypoint is a shell with -c, so a
+	// command is one string (set by the control plane before each render,
+	// server/shellentry.go).
+	ShellEntrypoint bool `json:"-"`
 	// FirstVersion: the app has no job yet (set by the control plane for
 	// each deploy); its services get at least FirstStartTimeout.
 	FirstVersion bool `json:"-"`

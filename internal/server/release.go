@@ -52,6 +52,9 @@ func (s *Server) startRelease(a *app.App, retry bool) error {
 		slog.Info("release waits for databases", "app", a.ID, "image", a.Image, "databases", w)
 		return nil
 	}
+	if err := s.setShellEntrypoint(a); err != nil {
+		return err
+	}
 	id := app.ReleaseJobID(a.ID)
 	attempt := 1
 	if cur, _, err := s.nomad.Jobs().Info(id, nil); err == nil && cur.Meta["flotila.image"] == a.Image {

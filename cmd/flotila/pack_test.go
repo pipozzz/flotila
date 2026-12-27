@@ -94,3 +94,30 @@ func TestDeployDir(t *testing.T) {
 		t.Fatal("-dir with -ref: no error")
 	}
 }
+
+// A directory outside git is walked with its own .gitignore.
+func TestPackGitignoreWithoutGit(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+	for _, f := range []string{".gitignore", ".env", "a.js", "web/node_modules/x.js", "node_modules/y.js", "build/out", "web/build/keep", "logs/a.log", "logs/keep.log"} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := "x"
+		if f == ".gitignore" {
+			body = "# deps\nnode_modules/\n.env\n/build\n*.log\n!keep.log\n"
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := uploadFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if want := []string{".gitignore", "a.js", "logs/keep.log", "web/build/keep"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

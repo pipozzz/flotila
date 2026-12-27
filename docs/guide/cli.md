@@ -213,6 +213,7 @@ commands: `list`, `create`, `edit`, `delete`.
 ```sh
 flotila projects create shop -e production,staging
 flotila apps create shop/production/web -image ghcr.io/shop/web:1.4 -port 8080 -domain auto -size s
+flotila apps create shop/production/api -repo https://github.com/acme/shop -path api -port 3000   # builds and deploys
 flotila addon create shop/production/db -kind postgres -link web   # DATABASE_URL in the app
 flotila apps create shop/production/worker -f worker.yaml          # everything else: a file
 
@@ -960,6 +961,13 @@ flotila invites revoke 4f1c9a0b2e3d
 
 The invitee opens the link and picks a username and password, or signs in
 with single sign-on; see [invites](/guide/sign-in#invites).
+
+## Nodes
+
+```sh
+flotila nodes         # state, roles, pool, reserved CPU and memory, Nomad's version (admin)
+flotila nodes -json
+```
 
 ## Node maintenance
 

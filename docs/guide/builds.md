@@ -658,7 +658,8 @@ then deploys. Run it from the repository's root.
 
 - Packed are the files git would commit (tracked and untracked files
   that `.gitignore` does not exclude) when the directory is in a git work
-  tree, else every file; then without what the directory's
+  tree, else every file that its own `.gitignore` does not exclude; then
+  without what the directory's
   `.dockerignore` or `.flotilaignore` excludes (the same syntax;
   `.flotilaignore` is for what only the upload should leave out, and its
   `!` lines never bring back what `.dockerignore` excludes), and never

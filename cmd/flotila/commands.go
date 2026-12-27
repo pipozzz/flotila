@@ -120,11 +120,13 @@ flotila doctor -a shop/production/web`,
 flotila apps create shop/production/api -image ghcr.io/acme/api:1.0 -port 8080`,
 		flags: "p=project json", args: []string{"list"}, subs: map[string]*compSpec{
 			"create": {
-				line:     "a new app from an image or a file",
-				usage:    "APP -image IMAGE [-port N] [-domain D] [-size S]\nAPP -f FILE",
-				about:    "FILE is YAML as apps edit shows it.",
-				examples: "flotila apps create shop/production/api -image ghcr.io/acme/api:1.0 -port 8080 -domain auto",
-				flags:    "image= port= domain=auto size= f=file json",
+				line:  "a new app from an image, a git repository or a file",
+				usage: "APP -image IMAGE [-port N] [-domain D] [-size S]\nAPP -repo URL [-ref REF] [-path DIR] [-port N] [-domain D] [-size S]\nAPP -f FILE",
+				about: `With -repo the first build starts at once; it deploys when it succeeds. DIR is
+the app's directory in the repository. FILE is YAML as apps edit shows it.`,
+				examples: `flotila apps create shop/production/api -image ghcr.io/acme/api:1.0 -port 8080 -domain auto
+flotila apps create shop/production/web -repo https://github.com/acme/shop -path web -port 3000`,
+				flags: "image= repo= ref= path= port= domain=auto size= f=file json",
 			},
 			"edit": {
 				line:  "the app as YAML in your editor",
@@ -655,11 +657,14 @@ flotila invites revoke 5f0e2a91`,
 		flags: "email= expires= projects= bind= teams= 2fa json", args: []string{"list|create|revoke"},
 	},
 	"nodes": {
-		line:  "node maintenance windows and node meta (admin)",
-		usage: "SUBCOMMAND ...",
-		examples: `flotila nodes maintenance
+		line:  "the cluster's nodes, maintenance windows, node meta (admin)",
+		usage: "[list] [-json]",
+		about: `Without a subcommand: the nodes with their state, roles and the share of CPU
+and memory that is reserved.`,
+		examples: `flotila nodes
+flotila nodes maintenance
 flotila nodes meta node-1 disk=ssd`,
-		subs: map[string]*compSpec{
+		flags: "json", args: []string{"list"}, subs: map[string]*compSpec{
 			"maintenance": {
 				line:  "drain a node for a window",
 				usage: "[list] [-node NODE]\nadd NODE -duration 2h [-start TIME|+30m] [-reason R] [-deadline 10m] [-force]\nend ID\ncancel ID",

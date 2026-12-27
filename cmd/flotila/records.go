@@ -643,11 +643,14 @@ func setSize(c *client, project, size string, m map[string]any, limit bool) erro
 	return fmt.Errorf("no size preset %q (sizes: %s)", size, strings.Join(names, ", "))
 }
 
-// appsCreate: flotila apps create P/E/NAME -image I [-port N] [-domain D]
+// appsCreate: flotila apps create P/E/NAME -image I | -repo URL [-port N] [-domain D]
 // [-size S] | -f FILE.
 func appsCreate(args []string) error {
 	fs := flag.NewFlagSet("apps create", flag.ContinueOnError)
 	image := fs.String("image", "", "container image")
+	repo := fs.String("repo", "", "build it from this git repository (https URL or SSH address)")
+	ref := fs.String("ref", "", "with -repo: branch, tag or commit (default main)")
+	path := fs.String("path", "", "with -repo: the app's directory in the repository")
 	port := fs.Int("port", 0, "the port the app listens on (none: a worker)")
 	domain := fs.String("domain", "", "domain (auto: a name under the cluster's apps domain)")
 	size := fs.String("size", "", "size preset (default: the platform's defaults)")
@@ -657,8 +660,17 @@ func appsCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 || (*image == "") == (*file == "") {
+	given := 0
+	for _, v := range []string{*image, *repo, *file} {
+		if v != "" {
+			given++
+		}
+	}
+	if len(pos) != 1 || given != 1 {
 		return errArgs
+	}
+	if *file == "" && *repo == "" && (*ref != "" || *path != "") {
+		return usagef("-ref and -path go with -repo")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -690,7 +702,17 @@ func appsCreate(args []string) error {
 			return err
 		}
 	}
-	return r.create(map[string]any{"image": *image, "services": []any{svc}}, "")
+	if *repo == "" {
+		return r.create(map[string]any{"image": *image, "services": []any{svc}}, "")
+	}
+	src := map[string]any{"repo": *repo}
+	if *ref != "" {
+		src["ref"] = *ref
+	}
+	if *path != "" {
+		src["context"] = *path
+	}
+	return r.create(map[string]any{"source": src, "services": []any{svc}}, "")
 }
 
 // addonCreate: flotila addon create P/E/NAME -kind K [-version V] [-size S]

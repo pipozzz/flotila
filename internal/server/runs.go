@@ -259,6 +259,10 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	// A job reads only its own variables: copies of the env, of the link
 	// passwords (the first service's; every service has the same) and of
 	// the pull credentials.
+	if err := s.setShellEntrypoint(a, run.Command); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
 	if err := s.store.PutVar("default", store.EnvPath(id), a.RunEnv()); err != nil {
 		httpErr(w, 500, err)
 		return
