@@ -639,7 +639,7 @@ func (s *Server) prometheus() (string, error) {
 		return "", err
 	}
 	if len(regs) == 0 {
-		return "", errors.New("prometheus not running (APP_AUTOSCALING=false?)")
+		return "", errors.New("Prometheus is not running (Components → Autoscaler and metrics)")
 	}
 	return net.JoinHostPort(regs[0].Address, strconv.Itoa(regs[0].Port)), nil
 }

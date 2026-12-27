@@ -205,7 +205,8 @@
   {#if status && !status.available}
     <div class="card mt-6 px-5 py-6 text-[13px] text-muted">
       <p class="font-medium text-ink">Central logs are not running.</p>
-      <p class="mt-1">{status.reason} Each app's page still shows the live output of its instances.</p>
+      <p class="mt-1">Each app's page still shows the live output of its instances.</p>
+      <MissingComponent what="central logs and the log collector" />
     </div>
   {:else}
     <form class="card mt-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" onsubmit={search}>

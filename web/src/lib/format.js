@@ -13,12 +13,17 @@ export function health(status, running, count) {
 
 export const healthLabel = {
   healthy: 'Running', degraded: 'Degraded', down: 'Down', deploying: 'Deploying',
-  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring', asleep: 'Asleep', paused: 'Paused',
+  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring', asleep: 'Asleep', paused: 'Paused', failed: 'Failed',
 }
 
 export const healthTone = {
-  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted', paused: 'muted',
+  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted', paused: 'muted', failed: 'bad',
 }
+
+// An instance's state: one that failed says so, one replaced or scaled away
+// is stopped.
+export const instanceHealth = (a) => a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy')
+  : a.status === 'pending' ? 'deploying' : a.status === 'failed' || a.status === 'lost' ? 'failed' : 'stopped'
 
 export function appHealth(a) {
   if (a.paused) return 'paused' // scaled to 0 on purpose until resumed

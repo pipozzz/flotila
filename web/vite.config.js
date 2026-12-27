@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { buildIndex, checkHelp, unknownKeys } from './docs-index.js'
+import { spaces } from './spaces.js'
 import { help } from './src/lib/help.js'
 
 // The docs index of the command palette (virtual:docs-index, a chunk loaded
@@ -68,7 +69,7 @@ function serviceWorker() {
 // real control plane (FLOTILA_INSECURE=1 for a self-signed certificate);
 // without it the UI runs on mock data (?mock).
 export default defineConfig({
-  plugins: [svelte(), tailwindcss(), docsIndex(), serviceWorker()],
+  plugins: [svelte({ preprocess: [spaces] }), tailwindcss(), docsIndex(), serviceWorker()],
   base: './',
   build: {
     outDir: '../internal/server/ui/dist',

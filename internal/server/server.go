@@ -2,6 +2,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -1883,6 +1884,17 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	// The running ones first, then the newest: what a crashed app wrote last.
+	slices.SortStableFunc(allocs, func(a, b *api.AllocationListStub) int {
+		ra, rb := a.ClientStatus == "running", b.ClientStatus == "running"
+		switch {
+		case ra && !rb:
+			return -1
+		case rb && !ra:
+			return 1
+		}
+		return cmp.Compare(b.CreateIndex, a.CreateIndex)
+	})
 	out := []allocView{}
 	isDB := strings.HasPrefix(r.URL.Path, "/api/addons/")
 	for _, al := range allocs {
@@ -1944,7 +1956,7 @@ func httpErr(w http.ResponseWriter, code int, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	json.NewEncoder(w).Encode(map[string]string{"error": readableError(err)})
 }
 
 // checkProject validates the project of a resource being written: a valid
