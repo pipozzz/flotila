@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -11,7 +13,8 @@ import (
 
 // cmdDBRestore: flotila addon restore DB SNAPSHOT|latest -table T[,T...]
 // [-original [-replace]] [-from DB] [-copy] [-nowait] restores chosen
-// tables of a backup; -list prints the tables a snapshot holds.
+// tables of a backup; -all replaces the whole database with it; -list prints
+// the tables a snapshot holds.
 func cmdDBRestore(args []string) error {
 	fs := flag.NewFlagSet("addon restore", flag.ContinueOnError)
 	var tables []string
@@ -23,6 +26,8 @@ func cmdDBRestore(args []string) error {
 		}
 		return nil
 	})
+	all := fs.Bool("all", false, "restore the whole backup over the database (asks first)")
+	yes := fs.Bool("yes", false, "with -all: do not ask")
 	list := fs.Bool("list", false, "print the tables the snapshot holds")
 	original := fs.Bool("original", false, "restore under the tables' own names (default: <table>_restored_<time>)")
 	replace := fs.Bool("replace", false, "with -original: replace the rows of the existing tables (backed up first)")
@@ -34,8 +39,11 @@ func cmdDBRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) != 2 || (!*list && len(tables) == 0) {
-		return usagef("addon restore: want DB SNAPSHOT|latest -table T [-table T] [-original [-replace]] [-from DB] [-copy] [-nowait], or DB SNAPSHOT -list (whole restores: the UI or the API)")
+	if len(pos) != 2 || (!*list && !*all && len(tables) == 0) {
+		return usagef("addon restore: want DB SNAPSHOT|latest -table T [-table T] [-original [-replace]] [-from DB] [-copy] [-nowait], DB SNAPSHOT -all, or DB SNAPSHOT -list")
+	}
+	if *all && (*list || *original || *replace || len(tables) > 0) {
+		return usagef("addon restore: -all restores everything: no -table, -original, -replace or -list with it")
 	}
 	if *replace && !*original {
 		return usagef("addon restore: -replace needs -original")
@@ -104,7 +112,20 @@ func cmdDBRestore(args []string) error {
 		}
 		return nil
 	}
-	body := map[string]any{"snapshot": snap, "tables": tables, "repo": repo}
+	body := map[string]any{"snapshot": snap, "repo": repo}
+	if *all {
+		if !*yes {
+			label := strings.ReplaceAll(id, "--", "/")
+			sayf("This replaces the data of %s with the backup %s of %s.\nWhat was written since is lost unless you back it up first: flotila addon backup %s\nType %s to restore it: ",
+				label, shortSnap(snap), strings.ReplaceAll(src, "--", "/"), label, label)
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			if strings.TrimSpace(line) != label {
+				return errors.New("not restored")
+			}
+		}
+	} else {
+		body["tables"] = tables
+	}
 	if src != id {
 		body["from"] = src
 	}

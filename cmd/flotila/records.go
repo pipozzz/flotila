@@ -960,6 +960,18 @@ func printListJSON(b []byte, field, want string) error {
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
+// addonState is the job's status, or down/degraded when its servers do not
+// run (as the UI and flotila ui say it).
+func addonState(status string, running, want int) string {
+	switch {
+	case status != "running" || running >= want:
+		return status
+	case running == 0:
+		return "down"
+	}
+	return "degraded"
+}
+
 // addonList: flotila addon list [-p PROJECT] [-json].
 func addonList(args []string) error {
 	fs := flag.NewFlagSet("addon list", flag.ContinueOnError)
@@ -982,6 +994,7 @@ func addonList(args []string) error {
 	var addons []struct {
 		ID, Project, Kind, Version, Status string
 		Backup                             bool
+		Running, Replicas                  int
 	}
 	if err := json.Unmarshal(b, &addons); err != nil {
 		return err
@@ -996,7 +1009,7 @@ func addonList(args []string) error {
 		if a.Backup {
 			backups = "yes"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", strings.ReplaceAll(a.ID, app.Sep, "/"), a.Kind, a.Version, a.Status, backups)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", strings.ReplaceAll(a.ID, app.Sep, "/"), a.Kind, a.Version, addonState(a.Status, a.Running, 1+a.Replicas), backups)
 	}
 	return tw.Flush()
 }

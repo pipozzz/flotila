@@ -2,8 +2,12 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"net/url"
+	"os"
 	"strings"
+	"text/tabwriter"
+	"time"
 )
 
 // cmdDBBackup: flotila addon backup DB [-pin] [-note TEXT] runs the backup
@@ -77,4 +81,73 @@ func cmdDBBackup(sub string, args []string) error {
 		return c.printAnswer()
 	}
 	return nil
+}
+
+// cmdDBBackups: flotila addon backups DB [-copy] lists the snapshots, the
+// newest first.
+func cmdDBBackups(args []string) error {
+	fs := flag.NewFlagSet("addon backups", flag.ContinueOnError)
+	cp := fs.Bool("copy", false, "the snapshots in the second repository")
+	asJSON := jsonFlag(fs)
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usagef("addon backups: want DB [-copy]")
+	}
+	id := dashID(pos[0])
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	path := "/api/addons/" + url.PathEscape(id) + "/backups"
+	if *cp {
+		path += "?repo=copy"
+	}
+	var snaps []struct {
+		ID         string    `json:"id"`
+		Time       time.Time `json:"time"`
+		Size       int64     `json:"size"`
+		Pinned     bool      `json:"pinned"`
+		PreRestore bool      `json:"pre_restore"`
+		Pin        struct {
+			Note string `json:"note"`
+		} `json:"pin"`
+	}
+	if err := c.doJSON("GET", path, nil, &snaps); err != nil {
+		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
+	}
+	if len(snaps) == 0 {
+		sayf("no backups of %s yet: flotila addon backup %s\n", pos[0], pos[0])
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "SNAPSHOT\tTIME\tSIZE\tNOTE")
+	for _, s := range snaps {
+		var note []string
+		if s.PreRestore {
+			note = append(note, "before a restore")
+		}
+		if s.Pinned {
+			note = append(note, strings.TrimSuffix("pinned: "+s.Pin.Note, ": "))
+		}
+		size := "-"
+		if s.Size > 0 {
+			size = schemaSize(s.Size)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", shortSnap(s.ID), s.Time.Local().Format("2006-01-02 15:04"), size, strings.Join(note, ", "))
+	}
+	return tw.Flush()
+}
+
+// shortSnap is a snapshot's short ID, as the UI shows it.
+func shortSnap(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -32,6 +33,9 @@ func cmdDBQuery(args []string) error {
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
+	}
+	if *explain != "" && *explain != "plan" && *explain != "analyze" {
+		return usagef("addon query: -explain takes plan or analyze, not %q: -explain plan DB SQL", *explain)
 	}
 	if (*saved != "" || *list) && len(pos) != 1 {
 		return usagef("addon query: want DB with -saved or -list")
@@ -96,9 +100,6 @@ func cmdDBQuery(args []string) error {
 		}
 		sql = string(b)
 	}
-	if *explain != "" && *explain != "plan" && *explain != "analyze" {
-		return usagef("addon query: -explain plan or analyze")
-	}
 	c, err := newClient()
 	if err != nil {
 		return err
@@ -162,11 +163,14 @@ func runConsole(c *client, id string, body map[string]any, explain, asJSON, asCS
 			fmt.Fprintln(tw, strings.Join(r, "\t"))
 		}
 		tw.Flush()
-		more := ""
+		more, rows := "", "rows"
+		if len(res.Rows) == 1 {
+			rows = "row"
+		}
 		if res.Truncated {
 			more = ", truncated"
 		}
-		fmt.Fprintf(os.Stderr, "(%d rows%s, %d ms)\n", len(res.Rows), more, res.MS)
+		fmt.Fprintf(os.Stderr, "(%d %s%s, %d ms)\n", len(res.Rows), rows, more, res.MS)
 	} else if res.Message != "" {
 		fmt.Println(res.Message)
 	}
@@ -286,7 +290,13 @@ type cliExplain struct {
 	} `json:"hints"`
 }
 
-func fnum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+// fnum prints a number of a plan with at most three decimals.
+func fnum(f float64) string {
+	if r := math.Round(f*1000) / 1000; r != 0 || f == 0 {
+		return strconv.FormatFloat(r, 'f', -1, 64)
+	}
+	return strconv.FormatFloat(f, 'g', 2, 64)
+}
 
 // printExplain prints the tree, one node a line: type on relation using
 // index, estimates, what ANALYZE measured, its share; hot nodes with "*".

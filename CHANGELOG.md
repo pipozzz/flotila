@@ -18,6 +18,11 @@ the full text with links to the docs.
 - `PATCH /api/apps/{id}` answers 422 for a field that an app, a service or a
   cron entry does not have; it used to answer 200 and ignore it (#924).
 
+### Added
+
+- `flotila addon backups DB` lists a database's snapshots, and `flotila addon
+  restore DB SNAPSHOT -all` restores a whole backup (#927).
+
 ### Changed
 
 - `flotila deploy -wait` says why new instances fail (an image that does not
@@ -27,6 +32,14 @@ the full text with links to the docs.
 
 ### Fixed
 
+- PostgreSQL 18 databases start: their images refused the volume at the place
+  older versions keep the data, so new databases and upgrades to 18 never came
+  up (#927).
+- A major version upgrade whose new database cannot start fails with the reason
+  and the end of its log instead of waiting for two hours (#927).
+- `flotila addon list` shows a database whose server does not run as `down`
+  (#927).
+- `flotila addon connect` says when `psql` or `mysql` is not installed (#927).
 - `flotila ui` says when an image has no shell instead of returning to the
   list without a word (#924).
 - Route summaries in `flotila api -list` and the OpenAPI description read

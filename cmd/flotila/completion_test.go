@@ -280,7 +280,7 @@ func TestComplete(t *testing.T) {
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
 		{[]string{"deploy", "-a", "x", "-dir", ""}, []string{":dirs"}},
 		{[]string{"deploy", "-wait", ""}, nil},
-		{[]string{"addon", ""}, []string{"backup", "connect", "create", "delete", "dump", "edit", "import", "list", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
+		{[]string{"addon", ""}, []string{"backup", "backups", "connect", "create", "delete", "dump", "edit", "import", "list", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
 		{[]string{"addon", "dump", ""}, []string{"shop/prod/pg"}},
 		{[]string{"addon", "dump", "-o", ""}, []string{":files"}},
 		{[]string{"addon", "dump", "-"}, []string{"-backup", "-json", "-masked", "-o", "-unmasked"}},
