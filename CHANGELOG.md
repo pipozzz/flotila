@@ -13,6 +13,42 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-27
+
+The CLI can do what the UI does: every API route, records in your editor,
+overviews, and JSON for scripts.
+
+### Breaking / action needed
+
+- CLI exit codes: 0 done, 1 failed, 2 wrong usage, 3 waiting for an
+  approval. `flotila apply`, `promote` and `apps bulk` used to exit 0 when
+  a change only waits for an approval: a CI job that should go on then has
+  to accept 3 (#905).
+- An unknown command is an error (exit 2). It used to start the server;
+  without arguments the binary still does (#905).
+- With `-json`, text for a person goes to stderr (#905).
+
+### Added
+
+- `flotila api [METHOD] /api/PATH` calls any API route with the CLI's
+  server and token (`-d JSON|@FILE|-`, `-H`, `-i`); `flotila api -list
+  TEXT` finds routes. It only calls the configured server (#903).
+- `list`, `create`, `edit` and `delete` for `flotila apps`, `addon` and
+  `projects`. `edit` opens the record as YAML in `$EDITOR`, shows the plan
+  and asks; stored env values stay hidden and kept, and a refused or
+  conflicting save opens the file again with the reason (#904).
+- `flotila deploys`, `domains`, `alerts`, `incidents` (`ack`, `resolve`),
+  `costs` and `metrics` (#906).
+- `-json` on every command that reads or changes something; `logs -json`
+  prints one object per line (#905).
+
+### Fixed
+
+- `flotila apply` and GitOps clear a project's `protected`, `freezes` and
+  `policies` when the file empties them; the plan used to show the change
+  every time and nothing happened (#913).
+- Show as code keeps an env variable named `token` (#913).
+
 ## [0.65.0] - 2026-12-27
 
 What an app links to is now called an **add-on**: databases, but also S3,
