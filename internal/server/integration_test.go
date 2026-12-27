@@ -6930,6 +6930,46 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				}
 			}
 		}
+		// One command without a terminal: stdin, stderr and the exit code.
+		func() {
+			root.must(422, "GET", "/api/apps/"+id+"/exec?tty=false", nil)
+			q := url.Values{"alloc": {alloc}, "tty": {"false"}, "cmd": {"sh", "-c", `cat; echo "arg $1" >&2; exit 3`, "sh", "a b"}}
+			conn, res, err := (&websocket.Dialer{Subprotocols: []string{"flotila"}}).Dial(strings.Split(u, "?")[0]+"?"+q.Encode(), http.Header{"Authorization": {"Bearer " + itToken}})
+			if err != nil {
+				t.Fatalf("exec command: %v %v", err, res)
+			}
+			defer conn.Close()
+			if res.Header.Get(execCommandHeader) != "1" {
+				t.Fatalf("exec command: headers %v", res.Header)
+			}
+			conn.WriteMessage(websocket.BinaryMessage, []byte("piped\n"))
+			conn.WriteMessage(websocket.TextMessage, []byte(`{"eof":true}`))
+			conn.SetReadDeadline(time.Now().Add(time.Minute))
+			var out, errOut strings.Builder
+			for {
+				typ, msg, err := conn.ReadMessage()
+				if err != nil {
+					t.Fatalf("exec command: %v (%q, %q)", err, out.String(), errOut.String())
+				}
+				if typ == websocket.BinaryMessage {
+					out.Write(msg)
+					continue
+				}
+				var m struct {
+					Stderr []byte
+					Exit   *int
+					Error  string
+				}
+				json.Unmarshal(msg, &m)
+				errOut.Write(m.Stderr)
+				if m.Exit != nil || m.Error != "" {
+					if m.Error != "" || *m.Exit != 3 || out.String() != "piped\n" || errOut.String() != "arg a b\n" {
+						t.Fatalf("exec command: %s, out %q, err %q", msg, out.String(), errOut.String())
+					}
+					return
+				}
+			}
+		}()
 		rec, out := session()
 		if rec == "" || !strings.Contains(out, "rec-42") {
 			t.Fatalf("session: %q %q", rec, out)

@@ -367,7 +367,7 @@ func (s *Server) downloadFiles(w http.ResponseWriter, r *http.Request) {
 	cw := &countWriter{w: w, max: max, cancel: cancel}
 	var errOut limitedBuffer
 	errOut.max = 4096
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, tarCreateCmd(dir, base), strings.NewReader(""), cw, &errOut, nil, nil)
+	code, err := s.execFull(ctx, al, task, tarCreateCmd(dir, base), nil, cw, &errOut)
 	switch {
 	case cw.over.Load():
 		err = fmt.Errorf("stopped: larger than the limit of %s", humanBytes(max))

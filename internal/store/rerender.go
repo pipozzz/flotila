@@ -52,3 +52,9 @@ func (s *Store) PutRerenderRun(r *RerenderRun) error {
 func (s *Store) TakeRerenderLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease(rerenderLease, owner, now, until)
 }
+
+// ReleaseRerenderLease ends the holder's lease with its run, so another
+// replica (this one after a restart too) can run at once.
+func (s *Store) ReleaseRerenderLease(owner string, now time.Time) {
+	_, _ = s.takeLease(rerenderLease, owner, now, now)
+}

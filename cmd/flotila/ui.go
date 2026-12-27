@@ -345,7 +345,7 @@ func (u uiClient) shell(ctx context.Context, t tui.Target, inst, reason string) 
 	}
 	fmt.Fprintf(os.Stderr, "Shell in %s, instance %s; exit returns to the list.\n", plain(t.Name), plain(inst))
 	began := time.Now()
-	err = c.terminal(recordPath(kind, t.ID, "/exec?"+url.Values{"alloc": {inst}}.Encode()))
+	err = c.terminal(recordPath(kind, t.ID, "/exec?"+url.Values{"alloc": {inst}}.Encode()), shellSession)
 	// What a program in the session may have left on: mouse reports,
 	// focus reports, keypad modes, colours, a hidden cursor.
 	fmt.Print("\r\n\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?1l\x1b>\x1b[0m\x1b[?25h")

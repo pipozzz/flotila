@@ -124,7 +124,7 @@ agent after a reboot, a Docker restart or a change by hand.
 
 1. Audit for a while, check **Blocked** per project and **Unknown jobs**.
 2. Enforce, then from a container of one project try another project's
-   database (`flotila exec … nc -zv <address> <port>`): it times out.
+   database (`flotila exec … -- nc -zv <address> <port>`): it times out.
 3. Links, `flotila proxy`, backups, the SQL console and the edge keep
    working.
 

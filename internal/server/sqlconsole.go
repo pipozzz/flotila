@@ -219,7 +219,7 @@ func (s *Server) consoleExec(ctx context.Context, al *api.Allocation, task strin
 	var out limitedBuffer
 	out.max = consoleOutMax
 	var errOut bytes.Buffer
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errOut, nil, nil)
+	code, err := s.execFull(ctx, al, task, cmd, nil, &out, &errOut)
 	if err != nil {
 		return "", false, err
 	}

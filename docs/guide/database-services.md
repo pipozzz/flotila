@@ -244,8 +244,7 @@ What flotila sets up:
 - The password reaches the broker once, through the task's environment
   (`RP_BOOTSTRAP_USER`), when the cluster first starts.
 
-In the **terminal** (`flotila exec shop/production/events`), `rpk` needs
-the credentials from the environment:
+In the **terminal** on the add-on's page, `rpk` needs the credentials from the environment:
 
 ```sh
 export RPK_USER=app RPK_PASS="${RP_BOOTSTRAP_USER#*:}" RPK_SASL_MECHANISM=SCRAM-SHA-256 RPK_BROKERS=127.0.0.1:9094

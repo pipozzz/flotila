@@ -151,7 +151,7 @@ func (s *Server) redisCLI(ctx context.Context, d *app.Database, al *api.Allocati
 	defer cancel()
 	cmd := append([]string{"env", "REDISCLI_AUTH=" + pw}, redisCLIArgs(d.Kind, args)...)
 	var out, errOut bytes.Buffer
-	code, err := s.nomad.Allocations().Exec(ctx, al, d.Kind, false, cmd, strings.NewReader(""), &out, &errOut, nil, nil)
+	code, err := s.execFull(ctx, al, d.Kind, cmd, nil, &out, &errOut)
 	if err != nil {
 		return "", err
 	}

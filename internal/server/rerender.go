@@ -254,6 +254,7 @@ func (s *Server) rerenderOnce(now time.Time, force bool, by string) (*store.Rere
 	} else if !held {
 		return last, errRerenderBusy
 	}
+	defer func() { s.store.ReleaseRerenderLease(replicaID, time.Now().UTC()) }()
 	if !force { // another replica may have just finished
 		if last, err = s.store.RerenderRun(); err != nil || !due(last) {
 			return last, err

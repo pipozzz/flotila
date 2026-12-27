@@ -1997,7 +1997,11 @@ GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; 
                                  subprotocol "bearer.<token>" next to "flotila".
                                  ?run=<job> of an interactive one-off run runs its command
                                  instead of a shell (no alloc) and removes the run afterwards;
-                                 &task=<name> a shell in a running sidecar of the service
+                                 &task=<name> a shell in a running sidecar of the service;
+                                 ?cmd=<word>&cmd=<word> runs that command instead of a shell
+                                 (answered with the header X-Flotila-Command: 1; its text is in
+                                 the audit log), &tty=false without a terminal: stderr comes as
+                                 {"stderr":"<base64>"}, {"eof":true} up ends its stdin
                                  A recorded session first gets {"recording":"<id>"} down; 412
                                  when the project requires recording and it cannot be recorded
                                  ([Terminal recording](/guide/terminal-recording)).
