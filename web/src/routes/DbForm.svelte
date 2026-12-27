@@ -25,7 +25,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { sys } from '../lib/system.svelte.js'
-  import { dbKind, dbDefaults, splitId, redisLike } from '../lib/format.js'
+  import { dbKind, dbDefaults, dbNoun, splitId, redisLike } from '../lib/format.js'
   import { nameError, schedules } from '../lib/forms.js'
   import SizePresetPicker from '../components/SizePresetPicker.svelte'
   import { defaultPresets, loadPresets } from '../lib/sizes.js'
@@ -309,13 +309,13 @@
       const res = await api.putDB(target, b, editing ? etag || undefined : undefined)
       conflict = false
       draft.clear()
-      toast(editing ? 'Saved' : res?.approval ? 'Waiting for approval: the database is created once it is approved' : 'Creating database…')
+      toast(editing ? 'Saved' : res?.approval ? `Waiting for approval: the ${dbNoun(kind)} is created once it is approved` : `Creating ${dbNoun(kind)}…`)
       if (res?.warning) toast(res.warning, 'bad', 8000)
       for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : w.startsWith('capacity: ') ? `Capacity: ${w.slice(10)}` : `Policy warning: ${w}`, 'bad', 8000)
       // The record exists now (it need not run yet): link the chosen apps,
       // one PATCH each through the normal gated route.
       if (!editing && linkChosen.length) {
-        if (res?.approval) toast('The apps were not linked: link them from the database page once it is approved', 'bad', 8000)
+        if (res?.approval) toast(`The apps were not linked: link them from the ${dbNoun(kind)} page once it is approved`, 'bad', 8000)
         else {
           linking = true
           const out = await linkToApps({ id: target, name, kind }, linkChosen.map(([app, p]) => ({ app, env: p.env.trim() })))
@@ -427,7 +427,7 @@
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.project}</a><Icon name="chevron" class="size-3 text-faint" />
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
-      <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new database'}</span>
+      <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new database or service'}</span>
     </nav>
     <div class="mt-2">
       <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
@@ -464,7 +464,7 @@
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
       <div class="sm:col-span-2">
-        <SizePresetPicker id="d-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={cpu || 500} mem={memory} onpick={(p) => { cpu = p.cpu; memory = p.memory_mb }} label="Database size" />
+        <SizePresetPicker id="d-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={cpu || 500} mem={memory} onpick={(p) => { cpu = p.cpu; memory = p.memory_mb }} label="{dbNoun(kind) === 'service' ? 'Service' : 'Database'} size" />
       </div>
       <Field label="CPU" id="d-cpu" optional hint="MHz reserved; empty = 500."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
@@ -477,7 +477,7 @@
       <h2 id="h-links" class="inline text-[16px] font-semibold">Link to apps <span class="text-[12.5px] font-normal text-faint">optional</span></h2>
       <HelpLink class="ml-1" key="db.links" />
     </div>
-    <p class="mt-1 text-[13px] text-muted">Apps of {where.project} / {where.environment} that get this {dbKind[kind]?.service ? 'service' : 'database'} once it is created. You can link more later from its page.</p>
+    <p class="mt-1 text-[13px] text-muted">Apps of {where.project} / {where.environment} that get this {dbNoun(kind)} once it is created. You can link more later from its page.</p>
     <div class="mt-4"><LinkApps db={{ name, kind, project: where.project, environment: where.environment }} bind:picks={linkPicks} idp="dl" /></div>
     {#if err('links')}<p class="mt-2 text-[12px] text-bad" role="alert">{err('links')}</p>{/if}
   </section>
@@ -499,7 +499,7 @@
           <h2 id="h-bk" class="inline text-[16px] font-semibold">Backups</h2>
           <HelpLink class="ml-1" key="db.backups" />
         </div>
-        <p class="mt-1 text-[13px] text-muted">A dump into the restic repository. Restore lives on the database page.</p>
+        <p class="mt-1 text-[13px] text-muted">A dump into the restic repository. Restore lives on the {dbNoun(kind)} page.</p>
         {#if dbKind[kind]?.backupNote}<p class="mt-1 max-w-xl text-[12.5px] text-muted">{dbKind[kind].backupNote}</p>{/if}
       </div>
       <Toggle id="d-bk" bind:checked={backupOn} label="Back up" />
@@ -839,7 +839,7 @@
         <div class="flex items-start justify-between gap-4">
           <div>
             <p class="text-[14px] font-medium">Refresh from another database</p>
-            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restore the latest backup of another {kind} database of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This database's data is replaced each time. Not in a protected environment.{#if !refreshAdmin}{' '}Only the project's admins set or change it.{/if}</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restore the latest backup of another {dbKind[kind]?.label ?? kind} {dbNoun(kind)} of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This {dbNoun(kind)}'s data is replaced each time. Not in a protected environment.{#if !refreshAdmin}{' '}Only the project's admins set or change it.{/if}</p>
           </div>
           <Toggle id="d-refresh" bind:checked={refreshOn} label="Refresh from another database" disabled={!refreshAdmin} />
         </div>
@@ -891,7 +891,7 @@
   <div class="mt-6 flex items-center justify-end gap-2">
     <ShowAsCode kind="database" id={() => id ?? `${where.project}--${where.environment}--${name}`} spec={dbBody} class="btn-ghost mr-auto" />
     <a href={back} class="btn-ghost">Cancel</a>
-    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{linking ? 'Linking apps…' : saving ? 'Saving…' : editing ? 'Save' : dbKind[kind]?.service ? 'Create service' : 'Create database'}</button>
+    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{linking ? 'Linking apps…' : saving ? 'Saving…' : editing ? 'Save' : `Create ${dbNoun(kind)}`}</button>
   </div>
 </form>
 <ConflictDialog bind:open={conflict} kind="database" {name} busy={saving} onreload={reload} onoverwrite={overwrite} />

@@ -95,7 +95,7 @@
   // One primary action per header (#606): New app; the rest in "⋯".
   let exportOpen = $state(false)
   const menu = $derived([
-    { label: 'New database', icon: 'db', href: href.newDB(projectName, env) },
+    { label: 'New database or service', icon: 'db', href: href.newDB(projectName, env) },
     { label: 'From a template', icon: 'template', href: href.fromTemplate(projectName, env) },
     { label: 'Import…', icon: 'upload', title: 'docker-compose, docker run, Heroku or Render', href: href.importCompose(projectName, env) },
     { separator: true },
@@ -182,7 +182,7 @@
         {#each [
           { href: href.newApp(projectName, env), icon: 'box', title: 'App', text: 'A Docker image or a Git repository, built on every push.' },
           { href: href.fromTemplate(projectName, env), icon: 'template', title: 'Template', text: 'Ghost, WordPress, n8n and more, with their databases.' },
-          { href: href.newDB(projectName, env), icon: 'db', title: 'Database', text: 'Postgres, MySQL, Redis and others, backed up.' },
+          { href: href.newDB(projectName, env), icon: 'db', title: 'Database or service', text: 'Postgres, MySQL, Redis, S3 storage, NATS and more.' },
         ] as c, i (c.title)}
           <li><a href={c.href} class="card group flex h-full flex-col gap-2 p-4 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-pop {i === 0 ? '!border-accent/40' : ''}">
             <span class="flex size-9 items-center justify-center rounded-lg border border-line bg-surface-2 text-accent"><Icon name={c.icon} class="size-[18px]" /></span>
@@ -277,7 +277,7 @@
 
         <!-- Databases -->
         <div>
-          <p class="label mb-3">Databases · {dbs.length}</p>
+          <p class="label mb-3">Databases and services · {dbs.length}</p>
           <ul class="space-y-4">
             {#each dbs as d, i (d.id)}
               {@const k = dbKind[d.kind] ?? { label: d.kind, short: '?', color: '#64748b' }}
@@ -299,13 +299,13 @@
                 </a>
               </li>
             {:else}
-              <li class="rounded-xl border border-dashed border-line-strong p-5 text-center text-[13px] text-faint">No databases</li>
+              <li class="rounded-xl border border-dashed border-line-strong p-5 text-center text-[13px] text-faint">No databases or services</li>
             {/each}
           </ul>
         </div>
       </div>
     </div>
-    <p class="mt-3 hidden text-xs text-faint md:block">Tip: hover an app or database to trace its connections. <kbd class="mono">⌘K</kbd> opens search. Select apps in the List view to redeploy, restart, pause, scale or change env of several at once.</p>
+    <p class="mt-3 hidden text-xs text-faint md:block">Tip: hover an app, database or service to trace its connections. <kbd class="mono">⌘K</kbd> opens search. Select apps in the List view to redeploy, restart, pause, scale or change env of several at once.</p>
   {:else}
     <AppList {project} {env} query={listQuery ?? {}} bind:current={listNow} />
   {/if}

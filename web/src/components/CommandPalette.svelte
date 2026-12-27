@@ -13,7 +13,7 @@
   import ShortcutHelp from './ShortcutHelp.svelte'
   import { href, go, route } from '../lib/router.svelte.js'
   import { pageContext, jump, typing, dialogOpen } from '../lib/shortcuts.js'
-  import { appHealth, dbHealth, dbKind, ago } from '../lib/format.js'
+  import { appHealth, dbHealth, dbKind, dbNoun, ago } from '../lib/format.js'
   import { theme, setTheme, setAppearance, smooth, isHighContrast } from '../lib/theme.svelte.js'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -91,7 +91,7 @@
 
   const types = {
     app: { group: 'Apps', icon: 'box' },
-    database: { group: 'Databases', icon: 'db' },
+    database: { group: 'Databases and services', icon: 'db' },
     project: { group: 'Projects', icon: 'grid' },
     environment: { group: 'Environments', icon: 'layers' },
     service: { group: 'Services', icon: 'cpu' },
@@ -284,10 +284,9 @@
       tab('settings', 'Settings', 'config')
       if (can.deploy(id)) it('settings', 'Edit', () => go(href.editApp(id)), 'image, services, domains, env')
     } else if (ctx.kind === 'db') {
-      const d = ctx.db, id = ctx.id, name = d?.name ?? path(id), group = `This database: ${name}`
+      const d = ctx.db, id = ctx.id, name = d?.name ?? path(id), kind = d?.kind, group = `This ${dbNoun(kind)}: ${name}`
       const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
-      const kind = d?.kind
-      pin(group, 'database', id, name, 'database')
+      pin(group, 'database', id, name, dbNoun(kind))
       const copy = (cmd, what) => async () => {
         try { await navigator.clipboard.writeText(cmd); toast(`${what} copied`) } catch { toast('Copying is not allowed here', 'bad') }
       }
@@ -315,7 +314,7 @@
           const group = ctx.kind === 'env' ? `This environment: ${ctx.project} / ${e}` : `This project: ${ctx.project}`
           const where = ctx.kind === 'env' ? 'here' : `in ${e}`
           out.push({ group, icon: 'plus', title: `New app ${where}`, run: () => go(href.newApp(ctx.project, e)) })
-          out.push({ group, icon: 'db', title: `New database ${where}`, run: () => go(href.newDB(ctx.project, e)) })
+          out.push({ group, icon: 'db', title: `New database or service ${where}`, run: () => go(href.newDB(ctx.project, e)) })
           out.push({ group, icon: 'template', title: `From a template ${where}`, run: () => go(href.fromTemplate(ctx.project, e)) })
         }
       if (ctx.kind === 'env' && can.admin(ctx.project)) out.push({ group: `This environment: ${ctx.project} / ${ctx.env}`, icon: 'settings', title: 'Project settings', run: () => go(href.project(ctx.project)) })
@@ -359,7 +358,7 @@
       for (const e of p.environments)
         if (can.deploy(p.name)) {
           out.push({ group: 'Create', icon: 'plus', title: `New app in ${p.name} / ${e}`, run: () => go(href.newApp(p.name, e)) })
-          out.push({ group: 'Create', icon: 'db', title: `New database in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
+          out.push({ group: 'Create', icon: 'db', title: `New database or service in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
           out.push({ group: 'Create', icon: 'upload', title: `Import docker-compose into ${p.name} / ${e}`, run: () => go(href.importCompose(p.name, e)) })
         }
     out.push(

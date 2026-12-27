@@ -27,7 +27,7 @@
     { key: 'cpu', label: 'CPU', unit: 'MHz' },
     { key: 'memory_mb', label: 'Memory', unit: 'MB' },
     { key: 'apps', label: 'Apps', unit: '' },
-    { key: 'databases', label: 'Databases', unit: '' },
+    { key: 'databases', label: 'Databases and services', unit: '' },
     { key: 'volumes', label: 'Volumes', unit: '' },
     { key: 'volume_gb', label: 'Volume size', unit: 'GB' },
     { key: 'gpus', label: 'GPUs', unit: '' },
@@ -108,7 +108,7 @@
     {#if envs.length}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-[12.5px]">
-          <thead class="text-left text-muted"><tr><th class="py-1.5 pr-3 font-medium">Environment</th><th class="pr-3 font-medium">CPU</th><th class="pr-3 font-medium">Memory</th><th class="pr-3 font-medium">Apps</th><th class="pr-3 font-medium">Databases</th><th class="pr-3 font-medium">Volumes</th><th class="pr-3 font-medium">Volume size</th><th class="font-medium">Running CPU / memory</th></tr></thead>
+          <thead class="text-left text-muted"><tr><th class="py-1.5 pr-3 font-medium">Environment</th><th class="pr-3 font-medium">CPU</th><th class="pr-3 font-medium">Memory</th><th class="pr-3 font-medium">Apps</th><th class="pr-3 font-medium">Databases and services</th><th class="pr-3 font-medium">Volumes</th><th class="pr-3 font-medium">Volume size</th><th class="font-medium">Running CPU / memory</th></tr></thead>
           <tbody class="tabular-nums">
             {#each envs as [e, x] (e)}
               <tr class="border-t border-line">

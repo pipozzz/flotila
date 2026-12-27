@@ -20,6 +20,11 @@ The web app now starts with `DATABASE_URL=postgres://…@…/main` in its
 environment, the database is dumped every night at 03:00, and the
 database page shows its backups, metrics and a SQL console.
 
+The UI calls the group "Databases and services" and
+names a service by its kind; the API (`/api/dbs`), `flotila.yaml`
+(`databases:`), the CLI (`flotila db`) and Terraform (`flotila_database`)
+keep the name "database" for both.
+
 ## What you get
 
 ```

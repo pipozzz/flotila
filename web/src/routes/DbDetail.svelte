@@ -53,7 +53,7 @@
   import { linkToApps, linkSummary, validEnv } from '../lib/dblinks.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
-  import { credFields, dbHealth, dbKind, splitId, redisLike } from '../lib/format.js'
+  import { credFields, dbHealth, dbKind, dbNoun, splitId, redisLike } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import ActionMenu from '../components/ActionMenu.svelte'
   import ShowAsCode from '../components/ShowAsCode.svelte'
@@ -79,6 +79,9 @@
     return () => { alive = false; clearInterval(t) }
   })
   const k = $derived(dbKind[sum?.kind ?? detail?.db?.kind] ?? { label: sum?.kind, short: '?', color: '#64748b' })
+  // "database" or "service" (NATS, S3, …) in sentences about this record (#896).
+  const noun = $derived(dbNoun(sum?.kind ?? detail?.db?.kind))
+  const Noun = $derived(noun[0].toUpperCase() + noun.slice(1))
   // flotila proxy: the usual local port of the kind (the CLI's default).
   const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, valkey: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900, rabbitmq: 5672, qdrant: 6333, redpanda: 9092 }
   const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
@@ -188,7 +191,7 @@
     tabs.some((t) => t.key === 'console') && { label: 'Query console', icon: 'code', href: href.db(id, 'console') },
     canConnect && { label: 'Connect…', icon: 'link', dialog: true, title: 'Connection strings for clients and frameworks', onclick: () => (connectOpen = true) },
     { label: 'Copy the proxy command', icon: 'terminal', title: proxyCmd, onclick: () => navigator.clipboard?.writeText(proxyCmd).then(() => toast('Copied: ' + proxyCmd), () => toast('Could not copy', 'bad')) },
-    can.deploy(id) && { label: 'Show as code…', icon: 'code', dialog: true, title: 'flotila.yaml, CLI, curl and Terraform for this database', onclick: () => (codeOpen = true) },
+    can.deploy(id) && { label: 'Show as code…', icon: 'code', dialog: true, title: `flotila.yaml, CLI, curl and Terraform for this ${noun}`, onclick: () => (codeOpen = true) },
     { label: 'Copy the ID', icon: 'copy', title: id, onclick: () => navigator.clipboard?.writeText(id).then(() => toast('Copied ' + id), () => toast('Could not copy', 'bad')) },
   ])
   let backingUp = $state(false)
@@ -200,9 +203,9 @@
 </script>
 
 {#if error && !detail}
-  <ErrorState {error} retry={load} what="the database" />
+  <ErrorState {error} retry={load} what="the {noun}" />
 {:else}
-  {#if error}<ErrorState {error} retry={load} what="the database" compact class="mb-4" />{/if}
+  {#if error}<ErrorState {error} retry={load} what="the {noun}" compact class="mb-4" />{/if}
   <div class="animate-rise max-sm:contents">
     <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
       <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
@@ -218,7 +221,7 @@
           <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{sum?.name ?? ids.name}</h1>
           <HelpLink key="page.db" />
           {#if sum}<Health health={dbHealth(sum)} size="lg" />{/if}
-          <PinButton type="database" {id} title={sum?.name ?? ids.name} label="database {sum?.name ?? ids.name}" />
+          <PinButton type="database" {id} title={sum?.name ?? ids.name} label="{noun} {sum?.name ?? ids.name}" />
         </div>
         <p class="mt-1 text-[13px] text-muted">{k.label} {sum?.version}{#if sum?.node}{' '}· node <span class="mono">{sum.node}</span>{/if}</p>
       </div>
@@ -416,7 +419,7 @@
                   <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">{f.label}</dt><dd class="mono break-all">{creds[f.key]}</dd></div>
                 {/if}
               {/each}
-              {#if !creds.address}<p class="text-[12px] text-faint">No address while the database is not running.</p>{/if}
+              {#if !creds.address}<p class="text-[12px] text-faint">No address while the {noun} is not running.</p>{/if}
             </dl>
           {:else if can.deploy(id)}
             <p class="mt-2 text-[13px] text-muted">Credentials are only loaded on request.</p>
@@ -446,7 +449,7 @@
             {#if detail.db.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
             {#if detail.db.backup.drill}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="check" /></span>Restore drill <code class="chip">{detail.db.backup.drill.schedule}</code></p>{/if}
           {:else}
-            <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This database is not backed up.</p>
+            <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This {noun} is not backed up.</p>
           {/if}
           <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
         </section>
@@ -468,7 +471,7 @@
                 <span class="text-faint"><Icon name="chevron" /></span>
               </a></li>
             {:else}
-              <li class="px-5 py-5 text-[13px] text-faint">No app uses this database.</li>
+              <li class="px-5 py-5 text-[13px] text-faint">No app uses this {noun}.</li>
             {/each}
           </ul>
         </section>
@@ -482,12 +485,12 @@
           <div class="lg:col-span-2"><DbUpgrade {id} db={detail.db} /></div>
         {/if}
         {#if can.admin(id) && detail && detail.linked_apps?.length}
-          <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this database, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Databases).</p>
+          <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this {noun}, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Databases and services).</p>
         {:else if can.admin(id) && detail}
           <div class="lg:col-span-2">
-            <DangerZone what="database" name={detail.db.name} dataLabel="Also delete the data (the database volume)"
+            <DangerZone what={noun} name={detail.db.name} dataLabel="Also delete the data (the {noun} volume)"
               trashDays={ids.project ? (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) : 0} canSkip={can.admin(id)} preview={(purge, final) => api.deleteDBImpact(id, purge, final)}
-              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `Database ${detail.db.name} deleted` : `Database ${detail.db.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
+              ondelete={async (purge, final) => { await api.deleteDB(id, purge, final); toast(final || !ids.project || (fleet.projects.find((x) => x.name === ids.project)?.trash_days ?? 7) === 0 ? `${Noun} ${detail.db.name} deleted` : `${Noun} ${detail.db.name} moved to the trash`); await refresh(); go(href.env(ids.project, ids.environment)) }} />
           </div>
         {/if}
       </div>

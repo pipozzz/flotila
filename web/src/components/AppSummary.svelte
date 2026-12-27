@@ -70,7 +70,7 @@
   </div>
 
   <div class="min-w-0">
-    <dt class="label mb-1.5">Databases</dt>
+    <dt class="label mb-1.5">Databases and services</dt>
     <dd class="min-w-0">
     {#each app?.databases ?? [] as l (l.db)}
       {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}

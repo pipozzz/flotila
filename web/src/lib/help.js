@@ -15,7 +15,7 @@ export const help = {
   'page.cluster': { topic: 'Cluster', doc: 'guide/cluster' },
   'page.components': { topic: 'Components', doc: 'guide/components' },
   'page.dashboards': { topic: 'Dashboards', doc: 'guide/ui#dashboards' },
-  'page.db': { topic: 'Databases', doc: 'guide/databases' },
+  'page.db': { topic: 'Databases and services', doc: 'guide/databases' },
   'page.deployRepo': { topic: 'Deploying a repository', doc: 'guide/builds' },
   'page.edge': { topic: 'Edge, TLS and DNS', doc: 'guide/edge#the-edge-page' },
   'page.environment': { topic: 'Projects and environments', doc: 'guide/concepts' },
