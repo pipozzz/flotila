@@ -13000,7 +13000,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 		// Without a profile the server runs as before: the profiler is off.
 		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "mongodb"})
-		if get(root.must(200, "GET", "/api/addons/"+id, nil), "db", "profile") != nil {
+		if get(root.must(200, "GET", "/api/addons/"+id, nil), "addon", "profile") != nil {
 			t.Fatal("profile kept")
 		}
 	})
@@ -16655,8 +16655,8 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 				t.Fatalf("%s: no app in the plan: %v", name, got)
 			}
 			for _, d := range dbs {
-				if got["database "+tp+"--prod--"+d] != "create" {
-					t.Fatalf("%s: no database %s in the plan: %v", name, d, got)
+				if got["addon "+tp+"--prod--"+d] != "create" {
+					t.Fatalf("%s: no add-on %s in the plan: %v", name, d, got)
 				}
 			}
 			root.must(404, "GET", "/api/apps/"+tp+"--prod--x", nil)
@@ -20467,8 +20467,8 @@ envVarGroups:
 				t.Fatalf("%s: no app in the plan: %v", name, got)
 			}
 			for _, d := range dbs {
-				if got["database "+tp+"--prod--"+d] != "create" {
-					t.Fatalf("%s: no database %s in the plan: %v", name, d, got)
+				if got["addon "+tp+"--prod--"+d] != "create" {
+					t.Fatalf("%s: no add-on %s in the plan: %v", name, d, got)
 				}
 			}
 		}
@@ -21342,7 +21342,7 @@ envVarGroups:
 			}
 			got[fmt.Sprint(get(c, "kind"), " ", get(c, "id"))] = fmt.Sprint(get(c, "action"))
 		}
-		if got["database "+id] != "create" || got["app "+p+"--prod--orders"] != "create" {
+		if got["addon "+id] != "create" || got["app "+p+"--prod--orders"] != "create" {
 			t.Fatalf("plan %v", got)
 		}
 		if os.Getenv("FLOTILA_IT_REDPANDA") == "" {
@@ -23393,7 +23393,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if get(out, "project") != "itk8s" {
 			t.Fatalf("project: %v", get(out, "project"))
 		}
-		for _, want := range []string{"converted from Kubernetes manifests", "image: busybox:1.37", "kind: postgres", "db: postgres", "path: /"} {
+		for _, want := range []string{"converted from Kubernetes manifests", "image: busybox:1.37", "kind: postgres", "addon: postgres", "path: /"} {
 			if !strings.Contains(yml, want) {
 				t.Fatalf("kubernetes: no %q in\n%s\n%v", want, yml, get(out, "warnings"))
 			}

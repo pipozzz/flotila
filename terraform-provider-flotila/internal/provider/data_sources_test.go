@@ -60,7 +60,7 @@ func fakeAPI(t *testing.T) *httptest.Server {
 		{"id": "other--production--db", "name": "db", "project": "other", "environment": "production", "kind": "redis"},
 	}))
 	mux.HandleFunc("GET /api/addons/shop--production--db", js(map[string]any{
-		"addon":          map[string]any{"id": "shop--production--db", "name": "db", "project": "shop", "environment": "production", "kind": "postgres", "version": "17", "replicas": 1},
+		"addon":       map[string]any{"id": "shop--production--db", "name": "db", "project": "shop", "environment": "production", "kind": "postgres", "version": "17", "replicas": 1},
 		"summary":     map[string]any{"id": "shop--production--db", "status": "running", "running": 2, "node": "n1"},
 		"linked_apps": []string{"shop--production--web"},
 	}))
