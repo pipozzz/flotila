@@ -1229,7 +1229,21 @@ function mockMaintenance(id, method, body) {
 }
 
 // Postgres index advice: two suggestions for the shop's main database.
-function mockIndexAdvice(id) {
+// Created ones drop out; the events index "builds" past the request once.
+const mockIndexesMade = new Map()
+function mockCreateIndex(id, body) {
+  if (me.role !== 'admin') fail(403, "needs the project's admin")
+  const s = mockIndexAdvice(id, true).suggestions.find((x) => x.schema === body?.schema && x.table === body?.table && x.columns.join() === (body?.columns ?? []).join())
+  if (!s) fail(422, `table ${body?.schema}.${body?.table} not found`)
+  const index = s.statement.split(' ')[6]
+  const key = id + '/' + index
+  const seen = mockIndexesMade.get(key)
+  if (seen) return { statement: s.statement, index, status: 'exists', ms: 0 }
+  mockIndexesMade.set(key, true)
+  if (s.table === 'events') return { statement: s.statement, index, status: 'running', ms: 30000, message: 'still building after 30s: the build goes on in the database; see its connections in the insights, and Check again once it is done' }
+  return { statement: s.statement, index, status: 'created', ms: 4210 }
+}
+function mockIndexAdvice(id, all = false) {
   const d = dbs.find((x) => x.id === id)
   if (d?.status === 'stopped') fail(409, 'the database is not running')
   const big = id === 'shop--production--main'
@@ -1244,7 +1258,7 @@ function mockIndexAdvice(id) {
         reason: 'Sequential scan of events (about 8210000 rows) filtering by equality on kind, then a range on created_at; about 1731 rows match. The table had 312 sequential scans reading 2561520000 rows since the table statistics were last reset.',
         rows: 8_210_000, seq_scans: 312, total_ms: 402_900,
         queries: [q('77120', 'SELECT count(*) FROM events WHERE created_at >= $1 AND kind = ANY($2)', 290, 402_900)] },
-    ] : [],
+    ].filter((x) => all || !mockIndexesMade.has(id + '/' + x.statement.split(' ')[6])) : [],
     tables: big ? [
       { schema: 'public', name: 'orders', rows: 911_700, seq_scans: 48_210, seq_rows: 43_951_236_000, index_scans: 18_234 },
       { schema: 'public', name: 'events', rows: 8_210_000, seq_scans: 312, seq_rows: 2_561_520_000, index_scans: 2_210 },
@@ -7892,6 +7906,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/indexes\/advice$/))) return mockIndexAdvice(decodeURIComponent(m[1]))
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/indexes\/advice\/create$/))) return mockCreateIndex(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/db-params\/([^/]+)$/))) return mockParamDefs(decodeURIComponent(m[1]))

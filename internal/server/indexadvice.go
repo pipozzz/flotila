@@ -1,22 +1,27 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 // Missing index advice for postgres (GET /api/dbs/{name}/insights/indexes/advice):
 // one psql exec explains the heaviest statements of pg_stat_statements
 // (a generic plan, never ANALYZE, in a read-only transaction) and reads
 // the tables' scan statistics and the existing btree indexes;
-// app.AdviseIndexes turns the plans into suggestions. Nothing is created.
+// app.AdviseIndexes turns the plans into suggestions. Nothing is created
+// here; the project's admin creates one with createAdvisedIndex (below).
 
 // adviceStatements is how many of the heaviest statements are explained.
 const adviceStatements = 15
@@ -166,4 +171,212 @@ func (s *Server) getIndexAdvice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, v)
+}
+
+// Creating a suggested index (POST /api/dbs/{name}/insights/indexes/advice/create,
+// the project's admin): the body names the suggestion's schema, table and
+// columns; the server checks them against the catalog and runs
+// app.CreateIndexSQL (CREATE INDEX CONCURRENTLY IF NOT EXISTS) as the
+// superuser, like a write from the SQL console: the session gate, the
+// statement in the audit log. Never SQL from the client. The request
+// waits up to the console's timeout; a build still running then goes on
+// in the database (no statement_timeout, so it is not cancelled half-way).
+
+type createIndexReq struct {
+	Schema  string   `json:"schema"`
+	Table   string   `json:"table"`
+	Columns []string `json:"columns"`
+}
+
+type createIndexResult struct {
+	Statement string `json:"statement"`
+	Index     string `json:"index"`
+	// Status: created, exists (a valid index of that name was there) or
+	// running (still building after the console's timeout).
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+	MS      int64  `json:"ms"`
+}
+
+// validAdviceIdent: a name postgres could have (1-63 bytes, no NUL).
+func validAdviceIdent(s string) bool {
+	return s != "" && len(s) <= 63 && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
+func (req *createIndexReq) check() error {
+	if !validAdviceIdent(req.Schema) || !validAdviceIdent(req.Table) {
+		return errors.New("schema and table: names of 1-63 bytes")
+	}
+	if strings.HasPrefix(req.Schema, "pg_") || req.Schema == "information_schema" {
+		return errors.New("schema: not a system schema")
+	}
+	if len(req.Columns) == 0 || len(req.Columns) > 3 {
+		return errors.New("columns: 1 to 3, as the advice suggests")
+	}
+	seen := map[string]bool{}
+	for _, c := range req.Columns {
+		if !validAdviceIdent(c) || seen[c] {
+			return errors.New("columns: distinct names of 1-63 bytes")
+		}
+		seen[c] = true
+	}
+	return nil
+}
+
+// createIndexCheckSQL (run with standard_conforming_strings on, so
+// pgLit needs no backslash escapes) reads what the catalog says about the table, the
+// columns and an index of the name the statement would create.
+func createIndexCheckSQL(req createIndexReq, index string) string {
+	cols := make([]string, len(req.Columns))
+	for i, c := range req.Columns {
+		cols[i] = pgLit(c)
+	}
+	rel := `(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ` + pgLit(req.Schema) + ` AND c.relname = ` + pgLit(req.Table) + `)`
+	return `SELECT json_build_object(
+ 'kind', (SELECT relkind::text FROM pg_class WHERE oid = ` + rel + `),
+ 'missing', (SELECT COALESCE(json_agg(x), '[]') FROM unnest(ARRAY[` + strings.Join(cols, ", ") + `]::text[]) x
+   WHERE NOT EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = ` + rel + ` AND a.attname = x AND a.attnum > 0 AND NOT a.attisdropped)),
+ 'index', (SELECT json_build_object('kind', ic.relkind::text, 'valid', i.indisvalid, 'table', t.relname,
+     'columns', (SELECT json_agg(a.attname ORDER BY k.o) FROM unnest(i.indkey::int2[]) WITH ORDINALITY k(n, o)
+       LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.n WHERE k.o <= i.indnkeyatts))
+   FROM pg_class ic JOIN pg_namespace n ON n.oid = ic.relnamespace
+   LEFT JOIN pg_index i ON i.indexrelid = ic.oid LEFT JOIN pg_class t ON t.oid = i.indrelid
+   WHERE n.nspname = ` + pgLit(req.Schema) + ` AND ic.relname = ` + pgLit(index) + `)
+)`
+}
+
+type createIndexFound struct {
+	Kind    string    `json:"kind"`
+	Valid   bool      `json:"valid"`
+	Table   string    `json:"table"`
+	Columns []*string `json:"columns"` // null for an expression
+}
+
+// sameColumns: the index's key columns are cols, in order.
+func (f *createIndexFound) sameColumns(cols []string) bool {
+	if len(f.Columns) != len(cols) {
+		return false
+	}
+	for i, c := range f.Columns {
+		if c == nil || *c != cols[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type createIndexCheck struct {
+	Kind    *string  `json:"kind"`
+	Missing []string `json:"missing"`
+	// Index: any relation of the index's name in the schema.
+	Index *createIndexFound `json:"index"`
+}
+
+// judgeCreateIndex says why the statement must not run (status, error),
+// or that the index is already there.
+func judgeCreateIndex(req createIndexReq, index string, c createIndexCheck) (status int, exists bool, err error) {
+	switch {
+	case c.Kind == nil:
+		return 422, false, fmt.Errorf("table %s.%s not found", req.Schema, req.Table)
+	case *c.Kind == "p":
+		return 422, false, errors.New("a partitioned table: CREATE INDEX CONCURRENTLY works on each partition, not on the parent; create it from your migrations")
+	case *c.Kind != "r" && *c.Kind != "m":
+		return 422, false, fmt.Errorf("%s.%s is not a table", req.Schema, req.Table)
+	case len(c.Missing) > 0:
+		return 422, false, fmt.Errorf("columns not found: %s", strings.Join(c.Missing, ", "))
+	case c.Index != nil && c.Index.Kind != "i":
+		return 409, false, fmt.Errorf("%s.%s already names another relation, not an index", req.Schema, index)
+	case c.Index != nil && c.Index.Table != req.Table:
+		return 409, false, fmt.Errorf("an index %s already exists on another table (%s)", index, c.Index.Table)
+	case c.Index != nil && !c.Index.sameColumns(req.Columns):
+		return 409, false, fmt.Errorf("an index %s already exists on %s with other columns", index, req.Table)
+	case c.Index != nil && !c.Index.Valid:
+		return 409, false, fmt.Errorf("the index %s exists but is invalid (an earlier build failed or is still running): if no build runs, drop it with DROP INDEX CONCURRENTLY %s.%s and try again",
+			index, app.QuoteIdent(req.Schema), app.QuoteIdent(index))
+	case c.Index != nil:
+		return 0, true, nil
+	}
+	return 0, false, nil
+}
+
+func (s *Server) createAdvisedIndex(w http.ResponseWriter, r *http.Request) {
+	d, err := s.store.GetDB(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if d.Kind != "postgres" {
+		httpErr(w, 422, errors.New("index advice is for postgres"))
+		return
+	}
+	var req createIndexReq
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	if err := req.check(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	var ok bool
+	if r, ok = s.gateSession(w, r, "creating an index"); !ok {
+		return
+	}
+	index := app.IndexName(req.Table, req.Columns)
+	stmt := app.CreateIndexSQL(req.Schema, req.Table, req.Columns)
+	addAuditNote(r, "create index: "+truncate(stmt, consoleAuditMax))
+	al, err := s.primaryAlloc(d)
+	if err != nil {
+		httpErr(w, 409, err)
+		return
+	}
+	psqlCmd := func(opts, sql string) []string {
+		return []string{"env", "PGOPTIONS=-c standard_conforming_strings=on " + opts, "psql", "-X", "-qAt", "-h", "/var/run/postgresql",
+			"-U", app.DBUser, "-d", app.EngineDB(d.Kind, d.Name), "-v", "ON_ERROR_STOP=1", "-c", sql}
+	}
+	out, _, err := s.consoleExec(r.Context(), al, "postgres", psqlCmd("-c statement_timeout=10000", createIndexCheckSQL(req, index)))
+	if err != nil {
+		httpErr(w, 502, fmt.Errorf("catalog: %w", err))
+		return
+	}
+	var c createIndexCheck
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &c); err != nil {
+		httpErr(w, 502, fmt.Errorf("unexpected answer from psql: %.200s", out))
+		return
+	}
+	code, exists, err := judgeCreateIndex(req, index, c)
+	if err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	res := createIndexResult{Statement: stmt, Index: index, Status: "created"}
+	if exists {
+		res.Status = "exists"
+		writeJSON(w, res)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), consoleTimeout)
+	defer cancel()
+	start := time.Now()
+	_, _, err = s.consoleExec(ctx, al, "postgres", psqlCmd("-c statement_timeout=0", stmt))
+	res.MS = time.Since(start).Milliseconds()
+	if err != nil && ctx.Err() != nil && r.Context().Err() == nil {
+		res.Status = "running"
+		res.Message = fmt.Sprintf("still building after %s: the build goes on in the database; see its connections in the insights, and Check again once it is done", consoleTimeout)
+		writeJSONCode(w, http.StatusAccepted, res)
+		return
+	}
+	if err != nil {
+		var qe queryError
+		if errors.As(err, &qe) {
+			httpErr(w, 422, err)
+			return
+		}
+		httpErr(w, 502, err)
+		return
+	}
+	writeJSON(w, res)
 }

@@ -874,7 +874,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/schema", s.need(D, s.getDBSchema))
 	mux.HandleFunc("GET /api/dbs/{name}/schema/table", s.need(D, s.getDBSchemaTable))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
-	mux.HandleFunc("GET /api/dbs/{name}/insights/indexes/advice", s.need(D, s.getIndexAdvice)) // postgres: missing indexes from the heaviest statements' plans
+	mux.HandleFunc("GET /api/dbs/{name}/insights/indexes/advice", s.need(D, s.getIndexAdvice))             // postgres: missing indexes from the heaviest statements' plans
+	mux.HandleFunc("POST /api/dbs/{name}/insights/indexes/advice/create", s.need(A, s.createAdvisedIndex)) // CREATE INDEX CONCURRENTLY of a suggestion, built by the server
 	mux.HandleFunc("GET /api/dbs/{name}/insights/keys", s.need(D, s.redisBigKeys))
 	mux.HandleFunc("GET /api/dbs/{name}/insights/keys/browse", s.need(D, s.redisBrowseKeys))
 	mux.HandleFunc("GET /api/dbs/{name}/insights/key", s.need(D, s.redisGetKey))

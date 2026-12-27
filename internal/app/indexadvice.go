@@ -300,7 +300,8 @@ func QuoteIdent(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 }
 
-// pgReserved: reserved key words likely to be column names.
+// pgReserved: postgres's reserved key words (and those reserved as
+// column names: type and function names).
 var pgReserved = map[string]bool{"all": true, "analyse": true, "analyze": true, "and": true, "any": true, "array": true, "as": true, "asc": true,
 	"both": true, "case": true, "cast": true, "check": true, "collate": true, "column": true, "constraint": true, "create": true, "current_date": true,
 	"current_role": true, "current_time": true, "current_timestamp": true, "current_user": true, "default": true, "desc": true, "distinct": true,
@@ -309,7 +310,15 @@ var pgReserved = map[string]bool{"all": true, "analyse": true, "analyze": true, 
 	"localtime": true, "localtimestamp": true, "not": true, "null": true, "offset": true, "on": true, "only": true, "or": true, "order": true,
 	"placing": true, "primary": true, "references": true, "returning": true, "select": true, "session_user": true, "some": true, "symmetric": true,
 	"table": true, "then": true, "to": true, "trailing": true, "true": true, "union": true, "unique": true, "user": true, "using": true,
-	"variadic": true, "when": true, "where": true, "window": true, "with": true}
+	"variadic": true, "when": true, "where": true, "window": true, "with": true,
+	// type and function names, reserved as names too
+	"authorization": true, "binary": true, "collation": true, "concurrently": true, "cross": true, "current_schema": true, "current_catalog": true,
+	"asymmetric": true, "deferrable": true, "freeze": true, "full": true, "ilike": true, "inner": true, "is": true, "isnull": true, "join": true,
+	"left": true, "like": true, "natural": true, "notnull": true, "outer": true, "overlaps": true, "right": true, "similar": true,
+	"system_user": true, "tablesample": true, "verbose": true}
+
+// IndexName is the name CreateIndexSQL gives a suggested index.
+func IndexName(table string, cols []string) string { return indexName(table, cols) }
 
 // indexName: <table>_<columns>_idx within postgres's 63 bytes.
 func indexName(table string, cols []string) string {
