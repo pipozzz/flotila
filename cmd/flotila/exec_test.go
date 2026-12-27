@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gorilla/websocket"
@@ -16,7 +17,7 @@ import (
 // flotila exec -- CMD in a script: the words as they are, stdin and its
 // end, stderr apart, the exit status.
 func TestExecCommand(t *testing.T) {
-	old, drop := false, false
+	var old, drop atomic.Bool
 	up := websocket.Upgrader{Subprotocols: []string{"flotila"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/exec") {
@@ -28,7 +29,7 @@ func TestExecCommand(t *testing.T) {
 			t.Errorf("query %v", q)
 		}
 		h := http.Header{"X-Flotila-Command": {"1"}}
-		if old {
+		if old.Load() {
 			h = nil
 		}
 		c, err := up.Upgrade(w, r, h)
@@ -44,7 +45,7 @@ func TestExecCommand(t *testing.T) {
 			}
 			if typ == websocket.BinaryMessage {
 				in.Write(b)
-				if old {
+				if old.Load() {
 					t.Errorf("input sent to an older server: %q", b)
 				}
 			} else if string(b) == `{"eof":true}` {
@@ -53,7 +54,7 @@ func TestExecCommand(t *testing.T) {
 		}
 		c.WriteMessage(websocket.BinaryMessage, []byte("got "+in.String()))
 		c.WriteMessage(websocket.TextMessage, []byte(`{"stderr":"b29wcwo="}`)) // oops
-		if !drop {
+		if !drop.Load() {
 			c.WriteMessage(websocket.TextMessage, []byte(`{"exit":3}`))
 		}
 	}))
@@ -88,11 +89,12 @@ func TestExecCommand(t *testing.T) {
 	if !errors.As(err, &code) || code != 3 || out != "got input" || errOut != "oops\n" {
 		t.Errorf("out %q, stderr %q, err %v", out, errOut, err)
 	}
-	drop = true
+	drop.Store(true)
 	if _, _, err := run(); err == nil || !strings.Contains(err.Error(), "closed before") {
 		t.Errorf("dropped connection: %v", err)
 	}
-	old, drop = true, false
+	old.Store(true)
+	drop.Store(false)
 	if _, _, err := run(); err == nil || !strings.Contains(err.Error(), "upgrade it") {
 		t.Errorf("older server: %v", err)
 	}
