@@ -39,7 +39,7 @@ Common to Heroku and Render:
 - **Data is not migrated** by the import: databases start empty. Fill
   each from the old one by URL with an [import of an external
   database](/guide/database-backups#importing-an-external-database)
-  (`flotila db import`).
+  (`flotila addon import`).
 - `${NAME}` in a value is written as `$${NAME}` so that it stays text.
 
 ## Heroku
@@ -94,12 +94,12 @@ environments:
       shop:
         source: {repo: https://github.com/acme/shop, builder: railpack}
         release: [bin/rails, db:migrate]
-        databases: [{db: db, env: DATABASE_URL}]
+        addons: [{addon: db, env: DATABASE_URL}]
         env: {SECRET_KEY_BASE: 3f1c…}
         services:
           - {name: web, port: 5000, count: 2, cpu: 1000, memory_mb: 1024, command: [bundle, exec, puma]}
           - {name: worker, command: [bundle, exec, sidekiq]}
-    databases:
+    addons:
       db: {kind: postgres}
 ```
 
@@ -258,10 +258,10 @@ environments:
       shop:
         image: ghcr.io/acme/shop:1.4.2
         env: {RAILS_ENV: production}
-        databases: [{db: redis}]          # REDIS_URL pointed at redis.shop.svc
+        addons: [{addon: redis}]          # REDIS_URL pointed at redis.shop.svc
         services:
           - {name: web, port: 3000, cpu: 250, memory_mb: 512,
              domains: [shop.example.com], health: {path: /up, interval: 5s, timeout: 2s}}
-    databases:
+    addons:
       redis: {kind: redis, version: "7.4"}
 ```

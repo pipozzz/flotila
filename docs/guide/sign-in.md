@@ -331,7 +331,7 @@ their project limit allows), their own bindings and their teams'.
 Bindings only raise a role, never lower it.
 
 What a role in a project covers: everything about that project, its apps
-and databases (`/api/apps/{id}`, `/api/dbs/{id}`, including new ones),
+and databases (`/api/apps/{id}`, `/api/addons/{id}`, including new ones),
 `/api/projects/{project}/...` (environments, env groups, webhooks, project
 settings), and the deployer work that names a project: rollouts (they
 pick only apps in projects where you deploy), image watches (they need a

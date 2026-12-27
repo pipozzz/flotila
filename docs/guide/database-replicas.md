@@ -7,7 +7,7 @@ postgres to any second of its retention, and moving to a new minor or
 major version with a backup first and a way back.
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "memory_mb": 1024, "replicas": 1,
  "failover": {"after_seconds": 60}, "pooler": {"mode": "transaction"},
  "updates": {"minor": "notify"},
@@ -34,7 +34,7 @@ runs one or two streaming replicas, each on its own volume on another node,
 and one of them can take over:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "memory_mb": 1024, "replicas": 1,
  "backup": {"schedule": "0 3 * * *"}}
 ```
@@ -57,18 +57,18 @@ PUT /api/dbs/shop--production--main
   database twice for both:
 
   ```json
-  "databases": [{"db": "shop--production--main"},
-                {"db": "shop--production--main", "env": "DATABASE_REPLICA_URL", "replica": true}]
+  "addons": [{"addon": "shop--production--main"},
+                {"addon": "shop--production--main", "env": "DATABASE_REPLICA_URL", "replica": true}]
   ```
 - **Backups** (dumps, base backups for point-in-time recovery) are taken
   from a streaming replica, so they do not load the primary; from the
   primary while none streams. The WAL stream stays on the primary.
 - **Status.** The database page lists the members with their role, node
-  and lag (`GET /api/dbs/{id}/members`).
+  and lag (`GET /api/addons/{id}/members`).
 
 ### Promote
 
-**Promote** on the database page (`POST /api/dbs/{id}/promote
+**Promote** on the database page (`POST /api/addons/{id}/promote
 {"member": 1}`, admin) makes another member the primary:
 
 1. The member waits until the old primary has stopped streaming to it (it
@@ -96,7 +96,7 @@ With `failover`, a replica is promoted without anyone pressing a button
 when the primary's node is gone:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "memory_mb": 1024, "replicas": 1,
  "failover": {"after_seconds": 60}}
 ```
@@ -146,7 +146,7 @@ that follow the primary, `"replica": true` links to the read-only service
 **Promote** and **Resync** there and in the API.
 
 ```
-PUT /api/dbs/shop--production--shop
+PUT /api/addons/shop--production--shop
 {"kind": "mysql", "memory_mb": 1024, "replicas": 1,
  "backup": {"schedule": "0 3 * * *"}}
 ```
@@ -191,7 +191,7 @@ their own pools) run out of them. `pooler` puts PgBouncer in front of the
 primary:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "memory_mb": 1024,
  "pooler": {"mode": "transaction", "pool_size": 20, "max_clients": 1000}}
 ```
@@ -204,7 +204,7 @@ PUT /api/dbs/shop--production--main
   (Consul service `<id>--pool`) with the same user, password and database:
 
   ```json
-  "databases": [{"db": "shop--production--main", "pooled": true}]
+  "addons": [{"addon": "shop--production--main", "pooled": true}]
   ```
 
   A pooled link goes to the primary; a link with `replica` cannot also be
@@ -234,34 +234,34 @@ Any moment between the oldest base backup and about a minute ago can then
 be restored:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "backup": {"schedule": "0 3 * * *", "keep_daily": 7, "pitr": true}}
 ```
 
 (UI: the database form, Backups → Retention and recovery → Point-in-time recovery.) Turning it on
 restarts the database once: flotila allows replication for the stream in
 `pg_hba.conf`. The window opens with the first base backup: the next
-scheduled backup, or **Back up now** (`POST /api/dbs/{id}/backups`).
+scheduled backup, or **Back up now** (`POST /api/addons/{id}/backups`).
 
 A restore never touches the running database. It creates a **new database**
 in the same environment, as the old one was at that moment:
 
 ```
-GET  /api/dbs/shop--production--main/pitr
+GET  /api/addons/shop--production--main/pitr
 {"from": "2026-12-06T03:00:12Z", "to": "2026-12-13T09:40:02Z", "base_backups": 7, "wal_at": "…"}
 
-POST /api/dbs/shop--production--main/pitr
+POST /api/addons/shop--production--main/pitr
 {"name": "main-before-migration", "target_time": "2026-12-13T09:41:00Z"}
 ```
 
 Leave out `target_time` for the latest state in the archive (after losing
 the volume, say). The new database shows its progress on its page
-(`GET /api/dbs/{id}/origin`: status `restoring`, `ready` or `failed`, and
+(`GET /api/addons/{id}/origin`: status `restoring`, `ready` or `failed`, and
 the restore's log). Once it runs, inspect it, copy rows out of it, or point
 the apps at it:
 
 ```
-POST /api/dbs/shop--production--main-before-migration/switch
+POST /api/addons/shop--production--main-before-migration/switch
 {"from": "shop--production--main"}
 ```
 
@@ -308,12 +308,12 @@ until you delete it: a failed upgrade, or a check you do not like, leaves
 everything as it was, and switching back is one call.
 
 ```
-POST /api/dbs/shop--production--main/upgrade
+POST /api/addons/shop--production--main/upgrade
 {"name": "main-18", "version": "18-alpine", "switch": false}
 ```
 
 (UI: the database's Overview → Upgrade to a new major version; CLI:
-`flotila db upgrade shop/production/main 18-alpine [-switch]`.) For
+`flotila addon upgrade shop/production/main 18-alpine [-switch]`.) For
 postgres, mysql and mariadb; the version must be a newer major (Postgres
 17 → 18; MySQL 8.0 → 8.4 or 9.x; MariaDB 10.11 → 11.4: their major.minor
 series). Admins only.
@@ -329,10 +329,10 @@ series). Admins only.
    (`pg_restore --single-transaction`, the client), then counts the rows
    of every table on both sides. A table missing on one side or with
    other counts fails the upgrade; the table list is on the new database's
-   page (and in `GET /api/dbs/{id}/upgrade`).
+   page (and in `GET /api/addons/{id}/upgrade`).
 4. **Switch**: with `"switch": true` the environment's apps move over as
    soon as the check passed; otherwise use **Point apps here** on the new
-   database (`POST /api/dbs/{new}/switch {"from": "<old id>"}`), the same
+   database (`POST /api/addons/{new}/switch {"from": "<old id>"}`), the same
    switch as after a [point-in-time restore](#point-in-time-recovery):
    links, <code v-pre>${{db.KEY}}</code> references and the environment's env groups.
 
@@ -391,7 +391,7 @@ subscribe to it; it is a default event).
 **Updates.** With `apply`, an update starts when the window opens and
 there is a newer tag (not in the last 10 minutes of the window, and not
 again for a tag whose update failed: that one waits for a newer tag or a
-manual start). `POST /api/dbs/{id}/update` starts one now (deployers; the
+manual start). `POST /api/addons/{id}/update` starts one now (deployers; the
 project's admins in a [protected environment](/guide/approvals)), to the
 newest tag or to `{"version": "<tag>"}` of the series. An update:
 
@@ -412,4 +412,4 @@ The database's `version` changes to the new tag (a `flotila.yaml` or
 Terraform that sets `version` should follow it, or leave it out). While an
 update moves the members, a save that changes the version is refused (409).
 Updates are recorded in `flotila/db-updates/<db>` (the last 20,
-`GET /api/dbs/{id}/update`) and emit `db_updated` and `db_update_failed`.
+`GET /api/addons/{id}/update`) and emit `db_updated` and `db_update_failed`.

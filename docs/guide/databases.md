@@ -1,6 +1,6 @@
-# Databases
+# Add-ons
 
-A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
+An add-on is a database or a service next to your apps. A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
 redis, valkey or clickhouse on a persistent volume, in one environment. The same
 model runs [services](/guide/database-services): S3 object
 storage, Meilisearch, NATS, RabbitMQ, Qdrant and Redpanda. flotila generates the password, and apps
@@ -8,22 +8,22 @@ that link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "version": "17-alpine", "memory_mb": 1024,
  "backup": {"schedule": "0 3 * * *", "keep_daily": 14}}
 
 PUT /api/apps/shop--production--web
-{"image": "...", "databases": [{"db": "shop--production--main"}], ...}
+{"image": "...", "addons": [{"addon": "shop--production--main"}], ...}
 ```
 
 The web app now starts with `DATABASE_URL=postgres://…@…/main` in its
 environment, the database is dumped every night at 03:00, and the
 database page shows its backups, metrics and a SQL console.
 
-The UI calls the group "Databases and services" and
-names a service by its kind; the API (`/api/dbs`), `flotila.yaml`
-(`databases:`), the CLI (`flotila db`) and Terraform (`flotila_database`)
-keep the name "database" for both.
+The UI, the API (`/api/addons`), `flotila.yaml` (`addons:`), the CLI
+(`flotila addon`) and Terraform (`flotila_addon`) call both "add-ons";
+the UI names each by its kind. Older names still read: `databases:` and
+`{db: …}` in `flotila.yaml`, stored records and the token scope `db`.
 
 ## What you get
 
@@ -36,7 +36,7 @@ keep the name "database" for both.
 
 - **Backups, restore and clones.** Backups, restore and cloning another
   database's backup live on the database page (API:
-  `/api/dbs/{id}/backups`, `/restore`), with retention, a second
+  `/api/addons/{id}/backups`, `/restore`), with retention, a second
   repository, pinned snapshots, single tables, dumps and scheduled
   restore drills: [Backups and restore](/guide/database-backups).
 - **Recovery and high availability.** Postgres can also be restored to
@@ -107,16 +107,16 @@ a database with another name.
 ## Create a database and link an app
 
 Create a database from the environment's page in the UI, with `PUT
-/api/dbs/{id}` (the ID is `<project>--<environment>--<name>`), in
+/api/addons/{id}` (the ID is `<project>--<environment>--<name>`), in
 [`flotila.yaml`](/guide/as-code) or with Terraform. An app uses it through
 a **link** in its `databases`; the link puts the connection into the app's
 environment and the app is redeployed with it:
 
 ```json
-"databases": [
-  {"db": "shop--production--main"},
-  {"db": "shop--production--main", "env": "REPORTS_DATABASE_URL", "replica": true},
-  {"db": "shop--production--cache", "env_parts": {"host": "REDIS_HOST", "password": "REDIS_PASSWORD"}}
+"addons": [
+  {"addon": "shop--production--main"},
+  {"addon": "shop--production--main", "env": "REPORTS_DATABASE_URL", "replica": true},
+  {"addon": "shop--production--cache", "env_parts": {"host": "REDIS_HOST", "password": "REDIS_PASSWORD"}}
 ]
 ```
 
@@ -160,7 +160,7 @@ A script does the same:
 etag=$(curl -s -H "Authorization: Bearer $T" "$F/api/apps/shop--production--web" | jq -r .etag)
 curl -X PATCH -H "Authorization: Bearer $T" -H "If-Match: $etag" \
   "$F/api/apps/shop--production--web" \
-  -d '{"databases":[{"db":"shop--production--main"},{"db":"shop--production--cache"}]}'
+  -d '{"addons": [{"addon":"shop--production--main"},{"addon":"shop--production--cache"}]}'
 ```
 
 `databases` in a PATCH replaces the whole list, so send the links the app
@@ -172,7 +172,7 @@ page](/guide/ui#the-database-page)).
 
 Databases are private to the cluster: the edge does not route them. To
 reach one from your machine, use `flotila proxy` or
-[`flotila db connect`](/guide/database-users#temporary-credentials) (see
+[`flotila addon connect`](/guide/database-users#temporary-credentials) (see
 the [CLI](/guide/cli)).
 
 ## Connect from a client
@@ -195,10 +195,10 @@ Redis and Valkey: a tab per format, each with a copy button.
 Two switches pick what goes into them:
 
 - **Credentials.** *App's credentials* loads the app's user and password
-  (`GET /api/dbs/{id}/credentials`: deployers, recorded in the audit log,
+  (`GET /api/addons/{id}/credentials`: deployers, recorded in the audit log,
   a step-up when the cluster asks for one). For postgres, MySQL and
   MariaDB, *Temporary user* creates your own user for 15 minutes to a day
-  (`POST /api/dbs/{id}/temp-credentials`, the same as [temporary
+  (`POST /api/addons/{id}/temp-credentials`, the same as [temporary
   credentials](/guide/database-users#temporary-credentials): readonly, or
   readwrite for the project's admins, and only under just-in-time access
   where the project's access policy asks for it), so a person can connect
@@ -210,7 +210,7 @@ Two switches pick what goes into them:
   port when that one is busy (pick another with `-p` and change the
   strings to match). With the connection pooler ticked (the app's
   credentials only: the pooler knows the app's user alone) it adds
-  `-pool` and port 6432. `flotila db connect` does all of it in one go
+  `-pool` and port 6432. `flotila addon connect` does all of it in one go
   (postgres, MySQL, MariaDB). **Inside the cluster** uses the running
   instance's address. That address changes when the database moves to
   another node; an app should [link](#create-a-database-and-link-an-app)

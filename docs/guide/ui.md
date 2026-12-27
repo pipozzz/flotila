@@ -555,7 +555,7 @@ Chrome comes from `CHROME` like the other scripts in `test/ui/`.
 
 The UI stays quick with hundreds of apps and databases:
 
-- **Lists answer in one pass.** `GET /api/apps`, `/api/dbs` and
+- **Lists answer in one pass.** `GET /api/apps`, `/api/addons` and
   `/api/projects`, which every open tab polls every 10 seconds, read each
   record once and take statuses from one job list; the project list no
   longer reads the whole fleet once per project. The app list carries each
@@ -623,7 +623,7 @@ breaking a cluster:
 
 ```text
 ?mock&fail=^/api/rollouts:500              every call to the path answers 500
-?mock&fail=^/api/(apps|dbs)/[^/?]+/:503    sub-resources of apps and databases
+?mock&fail=^/api/(apps|addons)/[^/?]+/:503    sub-resources of apps and databases
 ?mock&fail=^PATCH /api/apps/:423           only PATCHes (the method, a space, the path)
 ?mock&fail=^/api/users:403&fail=^/api/teams:403s   several rules; 403s: a token scope
 ?mock&slow=5000                            every answer 5 s late (the loading states)
@@ -697,7 +697,7 @@ to four forms, each with a copy button:
   `$FLOTILA_URL` and `$FLOTILA_TOKEN`, never a real token.
 - **Terraform**: a resource of the
   [Terraform provider](/guide/as-code#terraform) (`flotila_app`,
-  `flotila_database`, `flotila_project`, `flotila_env_group`). Nested
+  `flotila_addon`, `flotila_project`, `flotila_env_group`). Nested
   blocks use the API's field names; settings the provider does not have
   (an app's release command and cron entries) are named in a note.
 
@@ -877,7 +877,7 @@ or the chip shows everything again). What a group holds:
   Metrics and Settings tabs, and Edit. An app that deploys another app's
   builds has no rollback here (deploy an older build of that app).
 - **Database:** copy the connection command (`flotila proxy …`; for
-  postgres, mysql and mariadb also `flotila db connect …`), the SQL
+  postgres, mysql and mariadb also `flotila addon connect …`), the SQL
   console, **Back up now**, its backups and logs, and Edit.
 - **Environment / project:** a new app, a new database or an app from a
   template there (per environment on the project page).
@@ -933,7 +933,7 @@ app**; *New database*, *From a template*, *Import…*, *Dashboards*,
 database's (**Back up now** while backups are on, else **Edit**).
 
 On the **Settings** tab each card has an **Edit** link that opens the app
-form at its section (`#/apps/<id>/edit?section=source|services|cron|dbs|env|backup`),
+form at its section (`#/apps/<id>/edit?section=source|services|cron|addons|env|backup`),
 and the Environment variables card changes one variable at a time
 ([Change one variable](/guide/env#change-one-variable)).
 
@@ -1034,7 +1034,7 @@ A database's **Overview** starts with a summary too, above any banner:
 
 - **Connect**: the Consul service apps reach it through and the variable
   a link sets (e.g. `DATABASE_URL`); deployers get the `flotila proxy`
-  command (and `flotila db connect` for PostgreSQL, MySQL and MariaDB)
+  command (and `flotila addon connect` for PostgreSQL, MySQL and MariaDB)
   with a copy button. No password is shown here; the Connection card
   below loads credentials on request.
 - **Used by**: the apps linked to it, each with the variable it reads,
@@ -1044,7 +1044,7 @@ A database's **Overview** starts with a summary too, above any banner:
   linking to the **Backups** tab. It turns to a warning when the cluster
   has no backup repository, the newest run failed, or nothing succeeded
   within twice the schedule's interval. Read from
-  `GET /api/dbs/{id}/backups/status`, which looks at the backup job's
+  `GET /api/addons/{id}/backups/status`, which looks at the backup job's
   runs and never starts restic.
 - **Size**: the volumes' measured size and growth per day
   ([volume usage](/guide/volumes)) and, when the project has a quota,
@@ -1080,7 +1080,7 @@ database when it is deleted, and are carried by
 [projects as code](/guide/as-code) as `notes`.
 
 API: `GET /api/apps/{id}/notes` and `PUT` with `{"text","version"}`,
-`GET /api/apps/{id}/notes/versions/{n}`; the same under `/api/dbs/{id}`
+`GET /api/apps/{id}/notes/versions/{n}`; the same under `/api/addons/{id}`
 ([API](/reference/api)).
 
 ## Comments
@@ -1193,7 +1193,7 @@ Nothing new is stored: an app's markers come from its
 [deploy history](/guide/concepts) (the last 30 deploys, classified by what
 changed against the deploy before) and, for older or other changes, from the
 [event log](/guide/events) (10,000 events). The markers of a window come
-from `GET /api/apps/{id}/markers?from=&to=` (and `/api/dbs/{id}/markers`).
+from `GET /api/apps/{id}/markers?from=&to=` (and `/api/addons/{id}/markers`).
 
 ## Dashboards
 

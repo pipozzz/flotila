@@ -15,14 +15,14 @@ one or from outside flotila.
 ```
 
 ```sh
-flotila db backup shop/production/main -pin -note "before the v2.4 migration"
-flotila db restore shop/production/main latest -list           # the tables in the newest backup
-flotila db dump shop/production/main -backup latest -o main.dump
+flotila addon backup shop/production/main -pin -note "before the v2.4 migration"
+flotila addon restore shop/production/main latest -list           # the tables in the newest backup
+flotila addon dump shop/production/main -backup latest -o main.dump
 ```
 
-The same through the API: `GET /api/dbs/{id}/backups` lists the snapshots
+The same through the API: `GET /api/addons/{id}/backups` lists the snapshots
 (`?from=<db>` another database's, to clone it here), `POST
-/api/dbs/{id}/backups` runs the backup now, and `POST /api/dbs/{id}/restore`
+/api/addons/{id}/backups` runs the backup now, and `POST /api/addons/{id}/restore`
 with `{"snapshot": "<id>"}` (+ `"from": "<db>"` for a clone) loads it into
 the running database. Meilisearch, NATS and Redpanda have no backups; see
 [the kinds](/guide/databases#kinds).
@@ -114,7 +114,7 @@ the same retention; a failed copy fails the backup job
 
 On the database's **Backups** tab, the repository picker lists the
 snapshots in either repository, and a restore can come from either
-(`GET /api/dbs/{id}/backups?repo=copy`, `POST /api/dbs/{id}/restore
+(`GET /api/addons/{id}/backups?repo=copy`, `POST /api/addons/{id}/restore
 {"snapshot": "…", "repo": "copy"}`). Point-in-time recovery and restore
 drills use the first repository.
 
@@ -158,7 +158,7 @@ the alert off):
 
 The **Backups** tab charts each run's size and duration with the anomaly,
 failed runs and the last restore marked, and a banner while an anomaly
-fires; `GET /api/dbs/{id}/backups/stats` (`/api/apps/{id}/...` for an app)
+fires; `GET /api/addons/{id}/backups/stats` (`/api/apps/{id}/...` for an app)
 answers the runs, the thresholds in force and the findings. The `backups`
 [health check](/guide/cluster#health-checks) warns about a firing anomaly.
 A backup job registered before this feature prints no summary: its runs
@@ -176,9 +176,9 @@ a backup now and pins its snapshots when it ends. Pinned snapshots show the
 note, who pinned them and when; admins of the project unpin them.
 
 ```sh
-flotila db backup shop/production/main -pin -note "before the v2.4 migration"
-flotila db pin shop/production/main 4f2a91c0 -note "kept for the audit"
-flotila db unpin shop/production/main 4f2a91c0
+flotila addon backup shop/production/main -pin -note "before the v2.4 migration"
+flotila addon pin shop/production/main 4f2a91c0 -note "kept for the audit"
+flotila addon unpin shop/production/main 4f2a91c0
 ```
 
 The snapshot gets the restic tag `flotila-pinned`, and every scheduled
@@ -233,10 +233,10 @@ Where they land:
   `FOREIGN_KEY_CHECKS=0`); sequences keep their values.
 
 ```sh
-flotila db restore shop/production/main latest -list
-flotila db restore shop/production/main 4f2a91c0 -table orders,order_items
-flotila db restore shop/production/main 4f2a91c0 -table public.users -original -replace
-flotila db restore shop/staging/scratch latest -from shop/production/main -table users -original
+flotila addon restore shop/production/main latest -list
+flotila addon restore shop/production/main 4f2a91c0 -table orders,order_items
+flotila addon restore shop/production/main 4f2a91c0 -table public.users -original -replace
+flotila addon restore shop/staging/scratch latest -from shop/production/main -table users -original
 ```
 
 How it works: postgres backups are custom-format dumps, so `pg_restore -l`
@@ -272,9 +272,9 @@ link that works for 15 minutes without signing in, so `curl` or a browser
 can fetch it. From the CLI:
 
 ```sh
-flotila db dump shop/production/main                     # the live database, file name from the server
-flotila db dump shop/production/main -backup latest -o main.dump
-flotila db dump shop/production/main -backup 5f3a9c1e -o - | pg_restore -d local
+flotila addon dump shop/production/main                     # the live database, file name from the server
+flotila addon dump shop/production/main -backup latest -o main.dump
+flotila addon dump shop/production/main -backup 5f3a9c1e -o - | pg_restore -d local
 ```
 
 A database with [masking rules](/guide/database-users#data-masking) dumps masked; see
@@ -308,8 +308,8 @@ dump whose masking fails is `failed` with the error, without a file. The
 dump is listed and named as masked (`<db>-masked-<time>.<ext>`).
 
 ```sh
-flotila db dump shop/production/main               # masked (the database has rules)
-flotila db dump shop/production/main -unmasked     # the real data: admins of the project
+flotila addon dump shop/production/main               # masked (the database has rules)
+flotila addon dump shop/production/main -unmasked     # the real data: admins of the project
 ```
 
 - Only the project's admins may take an **unmasked** dump of a database
@@ -329,7 +329,7 @@ the latest backup on a schedule of its own, runs a check against the
 restored data and reports the result:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "backup": {"schedule": "0 3 * * *",
   "drill": {"schedule": "0 5 * * 0", "check": "SELECT 1/count(*) FROM orders"}}}
 ```
@@ -349,12 +349,12 @@ Results are on the database's Backups tab and in
 `drill_succeeded` too if a channel picks it):
 
 ```
-GET  /api/dbs/shop--production--main/drills
+GET  /api/addons/shop--production--main/drills
 {"schedule": "0 5 * * 0", "check": "SELECT 1/count(*) FROM orders", "running": false,
  "runs": [{"status": "succeeded", "snapshot": "4f0c2a1e", "taken": "…", "check": "1",
            "started": "…", "finished": "…"}, …]}
 
-POST /api/dbs/shop--production--main/drills      (start one now)
+POST /api/addons/shop--production--main/drills      (start one now)
 ```
 
 How it works:
@@ -380,7 +380,7 @@ A staging database that is a copy of production's from last night: set
 source on a schedule, or when you start it:
 
 ```
-PUT /api/dbs/shop--staging--main
+PUT /api/addons/shop--staging--main
 {"kind": "postgres", "refresh": {"from": "shop--production--main",
   "schedule": "0 4 * * 1", "mask": true, "stop_apps": true}}
 ```
@@ -392,15 +392,15 @@ expression in UTC, at most once an hour; without one the database is
 refreshed only on demand:
 
 ```
-POST /api/dbs/shop--staging--main/refresh          (202; the project's admins)
-GET  /api/dbs/shop--staging--main/refresh
+POST /api/addons/shop--staging--main/refresh          (202; the project's admins)
+GET  /api/addons/shop--staging--main/refresh
 {"refresh": {…}, "next": "…", "running": null,
  "runs": [{"id": "…", "source": "shop--production--main", "by": "schedule",
            "status": "succeeded", "snapshot": "4f0c2a1e", "snapshot_time": "…",
            "masked": 3, "paused": ["shop--staging--web"], "started": "…", "finished": "…"}, …]}
 ```
 
-or `flotila db refresh shop/staging/main` ([CLI](/guide/cli#refreshing-a-database)).
+or `flotila addon refresh shop/staging/main` ([CLI](/guide/cli#refreshing-a-database)).
 
 - **What it does**: the latest snapshot of the source is restored into the
   database with the same job as a restore from the Backups tab: the
@@ -431,19 +431,19 @@ Moving to flotila from a managed database or another server: create the
 database here, then fill it from the old one by URL:
 
 ```
-POST /api/dbs/shop--production--main/import          (202; the project's admins)
+POST /api/addons/shop--production--main/import          (202; the project's admins)
 {"url": "postgres://app:secret@old-db.example.com:5432/shop?sslmode=require"}
-GET  /api/dbs/shop--production--main/import
+GET  /api/addons/shop--production--main/import
 {"running": null,
  "runs": [{"id": "…", "source": "postgres://app:***@old-db.example.com:5432/shop?sslmode=require",
            "by": "ann", "status": "succeeded", "backup": "flotila-backup-shop--production--main",
            "tables": [{"name": "public.orders", "source": 18234, "target": 18234}, …],
            "started": "…", "finished": "…"}, …]}
-DELETE /api/dbs/shop--production--main/import        (stop the running one)
+DELETE /api/addons/shop--production--main/import        (stop the running one)
 ```
 
 (UI: the database's Backups tab, Import from an external database; CLI:
-`flotila db import` ([CLI](/guide/cli#importing-a-database)).)
+`flotila addon import` ([CLI](/guide/cli#importing-a-database)).)
 
 - **How**: a one-shot job in the database's own image dumps the source
   with the kind's client tools and loads the dump the way a

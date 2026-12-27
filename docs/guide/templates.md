@@ -95,7 +95,7 @@ apps:
 ```
 
 Apps that do not read a connection URL get its parts from a link:
-`databases: [{db: news-db, env_parts: {host: DB_HOST, port: DB_PORT,
+`addons: [{addon: news-db, env_parts: {host: DB_HOST, port: DB_PORT,
 user: DB_USER, password: DB_PASSWORD, database: DB_NAME}}]` (also
 `hostport`), next to the URL in `env` (default `DATABASE_URL`).
 

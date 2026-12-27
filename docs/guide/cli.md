@@ -816,9 +816,9 @@ before stays (or a generic one). See
 ## Database upgrades
 
 ```sh
-flotila db upgrade shop/production/main 18-alpine            # into main-18; follows it until checked
-flotila db upgrade shop/production/main 18-alpine -switch    # and moves the apps over
-flotila db upgrade shop/production/main 8.4 -name main-new -nowait
+flotila addon upgrade shop/production/main 18-alpine            # into main-18; follows it until checked
+flotila addon upgrade shop/production/main 18-alpine -switch    # and moves the apps over
+flotila addon upgrade shop/production/main 8.4 -name main-new -nowait
 ```
 
 A new database with the new major version is filled from the old one
@@ -828,10 +828,10 @@ See [Major version upgrades](/guide/database-replicas#major-version-upgrades).
 ## Database dumps
 
 ```sh
-flotila db dump shop/production/main                        # the live database
-flotila db dump shop/production/main -backup latest -o main.dump
-flotila db dump shop/production/main -o - | gunzip | less   # mysql/mariadb SQL to stdout
-flotila db dump shop/production/main -unmasked              # without the masking rules (admins)
+flotila addon dump shop/production/main                        # the live database
+flotila addon dump shop/production/main -backup latest -o main.dump
+flotila addon dump shop/production/main -o - | gunzip | less   # mysql/mariadb SQL to stdout
+flotila addon dump shop/production/main -unmasked              # without the masking rules (admins)
 ```
 
 Starts a dump, waits until its file is ready and downloads it through a
@@ -843,10 +843,10 @@ and [Masked dumps](/guide/database-backups#masked-dumps).
 ## Database schema
 
 ```sh
-flotila db schema shop/production/main                   # tables and views, rows, sizes
-flotila db schema shop/production/main -schema billing -q inv
-flotila db schema shop/production/main orders            # columns, indexes, foreign keys
-flotila db schema shop/production/main billing.invoices -json
+flotila addon schema shop/production/main                   # tables and views, rows, sizes
+flotila addon schema shop/production/main -schema billing -q inv
+flotila addon schema shop/production/main orders            # columns, indexes, foreign keys
+flotila addon schema shop/production/main billing.invoices -json
 ```
 
 Postgres, MySQL and MariaDB, read from the catalogs. A table is `name`
@@ -856,12 +856,12 @@ Postgres, MySQL and MariaDB, read from the catalogs. A table is `name`
 ## SQL console and explain
 
 ```sh
-flotila db query shop/production/main "SELECT id, email FROM users LIMIT 5"
-flotila db query shop/production/main -write "UPDATE users SET plan = 'pro' WHERE id = 42"
-flotila db query shop/production/main -explain plan "SELECT * FROM orders WHERE status = 'open'"
-flotila db query shop/production/main -explain analyze - < slow.sql
-flotila db query shop/production/main -list                      # saved and built-in queries
-flotila db query shop/production/main -saved "Largest tables" -p limit=5 -csv > tables.csv
+flotila addon query shop/production/main "SELECT id, email FROM users LIMIT 5"
+flotila addon query shop/production/main -write "UPDATE users SET plan = 'pro' WHERE id = 42"
+flotila addon query shop/production/main -explain plan "SELECT * FROM orders WHERE status = 'open'"
+flotila addon query shop/production/main -explain analyze - < slow.sql
+flotila addon query shop/production/main -list                      # saved and built-in queries
+flotila addon query shop/production/main -saved "Largest tables" -p limit=5 -csv > tables.csv
 ```
 
 Runs one statement in the [SQL console](/guide/database-insights#sql-console):
@@ -877,11 +877,11 @@ own write flag.
 ## Backups and pins
 
 ```sh
-flotila db backup shop/production/main                  # run the backup now
-flotila db backup shop/production/main -pin -note "before the v2.4 migration"
-flotila db pin shop/production/main 4f2a91c0 -note "kept for the audit"
-flotila db pin shop/production/main 9c03e1aa -copy      # in the second repository
-flotila db unpin shop/production/main 4f2a91c0          # the project's admins
+flotila addon backup shop/production/main                  # run the backup now
+flotila addon backup shop/production/main -pin -note "before the v2.4 migration"
+flotila addon pin shop/production/main 4f2a91c0 -note "kept for the audit"
+flotila addon pin shop/production/main 9c03e1aa -copy      # in the second repository
+flotila addon unpin shop/production/main 4f2a91c0          # the project's admins
 ```
 
 `-pin` pins the backup's snapshots when it ends (in both repositories with
@@ -892,10 +892,10 @@ unpinned. See [Pinned backups](/guide/database-backups#pinned-backups).
 ## Restoring single tables
 
 ```sh
-flotila db restore shop/production/main latest -list           # the tables in the newest backup
-flotila db restore shop/production/main 4f2a91c0 -table orders,order_items
-flotila db restore shop/production/main 4f2a91c0 -table users -original -replace
-flotila db restore shop/staging/scratch latest -from shop/production/main -table users -original
+flotila addon restore shop/production/main latest -list           # the tables in the newest backup
+flotila addon restore shop/production/main 4f2a91c0 -table orders,order_items
+flotila addon restore shop/production/main 4f2a91c0 -table users -original -replace
+flotila addon restore shop/staging/scratch latest -from shop/production/main -table users -original
 ```
 
 Restores chosen tables of a postgres, MySQL or MariaDB backup (the
@@ -910,9 +910,9 @@ tables](/guide/database-backups#restoring-single-tables).
 ## Refreshing a database
 
 ```sh
-flotila db refresh shop/staging/main            # restore the source's latest backup now and follow it
-flotila db refresh shop/staging/main -nowait    # start it and return
-flotila db refresh shop/staging/main -status    # the setting and the last runs
+flotila addon refresh shop/staging/main            # restore the source's latest backup now and follow it
+flotila addon refresh shop/staging/main -nowait    # start it and return
+flotila addon refresh shop/staging/main -status    # the setting and the last runs
 ```
 
 Starts a refresh of a database that has `refresh` set (the project's
@@ -922,11 +922,11 @@ from another database](/guide/database-backups#refresh-from-another-database).
 ## Importing a database
 
 ```sh
-flotila db import shop/staging/main postgres://u:pw@old.example.com/shop   # dump, load, follow it
-echo "$OLD_DB_URL" | flotila db import shop/staging/main -                 # the URL from stdin
-FLOTILA_IMPORT_URL=… flotila db import shop/staging/main -nowait           # or from the environment
-flotila db import shop/staging/main -status                                # the import in progress and the last ones
-flotila db import shop/staging/main -cancel                                # stop it
+flotila addon import shop/staging/main postgres://u:pw@old.example.com/shop   # dump, load, follow it
+echo "$OLD_DB_URL" | flotila addon import shop/staging/main -                 # the URL from stdin
+FLOTILA_IMPORT_URL=… flotila addon import shop/staging/main -nowait           # or from the environment
+flotila addon import shop/staging/main -status                                # the import in progress and the last ones
+flotila addon import shop/staging/main -cancel                                # stop it
 ```
 
 Fills a database from an external one (the project's admins) and prints
@@ -938,9 +938,9 @@ an external database](/guide/database-backups#importing-an-external-database).
 ## Temporary database credentials
 
 ```sh
-flotila db connect shop/production/main             # readonly, an hour, in psql or mysql
-flotila db connect shop/production/main -rw -ttl 30 # readwrite (the project's admins)
-flotila db connect shop/production/main -print      # print the URL and keep the tunnel open
+flotila addon connect shop/production/main             # readonly, an hour, in psql or mysql
+flotila addon connect shop/production/main -rw -ttl 30 # readwrite (the project's admins)
+flotila addon connect shop/production/main -print      # print the URL and keep the tunnel open
 ```
 
 Makes your own temporary user, opens a tunnel like `flotila proxy` and
@@ -978,7 +978,7 @@ expires by itself.
   primary here.
 - A project whose [access policy](/guide/access) asks for an elevation
   before temporary credentials refuses until you have one, like
-  `flotila db connect`; a reason or an approved session grant is asked
+  `flotila addon connect`; a reason or an approved session grant is asked
   for first where the environment requires one, as for `flotila proxy`
   (`-reason` or `FLOTILA_REASON`, kept with the credentials too;
   `-minutes`, `-no-wait`).
@@ -988,10 +988,10 @@ expires by itself.
 ## Database users
 
 ```sh
-flotila db users shop/production/main                       # users per app and made by hand
-flotila db users create shop/production/main metabase -role readonly -schema reporting
-flotila db users rotate shop/production/main metabase       # a new password, printed once
-flotila db users delete shop/production/main metabase       # drop it, end its sessions
+flotila addon users shop/production/main                       # users per app and made by hand
+flotila addon users create shop/production/main metabase -role readonly -schema reporting
+flotila addon users rotate shop/production/main metabase       # a new password, printed once
+flotila addon users delete shop/production/main metabase       # drop it, end its sessions
 ```
 
 `create`, `rotate` and `delete` are the project's admins'. `create` and

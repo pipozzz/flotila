@@ -9,15 +9,15 @@ each of those:
 
 ```
 PUT /api/apps/shop--production--report
-{"databases": [{"db": "shop--production--main", "role": "readonly"}], …}
+{"addons": [{"addon": "shop--production--main", "role": "readonly"}], …}
 
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "rotate": {"every": "30d"},
  "masking": [{"table": "users", "column": "email", "rule": "email"}]}
 ```
 
 ```sh
-flotila db connect shop/production/main -ttl 30 -m "fix order 1234"   # a user for 30 minutes
+flotila addon connect shop/production/main -ttl 30 -m "fix order 1234"   # a user for 30 minutes
 ```
 
 | Section | For |
@@ -35,12 +35,12 @@ with only the rights it needs (Postgres, MySQL, MariaDB):
 
 ```
 PUT /api/apps/shop--production--web
-{"databases": [{"db": "shop--production--main", "role": "owner"}], …}
+{"addons": [{"addon": "shop--production--main", "role": "owner"}], …}
 
 PUT /api/apps/shop--production--report
-{"databases": [{"db": "shop--production--main", "role": "readonly"}], …}
+{"addons": [{"addon": "shop--production--main", "role": "readonly"}], …}
 
-GET /api/dbs/shop--production--main/users
+GET /api/addons/shop--production--main/users
 {"db": "…", "supported": true, "shared_user": "app",
  "users": [{"app": "shop--production--report", "user": "u_report_3f2a9c", "role": "readonly"}, …]}
 ```
@@ -81,21 +81,21 @@ same roles. The project's admin makes it; the password is in the answer
 once and never again:
 
 ```
-POST /api/dbs/shop--production--main/users
+POST /api/addons/shop--production--main/users
 {"user": "metabase", "role": "readonly", "schema": "reporting", "rotate_with_db": false}
 → {"user": {"user": "metabase", "role": "readonly", "schema": "reporting", "manual": true,
             "by": "ana", "created": "…"},
    "password": "…", "connection": {"user": "metabase", "url": "postgres://metabase:…@10.0.1.12:5432/main", …}}
 
-POST   /api/dbs/shop--production--main/users/metabase/rotate   → a new password (once)
-DELETE /api/dbs/shop--production--main/users/metabase          drop it, end its sessions
+POST   /api/addons/shop--production--main/users/metabase/rotate   → a new password (once)
+DELETE /api/addons/shop--production--main/users/metabase          drop it, end its sessions
 ```
 
 They are listed with the users per app in `GET …/users` (`"manual": true`,
 `app` empty), on the database page's **Database users** card (create,
-rotate, delete for admins), with `flotila db users DB` and managed with
-`flotila db users create|rotate|delete DB NAME`, and in Terraform as
-`flotila_database_user`.
+rotate, delete for admins), with `flotila addon users DB` and managed with
+`flotila addon users create|rotate|delete DB NAME`, and in Terraform as
+`flotila_addon_user`.
 
 - Names: a lowercase letter, then lowercase letters, digits or `_` (at most
   31). Refused: the shared user `app`, `root`, `postgres` and other
@@ -124,7 +124,7 @@ rotate, delete for admins), with `flotila db users DB` and managed with
 
 Instead of handing out the app's password, a Postgres, MySQL or MariaDB
 database gives a person their own user for a while: **Temporary
-credentials** on the database page (deployer), `flotila db connect`,
+credentials** on the database page (deployer), `flotila addon connect`,
 [`flotila dev`](/guide/cli#running-locally-against-the-app-s-databases)
 (your local code with an app's links pointed at such users), or the API.
 
@@ -145,13 +145,13 @@ credentials** on the database page (deployer), `flotila db connect`,
   ends with the elevation.
 
 ```sh
-flotila db connect shop/production/main        # psql (or mysql) through a tunnel; revoked on exit
-flotila db connect shop/production/main -rw -ttl 30 -m "fix order 1234"
-flotila db connect shop/production/main -print # the URL, for a GUI; Ctrl-C revokes it
+flotila addon connect shop/production/main        # psql (or mysql) through a tunnel; revoked on exit
+flotila addon connect shop/production/main -rw -ttl 30 -m "fix order 1234"
+flotila addon connect shop/production/main -print # the URL, for a GUI; Ctrl-C revokes it
 ```
 
 ```sh
-curl -X POST https://admin.example.com/api/dbs/shop--production--main/temp-credentials \
+curl -X POST https://admin.example.com/api/addons/shop--production--main/temp-credentials \
   -H "Authorization: Bearer $FLOTILA_TOKEN" -d '{"ttl_minutes":60,"reason":"checking yesterday's orders"}'
 # → {"credential":{"user":"tmp_ana_3f9c2a","role":"readonly","expires":…},"password":"…","connection":{…}}
 ```
@@ -167,11 +167,11 @@ with it. Turn it on per database, then rotate from the database page or
 let a schedule do it:
 
 ```
-PUT /api/dbs/shop--production--main
+PUT /api/addons/shop--production--main
 {"kind": "postgres", "rotate": {"every": "30d"}}
 
-POST /api/dbs/shop--production--main/rotate      (rotate now)
-GET  /api/dbs/shop--production--main/rotation
+POST /api/addons/shop--production--main/rotate      (rotate now)
+GET  /api/addons/shop--production--main/rotation
 {"enabled": true, "every": "30d", "status": "idle", "last": "…", "next": "…",
  "runs": [{"time": "…", "by": "schedule", "ok": true}, …]}
 ```
@@ -259,7 +259,7 @@ restore, in the copy, before it is marked done:
 - The rules belong to the source database and apply to copies of it, not
   to the database itself. A preview's copy shows the status `masking` and
   then how many rules ran.
-- **Check** (`POST /api/dbs/{id}/masking/check`, the button in the form)
+- **Check** (`POST /api/addons/{id}/masking/check`, the button in the form)
   counts the rows each rule would touch in the database itself, without
   changing anything, and warns about tables or columns that do not exist.
 - A clone with masking: restoring another database's backup (the Backups
@@ -272,5 +272,5 @@ not yet masked rows (for minutes on a large database). Apps that send
 email or call out on startup should wait for the fill, or the copy's
 data should come from a seed instead.
 
-Dumps (`flotila db dump`) of a database with rules are masked by default;
+Dumps (`flotila addon dump`) of a database with rules are masked by default;
 see [Masked dumps](/guide/database-backups#masked-dumps).

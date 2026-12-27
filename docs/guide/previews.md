@@ -124,7 +124,7 @@ backup size before you turn it on.
 The control plane starts the step once the preview's database is healthy
 (it waits up to 20 minutes) and follows it; the whole fill has 2 hours. The
 database's page in a preview shows how it went (`GET
-/api/dbs/{id}/preview-data`: `status` waiting, restoring, masking, seeding, done or
+/api/addons/{id}/preview-data`: `status` waiting, restoring, masking, seeding, done or
 failed, with the reason, the snapshot or the run). Meanwhile the preview's
 apps may already be running against the empty database: a release command
 that migrates it is fine, since a postgres restore drops and re-creates

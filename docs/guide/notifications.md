@@ -662,7 +662,7 @@ curl -X PUT $FLOTILA/api/alerts/rules/reports-long-tx -H "Authorization: Bearer 
   -d '{"kind":"db_long_transaction","threshold":7200,"project":"shop","environment":"production","app":"reports"}'
 ```
 
-The measurement is also in the API: `GET /api/dbs/{id}/health`.
+The measurement is also in the API: `GET /api/addons/{id}/health`.
 
 ### Log rules
 

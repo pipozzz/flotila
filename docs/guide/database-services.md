@@ -10,11 +10,11 @@ full-text search, a message queue or event stream, vector search. One
 `PUT` creates the service and a link hands the app its address and keys:
 
 ```
-PUT /api/dbs/shop--production--files
+PUT /api/addons/shop--production--files
 {"kind": "s3", "memory_mb": 512, "backup": {"schedule": "0 4 * * *"}}
 
 PUT /api/apps/shop--production--web
-{"image": "...", "databases": [{"db": "shop--production--main"}, {"db": "shop--production--files"}], ...}
+{"image": "...", "addons": [{"addon": "shop--production--main"}, {"addon": "shop--production--files"}], ...}
 ```
 
 The app then gets `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`,
@@ -100,14 +100,14 @@ Streams are not backed up.
 generated password and one vhost named like the service:
 
 ```
-PUT /api/dbs/shop--production--jobs
+PUT /api/addons/shop--production--jobs
 {"kind": "rabbitmq", "backup": {"schedule": "0 3 * * *"}}
 ```
 
 A link sets `RABBITMQ_URL` (`amqp://app:<password>@<address>/jobs`) and
 `RABBITMQ_MANAGEMENT_URL` (`http://app:<password>@<address>`, the
 management API); a link with `"env": "AMQP_URL"` sets `AMQP_MANAGEMENT_URL`.
-The credentials (`GET /api/dbs/{id}/credentials`) carry `vhost` and
+The credentials (`GET /api/addons/{id}/credentials`) carry `vhost` and
 `management_url` too. The broker's memory alarm counts against the
 service's `memory_mb` (`total_memory_available_override_value`), not the
 node's memory, so publishers are blocked before the task runs out of
@@ -145,7 +145,7 @@ with the credentials from the container's environment).
 API key (`QDRANT__SERVICE__API_KEY`) and anonymous telemetry off:
 
 ```
-PUT /api/dbs/shop--production--vectors
+PUT /api/addons/shop--production--vectors
 {"kind": "qdrant", "backup": {"schedule": "0 3 * * *"}}
 ```
 
@@ -159,7 +159,7 @@ client = QdrantClient(url=os.environ["QDRANT_URL"], api_key=os.environ["QDRANT_A
 ```
 
 The gRPC API (6334) is its own Consul service `<id>--grpc`; the
-credentials (`GET /api/dbs/{id}/credentials`) carry `api_key`, `url` and
+credentials (`GET /api/addons/{id}/credentials`) carry `api_key`, `url` and
 `grpc_url`. From your machine, `flotila proxy shop/production/vectors`
 opens the REST API (and Qdrant's web UI at `/dashboard`) on
 `127.0.0.1:6333`; `-grpc` opens the gRPC API on 6334. The default
@@ -201,7 +201,7 @@ SASL/SCRAM (`SCRAM-SHA-256`) as the user `app` with the generated
 password; anonymous clients are refused:
 
 ```
-PUT /api/dbs/shop--production--events
+PUT /api/addons/shop--production--events
 {"kind": "redpanda", "memory_mb": 2048}
 ```
 
@@ -219,7 +219,7 @@ cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(os.Getenv("KAFKA_BROKERS"
 or in Node.js with KafkaJS:
 `new Kafka({ brokers: [process.env.KAFKA_BROKERS], sasl: { mechanism: 'scram-sha-256', username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD } })`.
 
-The credentials (`GET /api/dbs/{id}/credentials`) carry `user`,
+The credentials (`GET /api/addons/{id}/credentials`) carry `user`,
 `password`, `sasl_mechanism` and `brokers`. From your machine,
 `flotila proxy shop/production/events` opens the broker on
 `127.0.0.1:9092`; connect with the same credentials. The tunnel goes to a

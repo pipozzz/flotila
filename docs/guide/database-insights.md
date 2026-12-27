@@ -10,9 +10,9 @@ through exec in the database's own container, so nothing is exposed on
 the network:
 
 ```sh
-flotila db query shop/production/main "SELECT id, email FROM users LIMIT 5"
-flotila db query shop/production/main -explain analyze - < slow.sql
-flotila db schema shop/production/main orders            # columns, indexes, foreign keys
+flotila addon query shop/production/main "SELECT id, email FROM users LIMIT 5"
+flotila addon query shop/production/main -explain analyze - < slow.sql
+flotila addon schema shop/production/main orders            # columns, indexes, foreign keys
 ```
 
 | Section | For |
@@ -101,14 +101,14 @@ It is a heuristic: check the plan with [Explain](#explain) after creating
 an index, and **Reset statistics** (the query statistics) to see the
 queries' new times. `CREATE INDEX
 CONCURRENTLY` does not block writes but cannot run inside a transaction,
-so keep it in your migrations too (`flotila db connect` runs it by hand),
+so keep it in your migrations too (`flotila addon connect` runs it by hand),
 or the next environment built from them lacks the index.
 
 Normalized statements have parameters (`$1`) instead of values; postgres 16
 and newer plan them with `GENERIC_PLAN`, older versions skip them. The
 statistics need **Query insights** on. The API is
-`GET /api/dbs/{id}/insights/indexes/advice` (deployer) and
-`POST /api/dbs/{id}/insights/indexes/advice/create` (admin).
+`GET /api/addons/{id}/insights/indexes/advice` (deployer) and
+`POST /api/addons/{id}/insights/indexes/advice/create` (admin).
 
 ## MySQL and MariaDB insights
 
@@ -306,12 +306,12 @@ client also runs with `--binary-mode`, which turns its commands off). The tab ne
 role in the project.
 
 ```sh
-curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
+curl -X POST https://admin.example.com/api/addons/shop--production--main/query \
   -H "Authorization: Bearer $FLOTILA_TOKEN" \
   -d '{"sql":"SELECT id, email FROM users ORDER BY id DESC LIMIT 5"}'
 ```
 
-From the command line: `flotila db query shop/production/main "SELECT …"`
+From the command line: `flotila addon query shop/production/main "SELECT …"`
 ([CLI](/guide/cli#sql-console-and-explain)).
 
 ### Explain
@@ -352,17 +352,17 @@ the changes. Explain takes exactly one statement, without `EXPLAIN`;
 it is in the audit log with its text like every query.
 
 ```sh
-flotila db query shop/production/main -explain analyze \
+flotila addon query shop/production/main -explain analyze \
   "SELECT * FROM orders WHERE status = 'open' ORDER BY created_at DESC LIMIT 50"
 ```
 
 ```sh
-curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
+curl -X POST https://admin.example.com/api/addons/shop--production--main/query \
   -H "Authorization: Bearer $FLOTILA_TOKEN" \
   -d '{"sql":"SELECT * FROM orders WHERE status = '"'"'open'"'"'","explain":"plan"}'
 ```
 
-AI agents get the same through the [MCP tool](/guide/mcp) `db_explain`
+AI agents get the same through the [MCP tool](/guide/mcp) `addon_explain`
 (read-only).
 
 ### Saved queries
@@ -412,12 +412,12 @@ and MariaDB `'…'`, Redis a quoted word), so it cannot become part of the
 statement. A parameter stands for a value, not for a table or column name.
 
 ```sh
-curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
+curl -X POST https://admin.example.com/api/addons/shop--production--main/query \
   -H "Authorization: Bearer $FLOTILA_TOKEN" \
   -d '{"saved":"Largest tables","params":{"limit":5}}'
 ```
 
-From the command line: `flotila db query shop/production/main -saved
+From the command line: `flotila addon query shop/production/main -saved
 "Largest tables" -p limit=5` (`-list` lists them). Saved queries live in
 `flotila/sql-queries/<project>` (shared) and
 `flotila/sql-queries/user/<name>` (own), at most 50 in each.
@@ -447,19 +447,19 @@ read.
 Row counts are estimates (`reltuples`, `TABLE_ROWS`): a table Postgres has
 never analyzed shows `—`. The tab needs the deployer role in the project.
 
-From the command line ([`flotila db schema`](/guide/cli#database-schema)):
+From the command line ([`flotila addon schema`](/guide/cli#database-schema)):
 
 ```sh
-flotila db schema shop/production/main                  # tables and views
-flotila db schema shop/production/main -q order         # names containing "order"
-flotila db schema shop/production/main billing.invoices # one table
+flotila addon schema shop/production/main                  # tables and views
+flotila addon schema shop/production/main -q order         # names containing "order"
+flotila addon schema shop/production/main billing.invoices # one table
 ```
 
 Or through the API:
 
 ```sh
 curl -H "Authorization: Bearer $FLOTILA_TOKEN" \
-  "https://admin.example.com/api/dbs/shop--production--main/schema/table?schema=public&name=orders"
+  "https://admin.example.com/api/addons/shop--production--main/schema/table?schema=public&name=orders"
 ```
 
 ## Maintenance
@@ -497,10 +497,10 @@ A project's admin can start, from the same tab or the API:
 | Reindex (an index) | `REINDEX INDEX CONCURRENTLY` | none that blocks reads or writes; needs room for a copy of the index |
 
 ```sh
-curl -X POST https://admin.example.com/api/dbs/shop--production--main/maintenance \
+curl -X POST https://admin.example.com/api/addons/shop--production--main/maintenance \
   -H "Authorization: Bearer $FLOTILA_TOKEN" \
   -d '{"action":"vacuum","table":"orders"}'      # "schema" defaults to public
-curl -X POST https://admin.example.com/api/dbs/shop--production--main/maintenance \
+curl -X POST https://admin.example.com/api/addons/shop--production--main/maintenance \
   -H "Authorization: Bearer $FLOTILA_TOKEN" \
   -d '{"action":"reindex","index":"orders_created_at_idx"}'
 ```
@@ -530,7 +530,7 @@ one sends `db_maintenance_failed` to [notifications](/guide/notifications)
 (on by default). A run still going at the next scheduled time makes that
 one wait. A schedule set or changed starts from that moment: its first run
 is the next time it names. In `flotila.yaml` and Terraform
-(`flotila_database.maintenance`) as well.
+(`flotila_addon.maintenance`) as well.
 
 ### Wraparound alert
 

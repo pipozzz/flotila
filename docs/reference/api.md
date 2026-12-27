@@ -101,7 +101,7 @@ GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: opt
                                  cluster's maximum when one is set; "allow_ips": up to 20
                                  CIDRs or addresses it may be used from, see
                                  [IP allowlists](/guide/sign-in#token-ip-allowlists); "scopes":
-                                 read, deploy, env, logs, exec, db, admin, routes outside them
+                                 read, deploy, env, logs, exec, addons, admin, routes outside them
                                  answer 403, see [token scopes](/guide/sign-in#token-scopes));
                                  the token is shown once; GET lists "last_used", "expires_at",
                                  "allow_ips", "scopes" and "usage" (used against granted, see
@@ -588,7 +588,7 @@ GET    /api/projects             with environments and app/database counts; "bra
 GET    /api/projects/{project}   one project as in the list, with its ETag header and "etag"
 PUT    /api/projects/{project}   If-Match: 412 when the project changed since its GET;
                                  {"description","environments":[…],"quota":{"cpu","memory_mb",
-                                 "apps","databases","volumes","volume_gb","gpus"}} (admin); only empty
+                                 "apps","addons","volumes","volume_gb","gpus"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after","data":[{"db",
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
@@ -822,7 +822,7 @@ GET    /api/projects/{project}/archive  → {"project","archived":{"at","by","re
                                  "apps","cron","databases":[{"id","status","since","error"}],
                                  "errors"}|null,"unarchived","preview"}: the archive in force, or
                                  (not archived) what an archive stops: "preview":{"apps":[{"id",
-                                 "environment","paused","instances","cron"}],"databases":[{"id",
+                                 "environment","paused","instances","cron"}],"addons":[{"id",
                                  "environment","kind","backups"}],"previews","pipeline","gitops",
                                  "env_schedules","digest","cron_suspended","blocked"}
 POST   /api/projects/{project}/archive  {"reason","keep_backups"} (admin, re-auth) → 202: pauses
@@ -862,7 +862,7 @@ POST   /api/projects/{project}/environments/{env}/schedule/override  {"action":"
 GET    /api/projects/{project}/compare?from=staging&to=production  two environments side by
                                  side, matched by name → {"apps":[{name,status (same|different|
                                  only_from|only_to),image (same|different),from:{id,image,commit,
-                                 ref},to,changes:[{path,kind,from,to}]}],"databases":[…],"summary"};
+                                 ref},to,changes:[{path,kind,from,to}]}],"addons":[…],"summary"};
                                  env keys only as equal or not, never values; see
                                  [Compare and promote](/guide/promote)
 GET    /api/projects/{project}/env-matrix?app=NAME  one app's env keys (rows) across the
@@ -898,7 +898,7 @@ GET    /api/projects/{project}/pipeline  the release pipeline → {"project","pi
                                  [Release pipelines](/guide/promote#release-pipelines)
 GET    /api/projects/{project}/references?environment=e  what a value in that environment
                                  may reference, names only (viewer): {"apps":[{name,env_keys,keys
-                                 (URL, DOMAIN),services:[{name,port,default}]}],"databases":[{name,
+                                 (URL, DOMAIN),services:[{name,port,default}]}],"addons":[{name,
                                  kind,keys}],"secret_stores":[{name,kind}],"address_keys"}; extra
                                  ports are services named <service>--<name>; see
                                  [References](/guide/env#references)
@@ -963,7 +963,7 @@ POST   /api/projects/{project}/log-exclusions/preview  one rule (viewer, scope l
 
 ```
 GET    /api/apps                 every app the caller sees with status, running/desired counts per
-                                 service, "databases":[{"db","env"}] (its links) and "deployed_at"
+                                 service, "addons": [{"addon","env"}] (its links) and "deployed_at"
                                  (when its job was last submitted); one pass: specs a few at a
                                  time, one job list
 GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
@@ -1011,7 +1011,7 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  [Per-service env](/guide/env#per-service-env)
                                  a save that breaks a deny [policy](/guide/policies) is
                                  422 "policy: …"; a warn policy's findings come back in
-                                 "warnings":[…] (the same for PUT /api/dbs/{id}); so does
+                                 "warnings":[…] (the same for PUT /api/addons/{id}); so does
                                  "backups: no backup repository is configured…" for scheduled
                                  backups while there is none
                                  with [domain verification](/guide/domains) on, a new domain
@@ -1058,7 +1058,7 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  "cpu","memory_mb","container":{…}}] (at most 5 per service; names not app or
                                  depends-on, at most 20 characters; cpu 100 and memory_mb 128 by
                                  default; see [Sidecar and init tasks](/guide/sidecars))
-                                 links: "databases":[{"db","env","env_parts","replica","pooled",
+                                 links: "addons": [{"addon","env","env_parts","replica","pooled",
                                  "role":"owner"|"readwrite"|"readonly"}] (role: a user of the
                                  app's own; see [Databases](/guide/database-users#users-per-app))
                                  web services: "path":"/api" (a prefix of the service's domains,
@@ -1268,7 +1268,7 @@ GET    /api/apps/{id}/template-update  for an app deployed from a template (404 
                                  available, changes:[{path, kind (added|removed|changed), item, from,
                                  to, hidden (env values: never shown), user_changed, secret (needs a
                                  secret param: never generated, not applied), default}],
-                                 databases:[{name, from, to, note}], error}
+                                 addons:[{name, from, to, note}], error}
 POST   /api/apps/{id}/template-update[?override_freeze=true]  {"changes":[path] (omitted: the default
                                  ones),"backup","dry_run"} (deployer): one PATCH as the caller
                                  (approvals 202, freezes, policies) → {status (applied|pending approval|
@@ -1376,7 +1376,7 @@ GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volum
                                  "measured","error","history":[{"day","bytes"}]}],"last_run",
                                  "every_seconds"}; bytes and growth_per_day null until known;
                                  see [Volume usage](/guide/volumes)
-GET    /api/dbs/{id}/volumes     the same for a database's volume (and its replicas', "member")
+GET    /api/addons/{id}/volumes     the same for a database's volume (and its replicas', "member")
 GET    /api/volumes              every volume (largest first, without history), the nodes'
                                  disks {"nodes":[{"id","name","total_bytes","free_bytes",
                                  "volumes","volume_bytes","growth_per_day","days_to_full",
@@ -1517,7 +1517,7 @@ GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluste
 GET/PUT/DELETE /api/autoscaling/{name}  PUT: "hetzner" or "digitalocean" {sizes, region, image, vpc, tags, ssh_keys} by the account's provider, checked against the project/team when "cloud" or the template change (422); another provider only without servers it made (409); DELETE: 409 while it has servers
 POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment
-GET    /api/dbs/{id}/deployment  the same for a database
+GET    /api/addons/{id}/deployment  the same for a database
 GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
                                  failed or is stuck: {"version","status","kind":
                                  "placement|image_pull|oom|crash|depends_on|health_check|deadline|verify|verify_alert"
@@ -1659,7 +1659,7 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
                                  {"env_restore":N}: the env of history version N (not with "env")
-                                 {"databases":[…]} replaces the whole list of links: the UI's
+                                 {"addons":[…]} replaces the whole list of links: the UI's
                                  "Link to apps"/"Link an app" read the app, append the link and
                                  send it with If-Match (one PATCH per app, guide/databases)
                                  {"env_import":{"dotenv":"A=1\n…","remove_missing":false}}: set what a
@@ -1696,7 +1696,7 @@ PUT    /api/apps/{id}/notes    {"text","version"} (deployer): saves the next ver
                                  422: over 32 KiB, control characters or invalid UTF-8
 GET    /api/apps/{id}/notes/versions/{n}  a previous version with its "text" (404 when no
                                  longer kept)
-GET|PUT /api/dbs/{id}/notes, GET /api/dbs/{id}/notes/versions/{n}  the same for a database
+GET|PUT /api/addons/{id}/notes, GET /api/addons/{id}/notes/versions/{n}  the same for a database
 GET    /api/apps/{id}/env/ages  when each key of the app's own env (and its services', as
                                  "<service>:<KEY>") last changed:
                                  {"max_age_days" (the project's secrets policy; absent: none),
@@ -1981,7 +1981,7 @@ GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain,
                                  &task=<name> a sidecar, init or post_stop task of the
                                  instance's service (404 when it has none; default the app's)
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
-DELETE /api/apps/{id}|/api/dbs/{id}|/api/projects/{project}[/environments/{env}]?dry_run=true
+DELETE /api/apps/{id}|/api/addons/{id}|/api/projects/{project}[/environments/{env}]?dry_run=true
                                  what the delete would break, deleting nothing (not audited, no
                                  step-up re-authentication or two-person hold; the delete's role):
                                  200 {"dry_run":true,"kind","id","refused","trash":{"days","until"},
@@ -2014,7 +2014,7 @@ GET    /api/apps/{id}/session-access   what a session there needs: {"require_rea
                                  "environment","min_minutes","max_minutes","break_glass",
                                  "grant":{"id","until","reason","decided_by"},"request":{"id",
                                  "created","minutes","reason"}} (deployer; the caller's own)
-GET    /api/dbs/{id}/session-access   the same for a database
+GET    /api/addons/{id}/session-access   the same for a database
 GET    /api/apps/{id}/files?path=/abs[&service=&alloc=&max=]   the path (file or directory)
                                  as a tar stream (application/x-tar) whose top entry is its
                                  base name, through exec without a terminal (deployer; dbs:
@@ -2033,9 +2033,9 @@ PUT    /api/apps/{id}/files?path=/dir[&service=&alloc=&max=]   body: a tar strea
 GET    /api/apps/{id}/files/stat?path=[&service=&alloc=]   {"path","exists","type","size","alloc"};
                                  apps also take &task=<sidecar> (without service: the service
                                  it belongs to)
-GET    /api/dbs/{id}/exec        a shell in the database's primary (admin), as for apps
-GET|PUT /api/dbs/{id}/files      file copy from or into the database's primary (admin), as for apps
-GET    /api/dbs/{id}/files/stat  the same probe for a database
+GET    /api/addons/{id}/exec        a shell in the database's primary (admin), as for apps
+GET|PUT /api/addons/{id}/files      file copy from or into the database's primary (admin), as for apps
+GET    /api/addons/{id}/files/stat  the same probe for a database
 GET    /api/recordings?project=&user=  terminal sessions and file copies of the retention, newest first
                                  (admin): {"recordings":[{id,time,user,project,target,
                                  duration_s,detail}],"retention_days"}; id "" = not recorded
@@ -2043,7 +2043,7 @@ GET    /api/recordings/{id}      the recording as asciicast v2 (application/x-as
                                  admin); 410 when older than the retention
 GET    /api/recordings/settings  {"retention_days","recording","recording_error"} (admin)
 PUT    /api/recordings/settings  {"retention_days": 1-3650} (admin)
-GET    /api/dbs/{id}/proxy       websocket: a TCP tunnel to the database (deployer): binary
+GET    /api/addons/{id}/proxy       websocket: a TCP tunnel to the database (deployer): binary
                                  frames are the bytes either way, a text {"error":"…"} ends it
                                  (closed after 30 min idle). ?member=N another member (default
                                  the primary), ?pool=true the pooler, ?management=true a rabbitmq
@@ -2445,10 +2445,10 @@ GET    /api/apps/{id}/images   build images in the build registry: registry, rep
 DELETE /api/apps/{id}/images/{tag}  delete a build image now (admin): its manifest by digest; 409
                                  while in use or when a kept tag shares it, 400 for other tags
                                  (the build cache)
-GET    /api/dbs                every database the caller sees with status, running servers and the
+GET    /api/addons                every database the caller sees with status, running servers and the
                                node of its data; one pass (one job, volume and node list)
-GET    /api/dbs/{id}           spec, node with the data, linked apps, "etag" (and the ETag header)
-PUT    /api/dbs/{id}           If-Match: 412 when the database changed since its GET;
+GET    /api/addons/{id}           spec, node with the data, linked apps, "etag" (and the ETag header)
+PUT    /api/addons/{id}           If-Match: 412 when the database changed since its GET;
                                {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
                                  backup: "keep_daily" (default 14), "keep_weekly", "keep_monthly",
                                  "copy":true (also into the second repository; 422 without one)
@@ -2534,15 +2534,15 @@ PUT    /api/dbs/{id}           If-Match: 412 when the database changed since its
                                  update moves the members), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
-DELETE /api/dbs/{id}           If-Match like PUT (412); ?purge_data=true also deletes the volume (else kept); in a project with
+DELETE /api/addons/{id}           If-Match like PUT (412); ?purge_data=true also deletes the volume (else kept); in a project with
                                  trash_days the database goes to the trash, ?purge=true skips it
                                  (see DELETE /api/apps/{id})
-GET    /api/dbs/{id}/status    allocation + health
-GET    /api/dbs/{id}/metrics   as for apps
-GET    /api/dbs/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts
-GET    /api/dbs/{id}/markers?from=&to=  as for apps; kind change (PUT/PATCH), restore,
+GET    /api/addons/{id}/status    allocation + health
+GET    /api/addons/{id}/metrics   as for apps
+GET    /api/addons/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts
+GET    /api/addons/{id}/markers?from=&to=  as for apps; kind change (PUT/PATCH), restore,
                                  update (minor version), failover, refresh, failed
-GET    /api/dbs/{id}/logs      as for apps
+GET    /api/addons/{id}/logs      as for apps
 GET    /api/logs                central logs, newest first: ?project, environment, app
                                  (app or database), service, level (error | warn | info:
                                  that and worse), q (text, any case), range (15m 1h 6h 24h
@@ -2618,14 +2618,14 @@ GET    /api/apps/{id}/profiles/diff  ?service=&type=&left_from=&left_to=&right_f
                                  max_self,left_ticks,right_ticks}}: 7 numbers per node [left
                                  offset, left total, left self, right offset, right total,
                                  right self, name index]
-GET    /api/dbs/{id}/credentials   user, password, database, cluster-internal address and URL
-GET    /api/dbs/{id}/temp-credentials   temporary users [{"user","db","role","by","reason","created",
+GET    /api/addons/{id}/credentials   user, password, database, cluster-internal address and URL
+GET    /api/addons/{id}/temp-credentials   temporary users [{"user","db","role","by","reason","created",
                                  "expires"}] (deployer; postgres, mysql, mariadb)
-POST   /api/dbs/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minutes":15-1440,"reason"}
+POST   /api/addons/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minutes":15-1440,"reason"}
                                  (deployer; readwrite: the project's admin; 403 without an elevation
                                  when the access policy has "credentials") → {"credential","password",
                                  "connection"}: the password only now
-DELETE /api/dbs/{id}/temp-credentials/{user}   revoke: drop the user, end its sessions
+DELETE /api/addons/{id}/temp-credentials/{user}   revoke: drop the user, end its sessions
                                  (redis: password; nats: user, password; rabbitmq: user,
                                  password, vhost, management_url; libsql: token;
                                  meilisearch: master_key; qdrant: api_key, grpc_url;
@@ -2633,34 +2633,34 @@ DELETE /api/dbs/{id}/temp-credentials/{user}   revoke: drop the user, end its se
                                  redpanda: user, password, sasl_mechanism, brokers (host:port);
                                  s3: access_key_id,
                                  secret_access_key, bucket, region)
-GET    /api/dbs/{id}/buckets   s3 (deployer): {"buckets" [{name,created}],"default" (the
+GET    /api/addons/{id}/buckets   s3 (deployer): {"buckets" [{name,created}],"default" (the
                                  service's bucket)}; 409 when not running
-GET    /api/dbs/{id}/objects   ?bucket=&prefix=&token= s3 (deployer): one level under prefix,
+GET    /api/addons/{id}/objects   ?bucket=&prefix=&token= s3 (deployer): one level under prefix,
                                  up to 1000: {"bucket","prefix","prefixes" (folders),"objects"
                                  [{key,size,modified,etag}],"next_token" (more: pass as token)};
                                  bucket defaults to the service's
-GET    /api/dbs/{id}/objects/usage   ?bucket=&prefix= {"objects","bytes","complete" (false
+GET    /api/addons/{id}/objects/usage   ?bucket=&prefix= {"objects","bytes","complete" (false
                                  past 100,000 objects)}
-GET    /api/dbs/{id}/object    ?bucket=&key= the object's content (attachment)
-PUT    /api/dbs/{id}/object    ?bucket=&key= body: the content (Content-Length required, at
+GET    /api/addons/{id}/object    ?bucket=&key= the object's content (attachment)
+PUT    /api/addons/{id}/object    ?bucket=&key= body: the content (Content-Length required, at
                                  most 5 GiB; Content-Type kept); in the audit log
-DELETE /api/dbs/{id}/object    ?bucket=&key= one object, or ?prefix= every object under it
+DELETE /api/addons/{id}/object    ?bucket=&key= one object, or ?prefix= every object under it
                                  (up to 10,000: {"deleted","more"}); see [Browsing the
                                  objects](/guide/database-services#browsing-the-objects)
-GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
+GET    /api/addons/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here; ?repo=copy lists
                                  the second repository); each [{"id","short_id","time","tags",
                                  "original" (the first ID once restic rewrote it),"pinned"
                                  (tagged flotila-pinned),"pin":{"snapshot","repo","note","by",
                                  "at"},"node","size","pre_restore" (a table restore's backup
                                  of the tables it replaced, tag pre-restore--<db>)}]
-GET    /api/dbs/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapshot" (the first
+GET    /api/addons/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapshot" (the first
                                  ID),"repo","note","by","at"}],"pending":[{"job","note","by",
                                  "at","copy"}] (pinned backups still running),"max" (the
                                  project's limit per repository),"error" (why the last pinned
                                  backup pinned nothing)}; see [Pinned
                                  backups](/guide/database-backups#pinned-backups)
-GET    /api/dbs/{id}/backups/stats  backup run statistics (viewer): {"runs":[{"job","at",
+GET    /api/addons/{id}/backups/stats  backup run statistics (viewer): {"runs":[{"job","at",
                                  "status":"succeeded"|"failed","seconds","size","added",
                                  "files","stats" (the sizes were read)}] (oldest first, last
                                  60),"thresholds":{"off","shrink_percent","slow_factor",
@@ -2669,7 +2669,7 @@ GET    /api/dbs/{id}/backups/stats  backup run statistics (viewer): {"runs":[{"j
                                  "message"}],"reset","reset_reason" (the restore, refresh or
                                  import after which runs are judged afresh); see [Backup
                                  anomalies](/guide/database-backups#backup-anomalies)
-GET    /api/dbs/{id}/backups/status  backups at a glance (viewer, no restic run):
+GET    /api/addons/{id}/backups/status  backups at a glance (viewer, no restic run):
                                  {"kind","supported" (false: a kind without backups),
                                  "schedule","retention":{"daily","weekly","monthly"},"copy",
                                  "pitr","repository" (the primary repository is set),"last":
@@ -2677,14 +2677,14 @@ GET    /api/dbs/{id}/backups/status  backups at a glance (viewer, no restic run)
                                  finished run),"last_success","running","next" (the next
                                  scheduled time),"stale" (no success within twice the
                                  schedule's interval)}; the database page's summary
-POST   /api/dbs/{id}/backups/{snapshot}/pin  {"note","repo":""|"copy"}: tag the snapshot
+POST   /api/addons/{id}/backups/{snapshot}/pin  {"note","repo":""|"copy"}: tag the snapshot
                                  flotila-pinned (retention keeps it) and record the note
                                  (deployer; again: changes the note) → the pin; 404 for a
                                  snapshot that is not this database's, 409 at the project's
                                  limit (backups.max_pinned, default 10)
-DELETE /api/dbs/{id}/backups/{snapshot}/pin  ?repo=copy: remove the tag and the note (admin);
+DELETE /api/addons/{id}/backups/{snapshot}/pin  ?repo=copy: remove the tag and the note (admin);
                                  the retention policy applies to it again → 204
-POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the second
+POST   /api/addons/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the second
                                  repository; + "from":"<db>","mask":true runs that
                                  database's masking rules after the restore, 422 without
                                  rules): load the backup into the running db
@@ -2702,17 +2702,17 @@ POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the se
                                  "restore_id","snapshot","target","replace","tables":[{"table",
                                  "as"}],"pre_restore_tag"}; 422 for names not in the snapshot
                                  (see [Restoring single tables](/guide/database-backups#restoring-single-tables))
-GET    /api/dbs/{id}/restore   last restore: status + logs (+ "tables" of a table restore)
-GET    /api/dbs/{id}/backups/{snapshot}/tables  ?repo=copy, ?from=<db>: the tables the
+GET    /api/addons/{id}/restore   last restore: status + logs (+ "tables" of a table restore)
+GET    /api/addons/{id}/backups/{snapshot}/tables  ?repo=copy, ?from=<db>: the tables the
                                  snapshot's dump holds, read by a short job and cached
                                  → {"snapshot" (full ID),"kind","tables"} (admin; postgres
                                  schema.table; 404 for a snapshot that is not the database's)
-GET    /api/dbs/{id}/preview-data  in a preview: how the database was filled (previews.data):
+GET    /api/addons/{id}/preview-data  in a preview: how the database was filled (previews.data):
                                  {"db","source","mode","status":"waiting"|"restoring"|"masking"|
                                  "seeding"|"done"|"failed","reason","snapshot","snapshot_time",
                                  "app","command","run","started","finished","masked" (rules
                                  run),"clone"}; {} when it started empty
-POST   /api/dbs/{id}/masking/check  {"masking":[...]} (optional; default: the stored rules):
+POST   /api/addons/{id}/masking/check  {"masking":[...]} (optional; default: the stored rules):
                                  dry run in this database → {"db","checks":[{"table","column",
                                  "rule","rows","warning"}]} (deployer; see [Data
                                  masking](/guide/database-users#data-masking))
@@ -2725,26 +2725,26 @@ GET    /api/apps/{id}/preview-data  a copy's volumes filled from the source app'
                                  "filled","skipped" ["svc: why"],"size","started","finished"};
                                  {} without; while filling, the app's "filling" lists the held
                                  services
-POST   /api/dbs/{id}/backups   run the backup job now (deployer) → {"eval_id"}; body
+POST   /api/addons/{id}/backups   run the backup job now (deployer) → {"eval_id"}; body
                                  {"pin":true,"note"}: its snapshots (in both repositories with
                                  backup.copy) are pinned when it ends → {"eval_id","job","pin"}
-GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that runs),
+GET    /api/addons/{id}/drills    restore drills: {"schedule","check" (the one that runs),
                                  "running","runs":[{"job","status":"succeeded|failed",
                                  "snapshot","taken","check","error","started",
                                  "finished"}]}, the last 20, newest first
-POST   /api/dbs/{id}/drills    start a restore drill now (deployer; 422 without
+POST   /api/addons/{id}/drills    start a restore drill now (deployer; 422 without
                                  backup.drill)
-GET    /api/dbs/{id}/refresh   refresh from another database: {"refresh" (the setting or
+GET    /api/addons/{id}/refresh   refresh from another database: {"refresh" (the setting or
                                  null),"next","protected","running","runs":[{"id","source",
                                  "by" (a user or "schedule"),"mask","stop_apps","paused" (the
                                  apps it paused),"status":"waiting|restoring|masking|
                                  succeeded|failed","reason","snapshot","snapshot_time",
                                  "restore_id","masked","started","finished","seconds"}]}, the
                                  last 20, newest first
-POST   /api/dbs/{id}/refresh   start a refresh now (admin) → 202 {"db","running"}; 422
+POST   /api/addons/{id}/refresh   start a refresh now (admin) → 202 {"db","running"}; 422
                                  without refresh or in a protected environment, 409 while
                                  one runs
-GET    /api/dbs/{id}/import    imports from an external database: {"supported","kind",
+GET    /api/addons/{id}/import    imports from an external database: {"supported","kind",
                                  "backups","running","runs":[{"id","source" (the URL without
                                  its password),"by","status":"backing_up|waiting|importing|
                                  succeeded|failed|cancelled","reason","backup","tables":
@@ -2752,13 +2752,13 @@ GET    /api/dbs/{id}/import    imports from an external database: {"supported","
                                  missing),"mismatched","log" (the job's last lines, passwords
                                  replaced),"started","finished","seconds"}]}, the last 10,
                                  newest first
-POST   /api/dbs/{id}/import    fill the database from an external one (admin): {"url",
+POST   /api/addons/{id}/import    fill the database from an external one (admin): {"url",
                                  "skip_backup"} → 202 {"db","running"}; postgres, mysql,
                                  mariadb, mongodb, redis, valkey; 422 for a bad URL (never
                                  quoted back) or kind, 409 while an import, restore or
                                  refresh runs
-DELETE /api/dbs/{id}/import    stop the running import (admin); 409 when none runs
-GET    /api/dbs/{id}/update    minor version updates: {"updates" (the setting or null),"mode",
+DELETE /api/addons/{id}/import    stop the running import (admin); 409 when none runs
+GET    /api/addons/{id}/update    minor version updates: {"updates" (the setting or null),"mode",
                                  "version","series" (leading numbers kept),"unsupported",
                                  "checked","available" (the newest tag of the series),"found",
                                  "detail" (why none, or the registry's error),"error","window"
@@ -2769,70 +2769,70 @@ GET    /api/dbs/{id}/update    minor version updates: {"updates" (the setting or
                                  succeeded|failed","reason","backup","job_version","reverted",
                                  "started","finished","seconds"}]}, the last 20, newest first;
                                  ?check=true looks in the registry now
-POST   /api/dbs/{id}/update    start a minor update now (deployer; the project's admin in a
+POST   /api/addons/{id}/update    start a minor update now (deployer; the project's admin in a
                                  protected environment), {"version":"<tag>"} or empty for
                                  the newest of the series → 202 {"db","running"}; 409 while
                                  one runs or without a newer tag, 422 for a tag outside the
                                  series or one the registry does not have, 502 when the
                                  registry cannot be listed
-GET    /api/dbs/{id}/dumps     dumps (deployer): {"dumps":[{"id","source":"live|latest|<snapshot>",
+GET    /api/addons/{id}/dumps     dumps (deployer): {"dumps":[{"id","source":"live|latest|<snapshot>",
                                  "status":"running|ready|failed|expired","masked","error",
                                  "file","size","by","created","ready","expires"}] (the last
                                  10, newest first),"supported","backups","masking" (the
                                  database has masking rules),"can_unmask" (the caller is
                                  the project's admin)}
-POST   /api/dbs/{id}/dumps     start a dump (deployer): {"snapshot":""|"latest"|ID,
+POST   /api/addons/{id}/dumps     start a dump (deployer): {"snapshot":""|"latest"|ID,
                                  "masked":bool}; "" dumps the running database; masked
                                  (default: the database has masking rules) runs them on a
                                  throwaway copy first; 409 while one runs, 422 for
                                  clickhouse/s3, a snapshot without backups or masked
                                  without rules, 403 for "masked":false on a database with
                                  rules unless the caller is the project's admin
-POST   /api/dbs/{id}/dumps/{dump}/link
+POST   /api/addons/{id}/dumps/{dump}/link
                                a download link for a ready dump (deployer):
                                  {"url":"/dl/dump/<token>","file","size","expires"}
                                  (15 minutes)
-DELETE /api/dbs/{id}/dumps/{dump}
+DELETE /api/addons/{id}/dumps/{dump}
                                remove a dump and its file (deployer)
 GET    /dl/dump/{token}        download a dump, without signing in, while the
                                  link is valid
-GET    /api/dbs/{id}/rotation  password rotation: {"enabled","every","status":
+GET    /api/addons/{id}/rotation  password rotation: {"enabled","every","status":
                                  "idle|rotating|grace","started","grace_until","last",
                                  "next","error","runs":[{"time","by","ok","error"}]}
                                  (the last 10, newest first; never a password)
-POST   /api/dbs/{id}/rotate    rotate the password now (deployer) → the same view;
+POST   /api/addons/{id}/rotate    rotate the password now (deployer) → the same view;
                                  422 when rotation is off (rotate) or the kind cannot,
                                  409 while one runs or before the database runs the
                                  job with rotation on; 502 when the database refused
-GET    /api/dbs/{id}/users     links with a user of their own and users made by hand:
+GET    /api/addons/{id}/users     links with a user of their own and users made by hand:
                                  {"db","kind","supported","shared_user","users":[{"app","user",
                                  "role"} or {"user","role","schema","manual":true,
                                  "rotate_with_db","by","created","rotated"}]} (no passwords;
                                  see [Databases](/guide/database-users#users-per-app))
-POST   /api/dbs/{id}/users     {"user","role":"readonly|readwrite|owner","schema"
+POST   /api/addons/{id}/users     {"user","role":"readonly|readwrite|owner","schema"
                                  (postgres),"rotate_with_db"} (admin): a user made by hand
                                  → {"user","password","connection"}, the password only here;
                                  422 bad or reserved name, 409 taken, a second owner or the
                                  database not running, 502 when the database refused
                                  ([Databases](/guide/database-users#users-made-by-hand))
-POST   /api/dbs/{id}/users/{user}/rotate   (admin) a new password, the old one stops
+POST   /api/addons/{id}/users/{user}/rotate   (admin) a new password, the old one stops
                                  at once → {"user","password","connection"}; 422 for a
                                  link's user, 404 unknown
-DELETE /api/dbs/{id}/users/{user}   (admin) end its sessions and drop it; 204
-GET    /api/dbs/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
+DELETE /api/addons/{id}/users/{user}   (admin) end its sessions and drop it; 204
+GET    /api/addons/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
                                  "wal_at"}, the moments a restore can target (deployer)
-POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}
+POST   /api/addons/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}
                                  (admin): restore into a new database of the environment
                                  → {"db","restore_id","base","target_time"}; 409 when the
                                  name is taken (also by a kept volume), 422 outside the window
-GET    /api/dbs/{id}/origin    a restored database: {"origin":{"db","time","status":
+GET    /api/addons/{id}/origin    a restored database: {"origin":{"db","time","status":
                                  "restoring|ready|failed","error",…},"logs"}
-GET    /api/dbs/{id}/members   a database with replicas: {"primary":<member>,"members":
+GET    /api/addons/{id}/members   a database with replicas: {"primary":<member>,"members":
                                  [{member,group,role (primary | replica | "" while not
                                  running),primary (the one that should be),node,alloc,
                                  status,streaming (mysql, mariadb: replicating),lag_bytes
                                  (postgres),lag_seconds,error}]}
-GET    /api/dbs/{id}/health    postgres, mysql, mariadb: the health loop's latest
+GET    /api/addons/{id}/health    postgres, mysql, mariadb: the health loop's latest
                                  measurement {"db","kind","checked","measured" (missing:
                                  not measured yet),"error" (the last try's),"connections",
                                  "max_connections","longest" {"pid","user","database",
@@ -2844,7 +2844,7 @@ GET    /api/dbs/{id}/health    postgres, mysql, mariadb: the health loop's lates
                                  "alerts" [{"kind","rule","state":"firing|pending",
                                  "detail","since"}],"every_seconds"}; 422 for other kinds;
                                  see [Database health](/guide/notifications#database-health)
-GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_stat_statements
+GET    /api/addons/{id}/insights  postgres (deployer): {"enabled","statements" (pg_stat_statements
                                  loaded),"data":{"slowest","frequent","heaviest" [{id,query,
                                  calls,mean_ms,total_ms,rows}],"tables" [{schema,name,
                                  total_bytes,table_bytes,index_bytes,rows,seq_scans,
@@ -2921,12 +2921,12 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  partitions,lag}]}] (most lag first, up to 500),"group_count",
                                  "total_lag","truncated"}}, read by rpk through exec; see
                                  [Redpanda](/guide/database-services#redpanda)
-POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer); redis:
+POST   /api/addons/{id}/insights/reset   start the query statistics over (deployer); redis:
                                  CONFIG RESETSTAT and SLOWLOG RESET; mysql, mariadb:
                                  TRUNCATE the statement digests (409 without
                                  performance_schema); mongodb: empty every database's
                                  system.profile (409 without profile); rabbitmq, qdrant, redpanda: 422
-GET    /api/dbs/{id}/insights/indexes/advice   postgres (deployer): missing index
+GET    /api/addons/{id}/insights/indexes/advice   postgres (deployer): missing index
                                  suggestions from the plans (EXPLAIN, generic plan on 16+,
                                  never ANALYZE, read-only) of the 15 heaviest statements →
                                  {"kind","statements" (pg_stat_statements loaded),
@@ -2938,7 +2938,7 @@ GET    /api/dbs/{id}/insights/indexes/advice   postgres (deployer): missing inde
                                  sequential scans)}; nothing is created; 422 for other kinds,
                                  409 when not running; see
                                  [Index advice](/guide/database-insights#index-advice)
-POST   /api/dbs/{id}/insights/indexes/advice/create   postgres (admin, scope db):
+POST   /api/addons/{id}/insights/indexes/advice/create   postgres (admin, scope addons):
                                  {schema,table,columns} of a suggestion → runs the
                                  server's own CREATE INDEX CONCURRENTLY IF NOT EXISTS
                                  for them as the superuser (never SQL from the client):
@@ -2950,31 +2950,31 @@ POST   /api/dbs/{id}/insights/indexes/advice/create   postgres (admin, scope db)
                                  202 with status "running" when the build outlasts the
                                  console's 30 s (it goes on in the database); a failed
                                  statement 422 with postgres's message
-GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
+GET    /api/addons/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
                                  database number by MEMORY USAGE, a sample: the scan stops
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,
                                  ttl_ms (-1: none)}] (top 50),"scanned","total","sampled"
                                  (stopped before the end),"ms"}
-GET    /api/dbs/{id}/insights/keys/browse[?db=0&pattern=*&cursor=0&count=100]   redis
+GET    /api/addons/{id}/insights/keys/browse[?db=0&pattern=*&cursor=0&count=100]   redis
                                  (deployer): a page of keys matching a SCAN pattern, at least
                                  count (1-500) unless the scan ends or 2 s pass (one SCAN step
                                  may add more) → {"db","pattern","cursor" (the next page's;
                                  "0": the end),"keys" [{key (text; escaped when not UTF-8),
                                  key_hex (the exact bytes),binary,type,ttl_ms (-1: none),
                                  bytes (MEMORY USAGE)}],"ms"}; 400 for a bad cursor or count
-GET    /api/dbs/{id}/insights/key?key=…|key_hex=…[&db=0]   redis (deployer): a key's preview
+GET    /api/addons/{id}/insights/key?key=…|key_hex=…[&db=0]   redis (deployer): a key's preview
                                  → {"db","key","key_hex","binary","type","ttl_ms","bytes",
                                  "length" (string: bytes; collections: items; -1: unknown),
                                  "value" (string: {text,binary,size,truncated}, the first 1
                                  KiB),"items" (the first 50: list/set {value}, hash {field,
                                  value}, zset {value,score}, stream {id,fields [{field,
                                  value}]}; strings cut at 1 KiB),"more"}; 404 without the key
-POST   /api/dbs/{id}/insights/key   {"db","key"|"key_hex","action" expire|persist|delete,
+POST   /api/addons/{id}/insights/key   {"db","key"|"key_hex","action" expire|persist|delete,
                                  "ttl_s" (expire: 1-315360000)} redis (admin): EXPIRE, PERSIST
                                  or UNLINK → {"db","key","key_hex","action","changed","ttl_s"};
                                  404 without the key; in the audit log with the key; see
                                  [Key browser](/guide/database-insights#key-browser)
-GET    /api/dbs/{id}/schema[?schema=&q=&limit=200&offset=0]   postgres, mysql, mariadb
+GET    /api/addons/{id}/schema[?schema=&q=&limit=200&offset=0]   postgres, mysql, mariadb
                                  (deployer): the schemas and a page of tables and views from
                                  the catalogs, by schema and name (q: a part of it, any case)
                                  → {"kind","database","schemas" [{name,tables,views}] (all,
@@ -2985,7 +2985,7 @@ GET    /api/dbs/{id}/schema[?schema=&q=&limit=200&offset=0]   postgres, mysql, m
                                  "offset","limit" (1-1000),"truncated","schema","q"};
                                  partitions are left out; 400 for a name with control
                                  characters or backslashes; 422 for other kinds
-GET    /api/dbs/{id}/schema/table?name=…[&schema=public]   (deployer) one table or view →
+GET    /api/addons/{id}/schema/table?name=…[&schema=public]   (deployer) one table or view →
                                  the fields above and {"columns" [{position,name,type,
                                  nullable,default (null: none),primary,extra (identity,
                                  generated, auto_increment …),comment}],"indexes" [{name,
@@ -2995,7 +2995,7 @@ GET    /api/dbs/{id}/schema/table?name=…[&schema=public]   (deployer) one tabl
                                  with schema,table of the other side),"checks" [{name,
                                  definition}],"definition" (a view's query)}; 404 without it;
                                  see [Schema browser](/guide/database-insights#schema-browser)
-POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
+POST   /api/addons/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
                                  in the primary (postgres, mysql, mariadb; redis, valkey: a command):
                                  {"columns","rows" [[string]],"truncated" (over 1000 rows),
                                  "message" (a statement without rows),"ms","write"}; read-only
@@ -3018,21 +3018,21 @@ POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's a
                                  run with the query's own write flag (writes: the project's
                                  admin); 422 for a missing or unknown parameter or a value
                                  not of its type; see [Saved queries](/guide/database-insights#saved-queries)
-GET    /api/dbs/{id}/queries     (viewer) {"queries":[{"id","name","description","sql","write",
+GET    /api/addons/{id}/queries     (viewer) {"queries":[{"id","name","description","sql","write",
                                  "params" [{name,type,default,help}],"kind","database" (empty:
                                  every database of the kind),"shared","project","owner","by",
                                  "created","builtin","can_delete"}]}: the caller's own, the
                                  project's shared ones, then the built-in library of the kind
-POST   /api/dbs/{id}/queries     {"name","description","sql","write","params","shared","scope"
+POST   /api/addons/{id}/queries     {"name","description","sql","write","params","shared","scope"
                                  (database|kind)} (deployer; shared: in the project; write: the
                                  project's admin) save a query; every :name in the text must
                                  be a declared parameter and every parameter used; the same
                                  name in the same place replaces it; at most 50 per user and
                                  per project; in flotila/sql-queries/{project} and
                                  flotila/sql-queries/user/{name}
-DELETE /api/dbs/{id}/queries/{query}  (deployer) delete one's own or a shared query (one that
+DELETE /api/addons/{id}/queries/{query}  (deployer) delete one's own or a shared query (one that
                                  writes: the project's admin); built-in ones 422
-POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
+POST   /api/addons/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes;
                                  redis: /connections/{client id}/kill (CLIENT KILL ID);
                                  mysql, mariadb: KILL QUERY (cancel) or KILL CONNECTION
@@ -3040,7 +3040,7 @@ POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a clien
                                  mongodb: /connections/{opid}/kill (killOp of a client
                                  operation, 404 for others), in the audit log; rabbitmq,
                                  qdrant, redpanda: 422
-GET    /api/dbs/{id}/maintenance  postgres (deployer): {"schedule","next","running" (the run
+GET    /api/addons/{id}/maintenance  postgres (deployer): {"schedule","next","running" (the run
                                  in progress or null),"runs" (the last 20, newest first:
                                  {"id","action","target","by","status","started","finished",
                                  "seconds","error"}),"warn_percent","fail_percent","data"
@@ -3056,7 +3056,7 @@ GET    /api/dbs/{id}/maintenance  postgres (deployer): {"schedule","next","runni
                                  "bloat_pct"}],"running" (VACUUM and CREATE INDEX progress)}
                                  or null with "error" when the database is not running; 422
                                  for other kinds; see [Maintenance](/guide/database-insights#maintenance)
-POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (default
+POST   /api/addons/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (default
                                  public),"table" (vacuum, analyze; none: the whole
                                  database),"index" (reindex)} (admin): VACUUM (ANALYZE),
                                  ANALYZE or REINDEX INDEX CONCURRENTLY in the background, up
@@ -3064,17 +3064,17 @@ POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (d
                                  422 for a wrong kind or a system schema, 409 while another
                                  run of the database is in progress or it is not running; in
                                  the audit log with the statement
-GET    /api/dbs/{id}/params  postgres, mysql, mariadb, mongodb, redis, valkey (deployer):
+GET    /api/addons/{id}/params  postgres, mysql, mariadb, mongodb, redis, valkey (deployer):
                                  {"db","kind","params" [{"name","type" (int|float|bytes|
                                  duration|bool|enum|chars),"unit","min","max","values",
                                  "help","memory","set_parameter","min_major","value" (the
                                  database's),"current" (the running server's)}],"managed"
                                  [{"name","reason","current"}],"live_error" (not running or
                                  the read failed: no current values)}; 422 for other kinds
-GET    /api/db-params/{kind}    (viewer) a kind's allow list: {"kind","params" [{"name",
+GET    /api/addon-params/{kind}    (viewer) a kind's allow list: {"kind","params" [{"name",
                                  "type","unit","min","max","values","help",…}],"managed"
                                  [{"name","reason"}]}; 404 for a kind without params
-GET    /api/dbs/{id}/extensions  postgres (deployer): {"db","wanted" (pg_extensions),"allowed"
+GET    /api/addons/{id}/extensions  postgres (deployer): {"db","wanted" (pg_extensions),"allowed"
                                  (the allow list plus the image's extension),"pending" (wanted,
                                  not created yet),"tried","error" (the last create),
                                  "extensions" [{"name","default_version","installed_version"
@@ -3083,7 +3083,7 @@ GET    /api/dbs/{id}/extensions  postgres (deployer): {"db","wanted" (pg_extensi
                                  "droppable"}] (the allowed and the installed ones) or null
                                  with "live_error" when the database is not running; 422 for
                                  other kinds; see [Extensions in the database](/guide/database-engines#extensions-in-the-database)
-DELETE /api/dbs/{id}/extensions/{name}  (admin) DROP EXTENSION without CASCADE of one left
+DELETE /api/addons/{id}/extensions/{name}  (admin) DROP EXTENSION without CASCADE of one left
                                  installed → {"db","dropped"}; 422 off the allow list, 409
                                  while it is in pg_extensions, pg_stat_statements while
                                  insights are on, objects depend on it or the database is
@@ -3114,7 +3114,7 @@ POST   /api/backups/repository/test  {"init":false} (admin): test the primary re
                                  init, restic init when there is none) → 202 {"test"}; 409
                                  when none is configured
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
-                                 "access_key_id","region","databases" (that copy to it)}; the
+                                 "access_key_id","region","addons" (that copy to it)}; the
                                  password and secret key are never returned
 PUT    /api/backups/copy       {"repository","password","access_key_id","secret_access_key",
                                  "region"} (admin): omitted secrets keep the stored ones; the
@@ -3142,21 +3142,21 @@ POST   /api/backups/repositories/{repo}/rotate-key  {"password"} optional (admin
                                  configured, 422 for a password under 16 characters or the
                                  current one, 502 when the control plane may not write
                                  nomad/jobs; see [Repository checks and key rotation](/guide/database-backups#repository-checks-and-key-rotation)
-POST   /api/dbs/{id}/promote   {"member":1} (admin): that member becomes the primary; the
+POST   /api/addons/{id}/promote   {"member":1} (admin): that member becomes the primary; the
                                  old one restarts as its replica → {"primary","previous"};
                                  409 when it is the primary already
-POST   /api/dbs/{id}/resync    {"member":1} (admin): the replica copies the data from the
+POST   /api/addons/{id}/resync    {"member":1} (admin): the replica copies the data from the
                                  primary again; 409 for the primary
-POST   /api/dbs/{id}/switch    {"from":"<db id>"} (deployer): the environment's apps that
+POST   /api/addons/{id}/switch    {"from":"<db id>"} (deployer): the environment's apps that
                                  use "from" (links, ${{from.KEY}} in env and in the
                                  environment's env groups) use this database instead, and
                                  redeploy → {"apps","groups","skipped_groups","rollout","errors"}
-POST   /api/dbs/{id}/upgrade   {"name":"main-18","version":"18-alpine","switch":false} (admin):
+POST   /api/addons/{id}/upgrade   {"name":"main-18","version":"18-alpine","switch":false} (admin):
                                  a major version upgrade into a new database (postgres, mysql,
                                  mariadb): backup, copy, row counts checked, switch → {"db",
                                  "upgrade"}; 422 not a newer major, 409 name taken or an upgrade
                                  running; see [Major version upgrades](/guide/database-replicas#major-version-upgrades)
-GET    /api/dbs/{id}/upgrade   on the new database: {"upgrade": {from, from_version, status
+GET    /api/addons/{id}/upgrade   on the new database: {"upgrade": {from, from_version, status
                                  (backing_up | starting | copying | ready | switched | failed),
                                  error, tables: [{name, source, target}], switched, created,
                                  finished}, "logs"}; {} for other databases
@@ -3249,19 +3249,19 @@ Link a database: the app gets the connection URL as env (password never in
 the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
 `"replica": true` connects to a database's replicas (postgres, mysql, mariadb)
 (read-only) instead; link it twice for both
-(`{"db": "maindb", "env": "DATABASE_REPLICA_URL", "replica": true}`).
+(`{"addon": "maindb", "env": "DATABASE_REPLICA_URL", "replica": true}`).
 `"pooled": true` connects through a postgres database's pooler (PgBouncer;
 the database needs `pooler`; not together with `replica`).
 
 ```json
 PUT /api/apps/web
 {"image": "ghcr.io/acme/web:1.4.2", "port": 3000,
- "databases": [{"db": "maindb"}, {"db": "cache", "env": "REDIS_URL"}]}
+ "addons": [{"addon": "maindb"}, {"addon": "cache", "env": "REDIS_URL"}]}
 ```
 
 ## Optimistic concurrency and idempotency keys
 
-**ETags.** `GET /api/apps/{id}`, `GET /api/dbs/{id}` and
+**ETags.** `GET /api/apps/{id}`, `GET /api/addons/{id}` and
 `GET /api/projects/{project}` (and each project of `GET /api/projects`)
 answer an `ETag` header and an `"etag"` field: a hash of the stored record
 (an app's spec and the versions of its env and service env, never values).
@@ -3283,8 +3283,8 @@ curl -X PATCH -H "Authorization: Bearer $T" -H "If-Match: $etag" \
 **Idempotency keys.** The POSTs that start or create something take an
 `Idempotency-Key` header (1-255 printable ASCII characters, for example a
 UUID): `POST /api/apps/{id}/build`, `/api/apps/{id}/runs`,
-`/api/apps/{id}/backups`, `/api/apps/{id}/restore`, `/api/dbs/{id}/backups`,
-`/api/dbs/{id}/restore`, `/api/dbs/{id}/dumps`, `/api/import/compose|heroku|render`,
+`/api/apps/{id}/backups`, `/api/apps/{id}/restore`, `/api/addons/{id}/backups`,
+`/api/addons/{id}/restore`, `/api/addons/{id}/dumps`, `/api/import/compose|heroku|render`,
 `/api/me/tokens` and `/api/users/{name}/tokens`. The first response is kept
 for 24 hours per credential (API token, session, CI rule) and key; a retry
 with the same key and the same request (method, path, query and body) gets

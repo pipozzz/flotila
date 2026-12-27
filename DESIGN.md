@@ -760,7 +760,7 @@ Volumes: dynamic host volumes `<id>.<volume>-data` (`web`) or
 service's volumes are all created on the node of its first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
-Lists answer in one pass (#550). The UI polls `GET /api/apps`, `/api/dbs`
+Lists answer in one pass (#550). The UI polls `GET /api/apps`, `/api/addons`
 and `/api/projects` every 10 s per tab, so their cost grows with the fleet
 and the number of open browsers. They read each record once (specs only,
 `store.GetSpecs`/`GetDBs`, eight reads in flight: Nomad Variables have no
@@ -1444,7 +1444,7 @@ data, so only the project's admins get them.
   ends) writes base backup, WAL and recovery settings onto the new volume,
   the reconcile loop then registers the database job, and its setup task
   resets the recovery settings after promotion, sets the new password and
-  renames the database inside Postgres. `POST /api/dbs/{id}/switch` then
+  renames the database inside Postgres. `POST /api/addons/{id}/switch` then
   moves the environment's apps (links, references, the environment's own
   groups) through the normal app PUT.
 - **Pinned backups**: a pin is the restic tag `flotila-pinned`, and every
@@ -1988,7 +1988,7 @@ databases belong to one environment of one project, which is part of their
 ID and cannot change. Copying an environment re-runs the normal create
 handlers as the calling user, so validation and scoping are the same as by
 hand. A user record may list `projects`: the middleware then
-refuses (403) any `/api/apps/{name}` or `/api/dbs/{name}` request for a
+refuses (403) any `/api/apps/{name}` or `/api/addons/{name}` request for a
 resource of another project, lists are filtered, and writes must be inside
 the user's projects. Links and clone sources are checked the
 same way; a cross-project link made by an admin stays editable. The user is
@@ -4189,7 +4189,7 @@ prestart tasks together); chaining them would need a shell in every image.
 
 ### Terraform data sources
 The provider's data sources (`flotila_project`, `flotila_environment`,
-`flotila_app`, `flotila_apps`, `flotila_database`) read the same endpoints
+`flotila_app`, `flotila_apps`, `flotila_addon`) read the same endpoints
 as the UI and add none: the API has no filter by environment, so
 `flotila_apps` and `flotila_environment` list what the token sees and
 filter in the provider, which keeps one code path for project scoping. A
@@ -4704,7 +4704,7 @@ save or deploy.
 - Verified by `test/ha` (see its README for numbers).
 
 ### Databases (one-click templates)
-- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
+- `PUT /api/addons/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
   clickhouse | s3 | meilisearch | nats | rabbitmq | qdrant | redpanda
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not

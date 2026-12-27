@@ -284,7 +284,7 @@ An admin can limit what a project's apps and databases reserve in Nomad
 
 ```sh
 curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Bearer $TOKEN" \
-  -d '{"environments":["production","staging"],"quota":{"cpu":8000,"memory_mb":16384,"apps":20,"databases":5,"volumes":10,"volume_gb":200}}'
+  -d '{"environments":["production","staging"],"quota":{"cpu":8000,"memory_mb":16384,"apps":20,"addons":5,"volumes":10,"volume_gb":200}}'
 ```
 
 | Limit | Counts |
@@ -729,7 +729,7 @@ that crashes when its database is not up yet, lists what it waits for in
 apps:
   web:
     image: ghcr.io/acme/shop:1.5.0
-    databases: [{ db: pg }, { db: cache }]
+    addons: [{ addon: pg }, { addon: cache }]
     services:
       - name: web
         port: 8080
