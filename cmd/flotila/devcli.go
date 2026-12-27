@@ -41,7 +41,8 @@ var devCommands = map[string]func(args []string) error{
 	"addon": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "comment": cmdComment, "errors": cmdErrors, "share": cmdShare, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 	"upgrade": cmdUpgrade, "self-update": cmdUpgrade,
-	"api": cmdAPI,
+	"api":     cmdAPI,
+	"deploys": cmdDeploys, "domains": cmdDomains, "alerts": cmdAlerts, "incidents": cmdIncidents, "costs": cmdCosts, "metrics": cmdMetrics,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -371,6 +372,18 @@ const devUsage = `
                                                the event log, newest first; -diff prints
                                                what each write changed (secrets only as
                                                changed)
+  flotila deploys [-a APP] [-json]             the app's last deploys: when, who, image, commit,
+                                               what changed
+  flotila domains [-p P] [-json]               domains with their app and (admins) the state of
+                                               the certificate the edge serves
+  flotila alerts [-json]                       firing alerts (admin)
+  flotila incidents [-p P] [-json] | ack|resolve ID
+                                               open on-call incidents; acknowledge or resolve one
+  flotila costs [-p P] [-json]                 reserved and used CPU, memory and monthly cost per
+                                               app and add-on
+  flotila metrics [-a APP] [-range 1h|6h|24h|7d|15d] [-json]
+                                               CPU, memory, requests, errors and latency: now,
+                                               average, maximum and a sparkline
   flotila top [-p P] [-e E] [-sort cpu|mem|restarts|name] [-n 2s] [-once] [-json]
                                                live CPU, memory, instances and restarts
                                                of services and databases against what
