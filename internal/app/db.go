@@ -922,6 +922,9 @@ func ValidProject(p string) error {
 // Project groups apps and databases into environments (production,
 // staging, ...). Users can be limited to projects.
 type Project struct {
+	// Protected, Freezes and Policies are omitzero, not omitempty: a PUT
+	// keeps a missing list and clears an empty one, so apply must send [].
+
 	// Expect: the modify index the record must still have when it is
 	// written (an If-Match write, store/etag.go); 0: no check.
 	Expect       uint64    `json:"-"`
@@ -933,16 +936,16 @@ type Project struct {
 	Quota *Quota `json:"quota,omitempty"`
 	// Protected environments: changes by deployers wait for an approval
 	// (server/approvals.go). Omitted in a PUT keeps them.
-	Protected []ProtectedEnv `json:"protected,omitempty"`
+	Protected []ProtectedEnv `json:"protected,omitzero"`
 	// Freezes: deploy freeze windows (app/freeze.go). Omitted in a PUT
 	// keeps them.
-	Freezes []Freeze `json:"freezes,omitempty"`
+	Freezes []Freeze `json:"freezes,omitzero"`
 	// Signatures: the image signature policy (app/signatures.go).
 	// Omitted in a PUT keeps it.
 	Signatures *SignaturePolicy `json:"signatures,omitempty"`
 	// Policies: guardrails app and database saves must pass
 	// (app/policy.go). Omitted in a PUT keeps them.
-	Policies []Policy `json:"policies,omitempty"`
+	Policies []Policy `json:"policies,omitzero"`
 	// Access: just-in-time role elevation (app/access.go). Omitted in a
 	// PUT keeps it; {} removes it.
 	Access *AccessPolicy `json:"access,omitempty"`

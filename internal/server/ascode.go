@@ -181,7 +181,24 @@ func (s *Server) appAsCode(r *http.Request, req asCodeRequest, saved bool) (*asC
 	keep := func(v envVar) bool { return saved || keepEnv[v.service] }
 	entry := plainMap(canonApp(a, ""))
 	res := &asCodeResult{}
+	// Env values become placeholders below; a variable may be named token.
+	envs := map[string]any{"": entry["env"]}
+	delete(entry, "env")
+	for i, sv := range entry["services"].([]any) {
+		if sm, ok := sv.(map[string]any); ok {
+			envs[fmt.Sprint(i)] = sm["env"]
+			delete(sm, "env")
+		}
+	}
 	scrubSecrets(entry)
+	if envs[""] != nil {
+		entry["env"] = envs[""]
+	}
+	for i, sv := range entry["services"].([]any) {
+		if e := envs[fmt.Sprint(i)]; e != nil {
+			sv.(map[string]any)["env"] = e
+		}
+	}
 	vars := envVars(entry)
 	for _, v := range vars {
 		res.Secrets = append(res.Secrets, v.label)
