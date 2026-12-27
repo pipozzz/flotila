@@ -39,7 +39,6 @@ var importPoll = 3 * time.Second
 // FLOTILA_IMPORT_URL, so it need not be in the shell's history.
 func cmdDBImport(args []string) error {
 	fs := flag.NewFlagSet("addon import", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	status := fs.Bool("status", false, "print the import in progress and the last ones")
 	cancel := fs.Bool("cancel", false, "stop the running import")
 	skipBackup := fs.Bool("skip-backup", false, "no backup of the database before the import")

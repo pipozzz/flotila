@@ -64,7 +64,7 @@ func cmdTrash(args []string) error {
 		pos = []string{"list", pos[0]}
 	}
 	if len(pos) != 2 {
-		return usagef("usage: flotila trash [list] PROJECT | restore PROJECT/ENV/NAME | purge PROJECT/ENV/NAME [-data]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

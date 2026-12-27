@@ -40,8 +40,6 @@ type cliEvents struct {
 	Next   uint64     `json:"next"`
 }
 
-const eventsUsage = "usage: flotila events [-p PROJECT] [-type T,..] [-name ID] [-field PATH] [-n 50] [-before SEQ] [-diff] [-json]"
-
 func cmdEvents(args []string) error {
 	fs := flag.NewFlagSet("events", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project's events")
@@ -57,7 +55,7 @@ func cmdEvents(args []string) error {
 		return err
 	}
 	if len(pos) > 0 {
-		return usagef(eventsUsage)
+		return errArgs
 	}
 	q := url.Values{"limit": {strconv.Itoa(*n)}}
 	for k, v := range map[string]string{"project": *project, "type": *types, "name": *name, "field": *field} {

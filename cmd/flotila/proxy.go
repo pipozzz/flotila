@@ -51,7 +51,6 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 // (flotila dev prints its own).
 func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet bool) error {
 	fs := flag.NewFlagSet("proxy", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	port := fs.Int("p", 0, "local port (default: the usual one for the database, 8080 for an app, or a free one when that is busy; 0: a free one)")
 	bind := fs.String("bind", "127.0.0.1", "local address to listen on")
 	inst := fs.String("i", "", "instance (from status; default any running one)")
@@ -66,7 +65,7 @@ func serveProxy(ctx context.Context, args []string, ready func(net.Addr), quiet 
 		return err
 	}
 	if len(pos) != 1 {
-		return usagef("usage: flotila proxy <project>/<environment>/<name>[/<service>] [-p port]")
+		return errArgs
 	}
 	parts := strings.Split(strings.ReplaceAll(pos[0], "--", "/"), "/")
 	if len(parts) != 1 && len(parts) != 3 && len(parts) != 4 {

@@ -20,7 +20,6 @@ import (
 // the client exits (-print: shows the connection and waits for Ctrl-C).
 func cmdDBConnect(args []string) error {
 	fs := flag.NewFlagSet("addon connect", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	rw := fs.Bool("rw", false, "a readwrite user (the project's admins); default readonly")
 	ttl := fs.Int("ttl", 60, "minutes the credential lasts (15-1440)")
 	reason := fs.String("m", "", "why (in the event log)")

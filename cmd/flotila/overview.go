@@ -360,8 +360,6 @@ func (in cliIncident) state() string {
 	return "acknowledged"
 }
 
-const incidentsUsage = "usage: flotila incidents [-p PROJECT] [-json] | flotila incidents ack|resolve ID [-json]"
-
 // cmdIncidents: flotila incidents lists the open on-call incidents; ack
 // and resolve change one (deployer).
 func cmdIncidents(args []string) error {
@@ -373,7 +371,7 @@ func cmdIncidents(args []string) error {
 		return err
 	}
 	if len(pos) != 0 && (len(pos) != 2 || (pos[0] != "ack" && pos[0] != "resolve") || *project != "") {
-		return usagef(incidentsUsage)
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

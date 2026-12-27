@@ -28,14 +28,17 @@ type exitCode int
 
 func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
-// usageError is a command called wrong: exit 2.
-type usageError struct{ msg string }
+// usageError is a command called wrong: exit 2. usage is printed after it.
+type usageError struct{ msg, usage string }
 
 func (e usageError) Error() string { return e.msg }
 
 func usagef(format string, args ...any) error {
-	return usageError{fmt.Sprintf(format, args...)}
+	return usageError{msg: fmt.Sprintf(format, args...)}
 }
+
+// errArgs: the usage printed with it says what is wanted.
+var errArgs = usagef("wrong or missing arguments")
 
 // approvalError is a change the server accepted (202) but holds until
 // someone approves it: exit 3. body is the server's answer.
@@ -80,7 +83,7 @@ func isHeld(err error) bool {
 func exitStatus(err error) int {
 	var ec exitCode
 	switch {
-	case err == nil, errors.Is(err, flag.ErrHelp): // -h printed the usage
+	case err == nil, errors.Is(err, flag.ErrHelp): // cli printed the help
 		return 0
 	case errors.As(err, &ec):
 		return int(ec)
@@ -90,6 +93,9 @@ func exitStatus(err error) int {
 	var ae approvalError
 	switch {
 	case errors.As(err, &ue):
+		if ue.usage != "" {
+			fmt.Fprintln(os.Stderr, ue.usage)
+		}
 		return exitUsage
 	case errors.As(err, &ae):
 		if jsonOut && ae.body != nil {
@@ -164,13 +170,17 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// parseFlags parses a command's flags; a mistake is a usage error (the
-// flag package printed it with the usage).
+// parseFlags parses a command's flags; a mistake is a usage error, -h a
+// helpError. cli prints both.
 func parseFlags(fs *flag.FlagSet, args []string) error {
-	if err := fs.Parse(args); err != nil && !errors.Is(err, flag.ErrHelp) {
-		return usageError{err.Error()}
-	} else if err != nil {
-		return err
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	err := fs.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return helpError{fs}
+	case err != nil:
+		return usagef("%s", err)
 	}
 	return nil
 }

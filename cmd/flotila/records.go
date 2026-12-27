@@ -298,7 +298,7 @@ func recordEdit(kind string, args []string) error {
 		pos = []string{id}
 	}
 	if len(pos) != 1 {
-		return usagef("usage: flotila %s %s [-yes]", cmd, targetHint(kind))
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -658,7 +658,7 @@ func appsCreate(args []string) error {
 		return err
 	}
 	if len(pos) != 1 || (*image == "") == (*file == "") {
-		return usagef("usage: flotila apps create PROJECT/ENV/NAME -image IMAGE [-port N] [-domain D] [-size S] | -f FILE")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -708,7 +708,7 @@ func addonCreate(args []string) error {
 		return err
 	}
 	if len(pos) != 1 || (*kind == "") == (*file == "") {
-		return usagef("usage: flotila addon create PROJECT/ENV/NAME -kind KIND [-version V] [-size S] [-link APP] | -f FILE [-link APP]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -753,7 +753,7 @@ func projectsCreate(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return usagef("usage: flotila projects create PROJECT [-e ENV,ENV] [-description TEXT] | -f FILE")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -884,7 +884,7 @@ func recordDelete(kind string, args []string) error {
 		return err
 	}
 	if len(pos) != 1 { // never the implicit app
-		return usagef("usage: flotila %s %s [-yes]", cmd, targetHint(kind))
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

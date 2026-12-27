@@ -251,7 +251,7 @@ func TestCmdUpgradeCheck(t *testing.T) {
 	if err := cmdUpgrade([]string{"-version", "nope", "-base-url", u.base.String()}); err == nil || !strings.Contains(err.Error(), "not a release") {
 		t.Fatalf("-version nope: %v", err)
 	}
-	if err := cmdUpgrade([]string{"-version", "v1.0.0", "-latest"}); err == nil || !strings.Contains(err.Error(), "usage") {
+	if err := cmdUpgrade([]string{"-version", "v1.0.0", "-latest"}); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Fatalf("both: %v", err)
 	}
 }

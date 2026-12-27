@@ -39,8 +39,6 @@ type errorList struct {
 	Counts    map[string]int `json:"counts"`
 }
 
-const errorsUsage = "usage: flotila errors [APP] [-a APP] [-status open|resolved|ignored|all] [-json] | flotila errors show|resolve|ignore|reopen ID [-a APP]"
-
 var errorIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // cmdErrors: flotila errors lists an app's error groups (error tracking,
@@ -69,7 +67,7 @@ func cmdErrors(args []string) error {
 			return usagef("errors: %q is not a group ID (16 hex digits, see flotila errors)", group)
 		}
 	default:
-		return usagef(errorsUsage)
+		return errArgs
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -113,7 +111,7 @@ func cmdErrors(args []string) error {
 		fmt.Printf("%s: %s\n", g.ID, g.Status)
 		return nil
 	}
-	return usagef(errorsUsage)
+	return errArgs
 }
 
 // spark draws counts as a line of block characters (the last 24 values).

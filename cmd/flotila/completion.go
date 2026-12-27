@@ -2,9 +2,7 @@ package main
 
 // Shell completion: flotila completion bash|zsh|fish prints a script that
 // asks flotila __complete WORDS... for the candidates of the last word.
-// Commands, subcommands and flags come from the completions table below
-// (completion_test.go checks it against the flag definitions in the source,
-// so a new command or flag without an entry fails the tests); app,
+// Commands, subcommands and flags come from the table in commands.go; app,
 // database and project IDs come from the API, cached for a minute.
 
 import (
@@ -21,162 +19,6 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 )
-
-// compSpec describes one command (or subcommand) for completion.
-type compSpec struct {
-	// flags: space-separated names; "name=" takes a value, "name=KIND" a
-	// value completed as KIND (see compValues).
-	flags string
-	// args: the KIND of each positional argument in order; a KIND ending
-	// in "..." repeats.
-	args []string
-	// subs: subcommands with flag sets of their own (db dump, env diff).
-	// Subcommands that share the parent's flags are a choice in args[0].
-	subs map[string]*compSpec
-}
-
-// completions: every CLI command (the server itself takes no command).
-var completions = map[string]*compSpec{
-	"login":    {flags: "token no-browser", args: []string{""}},
-	"link":     {flags: "p=project e=env n= dir=dir", args: []string{"app"}},
-	"unlink":   {},
-	"logout":   {},
-	"whoami":   {flags: "json"},
-	"ci-token": {},
-	"help":     {},
-	"doctor":   {flags: "a=app json q refresh"},
-	"version":  {flags: "check json"},
-	"apps": {flags: "p=project json", args: []string{"list"}, subs: map[string]*compSpec{
-		"create":          {flags: "image= port= domain=auto size= f=file json"},
-		"edit":            {flags: "yes json", args: []string{"app"}},
-		"delete":          {flags: "yes json", args: []string{"app"}},
-		"clone":           {flags: "a=app domain= values no-values suspend-cron json", args: []string{"app", ""}},
-		"pause":           {flags: "a=app suspend-cron json", args: []string{"app"}},
-		"resume":          {flags: "a=app json", args: []string{"app"}},
-		"scale":           {flags: "a=app s= size= count= list json", args: []string{"app"}},
-		"bulk":            {flags: "action=redeploy|restart|pause|resume|scale|env-set|env-unset env= count= set= unset= suspend-cron json", args: []string{"app..."}},
-		"template-update": {flags: "a=app apply change= all backup json override-freeze", args: []string{"app"}},
-		"deploy-key":      {flags: "a=app rotate pin json", args: []string{"app"}},
-	}},
-	"status": {flags: "a=app s= json"},
-	"logs": {flags: "a=app s= f n= run= task= json", subs: map[string]*compSpec{
-		"search": {flags: "saved= save= shared list scope=apps|platform|all p=project e=env app= s= level=error|warn|info q= trace= range=15m|1h|6h|24h|7d n= json"},
-	}},
-	"exec":  {flags: "a=app s= i= task= reason= minutes= no-wait"},
-	"proxy": {flags: "p= bind= i= pool member= management grpc native reason= minutes= no-wait", args: []string{"target"}},
-	"dev":   {flags: "a=app role=readonly|readwrite ttl= env-file=file reason= minutes= no-wait", args: []string{""}},
-	"cp":    {flags: "max= q task= reason= minutes= no-wait", args: []string{"file", "file"}},
-	"env": {flags: "a=app s= g= dry-run format= schedule p=project json", args: []string{"set|unset|list|history|rollback|rotate"}, subs: map[string]*compSpec{
-		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
-		"import": {flags: "a=app s= g= replace dry-run json", args: []string{"file"}},
-		"matrix": {flags: "p=project json", args: []string{"app"}, subs: map[string]*compSpec{
-			"copy": {flags: "p=project from=env to= dry-run json", args: []string{"app", ""}},
-		}},
-		"stale":    {flags: "p=project a=app all json", args: []string{"project"}},
-		"create":   {flags: "from=env ttl= data=previews json", args: []string{"project"}},
-		"extend":   {flags: "ttl= json", args: []string{"project", "env"}},
-		"keep":     {flags: "json", args: []string{"project", "env"}},
-		"delete":   {flags: "purge yes json", args: []string{"project", "env"}},
-		"schedule": {flags: "pause= resume= tz= exclude= suspend-cron now=pause|resume delete json", args: []string{"project", "env"}},
-	}},
-	"deploy":   {flags: "a=app image= ref= dir=dir wait no-cache at= note= scheduled cancel= watch debounce= once-healthy json"},
-	"promote":  {flags: "p=project resources env=keys|values no-image dry-run json", args: []string{"env", "env", "app..."}},
-	"rollback": {flags: "a=app json"},
-	"builds": {flags: "a=app n= json", args: []string{""}, subs: map[string]*compSpec{
-		"findings": {flags: "a=app all json", args: []string{""}},
-	}},
-	"undo":        {flags: "a=app dry-run json"},
-	"release":     {flags: "a=app json", args: []string{"retry"}},
-	"run":         {flags: "a=app i timeout= d json"},
-	"canary":      {flags: "a=app s= json", args: []string{"promote|abort|weight"}},
-	"maintenance": {flags: "a=app s= m= allow= json", args: []string{"on|off"}},
-	"approvals":   {flags: "all m= force json", args: []string{"approve|reject"}},
-	"access": {flags: "all p=project role=deployer|admin for= reason= break-glass m= json", args: []string{"request|review|approve|reject|revoke|cancel"}, subs: map[string]*compSpec{
-		"review": {flags: "p=project csv flag=admin|unused_90d|never_expires|no_2fa|broad|disabled|sso_managed|expired attest m= json"},
-	}},
-	"addon": {subs: map[string]*compSpec{
-		"list":    {flags: "p=project json"},
-		"create":  {flags: "kind=dbkind version= size= link=app f=file json"},
-		"edit":    {flags: "yes json", args: []string{"addon"}},
-		"delete":  {flags: "yes json", args: []string{"addon"}},
-		"upgrade": {flags: "name= switch nowait json", args: []string{"addon"}},
-		"dump":    {flags: "o=file backup=latest masked unmasked json", args: []string{"addon"}},
-		"connect": {flags: "rw ttl= m= print keep", args: []string{"addon"}},
-		"schema":  {flags: "schema= q= limit= json", args: []string{"addon"}},
-		"query":   {flags: "write explain=plan|analyze json csv saved= p= list reason= minutes= no-wait", args: []string{"addon"}},
-		"backup":  {flags: "pin note= json", args: []string{"addon"}},
-		"pin":     {flags: "note= copy json", args: []string{"addon"}},
-		"unpin":   {flags: "note= copy json", args: []string{"addon"}},
-		"users":   {flags: "role=readonly|readwrite|owner schema= rotate-with-db json", args: []string{"list|create|rotate|delete", "addon"}},
-		"restore": {flags: "table= list original replace from= copy nowait json", args: []string{"addon"}},
-		"refresh": {flags: "status nowait json", args: []string{"addon"}},
-		"import":  {flags: "skip-backup nowait status cancel json", args: []string{"addon"}},
-	}},
-	"init":    {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
-	"gitops":  {flags: "apply runs= json", args: []string{"project", "sync"}},
-	"hooks":   {flags: "a=app tags= secret json", args: []string{"create|delete"}},
-	"cron":    {flags: "a=app n= status=running|succeeded|failed|lost json log", args: []string{"runs|run", ""}},
-	"invites": {flags: "email= expires= projects= bind= teams= 2fa json", args: []string{"list|create|revoke"}},
-	"nodes": {subs: map[string]*compSpec{
-		"maintenance": {flags: "node= start= duration= reason= deadline= force json", args: []string{"list|add|end|cancel"}},
-		"meta":        {flags: "yes json", args: []string{""}},
-	}},
-	"tokens": {flags: "u= expires= projects= role=viewer|deployer|admin allow-ip= scope=read|deploy|env|logs|exec|db|admin days= json", args: []string{"list|create|allow|revoke|unused|usage|narrow"}},
-	"export": {flags: "o=file json", args: []string{"project"}},
-	"plan":   {flags: "f=file prune json"},
-	"apply":  {flags: "f=file prune yes json"},
-	"import": {subs: map[string]*compSpec{
-		"compose":    {flags: "f=file project=project env=env o=file size-presets"},
-		"docker-run": {flags: "project=project env=env o=file"},
-		"heroku":     {flags: "project=project env=env repo= branch= o=file", args: []string{"dir"}},
-		"render":     {flags: "f=file project=project env=env repo= branch= o=file", args: []string{"file"}},
-		"kubernetes": {flags: "f=file project=project env=env o=file", args: []string{"file"}},
-	}},
-	"templates": {subs: map[string]*compSpec{
-		"index":  {flags: "dir=dir key=file"},
-		"keygen": {flags: "o=file"},
-		"save":   {flags: "a=app name= values replace o=file json", args: []string{"app"}},
-	}},
-	"completion": {args: []string{"bash|zsh|fish"}},
-	"open":       {flags: "a=app logs metrics deploys activity site print", args: []string{"app"}},
-	"events":     {flags: "p=project type= name= field= n= before= diff json"},
-	"activity":   {flags: "a=app kinds=deploy|build|env|scale|restart|alert|incident|approval|cron|notes|other n= before= json", args: []string{"app"}},
-	"comment":    {flags: "a=app deploy= build= approval= incident= edit= delete= json"},
-	"errors":     {flags: "a=app status=open|resolved|ignored|all json", args: []string{"show|resolve|ignore|reopen"}},
-	"share":      {flags: "a=app p=project e=env service= level=error|warn|info q= trace= range=15m|1h|6h|24h|7d limit= start= from= to= expires= public title= json", args: []string{"logs|trace|deploy|error|list|revoke"}},
-	"image": {subs: map[string]*compSpec{
-		"inspect": {flags: "p=project json"},
-	}},
-	"deploys":   {flags: "a=app json"},
-	"domains":   {flags: "p=project json"},
-	"alerts":    {flags: "json"},
-	"incidents": {flags: "p=project json", args: []string{"ack|resolve", ""}},
-	"costs":     {flags: "p=project json"},
-	"metrics":   {flags: "a=app range=1h|6h|24h|7d|15d json"},
-	"security":  {flags: "a=app p=project e=env fix json", args: []string{"app"}},
-	"top":       {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
-	"ui":        {flags: "p=project e=env"},
-	"trash":     {flags: "json data", args: []string{"list|restore|purge", "project"}},
-	"projects": {flags: "archived active reason= keep-backups yes json", args: []string{"list|archive|unarchive|status", "project"}, subs: map[string]*compSpec{
-		"create": {flags: "e= description= f=file json"},
-		"edit":   {flags: "yes json", args: []string{"project"}},
-		"delete": {flags: "yes json", args: []string{"project"}},
-	}},
-	"pipeline":      {flags: "p=project json", args: []string{"status", "project"}},
-	"announcements": {flags: "all json"},
-	"api":           {flags: "d= H= i list", args: []string{"GET|POST|PUT|PATCH|DELETE"}},
-	"upgrade":       {flags: "check version= latest force base-url="},
-	"self-update":   {flags: "check version= latest force base-url="},
-	"lockdown":      {flags: "reason= scope= allow= revoke-sessions revoke-tokens json", args: []string{"on|off|status"}},
-	"seal":          {flags: "p=project key= print-key json"},
-	"snapshot": {subs: map[string]*compSpec{
-		"keygen":      {flags: "o=file"},
-		"encrypt":     {flags: "r= o=file", args: []string{"file"}},
-		"decrypt":     {flags: "i=file o=file", args: []string{"file"}},
-		"check":       {args: []string{"file"}},
-		"copy-binary": {args: []string{"file"}},
-	}},
-}
 
 type compFlag struct {
 	value bool   // takes a value
@@ -202,13 +44,19 @@ func complete(words []string, fetch func(kind string) []string) []string {
 	}
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	if len(prev) == 0 {
+		return prefixed(commandNames(), cur)
+	}
+	if prev[0] == "help" {
+		if len(prev) == 1 {
+			return prefixed(append(commandNames(), "environment"), cur)
+		}
 		var names []string
-		for n := range completions {
-			names = append(names, n)
+		if spec, n := findCommand(prev[1:]); spec != nil && n == len(prev)-1 {
+			names = spec.words()
 		}
 		return prefixed(names, cur)
 	}
-	spec := completions[prev[0]]
+	spec := commands[prev[0]]
 	if spec == nil {
 		return nil
 	}

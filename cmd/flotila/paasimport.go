@@ -52,7 +52,6 @@ func importHeroku(args []string) error {
 	repo := fs.String("repo", "", "repository (when app.json names none; default: the directory's git remote)")
 	branch := fs.String("branch", "", "branch (default: the directory's current branch)")
 	out := fs.String("o", "", "output file (default stdout)")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -95,7 +94,6 @@ func importRender(args []string) error {
 	repo := fs.String("repo", "", "repository for services without repo (default: the file's directory's git remote)")
 	branch := fs.String("branch", "", "branch for services without branch")
 	out := fs.String("o", "", "output file (default stdout)")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -142,7 +140,6 @@ func importKubernetes(args []string) error {
 	project := fs.String("project", "", "flotila project (default: the manifests' namespace)")
 	env := fs.String("env", "production", "environment")
 	out := fs.String("o", "", "output file (default stdout)")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}

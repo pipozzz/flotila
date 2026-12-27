@@ -1,7 +1,7 @@
 package main
 
-// Developer commands: login, apps, status, logs, exec, env, deploy,
-// rollback and release, all through the API with an API token.
+// Developer commands: login, apps, status, logs, exec, env, deploy and
+// release, all through the API with an API token.
 
 import (
 	"bufio"
@@ -63,372 +63,6 @@ func cmdCIToken([]string) error {
 	fmt.Println(t)
 	return nil
 }
-
-const devUsage = `
-  flotila login [URL] [-no-browser] [-token]   sign in: approve the code it shows in the
-                                               browser (signed in to the UI) and it stores
-                                               the server and a new API token (cli@<host>,
-                                               90 days); -token pastes a token instead
-  flotila link [APP] [-p P] [-e E] [-n NAME] [-dir D]
-                                               link this directory to an app (picked from
-                                               a list when several match): .flotila/link,
-                                               the default app of commands run here
-  flotila unlink                               remove the link
-  flotila init [-dir D] [-p P] [-e E] [-n NAME] [-domain D] [-port N] [-db KIND|none]
-               [-upload] [-o FILE] [-no-create] [-y]
-                                               set up an app from this directory:
-                                               detect the stack and a database,
-                                               write flotila.yaml, create the
-                                               project, database and app (git
-                                               remote, or built from uploads)
-  flotila logout | whoami
-  flotila version [-check] [-json]             this CLI's and the control plane's release;
-                                               -check: a newer release and its Breaking /
-                                               action needed (exit 1 when one is out)
-  flotila upgrade [-check] [-version V | -latest] [-force]   (alias self-update)
-                                               install the control plane's release of the
-                                               CLI (checked against SHA256SUMS) in place of
-                                               this binary; -check only reports
-  flotila doctor [-q] [-json]                  platform health checks (admin): Raft,
-                                               nodes, edge, certificates, backups,
-                                               components, 2FA...; exit 0 ok, 1 warn,
-                                               2 fail
-  flotila doctor -a APP [-q] [-json]           diagnose one app: instances, last deploy,
-                                               health, memory, CPU, edge, traffic,
-                                               databases, env, volumes, alerts...;
-                                               exit 1 on any failure
-  flotila ci-token                             a short-lived token for this CI job from its OIDC
-                                               ID token (or set FLOTILA_OIDC=true for any command)
-  flotila projects [-archived|-active]         projects you can see, archived ones marked
-  flotila projects archive PROJECT [-reason R] [-keep-backups] [-yes]
-                                               pause every app, stop the databases after a final
-                                               backup (volumes, backups stay), read-only
-  flotila projects unarchive PROJECT           databases first, then the apps the archive paused
-  flotila projects status PROJECT              the archive and each database's state
-  flotila projects create PROJECT [-e ENV,ENV] [-description TEXT] | -f FILE
-  flotila projects edit PROJECT                its settings as YAML in $EDITOR (see apps edit)
-  flotila projects delete PROJECT [-yes]       an empty project; asks for the name
-  flotila apps [list] [-p project] [-json]     apps you can see, with their state
-  flotila apps create APP -image IMAGE [-port N] [-domain D] [-size S] | -f FILE
-                                               a new app (-f: YAML as apps edit shows it)
-  flotila apps edit [APP] [-yes]               the app as YAML in $VISUAL or $EDITOR; shows
-                                               the plan, asks and saves (env values stay on
-                                               the server: null keeps them)
-  flotila apps delete APP [-yes]               shows the impact, asks for the name, moves it
-                                               to the trash (flotila trash)
-  flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
-                                               maintenance page (job, volumes, backups stay)
-  flotila apps resume [-a] APP                 the counts it had when paused
-  flotila apps scale [-a] APP [-s SVC] [-size NAME] [-count N] | -list
-                                               set a size preset's CPU and memory (and/or the
-                                               count); -list shows the sizes with cost and room
-  flotila apps template-update [-a] APP [-apply [-change PATH]... [-all] [-backup]] [-json]
-                                               what the newer version of the app's template
-                                               changes; -apply applies those you did not change
-  flotila apps deploy-key [-a] APP [-rotate|-pin] [-json]
-                                               git over SSH: the public key to add to the git
-                                               host and the pinned host key
-  flotila apps bulk -action A [-env PROJECT/ENV] [APP...] [-count SVC=N]... [-set K=V]...
-             [-unset K]... [-suspend-cron] [-json]
-                                               one action on up to 50 apps, each as its own
-                                               request (approvals, freezes per app): redeploy,
-                                               restart (in place), pause, resume, scale,
-                                               env-set, env-unset
-  flotila apps clone [-a] APP PROJECT/ENV[/NAME] [-domain SVC=DOMAIN]... [-values | -no-values]
-             [-suspend-cron]                   a new app from APP's spec in another environment
-                                               or project; links follow databases of the same
-                                               name, env values only for the project's admin
-  flotila trash [list] PROJECT [-json]         deleted apps and databases kept for the
-                                               project's trash_days
-  flotila trash restore PROJECT/ENV/NAME       bring one back (domains and edge ports
-                                               re-checked)
-  flotila trash purge PROJECT/ENV/NAME [-data] remove it for good now (-data: volumes)
-  flotila pipeline status [-p PROJECT] [-json] each app of the release pipeline per stage:
-                                               soaking, held and why, waiting for approval
-  flotila lockdown on -reason R [-scope P] [-allow USER/ID]... [-revoke-sessions] [-revoke-tokens]
-                                               stop changes while you investigate (admin)
-  flotila lockdown off | status [-json]        lift it, or show it
-  flotila announcements [-all] [-json]         the announcements shown to you now (commands
-                                               print new ones on stderr, checked hourly)
-  flotila status  -a APP                       instances (service, node, health)
-  flotila logs    -a APP [-s service | -run RUN] [-task T] [-n bytes] [-f]
-  flotila logs search [-saved NAME] [-p project] [-e env] [-app NAME] [-s service]
-             [-level L] [-q TEXT] [-trace ID] [-scope S] [-range R] [-n lines] [-json]
-             [-save NAME [-shared]] | -list   central logs of many apps; saved searches
-  flotila exec    -a APP [-s service] [-i instance] [-task T]   a shell in a running instance
-  flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N] [-management] [-grpc] [-native]
-                                               a local port tunnelled to a database
-                                               (TARGET project/environment/db) or an
-                                               app's service (…/app[/service]) through
-                                               the control plane, for psql, a GUI
-                                               client or a debugger
-  flotila dev [-a APP] [-role readonly|readwrite] [-ttl 1h] [-env-file FILE] [-reason R] -- CMD ARGS...
-                                               run a local command against the app's linked
-                                               databases: temporary credentials (postgres,
-                                               mysql, mariadb) through local tunnels, the
-                                               link's variables (DATABASE_URL...) set; the
-                                               credentials are revoked when CMD exits
-  flotila cp SRC DST [-max 1G] [-q] [-task T] copy files to or from a running instance:
-                                               one side [db:]project/environment/name
-                                               [/service][:instance]:/path, the other a
-                                               local file or directory (- : a tar stream
-                                               on stdin/stdout); directories, modes and
-                                               links kept, progress on stderr
-  flotila env     -a APP                       variable names (values are write-only)
-  flotila env set   -a APP KEY=VALUE...        set variables and deploy
-  flotila env unset -a APP KEY...              remove variables and deploy
-  flotila env history -a APP                   who changed which variables, by version
-  flotila env rollback -a APP VERSION          put a version's variables back and deploy
-  flotila env rotate [-a APP|-g GROUP] [-s SVC] [-format F] KEY...
-                                               new generated values of the same shape
-                                               (secrets the apps make up; never shown)
-  flotila env rotate -schedule [-p PROJECT|-a APP]
-                                               the project's scheduled rotation: each
-                                               key, when it rotates next, or why not
-  flotila env stale [-p PROJECT] [-all]       secret keys older than the project's
-                                               secrets policy, per app and env group
-  flotila env stale -a APP                     when each of an app's keys last changed
-  flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
-                                               it); apps taking it are redeployed
-  flotila env [set|unset] -a APP -s SERVICE ...
-                                               a service's own env (over the app's)
-  flotila env import -a APP [-s SERVICE]|-g GROUP FILE|- [-replace] [-dry-run]
-                                               set what a .env file says (one change;
-                                               -replace also removes keys it lacks)
-  flotila env create PROJECT NAME -from ENV [-ttl 8h] [-data previews]
-                                               a copy of an environment; with -ttl it
-                                               is removed when that runs out
-  flotila env matrix [-p PROJECT] [APP] [-json]
-                                               one app's env keys across the
-                                               environments: set, missing, equal
-                                               values (#n), env groups; no values
-  flotila env matrix copy -from ENV [-to ENV,...] [-dry-run] [APP] KEY
-                                               copy a key's value (KEY or service:KEY)
-                                               to other environments on the server
-  flotila env diff [-p PROJECT] FROM TO [-json]
-                                               two environments side by side: apps
-                                               and databases by name, images, settings,
-                                               env keys (values only equal/different)
-  flotila env extend PROJECT NAME -ttl 4h      expire 4h from now
-  flotila env keep|delete PROJECT NAME         no expiry; remove now (-purge: volumes)
-  flotila env schedule PROJECT [ENV]           environment schedules: show; set with
-                                               -pause CRON -resume CRON [-tz ZONE]
-                                               [-exclude APPS] [-suspend-cron]; -now
-                                               pause|resume until the next entry; -delete
-  flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
-                                               new image, or build a git app (ref, or
-                                               the local directory DIR as it is)
-  flotila deploy  -a APP -at TIME [-image IMAGE] [-note TEXT]
-                                               schedule it (RFC 3339 or 2h from now;
-                                               without -image a redeploy)
-  flotila deploy  -a APP -scheduled|-cancel ID list or cancel scheduled deploys
-  flotila promote [-p PROJECT] FROM TO [APP...] [-resources] [-env keys|values]
-                  [-no-image] [-dry-run]       the source's images (and optionally cpu/
-                                               memory, missing env keys) to the same
-                                               apps of TO, as PATCHes: approvals and
-                                               freezes apply
-  flotila rollback -a APP [BUILD]              deploy the previous (or that) build
-  flotila builds  -a APP [BUILD] [-n N] [-json] the app's builds, failed ones with why;
-                                               with BUILD: why it failed, a hint, the
-                                               matching log lines
-  flotila builds findings -a APP [BUILD] [-all] [-json]
-                                               the secret scan of the newest (or that)
-                                               build: file, line, rule, hash
-  flotila undo [-a APP] [-dry-run] [-json]     undo the app's last change (settings, env,
-                                               scale, image, pause) unless it changed since
-  flotila release -a APP [retry]               the release command's last run
-  flotila run     -a APP [-i] [-timeout D] [-d] -- COMMAND [ARGS...]
-                                               a one-off command with the app's image,
-                                               env and databases (-i: a terminal,
-                                               default when stdin is one; -d: start
-                                               and print its ID)
-  flotila cron    -a APP                       cron entries: schedule, next and last run
-  flotila cron    -a APP runs NAME [-n 20] [-status failed] [-log] [-json]
-                                               an entry's runs of the last 30 days: exit
-                                               code, duration, the last lines of output
-  flotila cron    -a APP run NAME              start a run now (deployer)
-  flotila canary -a APP [promote|abort|weight N] [-s service]
-                                               a canary or blue-green version waiting
-                                               for promotion: show, promote, abort, or
-                                               the % of traffic it gets
-  flotila maintenance -a APP [on|off] [-s service] [-m MESSAGE] [-allow IPS]
-                                               the edge answers with a maintenance
-                                               page (all services with a domain;
-                                               -allow: comma-separated IPs/CIDRs
-                                               that still get through)
-  flotila addon list [-p PROJECT] [-json]      databases and services you can see
-  flotila addon create DB -kind KIND [-version V] [-size S] [-link APP] | -f FILE [-link APP]
-                                               a new add-on, linked to an app of its environment
-  flotila addon edit DB | delete DB [-yes]     like apps edit and apps delete
-  flotila addon upgrade DB VERSION [-name NEW] [-switch] [-nowait]
-                                               a major version upgrade into a new
-                                               database (default name <db>-<major>):
-                                               backup, copy, row counts checked;
-                                               -switch moves the apps over when the
-                                               check passed (else POST …/switch)
-  flotila addon dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked]
-                                               a dump (pg_dump, gzipped mysqldump,
-                                               mongodump, redis RDB, libSQL file) of
-                                               the live database or a backup, to FILE
-                                               (default: the name the server gives;
-                                               - for stdout); masked by the database's
-                                               masking rules when it has any
-                                               (-unmasked: the project's admins)
-  flotila addon connect DB [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]
-                                               your own temporary user (readonly;
-                                               -rw for admins) through a tunnel, in
-                                               psql or mysql; revoked when it exits
-  flotila addon schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]
-                                               tables and views with row estimates
-                                               and sizes (postgres, mysql, mariadb),
-                                               or one table's columns, indexes and
-                                               foreign keys (TABLE or schema.table)
-  flotila addon query DB SQL|- [-write] [-explain plan|analyze] [-json]
-                                               a statement in the SQL console (read-
-                                               only; -write for admins), or its plan
-                                               as a tree with hints (-explain; analyze
-                                               runs it and rolls back)
-  flotila addon query DB -saved NAME [-p name=value]... [-csv]
-                                               a saved or built-in query (largest
-                                               tables, blocking locks, slow queries…)
-                                               with typed parameters; -list lists them
-  flotila addon backup DB [-pin] [-note TEXT]
-                                               run the backup now; -pin: retention
-                                               keeps its snapshots (both repositories)
-  flotila addon pin|unpin DB SNAPSHOT [-note TEXT] [-copy]
-                                               pin a snapshot with a note, or unpin it
-                                               (-copy: in the second repository;
-                                               unpin: the project's admins)
-  flotila addon users DB | users create DB NAME [-role R] [-schema S] [-rotate-with-db]
-  flotila addon users rotate|delete DB NAME [-json]
-                                               the database's users (per link and made
-                                               by hand); create, rotate (password shown
-                                               once) or drop one (the project's admins)
-  flotila addon restore DB SNAPSHOT|latest -table T[,T] [-original [-replace]]
-                    [-from DB] [-copy] [-nowait] | -list
-                                               restore chosen tables of a backup
-                                               (admins): <table>_restored_<time>
-                                               next to them, or -original names
-                                               (-replace: their rows, backed up
-                                               first); -list prints the tables
-  flotila addon refresh DB [-status] [-nowait]
-                                               restore the refresh source's latest
-                                               backup into DB now (admins) and follow
-                                               it; -status: the setting and last runs
-  flotila addon import DB [URL|-] [-skip-backup] [-nowait] | -status | -cancel
-                                               fill DB from an external database
-                                               (admins): the URL from the argument,
-                                               stdin (-) or FLOTILA_IMPORT_URL
-  flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
-                                               changes waiting in protected
-                                               environments: list, approve (applies
-                                               it) or reject (or withdraw your own)
-  flotila hooks -a APP [create NAME [-tags v*,1.*] [-secret]|delete NAME]
-                                               deploy hooks: secret URLs that deploy
-                                               the app (POST; ?tag= for an image
-                                               tag, ?ref= for a git app's build)
-  flotila tokens [-u USER]                     API tokens: id, name, last used, expiry
-  flotila tokens create NAME [-expires 90d] [-projects P,Q] [-role R] [-scope deploy,logs]
-                                               a new token (printed once; -expires is
-                                               required when the cluster sets a
-                                               maximum lifetime; -scope: only that work)
-  flotila tokens revoke ID [-u USER]           revoke a token (-u: a user's, admin)
-  flotila tokens unused [-days 30]             every user's tokens idle that long (admin)
-  flotila invites                              pending user invitations (admin)
-  flotila invites create ROLE [-email ADDRESS] [-expires 7d] [-projects P,Q]
-                [-bind P=ROLE,...] [-teams T,...] [-2fa]
-                                               a single-use link to make an account
-                                               (printed once; mailed with -email when
-                                               an email channel exists)
-  flotila invites revoke ID                    revoke a pending invite
-  flotila nodes maintenance [list] [-node NODE]
-                                               node maintenance windows (admin)
-  flotila nodes maintenance add NODE -duration 2h [-start TIME|+30m] [-reason R]
-                [-deadline 10m] [-force]       drain the node for the window, eligible
-                                               again after it (-force: even when no
-                                               other node can take its work)
-  flotila nodes maintenance end|cancel ID      end an active window now; cancel a
-                                               scheduled one
-  flotila access [-all]                        just-in-time access requests (yours
-                                               and those you decide)
-  flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]
-                                               ask for a higher role in a project
-  flotila access approve|reject|revoke|cancel ID [-m NOTE]
-  flotila open [APP|TERM] [-logs|-metrics|-deploys|-activity|-site] [-print]
-                                               the app's page in the UI (no APP: the
-                                               overview), or its first domain (-site),
-                                               in the browser; -print only prints it;
-                                               a TERM is searched for (any name)
-  flotila image inspect IMAGE [-p P] [-json]   what the image's config says: ports, volumes,
-                                               user, health check (read by the cluster with
-                                               its registry credentials)
-  flotila security [APP] [-fix] [-json]        the app's security checklist (non-root, read-only,
-                                               capabilities, secrets in files, headers, image);
-                                               -fix applies the safe fixes as one PATCH
-  flotila security -p P [-e E] [-json]         a project's apps by security score, lowest first
-  flotila activity [APP] [-kinds K,..] [-n 50] [-before C] [-json]
-                                               the app's timeline: deploys with what changed,
-                                               builds, env keys, scaling, alerts, incidents
-  flotila comment [-a APP] -deploy SEQ|-build ID|-approval ID|-incident ID [TEXT|-]
-                                               the comment thread on a deploy, build, approval
-                                               or incident; with TEXT adds a comment (Markdown,
-                                               @user/@team mentions); -edit N, -delete N
-  flotila errors [APP] [-status open|resolved|ignored|all] [-json]
-                                               the app's error groups from central logs:
-                                               count, last 24 hours, new and regressions
-  flotila errors show|resolve|ignore|reopen ID [-a APP]
-                                               one group's latest occurrence; change its status
-  flotila share logs|trace|deploy|error ... [-expires 24h] [-public] [-title T]
-                                               a link to a frozen, masked snapshot of a log
-                                               search, a trace, a deploy diff or an error group
-                                               (signed-in project members, or anyone when
-                                               allowed); list [-p P], revoke ID
-  flotila events [-p P] [-type T] [-name ID] [-field PATH] [-n 50] [-before SEQ] [-diff] [-json]
-                                               the event log, newest first; -diff prints
-                                               what each write changed (secrets only as
-                                               changed)
-  flotila deploys [-a APP] [-json]             the app's last deploys: when, who, image, commit,
-                                               what changed
-  flotila domains [-p P] [-json]               domains with their app and (admins) the state of
-                                               the certificate the edge serves
-  flotila alerts [-json]                       firing alerts (admin)
-  flotila incidents [-p P] [-json] | ack|resolve ID
-                                               open on-call incidents; acknowledge or resolve one
-  flotila costs [-p P] [-json]                 reserved and used CPU, memory and monthly cost per
-                                               app and add-on
-  flotila metrics [-a APP] [-range 1h|6h|24h|7d|15d] [-json]
-                                               CPU, memory, requests, errors and latency: now,
-                                               average, maximum and a sparkline
-  flotila ui [-p P] [-e E]                     the terminal UI: projects, apps and add-ons
-                                               live, logs, shell, deploy and rollback by key
-  flotila top [-p P] [-e E] [-sort cpu|mem|restarts|name] [-n 2s] [-once] [-json]
-                                               live CPU, memory, instances and restarts
-                                               of services and databases against what
-                                               they reserve, redrawn every -n
-  flotila api [METHOD] /api/PATH [-d JSON|@FILE|-] [-H "Name: value"] [-i]
-                                               call any API route with the CLI's token (GET, or
-                                               POST with -d); -i prints status and headers
-  flotila api -list [TEXT]                     the API's routes
-  flotila completion bash|zsh|fish             the shell completion script (commands,
-                                               flags, app/database/project names)
-  flotila gitops PROJECT [sync [-apply]]      the project's sync from flotila.yaml in
-                                               git: source, status, drift, recent runs;
-                                               sync checks now (-apply: also apply
-                                               drift, admin)
-  flotila seal [-p PROJECT] [-key PUBKEY] KEY=VALUE... | KEY=-
-                                               encrypt env values for flotila.yaml with
-                                               the cluster's public key (sealed:v1:...);
-                                               only the server opens them on plan/apply;
-                                               KEY=- reads the value from stdin; -p binds
-                                               them to a project; -key seals offline
-  flotila seal -print-key                      the cluster's public key (for -key)
-
-APP and DB are <project>/<environment>/<name> or <project>--<environment>--<name>;
-without -a: FLOTILA_APP, else the directory's link (flotila link), else the
-single app of ./flotila.yaml. GROUP is <project>/<name> (project-wide) or
-<project>/<environment>/<name>. login stores URL and token in
-~/.config/flotila/config.json; FLOTILA_URL and FLOTILA_TOKEN override it.
-`
 
 // cliConfig is what login stores.
 type cliConfig struct {
@@ -542,7 +176,7 @@ func cmdWhoami(args []string) error {
 	if pos, err := parseInterleaved(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {
-		return usagef("usage: flotila whoami [-json]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -576,8 +210,7 @@ type appArgs struct {
 
 func newAppFlags(name string, withService bool) appArgs {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
-	a := appArgs{fs: fs, app: fs.String("a", os.Getenv("FLOTILA_APP"), "app: project/environment/name")}
+	a := appArgs{fs: fs, app: fs.String("a", os.Getenv("FLOTILA_APP"), "app: project/environment/name (without it: FLOTILA_APP, the directory's link, or flotila.yaml's only app)")}
 	if withService {
 		a.service = fs.String("s", "", "service (default: all, or the first for exec)")
 	}
@@ -638,7 +271,7 @@ func cmdApps(args []string) error {
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
 	asJSON := jsonFlag(fs)
-	if err := parseFlags(fs, args); err != nil {
+	if err := parseNoArgs(fs, args); err != nil {
 		return err
 	}
 	c, err := newClient()
@@ -690,7 +323,7 @@ func appsPause(verb string, args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 {
-		return usagef("usage: flotila apps %s [-a] APP", verb)
+		return errArgs
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -741,7 +374,6 @@ func appsPause(verb string, args []string) error {
 // appsBulk: flotila apps bulk -action ACTION [-env P/E] [APP...].
 func appsBulk(args []string) error {
 	fs := flag.NewFlagSet("apps bulk", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	action := fs.String("action", "", "redeploy, restart, pause, resume, scale, env-set or env-unset")
 	env := fs.String("env", "", "every app of this environment (PROJECT/ENV), with or instead of APPs")
 	counts := map[string]int{}
@@ -773,7 +405,7 @@ func appsBulk(args []string) error {
 	}
 	act := strings.ReplaceAll(*action, "-", "_")
 	if act == "" {
-		return usagef("usage: flotila apps bulk -action redeploy|restart|pause|resume|scale|env-set|env-unset [-env PROJECT/ENV] [APP...]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {
@@ -882,7 +514,7 @@ func appsClone(args []string) error {
 		pos = pos[1:]
 	}
 	if len(pos) != 1 {
-		return usagef("usage: flotila apps clone [-a] APP PROJECT/ENV[/NAME]")
+		return errArgs
 	}
 	if *values && *noValues {
 		return usagef("-values or -no-values, not both")
@@ -1013,7 +645,7 @@ func firstRunning(ins []instance, task string) string {
 func cmdStatus(args []string) error {
 	a := newAppFlags("status", true)
 	asJSON := jsonFlag(a.fs)
-	if err := parseFlags(a.fs, args); err != nil {
+	if err := parseNoArgs(a.fs, args); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*a.app) == "" {
@@ -1062,7 +694,7 @@ func cmdLogs(args []string) error {
 	run := a.fs.String("run", "", "a one-off run (its ID from flotila run -d)")
 	task := a.fs.String("task", "", "a sidecar, init or post_stop task (default: the app's own)")
 	asJSON := jsonFlag(a.fs)
-	if err := parseFlags(a.fs, args); err != nil {
+	if err := parseNoArgs(a.fs, args); err != nil {
 		return err
 	}
 	id, err := a.appID()
@@ -1193,7 +825,7 @@ func cmdExec(args []string) error {
 	inst := a.fs.String("i", "", "instance (from status; default the first running)")
 	task := a.fs.String("task", "", "a sidecar of the service (default: the app's own task)")
 	sf := addSessionFlags(a.fs)
-	if err := parseFlags(a.fs, args); err != nil {
+	if err := parseNoArgs(a.fs, args); err != nil {
 		return err
 	}
 	id, err := a.appID()
@@ -1774,7 +1406,7 @@ func cmdDeploy(args []string) error {
 	debounce := a.fs.Duration("debounce", 2*time.Second, "with -watch: start a round once the files have not changed for this long")
 	onceHealthy := a.fs.Bool("once-healthy", false, "with -watch: exit after the first healthy deploy")
 	asJSON := jsonFlag(a.fs)
-	if err := parseFlags(a.fs, args); err != nil {
+	if err := parseNoArgs(a.fs, args); err != nil {
 		return err
 	}
 	id, err := a.appID()
@@ -2233,67 +1865,6 @@ func cmdCanary(args []string) error {
 		}
 		fmt.Println()
 	}
-	return nil
-}
-
-// previousBuild: the newest successful build older than the one running.
-func (c *client) previousBuild(id string) (string, error) {
-	var app struct {
-		App struct {
-			Image string `json:"image"`
-		} `json:"app"`
-	}
-	if err := c.getJSON(appPath(id), &app); err != nil {
-		return "", err
-	}
-	var bs []struct {
-		ID, Status, Image string
-	}
-	if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
-		return "", err
-	}
-	seen := false
-	for _, b := range bs { // newest first
-		if b.Image == app.App.Image {
-			seen = true
-			continue
-		}
-		if seen && b.Status == "succeeded" {
-			return b.ID, nil
-		}
-	}
-	return "", errors.New("no earlier successful build (rollback works for git apps; image apps: deploy -image)")
-}
-
-func cmdRollback(args []string) error {
-	a := newAppFlags("rollback", false)
-	asJSON := jsonFlag(a.fs)
-	pos, err := parseInterleaved(a.fs, args)
-	if err != nil {
-		return err
-	}
-	id, err := a.appID()
-	if err != nil {
-		return err
-	}
-	c, err := newClient()
-	if err != nil {
-		return err
-	}
-	target := ""
-	if len(pos) > 0 {
-		target = pos[0]
-	} else if target, err = c.previousBuild(id); err != nil {
-		return err
-	}
-	out, _, err := c.do("POST", appPath(id, "/builds/"+url.PathEscape(target)+"/deploy"), nil)
-	if err != nil {
-		return err
-	}
-	if *asJSON {
-		return c.printAnswer()
-	}
-	fmt.Printf("Rolling back to build %s: %s\n", target, deployedMsg(out))
 	return nil
 }
 
@@ -2756,10 +2327,9 @@ func cmdDB(args []string) error {
 		return cmdDBBackup(args[0], args[1:])
 	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return usagef("addon: want list [-p PROJECT], create|edit|delete DB, upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
+		return errArgs
 	}
 	fs := flag.NewFlagSet("addon upgrade", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	name := fs.String("name", "", "the new database (default: <db>-<major>)")
 	sw := fs.Bool("switch", false, "move the environment's apps over once the check passed")
 	nowait := fs.Bool("nowait", false, "start it and return")
@@ -2853,7 +2423,6 @@ var dumpPoll = 3 * time.Second
 // downloads it through a short-lived link.
 func cmdDBDump(args []string) error {
 	fs := flag.NewFlagSet("addon dump", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	out := fs.String("o", "", "the file (default: the server's name; - for stdout)")
 	backup := fs.String("backup", "", "from a backup instead of the live database: latest or a snapshot ID")
 	masked := fs.Bool("masked", false, "apply the database's masking rules (the default when it has any)")

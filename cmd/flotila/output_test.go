@@ -91,6 +91,7 @@ func TestJSONIsOneDocument(t *testing.T) {
 		"GET /api/apps/shop--prod--web/scheduled":      `[]`,
 		"GET /api/apps/shop--prod--web/undo":           `{"available":true,"etag":"e"}`,
 		"GET /api/apps/shop--prod--web/builds":         `[{"id":"b2","status":"succeeded","image":"nginx:1"},{"id":"b1","status":"succeeded","image":"nginx:0"}]`,
+		"GET /api/apps/shop--prod--web/deploys":        `[{"seq":2,"image":"nginx:1","current":true},{"seq":1,"image":"nginx:0"}]`,
 		"GET /api/apps/shop--prod--web/deployment":     `{"version":3,"deployment":{"version":3,"status":"successful"}}`,
 		"POST /api/apps/shop--prod--web/runs":          `{"id":"r1","status":"succeeded","exit_code":0,"job":"j"}`,
 		"GET /api/apps/shop--prod--web/runs/r1":        `{"id":"r1","status":"succeeded","exit_code":0}`,
@@ -219,6 +220,7 @@ func TestExitCodes(t *testing.T) {
 	jsonAPI(t, map[string]string{
 		"GET /api/apps/shop--prod--web":         webApp,
 		"PATCH /api/apps/shop--prod--web":       held,
+		"GET /api/apps/shop--prod--web/deploys": `[{"seq":2,"image":"nginx:1","current":true},{"seq":1,"image":"nginx:0"}]`,
 		"POST /api/apps/shop--prod--web/clone":  `{"app":"shop--dev--web","status":"pending approval","approval":"ap1"}`,
 		"DELETE /api/users/bob/tokens/1":        `202 {"admin_approval":{"id":"aa-1"},"status":"pending admin approval","message":"another admin approves it"}`,
 		"POST /api/apps/shop--prod--web/pause":  `202 {"status":"started"}`, // in the background, not held
@@ -254,6 +256,8 @@ func TestExitCodes(t *testing.T) {
 		{"api POST /api/apps/shop--prod--web/pause -d {}", 0, true},
 		{"env set -a " + web + " A=1 -json", exitApproval, true},
 		{"deploy -a " + web + " -image x -json", exitApproval, true},
+		{"rollback -a " + web + " -json", exitApproval, true},
+		{"rollback -a " + web, exitApproval, false},
 		{"tokens revoke 1 -u bob -json", exitApproval, true},
 		{"apps pause " + web + " -json", 0, true},
 		{"apps clone " + web + " shop/dev -json", exitApproval, true},

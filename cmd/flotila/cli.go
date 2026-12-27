@@ -28,47 +28,13 @@ import (
 	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
-const cliUsage = `usage:
-  flotila export <project> [-o flotila.yaml]   write the project as a file
-  flotila plan  [-f flotila.yaml] [-prune]      show what apply would change
-  flotila apply [-f flotila.yaml] [-prune] [-yes]
-  flotila import compose [-f docker-compose.yml] -project P [-env production] [-o flotila.yaml]
-                                               convert a compose file (offline;
-                                               reads its env_file and config/secret
-                                               files next to it; warnings on stderr)
-  flotila import docker-run [-project P] [-env production] [-o flotila.yaml] 'docker run …'|-
-                                               convert a docker run command (offline,
-                                               like compose; - or nothing: stdin)
-  flotila import heroku [DIR] [-project P] [-env E] [-repo URL] [-branch B] [-o flotila.yaml]
-                                               convert DIR's Procfile and app.json
-  flotila import render [render.yaml] [-project P] [-env E] [-repo URL] [-o flotila.yaml]
-                                               convert a Render Blueprint
-  flotila import kubernetes [-f FILE|DIR|-]... [-project P] [-env E] [-o flotila.yaml]
-                                               convert Kubernetes manifests (helm
-                                               template output too; - is stdin)
-  flotila templates index [-dir .] [-key FILE]  write index.json (and index.json.sig
-                                               with -key) for a template registry
-  flotila templates keygen [-o FILE]            new signing key; prints the public key
-  flotila templates save APP [-name N] [-values] [-replace] [-o FILE]
-                                               save an app (project/env/name) as a
-                                               custom template; -o writes the file instead
-
-FLOTILA_URL (https://admin.example.com) and FLOTILA_TOKEN (an API token)
-select the server (or what flotila login stored); FLOTILA_INSECURE=true
-skips TLS verification (tests).
-In the file, ${NAME} is replaced by the environment variable NAME (missing
-ones are an error); write $${ for a literal ${.
--json prints the API's answer as one JSON document on stdout.
-Exit codes: 0 done, 1 failed, 2 wrong usage, 3 waiting for an approval.
-`
-
 func isCLI(args []string) bool {
 	if len(args) < 2 {
 		return false
 	}
 	// The server takes flags only: a word is a command (an unknown one is
 	// cli's to refuse).
-	return args[1] != "" && !strings.HasPrefix(args[1], "-")
+	return args[1] != "" && (!strings.HasPrefix(args[1], "-") || isHelpFlag(args[1]))
 }
 
 // cliCommands: the commands cli handles itself (the rest are devCommands).
@@ -78,21 +44,58 @@ func runCLI(args []string) int {
 	return exitStatus(cli(args))
 }
 
+// cli runs a command line, or prints the help it asks for.
 func cli(args []string) error {
-	cmd := args[1]
-	maybeAnnounce(cmd)
-	maybeUpdateNotice(cmd)
+	words := args[1:]
+	if words[0] == "__complete" {
+		return cmdComplete(words[1:])
+	}
+	if words[0] == "help" || isHelpFlag(words[0]) {
+		return cmdHelp(words[1:])
+	}
+	spec, n := findCommand(words)
+	switch {
+	case spec == nil:
+		return unknownCommand(words, 0, commandNames())
+	case n < len(words) && isHelpFlag(words[n]):
+		return cmdHelp(words[:n])
+	case spec.onlySubs() && n == len(words):
+		return usageError{msg: strings.Join(words, " ") + ": which subcommand?", usage: usageHint(words)}
+	case spec.onlySubs():
+		return unknownCommand(words, n, spec.words())
+	case spec.usage == "" && n < len(words):
+		return usageError{msg: fmt.Sprintf("%s: unexpected argument %q", strings.Join(words[:n], " "), words[n]), usage: usageHint(words)}
+	}
+	maybeAnnounce(words[0])
+	maybeUpdateNotice(words[0])
+	err := dispatch(words)
+	var ue usageError
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return cmdHelp(words[:n])
+	case errors.As(err, &ue):
+		msg := err.Error()
+		if n < len(words) && !slices.Contains(spec.words(), words[n]) {
+			if s := closest(words[n], spec.words()); s != "" {
+				msg += fmt.Sprintf("; did you mean %q?", s)
+			}
+		}
+		return usageError{msg: msg, usage: usageHint(words)}
+	}
+	return err
+}
+
+// dispatch runs the command words name.
+func dispatch(words []string) error {
+	cmd, rest := words[0], words[1:]
 	if f, ok := devCommands[cmd]; ok {
-		return f(args[2:])
+		return f(rest)
 	}
 	if cmd == "import" {
-		return importCmd(args[2:])
+		return importCmd(rest)
 	}
 	if cmd == "templates" {
-		return templatesCmd(args[2:])
-	}
-	if !slices.Contains(cliCommands, cmd) {
-		return usagef("unknown command %q (flotila help lists them)", cmd)
+		return templatesCmd(rest)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	file := fs.String("f", "flotila.yaml", "project file")
@@ -100,8 +103,6 @@ func cli(args []string) error {
 	prune := fs.Bool("prune", false, "delete apps and databases the file does not name")
 	yes := fs.Bool("yes", false, "apply without asking")
 	asJSON := jsonFlag(fs)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage+devUsage) }
-	rest := args[2:]
 	var project string
 	if cmd == "export" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		project, rest = rest[0], rest[1:]
@@ -112,12 +113,11 @@ func cli(args []string) error {
 	if cmd == "export" && project == "" && fs.NArg() > 0 {
 		project = fs.Arg(0)
 	}
-	if cmd == "help" {
-		fmt.Fprint(os.Stderr, cliUsage+devUsage)
-		return nil
-	}
 	if cmd == "export" && project == "" {
-		return usagef("usage: flotila export PROJECT [-o FILE] [-json]")
+		return usagef("export: which project?")
+	}
+	if cmd != "export" && fs.NArg() > 0 {
+		return usagef("%s: unexpected argument %q (the file is -f)", cmd, fs.Arg(0))
 	}
 	c, err := newClient()
 	if err != nil {
@@ -220,8 +220,7 @@ func cli(args []string) error {
 // importCompose: flotila import compose. Needs no server.
 func importCompose(args []string) error {
 	if len(args) == 0 || args[0] != "compose" {
-		fmt.Fprint(os.Stderr, cliUsage)
-		return usagef("import: compose, docker-run, heroku or render")
+		return errArgs
 	}
 	fs := flag.NewFlagSet("import compose", flag.ContinueOnError)
 	file := fs.String("f", "", "compose file (default compose.yaml, compose.yml, docker-compose.yml or docker-compose.yaml)")
@@ -229,7 +228,6 @@ func importCompose(args []string) error {
 	env := fs.String("env", "production", "environment")
 	out := fs.String("o", "", "output file (default stdout)")
 	sizes := fs.Bool("size-presets", false, "round CPU and memory up to the nearest default size preset (xs-xl)")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
@@ -279,14 +277,12 @@ func templatesCmd(args []string) error {
 		return templatesSave(args[1:])
 	}
 	if len(args) == 0 || (args[0] != "index" && args[0] != "keygen") {
-		fmt.Fprint(os.Stderr, cliUsage)
-		return usagef("templates: index, keygen or save")
+		return errArgs
 	}
 	fs := flag.NewFlagSet("templates "+args[0], flag.ContinueOnError)
 	dir := fs.String("dir", ".", "registry repository (templates/<name>/template.yaml)")
 	key := fs.String("key", "", "private key file (from keygen) to sign index.json")
 	out := fs.String("o", "flotila-templates.key", "keygen: private key file")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
@@ -339,7 +335,6 @@ func templatesSave(args []string) error {
 	values := a.fs.Bool("values", false, "current env values as the inputs' defaults (project admin; never secret keys)")
 	replace := a.fs.Bool("replace", false, "replace a custom template of that name")
 	out := a.fs.String("o", "", "write the YAML to this file (- for stdout) instead of saving it")
-	a.fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {

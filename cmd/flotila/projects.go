@@ -52,7 +52,7 @@ func cmdProjects(args []string) error {
 	if len(pos) == 0 {
 		pos = []string{"list"}
 	}
-	usage := usagef("usage: flotila projects [list] [-archived|-active] | archive PROJECT [-reason R] [-keep-backups] [-yes] | unarchive PROJECT | status PROJECT | create|edit|delete PROJECT")
+	usage := errArgs
 	c, err := newClient()
 	if err != nil {
 		return err

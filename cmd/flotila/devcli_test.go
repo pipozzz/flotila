@@ -115,7 +115,7 @@ func TestEnvGroup(t *testing.T) {
 
 func TestRollbackPicksPreviousBuild(t *testing.T) {
 	f, _ := newFakeAPI(t, map[string]string{
-		"GET /api/apps/a--b--c": `{"app":{"image":"reg/a:3"}}`,
+		"GET /api/apps/a--b--c": `{"app":{"image":"reg/a:3","source":{"repo":"https://g/a"}}}`,
 		"GET /api/apps/a--b--c/builds": `[{"id":"4","status":"failed","image":""},{"id":"3","status":"succeeded","image":"reg/a:3"},
 			{"id":"2","status":"failed"},{"id":"1","status":"succeeded","image":"reg/a:1"}]`,
 		"POST /api/apps/a--b--c/builds/1/deploy": `{"eval_id":"e"}`,
@@ -125,6 +125,44 @@ func TestRollbackPicksPreviousBuild(t *testing.T) {
 	}
 	if last := f.calls[len(f.calls)-1]; last != "POST /api/apps/a--b--c/builds/1/deploy" {
 		t.Fatalf("calls %v", f.calls)
+	}
+}
+
+// An app that runs an image goes back to the newest earlier deploy with
+// another image; one that follows another app's builds does not.
+func TestRollbackImageApp(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/apps/a--b--c": `{"app":{"image":"reg/a:3"}}`,
+		"GET /api/apps/a--b--c/deploys": `[{"seq":9,"image":"reg/a:4"},{"seq":8,"image":"reg/a:3","current":true},{"seq":7,"image":"reg/a:3"},
+			{"seq":6,"image":"reg/a:2"},{"seq":5,"image":"reg/a:1"}]`,
+		"PATCH /api/apps/a--b--c":         `{"eval_id":"e"}`,
+		"GET /api/apps/a--b--one":         `{"app":{"image":"reg/a:1"}}`,
+		"GET /api/apps/a--b--one/deploys": `[{"seq":2,"image":"reg/a:1","current":true},{"seq":1,"image":"reg/a:1"}]`,
+		"GET /api/apps/a--b--new":         `{"app":{"image":"reg/a:1"}}`,
+		"GET /api/apps/a--b--new/deploys": `[]`,
+		"GET /api/apps/a--b--fol":         `{"app":{"image":"reg/a:3","source":{"from_app":"a--b--git"}}}`,
+	})
+	out := captureStdout(t, func() {
+		if err := cmdRollback([]string{"-a", "a/b/c"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if f.body["PATCH /api/apps/a--b--c"] != `{"image":"reg/a:2"}` || !strings.HasPrefix(out, "Rolling a/b/c back to reg/a:2 (deploy #6): ") {
+		t.Fatalf("%q, %v", out, f.body)
+	}
+	for args, want := range map[string]string{
+		"a/b/one": "no earlier deploy", "a/b/new": "no earlier deploy", "a/b/fol": "builds of a/b/git", "a/b/c b1": "has no builds",
+	} {
+		n := len(f.calls)
+		err := cmdRollback(append([]string{"-a"}, strings.Fields(args)...))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", args, err)
+		}
+		for _, c := range f.calls[n:] {
+			if !strings.HasPrefix(c, "GET ") {
+				t.Errorf("%s: %s", args, c)
+			}
+		}
 	}
 }
 

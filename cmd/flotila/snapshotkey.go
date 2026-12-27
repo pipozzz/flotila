@@ -26,7 +26,7 @@ const ageHeader = "age-encryption.org/v1"
 // (which the control plane holds) does not open it. The files are the
 // standard age format: `age -d -i key.txt` decrypts them as well.
 func cmdSnapshot(args []string) error {
-	usage := usagef("usage: flotila snapshot keygen [-o FILE] | encrypt -r RECIPIENT [-o OUT] [IN] | decrypt -i IDENTITY [-o OUT] [IN] | check [IN] | copy-binary PATH")
+	usage := errArgs
 	if len(args) < 1 {
 		return usage
 	}

@@ -31,8 +31,6 @@ type activityPage struct {
 	Next  string         `json:"next"`
 }
 
-const activityUsage = "usage: flotila activity [APP] [-a APP] [-kinds deploy,env,...] [-n 50] [-before CURSOR] [-json]"
-
 // cmdActivity: flotila activity prints an app's timeline, newest first,
 // grouped by day.
 func cmdActivity(args []string) error {
@@ -46,7 +44,7 @@ func cmdActivity(args []string) error {
 		return err
 	}
 	if len(pos) > 1 {
-		return usagef(activityUsage)
+		return errArgs
 	}
 	if len(pos) == 1 {
 		*a.app = pos[0]

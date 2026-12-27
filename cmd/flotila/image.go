@@ -32,7 +32,7 @@ type imageInfo struct {
 // cmdImage: flotila image inspect IMAGE [-p project] [-json]
 func cmdImage(args []string) error {
 	if len(args) == 0 || args[0] != "inspect" {
-		return usagef("usage: flotila image inspect IMAGE [-p PROJECT] [-json]")
+		return errArgs
 	}
 	fs := flag.NewFlagSet("image inspect", flag.ContinueOnError)
 	project := fs.String("p", "", "the project the image is for (images of the build registry need it)")
@@ -48,7 +48,7 @@ func cmdImage(args []string) error {
 	if image == "" && fs.NArg() == 1 {
 		image = fs.Arg(0)
 	} else if image == "" || fs.NArg() != 0 {
-		return usagef("usage: flotila image inspect IMAGE [-p PROJECT] [-json]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

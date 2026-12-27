@@ -24,7 +24,6 @@ import (
 // cmdUI: flotila ui [-p project] [-e env].
 func cmdUI(args []string) error {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	project := fs.String("p", "", "start with this project")
 	env := fs.String("e", "", "start with this environment (with -p)")
 	if err := parseNoArgs(fs, args); err != nil {
@@ -255,12 +254,13 @@ func (u uiClient) Deploy(ctx context.Context, id string, build bool, reason stri
 	return u.follow(ctx, id, reason, say, "PATCH", appPath(id), map[string]string{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
-func (u uiClient) RollbackTarget(ctx context.Context, id string) (string, error) {
-	return u.with(ctx, "").previousBuild(id)
+func (u uiClient) RollbackTarget(ctx context.Context, id string) (tui.RollbackTo, error) {
+	return u.with(ctx, "").rollbackTarget(id, "")
 }
 
-func (u uiClient) Rollback(ctx context.Context, id, build, reason string, say func(string)) (string, error) {
-	return u.follow(ctx, id, reason, say, "POST", appPath(id, "/builds/"+url.PathEscape(build)+"/deploy"), nil)
+func (u uiClient) Rollback(ctx context.Context, id string, to tui.RollbackTo, reason string, say func(string)) (string, error) {
+	method, path, body := rollbackRequest(id, to)
+	return u.follow(ctx, id, reason, say, method, path, body)
 }
 
 // follow starts a deploy and waits for its build and rollout, as flotila

@@ -136,7 +136,6 @@ func parseSize(s string) (int64, error) {
 
 func cmdCp(args []string) error {
 	fs := flag.NewFlagSet("cp", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	maxS := fs.String("max", "1G", "the largest copy (1G, 500M...)")
 	quiet := fs.Bool("q", false, "no progress line")
 	task := fs.String("task", "", "a sidecar of the app's service (default: the app's own task)")
@@ -146,7 +145,7 @@ func cmdCp(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usagef("usage: flotila cp SRC DST, one of them [db:]project/environment/name[/service][:instance]:/path")
+		return errArgs
 	}
 	max, err := parseSize(*maxS)
 	if err != nil {

@@ -706,7 +706,7 @@ user's email contacts or SSO email, `auth_failures` at the fifth failure in 15 m
 `GET /api/me/signins`, `/api/users/{name}/signins`, Account and Users pages;
 `server/signins.go`, `store/signins.go`, docs/guide/sign-in.md);
 shell completion (`flotila completion bash|zsh|fish`, scripts calling
-`flotila __complete`, a static table of commands and flags checked
+`flotila __complete`, the table of commands and flags in commands.go checked
 against the source by a go/ast test, app/db/project names from the API
 cached 60 s in the user's cache dir) and `flotila open` (the app's UI page,
 tab or `-site`; `cmd/flotila/completion.go`, `cmd/flotila/open.go`,
@@ -2620,6 +2620,15 @@ through `say`/`sayf` (stderr with -json); errors carry the exit code:
 `usagef` 2, `approvalError` (a held 202, made in `doHeader`) 3,
 `exitCode(n)`, mapped only in `exitStatus`; `cmd/flotila/output.go`,
 docs/guide/cli.md#scripts).
+CLI help (#917: the table `commands` in `cmd/flotila/commands.go` is the one
+source of `flotila help`, `help COMMAND`, `COMMAND -h` and completion: a new
+command needs its `line`, `usage`, flags and a place in `helpGroups`; flag
+descriptions come from the command's own FlagSet, asked for with -h; a mistake
+returns `usagef`/`errArgs` and `cli` adds the usage line; `cmd/flotila/help.go`,
+docs/guide/cli.md#help).
+CLI rollback (#919: `client.rollbackTarget` for `flotila rollback` and the
+terminal UI: a git app's previous build, else the image of the newest earlier
+deploy with another one as a PATCH of `image`; `cmd/flotila/rollback.go`).
 Terminal UI (#907: `flotila ui [-p] [-e]`, Bubble Tea v2 in
 `internal/tui`: a model over the small `tui.Client`, implemented on the
 CLI's client in `cmd/flotila/ui.go` (`client.ctx` ends its requests and

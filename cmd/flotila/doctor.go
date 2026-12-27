@@ -43,7 +43,7 @@ func cmdDoctor(args []string) error {
 		return err
 	}
 	if len(pos) > 0 {
-		return usagef("usage: flotila doctor [-q] [-json] | flotila doctor -a APP [-q] [-json]")
+		return errArgs
 	}
 	c, err := newClient()
 	if err != nil {

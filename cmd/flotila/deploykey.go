@@ -37,7 +37,7 @@ func appsDeployKey(args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 || (*rotate && *pin) {
-		return usagef("usage: flotila apps deploy-key [-a] APP [-rotate|-pin] [-json]")
+		return errArgs
 	}
 	id, err := a.appID()
 	if err != nil {

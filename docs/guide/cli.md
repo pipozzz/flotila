@@ -21,6 +21,18 @@ To update it later, run [`flotila upgrade`](#upgrading-the-cli).
 A step-by-step first deploy with the CLI is in the
 [tutorial](/guide/getting-started#_4b-deploy-from-the-command-line).
 
+## Help
+
+```sh
+flotila help                  # every command in one line, grouped
+flotila help deploy           # usage, flags and examples (also: flotila deploy -h)
+flotila help addon users      # ... of a subcommand
+flotila help environment      # environment variables, app names, exit codes
+```
+
+A wrong flag or argument prints the mistake, the command's usage in one line
+and where its help is; a mistyped command suggests the closest one.
+
 ## Sign in
 
 ```sh
@@ -318,13 +330,14 @@ add-ons live in the terminal, and works on the selected one by a key.
 | `l` | logs of the running instances, or of the instance selected on the details; `/` shows only lines with a text, `G` follows again |
 | `s` | a shell in the first running instance, or the selected one; the list is back when it ends |
 | `d` | deploy: build a git app, redeploy any other |
-| `r` | roll a git app back to its previous build, as `flotila rollback` does |
+| `r` | roll back to the previous build or image, as [`flotila rollback`](#deploy-and-roll-back) does |
 | `o` | open it in the browser |
 | `/` | filter the list by name, kind or state; `esc` clears the filter |
 | `?` | all keys |
 | `q`, `esc` | back; `q` quits from the list, Ctrl-C from anywhere |
 
-Deploy and rollback ask first and name the app and environment. They go
+Deploy and rollback ask first and name the app, the environment and what is
+deployed. They go
 on on the server when you quit. What the server answers is shown as it
 comes: a missing role, a [freeze](/guide/freezes), a change that waits
 for an [approval](/guide/approvals); a shell asks for a reason where the
@@ -770,8 +783,8 @@ flotila deploy -ref v1.5.0                           # ... or a tag or commit
 flotila deploy -no-cache                             # ... every step again, without the build cache
 flotila deploy -dir . -wait                          # ... or this directory as it is
 flotila deploy -dir . -watch                         # ... and again after every change
-flotila rollback                                     # the previous successful build
-flotila rollback 20261210-141501-ab12                # or a given one
+flotila rollback                                     # the previous build or image
+flotila rollback 20261210-141501-ab12                # or a given build of a git app
 flotila undo                                         # undo the last change (-dry-run: show it)
 flotila builds                                       # the builds, failed ones with why
 flotila builds 20261210-141501-ab12                  # why that build failed: hint, matching log lines
@@ -825,8 +838,13 @@ and the deployment, and fails when one of them fails; a failed deployment
 prints [why](/guide/concepts#why-a-deploy-failed), a hint and the last log
 lines of the failing instance; a failed build prints
 [why it failed](/guide/builds#when-a-build-fails), a hint and the log lines
-that matched. `rollback` is for git
-apps; an image app rolls back with `deploy -image` of the earlier tag.
+that matched.
+
+`rollback` of a git app deploys the newest successful build before the
+running one, or the build you name. An app that runs an image goes back to
+the image of its newest earlier deploy with another one (`flotila deploys`
+lists them) and prints which; its other settings stay as they are now. An app that
+[follows another app's builds](/guide/builds#apps-that-deploy-another-app-s-builds) is refused: roll that app back.
 `undo` puts back what the app's last change replaced (settings, env, scale,
 image, a pause) unless the app changed since; see
 [Undo the last change](/guide/concepts#undo-the-last-change).
