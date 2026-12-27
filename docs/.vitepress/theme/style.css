@@ -134,6 +134,11 @@ html:not(.dark) .feat .shot-dark, .dark .feat .shot-light { display: none; }
 .feat p { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--vp-c-text-2); }
 .feat-more { margin-top: 24px; font-size: 14px; line-height: 1.9; color: var(--vp-c-text-2); }
 .feat-more b { color: var(--vp-c-text-1); font-weight: 600; }
+.feat-term { margin: 20px 0 36px; }
+.feat-term h3 { margin: 16px 0 6px; }
+.feat-term p { margin: 0; color: var(--vp-c-text-2); font-size: 15px; }
 .feat-end { margin-top: 56px; color: var(--vp-c-text-2); }
+.shots .term { margin-top: 40px; }
+.vp-doc .shots .term figcaption a { display: inline; }
 .shots .shots-more { margin: 28px 0 0; font-weight: 500; }
 .feat-shot img.wide { height: auto; object-fit: contain; }

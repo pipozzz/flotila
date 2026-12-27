@@ -44,7 +44,7 @@ when flotila itself is down**.
   local folders (`flotila deploy -dir`), images from any registry; GitHub,
   GitLab and Gitea with pull request previews; rolling, canary and
   blue-green deploys that roll back on failure; approvals and freezes.
-- **Databases and services**: Postgres (with pgvector, PostGIS or
+- **Add-ons** (databases and services): Postgres (with pgvector, PostGIS or
   TimescaleDB), MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse,
   libSQL, S3 storage, NATS, RabbitMQ, Qdrant, Meilisearch and Redpanda;
   replicas (automatic failover for Postgres), a connection pooler, query
@@ -59,9 +59,14 @@ when flotila itself is down**.
   schedules.
 - **Teams**: projects and environments, roles per project, SSO (OpenID
   Connect, GitHub, SAML) with SCIM, passkeys and 2FA, an audit log.
+- **In the terminal**: `flotila ui` shows your apps live, with logs, a
+  shell, deploy and rollback by key; the CLI creates and edits every
+  record, prints JSON for scripts and calls any API route.
 - **As code**: `flotila.yaml` export/plan/apply, GitOps, a Terraform
-  provider, a CLI, keyless deploys from CI, imports from docker-compose,
-  Heroku and Render, 23 one-click templates and a demo app.
+  provider, keyless deploys from CI, an MCP endpoint for AI agents, imports
+  from docker-compose, Heroku, Render and Kubernetes.
+- **Templates**: 23 built in and a demo app, more than 170 in the
+  [official registry](https://pipozzz.github.io/flotila-templates/).
 
 Every feature with a screenshot: [flotila.dev/features](https://flotila.dev/features).
 The full tour: [flotila.dev](https://flotila.dev/).
@@ -86,12 +91,12 @@ in with the install token (`sudo cat /etc/flotila/flotila-token`): the
 Setup page creates your own admin account with two-factor sign-in, then
 offers the backup repository, a notification channel and a first project.
 
-The CLI, on your own machine (Linux, macOS), with an API token from
-**Account → API tokens** in the UI:
+The CLI, on your own machine (Linux, macOS):
 
 ```sh
 curl -fsSL https://flotila.dev/cli.sh | sh
-flotila login https://admin.example.com
+flotila login https://admin.example.com   # approve in the browser
+flotila ui                                # your apps, live in the terminal
 ```
 
 Next:

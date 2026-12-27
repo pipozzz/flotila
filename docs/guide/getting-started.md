@@ -293,8 +293,8 @@ environment, which says it is empty.
 
 ### A database
 
-Click the **Database** card of the empty environment (later: *New
-database* in the **⋯** menu at the top of the environment).
+Click the **Database or service** card of the empty environment (later:
+*New add-on* in the **⋯** menu at the top of the environment).
 
 - **Engine**: Postgres (the default), **Name**: `db`. Leave the version
   (`17-alpine`) and memory as they are.
@@ -326,7 +326,7 @@ Back in the environment, click **New app**.
    [apps domain](/guide/domains#the-apps-domain) the field already holds
    `web-production-hello.apps.example.com`, which works without a DNS
    record of its own; keep it, replace it, or add yours next to it.
-4. **Databases and services**: switch on **Link db**. The variable name
+4. **Add-ons**: switch on **Link db**. The variable name
    next to it is `DATABASE_URL`, which is what `server.js` reads.
 
 The bar at the bottom says *Saving starts a build, then deploys it*.
@@ -475,6 +475,9 @@ flotila addon query hello/production/db "select now()"
 ```
 
 And `flotila open hello/production/web` opens the app's page in the UI.
+Prefer to stay in the terminal? [`flotila ui`](/guide/cli#terminal-ui)
+shows the app and its database live, with logs, a shell, deploy and
+rollback by key.
 
 ## 5. Push a change
 
