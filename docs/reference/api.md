@@ -590,7 +590,7 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","addons","volumes","volume_gb","gpus"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
-                                 "previews":{"from","domain","max","sleep_after","data":[{"db",
+                                 "previews":{"from","domain","max","sleep_after","data":[{"addon",
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
                                  {"app","mode":"volumes","max_age","skip_services"}],
                                  "branches":["feature/*",…],"max_branches"}: see
@@ -669,7 +669,7 @@ PUT    /api/policies             {"policies":[…]}: replace them (admin); rules
                                  {"non_root","read_only","no_new_privileges","cap_drop_all"},
                                  see [container hardening](/guide/policies#container-hardening)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
-                                 "database","id","environment","deny":[…],"warn":[…]}]}: what
+                                 "addon","id","environment","deny":[…],"warn":[…]}]}: what
                                  breaks the policies now (refused or warned on its next save;
                                  license rules: on its next image; non_root reads the images)
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} or
@@ -690,21 +690,21 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
                                  reserved.volume_bytes (a volume not measured yet counts 0), see
                                  [Quotas](/guide/concepts#quotas-and-usage)
 GET    /api/usage?project=&environment=  live usage (viewer; projects the caller sees,
-                                 a project not seen 404): {"at","rows":[{kind:app|db,id,
-                                 project,environment,name,service (apps),db_kind (dbs),status,
+                                 a project not seen 404): {"at","rows":[{kind:app|addon,id,
+                                 project,environment,name,service (apps),addon_kind (add-ons),status,
                                  running,desired,cpu,cpu_reserved (MHz),memory_mb,
                                  memory_reserved_mb,memory_max_mb,restarts}],"metrics_error"};
                                  one row per app service and per database, used = summed over
                                  the running instances from the metrics (cpu/memory_mb absent
                                  without them), restarts of the current instances; `flotila top`
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
-                                 kind:edge|app|database|external,name,status,services,detail}],
+                                 kind:edge|app|addon|external,name,status,services,detail}],
                                  "edges":[{from,to,kind:route|link|reference|trace,labels,service,
                                  per_minute,error_pct}],"traces":"on"|"off"|"error"}; range
                                  15m-24h for traced calls; see [Service map](/guide/service-map)
 GET    /api/projects/{project}/costs?environment=  monthly cost estimate at the cluster's prices:
                                  {"pricing","total","environments":{env:{reserved,cost,running,
-                                 running_cost}},"items":[{id,kind:app|database,environment,
+                                 running_cost}},"items":[{id,kind:app|addon,environment,
                                  instances,reserved,cost:{cpu,memory,volumes,total},running,
                                  running_cost}],"savings":{range,cpu,memory_mb,cost}} (costs
                                  absent without prices); see [Cost estimates](/guide/costs)
@@ -729,7 +729,7 @@ GET    /api/projects/{project}/cost-anomalies  the project's and each app's and 
                                  {"enabled","min_daily","factor":1.5,"baseline_days":14,
                                  "min_days":7,"currency","report":{"at","days","ready","daily",
                                  "baseline","series":[15 daily costs or null],"anomalies":[{id,
-                                 kind:project|app|database,environment,daily,baseline,factor,
+                                 kind:project|app|addon,environment,daily,baseline,factor,
                                  cause:new|instances|resources,detail}]}}; see [Cost
                                  anomalies](/guide/costs#cost-anomalies)
 GET    /api/projects/{project}/traffic?range=24h  requests through the edge per app:
@@ -784,7 +784,7 @@ PUT    /api/projects/{project}/dashboards/{id}  {title,description,range,panels,
                                  the save replaces what is stored; kinds app_metric
                                  (environment, app, chart cpu|memory|instances|restarts|
                                  requests|errors|latency|traffic_out|traffic_in, service),
-                                 db_metric (environment, database, chart cpu|memory|restarts),
+                                 addon_metric (environment, addon, chart cpu|memory|restarts),
                                  custom_metric (environment, app, chart: a saved chart's ID),
                                  node_metric (chart node_cpu|node_memory|node_disk|
                                  edge_requests|edge_traffic; added or changed by admins only,
@@ -819,7 +819,7 @@ GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CP
                                  the quota; see [Right-sizing](/guide/rightsizing)
 DELETE /api/projects/{project}   only when empty (admin); If-Match like PUT
 GET    /api/projects/{project}/archive  → {"project","archived":{"at","by","reason","keep_backups",
-                                 "apps","cron","databases":[{"id","status","since","error"}],
+                                 "apps","cron","addons":[{"id","status","since","error"}],
                                  "errors"}|null,"unarchived","preview"}: the archive in force, or
                                  (not archived) what an archive stops: "preview":{"apps":[{"id",
                                  "environment","paused","instances","cron"}],"addons":[{"id",
@@ -837,7 +837,7 @@ POST   /api/projects/{project}/unarchive  (admin, re-auth): databases start firs
                                  {"at","by","archived_at","archived_by","errors"}}; 409 not archived
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin);
                                  "ttl":"8h" (10m-30d) makes it ephemeral, removed when it runs out,
-                                 "data":"previews" or [{"db","mode",…}] fills its databases like
+                                 "data":"previews" or [{"addon","mode",…}] fills its databases like
                                  previews; → {"created":[{"kind","id","error","dropped"}],"ephemeral":{"expires",…},"data"};
                                  "dropped": an app's settings left out with its domains; see
                                  [ephemeral environments](/guide/concepts#ephemeral-environments)
@@ -870,7 +870,7 @@ GET    /api/projects/{project}/env-matrix?app=NAME  one app's env keys (rows) ac
                                  set,missing}],"keys":[{key (KEY or service:KEY),name,service,
                                  secret,same,cells:{env:{state (set|empty|missing|no_app|
                                  no_service),source (app|service|group|link),group,overrides,
-                                 database,ref,class,same_as}}}]}; equal values in a row share a
+                                 addon,ref,class,same_as}}}]}; equal values in a row share a
                                  class, values never returned; 404 for an app no environment
                                  has; see [Env matrix](/guide/env#env-matrix)
 POST   /api/projects/{project}/env-matrix/copy[?override_freeze=true]  {"app","key","from",
@@ -1124,7 +1124,7 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  10m on the app's first deploy), "deploy":{"strategy":"rolling"|"canary"|
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};
                                  see [Canary and blue-green deploys](/guide/canary)
-                                 every service: "depends_on":[{"service":"web"},{"database":"pg",
+                                 every service: "depends_on":[{"service":"web"},{"addon":"pg",
                                  "condition":"healthy"|"started"},{"app":"auth","service":"web"}]
                                  (services of the app with a port, services with a port of other
                                  apps of the environment ("app", "service" optional: its first with
@@ -1242,7 +1242,7 @@ POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status
                                  credential its value looks like (key not named by the patterns
                                  or the app's lists); see [Import a .env file](/guide/env#import-a-env-file)
 POST   /api/as-code              {"kind","id","spec"} → {kind, yaml, cli, curl, terraform, notes, secrets}
-                                 (changes nothing; deployer): kind app|database|project|env_group|
+                                 (changes nothing; deployer): kind app|addon|project|env_group|
                                  alert_rule|check; without spec the saved app, database or project of
                                  id (404 unless the caller sees its project), with spec the form's body
                                  at id; env values never printed (${NAME}, "<set me>", sensitive
@@ -1831,9 +1831,9 @@ GET    /api/shares               the caller's own shares: {"shares":[{"id","kind
 DELETE /api/shares/{id}          revoke (its maker, or the project's admin); share_revoked event
 GET    /api/projects/{p}/shares  every share link of the project (admin), as GET /api/shares
 GET    /api/projects/{p}/trash   deleted apps and databases (deployer): {"trash_days","items":
-                                 [{"id","kind":"app|db","project","environment","name","deleted",
+                                 [{"id","kind":"app|addon","project","environment","name","deleted",
                                  "deleted_by","expires","purge_data","status":"trashed|restoring|
-                                 purging|failed","error","image","domains" (apps),"db_kind",
+                                 purging|failed","error","image","domains" (apps),"addon_kind",
                                  "version" (databases)}]}, newest first; see [Trash](/guide/trash)
 POST   /api/projects/{p}/trash/{id}/restore  (admin) put it back and save it again → {"id","kind",
                                  "restored":true}; 409: a route, domain or edge port taken, a linked
@@ -1985,7 +1985,7 @@ DELETE /api/apps/{id}|/api/addons/{id}|/api/projects/{project}[/environments/{en
                                  what the delete would break, deleting nothing (not audited, no
                                  step-up re-authentication or two-person hold; the delete's role):
                                  200 {"dry_run":true,"kind","id","refused","trash":{"days","until"},
-                                 "dependents":[{"kind":"app"|"path_route"|"database"|"dashboard"|
+                                 "dependents":[{"kind":"app"|"path_route"|"addon"|"dashboard"|
                                  "check"|"status_page"|"alert_rule"|"pipeline"|"gitops","id",
                                  "detail"}],"contents":[{"kind","id"}],"destroyed":[...],"kept":
                                  [...],"cost":{"monthly","currency"},"confirm","approval","freeze"}
@@ -2476,7 +2476,7 @@ PUT    /api/addons/{id}           If-Match: 412 when the database changed since 
                                  "replicas":1 (0-2 replicas: Postgres 13+ streaming,
                                  MySQL 8.0.26+ and MariaDB 10.5+ GTID replication; 422
                                  when it would remove the primary member, 409 while apps
-                                 link to the replicas and it goes to 0) → {"db","eval_id",
+                                 link to the replicas and it goes to 0) → {"addon","eval_id",
                                  "warning" (replicas that share a node)},
                                  "placement":{"pool","prefer"} (where the data volume is created;
                                  cannot change later, see [Placement](/guide/placement)),
@@ -2619,7 +2619,7 @@ GET    /api/apps/{id}/profiles/diff  ?service=&type=&left_from=&left_to=&right_f
                                  offset, left total, left self, right offset, right total,
                                  right self, name index]
 GET    /api/addons/{id}/credentials   user, password, database, cluster-internal address and URL
-GET    /api/addons/{id}/temp-credentials   temporary users [{"user","db","role","by","reason","created",
+GET    /api/addons/{id}/temp-credentials   temporary users [{"user","addon","role","by","reason","created",
                                  "expires"}] (deployer; postgres, mysql, mariadb)
 POST   /api/addons/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minutes":15-1440,"reason"}
                                  (deployer; readwrite: the project's admin; 403 without an elevation
@@ -2708,19 +2708,19 @@ GET    /api/addons/{id}/backups/{snapshot}/tables  ?repo=copy, ?from=<db>: the t
                                  → {"snapshot" (full ID),"kind","tables"} (admin; postgres
                                  schema.table; 404 for a snapshot that is not the database's)
 GET    /api/addons/{id}/preview-data  in a preview: how the database was filled (previews.data):
-                                 {"db","source","mode","status":"waiting"|"restoring"|"masking"|
+                                 {"addon","source","mode","status":"waiting"|"restoring"|"masking"|
                                  "seeding"|"done"|"failed","reason","snapshot","snapshot_time",
                                  "app","command","run","started","finished","masked" (rules
                                  run),"clone"}; {} when it started empty
 POST   /api/addons/{id}/masking/check  {"masking":[...]} (optional; default: the stored rules):
-                                 dry run in this database → {"db","checks":[{"table","column",
+                                 dry run in this database → {"addon","checks":[{"table","column",
                                  "rule","rows","warning"}]} (deployer; see [Data
                                  masking](/guide/database-users#data-masking))
-                                 {"db","source","mode","status":"waiting"|"restoring"|"seeding"|
+                                 {"addon","source","mode","status":"waiting"|"restoring"|"seeding"|
                                  "done"|"failed","reason","snapshot","snapshot_time","app",
                                  "command","run","started","finished"}; {} when it started empty
 GET    /api/apps/{id}/preview-data  a copy's volumes filled from the source app's volume backups
-                                 (data mode volumes): {"db" (the app),"source","mode":"volumes",
+                                 (data mode volumes): {"addon" (the app),"source","mode":"volumes",
                                  "status","reason","services" (left),"service" (restoring),
                                  "filled","skipped" ["svc: why"],"size","started","finished"};
                                  {} without; while filling, the app's "filling" lists the held
@@ -2741,7 +2741,7 @@ GET    /api/addons/{id}/refresh   refresh from another database: {"refresh" (the
                                  succeeded|failed","reason","snapshot","snapshot_time",
                                  "restore_id","masked","started","finished","seconds"}]}, the
                                  last 20, newest first
-POST   /api/addons/{id}/refresh   start a refresh now (admin) → 202 {"db","running"}; 422
+POST   /api/addons/{id}/refresh   start a refresh now (admin) → 202 {"addon","running"}; 422
                                  without refresh or in a protected environment, 409 while
                                  one runs
 GET    /api/addons/{id}/import    imports from an external database: {"supported","kind",
@@ -2753,7 +2753,7 @@ GET    /api/addons/{id}/import    imports from an external database: {"supported
                                  replaced),"started","finished","seconds"}]}, the last 10,
                                  newest first
 POST   /api/addons/{id}/import    fill the database from an external one (admin): {"url",
-                                 "skip_backup"} → 202 {"db","running"}; postgres, mysql,
+                                 "skip_backup"} → 202 {"addon","running"}; postgres, mysql,
                                  mariadb, mongodb, redis, valkey; 422 for a bad URL (never
                                  quoted back) or kind, 409 while an import, restore or
                                  refresh runs
@@ -2771,7 +2771,7 @@ GET    /api/addons/{id}/update    minor version updates: {"updates" (the setting
                                  ?check=true looks in the registry now
 POST   /api/addons/{id}/update    start a minor update now (deployer; the project's admin in a
                                  protected environment), {"version":"<tag>"} or empty for
-                                 the newest of the series → 202 {"db","running"}; 409 while
+                                 the newest of the series → 202 {"addon","running"}; 409 while
                                  one runs or without a newer tag, 422 for a tag outside the
                                  series or one the registry does not have, 502 when the
                                  registry cannot be listed
@@ -2805,12 +2805,12 @@ POST   /api/addons/{id}/rotate    rotate the password now (deployer) → the sam
                                  409 while one runs or before the database runs the
                                  job with rotation on; 502 when the database refused
 GET    /api/addons/{id}/users     links with a user of their own and users made by hand:
-                                 {"db","kind","supported","shared_user","users":[{"app","user",
+                                 {"addon","kind","supported","shared_user","users":[{"app","user",
                                  "role"} or {"user","role","schema","manual":true,
-                                 "rotate_with_db","by","created","rotated"}]} (no passwords;
+                                 "rotate_with_addon","by","created","rotated"}]} (no passwords;
                                  see [Databases](/guide/database-users#users-per-app))
 POST   /api/addons/{id}/users     {"user","role":"readonly|readwrite|owner","schema"
-                                 (postgres),"rotate_with_db"} (admin): a user made by hand
+                                 (postgres),"rotate_with_addon"} (admin): a user made by hand
                                  → {"user","password","connection"}, the password only here;
                                  422 bad or reserved name, 409 taken, a second owner or the
                                  database not running, 502 when the database refused
@@ -2823,9 +2823,9 @@ GET    /api/addons/{id}/pitr      postgres with backup.pitr: {"from","to","base_
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/addons/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}
                                  (admin): restore into a new database of the environment
-                                 → {"db","restore_id","base","target_time"}; 409 when the
+                                 → {"addon","restore_id","base","target_time"}; 409 when the
                                  name is taken (also by a kept volume), 422 outside the window
-GET    /api/addons/{id}/origin    a restored database: {"origin":{"db","time","status":
+GET    /api/addons/{id}/origin    a restored database: {"origin":{"addon","time","status":
                                  "restoring|ready|failed","error",…},"logs"}
 GET    /api/addons/{id}/members   a database with replicas: {"primary":<member>,"members":
                                  [{member,group,role (primary | replica | "" while not
@@ -2833,10 +2833,10 @@ GET    /api/addons/{id}/members   a database with replicas: {"primary":<member>,
                                  status,streaming (mysql, mariadb: replicating),lag_bytes
                                  (postgres),lag_seconds,error}]}
 GET    /api/addons/{id}/health    postgres, mysql, mariadb: the health loop's latest
-                                 measurement {"db","kind","checked","measured" (missing:
+                                 measurement {"addon","kind","checked","measured" (missing:
                                  not measured yet),"error" (the last try's),"connections",
                                  "max_connections","longest" {"pid","user","database",
-                                 "state","seconds","query" (deployers with the db scope
+                                 "state","seconds","query" (deployers with the addons scope
                                  only)} or missing,"replicas" [{"member","group",
                                  "streaming","lag_seconds","lag_bytes","error"}],
                                  "thresholds" {<kind>: {"rule","threshold","for_seconds"}}
@@ -3019,12 +3019,12 @@ POST   /api/addons/{id}/query     {"sql","write"} (deployer; write: the project'
                                  admin); 422 for a missing or unknown parameter or a value
                                  not of its type; see [Saved queries](/guide/database-insights#saved-queries)
 GET    /api/addons/{id}/queries     (viewer) {"queries":[{"id","name","description","sql","write",
-                                 "params" [{name,type,default,help}],"kind","database" (empty:
+                                 "params" [{name,type,default,help}],"kind","addon" (empty:
                                  every database of the kind),"shared","project","owner","by",
                                  "created","builtin","can_delete"}]}: the caller's own, the
                                  project's shared ones, then the built-in library of the kind
 POST   /api/addons/{id}/queries     {"name","description","sql","write","params","shared","scope"
-                                 (database|kind)} (deployer; shared: in the project; write: the
+                                 (addon|kind)} (deployer; shared: in the project; write: the
                                  project's admin) save a query; every :name in the text must
                                  be a declared parameter and every parameter used; the same
                                  name in the same place replaces it; at most 50 per user and
@@ -3065,7 +3065,7 @@ POST   /api/addons/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema"
                                  run of the database is in progress or it is not running; in
                                  the audit log with the statement
 GET    /api/addons/{id}/params  postgres, mysql, mariadb, mongodb, redis, valkey (deployer):
-                                 {"db","kind","params" [{"name","type" (int|float|bytes|
+                                 {"addon","kind","params" [{"name","type" (int|float|bytes|
                                  duration|bool|enum|chars),"unit","min","max","values",
                                  "help","memory","set_parameter","min_major","value" (the
                                  database's),"current" (the running server's)}],"managed"
@@ -3074,7 +3074,7 @@ GET    /api/addons/{id}/params  postgres, mysql, mariadb, mongodb, redis, valkey
 GET    /api/addon-params/{kind}    (viewer) a kind's allow list: {"kind","params" [{"name",
                                  "type","unit","min","max","values","help",…}],"managed"
                                  [{"name","reason"}]}; 404 for a kind without params
-GET    /api/addons/{id}/extensions  postgres (deployer): {"db","wanted" (pg_extensions),"allowed"
+GET    /api/addons/{id}/extensions  postgres (deployer): {"addon","wanted" (pg_extensions),"allowed"
                                  (the allow list plus the image's extension),"pending" (wanted,
                                  not created yet),"tried","error" (the last create),
                                  "extensions" [{"name","default_version","installed_version"
@@ -3084,7 +3084,7 @@ GET    /api/addons/{id}/extensions  postgres (deployer): {"db","wanted" (pg_exte
                                  with "live_error" when the database is not running; 422 for
                                  other kinds; see [Extensions in the database](/guide/database-engines#extensions-in-the-database)
 DELETE /api/addons/{id}/extensions/{name}  (admin) DROP EXTENSION without CASCADE of one left
-                                 installed → {"db","dropped"}; 422 off the allow list, 409
+                                 installed → {"addon","dropped"}; 422 off the allow list, 409
                                  while it is in pg_extensions, pg_stat_statements while
                                  insights are on, objects depend on it or the database is
                                  not running; in the audit log
@@ -3153,7 +3153,7 @@ POST   /api/addons/{id}/switch    {"from":"<db id>"} (deployer): the environment
                                  redeploy → {"apps","groups","skipped_groups","rollout","errors"}
 POST   /api/addons/{id}/upgrade   {"name":"main-18","version":"18-alpine","switch":false} (admin):
                                  a major version upgrade into a new database (postgres, mysql,
-                                 mariadb): backup, copy, row counts checked, switch → {"db",
+                                 mariadb): backup, copy, row counts checked, switch → {"addon",
                                  "upgrade"}; 422 not a newer major, 409 name taken or an upgrade
                                  running; see [Major version upgrades](/guide/database-replicas#major-version-upgrades)
 GET    /api/addons/{id}/upgrade   on the new database: {"upgrade": {from, from_version, status

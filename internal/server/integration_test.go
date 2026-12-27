@@ -6999,7 +6999,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		for _, n := range get(m, "nodes").([]any) {
 			kinds[fmt.Sprint(get(n, "id"))] = fmt.Sprint(get(n, "kind"))
 		}
-		if kinds["edge"] != "edge" || kinds[api] != "app" || kinds[web] != "app" || kinds[cache] != "database" || kinds["ext:api.stripe.com"] != "external" {
+		if kinds["edge"] != "edge" || kinds[api] != "app" || kinds[web] != "app" || kinds[cache] != "addon" || kinds["ext:api.stripe.com"] != "external" {
 			t.Fatalf("nodes %v", kinds)
 		}
 		edges := map[string]any{}
@@ -7489,8 +7489,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		copyBody := func(data any) map[string]any {
 			return map[string]any{"name": "qa", "from": "prod", "data": data}
 		}
-		root.must(422, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"mode": "volumes"}}))                            // no app
-		root.must(422, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"db": "x", "mode": "volumes", "app": "files"}})) // db
+		root.must(422, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"mode": "volumes"}}))                               // no app
+		root.must(422, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"addon": "x", "mode": "volumes", "app": "files"}})) // db
 		res := root.must(200, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"app": "files", "mode": "volumes", "max_age": "1d"}}))
 		if get(res, "data", "files") != "waiting" {
 			t.Fatalf("copy: %v", res)
@@ -7674,7 +7674,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		psql(src, "main", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t SELECT generate_series(1, 250); CREATE SCHEMA s; CREATE TABLE s.empty (x text)")
 
 		res := root.must(200, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "main-17", "version": "17-alpine", "switch": true})
-		if get(res, "db") != dst || get(res, "upgrade", "status") != "starting" || get(res, "upgrade", "from_version") != "16-alpine" {
+		if get(res, "addon") != dst || get(res, "upgrade", "status") != "starting" || get(res, "upgrade", "from_version") != "16-alpine" {
 			t.Fatalf("upgrade: %v", res)
 		}
 		root.must(409, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "main-18", "version": "17-alpine"})
@@ -10482,8 +10482,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			return map[string]any{"environments": []string{"staging"},
 				"previews": map[string]any{"from": "staging", "domain": "pv.it.localhost", "data": data}}
 		}
-		root.must(422, "PUT", "/api/projects/"+p, project(map[string]any{"db": "main", "mode": "seed", "app": "tool"}))
-		root.must(422, "PUT", "/api/projects/"+p, project(map[string]any{"db": "main", "mode": "copy"}))
+		root.must(422, "PUT", "/api/projects/"+p, project(map[string]any{"addon": "main", "mode": "seed", "app": "tool"}))
+		root.must(422, "PUT", "/api/projects/"+p, project(map[string]any{"addon": "main", "mode": "copy"}))
 		// Containers reach the database only with FLOTILA_IT_IFACE=docker0;
 		// without it the seed checks that the run is linked to the preview's
 		// database.
@@ -10492,7 +10492,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if !iface {
 			cmd = `case "$DATABASE_URL" in *itpvd--pr-7--main*|*/main*) echo linked;; *) exit 9;; esac`
 		}
-		seed := map[string]any{"db": "main", "mode": "seed", "app": "tool", "command": []string{"sh", "-c", cmd}}
+		seed := map[string]any{"addon": "main", "mode": "seed", "app": "tool", "command": []string{"sh", "-c", cmd}}
 		root.must(200, "PUT", "/api/projects/"+p, project(seed))
 		defer func() {
 			for _, e := range []string{"pr-7", "pr-8"} {
@@ -10554,7 +10554,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 
 		// backup: the newest backup of staging's main, at most max_age old.
-		root.must(200, "PUT", "/api/projects/"+p, project(map[string]any{"db": "main", "mode": "backup", "max_age": "1d"}))
+		root.must(200, "PUT", "/api/projects/"+p, project(map[string]any{"addon": "main", "mode": "backup", "max_age": "1d"}))
 		repo := os.Getenv("FLOTILA_IT_RESTIC")
 		if repo != "" && !iface {
 			t.Log("preview data from a backup not tested: the restore needs FLOTILA_IT_IFACE=docker0 with FLOTILA_IT_RESTIC")
@@ -10859,7 +10859,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		for _, bad := range [][2][]map[string]any{
 			{nil, {{"service": "api"}}},                    // no such service
 			{{{"service": "worker"}}, nil},                 // a worker registers nothing
-			{nil, {{"database": "pg"}}},                    // not linked
+			{nil, {{"addon": "pg"}}},                       // not linked
 			{{{"service": "web"}}, nil},                    // itself
 			{nil, {{"service": "web", "condition": "up"}}}, // condition
 		} {
@@ -14375,7 +14375,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		want := map[string]string{
 			"app:" + appID:                     "prefix #/apps/" + appID,
-			"database:" + dbID:                 "prefix #/addons/" + dbID,
+			"addon:" + dbID:                    "prefix #/addons/" + dbID,
 			"service:" + appID + "/findworker": "prefix #/apps/" + appID,
 			"domain:" + host:                   "prefix #/apps/" + appID,
 		}
@@ -17497,7 +17497,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if n := root.must(200, "GET", "/api/apps/"+id+"/notes", nil); get(n, "text") != "From the file." || get(n, "version") != float64(14) {
 			t.Fatalf("applied %v", n)
 		}
-		if n := root.must(200, "GET", "/api/addons/"+db+"/notes", nil); get(n, "text") != "" || get(n, "kind") != "database" {
+		if n := root.must(200, "GET", "/api/addons/"+db+"/notes", nil); get(n, "text") != "" || get(n, "kind") != "addon" {
 			t.Fatalf("cleared %v", n)
 		}
 
@@ -19609,7 +19609,7 @@ envVarGroups:
 			}
 			return b
 		}
-		queue := map[string]any{"target": 2, "queue": map[string]any{"database": "q", "name": "jobs"}}
+		queue := map[string]any{"target": 2, "queue": map[string]any{"addon": "q", "name": "jobs"}}
 		root.must(422, "PUT", "/api/apps/"+id, worker(queue, false))                                                                             // not linked
 		root.must(422, "PUT", "/api/apps/"+id, worker(map[string]any{"target": 2, "query": map[string]any{"metric": "x", "func": "avg"}}, true)) // no metrics
 		root.must(200, "PUT", "/api/apps/"+id, worker(queue, true))
@@ -26070,7 +26070,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("preview: %v", pv)
 		}
 		out := root.must(202, "POST", "/api/projects/"+pr+"/archive", map[string]any{"reason": "integration"})
-		if get(out, "archived", "reason") != "integration" || fmt.Sprint(get(out, "archived", "apps")) != "["+id+"]" || get(out, "archived", "databases", 0, "status") != "stopped" {
+		if get(out, "archived", "reason") != "integration" || fmt.Sprint(get(out, "archived", "apps")) != "["+id+"]" || get(out, "archived", "addons", 0, "status") != "stopped" {
 			t.Fatalf("archive: %v", out)
 		}
 		root.must(409, "POST", "/api/projects/"+pr+"/archive", nil)
@@ -26803,7 +26803,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			"sql":    "SELECT id, name FROM people WHERE id >= :min AND name <> :skip ORDER BY id",
 			"params": []map[string]any{{"name": "min", "type": "int", "default": "1"}, {"name": "skip", "type": "string", "default": "none"}}})
 		qid, _ := get(q, "id").(string)
-		if qid == "" || get(q, "shared") != true || get(q, "database") != nil && get(q, "database") != "" {
+		if qid == "" || get(q, "shared") != true || get(q, "addon") != nil && get(q, "addon") != "" {
 			t.Fatalf("save: %v", q)
 		}
 		var list any

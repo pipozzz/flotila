@@ -16,7 +16,7 @@ A database user made by hand on a postgres, mysql or mariadb database, for a too
 # A read-only user for a BI tool, limited to the reporting schema;
 # change rotate_when to get a new password.
 resource "flotila_addon_user" "metabase" {
-  database    = "shop--prod--pg"
+  addon       = "shop--prod--pg"
   name        = "metabase"
   role        = "readonly"
   schema      = "reporting"
@@ -34,19 +34,19 @@ output "metabase_db_password" {
 
 ### Required
 
-- `database` (String) The database's ID (project--environment--name).
+- `addon` (String) The add-on's ID (project--environment--name).
 - `name` (String) The user's name: a lowercase letter, then lowercase letters, digits or _ (at most 31). Not app, root, postgres, flotila_*, tmp_*, pg_* or a link user's u_<app>_<hash>.
 
 ### Optional
 
 - `role` (String) readonly (SELECT), readwrite (rows) or owner (the schema; one per database, links included). Default readonly.
 - `rotate_when` (String) Any value; changing it rotates the password (for example a date, or time_rotating's id).
-- `rotate_with_db` (Boolean) The database's password rotation gives this user a new password too (the state then holds a stale one until rotate_when changes).
+- `rotate_with_addon` (Boolean) The database's password rotation gives this user a new password too (the state then holds a stale one until rotate_when changes).
 - `schema` (String) Postgres: limit the user to this schema (made when missing, owned by the shared user). Default public; not with owner.
 
 ### Read-Only
 
-- `id` (String) database/name
+- `id` (String) addon/name
 - `password` (String, Sensitive) The user's password (from creation or the last rotation).
 - `url` (String, Sensitive) A connection URL inside the cluster with the user and its password.
 
@@ -57,6 +57,6 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-# database/name (the password is known only at creation: change rotate_when to get one)
+# addon/name (the password is known only at creation: change rotate_when to get one)
 terraform import flotila_addon_user.metabase shop--prod--pg/metabase
 ```

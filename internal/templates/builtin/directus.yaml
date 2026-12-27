@@ -34,7 +34,7 @@ apps:
       - name: web
         port: 8055
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}]
+        depends_on: [{addon: "${name}-db"}]
         health_path: /server/ping
         memory_mb: 768
         start_timeout: 5m   # the first start installs the database

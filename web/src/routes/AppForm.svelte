@@ -255,9 +255,9 @@
   const metricState = (m) => ({ kind: m?.queue ? 'queue' : m?.query ? 'query' : 'off', target: m?.target ?? 10,
     metric: m?.query?.metric ?? '', func: m?.query?.func ?? 'avg', quantile: m?.query?.quantile ?? 0.95, window: m?.query?.window_seconds ?? 0,
     service: m?.query?.service ?? '', labels: Object.entries(m?.query?.labels ?? {}).map(([k, v]) => `${k}=${v}`).join(', '),
-    database: m?.queue?.database ?? '', queue: m?.queue?.name ?? '' })
+    database: m?.queue?.addon ?? '', queue: m?.queue?.name ?? '' })
   const metricLabels = (t) => Object.fromEntries(t.split(',').map((x) => x.trim()).filter(Boolean).map((x) => [x.split('=')[0].trim(), x.slice(x.indexOf('=') + 1).trim()]))
-  const metricBody = (m) => m.kind === 'off' ? {} : { metric: { target: +m.target, ...(m.kind === 'queue' ? { queue: { database: m.database, name: m.queue.trim() } } : {
+  const metricBody = (m) => m.kind === 'off' ? {} : { metric: { target: +m.target, ...(m.kind === 'queue' ? { queue: { addon: m.database, name: m.queue.trim() } } : {
     query: { metric: m.metric.trim(), func: m.func, ...(m.func === 'histogram_quantile' ? { quantile: +m.quantile } : {}), ...(+m.window ? { window_seconds: +m.window } : {}),
       ...(m.service ? { service: m.service } : {}), ...(m.labels.trim() ? { labels: metricLabels(m.labels) } : {}) } }) } }
   // stored: a service of the saved app (else new: no_new_privileges on).
@@ -313,7 +313,7 @@
       aKinds: (s.verify?.alerts?.kinds ?? []).join(', '), aRollback: s.verify?.alerts?.action !== 'notify' },
     // depends_on: "service:web" / "database:main" / "app:api.web" (another
     // app's service; "app:api" for its first service with a port) -> condition
-    after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : d.app ? `app:${d.app}${d.service ? '.' + d.service : ''}` : `service:${d.service}`, d.condition || 'healthy'])),
+    after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.addon ? `database:${d.addon}` : d.app ? `app:${d.app}${d.service ? '.' + d.service : ''}` : `service:${d.service}`, d.condition || 'healthy'])),
     // Config files; a stored secret's content is never returned (hash only).
     files: (s.files ?? []).map((f) => ({ key: ++seq, path: f.path, content: f.content ?? '', mode: f.mode ?? '', secret: !!f.secret,
       stored: f.secret ? (f.content_sha256 ?? '') : '' })),
@@ -881,7 +881,7 @@
           const [a, v] = n.split('.')
           return { app: a, ...(v ? { service: v } : {}), ...cond }
         }
-        return { [kind]: n, ...cond }
+        return { [kind === 'database' ? 'addon' : kind]: n, ...cond }
       })
       if (deps.length) o.depends_on = deps
       if (s.pl.pool || s.pl.spread) o.placement = { ...(s.pl.pool ? { pool: s.pl.pool } : {}), ...(s.pl.pool && s.pl.prefer ? { prefer: true } : {}), ...(s.pl.spread ? { spread: s.pl.spread } : {}) }

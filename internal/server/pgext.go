@@ -125,7 +125,7 @@ type pgExtRow struct {
 }
 
 type pgExtView struct {
-	DB      string   `json:"db"`
+	DB      string   `json:"addon"`
 	Wanted  []string `json:"wanted"`
 	Allowed []string `json:"allowed"`
 	Pending []string `json:"pending"`
@@ -269,5 +269,5 @@ func (s *Server) dropPGExtension(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	slog.Info("extension dropped", "db", d.ID, "extension", name)
-	writeJSON(w, map[string]string{"db": d.ID, "dropped": name})
+	writeJSON(w, map[string]string{"addon": d.ID, "dropped": name})
 }

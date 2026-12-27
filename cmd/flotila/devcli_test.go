@@ -258,7 +258,7 @@ func TestMaintenance(t *testing.T) {
 
 func TestDBUpgrade(t *testing.T) {
 	f, _ := newFakeAPI(t, map[string]string{
-		"POST /api/addons/shop--prod--main/upgrade":    `{"db":"shop--prod--main-8-4"}`,
+		"POST /api/addons/shop--prod--main/upgrade":    `{"addon":"shop--prod--main-8-4"}`,
 		"GET /api/addons/shop--prod--main-8-4/upgrade": `{"upgrade":{"status":"switched","switched":["shop--prod--web"],"tables":[{"name":"t","source":3,"target":3}]}}`,
 	})
 	if err := cmdDB([]string{"upgrade", "shop/prod/main", "8.4", "-switch"}); err != nil {

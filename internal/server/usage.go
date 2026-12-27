@@ -24,13 +24,13 @@ import (
 // so a dead allocation's last sample never counts.
 
 type usageRow struct {
-	Kind        string `json:"kind"` // app | db
+	Kind        string `json:"kind"` // app | addon
 	ID          string `json:"id"`
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
 	Name        string `json:"name"`
 	Service     string `json:"service,omitempty"` // apps: the service (task group)
-	DBKind      string `json:"db_kind,omitempty"`
+	DBKind      string `json:"addon_kind,omitempty"`
 	Status      string `json:"status"`
 	Running     int    `json:"running"`
 	Desired     int    `json:"desired"`
@@ -211,7 +211,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		u := app.DBUsage(d)
-		row := usageRow{Kind: "db", ID: d.ID, Project: d.Project, Environment: d.Environment, Name: d.Name,
+		row := usageRow{Kind: "addon", ID: d.ID, Project: d.Project, Environment: d.Environment, Name: d.Name,
 			DBKind: d.Kind, Status: st, Desired: u.Volumes, CPUReserved: u.CPU, MemoryReservedMB: u.MemoryMB}
 		if d.Pooler != nil {
 			row.Desired++

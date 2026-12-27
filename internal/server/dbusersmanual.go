@@ -40,8 +40,8 @@ func manualUsers(items map[string]string) []roleLink {
 		if u == "" {
 			continue
 		}
-		var m app.ManualDBUser
-		if json.Unmarshal([]byte(v), &m) != nil || items[u] == "" {
+		m, err := app.DecodeManualDBUser(v)
+		if err != nil || items[u] == "" {
 			continue
 		}
 		l := roleLink{User: u, Role: m.Role, Schema: m.Schema, Manual: true, RotateWithDB: m.RotateWithDB, By: m.By}
@@ -60,8 +60,8 @@ func manualUsers(items map[string]string) []roleLink {
 // setManualRotated stamps a manual user's record with the time of its
 // new password.
 func setManualRotated(items map[string]string, user string, at time.Time) {
-	var m app.ManualDBUser
-	if json.Unmarshal([]byte(items[app.ManualDBUserKey(user)]), &m) != nil {
+	m, err := app.DecodeManualDBUser(items[app.ManualDBUserKey(user)])
+	if err != nil {
 		return
 	}
 	m.Rotated = at

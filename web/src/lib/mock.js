@@ -10,7 +10,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
 
 const projects = [
-  { name: 'shop', secrets: { max_age_days: 90, auto_rotate: [{ patterns: ['*_TOKEN', '*_API_KEY', 'SECRET_KEY_BASE'], every_days: 30, environments: ['production'] }] }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
+  { name: 'shop', secrets: { max_age_days: 90, auto_rotate: [{ patterns: ['*_TOKEN', '*_API_KEY', 'SECRET_KEY_BASE'], every_days: 30, environments: ['production'] }] }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ addon: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
     branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }, { name: 'no-copyleft', environments: ['production'], licenses: { deny: ['GPL-3.0-only', 'AGPL-3.0-only'] } }, { name: 'known-licenses', mode: 'warn', licenses: { deny: ['unknown'] } }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, addons: 4 },
@@ -31,7 +31,7 @@ const svc = (name, port, count, running, extra = {}) => ({ name, port, count, ru
 const apps = [
   { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2', env_groups: ['mail', 'stripe'],
     domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
-    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2, { autoscale: { min: 1, max: 10, cooldown_seconds: 120, metric: { target: 100, queue: { database: 'cache', name: 'queue:default' } } } }), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] }), svc('turn', 3478, 1, 1, { tcp_port: 10478, udp_port: 10479 })] },
+    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2, { autoscale: { min: 1, max: 10, cooldown_seconds: 120, metric: { target: 100, queue: { addon: 'cache', name: 'queue:default' } } } }), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] }), svc('turn', 3478, 1, 1, { tcp_port: 10478, udp_port: 10479 })] },
   { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
     domains: ['api.shop.example.com'], status: 'running', services: [svc('api', 3000, 2, 1)] },
   { id: 'shop--production--cron', name: 'cron', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
@@ -340,7 +340,7 @@ function mockEnvMatrix(pr, name) {
       if (v === `stored-${k}` && (secret(k) || k === 'LOG_LEVEL')) v += e === 'production' ? '-prod' : '-other' // secrets differ per environment
       put(k, e, { cell: { source: 'app', ...(fromGroup[k] ? { group: fromGroup[k], overrides: true } : {}) }, value: v })
     }
-    for (const l of d.app.addons ?? []) if (l.env && !(envKeys[id] ?? d.env_keys ?? []).includes(l.env)) put(l.env, e, { cell: { source: 'link', database: l.name } })
+    for (const l of d.app.addons ?? []) if (l.env && !(envKeys[id] ?? d.env_keys ?? []).includes(l.env)) put(l.env, e, { cell: { source: 'link', addon: l.name } })
     for (const [svc, ks] of Object.entries(svcEnvKeys[id] ?? {})) for (const k of ks) put(`${svc}:${k}`, e, { cell: { source: 'service' }, value: svcEnvVals(id, svc)[k] })
   }
   const order = (k) => (k.includes(':') ? k : ':' + k)
@@ -879,11 +879,11 @@ const sqlLibrary = {
 }
 let sqlQueries = [
   { id: 'q1a2b3', name: 'Orders of a customer', description: 'The newest orders of one customer.', sql: 'SELECT id, total, status, created_at FROM orders\nWHERE customer_id = :customer\nORDER BY id DESC LIMIT 50', params: [{ name: 'customer', type: 'int' }], kind: 'postgres', shared: true, project: 'shop', owner: 'ana', by: 'ana', created: '2026-12-20T09:00:00Z' },
-  { id: 'q4c5d6', name: 'Signups today', sql: "SELECT count(*) FROM users WHERE created_at > now() - interval '1 day'", kind: 'postgres', database: 'shop--production--main', owner: 'me', by: 'me', created: '2026-12-21T10:00:00Z' },
+  { id: 'q4c5d6', name: 'Signups today', sql: "SELECT count(*) FROM users WHERE created_at > now() - interval '1 day'", kind: 'postgres', addon: 'shop--production--main', owner: 'me', by: 'me', created: '2026-12-21T10:00:00Z' },
 ]
 function savedQueriesFor(d) {
   const kind = d?.kind ?? 'postgres'
-  const fits = (q) => q.kind === kind && (!q.shared || q.project === d.project) && (!q.database || q.database === d.id)
+  const fits = (q) => q.kind === kind && (!q.shared || q.project === d.project) && (!q.addon || q.addon === d.id)
   const byName = (a, b) => a.name.localeCompare(b.name)
   const lib = (sqlLibrary[kind] ?? sqlLibrary[kind === 'mariadb' ? 'mysql' : kind === 'valkey' ? 'redis' : ''] ?? []).map((q) => ({ ...structuredClone(q), kind, builtin: true }))
   return [
@@ -902,8 +902,8 @@ function savedQueriesMock(method, id, qid, body) {
     if (!(body.sql ?? '').trim()) fail(422, 'sql: a statement of at most 16 KiB')
     const used = [...(body.sql ?? '').matchAll(/(^|[^\w:]):([A-Za-z_]\w*)/g)].map((m) => m[2])
     for (const u of used) if (!(body.params ?? []).some((p) => p.name === u)) fail(422, `sql: :${u} is not a declared parameter`)
-    const q = { name, description: body.description ?? '', sql: body.sql.trim(), write: !!body.write, params: body.params ?? [], kind: d.kind, database: body.scope === 'kind' ? '' : d.id, shared: !!body.shared, project: body.shared ? d.project : '', owner: 'me', by: 'me', created: new Date().toISOString() }
-    const i = sqlQueries.findIndex((x) => x.name.toLowerCase() === name.toLowerCase() && !!x.shared === q.shared && x.kind === q.kind && (x.database ?? '') === q.database)
+    const q = { name, description: body.description ?? '', sql: body.sql.trim(), write: !!body.write, params: body.params ?? [], kind: d.kind, addon: body.scope === 'kind' ? '' : d.id, shared: !!body.shared, project: body.shared ? d.project : '', owner: 'me', by: 'me', created: new Date().toISOString() }
+    const i = sqlQueries.findIndex((x) => x.name.toLowerCase() === name.toLowerCase() && !!x.shared === q.shared && x.kind === q.kind && (x.addon ?? '') === q.addon)
     if (i >= 0) { q.id = sqlQueries[i].id; sqlQueries[i] = q } else { q.id = Math.random().toString(16).slice(2, 14); sqlQueries.push(q) }
     return { ...structuredClone(q), can_delete: true }
   }
@@ -1448,7 +1448,7 @@ function mockDbHealth(id) {
     const def = alertKinds.find((x) => x.kind === k)
     return [k, { rule: k, threshold: def.default_threshold, for_seconds: def.default_for_seconds }]
   }))
-  const base = { db: id, kind: d.kind, checked: ago(25), measured: ago(25), every_seconds: 60, thresholds, alerts: [], max_connections: d.kind === 'postgres' ? +(d.params?.max_connections ?? 100) : 151 }
+  const base = { addon: id, kind: d.kind, checked: ago(25), measured: ago(25), every_seconds: 60, thresholds, alerts: [], max_connections: d.kind === 'postgres' ? +(d.params?.max_connections ?? 100) : 151 }
   const replicas = replicasOf(d) ? Array.from({ length: replicasOf(d) }, (_, i) => ({ member: i + 1, group: `db-${i + 1}`, streaming: true, lag_seconds: d.kind === 'postgres' ? 0.4 : 0, ...(d.kind === 'postgres' ? { lag_bytes: 0 } : {}) })) : undefined
   switch (id) {
     case 'shop--production--main': // busy: connections and an idle transaction over their thresholds
@@ -1463,7 +1463,7 @@ function mockDbHealth(id) {
         longest: { pid: 311, user: 'app', database: 'db', state: 'Query', seconds: 4, query: 'SELECT COUNT(*) FROM posts WHERE status = ?' },
         alerts: [{ kind: 'db_replication_lag', rule: 'db_replication_lag', state: 'firing', since: ago(300), detail: 'replica db-1 is 95 s behind the primary (alert at 60 s); reads from blog--production--db--ro may be stale and a failover would lose the difference: see the database\'s Replicas card (resync it if it stopped)' }] }
     case 'sites--staging--mysql': // not measured yet
-      return { db: id, kind: d.kind, checked: ago(10), error: 'the database is not running', every_seconds: 60, thresholds, alerts: [], connections: 0, max_connections: 0 }
+      return { addon: id, kind: d.kind, checked: ago(10), error: 'the database is not running', every_seconds: 60, thresholds, alerts: [], connections: 0, max_connections: 0 }
     case 'sites--production--forum': // the last try failed: the values are older
       return { ...base, checked: ago(20), measured: ago(140), error: 'mariadb: exec: context deadline exceeded', connections: 41, longest: null }
     default:
@@ -1511,7 +1511,7 @@ function putDB(id, b) {
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
-  if (b.backup && !sysState.backup_repository) return { db: id, warnings: ['backups: no backup repository is configured, so the scheduled backups fail until an admin sets one (System page, PUT /api/backups/repository)'] }
+  if (b.backup && !sysState.backup_repository) return { addon: id, warnings: ['backups: no backup repository is configured, so the scheduled backups fail until an admin sets one (System page, PUT /api/backups/repository)'] }
   return null
 }
 
@@ -1571,7 +1571,7 @@ function mockDbParams(id) {
   if (!paramDefs[d.kind]) fail(422, 'params are for postgres, mysql, mariadb, mongodb, redis and valkey databases')
   const running = d.status === 'running'
   const cur = (n) => (running ? d.params?.[n] ?? paramRunning[n] : undefined)
-  return { db: id, kind: d.kind, params: paramDefs[d.kind].map((p) => ({ ...p, value: d.params?.[p.name], current: cur(p.name) })),
+  return { addon: id, kind: d.kind, params: paramDefs[d.kind].map((p) => ({ ...p, value: d.params?.[p.name], current: cur(p.name) })),
     managed: paramManaged[d.kind].filter(([n]) => n in paramRunning).map(([name, reason]) => ({ name, reason, current: cur(name) })), ...(running ? {} : { live_error: 'the database is not running' }) }
 }
 
@@ -1598,7 +1598,7 @@ function mockPgExtensions(id, method, name) {
     if (wanted.includes(name)) fail(409, `extension "${name}" is in the database's pg_extensions: take it off the list first`)
     if (name === 'citext' && id === 'shop--production--main') fail(409, 'objects use citext: ERROR:  cannot drop extension citext because other objects depend on it\nDETAIL:  column email of table customers depends on type citext')
     pgExtLeft[id] = left.filter((e) => e !== name)
-    return { db: id, dropped: name }
+    return { addon: id, dropped: name }
   }
   const pending = d.status === 'running' ? [] : wanted
   const installed = new Set(d.status === 'running' ? ['plpgsql', ...wanted, ...left, ...image, ...(insights ? ['pg_stat_statements'] : [])] : [])
@@ -1609,7 +1609,7 @@ function mockPgExtensions(id, method, name) {
     const droppable = inst && pgContrib.includes(n) && !wanted.includes(n) && !(n === 'pg_stat_statements' && insights)
     return { name: n, default_version: ver, ...(inst ? { installed_version: ver } : {}), comment, available: true, allowed: allowed.includes(n), wanted: wanted.includes(n), ...(droppable ? { left: true, droppable: true } : {}) }
   }) : null
-  return { db: id, wanted, allowed, pending, ...(d.status === 'running' ? { tried: hoursAgo(30) } : {}), extensions, ...(extensions ? {} : { live_error: 'the database is not running' }) }
+  return { addon: id, wanted, allowed, pending, ...(d.status === 'running' ? { tried: hoursAgo(30) } : {}), extensions, ...(extensions ? {} : { live_error: 'the database is not running' }) }
 }
 
 // Point-in-time recovery: the window of a database with backup.pitr, and a
@@ -1623,12 +1623,12 @@ function pitr(id, method, b) {
   const nid = `${src.project}--${src.environment}--${b.name}`
   if (dbs.some((d) => d.id === nid) || apps.some((a) => a.id === nid)) fail(409, `a database named "${b.name}" exists in this environment`)
   if (b.target_time && (b.target_time < from || b.target_time > to)) fail(422, `target_time: the archive covers ${from.slice(0, 19)}Z to ${to.slice(0, 19)}Z`)
-  const origin = { db: id, name: src.name, time: b.target_time, base: 'b7c41e09d2f35a8e', restore_id: now.toString(36), status: 'restoring', created: new Date(now).toISOString() }
+  const origin = { addon: id, name: src.name, time: b.target_time, base: 'b7c41e09d2f35a8e', restore_id: now.toString(36), status: 'restoring', created: new Date(now).toISOString() }
   const d = { id: nid, name: b.name, project: src.project, environment: src.environment, kind: 'postgres', version: src.version, status: 'restoring', running: 0, node: 'node-1', backup: true, origin }
   dbs.push(d)
   setTimeout(() => { origin.status = 'ready'; d.status = 'pending' }, 6000)
   setTimeout(() => { d.status = 'running'; d.running = 1 }, 9000)
-  return { db: nid, restore_id: origin.restore_id, base: origin.base, target_time: b.target_time ?? '0001-01-01T00:00:00Z' }
+  return { addon: nid, restore_id: origin.restore_id, base: origin.base, target_time: b.target_time ?? '0001-01-01T00:00:00Z' }
 }
 
 // Refresh from another database: shop--staging--main is refreshed every
@@ -1710,7 +1710,7 @@ function dbUpdate(id, method, query) {
       d.version = r.to
       delete updateRunning[id]
     }, 10000)
-    return { db: id, running: r }
+    return { addon: id, running: r }
   }
   const u = d.updates
   const sunday = () => { const t = new Date(now); t.setUTCDate(t.getUTCDate() + ((7 - t.getUTCDay()) % 7 || 7)); t.setUTCHours(2, 0, 0, 0); return t.toISOString() }
@@ -1790,7 +1790,7 @@ function dbRefresh(id, method) {
       refreshRuns[id].unshift({ ...r, status: 'succeeded', reason: undefined, masked: r.mask ? (dbs.find((x) => x.id === r.source)?.masking?.length ?? 0) : undefined, finished: new Date(t).toISOString(), seconds: Math.round((t - now) / 1000) })
       delete refreshRunning[id]
     }, 9000)
-    return { db: id, running: r }
+    return { addon: id, running: r }
   }
   const next = d.refresh?.schedule ? (() => { const t = new Date(now); t.setUTCDate(t.getUTCDate() + ((8 - t.getUTCDay()) % 7 || 7)); t.setUTCHours(4, 0, 0, 0); return t.toISOString() })() : undefined
   return { refresh: d.refresh ?? null, next, protected: protectedEnv || undefined, running: refreshRunning[id], runs: refreshRuns[id] }
@@ -1852,7 +1852,7 @@ function dbImport(id, method, body) {
         ? end('failed', 'dumping the source failed: could not connect: connection refused', { log: r.log + '\nerror: could not connect: connection refused' })
         : end('succeeded', undefined, { log: r.log + '\nflotila: loaded', ...(sql ? { tables: [{ name: 'users', source: 210, target: 210 }, { name: 'posts', source: 1893, target: 1893 }, { name: 'comments', source: 7720, target: 7720 }] } : {}) }), backup ? 10000 : 7000),
     ]
-    return { db: id, running: r }
+    return { addon: id, running: r }
   }
   if (method === 'DELETE') {
     const r = importRunning[id]
@@ -1862,7 +1862,7 @@ function dbImport(id, method, body) {
     const run = { ...r, status: 'cancelled', reason: 'cancelled by ' + me.name, finished: new Date(t).toISOString(), seconds: Math.round((t - Date.parse(r.started)) / 1000) }
     importRuns[id].unshift(run)
     delete importRunning[id]
-    return { db: id, run }
+    return { addon: id, run }
   }
   return { supported, kind: d.kind, backups: !!d.backup, running: importRunning[id], runs: importRuns[id] }
 }
@@ -2029,7 +2029,7 @@ function appDetail(id) {
           limits: { max_body: '25MB', read_timeout: '2m' }, cache: { enabled: true, ttl: '10m', exclude: ['/cart/*', '/account/*'] },
           redirects: [{ from: '/blog/*', to: 'https://blog.example.com/{path}', code: 301 }, { from: '/sale', to: '/collections/winter', code: 302 }],
           rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}),
-        ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
+        ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { addon: 'main' }, { addon: 'cache', condition: 'started' }] } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3, alerts: { window: '15m' } }, slo: { window: '28d', availability: 99.95 } } : {}),
         // Client certificates: partners call the API with certificates of two CAs.
         ...(v.port && s.id === 'shop--production--api' ? { client_auth: { mode: 'require', ca: mockClientCA }, geo: { deny: ['BY', 'RU'] } } : {}),
@@ -2369,7 +2369,7 @@ function volumeMock(owner, name, extra) {
 }
 function volumesOfMock(id) {
   const d = dbs.find((x) => x.id === id)
-  if (d) return [volumeMock(id, `${id}-data`, { kind: 'database' }), ...Array.from({ length: d.replicas ?? 0 }, (_, i) => volumeMock(id, `${id}-data-${i + 1}`, { kind: 'database', member: i + 1 }))]
+  if (d) return [volumeMock(id, `${id}-data`, { kind: 'addon' }), ...Array.from({ length: d.replicas ?? 0 }, (_, i) => volumeMock(id, `${id}-data-${i + 1}`, { kind: 'addon', member: i + 1 }))]
   const a = apps.find((x) => x.id === id)
   if (!a) return null
   return a.services.filter((v) => v.name === 'ghost').map((v) => volumeMock(id, `${id}.${v.name === 'web' ? '' : v.name + '.'}content-data`, { kind: 'app', service: v.name, volume: 'content' }))
@@ -3106,7 +3106,7 @@ const dashboards = {
         { id: 'a3', kind: 'check', check: 'storefront', x: 0, y: 4, w: 4, h: 4 },
         { id: 'a4', kind: 'slo', environment: 'production', app: 'web', service: 'web', x: 4, y: 4, w: 4, h: 4 },
         { id: 'a5', kind: 'log_count', search: 'a1b2c3d4e5f6', title: 'Checkout errors', x: 8, y: 4, w: 4, h: 4 },
-        { id: 'a6', kind: 'db_metric', environment: 'production', database: 'main', chart: 'memory', x: 0, y: 8, w: 4, h: 4 },
+        { id: 'a6', kind: 'addon_metric', environment: 'production', addon: 'main', chart: 'memory', x: 0, y: 8, w: 4, h: 4 },
         { id: 'a7', kind: 'custom_metric', environment: 'production', app: 'web', chart: 'c41d9e07', x: 4, y: 8, w: 4, h: 4 },
         { id: 'a8', kind: 'app_metric', environment: 'production', app: 'legacy', chart: 'cpu', x: 8, y: 8, w: 4, h: 4 },
         { id: 'a9', kind: 'usage', environment: 'production', x: 0, y: 12, w: 8, h: 5 },
@@ -3125,7 +3125,7 @@ function dashProblems(project, d) {
   const out = {}
   for (const p of d.panels) {
     if (p.app && !apps.some((a) => a.id === `${project}--${p.environment}--${p.app}`)) out[p.id] = `app ${p.environment}/${p.app} is not in project ${project}`
-    if (p.database && !dbs.some((x) => x.id === `${project}--${p.environment}--${p.database}`)) out[p.id] = `database ${p.environment}/${p.database} is not in project ${project}`
+    if (p.addon && !dbs.some((x) => x.id === `${project}--${p.environment}--${p.addon}`)) out[p.id] = `database ${p.environment}/${p.addon} is not in project ${project}`
     if (p.check && !checksMock.some((c) => c.id === `${project}--${p.check}`)) out[p.id] = `uptime check ${p.check} is not in project ${project}`
   }
   return Object.keys(out).length ? { problems: out } : {}
@@ -3172,7 +3172,7 @@ async function dashboardsMock(method, project, id, panel, url, body) {
       const shape = hh.charts[0].series[0].points
       return { ...out, chart: { key: p.chart, title, unit, series: web.map((v, i) => ({ name: v.name, points: shape.map(([t], j) => [t, Math.max(0, base + amp * Math.sin(t / 5400 + i) + amp * 0.3 * Math.sin(j / 3 + i))]) })) } }
     }
-    case 'db_metric': return one(h('addons', `${project}--${p.environment}--${p.database}`), p.chart)
+    case 'addon_metric': return one(h('addons', `${project}--${p.environment}--${p.addon}`), p.chart)
     case 'node_metric': return one(h('cluster', ''), p.chart)
     case 'custom_metric': {
       const r = customMetrics('GET', `${project}--${p.environment}--${p.app}`, '', url, undefined)
@@ -4088,7 +4088,7 @@ function appTemplateMock(id, b = {}) {
     if (o.udp_port) { notes.push(`service ${sv.name}: udp_port ${o.udp_port} is unique in the cluster: left out`); delete o.udp_port }
     if (o.basic_auth) { notes.push(`service ${sv.name}: basic_auth (password hashes) left out`); delete o.basic_auth }
     delete o.maintenance
-    for (const dep of o.depends_on ?? []) if (renamed[dep.database]) dep.database = renamed[dep.database]
+    for (const dep of o.depends_on ?? []) if (renamed[dep.addon]) dep.addon = renamed[dep.addon]
     return o
   })
   const env = {}
@@ -4456,7 +4456,7 @@ function systemMock(method, p, body) {
         if (po.backups && !d.backup && d.kind !== 'redis') deny.push(`${po.name}: set a backup schedule`)
         if (po.node_pools) for (const pool of mockPools(d.placement)) if (!mockPoolOK(po.node_pools, pool)) deny.push(`${po.name}: runs in node pool ${pool}, allowed: ${po.node_pools.join(', ')}`)
       }
-      add('database', d, deny, [])
+      add('addon', d, deny, [])
     }
     findings.sort((a, b) => (!!b.deny - !!a.deny) || a.id.localeCompare(b.id))
     return { policies: ps.length, findings }
@@ -4511,13 +4511,13 @@ function asCodeMock(body) {
   const cli = (project, names, saved) => `${saved ? `# The whole project as a file:\nflotila export ${project} -o flotila.yaml\n\n` : ''}# Save the flotila.yaml tab as flotila.yaml, then:\n${names.length ? '# the file reads ${NAME} from the environment:\n' + names.map((n) => `export ${n}='${SET}'`).join('\n') + '\n' : ''}flotila plan -f flotila.yaml\nflotila apply -f flotila.yaml\n`
   const split = (s) => s.split('--')
   const proj = (name) => { const pr = projects.find((x) => x.name === name); return { project: name, ...(pr?.description ? { description: pr.description } : {}) } }
-  if (kind === 'app' || kind === 'database') {
+  if (kind === 'app' || kind === 'addon') {
     const saved = !spec
     const rec = (kind === 'app' ? apps : dbs).find((x) => x.id === id)
     if (saved && !rec) fail(404, 'not found')
     const [project, environment, name] = split(id)
     if (!name) fail(422, 'id: <project>--<environment>--<name>')
-    if (kind === 'database') {
+    if (kind === 'addon') {
       spec ??= { kind: rec.kind, version: rec.version, ...(rec.backup ? { backup: rec.backup } : {}), ...(rec.pg_extensions ? { pg_extensions: rec.pg_extensions } : {}) }
       const entry = Object.fromEntries(Object.entries(spec).filter(([k, v]) => !['project', 'environment', 'name', 'insights', 'masking', 'placement'].includes(k) && v !== '' && v != null))
       return { kind, yaml: file({ ...proj(project), environments: { [environment]: { addons: { [name]: entry } } } }), cli: cli(project, [], saved),
@@ -7224,7 +7224,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (a.domains?.length) edges.push({ from: 'edge', to: a.id, kind: 'route', labels: a.domains, service: a.services[0]?.name })
       for (const [db, envName, o] of links[a.id] ?? []) if (ds.some((d) => d.id === db)) edges.push({ from: a.id, to: db, kind: 'link', labels: [envName + (o?.role ? ` as ${o.role}` : '')] })
     }
-    for (const d of ds) nodes.push({ id: d.id, kind: 'database', name: d.name, environment: d.environment, detail: `${d.kind} ${d.version}`, status: d.running ? 'running' : 'stopped' })
+    for (const d of ds) nodes.push({ id: d.id, kind: 'addon', name: d.name, environment: d.environment, detail: `${d.kind} ${d.version}`, status: d.running ? 'running' : 'stopped' })
     const has = (id) => nodes.some((n) => n.id === id)
     const ref = (from, to, label) => has(from) && has(to) && edges.push({ from, to, kind: 'reference', labels: [label] })
     const trace = (from, to, per_minute, error_pct) => {
@@ -7312,7 +7312,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       items.push({ id: a.id, kind: 'app', environment: a.environment, instances: n, reserved: { cpu, memory_mb: mb, apps: 1, addons: 0, volumes: vols, ...(gpus ? { gpus } : {}) }, cost: price(cpu, mb, vols, gpus), running: { cpu: rc, memory_mb: rm }, running_cost: price(rc, rm, vols, gpus) })
     }
     for (const d of dbs.filter((x) => x.project === pr.name)) {
-      items.push({ id: d.id, kind: 'database', environment: d.environment, instances: 1, reserved: { cpu: 500, memory_mb: 512, apps: 0, addons: 1, volumes: 1 }, cost: price(500, 512, 1), running: { cpu: 120, memory_mb: 300 }, running_cost: price(120, 300, 1) })
+      items.push({ id: d.id, kind: 'addon', environment: d.environment, instances: 1, reserved: { cpu: 500, memory_mb: 512, apps: 0, addons: 1, volumes: 1 }, cost: price(500, 512, 1), running: { cpu: 120, memory_mb: 300 }, running_cost: price(120, 300, 1) })
     }
     items.sort((a, b) => (b.cost?.total ?? 0) - (a.cost?.total ?? 0) || a.id.localeCompare(b.id))
     const sumUp = (list) => {
@@ -7358,7 +7358,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     for (const d of dbs.filter(keep)) {
       const n = 1 + (d.replicas ?? 0)
-      rows.push({ kind: 'db', id: d.id, project: d.project, environment: d.environment, name: d.name, db_kind: d.kind, status: d.status ?? 'running',
+      rows.push({ kind: 'addon', id: d.id, project: d.project, environment: d.environment, name: d.name, addon_kind: d.kind, status: d.status ?? 'running',
         running: n, desired: n, cpu: Math.round(n * 500 * (0.05 + 0.4 * wob(d.id, 5))), cpu_reserved: n * 500,
         memory_mb: Math.round(n * 512 * (0.4 + 0.5 * wob(d.id, 9))), memory_reserved_mb: n * 512, restarts: 0 })
     }
@@ -7420,7 +7420,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       const created = []
       for (const d of dbs.filter((x) => x.project === name && x.environment === from)) {
         const id = `${name}--${to}--${d.name}`
-        dbs.push({ ...structuredClone(d), id, environment: to, backup: false, status: 'running' }); created.push({ kind: 'db', id })
+        dbs.push({ ...structuredClone(d), id, environment: to, backup: false, status: 'running' }); created.push({ kind: 'addon', id })
       }
       for (const a of apps.filter((x) => x.project === name && x.environment === from)) {
         const id = `${name}--${to}--${a.name}`
@@ -7444,7 +7444,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
         pr.ephemeral ??= {}
         pr.ephemeral[to] = out.ephemeral = { from, created_by: 'peter', created: new Date().toISOString(), expires: new Date(Date.now() + mockTTL(ttl)).toISOString(), status: 'active' }
       }
-      if (body.data === 'previews') out.data = Object.fromEntries((pr.previews?.data ?? []).filter((d) => d.mode !== 'empty').map((d) => [d.db, 'waiting']))
+      if (body.data === 'previews') out.data = Object.fromEntries((pr.previews?.data ?? []).filter((d) => d.mode !== 'empty').map((d) => [d.addon, 'waiting']))
       return out
     }
     if (method === 'PATCH') {
@@ -7460,7 +7460,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (pr.previews?.from === env) fail(409, `previews are copied from ${env}; change that first`)
       const deleted = []
       for (const a of apps.filter((x) => x.project === name && x.environment === env)) { apps.splice(apps.indexOf(a), 1); delete defs[a.id]; delete links[a.id]; deleted.push({ kind: 'app', id: a.id }) }
-      for (const d of dbs.filter((x) => x.project === name && x.environment === env)) { dbs.splice(dbs.indexOf(d), 1); deleted.push({ kind: 'db', id: d.id }) }
+      for (const d of dbs.filter((x) => x.project === name && x.environment === env)) { dbs.splice(dbs.indexOf(d), 1); deleted.push({ kind: 'addon', id: d.id }) }
       pr.environments = pr.environments.filter((e) => e !== env)
       if (pr.ephemeral) delete pr.ephemeral[env]
       return { environment: env, deleted }
@@ -7550,9 +7550,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (pj && i >= 0 && (pj.trash_days ?? 7) > 0 && url.searchParams.get('purge') !== 'true') { // to the trash
       const [x] = list.splice(i, 1)
       const days = pj.trash_days ?? 7
-      ;(trashStore[pj.name] ??= []).unshift({ id, kind: m[1] === 'apps' ? 'app' : 'db', project: pj.name, environment: x.environment, name: x.name,
+      ;(trashStore[pj.name] ??= []).unshift({ id, kind: m[1] === 'apps' ? 'app' : 'addon', project: pj.name, environment: x.environment, name: x.name,
         deleted_by: me.name, deleted: new Date().toISOString(), expires: new Date(Date.now() + days * 864e5).toISOString(), status: 'trashed',
-        purge_data: url.searchParams.get('purge_data') === 'true', ...(m[1] === 'apps' ? { image: x.image, domains: x.domains } : { db_kind: x.kind, version: x.version }), _rec: x })
+        purge_data: url.searchParams.get('purge_data') === 'true', ...(m[1] === 'apps' ? { image: x.image, domains: x.domains } : { addon_kind: x.kind, version: x.version }), _rec: x })
       return null
     }
     list.splice(list.findIndex((x) => x.id === id), 1)
@@ -7589,7 +7589,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       const mt = v.autoscale.metric
       if (!mt) return undefined
       const per = !!mt.queue || ['rate', 'sum'].includes(mt.query?.func)
-      const describe = mt.queue ? `queue ${mt.queue.name} in ${mt.queue.database}` : `${mt.query.func} of ${mt.query.metric}`
+      const describe = mt.queue ? `queue ${mt.queue.name} in ${mt.queue.addon}` : `${mt.query.func} of ${mt.query.metric}`
       const query = mt.queue ? `(max(flotila_autoscale_queue_depth{flotila_app="${a.id}",flotila_service="${v.name}"})) / clamp_min(count(nomad_client_allocs_memory_usage{namespace="default",job="${a.id}",task_group="${v.name}",task="app"}), 1)` : `${mt.query.func} (${mt.query.func}_over_time(${mt.query.metric}{flotila_app="${a.id}"}[120s]))`
       if (a.paused) return { kind: mt.queue ? 'queue' : 'query', describe, target: mt.target, per_instance: per || undefined, query, error: 'no data yet: the metric has no series for this app in the window' }
       const total = 380 + Math.round(Math.random() * 40), value = per ? total / Math.max(v.running || 1, 1) : 12.5
@@ -7740,7 +7740,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const newPw = () => Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
     if (method === 'GET' && !m[2]) {
       const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role })))
-      return { db: id, kind: d?.kind, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users: [...users, ...structuredClone(manual)].sort((x, y) => x.user.localeCompare(y.user)) }
+      return { addon: id, kind: d?.kind, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users: [...users, ...structuredClone(manual)].sort((x, y) => x.user.localeCompare(y.user)) }
     }
     if (me.role !== 'admin') fail(403, 'needs the project\'s admin')
     const u = manual.find((x) => x.user === decodeURIComponent(m[2] ?? ''))
@@ -7755,7 +7755,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (!/^[a-z][a-z0-9_]{0,30}$/.test(name)) fail(422, 'user: a lowercase letter, then lowercase letters, digits or _ (at most 31)')
     if (/^(flotila_|tmp_|pg_)/.test(name) || ['app', 'root', 'postgres'].includes(name)) fail(422, `user: ${name} is reserved`)
     if (manual.some((x) => x.user === name)) fail(409, `the database has a user ${name} already`)
-    const nu = { app: '', user: name, role: body?.role || 'readonly', schema: body?.schema || undefined, manual: true, rotate_with_db: body?.rotate_with_db || undefined, by: me.name, created: new Date().toISOString() }
+    const nu = { app: '', user: name, role: body?.role || 'readonly', schema: body?.schema || undefined, manual: true, rotate_with_addon: body?.rotate_with_addon || undefined, by: me.name, created: new Date().toISOString() }
     manual.push(nu)
     const pw = newPw()
     return { user: structuredClone(nu), password: pw, connection: conn(name, pw) }
@@ -7849,7 +7849,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/masking\/check$/))) {
     const known = { users: ['email', 'name', 'phone', 'password_hash'], orders: ['address', 'note'], audit_log: [] }
-    return { db: decodeURIComponent(m[1]), checks: (body?.masking ?? []).map((r) => {
+    return { addon: decodeURIComponent(m[1]), checks: (body?.masking ?? []).map((r) => {
       const cols = known[r.table]
       if (!cols) return { ...r, warning: `relation "${r.table}" does not exist` }
       if (r.rule !== 'truncate' && !cols.includes(r.column)) return { ...r, warning: `column "${r.column}" does not exist` }
@@ -7860,14 +7860,14 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const id = decodeURIComponent(m[1])
     if (!id.startsWith('shop--pr-412--')) return {}
     const started = new Date(Date.now() - 3 * 3600e3)
-    return { db: id, source: id.replace('pr-412', 'staging'), mode: 'volumes', status: 'done', started: started.toISOString(),
+    return { addon: id, source: id.replace('pr-412', 'staging'), mode: 'volumes', status: 'done', started: started.toISOString(),
       finished: new Date(started.getTime() + 95e3).toISOString(), filled: ['web'], skipped: ['worker: skipped'], size: 734003200 }
   }
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/preview-data$/))) {
     const id = decodeURIComponent(m[1])
     if (id !== 'shop--pr-412--main') return {}
     const started = new Date(Date.now() - 3 * 3600e3)
-    return { db: id, source: 'shop--staging--main', mode: 'backup', status: 'done', masked: 3, started: started.toISOString(),
+    return { addon: id, source: 'shop--staging--main', mode: 'backup', status: 'done', masked: 3, started: started.toISOString(),
       finished: new Date(started.getTime() + 140e3).toISOString(), snapshot: '4f1c2a9e', snapshot_time: new Date(Date.now() - 9 * 3600e3).toISOString() }
   }
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/(rotation|rotate)$/))) return rotation(decodeURIComponent(m[1]), method)
@@ -7875,7 +7875,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     if (!d?.origin) return {}
     const o = d.origin
-    return { origin: structuredClone(o), logs: `── restore stdout\nflotila: restoring ${o.db} (base backup ${o.base.slice(0, 8)}, WAL up to ${o.time || 'the end of the archived WAL'}) into ${d.id}\n` +
+    return { origin: structuredClone(o), logs: `── restore stdout\nflotila: restoring ${o.addon} (base backup ${o.base.slice(0, 8)}, WAL up to ${o.time || 'the end of the archived WAL'}) into ${d.id}\n` +
       (o.status === 'ready' ? `restoring <Snapshot ${o.base.slice(0, 8)}> to /pgdata/flotila-wal/in\nflotila: 214 WAL files, 1.4G restored; Postgres replays to ${o.time || 'the end of the archived WAL'} on its first start\n` : '') }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/switch$/))) {
@@ -7900,7 +7900,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const upgrade = { from: id, from_version: d.version, run_id: Date.now().toString(36), status: d.backup ? 'backing_up' : 'starting', backup: d.backup ? `flotila-backup-${id}` : undefined,
       switch: !!body.switch || undefined, created: new Date().toISOString(), by: 'admin', _t0: Date.now() }
     dbs.push({ id: nid, name: body.name, kind: d.kind, version: body.version, status: 'running', running: 1, node: 'node-1', backup: d.backup, project: d.project, environment: d.environment, upgrade })
-    return { db: nid, upgrade: structuredClone(upgrade) }
+    return { addon: nid, upgrade: structuredClone(upgrade) }
   }
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/health$/))) return mockDbHealth(decodeURIComponent(m[1]))
@@ -9264,7 +9264,7 @@ const trashStore = {
     { id: 'shop--staging--search', kind: 'app', project: 'shop', environment: 'staging', name: 'search', image: 'getmeili/meilisearch:v1.11', domains: ['search.staging.shop.example.com'],
       deleted_by: 'marek', deleted: hoursAgo(20), expires: new Date(Date.now() + (7 * 24 - 20) * 36e5).toISOString(), status: 'trashed',
       _rec: { id: 'shop--staging--search', name: 'search', project: 'shop', environment: 'staging', image: 'getmeili/meilisearch:v1.11', domains: ['search.staging.shop.example.com'], status: 'running', services: [svc('web', 7700, 1, 1)] } },
-    { id: 'shop--staging--cache2', kind: 'db', project: 'shop', environment: 'staging', name: 'cache2', db_kind: 'redis', version: '7.4',
+    { id: 'shop--staging--cache2', kind: 'addon', project: 'shop', environment: 'staging', name: 'cache2', addon_kind: 'redis', version: '7.4',
       deleted_by: 'peter', deleted: hoursAgo(150), expires: new Date(Date.now() + 18 * 36e5).toISOString(), status: 'trashed', purge_data: true },
   ],
 }
@@ -9280,7 +9280,7 @@ function trashMock(method, project, id, restore, url) {
   if (restore) {
     if (e.kind === 'app' && e.domains?.some((d) => apps.some((a) => a.domains?.includes(d)))) fail(409, `${e.domains[0]} is used by another app`)
     if (e.kind === 'app') apps.push(e._rec ?? { id: e.id, name: e.name, project, environment: e.environment, image: e.image, domains: e.domains ?? [], status: 'deploying', services: [svc('web', 8080, 1, 0)] })
-    else dbs.push(e._rec ?? { id: e.id, name: e.name, project, environment: e.environment, kind: e.db_kind, version: e.version, status: 'running' })
+    else dbs.push(e._rec ?? { id: e.id, name: e.name, project, environment: e.environment, kind: e.addon_kind, version: e.version, status: 'running' })
     list.splice(i, 1)
     return { id: e.id, kind: e.kind, restored: true }
   }
@@ -9318,9 +9318,9 @@ function archiveMock(method, project, verb, body) {
       if (status !== 'running') { d._archivedStatus = d.status; d.status = 'missing'; d.running = 0 }
       return { id: d.id, status, since: at }
     })
-    pj.archived = { at, by: me.name, ...(body?.reason ? { reason: body.reason } : {}), ...(body?.keep_backups ? { keep_backups: true } : {}), apps: paused, databases }
+    pj.archived = { at, by: me.name, ...(body?.reason ? { reason: body.reason } : {}), ...(body?.keep_backups ? { keep_backups: true } : {}), apps: paused, addons: databases }
     // The final backups end a moment later.
-    setTimeout(() => { for (const d of pj.archived?.databases ?? []) if (d.status === 'backing_up') Object.assign(d, { status: 'stopped', since: new Date().toISOString() }) }, 4000)
+    setTimeout(() => { for (const d of pj.archived?.addons ?? []) if (d.status === 'backing_up') Object.assign(d, { status: 'stopped', since: new Date().toISOString() }) }, 4000)
     return { project, archived: structuredClone(pj.archived) }
   }
   if (!pj.archived) fail(409, 'the project is not archived')
@@ -9350,7 +9350,7 @@ const approvals = [
     summary: 'change app shop/production/worker', fields: ['services'], method: 'PATCH', path: '/api/apps/shop--production--worker',
     requested_by: 'dana', via: 'token', requested: hoursAgo(26), status: 'approved', decided_by: 'admin', decided: hoursAgo(25), comment: 'after the sale', approvers: 'release',
     required: 2, approvals: [{ user: 'jana', at: hoursAgo(25.5) }, { user: 'admin', at: hoursAgo(25), comment: 'after the sale' }] },
-  { id: 'ap-c4a1f93e07b2', project: 'shop', environment: 'production', kind: 'database', target: 'shop--production--db', action: 'update',
+  { id: 'ap-c4a1f93e07b2', project: 'shop', environment: 'production', kind: 'addon', target: 'shop--production--db', action: 'update',
     summary: 'update database shop/production/db', fields: ['memory_mb'], method: 'PUT', path: '/api/addons/shop--production--db',
     requested_by: 'marek', via: 'session', requested: hoursAgo(50), status: 'rejected', decided_by: 'admin', decided: hoursAgo(49), comment: 'needs a maintenance window', approvers: 'release' },
 ]
@@ -9637,7 +9637,7 @@ function costReportMock(pr, month, generated) {
       reserved: cost(cpu, mb, vols, share), used: cost(cpu * 0.35, mb * 0.6, vols, share), used_cpu: Math.round(cpu * 0.35), used_memory_mb: Math.round(mb * 0.6) })
   }
   for (const d of dbs.filter((x) => x.project === pr.name)) {
-    items.push({ id: d.id, kind: 'database', environment: d.environment, instances: 1, cpu: 500, memory_mb: 512, volumes: 1,
+    items.push({ id: d.id, kind: 'addon', environment: d.environment, instances: 1, cpu: 500, memory_mb: 512, volumes: 1,
       reserved: cost(500, 512, 1, share), used: cost(120, 300, 1, share), used_cpu: 120, used_memory_mb: 300 })
   }
   items.sort((a, b) => b.reserved.total - a.reserved.total || a.id.localeCompare(b.id))
@@ -9699,7 +9699,7 @@ const notesMockState = {
 }
 function noteView(id) {
   const n = notesMockState[id]
-  const kind = dbs.some((d) => d.id === id) ? 'database' : 'app'
+  const kind = dbs.some((d) => d.id === id) ? 'addon' : 'app'
   if (!n) return { kind, id, text: '', version: 0, history: [] }
   return { kind, id, text: n.text, version: n.version, by: n.by, updated: n.updated,
     history: n.versions.map(({ text, ...v }) => ({ ...v, bytes: text.length })) }
@@ -9743,7 +9743,7 @@ function mockSearch(q, limit) {
   }
   const best = (...keys) => Math.max(0, ...keys.map(rank))
   const names = ['', 'substring', 'word', 'prefix', 'exact']
-  const types = ['app', 'database', 'project', 'environment', 'service', 'domain', 'status_page', 'check', 'note', 'team', 'user']
+  const types = ['app', 'addon', 'project', 'environment', 'service', 'domain', 'status_page', 'check', 'note', 'team', 'user']
   const by = {}
   const add = (r, x) => { if (r > 0) (by[x.type] ??= []).push({ ...x, match: names[r], rank: r }) }
   const where = (p, e) => `${p} / ${e}`
@@ -9761,7 +9761,7 @@ function mockSearch(q, limit) {
     for (const d of new Set(a.domains)) add(rank(d), { type: 'domain', id: d, title: d, subtitle: `${a.name} · ${where(a.project, a.environment)}`, url: u, ...ctx })
   }
   for (const d of dbs)
-    add(best(d.name, paths ? `${d.project}/${d.environment}/${d.name}` : ''), { type: 'database', id: d.id, title: d.name, subtitle: `${d.kind} · ${where(d.project, d.environment)}`, url: `#/addons/${enc(d.id)}`, project: d.project, environment: d.environment })
+    add(best(d.name, paths ? `${d.project}/${d.environment}/${d.name}` : ''), { type: 'addon', id: d.id, title: d.name, subtitle: `${d.kind} · ${where(d.project, d.environment)}`, url: `#/addons/${enc(d.id)}`, project: d.project, environment: d.environment })
   for (const p of statusPagesMock)
     add(best(p.name, p.title, p.domain), { type: 'status_page', id: p.name, title: p.title || p.name, subtitle: `status page · ${p.project}`, url: `#/uptime/pages/${enc(p.name)}`, project: p.project })
   for (const [id, n] of Object.entries(notesMockState)) {
@@ -10121,7 +10121,7 @@ function prefsMock(method, body) {
       const seen = new Set()
       const next = []
       for (const [i, pin] of body.pins.entries()) {
-        if (!['app', 'database', 'project', 'environment', 'dashboard', 'log_search'].includes(pin.type)) fail(422, `pin ${i + 1}: type "${pin.type}"`)
+        if (!['app', 'addon', 'project', 'environment', 'dashboard', 'log_search'].includes(pin.type)) fail(422, `pin ${i + 1}: type "${pin.type}"`)
         const k = pin.type + '/' + pin.id
         if (seen.has(k)) continue
         seen.add(k)
@@ -10183,7 +10183,7 @@ function deleteImpactMock(kind, id, env, url) {
   if (kind === 'apps' || kind === 'addons') {
     const pj = projects.find((x) => x.name === id.split('--')[0])
     const days = purge || !pj ? 0 : (pj.trash_days ?? 7)
-    Object.assign(out, { kind: kind === 'apps' ? 'app' : 'database', id })
+    Object.assign(out, { kind: kind === 'apps' ? 'app' : 'addon', id })
     if (kind === 'apps') {
       const a = apps.find((x) => x.id === id) ?? fail(404, `no app ${id}`)
       for (const f of apps.filter((x) => x.from_app === id)) out.dependents.push({ kind: 'app', id: f.id, detail: "deploys this app's builds (source.from_app): it becomes an image app on its current image" })
@@ -10199,12 +10199,12 @@ function deleteImpactMock(kind, id, env, url) {
       const linked = Object.entries(links).filter(([, l]) => l.some(([db]) => db === id)).map(([a]) => a)
       for (const a of linked) out.dependents.push({ kind: 'app', id: a, detail: `uses it (a link or a \${{${d.name}.…}} reference)` })
       if (linked.length) out.refused = `database is linked to: ${linked.join(', ')} (unlink it first)`
-      fates('database', [`${id}-data`], days)
+      fates('addon', [`${id}-data`], days)
       out.cost = { monthly: 6.4, currency: 'EUR' }
     }
   } else if (env) {
     const pr = projects.find((x) => x.name === id) ?? fail(404, 'no such project')
-    Object.assign(out, { kind: 'environment', id: `${id}--${env}`, contents: contentsOf(id, env).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'database', id: x })) })
+    Object.assign(out, { kind: 'environment', id: `${id}--${env}`, contents: contentsOf(id, env).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'addon', id: x })) })
     if (pr.environments.length < 2) out.refused = 'the last environment cannot be removed; delete the project'
     const napps = out.contents.filter((x) => x.kind === 'app').length
     out.destroyed.push(`${napps} app(s) and ${out.contents.length - napps} database(s), past the trash: there is no undo`, "the environment's env groups, trash entries and schedules")
@@ -10213,7 +10213,7 @@ function deleteImpactMock(kind, id, env, url) {
   } else {
     projects.find((x) => x.name === id) ?? fail(404, 'no such project')
     const pr = projects.find((x) => x.name === id)
-    Object.assign(out, { kind: 'project', id, contents: pr.environments.flatMap((e) => contentsOf(id, e)).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'database', id: x })) })
+    Object.assign(out, { kind: 'project', id, contents: pr.environments.flatMap((e) => contentsOf(id, e)).map((x) => ({ kind: apps.some((a) => a.id === x) ? 'app' : 'addon', id: x })) })
     if (out.contents.length) out.refused = `project is not empty: ${out.contents.length} app(s) and database(s) (delete its environments or them first)`
     out.destroyed.push("the project's settings, environments, env groups and trash", 'its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges')
   }

@@ -210,7 +210,7 @@ func (s *Server) postDBUpdate(w http.ResponseWriter, r *http.Request) {
 	slog.Info("db update queued", "db", d.ID, "from", run.From, "to", run.To, "by", run.By)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"db": d.ID, "running": run})
+	json.NewEncoder(w).Encode(map[string]any{"addon": d.ID, "running": run})
 }
 
 func newUpdateRun(d *app.Database, to, by string, now time.Time) *store.UpdateRun {

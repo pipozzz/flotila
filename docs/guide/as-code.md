@@ -93,7 +93,7 @@ environments:
   (0-90, default 14, 0: no `app_idle` events or digest section; left out:
   kept; admins only).
 - `quota` is the project's [quota](/guide/concepts#quotas-and-usage)
-  (`cpu`, `memory_mb`, `apps`, `databases`, `volumes`, `volume_gb`; left
+  (`cpu`, `memory_mb`, `apps`, `addons`, `volumes`, `volume_gb`; left
   out: kept; `{}` removes it; only a global admin changes it).
 - `notes` on an app or a database is its [note](/guide/ui#notes)
   (Markdown, up to 32 KiB; left out or `null`: kept; `""` clears it).
@@ -316,7 +316,7 @@ or by another Terraform state) without managing it:
 | Data source | Arguments | Gives |
 |---|---|---|
 | `flotila_project` | `name` | `environments`, `protected_environments`, apps and databases per environment |
-| `flotila_environment` | `project`, `name` | names of its `apps` and `databases`, `protected`, `frozen`, `expires` (ephemeral environments) |
+| `flotila_environment` | `project`, `name` | names of its `apps` and `addons`, `protected`, `frozen`, `expires` (ephemeral environments) |
 | `flotila_app` | `id`, or `project` + `environment` + `name` | `image`, `git_repo`, `domains`, `services`, `status`, `version`, `env_keys` (names only, never values), `labels` |
 | `flotila_apps` | `project`, optional `environment` | `ids` and `apps` (id, name, environment, image, domains, status, count, running) |
 | `flotila_addon` | `id`, or `project` + `environment` + `name` | `kind`, `version`, `status`, `linked_apps`; `host`, `port` and the sensitive `url` |
@@ -341,7 +341,7 @@ output "db_url" {
 
 `flotila_addon` reads `host`, `port` and `url` through
 `GET /api/addons/{id}/credentials`, so only a token that may read the
-database's credentials gets them: deployer in the project, and the `db`
+database's credentials gets them: deployer in the project, and the `addons`
 scope for a token limited to [scopes](/guide/sign-in#token-scopes).
 With any other token they are null and the read warns; `credentials = false`
 skips them (and keeps the password out of the Terraform state). The address

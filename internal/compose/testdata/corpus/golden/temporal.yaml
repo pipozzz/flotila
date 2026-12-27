@@ -39,8 +39,8 @@ environments:
         image: temporalio/auto-setup:${TEMPORAL_VERSION}
         services:
           - depends_on:
-              - condition: started
-                database: postgresql
+              - addon: postgresql
+                condition: started
             name: web
             port: 7233
             volumes:

@@ -60,7 +60,7 @@ type CostRecord struct {
 // from a sample: nothing added). Short keys: a record has one per app.
 type CostRecordItem struct {
 	ID        string   `json:"id"`
-	Kind      string   `json:"k"` // app | database
+	Kind      string   `json:"k"` // app | addon
 	Env       string   `json:"e"`
 	Instances float64  `json:"n"`
 	CPU       float64  `json:"c"` // MHz reserved
@@ -89,6 +89,9 @@ func (s *Store) GetCostRecord(project, month string) (*CostRecord, error) {
 	r := &CostRecord{}
 	if err := json.Unmarshal([]byte(v.Items["report"]), r); err != nil {
 		return nil, err
+	}
+	for i := range r.Items {
+		r.Items[i].Kind = app.AddonKind(r.Items[i].Kind)
 	}
 	return r, nil
 }

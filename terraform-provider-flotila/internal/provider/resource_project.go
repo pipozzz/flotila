@@ -38,7 +38,7 @@ type previewsModel struct {
 }
 
 type previewDataModel struct {
-	DB      types.String `tfsdk:"db"`
+	DB      types.String `tfsdk:"addon"`
 	Mode    types.String `tfsdk:"mode"`
 	MaxAge  types.String `tfsdk:"max_age"`
 	App     types.String `tfsdk:"app"`
@@ -47,7 +47,7 @@ type previewDataModel struct {
 }
 
 type apiPreviewData struct {
-	DB      string   `json:"db,omitempty"`
+	DB      string   `json:"addon,omitempty"`
 	Mode    string   `json:"mode"`
 	MaxAge  string   `json:"max_age,omitempty"`
 	App     string   `json:"app,omitempty"`
@@ -420,7 +420,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max_branches": schema.Int64Attribute{Optional: true, Computed: true, Description: "Branch previews at most (default 5 when branches is set)."},
 					"data": schema.ListNestedAttribute{Optional: true, Description: "What a preview's databases (and apps' volumes) start with; without an entry they start empty.",
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-							"db":            schema.StringAttribute{Optional: true, Description: "The database's name in the source environment (not for mode volumes)."},
+							"addon":         schema.StringAttribute{Optional: true, Description: "The add-on's name in the source environment (not for mode volumes)."},
 							"mode":          schema.StringAttribute{Required: true, Description: "empty, backup (the source's newest backup restored), seed (command run by app) or volumes (app's newest volume backups restored into its copy's volumes before its services start)."},
 							"max_age":       schema.StringAttribute{Optional: true, Description: "backup, volumes: the newest backup is at most this old, e.g. 36h or 7d (default 7d)."},
 							"app":           schema.StringAttribute{Optional: true, Description: "seed: the app (name) whose preview copy runs the command; volumes: the app whose volumes are copied."},

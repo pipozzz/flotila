@@ -19,7 +19,7 @@ const dbHealthPrefix = "flotila/db-health/"
 
 // DBHealth is one database's latest measurement.
 type DBHealth struct {
-	DB   string `json:"db"`
+	DB   string `json:"addon"`
 	Kind string `json:"kind"`
 	// Checked is the last try, Measured the last success; Error is the
 	// last try's error (the values stay those of Measured).

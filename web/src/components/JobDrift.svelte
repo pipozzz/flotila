@@ -15,7 +15,7 @@
   const load = () => api.jobDrift().then((d) => { data = d; error = '' }).catch((e) => (error = e))
   $effect(() => { load() })
 
-  const kinds = { app: 'app', cron: 'cron entry', db: 'database', platform: 'platform job' }
+  const kinds = { app: 'app', cron: 'cron entry', addon: 'database', platform: 'platform job' }
 
   async function restore(j) {
     if (!confirm(`Register flotila's version of ${j.job} again? The change made outside flotila is replaced${j.kind === 'app' ? ' and the app is deployed' : ''}.`)) return

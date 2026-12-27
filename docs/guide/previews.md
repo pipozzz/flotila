@@ -88,8 +88,8 @@ source environment, by name, something to start with:
 ```json
 "previews": {"from": "staging", "domain": "preview.example.com",
   "data": [
-    {"db": "main", "mode": "backup", "max_age": "2d"},
-    {"db": "events", "mode": "seed", "app": "api", "command": ["npm", "run", "seed"]}
+    {"addon": "main", "mode": "backup", "max_age": "2d"},
+    {"addon": "events", "mode": "seed", "app": "api", "command": ["npm", "run", "seed"]}
   ]}
 ```
 

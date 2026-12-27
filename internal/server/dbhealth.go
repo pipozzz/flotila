@@ -404,7 +404,7 @@ func alertsAbout(st *store.NotifyState, id string, kinds func(string) bool) []db
 }
 
 // getDBHealth: GET /api/addons/{name}/health. The statement of the longest
-// transaction only for the project's deployers with the db scope (like
+// transaction only for the project's deployers with the addons scope (like
 // the insights).
 func (s *Server) getDBHealth(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))

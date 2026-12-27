@@ -21,7 +21,7 @@ const RefreshKeep = 20
 
 // DBRefresh is one database's refresh record.
 type DBRefresh struct {
-	DB      string       `json:"db"`
+	DB      string       `json:"addon"`
 	Running *RefreshRun  `json:"running,omitempty"`
 	Runs    []RefreshRun `json:"runs,omitempty"` // finished, newest first
 	// Schedule is the schedule LastScheduled belongs to (a changed one

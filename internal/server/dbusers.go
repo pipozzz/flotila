@@ -42,7 +42,7 @@ type roleLink struct {
 	Role         string     `json:"role"`
 	Schema       string     `json:"schema,omitempty"` // postgres; "" = public
 	Manual       bool       `json:"manual,omitempty"`
-	RotateWithDB bool       `json:"rotate_with_db,omitempty"`
+	RotateWithDB bool       `json:"rotate_with_addon,omitempty"`
 	By           string     `json:"by,omitempty"`
 	Created      *time.Time `json:"created,omitempty"`
 	Rotated      *time.Time `json:"rotated,omitempty"`
@@ -379,7 +379,7 @@ func (s *Server) rotateLinkUsers(ctx context.Context, d *app.Database) error {
 	for _, l := range links {
 		next[l.User] = store.NewPassword()
 	}
-	// Users made by hand only when they asked for it (rotate_with_db).
+	// Users made by hand only when they asked for it (rotate_with_addon).
 	now := time.Now().UTC()
 	for _, m := range manualUsers(users) {
 		if m.RotateWithDB {
@@ -492,7 +492,7 @@ func (s *Server) getDBUsers(w http.ResponseWriter, r *http.Request) {
 	if links == nil {
 		links = []roleLink{}
 	}
-	writeJSON(w, map[string]any{"db": d.ID, "kind": d.Kind, "supported": slices.Contains(app.LinkRoleKinds, d.Kind), "shared_user": app.DBUser, "users": links})
+	writeJSON(w, map[string]any{"addon": d.ID, "kind": d.Kind, "supported": slices.Contains(app.LinkRoleKinds, d.Kind), "shared_user": app.DBUser, "users": links})
 }
 
 // logLinkUsers logs a failed best-effort sync (an app deleted).

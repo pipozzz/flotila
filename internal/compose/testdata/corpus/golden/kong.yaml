@@ -104,15 +104,15 @@ environments:
               - migrations
               - bootstrap
             depends_on:
-              - condition: started
-                database: db
+              - addon: db
+                condition: started
             name: kong-migrations
           - command:
               - sh
               - -c
               - kong migrations up && kong migrations finish
             depends_on:
-              - condition: started
-                database: db
+              - addon: db
+                condition: started
             name: kong-migrations-up
 project: kong

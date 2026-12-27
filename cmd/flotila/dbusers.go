@@ -52,7 +52,7 @@ func cmdDBUsers(args []string) error {
 		Role         string `json:"role"`
 		Schema       string `json:"schema"`
 		Manual       bool   `json:"manual"`
-		RotateWithDB bool   `json:"rotate_with_db"`
+		RotateWithDB bool   `json:"rotate_with_addon"`
 		By           string `json:"by"`
 	}
 	var made struct {
@@ -96,7 +96,7 @@ func cmdDBUsers(args []string) error {
 		}
 		return tw.Flush()
 	case "create":
-		body := map[string]any{"user": pos[1], "role": *role, "rotate_with_db": *withDB}
+		body := map[string]any{"user": pos[1], "role": *role, "rotate_with_addon": *withDB}
 		if *schema != "" {
 			body["schema"] = *schema
 		}

@@ -5,7 +5,7 @@
   import Icon from './Icon.svelte'
   let { metric, now = null, loaded = false } = $props()
   const fmt = (v) => (v == null ? '–' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : (+v.toPrecision(3)).toString())
-  const what = $derived(metric.queue ? `queue ${metric.queue.name} in ${metric.queue.database}` : now?.describe ?? `${metric.query?.func} of ${metric.query?.metric}`)
+  const what = $derived(metric.queue ? `queue ${metric.queue.name} in ${metric.queue.addon}` : now?.describe ?? `${metric.query?.func} of ${metric.query?.metric}`)
   const state = $derived(now?.value == null ? 'none' : now.value > metric.target * 1.1 ? 'above' : now.value < metric.target * 0.9 ? 'below' : 'near')
 </script>
 

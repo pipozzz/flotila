@@ -27,11 +27,11 @@ func newDatabaseUserResource() resource.Resource { return &databaseUserResource{
 
 type databaseUserModel struct {
 	ID           types.String `tfsdk:"id"`
-	Database     types.String `tfsdk:"database"`
+	Database     types.String `tfsdk:"addon"`
 	Name         types.String `tfsdk:"name"`
 	Role         types.String `tfsdk:"role"`
 	Schema       types.String `tfsdk:"schema"`
-	RotateWithDB types.Bool   `tfsdk:"rotate_with_db"`
+	RotateWithDB types.Bool   `tfsdk:"rotate_with_addon"`
 	RotateWhen   types.String `tfsdk:"rotate_when"`
 	Password     types.String `tfsdk:"password"`
 	URL          types.String `tfsdk:"url"`
@@ -42,7 +42,7 @@ type apiDatabaseUser struct {
 	Role         string `json:"role"`
 	Schema       string `json:"schema"`
 	Manual       bool   `json:"manual"`
-	RotateWithDB bool   `json:"rotate_with_db"`
+	RotateWithDB bool   `json:"rotate_with_addon"`
 }
 
 type apiDatabaseUserSecret struct {
@@ -61,14 +61,14 @@ func (r *databaseUserResource) Schema(_ context.Context, _ resource.SchemaReques
 	resp.Schema = schema.Schema{
 		Description: "A database user made by hand on a postgres, mysql or mariadb database, for a tool or a person that is not an app of the cluster (apps get theirs from a link's role). Its rights are a link role's: readonly, readwrite or owner (one owner per database), granted again on every sync so new tables are covered. Needs the admin role in the database's project. The password is known only at creation and rotation: an imported user has none until rotate_when changes. Deleting drops the user and ends its sessions.",
 		Attributes: map[string]schema.Attribute{
-			"id":       schema.StringAttribute{Computed: true, PlanModifiers: keep, Description: "database/name"},
-			"database": schema.StringAttribute{Required: true, PlanModifiers: replace, Description: "The database's ID (project--environment--name)."},
-			"name":     schema.StringAttribute{Required: true, PlanModifiers: replace, Description: "The user's name: a lowercase letter, then lowercase letters, digits or _ (at most 31). Not app, root, postgres, flotila_*, tmp_*, pg_* or a link user's u_<app>_<hash>."},
+			"id":    schema.StringAttribute{Computed: true, PlanModifiers: keep, Description: "addon/name"},
+			"addon": schema.StringAttribute{Required: true, PlanModifiers: replace, Description: "The add-on's ID (project--environment--name)."},
+			"name":  schema.StringAttribute{Required: true, PlanModifiers: replace, Description: "The user's name: a lowercase letter, then lowercase letters, digits or _ (at most 31). Not app, root, postgres, flotila_*, tmp_*, pg_* or a link user's u_<app>_<hash>."},
 			"role": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("readonly"), PlanModifiers: replace,
 				Description: "readonly (SELECT), readwrite (rows) or owner (the schema; one per database, links included). Default readonly."},
 			"schema": schema.StringAttribute{Optional: true, PlanModifiers: replace,
 				Description: "Postgres: limit the user to this schema (made when missing, owned by the shared user). Default public; not with owner."},
-			"rotate_with_db": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+			"rotate_with_addon": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.RequiresReplace()},
 				Description:   "The database's password rotation gives this user a new password too (the state then holds a stale one until rotate_when changes)."},
 			"rotate_when": schema.StringAttribute{Optional: true,
@@ -88,7 +88,7 @@ func dbUsersPath(db string) string { return "/api/addons/" + url.PathEscape(db) 
 func (r *databaseUserResource) read(ctx context.Context, m *databaseUserModel) error {
 	db, name, ok := strings.Cut(m.ID.ValueString(), "/")
 	if !ok {
-		return fmt.Errorf("database user ID %q: want database/name", m.ID.ValueString())
+		return fmt.Errorf("database user ID %q: want addon/name", m.ID.ValueString())
 	}
 	var out struct {
 		Users []apiDatabaseUser `json:"users"`
@@ -120,7 +120,7 @@ func (r *databaseUserResource) Create(ctx context.Context, req resource.CreateRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	body := map[string]any{"user": m.Name.ValueString(), "role": m.Role.ValueString(), "rotate_with_db": m.RotateWithDB.ValueBool()}
+	body := map[string]any{"user": m.Name.ValueString(), "role": m.Role.ValueString(), "rotate_with_addon": m.RotateWithDB.ValueBool()}
 	if s := m.Schema.ValueString(); s != "" {
 		body["schema"] = s
 	}

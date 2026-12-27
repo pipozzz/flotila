@@ -34,7 +34,7 @@ func dashboardPath(project, id string) string { return dashboardsPrefix + projec
 
 func decodeDashboard(v *api.Variable) (*StoredDashboard, error) {
 	var d StoredDashboard
-	if err := json.Unmarshal([]byte(v.Items["dashboard"]), &d); err != nil {
+	if err := json.Unmarshal(app.UpgradeDashboard([]byte(v.Items["dashboard"])), &d); err != nil {
 		return nil, fmt.Errorf("decode dashboard %s: %w", v.Path, err)
 	}
 	d.Normalize()

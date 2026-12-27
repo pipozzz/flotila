@@ -386,10 +386,10 @@ environments:
         image: baserow/backend:3.0.2
         services:
           - depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               type: tcp
             name: web
@@ -401,10 +401,10 @@ environments:
           - command:
               - celery-worker
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               command:
                 - /bin/sh
@@ -419,10 +419,10 @@ environments:
           - command:
               - celery-beat
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               command:
                 - /bin/sh
@@ -442,10 +442,10 @@ environments:
           - command:
               - celery-exportworker
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             health:
               command:
                 - /bin/sh

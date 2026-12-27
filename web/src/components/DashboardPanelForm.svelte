@@ -13,7 +13,7 @@
   // panel: the one to change (null: a new one); onsave(panel fields).
   let { open = $bindable(false), project, panel = null, onsave } = $props()
 
-  const blank = () => ({ kind: 'app_metric', title: '', environment: '', app: '', database: '', service: '', chart: '', check: '', search: '', level: '', q: '', w: 6, h: 4, logFrom: 'filters' })
+  const blank = () => ({ kind: 'app_metric', title: '', environment: '', app: '', addon: '', service: '', chart: '', check: '', search: '', level: '', q: '', w: 6, h: 4, logFrom: 'filters' })
   let f = $state(blank())
   let errors = $state({})
   let checks = $state(null)
@@ -37,7 +37,7 @@
     if (open && !wasOpen) {
       const p = panel
       f = p ? { ...blank(), ...p, title: p.title ?? '', level: p.log?.level ?? '', q: p.log?.q ?? '', logFrom: p.search ? 'search' : 'filters',
-        environment: p.environment ?? '', app: p.app ?? '', database: p.database ?? '', service: p.service ?? '', chart: p.chart ?? '', check: p.check ?? '', search: p.search ?? '' }
+        environment: p.environment ?? '', app: p.app ?? '', addon: p.addon ?? '', service: p.service ?? '', chart: p.chart ?? '', check: p.check ?? '', search: p.search ?? '' }
         : { ...blank(), environment: envs[0] ?? '' }
       errors = {}; loadErr = ''
       setTimeout(() => document.getElementById('dp-kind')?.focus(), 30)
@@ -64,13 +64,13 @@
     f.kind = k
     const [w, h] = kindOf(k).size
     if (!panel) { f.w = w; f.h = h }
-    f.chart = k === 'app_metric' ? 'cpu' : k === 'db_metric' ? 'cpu' : k === 'node_metric' ? 'node_cpu' : ''
+    f.chart = k === 'app_metric' ? 'cpu' : k === 'addon_metric' ? 'cpu' : k === 'node_metric' ? 'node_cpu' : ''
     errors = {}
   }
-  $effect(() => { if (open && !f.chart && ['app_metric', 'db_metric', 'node_metric'].includes(f.kind)) f.chart = f.kind === 'node_metric' ? 'node_cpu' : 'cpu' })
+  $effect(() => { if (open && !f.chart && ['app_metric', 'addon_metric', 'node_metric'].includes(f.kind)) f.chart = f.kind === 'node_metric' ? 'node_cpu' : 'cpu' })
 
   const needs = (k) => ({
-    app_metric: ['environment', 'app', 'chart'], db_metric: ['environment', 'database', 'chart'], custom_metric: ['environment', 'app', 'chart'],
+    app_metric: ['environment', 'app', 'chart'], addon_metric: ['environment', 'addon', 'chart'], custom_metric: ['environment', 'app', 'chart'],
     node_metric: ['chart'], check: ['check'], slo: ['environment', 'app', 'service'], log_count: [], usage: [],
   })[k]
 
@@ -88,7 +88,7 @@
     const take = (...ks) => { for (const k of ks) if (f[k]) out[k] = f[k] }
     switch (f.kind) {
       case 'app_metric': take('environment', 'app', 'service', 'chart'); break
-      case 'db_metric': take('environment', 'database', 'chart'); break
+      case 'addon_metric': take('environment', 'addon', 'chart'); break
       case 'custom_metric': take('environment', 'app', 'chart'); break
       case 'node_metric': take('chart'); break
       case 'check': take('check'); break
@@ -107,7 +107,7 @@
     onsave(out)
     open = false
   }
-  const onEnv = () => { f.app = ''; f.database = ''; f.service = '' }
+  const onEnv = () => { f.app = ''; f.addon = ''; f.service = '' }
 </script>
 
 <Modal bind:open title={panel ? 'Change panel' : 'Add panel'} wide>
@@ -120,7 +120,7 @@
       </select>
     </Field>
 
-    {#if ['app_metric', 'db_metric', 'custom_metric', 'slo', 'usage', 'log_count'].includes(f.kind) && !(f.kind === 'log_count' && f.logFrom === 'search')}
+    {#if ['app_metric', 'addon_metric', 'custom_metric', 'slo', 'usage', 'log_count'].includes(f.kind) && !(f.kind === 'log_count' && f.logFrom === 'search')}
       {#if f.kind === 'log_count'}
         <div class="flex gap-1 rounded-lg border border-line bg-surface-2 p-0.5 text-[12.5px]" role="group" aria-label="Count lines of">
           {#each [['filters', 'Filters'], ['search', 'A saved search']] as [k, l] (k)}
@@ -135,9 +135,9 @@
             {#each envs as e (e)}<option value={e}>{e}</option>{/each}
           </select>
         </Field>
-        {#if f.kind === 'db_metric'}
-          <Field label="Database" id="dp-db" error={errors.database} hint={f.environment && !dbs.length ? 'No databases in this environment.' : ''}>
-            <select id="dp-db" class="input" bind:value={f.database} aria-invalid={!!errors.database}>
+        {#if f.kind === 'addon_metric'}
+          <Field label="Database" id="dp-db" error={errors.addon} hint={f.environment && !dbs.length ? 'No databases in this environment.' : ''}>
+            <select id="dp-db" class="input" bind:value={f.addon} aria-invalid={!!errors.addon}>
               <option value="" disabled>Choose…</option>
               {#each dbs as d (d.id)}<option value={d.name}>{d.name} ({d.kind})</option>{/each}
             </select>
@@ -167,7 +167,7 @@
           </select>
         </Field>
       </div>
-    {:else if f.kind === 'db_metric'}
+    {:else if f.kind === 'addon_metric'}
       <Field label="Chart" id="dp-chart" error={errors.chart}>
         <select id="dp-chart" class="input" bind:value={f.chart}>{#each dbCharts as [k, l] (k)}<option value={k}>{l}</option>{/each}</select>
       </Field>

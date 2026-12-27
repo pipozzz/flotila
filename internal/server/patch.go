@@ -228,6 +228,7 @@ func mergedApp(old *app.App, patch map[string]any) ([]byte, error) {
 // previousValues is the patch that undoes patch on old: the old values of
 // the top-level keys it touches (all services, and each env key it sets).
 func previousValues(old *app.App, patch map[string]any) (json.RawMessage, error) {
+	app.UpgradeAppMap(patch) // old keys name nothing in doc
 	b, err := json.Marshal(old)
 	if err != nil {
 		return nil, err

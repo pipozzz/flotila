@@ -37,7 +37,7 @@ apps:
       - name: web
         port: 3000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}]
+        depends_on: [{addon: "${name}-db"}]
         health_path: /api/healthz
         memory_mb: 512
         # Repositories, LFS, attachments and app.ini; the image chowns it to git.

@@ -891,11 +891,11 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 	for _, id := range dbs[from] {
 		d, err := s.store.GetDB(id)
 		if err != nil {
-			out = append(out, cloneResult{Kind: "db", ID: id, Error: err.Error()})
+			out = append(out, cloneResult{Kind: "addon", ID: id, Error: err.Error()})
 			continue
 		}
 		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB, PGExtensions: d.PGExtensions, Params: maps.Clone(d.Params)}
-		out = append(out, cloneResult{Kind: "db", ID: newID(d.Name), Error: s.internal(r, http.MethodPut, s.putDB, "/api/addons/", newID(d.Name), "", c)})
+		out = append(out, cloneResult{Kind: "addon", ID: newID(d.Name), Error: s.internal(r, http.MethodPut, s.putDB, "/api/addons/", newID(d.Name), "", c)})
 	}
 	var tcpUsed map[int]string // loaded when a TCP service is copied
 	var refFailed []app.App    // apps referencing (or waiting for) an app not copied yet
@@ -1110,7 +1110,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/addons/", id, q, nil)
 		}
 		failed = failed || e != ""
-		out = append(out, cloneResult{Kind: "db", ID: id, Error: e})
+		out = append(out, cloneResult{Kind: "addon", ID: id, Error: e})
 	}
 	if failed {
 		return out, nil

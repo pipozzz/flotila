@@ -80,8 +80,8 @@ environments:
         image: registry.librechat.ai/librechat-ai/librechat-dev:latest
         services:
           - depends_on:
-              - condition: started
-                database: mongodb
+              - addon: mongodb
+                condition: started
               - app: rag-api
                 condition: started
                 service: web
@@ -116,8 +116,8 @@ environments:
         image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:latest
         services:
           - depends_on:
-              - condition: started
-                database: vectordb
+              - addon: vectordb
+                condition: started
             health:
               type: tcp
             name: web

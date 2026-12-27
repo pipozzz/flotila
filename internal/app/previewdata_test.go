@@ -23,14 +23,14 @@ func TestPreviewDataValidate(t *testing.T) {
 		want string
 	}{
 		{PreviewData{DB: "main", Mode: "copy"}, "mode"},
-		{PreviewData{DB: "Main", Mode: "backup"}, "db name"},
+		{PreviewData{DB: "Main", Mode: "backup"}, "addon name"},
 		{PreviewData{DB: "main", Mode: "seed", Command: []string{"x"}}, "seed needs app"},
 		{PreviewData{DB: "main", Mode: "seed", App: "api"}, "seed needs a command"},
 		{PreviewData{DB: "main", Mode: "backup", App: "api"}, "app is for modes seed and volumes"},
 		{PreviewData{DB: "main", Mode: "backup", MaxAge: "soon"}, "max_age"},
 		{PreviewData{DB: "main", Mode: "backup", MaxAge: "120d"}, "at most 90d"},
 		{PreviewData{DB: "main", Mode: "empty", MaxAge: "7d"}, "max_age is for modes backup and volumes"},
-		{PreviewData{DB: "main", Mode: "volumes", App: "files"}, "takes an app, not a db"},
+		{PreviewData{DB: "main", Mode: "volumes", App: "files"}, "takes an app, not an addon"},
 		{PreviewData{Mode: "volumes"}, "volumes needs app"},
 		{PreviewData{DB: "main", Mode: "backup", SkipServices: []string{"web"}}, "skip_services is for mode volumes"},
 		{PreviewData{Mode: "volumes", App: "files", Command: []string{"x"}}, "command for seed"},

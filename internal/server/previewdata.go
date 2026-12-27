@@ -312,7 +312,7 @@ func (s *Server) previewSeed(rec *store.PreviewData, late bool, finish func(stat
 
 // previewDataView is a record as the API shows it.
 type previewDataView struct {
-	DB           string    `json:"db"`
+	DB           string    `json:"addon"`
 	Source       string    `json:"source"`
 	Mode         string    `json:"mode"`
 	Status       string    `json:"status"`

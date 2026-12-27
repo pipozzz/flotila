@@ -45,7 +45,7 @@ type managedRow struct {
 }
 
 type paramsView struct {
-	DB        string       `json:"db"`
+	DB        string       `json:"addon"`
 	Kind      string       `json:"kind"`
 	Params    []paramRow   `json:"params"`
 	Managed   []managedRow `json:"managed"`

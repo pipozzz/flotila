@@ -135,7 +135,7 @@ func TestAsCodeScope(t *testing.T) {
 	}
 	// A spec reads nothing, but the project's own settings stay out for
 	// someone who does not see it.
-	code, res, raw := asCodeCall(t, s, secret, `{"kind":"database","id":"shop--production--cache","spec":{"kind":"redis"}}`)
+	code, res, raw := asCodeCall(t, s, secret, `{"kind":"addon","id":"shop--production--cache","spec":{"kind":"redis"}}`)
 	if code != 200 || strings.Contains(res.YAML, "The shop") {
 		t.Errorf("%d %s", code, raw)
 	}
@@ -150,7 +150,7 @@ func TestAsCodeScope(t *testing.T) {
 func TestAsCodeOtherKinds(t *testing.T) {
 	s := asCodeServer(t)
 	// Database.
-	code, res, raw := asCodeCall(t, s, "root-token", `{"kind":"database","id":"shop--production--db","spec":{"kind":"postgres","backup":{"schedule":"0 3 * * *"}}}`)
+	code, res, raw := asCodeCall(t, s, "root-token", `{"kind":"addon","id":"shop--production--db","spec":{"kind":"postgres","backup":{"schedule":"0 3 * * *"}}}`)
 	if code != 200 || !strings.Contains(res.YAML, "kind: postgres") || !strings.Contains(res.Terraform, `resource "flotila_addon" "db"`) ||
 		!strings.Contains(res.Curl, "/api/addons/shop--production--db") {
 		t.Errorf("database: %d %s", code, raw)

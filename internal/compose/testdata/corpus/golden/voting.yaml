@@ -37,7 +37,7 @@ environments:
         image: ""
         services:
           - depends_on:
-              - database: db
+              - addon: db
             entrypoint:
               - nodemon
               - --inspect=0.0.0.0
@@ -61,7 +61,7 @@ environments:
         image: ""
         services:
           - depends_on:
-              - database: redis
+              - addon: redis
             health:
               failures: 3
               grace: 10s
@@ -80,7 +80,7 @@ environments:
         image: ""
         services:
           - depends_on:
-              - database: db
-              - database: redis
+              - addon: db
+              - addon: redis
             name: worker
 project: voting

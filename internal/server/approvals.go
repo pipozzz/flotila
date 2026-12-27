@@ -278,7 +278,7 @@ func approvalKind(op string) string {
 	case strings.HasPrefix(op, "app."):
 		return "app"
 	case op == "db.put":
-		return "database"
+		return "addon"
 	case strings.HasPrefix(op, "group."):
 		return "env_group"
 	case op == "build.deploy":
@@ -308,6 +308,7 @@ func actionOf(op, method string) string {
 func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []string) {
 	var m map[string]any
 	json.Unmarshal(body, &m)
+	app.UpgradeAppMap(m)
 	for _, k := range []string{"id", "name", "project", "environment"} {
 		delete(m, k)
 	}
@@ -368,9 +369,9 @@ func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []
 					delete(old, k)
 				}
 			}
-			return "update database " + target, diff(old, m)
+			return "update add-on " + target, diff(old, m)
 		}
-		return "create database " + target, slices.Sorted(maps.Keys(m))
+		return "create add-on " + target, slices.Sorted(maps.Keys(m))
 	case "app.delete":
 		return "delete app " + target, nil
 	case "group.delete":
@@ -405,7 +406,7 @@ func (s *Server) fingerprint(a *store.Approval) string {
 		if cur, err = s.store.Get(a.Target); err == nil {
 			v = canonApp(cur, "")
 		}
-	case "database":
+	case "addon":
 		var cur *app.Database
 		if cur, err = s.store.GetDB(a.Target); err == nil {
 			v = canonDB(cur)
@@ -796,7 +797,7 @@ func opOf(a *store.Approval) string {
 	case "app", "env_group":
 		pre := map[string]string{"app": "app.", "env_group": "group."}[a.Kind]
 		return pre + strings.ToLower(a.Method)
-	case "database":
+	case "addon":
 		return "db.put"
 	case "build":
 		return "build.deploy"

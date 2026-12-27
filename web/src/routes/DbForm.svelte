@@ -889,7 +889,7 @@
   </section>
 
   <div class="mt-6 flex items-center justify-end gap-2">
-    <ShowAsCode kind="database" id={() => id ?? `${where.project}--${where.environment}--${name}`} spec={dbBody} class="btn-ghost mr-auto" />
+    <ShowAsCode kind="addon" id={() => id ?? `${where.project}--${where.environment}--${name}`} spec={dbBody} class="btn-ghost mr-auto" />
     <a href={back} class="btn-ghost">Cancel</a>
     <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{linking ? 'Linking apps…' : saving ? 'Saving…' : editing ? 'Save' : `Create ${dbNoun(kind)}`}</button>
   </div>

@@ -163,5 +163,5 @@ func (s *Server) checkMasking(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, c)
 	}
-	writeJSON(w, map[string]any{"db": d.ID, "checks": out})
+	writeJSON(w, map[string]any{"addon": d.ID, "checks": out})
 }

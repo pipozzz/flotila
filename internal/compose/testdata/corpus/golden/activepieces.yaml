@@ -38,10 +38,10 @@ environments:
         image: ghcr.io/activepieces/activepieces:0.95.0
         services:
           - depends_on:
-              - condition: started
-                database: postgres
-              - condition: started
-                database: redis
+              - addon: postgres
+                condition: started
+              - addon: redis
+                condition: started
             name: web
             port: 80
             volumes:

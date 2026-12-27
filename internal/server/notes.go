@@ -59,7 +59,7 @@ func (s *Server) noteKind(w http.ResponseWriter, r *http.Request) (string, strin
 	var err error
 	kind := "app"
 	if strings.HasPrefix(r.URL.Path, "/api/addons/") {
-		kind = "database"
+		kind = "addon"
 		_, err = s.store.GetDB(id)
 	} else {
 		_, err = s.store.Get(id)

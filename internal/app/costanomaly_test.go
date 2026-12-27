@@ -17,7 +17,7 @@ func costSeries(days int, at func(back int) map[string]CostHourItem) []CostHour 
 	return out
 }
 
-var costKinds = map[string]string{"p--prod--db": "database"}
+var costKinds = map[string]string{"p--prod--db": "addon"}
 
 func steady(back int) map[string]CostHourItem {
 	return map[string]CostHourItem{"p--prod--web": {Cost: 73, Instances: 2}, "p--prod--db": {Cost: 36.5, Instances: 1}}
@@ -72,7 +72,7 @@ func TestCostAnomalySpikeResources(t *testing.T) {
 			db = &r.Anomalies[i]
 		}
 	}
-	if db == nil || db.Cause != "resources" || db.Kind != "database" {
+	if db == nil || db.Cause != "resources" || db.Kind != "addon" {
 		t.Fatalf("spike: %+v", r.Anomalies)
 	}
 	// The same change under a high minimum daily change is no finding.

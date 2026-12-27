@@ -48,7 +48,7 @@ environments:
         image: penpotapp/admin-console:2.18
         services:
           - depends_on:
-              - database: penpot-postgres
+              - addon: penpot-postgres
             health:
               type: tcp
             name: web
@@ -85,8 +85,8 @@ environments:
         image: penpotapp/backend:2.18
         services:
           - depends_on:
-              - database: penpot-postgres
-              - database: penpot-valkey
+              - addon: penpot-postgres
+              - addon: penpot-valkey
             name: penpot-backend
             volumes:
               - name: penpot-assets
@@ -104,7 +104,7 @@ environments:
         image: penpotapp/exporter:2.18
         services:
           - depends_on:
-              - database: penpot-valkey
+              - addon: penpot-valkey
             name: penpot-exporter
       penpot-frontend:
         env:

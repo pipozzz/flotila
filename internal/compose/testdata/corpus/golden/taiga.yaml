@@ -76,11 +76,11 @@ environments:
         image: taigaio/taiga-back:latest
         services:
           - depends_on:
-              - condition: started
-                database: taiga-async-rabbitmq
-              - database: taiga-db
-              - condition: started
-                database: taiga-events-rabbitmq
+              - addon: taiga-async-rabbitmq
+                condition: started
+              - addon: taiga-db
+              - addon: taiga-events-rabbitmq
+                condition: started
             entrypoint:
               - /taiga-back/docker/async_entrypoint.sh
             name: taiga-async
@@ -92,11 +92,11 @@ environments:
                 path: /taiga-back/media
                 seed: true
           - depends_on:
-              - condition: started
-                database: taiga-async-rabbitmq
-              - database: taiga-db
-              - condition: started
-                database: taiga-events-rabbitmq
+              - addon: taiga-async-rabbitmq
+                condition: started
+              - addon: taiga-db
+              - addon: taiga-events-rabbitmq
+                condition: started
             name: taiga-back
             volumes:
               - from: taiga-async
@@ -118,8 +118,8 @@ environments:
         image: taigaio/taiga-events:latest
         services:
           - depends_on:
-              - condition: started
-                database: taiga-events-rabbitmq
+              - addon: taiga-events-rabbitmq
+                condition: started
             name: taiga-events
       taiga-front:
         env:

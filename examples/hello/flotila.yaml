@@ -57,5 +57,5 @@ environments:
               min: 1
               max: 5
               metric:
-                queue: {database: hello-redis, name: "hello:jobs"}
+                queue: {addon: hello-redis, name: "hello:jobs"}
                 target: 100          # one worker per 100 waiting jobs

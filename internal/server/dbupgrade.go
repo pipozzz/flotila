@@ -141,7 +141,7 @@ func (s *Server) upgradeDB(w http.ResponseWriter, r *http.Request) {
 	slog.Info("database upgrade started", "from", src.ID, "version", src.Version, "to", id, "target", d.Version)
 	s.emit(store.Event{Time: up.Created, Type: "db_upgrade", Project: src.Project, Name: id,
 		Detail: fmt.Sprintf("upgrade of %s from %s to %s started", src.Name, src.Version, d.Version)})
-	writeJSON(w, map[string]any{"db": id, "upgrade": up})
+	writeJSON(w, map[string]any{"addon": id, "upgrade": up})
 }
 
 // internalDB creates d through the normal PUT.

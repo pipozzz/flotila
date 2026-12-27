@@ -189,18 +189,18 @@ func TestConvert(t *testing.T) {
 
 		{file: "depends.yml", want: map[string]any{
 			"apps.web.services.0.name":                      "web",
-			"apps.web.services.0.depends_on.0.database":     "db",
+			"apps.web.services.0.depends_on.0.addon":        "db",
 			"apps.web.services.0.depends_on.0.condition":    nil, // service_healthy: the default
 			"apps.web.services.0.depends_on.1":              nil, // migrate: a one-shot task
 			"apps.web.services.1.name":                      "worker",
-			"apps.web.services.1.depends_on.0.database":     "db",
+			"apps.web.services.1.depends_on.0.addon":        "db",
 			"apps.web.services.1.depends_on.0.condition":    "started", // the list form
 			"apps.web.services.1.depends_on.1.service":      "web",
 			"apps.web.services.1.depends_on.1.condition":    "started",
 			"apps.web.services.1.depends_on.2.app":          "mailer", // another app's service (#649)
 			"apps.web.services.1.depends_on.2.service":      "web",
 			"apps.web.services.1.depends_on.2.condition":    "started",
-			"apps.mailer.services.0.depends_on.0.database":  "cache",
+			"apps.mailer.services.0.depends_on.0.addon":     "cache",
 			"apps.mailer.services.0.depends_on.0.condition": "started",
 		}, warn: []string{"waits for migrate to finish, which is not a converted service"}},
 
@@ -225,7 +225,7 @@ func TestConvert(t *testing.T) {
 			"apps.web.services.0.sidecars.2.entrypoint.0": "/bin/sh",
 			"apps.web.services.0.sidecars.2.inherit_env":  false,
 			"apps.web.services.0.sidecars.2.env.MODE":     "setup",
-			"apps.web.services.0.depends_on.0.database":   "db",
+			"apps.web.services.0.depends_on.0.addon":      "db",
 			"apps.web.services.0.depends_on.1":            nil,
 			// cleanup shares the app but is no migration: count 0.
 			"apps.web.services.1.name":  "cleanup",

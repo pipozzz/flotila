@@ -87,10 +87,10 @@ environments:
           - command:
               - dev_server
             depends_on:
-              - condition: started
-                database: postgres
-              - condition: started
-                database: redis
+              - addon: postgres
+                condition: started
+              - addon: redis
+                condition: started
             extra_ports:
               - name: port-5678
                 port: 5678

@@ -180,7 +180,7 @@ Optional:
 
 Required:
 
-- `database` (String) The name of a linked redis, valkey or rabbitmq database.
+- `addon` (String) The name of a linked redis, valkey or rabbitmq add-on.
 - `name` (String) The redis key (a list, sorted set, set or stream) or the rabbitmq queue.
 
 
@@ -275,10 +275,10 @@ Optional:
 
 Optional:
 
+- `addon` (String) A linked add-on, by its name in the environment (not the full ID).
 - `app` (String) Another app of the same environment, by name: the service then names one of its services (default: its first service with a port).
 - `condition` (String) healthy (default: an instance passes its checks) or started (an instance is registered).
-- `database` (String) A linked database, by its name in the environment (not the full ID).
-- `service` (String) A service of this app, or of app; set service, app or database.
+- `service` (String) A service of this app, or of app; set service, app or addon.
 
 
 <a id="nestedatt--services--extra_ports"></a>

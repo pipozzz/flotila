@@ -115,7 +115,8 @@ export const RECENT_MAX = 8
 const readRecent = () => {
   try {
     const v = JSON.parse(localStorage.getItem(RECENT) ?? '[]')
-    return Array.isArray(v) ? v.filter((x) => x && typeof x.type === 'string' && typeof x.id === 'string' && typeof x.url === 'string' && x.url.startsWith('#/')).slice(0, RECENT_MAX) : []
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.type === 'string' && typeof x.id === 'string' && typeof x.url === 'string' && x.url.startsWith('#/')).slice(0, RECENT_MAX)
+      .map((x) => (x.type === 'database' ? { ...x, type: 'addon' } : x)) : [] // kept before the rename (#902)
   } catch { return [] }
 }
 export const recents = $state({ items: readRecent() })
@@ -133,13 +134,13 @@ export function forgetRecent() {
 }
 
 // The page a pinned item opens, its label and icon.
-const icons = { app: 'box', database: 'db', project: 'grid', environment: 'layers', dashboard: 'chart', log_search: 'logs' }
+const icons = { app: 'box', addon: 'db', project: 'grid', environment: 'layers', dashboard: 'chart', log_search: 'logs' }
 export const pinIcon = (type) => icons[type] ?? 'pin'
 export function pinUrl(p, envOf) {
   const [a, b] = p.id.split('/')
   switch (p.type) {
     case 'app': return href.app(p.id)
-    case 'database': return href.db(p.id)
+    case 'addon': return href.db(p.id)
     case 'project': return href.env(p.id, envOf?.(p.id) ?? 'prod')
     case 'environment': return href.env(a, b)
     case 'dashboard': return href.dashboards(a, b)
@@ -152,7 +153,7 @@ export function pinUrl(p, envOf) {
 export function pinLabel(p) {
   const parts = p.id.split('--')
   switch (p.type) {
-    case 'app': case 'database':
+    case 'app': case 'addon':
       return parts.length === 3 ? [p.title || parts[2], `${parts[0]}/${parts[1]}`] : [p.title || p.id, p.project ?? '']
     case 'environment': { const [a, b] = p.id.split('/'); return [p.title || b, a] }
     case 'dashboard': return [p.title || p.id.split('/')[1], p.id.split('/')[0]]

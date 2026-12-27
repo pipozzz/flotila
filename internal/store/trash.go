@@ -24,7 +24,7 @@ const trashPrefix = "flotila/trash/"
 // Trash entry kinds.
 const (
 	TrashApp = "app"
-	TrashDB  = "db"
+	TrashDB  = "addon"
 )
 
 // TrashEntry describes a trashed app or database. Items are the live
@@ -32,7 +32,7 @@ const (
 // webhook secret), put back by a restore.
 type TrashEntry struct {
 	ID          string    `json:"id"`
-	Kind        string    `json:"kind"` // app | db
+	Kind        string    `json:"kind"` // app | addon
 	Project     string    `json:"project"`
 	Environment string    `json:"environment"`
 	Name        string    `json:"name"`
@@ -80,6 +80,7 @@ func (s *Store) readTrash(path string, q *api.QueryOptions) (*TrashEntry, error)
 	if err := json.Unmarshal([]byte(v.Items["entry"]), &e); err != nil {
 		return nil, fmt.Errorf("decode trash %s: %w", path, err)
 	}
+	e.Kind = app.AddonKind(e.Kind)
 	e.Items = map[string]string{}
 	for k, val := range v.Items {
 		if k != "entry" {

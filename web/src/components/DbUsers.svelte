@@ -40,7 +40,7 @@
     ev.preventDefault()
     busy = 'new'
     try {
-      made = { ...(await api.createDbUser(db, { user: name.trim(), role, schema: schema.trim() || undefined, rotate_with_db: rotateWithDb })), title: 'User created' }
+      made = { ...(await api.createDbUser(db, { user: name.trim(), role, schema: schema.trim() || undefined, rotate_with_addon: rotateWithDb })), title: 'User created' }
       madeOpen = true
       name = ''; schema = ''; rotateWithDb = false
       await load()
@@ -93,7 +93,7 @@
           <span class="mono font-medium">{u.user}</span>
           <span class="chip !text-[11px] {u.role === 'owner' ? 'text-accent' : u.role === 'readwrite' ? 'text-warn' : ''}">{roles[u.role] ?? u.role}</span>
           {#if u.schema}<span class="text-muted">schema <span class="mono">{u.schema}</span></span>{/if}
-          {#if u.rotate_with_db}<span class="text-faint" title="The database's password rotation gives it a new password too">rotates with the database</span>{/if}
+          {#if u.rotate_with_addon}<span class="text-faint" title="The database's password rotation gives it a new password too">rotates with the database</span>{/if}
           <span class="text-muted">{u.by ? `${u.by} · ` : ''}{u.created ? ago(u.created) : ''}{u.rotated ? ` · rotated ${ago(u.rotated)}` : ''}</span>
           {#if admin}
             <span class="ml-auto flex gap-1">

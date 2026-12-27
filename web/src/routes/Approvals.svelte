@@ -62,8 +62,8 @@
   }
 
   const tone = { approved: 'text-ok bg-ok/10', failed: 'text-bad bg-bad/10', rejected: 'text-warn bg-warn/10', expired: 'text-muted bg-surface-2' }
-  const kindIcon = { app: 'box', database: 'database', rollout: 'rollout', release: 'rocket', build: 'hammer', env_group: 'key' }
-  const targetHref = (a) => (a.kind === 'database' ? href.db(a.target) : ['app', 'release', 'build'].includes(a.kind) && a.action !== 'create' ? href.app(a.target) : null)
+  const kindIcon = { app: 'box', addon: 'database', rollout: 'rollout', release: 'rocket', build: 'hammer', env_group: 'key' }
+  const targetHref = (a) => (a.kind === 'addon' ? href.db(a.target) : ['app', 'release', 'build'].includes(a.kind) && a.action !== 'create' ? href.app(a.target) : null)
   const fullTime = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
   $effect(() => { if (list) shared.pending = pending.length })
   // What a waiting app change or pushed build would change (loaded on demand).
@@ -136,7 +136,7 @@
               {#if a.stale}
                 <p class="mt-1.5 flex items-start gap-1.5 text-[12.5px] text-warn">
                   <Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />
-                  <span>Changed since it was asked for. Approving applies the request as it was and can undo the newer change; check the {a.kind === 'database' ? 'database' : a.kind === 'env_group' ? 'env group' : 'app'} first.</span>
+                  <span>Changed since it was asked for. Approving applies the request as it was and can undo the newer change; check the {a.kind === 'addon' ? 'database' : a.kind === 'env_group' ? 'env group' : 'app'} first.</span>
                 </p>
               {/if}
             </div>

@@ -57,8 +57,8 @@ environments:
         image: ghcr.io/pterodactyl/panel:latest
         services:
           - depends_on:
-              - database: cache
-              - database: database
+              - addon: cache
+              - addon: database
             extra_ports:
               - name: port-443
                 port: 443

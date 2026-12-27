@@ -171,7 +171,7 @@ func (s *Server) postRefresh(w http.ResponseWriter, r *http.Request) {
 	slog.Info("db refresh queued", "db", d.ID, "from", run.Source, "by", run.By)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"db": d.ID, "running": run})
+	json.NewEncoder(w).Encode(map[string]any{"addon": d.ID, "running": run})
 }
 
 // DBRefresh runs the schedules and advances the refreshes until ctx ends.

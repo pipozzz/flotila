@@ -248,7 +248,7 @@
     pvBranches = (p.previews?.branches ?? []).join('\n')
     pvMaxBranches = p.previews?.max_branches || 5
     pvVol = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode === 'volumes').map((d) => [d.app, { on: true, max_age: d.max_age ?? '', skip: [...(d.skip_services ?? [])] }]))
-    pvData = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode !== 'volumes').map((d) => [d.db, {
+    pvData = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode !== 'volumes').map((d) => [d.addon, {
       mode: d.mode, max_age: d.max_age ?? '', app: d.app ?? '',
       command: d.command?.[0] === 'sh' && d.command?.[1] === '-c' && d.command.length === 3 ? d.command[2] : (d.command ?? []).join(' ') }]))
   })
@@ -279,12 +279,12 @@
   }
   const bytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`)
   const dataList = () => [...Object.entries(pvData).filter(([, d]) => d.mode && d.mode !== 'empty').sort(([a], [b]) => a.localeCompare(b)).map(([db, d]) => ({
-    db, mode: d.mode, ...(d.mode === 'backup' && d.max_age.trim() ? { max_age: d.max_age.trim() } : {}),
+    addon: db, mode: d.mode, ...(d.mode === 'backup' && d.max_age.trim() ? { max_age: d.max_age.trim() } : {}),
     ...(d.mode === 'seed' ? { app: d.app, command: ['sh', '-c', d.command.trim()] } : {}) })),
   ...Object.entries(pvVol).filter(([, v]) => v.on).sort(([a], [b]) => a.localeCompare(b)).map(([a, v]) => ({
     mode: 'volumes', app: a, ...(v.max_age.trim() ? { max_age: v.max_age.trim() } : {}), ...(v.skip.length ? { skip_services: [...v.skip].sort() } : {}) }))]
   const pvDataErr = $derived(Object.entries(pvData).find(([, d]) => d.mode === 'seed' && (!d.app || !d.command.trim())) ? 'A seed needs an app and a command.' : '')
-  const dataKey = (d) => (d.mode === 'volumes' ? '~' + d.app : d.db)
+  const dataKey = (d) => (d.mode === 'volumes' ? '~' + d.app : d.addon)
   const sameData = (a, b) => JSON.stringify(a ?? []) === JSON.stringify([...(b ?? [])].sort((x, y) => dataKey(x).localeCompare(dataKey(y))))
   const branchList = () => pvBranches.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
   const pvBranchErr = $derived(branchList().length && branchList().every((x) => x.startsWith('!')) ? 'At least one pattern that is not an exclude (!).' : branchList().length > 20 ? 'At most 20 patterns.' : '')

@@ -772,7 +772,7 @@ to reading each job, so an answer never loses its statuses. The project
 list counts every project from one pass instead of reading the whole fleet
 once per project (with 30 projects and 400 records: about 30,000 variable
 reads per poll before, 460 after). The app list carries each app's links
-(`databases: [{db, env}]`) so the environment map draws its wires without a
+(`addons: [{addon, env}]`) so the environment map draws its wires without a
 request per app. The UI side: `inEnv` indexes the fleet by environment once
 per refresh, long tables show 50 rows with "Show more" and filter after a
 150 ms pause (`lib/lists.svelte.js`); `?mock&large` and `test/ui/perf.mjs`
@@ -1526,7 +1526,7 @@ data, so only the project's admins get them.
   is written before the SQL runs, so a crash leaves a user the next sync
   makes; a failed create removes it again. Rotation has no grace period:
   the person asked for the old password to stop. Following the database's
-  rotation is opt-in (`rotate_with_db`), since nobody but the rotating
+  rotation is opt-in (`rotate_with_addon`), since nobody but the rotating
   caller learns the new password.
 - **Data masking** (`Database.Masking`): the rules belong to the source
   database and run in each copy made from it (preview data, environment
@@ -1614,7 +1614,7 @@ data, so only the project's admins get them.
   longest transaction leaves out backups' dumps (a long transaction by
   design) and maintenance statements, and its statement text stays out of
   alert details (they go to chat channels); the database page shows it
-  only to deployers with the `db` scope, like the insights.
+  only to deployers with the `addons` scope, like the insights.
 - **Volume data in copies** (preview data mode `volumes`,
   `server/volumedata.go`): the record is queued before the copy is made,
   and putApp creates an app with a waiting record already held
@@ -4194,7 +4194,7 @@ as the UI and add none: the API has no filter by environment, so
 `flotila_apps` and `flotila_environment` list what the token sees and
 filter in the provider, which keeps one code path for project scoping. A
 database's `url` and `host`/`port` come only from the credentials endpoint
-(deployer, and the `db` scope for a scoped token)
+(deployer, and the `addons` scope for a scoped token)
 rather than a new read-only field: a viewer token gets the rest with a
 warning instead of an error, so one configuration plans for every role,
 and `credentials = false` keeps a password out of the state entirely.
@@ -4815,7 +4815,7 @@ save or deploy.
   created once by the control plane; Nomad picks the node. Single writer: no
   canary, the old alloc stops before the new one starts.
 - Registered in Consul (tag `flotila-db`, TCP check); the edge ignores it.
-- **Linking**: app `"databases": [{"db": "maindb", "env": "DATABASE_URL"}]`.
+- **Linking**: app `"addons": [{"addon": "maindb", "env": "DATABASE_URL"}]`.
   The passwords go to `nomad/jobs/<app>/web`, which only the app's task group
   can read; a template builds the URL from the database's current Consul
   address, so instances restart (30 s splay) if the database moves.

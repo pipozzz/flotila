@@ -91,7 +91,7 @@
 
   const types = {
     app: { group: 'Apps', icon: 'box' },
-    database: { group: 'Add-ons', icon: 'db' },
+    addon: { group: 'Add-ons', icon: 'db' },
     project: { group: 'Projects', icon: 'grid' },
     environment: { group: 'Environments', icon: 'layers' },
     service: { group: 'Services', icon: 'cpu' },
@@ -107,7 +107,7 @@
   // An entity (a search result or a recent one) as a palette item.
   function entity(r, group) {
     const t = types[r.type] ?? { group: 'Results', icon: 'search' }
-    const a = r.type === 'app' && appOf(r.id), d = r.type === 'database' && dbOf(r.id)
+    const a = r.type === 'app' && appOf(r.id), d = r.type === 'addon' && dbOf(r.id)
     return { group: group ?? t.group, icon: t.icon, title: r.title, sub: r.subtitle, entity: r,
       health: a ? appHealth(a) : d ? dbHealth(d) : undefined, run: () => { remember(r); go(r.url) } }
   }
@@ -170,7 +170,7 @@
         out.push({ group: 'Quick actions', icon: 'terminal', title: `Shell: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.app(r.id, 'shell')) } })
       }
     }
-    for (const r of results.filter((x) => x.type === 'database').slice(0, 2))
+    for (const r of results.filter((x) => x.type === 'addon').slice(0, 2))
       if (consoleKinds.includes(dbOf(r.id)?.kind) && can.deploy(r.id))
         out.push({ group: 'Quick actions', icon: 'code', title: `SQL console: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.db(r.id, 'console')) } })
     return out
@@ -286,7 +286,7 @@
     } else if (ctx.kind === 'db') {
       const d = ctx.db, id = ctx.id, name = d?.name ?? path(id), kind = d?.kind, group = `This ${dbNoun(kind)}: ${name}`
       const it = (icon, title, run, sub) => out.push({ group, icon, title, sub, run })
-      pin(group, 'database', id, name, dbNoun(kind))
+      pin(group, 'addon', id, name, dbNoun(kind))
       const copy = (cmd, what) => async () => {
         try { await navigator.clipboard.writeText(cmd); toast(`${what} copied`) } catch { toast('Copying is not allowed here', 'bad') }
       }
@@ -387,7 +387,7 @@
       for (const e of p.environments)
         out.push({ type: 'environment', id: `${p.name}/${e}`, title: `${p.name} / ${e}`, subtitle: 'environment', url: href.env(p.name, e) })
     for (const a of fleet.apps) out.push({ type: 'app', id: a.id, title: a.name, subtitle: `${a.project} / ${a.environment}`, url: href.app(a.id) })
-    for (const d of fleet.dbs) out.push({ type: 'database', id: d.id, title: d.name, subtitle: `${dbKind[d.kind]?.label ?? d.kind} · ${d.project} / ${d.environment}`, url: href.db(d.id) })
+    for (const d of fleet.dbs) out.push({ type: 'addon', id: d.id, title: d.name, subtitle: `${dbKind[d.kind]?.label ?? d.kind} · ${d.project} / ${d.environment}`, url: href.db(d.id) })
     return out.map((r) => ({ r, s: score(r.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 20).map((x) => x.r)
   }
 

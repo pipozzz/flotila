@@ -35,7 +35,7 @@ apps:
       - name: web
         port: 3000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}]
+        depends_on: [{addon: "${name}-db"}]
         health_path: /api/health
         memory_mb: 512
         start_timeout: 5m   # the first start migrates the database

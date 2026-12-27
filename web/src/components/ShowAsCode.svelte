@@ -11,7 +11,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { setDraft } from '../lib/plan.js'
 
-  // kind: app | database | project | env_group | alert_rule | check.
+  // kind: app | addon | project | env_group | alert_rule | check.
   // id: the record's address (app/database <project>--<env>--<name>, env
   // group <project>/[<env>/]<name>, ...). spec: a function returning the
   // form's body when the dialog opens; without it the saved record is shown.

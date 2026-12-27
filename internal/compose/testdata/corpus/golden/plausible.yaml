@@ -64,8 +64,8 @@ environments:
               ulimits:
                 nofile: 65535:65535
             depends_on:
-              - database: plausible-db
-              - database: plausible-events-db
+              - addon: plausible-db
+              - addon: plausible-events-db
             name: plausible
             volumes:
               - name: plausible-data

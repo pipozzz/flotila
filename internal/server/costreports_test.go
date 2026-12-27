@@ -19,7 +19,7 @@ func costSample(p *app.Pricing, metrics bool, withDB bool) *costReport {
 		{ID: "shop--prod--web", Kind: "app", Environment: "prod", Instances: 2, Reserved: app.Usage{CPU: 1000, MemoryMB: 1024}, Cost: price(1000, 1024, 0)},
 	}}
 	if withDB {
-		rep.Items = append(rep.Items, costItem{ID: "shop--staging--db", Kind: "database", Environment: "staging", Instances: 1,
+		rep.Items = append(rep.Items, costItem{ID: "shop--staging--db", Kind: "addon", Environment: "staging", Instances: 1,
 			Reserved: app.Usage{CPU: 500, MemoryMB: 1024, Volumes: 1}, Cost: price(500, 1024, 1)})
 	}
 	if metrics {
@@ -96,7 +96,7 @@ func TestCostReportMonth(t *testing.T) {
 	for _, want := range []string{
 		"month,status,from,to,project,environment,kind,id,instances,cpu_mhz,memory_mb,volumes,reserved_cpu,reserved_memory,reserved_volumes,reserved_total,used_total,budget,currency\n",
 		"2026-11,final,2026-11-01T00:00:00Z,2026-12-01T00:00:00Z,shop,prod,app,shop--prod--web,2,1000,1024,0,10.00,5.00,0.00,15.00,7.50,,EUR\n",
-		"shop,staging,database,shop--staging--db,0.5,250,512,0.5,2.50,2.50,0.50,5.50,0.00,,EUR\n",
+		"shop,staging,addon,shop--staging--db,0.5,250,512,0.5,2.50,2.50,0.50,5.50,0.00,,EUR\n",
 		",shop,prod,environment,,,,,,10.00,5.00,0.00,15.00,7.50,10.00,EUR\n",
 		",shop,,project,,,,,,12.50,7.50,0.50,20.50,7.50,20.00,EUR\n",
 	} {

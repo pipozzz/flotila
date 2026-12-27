@@ -44,7 +44,7 @@ environments:
             container:
               shm_size_mb: 512
             depends_on:
-              - database: postgresql
+              - addon: postgresql
             extra_ports:
               - name: port-9443
                 port: 9443
@@ -60,7 +60,7 @@ environments:
             container:
               shm_size_mb: 512
             depends_on:
-              - database: postgresql
+              - addon: postgresql
             name: worker
             volumes:
               - from: web

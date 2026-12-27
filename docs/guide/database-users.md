@@ -41,7 +41,7 @@ PUT /api/apps/shop--production--report
 {"addons": [{"addon": "shop--production--main", "role": "readonly"}], …}
 
 GET /api/addons/shop--production--main/users
-{"db": "…", "supported": true, "shared_user": "app",
+{"addon": "…", "supported": true, "shared_user": "app",
  "users": [{"app": "shop--production--report", "user": "u_report_3f2a9c", "role": "readonly"}, …]}
 ```
 
@@ -82,7 +82,7 @@ once and never again:
 
 ```
 POST /api/addons/shop--production--main/users
-{"user": "metabase", "role": "readonly", "schema": "reporting", "rotate_with_db": false}
+{"user": "metabase", "role": "readonly", "schema": "reporting", "rotate_with_addon": false}
 → {"user": {"user": "metabase", "role": "readonly", "schema": "reporting", "manual": true,
             "by": "ana", "created": "…"},
    "password": "…", "connection": {"user": "metabase", "url": "postgres://metabase:…@10.0.1.12:5432/main", …}}
@@ -113,7 +113,7 @@ rotate, delete for admins), with `flotila addon users DB` and managed with
   database's users (saving a linked app with a role, creating another
   user) makes the user again if it is missing and grants its rights again.
 - Rotating sets a new password at once (no grace period: the old one
-  stops working; sessions already open stay). With `rotate_with_db` the
+  stops working; sessions already open stay). With `rotate_with_addon` the
   database's [password rotation](#password-rotation) renews it too; since
   nobody else holds it, get the new one by rotating the user.
 - Deleting ends the user's sessions and drops it; Postgres hands what it
@@ -216,7 +216,7 @@ Rotating also gives every [user of a link](#users-per-app) a new password
 (MySQL keeps the old one through the same grace period); a failure there
 is shown on the rotation and leaves the shared password rotated.
 [Users made by hand](#users-made-by-hand) get one only with
-`rotate_with_db`.
+`rotate_with_addon`.
 
 ## Data masking
 

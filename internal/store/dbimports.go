@@ -22,7 +22,7 @@ const ImportKeep = 10
 
 // DBImports is one database's import record.
 type DBImports struct {
-	DB      string      `json:"db"`
+	DB      string      `json:"addon"`
 	Running *ImportRun  `json:"running,omitempty"`
 	Runs    []ImportRun `json:"runs,omitempty"` // finished, newest first
 

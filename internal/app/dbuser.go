@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -19,10 +20,17 @@ type ManualDBUser struct {
 	Schema string `json:"schema,omitempty"`
 	// RotateWithDB: the database's password rotation gives this user a
 	// new password too (shown only by rotating the user itself).
-	RotateWithDB bool      `json:"rotate_with_db,omitempty"`
+	RotateWithDB bool      `json:"rotate_with_addon,omitempty"`
 	By           string    `json:"by,omitempty"`
 	Created      time.Time `json:"created"`
 	Rotated      time.Time `json:"rotated,omitzero"`
+}
+
+// DecodeManualDBUser reads a stored record; an old one says
+// "rotate_with_db". (Not an UnmarshalJSON: the API's body embeds the type.)
+func DecodeManualDBUser(rec string) (u ManualDBUser, err error) {
+	err = json.Unmarshal(RenameOldKey([]byte(rec), "rotate_with_db", "rotate_with_addon"), &u)
+	return u, err
 }
 
 // ManualDBUserKey is the item of flotila/db-users/<db> with a manual

@@ -267,9 +267,9 @@ Required:
 
 Optional:
 
+- `addon` (String) The add-on's name in the source environment (not for mode volumes).
 - `app` (String) seed: the app (name) whose preview copy runs the command; volumes: the app whose volumes are copied.
 - `command` (List of String) seed: the command, e.g. ["npm", "run", "seed"].
-- `db` (String) The database's name in the source environment (not for mode volumes).
 - `max_age` (String) backup, volumes: the newest backup is at most this old, e.g. 36h or 7d (default 7d).
 - `skip_services` (List of String) volumes: services whose volumes start empty.
 

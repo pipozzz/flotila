@@ -290,7 +290,7 @@ curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Beare
 | Limit | Counts |
 |---|---|
 | `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted; a service's [`memory_max_mb`](#memory-above-the-reservation) is not reserved and not counted |
-| `apps`, `databases` | apps and databases in all environments, previews included |
+| `apps`, `addons` | apps and databases in all environments, previews included |
 | `volumes` | service volumes and one per database, counted |
 | `gpus` | the [GPUs](#gpus-and-ephemeral-disk) every instance of every service asks for, counted like `cpu` |
 | `volume_gb` | the sum of the project's volume sizes (apps' and databases'), as [measured every hour](/guide/volumes); see below |
@@ -733,12 +733,12 @@ apps:
     services:
       - name: web
         port: 8080
-        depends_on: [{ database: pg }]
+        depends_on: [{ addon: pg }]
       - name: worker
         command: [bin/worker]
         depends_on:
           - service: web                            # healthy (the default)
-          - database: cache
+          - addon: cache
             condition: started
           - app: auth                               # another app's service
             service: web
@@ -780,7 +780,7 @@ apps:
 - Without `depends_on`, a deploy still waits for a linked database that is
   starting at that moment (its job registered, no healthy instance yet),
   such as one created together with the app from a template: every
-  service waits for it as if it had `depends_on: [{database: …}]`, so the
+  service waits for it as if it had `depends_on: [{addon: …}]`, so the
   app does not start without the link's variables. Later deploys, once
   the database runs, do not wait.
 - In the same way, a service whose env or config files reference another

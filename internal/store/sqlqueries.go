@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // Saved SQL console queries (server/sqlqueries.go):
@@ -44,7 +46,7 @@ type SavedQuery struct {
 	// database it is for; empty: every database of Kind (in Project for a
 	// shared query, anywhere for one's own).
 	Kind     string `json:"kind"`
-	Database string `json:"database,omitempty"`
+	Database string `json:"addon,omitempty"`
 	// Shared: kept with Project for everyone who sees the project; else
 	// only its owner lists it.
 	Shared  bool      `json:"shared,omitempty"`
@@ -53,6 +55,12 @@ type SavedQuery struct {
 	Created time.Time `json:"created,omitzero"`
 	By      string    `json:"by,omitempty"` // who saved it last
 	Builtin bool      `json:"builtin,omitempty"`
+}
+
+// UnmarshalJSON reads a query; an old record names its add-on as "database".
+func (q *SavedQuery) UnmarshalJSON(b []byte) error {
+	type plain SavedQuery
+	return json.Unmarshal(app.RenameOldKey(b, "database", "addon"), (*plain)(q))
 }
 
 // SQLQueryPath is the record of a project's shared queries (user ""), or

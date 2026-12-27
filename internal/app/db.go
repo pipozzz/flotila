@@ -432,7 +432,7 @@ func ReplicaService(id string) string { return id + "--ro" }
 // Status is "restoring", the restore job fills the volume and the database
 // job is not registered yet.
 type DBOrigin struct {
-	DB        string    `json:"db"`            // the source database ID
+	DB        string    `json:"addon"`         // the source database ID
 	Name      string    `json:"name"`          // its name (the database inside Postgres)
 	Time      time.Time `json:"time,omitzero"` // recovery target; zero: the end of the archived WAL
 	Base      string    `json:"base"`          // restic snapshot of the base backup

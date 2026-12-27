@@ -739,7 +739,7 @@ var mcpTools = []*mcpTool{
 				}
 				path = "/api/projects/" + url.PathEscape(a.str("project"))
 			default:
-				return nil, errors.New("kind: app, database, environment or project")
+				return nil, errors.New("kind: app, addon, environment or project")
 			}
 			return c.api("DELETE", path+"?"+q.Encode(), nil)
 		}},

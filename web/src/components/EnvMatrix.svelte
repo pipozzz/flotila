@@ -49,7 +49,7 @@
       case 'no_service': return 'no service'
       case 'missing': return 'missing'
     }
-    if (c.source === 'link') return `link ${c.database}`
+    if (c.source === 'link') return `link ${c.addon}`
     const v = c.state === 'empty' ? 'empty' : c.class ? letter(c.class) : 'set'
     return c.source === 'group' ? `${v} · group ${c.group}` : v
   }
@@ -58,7 +58,7 @@
     if (c.state === 'missing') parts.push('not set')
     if (c.source === 'group') parts.push(`from env group ${c.group}`)
     if (c.overrides) parts.push(`the app's own value, over env group ${c.group}`)
-    if (c.source === 'link') parts.push(`set by the link to database ${c.database}`)
+    if (c.source === 'link') parts.push(`set by the link to database ${c.addon}`)
     if (c.ref) parts.push('a ${{…}} reference')
     if (c.same_as?.length) parts.push(`same value as ${c.same_as.join(', ')}`)
     else if (c.class) parts.push('a value no other environment has')
@@ -221,7 +221,7 @@
         {#if cur.cell.source === 'group'}
           <p class="text-[12.5px] text-muted">The value comes from env group <a class="mono text-accent hover:underline" href={href.project(project, 'env', 'env-groups')}>{cur.cell.group}</a>. A value set here is the app's own and wins over the group.</p>
         {:else if cur.cell.source === 'link'}
-          <p class="text-[12.5px] text-muted">Set by the link to database <span class="mono">{cur.cell.database}</span>; change the link in the app's settings.</p>
+          <p class="text-[12.5px] text-muted">Set by the link to database <span class="mono">{cur.cell.addon}</span>; change the link in the app's settings.</p>
         {/if}
         {#if cur.cell.source !== 'link'}
           <fieldset class="flex flex-wrap gap-3 text-[12.5px]">

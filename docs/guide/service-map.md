@@ -50,7 +50,7 @@ curl -H "Authorization: Bearer $TOKEN" \
     { "id": "edge", "kind": "edge", "name": "Edge" },
     { "id": "shop--production--web", "kind": "app", "name": "web", "status": "running",
       "services": [{ "name": "web", "count": 2, "running": 2, "domains": ["shop.example.com"] }] },
-    { "id": "shop--production--main", "kind": "database", "name": "main", "detail": "postgres 17" },
+    { "id": "shop--production--main", "kind": "addon", "name": "main", "detail": "postgres 17" },
     { "id": "ext:api.stripe.com", "kind": "external", "name": "api.stripe.com" }
   ],
   "edges": [

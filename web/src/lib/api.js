@@ -456,7 +456,7 @@ export const api = {
   deleteDBImpact: (id, purge, final) => req('DELETE', `/api/addons/${enc(id)}${delQuery(purge, final, true)}`),
   deleteEnvImpact: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${delQuery(purge, false, true)}`),
   deleteProjectImpact: (name) => req('DELETE', `/api/projects/${enc(name)}?dry_run=true`),
-  // The project's trash: {trash_days, items: [{id, kind, environment, name, deleted, deleted_by, expires, status, image, domains, db_kind, version}]}.
+  // The project's trash: {trash_days, items: [{id, kind, environment, name, deleted, deleted_by, expires, status, image, domains, addon_kind, version}]}.
   trash: (project) => req('GET', `/api/projects/${enc(project)}/trash`),
   restoreTrash: (project, id) => req('POST', `/api/projects/${enc(project)}/trash/${enc(id)}/restore`),
   purgeTrash: (project, id, data) => req('DELETE', `/api/projects/${enc(project)}/trash/${enc(id)}${data ? '?purge_data=true' : ''}`),
@@ -576,11 +576,11 @@ export const api = {
   archive: (project) => req('GET', `/api/projects/${enc(project)}/archive`),
   archiveProject: (project, body) => req('POST', `/api/projects/${enc(project)}/archive`, body),
   unarchiveProject: (project) => req('POST', `/api/projects/${enc(project)}/unarchive`, {}),
-  // Quota and usage: { quota (cpu, memory_mb, apps, databases, volumes, volume_gb), reserved (+ volume_bytes measured),
+  // Quota and usage: { quota (cpu, memory_mb, apps, addons, volumes, volume_gb), reserved (+ volume_bytes measured),
   // environments: {env: {reserved, running}}, running, running_error, volumes }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),
   // Live usage per service and database (flotila top): { at, rows: [{kind, id, project, environment, name, service,
-  // db_kind, status, running, desired, cpu, cpu_reserved, memory_mb, memory_reserved_mb, memory_max_mb, restarts}], metrics_error }
+  // addon_kind, status, running, desired, cpu, cpu_reserved, memory_mb, memory_reserved_mb, memory_max_mb, restarts}], metrics_error }
   // Project dashboards (viewer reads, deployer saves): the list, one with its panels'
   // problems, create/replace (version: the one read, 0 = create only; 409 when it
   // moved on), delete, and one panel's data over a range.

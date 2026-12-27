@@ -160,7 +160,7 @@ type saveQueryReq struct {
 	Write       bool               `json:"write"`
 	Params      []store.QueryParam `json:"params"`
 	Shared      bool               `json:"shared"`
-	// Scope: "database" (default: this database) or "kind" (every
+	// Scope: "addon" (default: this add-on) or "kind" (every
 	// database of its kind: in the project when shared, else anywhere).
 	Scope string `json:"scope"`
 }
@@ -185,11 +185,11 @@ func validSavedQuery(id identity, d *app.Database, req saveQueryReq) (store.Save
 		return q, err
 	}
 	switch req.Scope {
-	case "", "database":
+	case "", "addon":
 		q.Database = d.ID
 	case "kind":
 	default:
-		return q, errors.New("scope: database or kind")
+		return q, errors.New("scope: addon or kind")
 	}
 	if err := validQueryParams(d.Kind, q.SQL, q.Params); err != nil {
 		return q, err

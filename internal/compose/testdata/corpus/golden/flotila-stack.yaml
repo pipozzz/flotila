@@ -140,8 +140,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             name: backup
             volumes:
               - from: web
@@ -157,8 +157,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             name: init
             volumes:
               - from: web
@@ -174,8 +174,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             health:
               command:
                 - curl
@@ -201,8 +201,8 @@ environments:
             depends_on:
               - app: memcached
                 service: web
-              - database: postgresql
-              - database: redis
+              - addon: postgresql
+              - addon: redis
             name: scheduler
             volumes:
               - from: web
@@ -224,10 +224,10 @@ environments:
         image: ghcr.io/example/photos-server:release
         services:
           - depends_on:
-              - condition: started
-                database: photos-db
-              - condition: started
-                database: search
+              - addon: photos-db
+                condition: started
+              - addon: search
+                condition: started
             name: web
             port: 2283
             volumes:

@@ -42,7 +42,7 @@ apps:
       - name: web
         port: 8000
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        depends_on: [{addon: "${name}-db"}, {addon: "${name}-redis"}]
         # With PAPERLESS_URL set, Django answers only that host (400 otherwise).
         health: {path: /accounts/login/, host: "${domain}"}
         memory_mb: 2048      # web server, task workers and OCR in one container

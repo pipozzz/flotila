@@ -31,8 +31,8 @@ environments:
                 - path: /tmp
                   size_mb: 64
             depends_on:
-              - condition: started
-                database: postgres
+              - addon: postgres
+                condition: started
             memory_mb: 4096
             name: mattermost
             volumes:

@@ -56,7 +56,7 @@
       const r = await api.pitr(id, newName, mode === 'time' ? new Date(at).toISOString() : null)
       toast(`Restoring into ${newName}…`)
       await refresh()
-      go(href.db(r.db))
+      go(href.db(r.addon))
     } catch (e) { err = e.message } finally { busy = false }
   }
   const when = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'medium' })

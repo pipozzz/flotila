@@ -182,7 +182,7 @@
           <tbody class="tabular-nums">
             {#each shown as it (it.id)}
               <tr class="border-t border-line">
-                <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={it.kind === 'app' ? href.app(it.id) : href.db(it.id)}>{short(it.id)}</a> <span class="text-faint">{it.environment}{it.kind === 'database' ? ' · database' : ''}</span></td>
+                <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={it.kind === 'app' ? href.app(it.id) : href.db(it.id)}>{short(it.id)}</a> <span class="text-faint">{it.environment}{it.kind === 'addon' ? ' · database' : ''}</span></td>
                 <td class="pr-3 text-muted">{it.instances} × · {it.reserved.cpu} MHz · {mem(it.reserved.memory_mb)}{it.reserved.volumes ? ` · ${it.reserved.volumes} vol` : ''}{it.reserved.gpus ? ` · ${it.reserved.gpus} GPU` : ''}</td>
                 <td class="pr-3 text-right">{money(it.cost.total)}</td>
                 <td class="text-right text-muted">{it.running_cost ? money(it.running_cost.total) : '—'}</td>

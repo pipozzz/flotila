@@ -83,7 +83,7 @@ func (s *Server) showAsCode(w http.ResponseWriter, r *http.Request) {
 	switch req.Kind {
 	case "app":
 		res, err = s.appAsCode(r, req, saved)
-	case "database":
+	case "addon":
 		res, err = s.dbAsCode(r, req, saved)
 	case "project":
 		res, err = s.projectAsCode(r, req, saved)
@@ -94,7 +94,7 @@ func (s *Server) showAsCode(w http.ResponseWriter, r *http.Request) {
 	case "check":
 		res, err = checkAsCode(req, saved)
 	default:
-		err = badAsCode("kind: app, database, project, env_group, alert_rule or check")
+		err = badAsCode("kind: app, addon, project, env_group, alert_rule or check")
 	}
 	var bad asCodeErr
 	switch {

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 // password was shown once and is not kept.
 type TempCredential struct {
 	User    string    `json:"user"`
-	DB      string    `json:"db"`
+	DB      string    `json:"addon"`
 	Role    string    `json:"role"` // readonly | readwrite
 	By      string    `json:"by"`
 	Reason  string    `json:"reason,omitempty"`
@@ -48,7 +50,7 @@ func (s *Store) TempCredentials(db string) ([]*TempCredential, error) {
 			continue
 		}
 		var c TempCredential
-		if json.Unmarshal([]byte(v.Items["cred"]), &c) == nil {
+		if json.Unmarshal(app.RenameOldKey([]byte(v.Items["cred"]), "db", "addon"), &c) == nil {
 			out = append(out, &c)
 		}
 	}

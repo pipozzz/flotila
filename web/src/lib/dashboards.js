@@ -10,7 +10,7 @@ export const MAX_PANELS = 50
 
 export const kinds = [
   { key: 'app_metric', label: 'App metrics', icon: 'chart', help: "A chart of an app's metrics history (CPU, memory, requests, latency…).", size: [6, 4] },
-  { key: 'db_metric', label: 'Database metrics', icon: 'db', help: "CPU, memory or restarts of a database.", size: [6, 4] },
+  { key: 'addon_metric', label: 'Database metrics', icon: 'db', help: "CPU, memory or restarts of a database.", size: [6, 4] },
   { key: 'custom_metric', label: 'Custom metric chart', icon: 'chart', help: "A saved chart of an app's own metrics (its Metrics tab).", size: [6, 4] },
   { key: 'check', label: 'Uptime check', icon: 'globe', help: 'Status, uptime and response time of an uptime check of the project.', size: [4, 4] },
   { key: 'slo', label: 'SLO', icon: 'shield', help: "Error budget and burn rate of a web service's objectives.", size: [4, 4] },
@@ -35,7 +35,7 @@ export function panelTitle(p, data) {
   const where = (n) => (p.environment ? `${p.environment}/${n}` : n)
   switch (p.kind) {
     case 'app_metric': return `${where(p.app)}${p.service ? ` · ${p.service}` : ''} · ${chartLabel(appCharts, p.chart)}`
-    case 'db_metric': return `${where(p.database)} · ${chartLabel(dbCharts, p.chart)}`
+    case 'addon_metric': return `${where(p.addon)} · ${chartLabel(dbCharts, p.chart)}`
     case 'custom_metric': return `${where(p.app)} · ${data?.chart?.title ?? 'saved chart'}`
     case 'node_metric': return chartLabel(nodeCharts, p.chart)
     case 'check': return `Check ${p.check}`

@@ -1,7 +1,7 @@
 # A read-only user for a BI tool, limited to the reporting schema;
 # change rotate_when to get a new password.
 resource "flotila_addon_user" "metabase" {
-  database    = "shop--prod--pg"
+  addon       = "shop--prod--pg"
   name        = "metabase"
   role        = "readonly"
   schema      = "reporting"

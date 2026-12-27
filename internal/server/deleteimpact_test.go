@@ -104,7 +104,7 @@ func TestDeleteImpact(t *testing.T) {
 	}
 
 	code, d, body = call("/api/addons/" + db + "?dry_run=true")
-	if code != 200 || d.Kind != "database" || !strings.Contains(d.Refused, web.ID) || !has(d, "app", web.ID) {
+	if code != 200 || d.Kind != "addon" || !strings.Contains(d.Refused, web.ID) || !has(d, "app", web.ID) {
 		t.Fatalf("db: %d %s", code, body)
 	}
 

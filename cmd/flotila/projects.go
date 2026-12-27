@@ -27,7 +27,7 @@ type cliArchive struct {
 		Status string    `json:"status"`
 		Since  time.Time `json:"since"`
 		Error  string    `json:"error"`
-	} `json:"databases"`
+	} `json:"addons"`
 	Errors []string `json:"errors"`
 }
 

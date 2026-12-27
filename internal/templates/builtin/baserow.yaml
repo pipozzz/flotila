@@ -31,7 +31,7 @@ apps:
       - name: web
         port: 80
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        depends_on: [{addon: "${name}-db"}, {addon: "${name}-redis"}]
         # The image's Caddy and Django answer only the public host.
         health: {path: /api/_health/, host: "${domain}"}
         memory_mb: 2048

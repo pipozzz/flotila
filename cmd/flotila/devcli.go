@@ -2510,7 +2510,7 @@ func cmdDB(args []string) error {
 		return err
 	}
 	var res struct {
-		DB string `json:"db"`
+		DB string `json:"addon"`
 	}
 	if err := c.doJSON("POST", "/api/addons/"+url.PathEscape(id)+"/upgrade", map[string]any{"name": *name, "version": version, "switch": *sw}, &res); err != nil {
 		return err

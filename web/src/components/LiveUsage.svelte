@@ -51,7 +51,7 @@
               {@const cp = pct(r.cpu, r.cpu_reserved)}
               {@const mp = pct(r.memory_mb, r.memory_reserved_mb)}
               <tr class="border-t border-line">
-                <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={r.kind === 'app' ? href.app(r.id) : href.db(r.id)}>{r.environment}/{r.name}</a><span class="text-faint">{r.kind === 'app' ? ` · ${r.service}` : ` · ${r.db_kind}`}</span></td>
+                <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={r.kind === 'app' ? href.app(r.id) : href.db(r.id)}>{r.environment}/{r.name}</a><span class="text-faint">{r.kind === 'app' ? ` · ${r.service}` : ` · ${r.addon_kind}`}</span></td>
                 <td class="pr-3 {r.status === 'running' ? '' : 'text-warn'}">{r.status}</td>
                 <td class="pr-3 {r.running < r.desired ? 'text-warn' : ''}">{r.running}/{r.desired}</td>
                 <td class="pr-3">

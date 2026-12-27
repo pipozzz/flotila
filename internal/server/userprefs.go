@@ -33,7 +33,7 @@ import (
 // removed stays until the user unpins it; the UI marks it.
 
 // pinTypes are the kinds of items that can be pinned.
-var pinTypes = []string{"app", "database", "project", "environment", "dashboard", "log_search"}
+var pinTypes = []string{"app", "addon", "project", "environment", "dashboard", "log_search"}
 
 var pinIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.~/-]{0,199}$`)
 
@@ -234,7 +234,7 @@ func (s *Server) checkPins(id identity, in, stored []store.Pin) ([]store.Pin, er
 // pinProject finds the project of an item to pin, which must exist and be
 // seen by the identity.
 func (s *Server) pinProject(id identity, typ, pid string) (string, error) {
-	errNo := pinMissing{fmt.Sprintf("no %s %q", strings.ReplaceAll(typ, "_", " "), pid)}
+	errNo := pinMissing{fmt.Sprintf("no %s %q", strings.ReplaceAll(kindNoun(typ), "_", " "), pid)}
 	project := ""
 	switch typ {
 	case "project":
@@ -265,7 +265,7 @@ func (s *Server) pinProject(id identity, typ, pid string) (string, error) {
 			return "", notFoundOr(err, errNo)
 		}
 		project = a.Project
-	case "database":
+	case "addon":
 		d, err := s.store.GetDB(pid)
 		if err != nil {
 			return "", notFoundOr(err, errNo)

@@ -199,7 +199,7 @@ type cliSavedQuery struct {
 	Write       bool   `json:"write"`
 	Shared      bool   `json:"shared"`
 	Builtin     bool   `json:"builtin"`
-	Database    string `json:"database"`
+	Database    string `json:"addon"`
 	Params      []struct {
 		Name    string `json:"name"`
 		Type    string `json:"type"`

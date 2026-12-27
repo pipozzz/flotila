@@ -49,7 +49,7 @@ type trashView struct {
 	// database's kind and version.
 	Image   string   `json:"image,omitempty"`
 	Domains []string `json:"domains,omitempty"`
-	DBKind  string   `json:"db_kind,omitempty"`
+	DBKind  string   `json:"addon_kind,omitempty"`
 	Version string   `json:"version,omitempty"`
 }
 
@@ -101,16 +101,17 @@ func (s *Server) checkPurge(r *http.Request, id string, purge bool) (int, error)
 // its env, files and password still live under that ID.
 func (s *Server) trashConflict(id string) error {
 	if e, err := s.store.GetTrash(id); err == nil {
-		return fmt.Errorf("%s %s is in the trash (until %s): restore it, or purge it first", trashNoun(e.Kind), e.Name, e.Expires.Format(time.DateOnly))
+		return fmt.Errorf("%s %s is in the trash (until %s): restore it, or purge it first", kindNoun(e.Kind), e.Name, e.Expires.Format(time.DateOnly))
 	}
 	return nil
 }
 
-func trashNoun(kind string) string {
-	if kind == store.TrashDB {
-		return "database"
+// kindNoun is a record's kind in a sentence.
+func kindNoun(kind string) string {
+	if kind == "addon" {
+		return "add-on"
 	}
-	return "app"
+	return kind
 }
 
 // newTrashEntry starts the entry of a record being trashed.
@@ -133,7 +134,7 @@ func (s *Server) putTrashEntry(e *store.TrashEntry) error {
 		return err
 	}
 	s.emit(store.Event{Time: e.Deleted, Type: "trashed", Project: e.Project, Name: e.ID, User: e.DeletedBy,
-		Detail: fmt.Sprintf("%s %s moved to the trash until %s", trashNoun(e.Kind), e.ID, e.Expires.Format(time.RFC3339))})
+		Detail: fmt.Sprintf("%s %s moved to the trash until %s", kindNoun(e.Kind), e.ID, e.Expires.Format(time.RFC3339))})
 	return nil
 }
 
@@ -210,7 +211,7 @@ func (s *Server) purgeEntry(by string, e *store.TrashEntry, purgeData bool) erro
 		return err
 	}
 	if !live {
-		detail := fmt.Sprintf("%s %s purged from the trash", trashNoun(e.Kind), e.ID)
+		detail := fmt.Sprintf("%s %s purged from the trash", kindNoun(e.Kind), e.ID)
 		if purgeData {
 			detail += " with its data"
 		}
@@ -357,7 +358,7 @@ func (s *Server) restoreTrash(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("trash: drop the restored entry", "id", e.ID, "err", err)
 	}
 	s.emit(store.Event{Time: time.Now().UTC(), Type: "trash_restored", Project: e.Project, Name: e.ID, User: who(r).Name,
-		Detail: fmt.Sprintf("%s %s restored from the trash", trashNoun(e.Kind), e.ID)})
+		Detail: fmt.Sprintf("%s %s restored from the trash", kindNoun(e.Kind), e.ID)})
 	writeJSON(w, map[string]any{"id": e.ID, "kind": e.Kind, "restored": true})
 }
 

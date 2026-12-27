@@ -358,7 +358,7 @@ func (o ownerSizes) apply(owner string, u *app.Usage) {
 type volumeView struct {
 	Name         string              `json:"name"`
 	Owner        string              `json:"owner,omitempty"`
-	Kind         string              `json:"kind,omitempty"` // app | database
+	Kind         string              `json:"kind,omitempty"` // app | addon
 	Service      string              `json:"service,omitempty"`
 	Volume       string              `json:"volume,omitempty"`
 	Member       int                 `json:"member,omitempty"` // a database replica's volume
@@ -372,7 +372,7 @@ type volumeView struct {
 
 func viewVolume(v *store.VolumeSize, history bool) volumeView {
 	owner, svc, vol, member, isApp, _ := app.VolumeOwner(v.Name)
-	out := volumeView{Name: v.Name, Owner: owner, Kind: "database", Service: svc, Volume: vol, Member: member, Node: v.Node,
+	out := volumeView{Name: v.Name, Owner: owner, Kind: "addon", Service: svc, Volume: vol, Member: member, Node: v.Node,
 		Measured: v.Measured, Error: v.Error}
 	if isApp {
 		out.Kind = "app"

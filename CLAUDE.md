@@ -87,8 +87,11 @@ another agent's working tree.
 - **Add-ons**: the public name (API `/api/addons`, spec `addons:
   [{addon}]`, CLI `flotila addon`, Terraform `flotila_addon`, scope
   `addons`, UI `#/addons`) of what the code calls a database (`Database`,
-  `DBLink`, var paths, job names, event kinds `db_*`). Old keys
-  (`databases`, `{db}`, scope `db`) still read (`app/addonkeys.go`).
+  `DBLink`, var paths, job names, event kinds `db_*`). The same word in
+  references (`depends_on: [{addon}]`, `queue.addon`, `previews.data:
+  [{addon}]`, dashboard panels), answers (`"addon": <ID>`) and kinds
+  (`"kind": "addon"`). Old keys (`databases`, `{db}`, `{database}`, scope
+  `db`) still read (`app/addonkeys.go`).
 - **IDs**: apps and databases are `<project>--<environment>--<name>`
   (old records: just the name). Projects list their environments.
 - **The control plane talks to Nomad** via the task API socket with a
@@ -238,7 +241,7 @@ mysql, mariadb) gives the app its own user `app.LinkUser`, password in
 granted and dropped through exec on every save, rotated with the
 database; `app/linkuser.go`, `server/dbusers.go`;
 users made by hand per database (`POST /api/addons/{id}/users` by the
-project's admin: name, role, postgres `schema`, `rotate_with_db`;
+project's admin: name, role, postgres `schema`, `rotate_with_addon`;
 password once on create/rotate, stored with a `_manual_<user>` record
 next to the link users and granted by the same sync, delete ends its
 sessions; `db_user` events; Database users card, `flotila addon users`,
@@ -1235,7 +1238,7 @@ latest values in `flotila/db-health/<db>`, alerts `db_connections` (80%),
 `db_long_transaction` (1800 s, unit `s`), `db_replication_lag` (60 s, a
 replica not replicating is over any threshold); `GET /api/addons/{id}/health`
 with the thresholds of the rules in force and the database's alerts, the
-statement only for deployers with the `db` scope; Health card on the
+statement only for deployers with the `addons` scope; Health card on the
 database overview; `server/dbhealth.go`, `store/dbhealth.go`,
 `DbHealth.svelte`, docs/guide/notifications.md).
 `store/trash.go`, `server/trash.go`, docs/guide/trash.md); imports of
@@ -1346,7 +1349,7 @@ channel form; `server/notifytemplates.go`, `NotifyTemplates.svelte`,
 docs/guide/notifications.md).
 autoscaling on custom metrics (a service's `autoscale.metric`: `target` per
 instance on a `query` (an app metric as a `MetricQuery` without `by`, some
-service or the named one with `metrics`) or a `queue` (`database`: a linked
+service or the named one with `metrics`) or a `queue` (`addon`: a linked
 redis/valkey/rabbitmq by name, `name`: key or queue); a Prometheus
 target-value check `metric`, totals (queue, rate, sum) divided by the
 running instances; queue depths read every 20 s by a loop under a lease
@@ -1556,7 +1559,7 @@ the CLI, Setup in the sidebar while open; `?mock&fresh` walks the first run;
 fleets (#550: `GET /api/apps|dbs|projects` in one pass: specs via
 `store.GetSpecs`/`GetDBs` eight reads at a time, one job list
 (`jobStubs`), one volume and node list (`readDBFacts`), the project list
-from `allContents` once; the app list's `databases` links feed the
+from `allContents` once; the app list's `addons` links feed the
 environment map; UI `inEnv` index, `lib/lists.svelte.js` (50-row pages,
 debounced filters), `MoreRows.svelte`; `?mock&large` and
 `test/ui/perf.mjs`; docs/guide/ui.md#large-fleets); outbound request
@@ -1681,7 +1684,7 @@ either side (#603, UI only: AppForm's "New database" creates it with
 `PUT /api/addons/{id}` before the app's PUT and turns it into an ordinary
 link, a failure keeps the app unsaved; DbForm's "Link to apps" and the
 database page's "Link an app" dialog read each app and send one `PATCH`
-of its whole `databases` list with If-Match, variable by kind or
+of its whole `addons` list with If-Match, variable by kind or
 `<NAME>_<default>` when taken; `web/src/lib/dblinks.js`,
 `LinkApps.svelte`, docs/guide/databases.md#create-and-link-in-one-go); simpler headers and inline env edits
 (#606: one primary action per header (app Deploy = a build for git apps,

@@ -213,10 +213,10 @@ environments:
         image: docker.langfuse.com/langfuse/langfuse:4
         services:
           - depends_on:
-              - database: clickhouse
-              - database: minio
-              - database: postgres
-              - database: redis
+              - addon: clickhouse
+              - addon: minio
+              - addon: postgres
+              - addon: redis
             name: web
             port: 3000
       langfuse-worker:
@@ -321,10 +321,10 @@ environments:
         image: docker.langfuse.com/langfuse/langfuse-worker:4
         services:
           - depends_on:
-              - database: clickhouse
-              - database: minio
-              - database: postgres
-              - database: redis
+              - addon: clickhouse
+              - addon: minio
+              - addon: postgres
+              - addon: redis
             name: web
             port: 3030
 project: langfuse

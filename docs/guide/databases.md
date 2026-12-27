@@ -22,8 +22,9 @@ database page shows its backups, metrics and a SQL console.
 
 The UI, the API (`/api/addons`), `flotila.yaml` (`addons:`), the CLI
 (`flotila addon`) and Terraform (`flotila_addon`) call both "add-ons";
-the UI names each by its kind. Older names still read: `databases:` and
-`{db: …}` in `flotila.yaml`, stored records and the token scope `db`.
+the UI names each by its kind. Older names still read: `databases:`,
+`{db: …}` and `{database: …}` in `flotila.yaml`, stored records and the
+token scope `db`.
 
 ## What you get
 
@@ -109,7 +110,7 @@ a database with another name.
 Create a database from the environment's page in the UI, with `PUT
 /api/addons/{id}` (the ID is `<project>--<environment>--<name>`), in
 [`flotila.yaml`](/guide/as-code) or with Terraform. An app uses it through
-a **link** in its `databases`; the link puts the connection into the app's
+a **link** in its `addons`; the link puts the connection into the app's
 environment and the app is redeployed with it:
 
 ```json
@@ -122,7 +123,7 @@ environment and the app is redeployed with it:
 
 | Link field | What it does |
 | --- | --- |
-| `db` | the database's ID |
+| `addon` | the database's ID |
 | `env` | the variable for the URL instead of the kind's default (`DATABASE_URL`, `REDIS_URL`, …); kinds with keys next to the URL name them after it |
 | `env_parts` | also the connection's parts, for apps that do not read a URL: `host`, `port`, `hostport`, `user`, `password`, `database` → variable names |
 | `replica` | the read-only endpoint of the [replicas](/guide/database-replicas#postgres-replicas) |
@@ -151,7 +152,7 @@ The variable is the kind's default (`DATABASE_URL`, `REDIS_URL`, …); when
 the app already uses it for another database, the database's name goes in
 front of it (`CACHE_REDIS_URL`). There is no route of its own for this:
 the UI reads each app (`GET /api/apps/{id}`) and sends one `PATCH
-/api/apps/{id}` with its `databases` list plus the new link and the
+/api/apps/{id}` with its `addons` list plus the new link and the
 app's ETag as `If-Match`, so roles, approvals in protected environments,
 freezes, policies and the audit log apply per app as for any other change.
 A script does the same:
@@ -163,7 +164,7 @@ curl -X PATCH -H "Authorization: Bearer $T" -H "If-Match: $etag" \
   -d '{"addons": [{"addon":"shop--production--main"},{"addon":"shop--production--cache"}]}'
 ```
 
-`databases` in a PATCH replaces the whole list, so send the links the app
+`addons` in a PATCH replaces the whole list, so send the links the app
 has too.
 
 The database page opens with a summary of how to connect, which apps

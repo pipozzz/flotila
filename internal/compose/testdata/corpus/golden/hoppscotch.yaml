@@ -63,7 +63,7 @@ environments:
         image: ""
         services:
           - depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             extra_ports:
               - name: port-3100
                 port: 3100
@@ -80,7 +80,7 @@ environments:
               - -c
               - pnpm exec prisma migrate deploy
             depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             name: hoppscotch-migrate
       hoppscotch-aio-no-db:
         image: ""
@@ -136,7 +136,7 @@ environments:
         image: ""
         services:
           - depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             extra_ports:
               - name: port-3170
                 port: 3170
@@ -150,7 +150,7 @@ environments:
         image: ""
         services:
           - depends_on:
-              - database: hoppscotch-db
+              - addon: hoppscotch-db
             name: web
             port: 3000
 project: hoppscotch

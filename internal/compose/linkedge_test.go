@@ -51,7 +51,7 @@ func TestLinkEdgeCases(t *testing.T) {
 		t.Errorf("another kind's user is not the postgres user: %v", e)
 	}
 	b, _ = json.Marshal(env.Apps["api"]["services"])
-	if strings.Count(string(b), `"database":"minio"`) != 1 {
+	if strings.Count(string(b), `"addon":"minio"`) != 1 {
 		t.Errorf("depends_on once: %s", b)
 	}
 	all := strings.Join(ws, "\n")

@@ -64,7 +64,7 @@ func TestCompareEnvs(t *testing.T) {
 		if strings.HasPrefix(p, "env.") && (c.From != "" || c.To != "") {
 			t.Errorf("%s: an env value leaked: %+v", p, c)
 		}
-		if strings.HasPrefix(p, "databases") || strings.HasPrefix(p, "services[worker].") || strings.HasPrefix(p, "sleeping") || p == "image" || p == "env.SAME" {
+		if strings.HasPrefix(p, "addons") || strings.HasPrefix(p, "services[worker].") || strings.HasPrefix(p, "sleeping") || p == "image" || p == "env.SAME" {
 			t.Errorf("%s should not differ: %+v", p, c)
 		}
 	}

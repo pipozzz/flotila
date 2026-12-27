@@ -221,7 +221,7 @@
           <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{sum?.name ?? ids.name}</h1>
           <HelpLink key="page.db" />
           {#if sum}<Health health={dbHealth(sum)} size="lg" />{/if}
-          <PinButton type="database" {id} title={sum?.name ?? ids.name} label="{noun} {sum?.name ?? ids.name}" />
+          <PinButton type="addon" {id} title={sum?.name ?? ids.name} label="{noun} {sum?.name ?? ids.name}" />
         </div>
         <p class="mt-1 text-[13px] text-muted">{k.label} {sum?.version}{#if sum?.node}{' '}· node <span class="mono">{sum.node}</span>{/if}</p>
       </div>
@@ -230,7 +230,7 @@
         {#if canBackup}<button type="button" class="btn-primary" onclick={backupNow} disabled={backingUp} title="Start a backup now, besides the schedule"><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>
         {:else if can.deploy(id)}<a class="btn-outline" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
         <ActionMenu label="More actions for {sum?.name ?? ids.name}" items={menu} />
-        <ShowAsCode kind="database" {id} button={false} bind:open={codeOpen} />
+        <ShowAsCode kind="addon" {id} button={false} bind:open={codeOpen} />
         <DbConnect {id} kind={sum?.kind ?? detail?.addon?.kind} pooler={!!detail?.addon?.pooler} {creds} bind:open={connectOpen} onmade={() => tempKey++} />
       </div>
     </div>
@@ -247,12 +247,12 @@
   <PendingChanges {id} />
 
   {#if origin}
-    {@const src = splitId(origin.db)}
+    {@const src = splitId(origin.addon)}
     <section class="card mt-6 overflow-hidden" aria-labelledby="h-origin" aria-live="polite">
       <div class="flex flex-wrap items-center gap-3 px-5 py-3 {origin.status === 'failed' ? 'bg-bad/[.06]' : origin.status === 'restoring' ? 'bg-info/[.06]' : ''}">
         <span class={origin.status === 'failed' ? 'text-bad' : origin.status === 'restoring' ? 'text-info' : 'text-ok'}><Icon name={origin.status === 'failed' ? 'x' : origin.status === 'restoring' ? 'rotate' : 'clock'} class="size-4 {origin.status === 'restoring' ? 'animate-spin' : ''}" /></span>
         <h2 id="h-origin" class="text-[13.5px] font-medium">
-          {origin.status === 'restoring' ? 'Restoring' : origin.status === 'failed' ? 'Restore failed:' : 'Restored'} from <a class="text-accent hover:underline" href={href.db(origin.db)}>{src.name}</a> as of {origin.time && !origin.time.startsWith('0001') ? when(origin.time) : 'the end of its archive'}
+          {origin.status === 'restoring' ? 'Restoring' : origin.status === 'failed' ? 'Restore failed:' : 'Restored'} from <a class="text-accent hover:underline" href={href.db(origin.addon)}>{src.name}</a> as of {origin.time && !origin.time.startsWith('0001') ? when(origin.time) : 'the end of its archive'}
         </h2>
         {#if origin.status === 'failed'}<span class="text-[12.5px] text-bad">{origin.error}</span>{/if}
         {#if origin.status === 'restoring'}<span class="text-[12.5px] text-muted">The database starts when the data is in place, then replays the WAL.</span>{/if}
@@ -476,7 +476,7 @@
           </ul>
         </section>
         {#if can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
-          <div class="lg:col-span-2"><SwitchApps {id} name={detail.addon.name} peers={detail.peers ?? []} from={origin?.db ?? upgrade?.from ?? ''} done={load} /></div>
+          <div class="lg:col-span-2"><SwitchApps {id} name={detail.addon.name} peers={detail.peers ?? []} from={origin?.addon ?? upgrade?.from ?? ''} done={load} /></div>
         {/if}
         {#if detail && !upgrading && (!origin || origin.status === 'ready')}
           <div class="lg:col-span-2"><DbUpdates {id} onchange={load} /></div>

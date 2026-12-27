@@ -132,7 +132,7 @@
               <li class="group flex items-center">
                 <button type="button" class="min-w-0 flex-1 truncate px-4 py-1.5 text-left text-[12.5px] hover:bg-surface-2 {picked?.id === q.id ? 'bg-surface-2 font-medium text-accent' : ''}"
                   aria-pressed={picked?.id === q.id} title={q.description || q.name} onclick={() => pick(q)}>
-                  {q.name}{#if q.write}<span class="ml-1 text-warn">· writes</span>{/if}{#if !q.builtin && !q.database}<span class="ml-1 text-faint">· all {kind}</span>{/if}
+                  {q.name}{#if q.write}<span class="ml-1 text-warn">· writes</span>{/if}{#if !q.builtin && !q.addon}<span class="ml-1 text-faint">· all {kind}</span>{/if}
                 </button>
                 {#if q.can_delete}
                   <button type="button" class="btn-ghost mr-2 h-6 px-1.5 opacity-60 group-hover:opacity-100" aria-label="Delete {q.name}" onclick={() => removeQuery(q)}><Icon name="x" class="size-3" /></button>

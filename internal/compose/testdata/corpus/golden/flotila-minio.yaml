@@ -27,8 +27,8 @@ environments:
           - container:
               hostname: nginx
             depends_on:
-              - condition: started
-                database: minio
+              - addon: minio
+                condition: started
             extra_ports:
               - name: port-9001
                 port: 9001
@@ -43,8 +43,8 @@ environments:
               hostname: uploader.example.com
               init: true
             depends_on:
-              - condition: started
-                database: minio
+              - addon: minio
+                condition: started
             name: web
             port: 8080
             shutdown:

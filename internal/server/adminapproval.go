@@ -103,7 +103,7 @@ var adminApprovalRoutes = map[string]adminClassifier{
 		if d, err := s.store.GetDB(r.PathValue("name")); err == nil {
 			project = d.Project
 		}
-		return purgeClass(s, r, "database", project)
+		return purgeClass(s, r, "add-on", project)
 	},
 	"DELETE /api/projects/{project}/trash/{id}": fixedAction("purge", func(r *http.Request) string {
 		return "purge " + idPath(r.PathValue("id")) + " from the trash of " + r.PathValue("project") + dataNote(r)

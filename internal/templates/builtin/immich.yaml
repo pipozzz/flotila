@@ -39,7 +39,7 @@ apps:
       - name: web
         port: 2283
         domains: ["${domain}"]
-        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        depends_on: [{addon: "${name}-db"}, {addon: "${name}-redis"}]
         health_path: /api/server/ping
         memory_mb: 2048      # thumbnails and video transcoding
         start_timeout: 10m   # the first start migrates the database

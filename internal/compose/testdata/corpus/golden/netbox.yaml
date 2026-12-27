@@ -49,12 +49,12 @@ environments:
           - container:
               user: netbox:root
             depends_on:
-              - condition: started
-                database: postgres
-              - condition: started
-                database: redis
-              - condition: started
-                database: redis-cache
+              - addon: postgres
+                condition: started
+              - addon: redis
+                condition: started
+              - addon: redis-cache
+                condition: started
             health:
               command:
                 - /bin/sh

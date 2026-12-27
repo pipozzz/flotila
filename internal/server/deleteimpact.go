@@ -29,7 +29,7 @@ import (
 //	app          another app: references it, waits for it (depends_on),
 //	             deploys its builds (source.from_app) or links the database
 //	path_route   an app sharing one of its domains (path routing)
-//	database     a database refreshed from it
+//	addon        a database refreshed from it
 //	dashboard    a dashboard panel showing it
 //	check        an uptime check of one of its domains
 //	status_page  a status page showing such a check
@@ -44,7 +44,7 @@ type impactDep struct {
 
 // impactItem is an app or database an environment's delete removes.
 type impactItem struct {
-	Kind string `json:"kind"` // app | database
+	Kind string `json:"kind"` // app | addon
 	ID   string `json:"id"`
 }
 
@@ -61,7 +61,7 @@ type impactCost struct {
 // deleteImpact is the answer of a delete's dry run.
 type deleteImpact struct {
 	DryRun bool   `json:"dry_run"`
-	Kind   string `json:"kind"` // app | database | environment | project
+	Kind   string `json:"kind"` // app | addon | environment | project
 	ID     string `json:"id"`
 	// Refused: the delete would be refused, and why (a linked database,
 	// a project that is not empty, the last environment).
@@ -283,10 +283,10 @@ func (sc *impactScan) dbDeps(d *deleteImpact, db *app.Database, linked []string)
 	}
 	for _, o := range sc.dbs {
 		if o.ID != db.ID && o.Refresh != nil && o.Refresh.From == db.ID {
-			d.dep("database", o.ID, "is refreshed from its backups: the refresh fails")
+			d.dep("addon", o.ID, "is refreshed from its backups: the refresh fails")
 		}
 	}
-	sc.common(d, db.Environment, db.Name, "database")
+	sc.common(d, db.Environment, db.Name, "add-on")
 }
 
 // appVolumes: the names of an app's own volumes.
@@ -382,13 +382,13 @@ func (s *Server) appImpact(w http.ResponseWriter, r *http.Request, id string, re
 // trashImpact: the dry run of a delete of what is only in the trash
 // (kind: store.TrashApp or store.TrashDB, as the route).
 func (s *Server) trashImpact(w http.ResponseWriter, r *http.Request, trashKind, id string, purge, purgeData bool) {
-	kind := map[string]string{store.TrashApp: "app", store.TrashDB: "database"}[trashKind]
+	kind := kindNoun(trashKind)
 	e, err := s.store.GetTrash(id)
 	if err != nil || e.Kind != trashKind {
 		httpErr(w, 404, fmt.Errorf("no %s %s", kind, id))
 		return
 	}
-	d := newImpact(kind, id)
+	d := newImpact(trashKind, id)
 	if !purge {
 		d.Refused = id + " is in the trash: restore it, or purge it (?purge=true)"
 	}
@@ -403,7 +403,7 @@ func (s *Server) trashImpact(w http.ResponseWriter, r *http.Request, trashKind, 
 
 // dbImpact: DELETE /api/addons/{name}?dry_run=true.
 func (s *Server) dbImpact(w http.ResponseWriter, r *http.Request, db *app.Database, purge, purgeData bool) {
-	d := newImpact("database", db.ID)
+	d := newImpact("addon", db.ID)
 	linked, err := s.linkedApps(db.ID)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -424,7 +424,7 @@ func (s *Server) dbImpact(w http.ResponseWriter, r *http.Request, db *app.Databa
 	if !purge && store.TrashPath(db.ID) != "" {
 		days = s.trashDays(db.Project)
 	}
-	s.fates(d, "database", []string{db.VolumeName()}, db.Backup != nil, s.pinnedCount(db.ID), days, purgeData)
+	s.fates(d, "add-on", []string{db.VolumeName()}, db.Backup != nil, s.pinnedCount(db.ID), days, purgeData)
 	if db.Project != "" {
 		d.Cost = s.monthlyCost(r.Context(), db.Project, db.Environment, map[string]bool{db.ID: true})
 	}
@@ -459,7 +459,7 @@ func (s *Server) envImpact(w http.ResponseWriter, r *http.Request, p *app.Projec
 	for _, db := range sc.dbs {
 		if db.Environment == env {
 			in[db.ID] = true
-			d.Contents = append(d.Contents, impactItem{Kind: "database", ID: db.ID})
+			d.Contents = append(d.Contents, impactItem{Kind: "addon", ID: db.ID})
 			vols = append(vols, db.VolumeName())
 			backups = backups || db.Backup != nil
 			pinned += s.pinnedCount(db.ID)
@@ -485,7 +485,7 @@ func (s *Server) envImpact(w http.ResponseWriter, r *http.Request, p *app.Projec
 	if pl := p.Pipeline; !pl.Empty() && slices.ContainsFunc(pl.Stages, func(st app.PipelineStage) bool { return st.Environment == env }) {
 		d.dep("pipeline", p.Name, "the release pipeline has a stage "+env+": change the pipeline first")
 	}
-	d.Destroyed = append(d.Destroyed, fmt.Sprintf("%d app(s) and %d database(s), past the trash: there is no undo", countKind(d.Contents, "app"), countKind(d.Contents, "database")),
+	d.Destroyed = append(d.Destroyed, fmt.Sprintf("%d app(s) and %d add-on(s), past the trash: there is no undo", countKind(d.Contents, "app"), countKind(d.Contents, "addon")),
 		"the environment's env groups, trash entries and schedules")
 	switch {
 	case len(vols) > 0 && purgeData:
@@ -519,13 +519,13 @@ func (s *Server) projectImpact(w http.ResponseWriter, r *http.Request, name stri
 	}
 	for _, l := range dbs {
 		for _, id := range l {
-			d.Contents = append(d.Contents, impactItem{Kind: "database", ID: id})
+			d.Contents = append(d.Contents, impactItem{Kind: "addon", ID: id})
 		}
 	}
 	slices.SortFunc(d.Contents, func(a, b impactItem) int { return strings.Compare(a.Kind+a.ID, b.Kind+b.ID) })
 	if len(d.Contents) > 0 {
-		d.Refused = fmt.Sprintf("project is not empty: %d app(s) and %d database(s) (delete its environments or them first)",
-			countKind(d.Contents, "app"), countKind(d.Contents, "database"))
+		d.Refused = fmt.Sprintf("project is not empty: %d app(s) and %d add-on(s) (delete its environments or them first)",
+			countKind(d.Contents, "app"), countKind(d.Contents, "addon"))
 	}
 	d.Destroyed = append(d.Destroyed, "the project's settings, environments, env groups and trash",
 		"its GitOps link, signing key, webhooks, domain claims, log drains, certificates, dashboards and badges")

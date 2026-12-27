@@ -64,6 +64,9 @@ func (s *Store) getCostDay(project string, t time.Time, q *api.QueryOptions) (*C
 	if err := json.Unmarshal([]byte(v.Items["day"]), d); err != nil {
 		return nil, err
 	}
+	for _, it := range d.Items {
+		it.Kind = app.AddonKind(it.Kind)
+	}
 	return d, nil
 }
 
@@ -177,6 +180,11 @@ func (s *Store) GetCostAnomalies() (*CostAnomalyState, error) {
 	st := &CostAnomalyState{}
 	if v != nil {
 		_ = json.Unmarshal([]byte(v.Items["state"]), st)
+	}
+	for _, as := range st.Projects {
+		for i := range as {
+			as[i].Kind = app.AddonKind(as[i].Kind)
+		}
 	}
 	return st, nil
 }

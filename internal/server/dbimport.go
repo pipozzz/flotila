@@ -184,7 +184,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	slog.Info("db import queued", "db", d.ID, "source", run.Source, "by", run.By)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"db": d.ID, "running": run})
+	json.NewEncoder(w).Encode(map[string]any{"addon": d.ID, "running": run})
 }
 
 // cancelImport: DELETE /api/addons/{name}/import stops the running import.
@@ -209,7 +209,7 @@ func (s *Server) cancelImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run := s.finishImport(d.ID, m.Running.ID, "cancelled", "cancelled by "+who(r).Name)
-	writeJSON(w, map[string]any{"db": d.ID, "run": run})
+	writeJSON(w, map[string]any{"addon": d.ID, "run": run})
 }
 
 // finishImport ends the running import id (if it still runs) and removes

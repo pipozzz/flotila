@@ -24,7 +24,7 @@ environments:
           - container:
               init: true
             depends_on:
-              - database: db
+              - addon: db
             health:
               failures: 5
               interval: 5s

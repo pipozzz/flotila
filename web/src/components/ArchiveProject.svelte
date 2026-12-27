@@ -22,7 +22,7 @@
   $effect(() => { project; load() })
   // A final backup still running: look again.
   $effect(() => {
-    if (!view?.archived?.databases?.some((d) => d.status === 'backing_up')) return
+    if (!view?.archived?.addons?.some((d) => d.status === 'backing_up')) return
     const t = setTimeout(load, 5000)
     return () => clearTimeout(t)
   })
@@ -89,9 +89,9 @@
     <div class="mt-4 rounded-lg border border-warn/40 bg-warn/[.05] px-4 py-3 text-[13px]">
       <p><b>Archived {ago(ar.at)}</b>{ar.by ? ` by ${ar.by}` : ''}{ar.reason ? ` · ${ar.reason}` : ''}{ar.keep_backups ? ' · scheduled backups kept' : ''}</p>
       <p class="mt-1 text-muted">{plural(ar.apps?.length ?? 0, 'app')} paused by the archive{Object.keys(ar.cron ?? {}).length ? `, cron suspended in ${plural(Object.keys(ar.cron).length, 'app')} paused before` : ''}.</p>
-      {#if ar.databases?.length}
+      {#if ar.addons?.length}
         <ul class="mt-2 grid gap-1">
-          {#each ar.databases as d (d.id)}
+          {#each ar.addons as d (d.id)}
             <li class="flex flex-wrap items-center gap-2"><Icon name="db" class="size-3.5 text-faint" /><span class="mono">{short(d.id)}</span>
               <span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold {d.status === 'backing_up' ? 'bg-info/10 text-info' : d.status === 'running' ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{label[d.status] ?? d.status}</span>
               {#if d.error}<span class="text-[12px] text-bad">{d.error}</span>{/if}

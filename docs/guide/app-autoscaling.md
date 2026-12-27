@@ -56,7 +56,7 @@ busiest target still wins).
   "autoscale": {
     "min": 1, "max": 20,
     "metric": {
-      "queue": {"database": "cache", "name": "queue:default"},
+      "queue": {"addon": "cache", "name": "queue:default"},
       "target": 100
     }
   }
@@ -83,7 +83,7 @@ busiest target still wins).
   one number. Some service of the app (or the one named) needs `metrics`.
   The control plane writes the PromQL with the app's `flotila_app`, so a
   policy reads only its own app's series.
-- `queue`: `database` is the name of a database the app links (redis,
+- `queue`: `addon` is the name of a database the app links (redis,
   valkey or rabbitmq) and `name` the queue:
   - redis/valkey: a key in database 0; its length if it is a list
     (Sidekiq `queue:default`, BullMQ `bull:<queue>:wait`, Celery's queue

@@ -137,6 +137,7 @@ func ApplyRepoConfig(a *App, raw []byte) (*App, *RepoConfigState, error) {
 			}
 			sort.Strings(keys)
 			b, _ := json.Marshal(base)
+			b = upgradeJSON(b, func(m map[string]any) { UpgradeServiceMap(m) })
 			var sv Service
 			if err := strict(b, &sv); err != nil {
 				return nil, nil, fmt.Errorf("service %s: %v", name, err)

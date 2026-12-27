@@ -39,7 +39,7 @@ type Archive struct {
 	// archive suspended in them (started again by the unarchive).
 	Cron map[string][]string `json:"cron,omitempty"`
 	// Databases: each database of the project and what the archive did.
-	Databases []ArchivedDB `json:"databases,omitempty"`
+	Databases []ArchivedDB `json:"addons,omitempty"`
 	// Errors: what could not be stopped (shown; the rest is archived).
 	Errors []string `json:"errors,omitempty"`
 	// Phase: ArchivePhaseArchiving while the archive still pauses and

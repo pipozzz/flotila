@@ -102,10 +102,10 @@ environments:
               - /app/docker/docker-init.sh
             count: 0
             depends_on:
-              - condition: started
-                database: db
-              - condition: started
-                database: redis
+              - addon: db
+                condition: started
+              - addon: redis
+                condition: started
             name: superset-init
             volumes:
               - name: docker
@@ -128,8 +128,8 @@ environments:
           - command:
               - /app/docker/entrypoints/run-websocket.sh
             depends_on:
-              - condition: started
-                database: redis
+              - addon: redis
+                condition: started
             health_path: /health
             name: web
             port: 8080

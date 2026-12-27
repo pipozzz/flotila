@@ -48,10 +48,10 @@ func TestFileNotesTake(t *testing.T) {
 	if _, ok := e["notes"]; ok || fn["p--e--web"].text != "# Hi" || fn["p--e--web"].kind != "app" {
 		t.Fatalf("%v %v", e, fn)
 	}
-	if err := fn.take(map[string]any{"notes": nil}, "database", "p--e--db"); err != nil || len(fn) != 1 {
+	if err := fn.take(map[string]any{"notes": nil}, "addon", "p--e--db"); err != nil || len(fn) != 1 {
 		t.Fatalf("null keeps: %v %v", err, fn)
 	}
-	if err := fn.take(map[string]any{"notes": ""}, "database", "p--e--db"); err != nil || fn["p--e--db"].text != "" || len(fn) != 2 {
+	if err := fn.take(map[string]any{"notes": ""}, "addon", "p--e--db"); err != nil || fn["p--e--db"].text != "" || len(fn) != 2 {
 		t.Fatalf("empty clears: %v %v", err, fn)
 	}
 	if err := fn.take(map[string]any{"notes": 3}, "app", "x"); err == nil {

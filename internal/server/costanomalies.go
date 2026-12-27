@@ -102,7 +102,7 @@ func (s *Server) costAnomalyObservations(now time.Time) ([]observation, error) {
 			if a.ID != "" {
 				parts := strings.Split(a.ID, app.Sep)
 				o.target, o.env, o.ws = project+"/"+a.ID, a.Environment, parts[len(parts)-1]
-				o.name = a.Kind + " " + strings.Join(parts, "/")
+				o.name = kindNoun(a.Kind) + " " + strings.Join(parts, "/")
 			}
 			d := "the cost of " + o.name + " in the last 24 hours is unusual: " + a.Detail
 			o.detail = func(float64) string { return d }

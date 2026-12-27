@@ -94,7 +94,7 @@ type CostHourItem struct {
 // database's last 24 hours against the median day before.
 type CostAnomaly struct {
 	ID          string  `json:"id,omitempty"`
-	Kind        string  `json:"kind"` // project | app | database
+	Kind        string  `json:"kind"` // project | app | addon
 	Environment string  `json:"environment,omitempty"`
 	Daily       float64 `json:"daily"`    // the last 24 h
 	Baseline    float64 `json:"baseline"` // the median day before
