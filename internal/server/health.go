@@ -619,6 +619,17 @@ func (s *Server) lastBackups(ctx context.Context) (map[string]lastRun, error) {
 	return out, nil
 }
 
+// succeededSince: a backup started after t succeeded, so the repository
+// works again whatever a test said at t.
+func succeededSince(runs map[string]lastRun, t time.Time) bool {
+	for _, r := range runs {
+		if at, err := time.Parse(time.RFC3339, r.Time); err == nil && at.After(t) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	const id, cat, title = "backups", "data", "Backups"
 	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/database-backups#backup-retention-and-a-second-repository"}
@@ -703,7 +714,7 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	if err != nil {
 		return []healthCheck{unknownCheck(id, cat, title, err)}
 	}
-	if t, err := s.store.GetRepoTest(); err == nil && t != nil && t.Status == "failed" && primary.repository != "" {
+	if t, err := s.store.GetRepoTest(); err == nil && t != nil && t.Status == "failed" && primary.repository != "" && !succeededSince(runs, t.Finished) {
 		repos = append(repos, "repository primary: the last test failed: "+errSummary(t.Error))
 	}
 	switch {

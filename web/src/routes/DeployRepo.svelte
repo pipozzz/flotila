@@ -19,6 +19,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import { setDraft } from '../lib/plan.js'
   import { nameError } from '../lib/forms.js'
+  import { dbKind } from '../lib/format.js'
   import { sys } from '../lib/system.svelte.js'
   import { badgeSnippets, stackLabel, viaLabel } from '../lib/deploybutton.js'
 
@@ -121,7 +122,7 @@
         await api.putProject(project, { description: '', environments: [env] })
       }
       if (withDB && found.database && !taken.has(dbName)) {
-        await api.putDB(dbID, { kind: found.database.kind })
+        await api.putDB(dbID, { kind: found.database.kind, ...(dbKind[found.database.kind]?.noBackup ? {} : { backup: { schedule: '0 3 * * *', keep_daily: 14 } }) })
       }
       const body = $state.snapshot(found.app)
       body.services[0].port = Number(port)

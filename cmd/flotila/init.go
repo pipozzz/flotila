@@ -89,6 +89,15 @@ func (p initPlan) appBody() map[string]any {
 	return body
 }
 
+// dbBody is the database init creates: the defaults, with backups.
+func (p initPlan) dbBody() map[string]any {
+	b := map[string]any{"kind": p.Stack.DB}
+	if bk, _ := backupEntry(p.Stack.DB, app.DefaultBackupSchedule, false); bk != nil {
+		b["backup"] = bk
+	}
+	return b
+}
+
 // projectFile is flotila.yaml for what init sets up.
 func (p initPlan) projectFile() ([]byte, error) {
 	a := p.appBody()
@@ -97,7 +106,7 @@ func (p initPlan) projectFile() ([]byte, error) {
 	}
 	envDoc := map[string]any{"apps": map[string]any{p.Name: a}}
 	if p.DBName != "" {
-		envDoc["addons"] = map[string]any{p.DBName: map[string]any{"kind": p.Stack.DB}}
+		envDoc["addons"] = map[string]any{p.DBName: p.dbBody()}
 	}
 	doc := map[string]any{"project": p.Project, "environments": map[string]any{p.Env: envDoc}}
 	var buf bytes.Buffer
@@ -276,10 +285,11 @@ func createInit(p initPlan, dir string) error {
 	if p.DBName != "" {
 		dbID := app.MakeID(p.Project, p.Env, p.DBName)
 		if _, code, _ := c.do("GET", "/api/addons/"+url.PathEscape(dbID), nil); code != 200 {
-			if err := c.doJSON("PUT", "/api/addons/"+url.PathEscape(dbID), map[string]any{"kind": p.Stack.DB}, &map[string]any{}); err != nil {
+			if err := c.doJSON("PUT", "/api/addons/"+url.PathEscape(dbID), p.dbBody(), &map[string]any{}); err != nil {
 				return fmt.Errorf("creating database %s: %w", dbID, err)
 			}
 			fmt.Printf("Created %s database %s (linked as %s)\n", p.Stack.DB, dbID, app.Kinds[p.Stack.DB].EnvVar)
+			c.noteBackupRepo()
 		}
 	}
 	var out json.RawMessage

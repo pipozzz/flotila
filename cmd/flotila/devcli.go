@@ -850,18 +850,9 @@ func cmdExec(args []string) error {
 			return errors.New("no running instance")
 		}
 	}
-	q := url.Values{"alloc": {alloc}}
+	q, kind := execQuery(alloc, cmd)
 	if *task != "" {
 		q.Set("task", *task)
-	}
-	kind := shellSession
-	if len(cmd) > 0 {
-		q["cmd"], kind = cmd, commandTTY
-		// In a pipe or a script: the output as it is, stderr apart.
-		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-			q.Set("tty", "false")
-			kind = commandPipe
-		}
 	}
 	return c.terminal(appPath(id, "/exec?"+q.Encode()), kind)
 }
@@ -1430,7 +1421,7 @@ func deployedMsg(b []byte) string {
 
 func cmdDeploy(args []string) error {
 	a := newAppFlags("deploy", false)
-	image := a.fs.String("image", "", "deploy this image (image apps)")
+	image := a.fs.String("image", "", "deploy this image (image apps; without it the same image again)")
 	ref := a.fs.String("ref", "", "build this branch, tag or commit (git apps; default the app's ref)")
 	dir := a.fs.String("dir", "", "build this local directory instead of the repository (git apps)")
 	wait := a.fs.Bool("wait", false, "wait until the build (if any) and the deployment finish")
@@ -1560,8 +1551,13 @@ func cmdDeploy(args []string) error {
 		if out, _, err = c.do("POST", appPath(id, "/build"), b); err != nil {
 			return err
 		}
-	default:
-		return errors.New("an image app: deploy -image IMAGE")
+	case *ref != "":
+		return errors.New("-ref builds a git app; an image app deploys -image IMAGE")
+	default: // the image it has, in new instances
+		b, _ := json.Marshal(map[string]string{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		if out, _, err = c.do("PATCH", appPath(id), b); err != nil {
+			return err
+		}
 	}
 	sayf("%s\n", strings.ToUpper(deployedMsg(out)[:1])+deployedMsg(out)[1:])
 	if !*wait {
@@ -2354,6 +2350,9 @@ func cmdDB(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "connect" {
 		return cmdDBConnect(args[1:])
+	}
+	if len(args) > 0 && args[0] == "exec" {
+		return addonExec(args[1:])
 	}
 	if len(args) > 0 && args[0] == "schema" {
 		return cmdDBSchema(args[1:])

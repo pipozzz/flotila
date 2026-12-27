@@ -364,7 +364,7 @@ PROJECT ENV -delete`,
 [-a APP] -dir DIR -watch [-debounce 2s] [-once-healthy]
 [-a APP] -at TIME [-image IMAGE] [-note TEXT]
 [-a APP] -scheduled | -cancel ID`,
-		about: `An image app deploys -image. A git app builds its branch, -ref, or the local
+		about: `An image app deploys -image, without it the same image again. A git app builds its branch, -ref, or the local
 directory -dir as it is; -watch deploys the directory again on every change.
 -at schedules it (without -image a redeploy).`,
 		examples: `flotila deploy -a shop/production/web -image ghcr.io/acme/web:1.5.0 -wait
@@ -491,11 +491,12 @@ flotila addon create shop/production/main -kind postgres -link web`,
 			},
 			"create": {
 				line:  "a new add-on, linked to an app",
-				usage: "DB -kind KIND [-version V] [-size S] [-link APP]\nDB -f FILE [-link APP]",
-				about: "APP is an app of the same environment. FILE is YAML as addon edit shows it.",
+				usage: "DB -kind KIND [-version V] [-size S] [-backup CRON|off] [-link APP]\nDB -f FILE [-link APP]",
+				about: `APP is an app of the same environment. FILE is YAML as addon edit shows it.
+Backed up every day at 03:00 UTC and kept 14 days unless -backup says otherwise.`,
 				examples: `flotila addon create shop/production/main -kind postgres -version 17 -link web
 flotila addon create shop/production/cache -kind redis`,
-				flags: "kind=dbkind version= size= link=app f=file json",
+				flags: "kind=dbkind version= size= backup= link=app f=file json",
 			},
 			"edit": {
 				line:     "the add-on as YAML in your editor",
@@ -537,6 +538,14 @@ rules is masked by them unless -unmasked (the project's admins).`,
 flotila addon connect shop/production/main -print`,
 				flags: "rw ttl= m= print keep", args: []string{"addon"},
 			},
+			"exec": {
+				line:  "a shell or a command in its container (admins)",
+				usage: "DB [-i INSTANCE] [-reason R] [-- CMD ARGS...]",
+				about: "In the primary. Like flotila exec: CMD's exit status is passed on, in a pipe\nstdin and the output are passed as they are.",
+				examples: `flotila addon exec shop/production/main
+flotila addon exec shop/production/main -- df -h`,
+				flags: "i= reason= minutes= no-wait", args: []string{"addon"},
+			},
 			"schema": {
 				line:  "tables, or one table's columns and keys",
 				usage: "DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]",
@@ -558,10 +567,10 @@ flotila addon query shop/production/main -list`,
 			},
 			"backup": {
 				line:     "run the backup now",
-				usage:    "DB [-pin] [-note TEXT]",
-				about:    "-pin: retention keeps its snapshots (in both repositories).",
-				examples: `flotila addon backup shop/production/main -pin -note "before 2.0"`,
-				flags:    "pin note= json", args: []string{"addon"},
+				usage:    "DB [-wait] [-pin] [-note TEXT]",
+				about:    "-wait: until it ended, status 1 when it failed. -pin: retention keeps its\nsnapshots (in both repositories).",
+				examples: `flotila addon backup shop/production/main -wait -pin -note "before 2.0"`,
+				flags:    "wait pin note= json", args: []string{"addon"},
 			},
 			"backups": {
 				line:     "the backups' snapshots, newest first",

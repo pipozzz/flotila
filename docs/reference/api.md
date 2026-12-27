@@ -2038,7 +2038,8 @@ PUT    /api/apps/{id}/files?path=/dir[&service=&alloc=&max=]   body: a tar strea
 GET    /api/apps/{id}/files/stat?path=[&service=&alloc=]   {"path","exists","type","size","alloc"};
                                  apps also take &task=<sidecar> (without service: the service
                                  it belongs to)
-GET    /api/addons/{id}/exec        a shell in the database's primary (admin), as for apps
+GET    /api/addons/{id}/exec        a shell or ?cmd= in the database's primary, or in
+                                 ?alloc= (admin), as for apps
 GET|PUT /api/addons/{id}/files      file copy from or into the database's primary (admin), as for apps
 GET    /api/addons/{id}/files/stat  the same probe for a database
 GET    /api/recordings?project=&user=  terminal sessions and file copies of the retention, newest first
@@ -2368,7 +2369,7 @@ GET    /api/slos?project=        every service with objectives the caller sees, 
 GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first
 GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node; kind volumes:
                                  its "service"; "size": bytes backed up, restic 0.17+)
-POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id"}; body {"pin":true,
+POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id","job"}; body {"pin":true,
                                  "note"}: its snapshots are pinned when it ends → {"eval_id","job",
                                  "pin"} (409 at the project's limit)
 GET    /api/apps/{id}/backups/pins  as for databases, below
@@ -2681,7 +2682,8 @@ GET    /api/addons/{id}/backups/status  backups at a glance (viewer, no restic r
                                  {"job","status":"succeeded"|"failed","time"} (the newest
                                  finished run),"last_success","running","next" (the next
                                  scheduled time),"stale" (no success within twice the
-                                 schedule's interval)}; the database page's summary
+                                 schedule's interval)}; the database page's summary;
+                                 ?run=<job> (from POST …/backups): that run only
 POST   /api/addons/{id}/backups/{snapshot}/pin  {"note","repo":""|"copy"}: tag the snapshot
                                  flotila-pinned (retention keeps it) and record the note
                                  (deployer; again: changes the note) → the pin; 404 for a
@@ -2730,7 +2732,7 @@ GET    /api/apps/{id}/preview-data  a copy's volumes filled from the source app'
                                  "filled","skipped" ["svc: why"],"size","started","finished"};
                                  {} without; while filling, the app's "filling" lists the held
                                  services
-POST   /api/addons/{id}/backups   run the backup job now (deployer) → {"eval_id"}; body
+POST   /api/addons/{id}/backups   run the backup job now (deployer) → {"eval_id","job"}; body
                                  {"pin":true,"note"}: its snapshots (in both repositories with
                                  backup.copy) are pinned when it ends → {"eval_id","job","pin"}
 GET    /api/addons/{id}/drills    restore drills: {"schedule","check" (the one that runs),

@@ -373,6 +373,24 @@ func TestCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	web := subMap(s.applied[2], "environments", "production", "apps", "web")
+	// Backed up by default, unless -backup off or a kind without backups.
+	backup := func(i int, name string) any {
+		return subMap(s.applied[i], "environments", "production", "addons", name)["backup"]
+	}
+	if want := map[string]any{"schedule": "0 3 * * *", "keep_daily": 14.0}; !reflect.DeepEqual(backup(2, "db-2"), want) {
+		t.Fatalf("backup %v", backup(2, "db-2"))
+	}
+	linked := s.plan
+	s.plan = `{"plan_id":"p1","changes":[{"kind":"addon","id":"shop--production--db-2","action":"create"}]}`
+	for i, a := range [][]string{{"-kind", "postgres", "-backup", "off"}, {"-kind", "nats"}} {
+		if err := run(append([]string{"addon", "create", "shop/production/db-2"}, a...)...); err != nil || backup(3+i, "db-2") != nil {
+			t.Fatalf("%v: %v", a, err)
+		}
+	}
+	if err := run("addon", "create", "shop/production/db-2", "-kind", "nats", "-backup", "0 1 * * *"); err == nil {
+		t.Fatal("-backup of a kind without backups")
+	}
+	s.plan = linked
 	links := []any{map[string]any{"addon": "db"}, map[string]any{"addon": "db-2", "env": "DB_2_DATABASE_URL"}}
 	if !reflect.DeepEqual(web["addons"], links) || web["notes"] != "Runbook" || len(web["env"].(map[string]any)) != 2 {
 		t.Fatalf("linked app %v", web)
@@ -394,7 +412,7 @@ func TestCreate(t *testing.T) {
 			t.Errorf("%v: no error", args)
 		}
 	}
-	if len(s.applied) != 3 {
+	if len(s.applied) != 5 {
 		t.Fatalf("applied %d", len(s.applied))
 	}
 
@@ -403,7 +421,7 @@ func TestCreate(t *testing.T) {
 	if err := run("projects", "create", "shop", "-e", "production,staging"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.applied[3]; !reflect.DeepEqual(got, map[string]any{"project": "shop", "environments": map[string]any{"production": map[string]any{}, "staging": map[string]any{}}}) {
+	if got := s.applied[5]; !reflect.DeepEqual(got, map[string]any{"project": "shop", "environments": map[string]any{"production": map[string]any{}, "staging": map[string]any{}}}) {
 		t.Fatalf("project %v", got)
 	}
 }

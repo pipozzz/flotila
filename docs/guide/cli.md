@@ -207,6 +207,14 @@ as its own request; see [Bulk actions](/guide/bulk-actions).
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+`flotila addon exec` does the same in a database's or service's container (the
+primary; for admins):
+
+```sh
+flotila addon exec shop/production/main            # a shell
+flotila addon exec shop/production/main -- df -h   # one command
+```
+
 ### Create, edit and delete
 
 Apps, add-ons (databases and services) and projects have the same four
@@ -217,6 +225,7 @@ flotila projects create shop -e production,staging
 flotila apps create shop/production/web -image ghcr.io/shop/web:1.4 -port 8080 -domain auto -size s
 flotila apps create shop/production/api -repo https://github.com/acme/shop -path api -port 3000   # builds and deploys
 flotila addon create shop/production/db -kind postgres -link web   # DATABASE_URL in the app
+flotila addon create shop/production/cache -kind redis -backup off  # not backed up
 flotila apps create shop/production/worker -f worker.yaml          # everything else: a file
 
 flotila apps edit shop/production/web      # YAML in $VISUAL or $EDITOR (without a name: the linked app)
@@ -226,6 +235,10 @@ flotila projects edit shop                 # settings and environments (adds the
 flotila apps list -p shop -json            # also addon list, projects list
 flotila apps delete shop/production/web    # shows what depends on it, asks for the name
 ```
+
+A new add-on is backed up every day at 03:00 UTC and the backups are kept for
+14 days, as in the UI; `-backup "30 1 * * *"` sets another time, `-backup off`
+none. A file (`-f`) says it itself.
 
 `edit` opens the record as [`flotila export`](/guide/as-code) writes it,
 prints the plan, asks (`-yes` does not) and saves only that record. An
@@ -781,6 +794,7 @@ without a terminal even from one, `-timeout 6h` lets it run longer (default
 
 ```sh
 flotila deploy -image ghcr.io/acme/web:1.5.0 -wait   # an image app
+flotila deploy                                       # ... the same image again (new instances)
 flotila deploy -wait                                 # a git app: build its branch
 flotila deploy -ref v1.5.0                           # ... or a tag or commit
 flotila deploy -no-cache                             # ... every step again, without the build cache
@@ -1077,6 +1091,7 @@ own write flag.
 
 ```sh
 flotila addon backup shop/production/main                  # run the backup now
+flotila addon backup shop/production/main -wait            # ... until it ended; status 1 when it failed
 flotila addon backup shop/production/main -pin -note "before the v2.4 migration"
 flotila addon pin shop/production/main 4f2a91c0 -note "kept for the audit"
 flotila addon pin shop/production/main 9c03e1aa -copy      # in the second repository

@@ -51,3 +51,13 @@ func TestBackupRuns(t *testing.T) {
 		t.Fatalf("bad schedule: %+v", v)
 	}
 }
+
+// A backup made after a failed repository test proves the repository.
+func TestSucceededSince(t *testing.T) {
+	at := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	for when, want := range map[string]bool{"2026-12-27T12:01:00Z": true, "2026-12-27T11:59:00Z": false, "": false} {
+		if got := succeededSince(map[string]lastRun{"a": {Time: when}}, at); got != want {
+			t.Errorf("%q: %v", when, got)
+		}
+	}
+}
