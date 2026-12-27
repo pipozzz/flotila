@@ -917,7 +917,7 @@ answers the usual questions:
 - **Instances** per service, running out of desired;
 - **Last deploy**: when, who, and the commit and build or the image,
   linking to the **Deploys** tab;
-- **Databases and services** it is linked to, linking to each;
+- **Add-ons** it is linked to, linking to each;
 - **Env**: how many variables it has (its own and its services'),
   linking to **Settings**.
 
@@ -928,7 +928,7 @@ image and settings), **Resume** while it is paused. The rest is in the
 **⋯** menu: *Edit settings*, *Redeploy without a build* (git apps),
 *Restart in place*, *Pause…*, *Diagnose*, *Clone…*, *Save as template…* and *Export
 definition (JSON)*. The environment's header works the same way (**New
-app**; *New database*, *From a template*, *Import…*, *Dashboards*,
+app**; *New add-on*, *From a template*, *Import…*, *Dashboards*,
 *Export as code* and *Project settings* in **⋯**) and so does a
 database's (**Back up now** while backups are on, else **Edit**).
 
@@ -938,7 +938,7 @@ and the Environment variables card changes one variable at a time
 ([Change one variable](/guide/env#change-one-variable)).
 
 An empty environment offers three cards: **App**, **Template** and
-**Database**. **Import…** below them covers a docker-compose file, a
+**Database or service**. **Import…** below them covers a docker-compose file, a
 Heroku app, a `render.yaml` and (for the project's admins) a `.env` file
 into an env group; admins also get **Copy an environment**.
 

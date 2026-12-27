@@ -32,14 +32,18 @@ features:
     details: Rolling, canary and blue-green deploys, health checks and verification that roll back on failure, deploy history with diffs, approvals and freezes, and an explanation of why a deploy failed.
     link: /guide/canary
     linkText: Canary and blue-green
-  - title: Databases in one click
+  - title: Add-ons in one click
     details: Postgres with pgvector, PostGIS or TimescaleDB, MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse, libSQL, plus S3, NATS, RabbitMQ, Qdrant, Meilisearch and Redpanda. Linking one hands the app its URL, like DATABASE_URL.
     link: /guide/databases
-    linkText: Databases
+    linkText: Add-ons
   - title: Backups you can restore
     details: restic backups of databases and volumes to S3-compatible storage with retention and a second repository, point-in-time recovery for Postgres, scheduled restore drills, and disaster recovery of the whole cluster.
     link: /guide/disaster-recovery
     linkText: Disaster recovery
+  - title: Templates for the rest
+    details: Ghost, WordPress, n8n, Nextcloud, Grafana and many more (23 built in, over 170 in the official registry), with databases linked and secrets generated. Save your own app as one, too.
+    link: /guide/templates
+    linkText: Templates
   - title: Edge, domains and TLS
     details: Caddy on every edge node with Let's Encrypt certificates and wildcards, edge DNS, a WAF, rate limits, sign-in in front of apps, TCP and UDP ports, and idle apps that sleep until the next request.
     link: /guide/edge
@@ -53,9 +57,17 @@ features:
     link: /guide/sign-in
     linkText: Users and sign-in
   - title: Everything as code
-    details: Export, plan and apply a flotila.yaml or follow it from a repository with GitOps, a Terraform provider, a CLI, keyless deploys from CI, and imports from docker-compose, Heroku and Render.
+    details: Export, plan and apply a flotila.yaml or follow it from a repository with GitOps, a Terraform provider, keyless deploys from CI, and imports from docker-compose, Heroku, Render and Kubernetes.
     link: /guide/as-code
     linkText: Projects as code
+  - title: At home in the terminal
+    details: flotila ui shows your apps live, with logs, a shell, deploy and rollback one key away. The CLI creates and edits every record, prints JSON for scripts and calls any route of the API.
+    link: /guide/cli
+    linkText: Command line
+  - title: AI agents welcome
+    details: An MCP endpoint lets Claude and other agents read, diagnose and deploy with a token limited to the projects and scopes you choose, under the same roles, approvals and audit log as people.
+    link: /guide/mcp
+    linkText: MCP
   - title: Run it yourself, calmly
     details: One command turns a bare Debian or Ubuntu server into a node. Rolling upgrades node by node, health checks with flotila doctor, autoscaling, quotas and cost estimates.
     link: /guide/cluster
@@ -95,7 +107,7 @@ features:
 <text x="250" y="368" class="s">Nomad batch and periodic jobs: BuildKit, restic to S3</text>
 <rect x="540" y="16" width="240" height="56" rx="10" class="box"/>
 <text x="660" y="40" class="t">You</text>
-<text x="660" y="59" class="s">UI, flotila CLI, git push, Terraform</text>
+<text x="660" y="59" class="s">UI, CLI, git push, Terraform</text>
 <rect x="540" y="112" width="240" height="68" rx="10" class="box cp"/>
 <text x="660" y="138" class="t">flotila control plane</text>
 <text x="660" y="157" class="s">one Go binary, API + UI</text>
@@ -151,11 +163,12 @@ and ends with a summary. Then open **https://admin.example.com** and sign
 in with the install token it names (`sudo cat /etc/flotila/flotila-token`):
 the **Setup** page creates your own admin account with two-factor sign-in
 and walks you through backups, alerts and a first project. On your own
-machine, with an API token from **Account → API tokens**:
+machine:
 
 ```sh
 curl -fsSL https://flotila.dev/cli.sh | sh
-flotila login https://admin.example.com
+flotila login https://admin.example.com   # approve in the browser
+flotila ui                                # your apps, live in the terminal
 ```
 
 The [tutorial](/guide/getting-started) takes it from here to an HTTPS app
@@ -187,7 +200,7 @@ with a small community.
   <figure>
     <a class="shot-light" href="/screenshots/environment-light.webp" target="_blank"><img src="/screenshots/environment-light.webp" width="1440" height="900" alt="An environment"></a>
     <a class="shot-dark" href="/screenshots/environment-dark.webp" target="_blank"><img src="/screenshots/environment-dark.webp" width="1440" height="900" alt="An environment"></a>
-    <figcaption><b>An environment.</b> Apps, their domains and instances, and the databases they are linked to, with live status.</figcaption>
+    <figcaption><b>An environment.</b> Apps, their domains and instances, and the add-ons they are linked to, with live status.</figcaption>
   </figure>
   <div class="grid">
     <figure>
@@ -201,6 +214,10 @@ with a small community.
       <figcaption><b>A database.</b> Backups, credentials on request and the apps linked to it.</figcaption>
     </figure>
   </div>
+  <figure class="term">
+    <TerminalUi />
+    <figcaption><b>The same in a terminal.</b> <code>flotila ui</code> shows apps and add-ons live; logs, a shell, deploy and rollback are one key away. <a href="/guide/cli#terminal-ui">Terminal UI</a></figcaption>
+  </figure>
   <p class="shots-more"><a href="/features">All features, with a screenshot of each →</a></p>
 </section>
 

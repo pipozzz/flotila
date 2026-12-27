@@ -166,6 +166,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Command line', link: '/guide/cli' },
+          { text: 'Terminal UI', link: '/guide/cli#terminal-ui' },
           { text: 'Projects as code', link: '/guide/as-code' },
           { text: 'GitOps', link: '/guide/gitops' },
           { text: 'Deploys from CI', link: '/guide/ci' },

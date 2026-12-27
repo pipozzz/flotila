@@ -14,16 +14,17 @@ pageClass: features-page
 <p class="feat-lead">What flotila does, grouped like the UI's sidebar. The screenshots are the UI on its demo data, and each card links to the guide page with the details.</p>
 
 <nav class="feat-toc" aria-label="Groups">
-<a href="#deliver">Deliver</a> <a href="#databases">Databases</a> <a href="#edge">Edge</a> <a href="#observe">Observe</a> <a href="#respond">Respond</a> <a href="#security">Security</a> <a href="#team">Team</a> <a href="#as-code">As code</a> <a href="#cluster">Cluster</a>
+<a href="#deliver">Deliver</a> <a href="#databases">Add-ons</a> <a href="#edge">Edge</a> <a href="#observe">Observe</a> <a href="#respond">Respond</a> <a href="#security">Security</a> <a href="#team">Team</a> <a href="#as-code">As code and terminal</a> <a href="#cluster">Cluster</a>
 </nav>
 
 <section class="feat-new" aria-labelledby="whats-new">
 <h2 id="whats-new">What's new</h2>
 <ul>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.58</a> <span>A CLI that updates itself (<code>flotila upgrade</code>), deploys on every save with <code>flotila deploy -dir . -watch</code>, and git over SSH with a deploy key per app.</span> <a href="/guide/cli#watch-mode">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.57</a> <span>Audit change sets (what each write changed), a delete impact preview before you remove anything, and secret scanning of git builds.</span> <a href="/guide/events#what-changed-in-each-write">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.56</a> <span>Errors grouped from the logs, alerts on backups that look wrong, and domain registration expiry.</span> <a href="/guide/logs#error-tracking">More</a></li>
-<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.55</a> <span>Traces of the control plane itself, desktop notifications when your build or deploy is done, and archiving a finished project.</span> <a href="/guide/tracing#traces-of-the-control-plane">More</a></li>
+<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.67</a> <span>A terminal UI: <code>flotila ui</code> shows apps and add-ons live, with logs, a shell, deploy and rollback by key.</span> <a href="/guide/cli#terminal-ui">More</a></li>
+<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.66</a> <span>The CLI does what the UI does: create and edit records in your editor, <code>flotila api</code> for any API route, and JSON output everywhere.</span> <a href="/guide/cli#create-edit-and-delete">More</a></li>
+<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.65</a> <span>Databases and services are now called add-ons, and index advice creates the missing index for you.</span> <a href="/guide/databases">More</a></li>
+<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.64</a> <span>Cost anomalies the same day, restore drills for volume backups, and dashboards in TV mode.</span> <a href="/guide/costs">More</a></li>
+<li><a class="ver" href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">0.62</a> <span>HTTP caching and country rules at the edge.</span> <a href="/guide/edge">More</a></li>
 </ul>
 <p><a href="https://github.com/pipozzz/flotila/blob/main/CHANGELOG.md">The full changelog</a></p>
 </section>
@@ -62,7 +63,7 @@ pageClass: features-page
 
 <p class="feat-more"><b>Also:</b> <a href="/guide/previews">Pull request and branch previews</a> · <a href="/guide/templates">Templates</a> · <a href="/guide/deploy-button">Deploy button</a> · <a href="/guide/github">GitHub</a> · <a href="/guide/gitlab">GitLab and Gitea</a> · <a href="/guide/registries">Private registries</a> · <a href="/guide/rollouts">Rollouts and image watches</a> · <a href="/guide/promote">Compare, promote and clone</a> · <a href="/guide/verification">Deploy verification</a> · <a href="/guide/scheduled-deploys">Scheduled deploys</a> · <a href="/guide/freezes">Deploy freezes</a> · <a href="/guide/env">Env groups and references</a> · <a href="/guide/config-files">Config files</a> · <a href="/guide/sidecars">Sidecar and init tasks</a> · <a href="/guide/cron">Cron jobs</a> · <a href="/guide/app-autoscaling">App autoscaling</a> · <a href="/guide/scheduled-scaling">Scheduled scaling</a> · <a href="/guide/sleeping">Sleeping idle apps</a> · <a href="/guide/pausing">Pausing and archiving</a> · <a href="/guide/bulk-actions">Bulk actions</a> · <a href="/guide/import">Imports from Heroku, Render, Kubernetes</a></p>
 
-<h2 id="databases">Databases</h2>
+<h2 id="databases">Add-ons: databases and services</h2>
 
 <p class="feat-intro">Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse and libSQL, plus S3, NATS, RabbitMQ, Qdrant, Meilisearch and Redpanda, with backups and the tools to look inside.</p>
 
@@ -231,9 +232,15 @@ pageClass: features-page
 
 <p class="feat-more"><b>Also:</b> <a href="/guide/sign-in#roles-in-projects-and-teams">Teams and roles in projects</a> · <a href="/guide/sign-in#invites">Invites</a> · <a href="/guide/sign-in#token-scopes">API token scopes</a> · <a href="/guide/sign-in#token-expiry">Token expiry and IP allowlists</a> · <a href="/guide/sign-in#step-up-re-authentication">Step-up re-authentication</a> · <a href="/guide/sign-in#dormant-accounts-and-unused-tokens">Dormant accounts</a> · <a href="/guide/approvals">Deploy approvals</a> · <a href="/guide/trash">Trash for deleted apps</a></p>
 
-<h2 id="as-code">As code</h2>
+<h2 id="as-code">As code and in the terminal</h2>
 
 <p class="feat-intro">The UI, the CLI, Terraform and a YAML file all go through the same API.</p>
+
+<div class="feat-term">
+<TerminalUi />
+<h3><a href="/guide/cli#terminal-ui">Terminal UI</a></h3>
+<p><code>flotila ui</code> lists projects, apps and add-ons with live state, CPU and memory. One key opens logs, a shell or the app in the browser, deploys or rolls back; deploys and rollbacks ask first.</p>
+</div>
 
 <div class="feat-grid">
 <article class="feat">
@@ -248,7 +255,7 @@ pageClass: features-page
 </article>
 </div>
 
-<p class="feat-more"><b>Also:</b> <a href="/guide/gitops">GitOps</a> · <a href="/guide/as-code#terraform">Terraform provider</a> · <a href="/guide/cli">The CLI</a> · <a href="/guide/ci">Keyless deploys from CI</a> · <a href="/guide/mcp">MCP for AI agents</a> · <a href="/guide/as-code#from-docker-compose">From docker-compose</a> · <a href="/guide/import">Imports from Heroku, Render, Kubernetes</a> · <a href="/reference/api">HTTP API</a></p>
+<p class="feat-more"><b>Also:</b> <a href="/guide/gitops">GitOps</a> · <a href="/guide/as-code#terraform">Terraform provider</a> · <a href="/guide/cli">The CLI</a> · <a href="/guide/cli#scripts">JSON and exit codes for scripts</a> · <a href="/guide/cli#calling-the-api">Any API route from the CLI</a> · <a href="/guide/ci">Keyless deploys from CI</a> · <a href="/guide/mcp">MCP for AI agents</a> · <a href="/guide/as-code#from-docker-compose">From docker-compose</a> · <a href="/guide/import">Imports from Heroku, Render, Kubernetes</a> · <a href="/reference/api">HTTP API</a></p>
 
 <h2 id="cluster">Cluster</h2>
 

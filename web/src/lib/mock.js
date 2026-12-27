@@ -1741,7 +1741,7 @@ function mockBackupStatus(id) {
   return { ...v, last: { job: job(0), status: 'succeeded', time: at3(0) }, last_success: at3(0) }
 }
 
-// GET /api/{dbs,apps}/{id}/backups/stats (#825): 30 daily runs; the
+// GET /api/{addons,apps}/{id}/backups/stats (#825): 30 daily runs; the
 // blog's database shrank by two thirds last night (a backup anomaly), the
 // staging main database was refreshed five days ago, sessions failed once.
 function mockBackupStats(kind, id) {
@@ -7844,7 +7844,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/import$/))) return dbImport(decodeURIComponent(m[1]), method, body)
   if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/backups\/status$/))) return mockBackupStatus(decodeURIComponent(m[1]))
-  if (method === 'GET' && (m = p.match(/^\/api\/(dbs|apps)\/([^/]+)\/backups\/stats$/))) return mockBackupStats(m[1], decodeURIComponent(m[2]))
+  if (method === 'GET' && (m = p.match(/^\/api\/(addons|apps)\/([^/]+)\/backups\/stats$/))) return mockBackupStats(m[1], decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/masking\/check$/))) {

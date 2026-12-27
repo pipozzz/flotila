@@ -134,7 +134,7 @@ environment and the app is redeployed with it:
 
 The UI links a database from either side, without leaving the form:
 
-- **App form → Databases → New database**: pick the engine (postgres by
+- **App form → Add-ons → New add-on**: pick the engine (postgres by
   default), optionally a version, the database's name and the variable.
   On save the database is created first (with daily backups), then the
   app is saved with the link, like `flotila init` does it. If the
