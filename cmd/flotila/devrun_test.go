@@ -75,10 +75,10 @@ func TestDevRun(t *testing.T) {
 		mu.Unlock()
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/apps/shop--prod--web":
-			io.WriteString(w, `{"app":{"id":"shop--prod--web","databases":[
-				{"db":"shop--prod--pg","kind":"postgres","env":"DATABASE_URL"},
-				{"db":"shop--prod--cache","kind":"redis","env":"REDIS_URL"}]}}`)
-		case "POST /api/dbs/shop--prod--pg/temp-credentials":
+			io.WriteString(w, `{"app":{"id":"shop--prod--web","addons":[
+				{"addon":"shop--prod--pg","kind":"postgres","env":"DATABASE_URL"},
+				{"addon":"shop--prod--cache","kind":"redis","env":"REDIS_URL"}]}}`)
+		case "POST /api/addons/shop--prod--pg/temp-credentials":
 			b, _ := io.ReadAll(r.Body)
 			if !strings.Contains(string(b), `"role":"readonly"`) || !strings.Contains(string(b), `"ttl_minutes":30`) {
 				w.WriteHeader(422)
@@ -87,14 +87,14 @@ func TestDevRun(t *testing.T) {
 			}
 			io.WriteString(w, `{"credential":{"user":"tmp_ann_abc123","expires":"2030-01-01T00:00:00Z"},"password":"pw",
 				"connection":{"database":"shop"}}`)
-		case "GET /api/dbs/shop--prod--pg":
-			io.WriteString(w, `{"db":{"kind":"postgres"}}`)
-		case "GET /api/dbs/shop--prod--pg/proxy":
+		case "GET /api/addons/shop--prod--pg":
+			io.WriteString(w, `{"addon":{"kind":"postgres"}}`)
+		case "GET /api/addons/shop--prod--pg/proxy":
 			c, err := up.Upgrade(w, r, nil)
 			if err == nil {
 				c.Close()
 			}
-		case "DELETE /api/dbs/shop--prod--pg/temp-credentials/tmp_ann_abc123":
+		case "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123":
 			w.WriteHeader(204)
 		default:
 			w.WriteHeader(404)
@@ -121,7 +121,7 @@ func TestDevRun(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Contains(calls, "DELETE /api/dbs/shop--prod--pg/temp-credentials/tmp_ann_abc123") {
+	if !slices.Contains(calls, "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123") {
 		t.Errorf("not revoked: %v", calls)
 	}
 	for _, c := range calls {
@@ -141,15 +141,15 @@ func TestDevRunRevokesOnFailure(t *testing.T) {
 		mu.Unlock()
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/apps/shop--prod--web":
-			io.WriteString(w, `{"app":{"id":"shop--prod--web","databases":[{"db":"shop--prod--pg","kind":"postgres","env":"DATABASE_URL"}]}}`)
-		case "POST /api/dbs/shop--prod--pg/temp-credentials":
+			io.WriteString(w, `{"app":{"id":"shop--prod--web","addons":[{"addon":"shop--prod--pg","kind":"postgres","env":"DATABASE_URL"}]}}`)
+		case "POST /api/addons/shop--prod--pg/temp-credentials":
 			io.WriteString(w, `{"credential":{"user":"tmp_ann_abc123"},"password":"pw","connection":{"database":"shop"}}`)
-		case "GET /api/dbs/shop--prod--pg":
-			io.WriteString(w, `{"db":{"kind":"postgres"}}`)
-		case "GET /api/dbs/shop--prod--pg/proxy":
+		case "GET /api/addons/shop--prod--pg":
+			io.WriteString(w, `{"addon":{"kind":"postgres"}}`)
+		case "GET /api/addons/shop--prod--pg/proxy":
 			w.WriteHeader(403)
 			io.WriteString(w, `{"error":"no"}`)
-		case "DELETE /api/dbs/shop--prod--pg/temp-credentials/tmp_ann_abc123":
+		case "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123":
 			w.WriteHeader(204)
 		default:
 			w.WriteHeader(404)
@@ -164,7 +164,7 @@ func TestDevRunRevokesOnFailure(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Contains(calls, "DELETE /api/dbs/shop--prod--pg/temp-credentials/tmp_ann_abc123") {
+	if !slices.Contains(calls, "DELETE /api/addons/shop--prod--pg/temp-credentials/tmp_ann_abc123") {
 		t.Errorf("not revoked: %v", calls)
 	}
 }

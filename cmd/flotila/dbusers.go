@@ -11,12 +11,12 @@ import (
 	"text/tabwriter"
 )
 
-// cmdDBUsers: flotila db users [list] DB lists the database's users (per
+// cmdDBUsers: flotila addon users [list] DB lists the database's users (per
 // link and made by hand); create DB NAME [-role R] [-schema S]
 // [-rotate-with-db], rotate DB NAME and delete DB NAME manage the ones
 // made by hand (the password is printed once).
 func cmdDBUsers(args []string) error {
-	fs := flag.NewFlagSet("db users", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon users", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	role := fs.String("role", "readonly", "readonly, readwrite or owner")
 	schema := fs.String("schema", "", "postgres: limit the user to this schema (default public)")
@@ -35,7 +35,7 @@ func cmdDBUsers(args []string) error {
 		want = 1
 	}
 	if len(pos) != want {
-		return errors.New("db users: want [list] DB, create DB NAME [-role R] [-schema S] [-rotate-with-db], rotate DB NAME or delete DB NAME")
+		return errors.New("addon users: want [list] DB, create DB NAME [-role R] [-schema S] [-rotate-with-db], rotate DB NAME or delete DB NAME")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -45,7 +45,7 @@ func cmdDBUsers(args []string) error {
 	if err != nil {
 		return err
 	}
-	base := "/api/dbs/" + url.PathEscape(id) + "/users"
+	base := "/api/addons/" + url.PathEscape(id) + "/users"
 	type user struct {
 		App          string `json:"app"`
 		User         string `json:"user"`

@@ -14,13 +14,13 @@ import (
 	"text/tabwriter"
 )
 
-// cmdDBQuery: flotila db query DB SQL|- [-write] [-explain plan|analyze]
+// cmdDBQuery: flotila addon query DB SQL|- [-write] [-explain plan|analyze]
 // [-json] [-csv] runs a statement in the SQL console (read-only unless
 // -write), or prints its plan as a tree with the expensive nodes and
 // hints. -saved NAME [-p k=v]... runs a saved or built-in query with its
 // parameters, -list lists them.
 func cmdDBQuery(args []string) error {
-	fs := flag.NewFlagSet("db query", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon query", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	write := fs.Bool("write", false, "run as the superuser (the project's admins)")
 	explain := fs.String("explain", "", "the plan instead of the rows: plan or analyze (runs it, rolled back)")
@@ -36,13 +36,13 @@ func cmdDBQuery(args []string) error {
 		return err
 	}
 	if (*saved != "" || *list) && len(pos) != 1 {
-		return errors.New("db query: want DB with -saved or -list")
+		return errors.New("addon query: want DB with -saved or -list")
 	}
 	if *saved == "" && !*list && len(pos) != 2 {
-		return errors.New("db query: want DB SQL (or - to read it from stdin)")
+		return errors.New("addon query: want DB SQL (or - to read it from stdin)")
 	}
 	if len(params) > 0 && *saved == "" {
-		return errors.New("db query: -p goes with -saved")
+		return errors.New("addon query: -p goes with -saved")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -56,7 +56,7 @@ func cmdDBQuery(args []string) error {
 		var lr struct {
 			Queries []cliSavedQuery `json:"queries"`
 		}
-		if err := c.doJSON("GET", "/api/dbs/"+url.PathEscape(id)+"/queries", nil, &lr); err != nil {
+		if err := c.doJSON("GET", "/api/addons/"+url.PathEscape(id)+"/queries", nil, &lr); err != nil {
 			return err
 		}
 		if *list {
@@ -68,16 +68,16 @@ func cmdDBQuery(args []string) error {
 		}
 		q, err := findCLISavedQuery(lr.Queries, *saved)
 		if err != nil {
-			return fmt.Errorf("db query: %w", err)
+			return fmt.Errorf("addon query: %w", err)
 		}
 		if q == nil {
-			return fmt.Errorf("db query: no saved query %q for %s (-list shows them)", *saved, id)
+			return fmt.Errorf("addon query: no saved query %q for %s (-list shows them)", *saved, id)
 		}
 		if *write {
-			return errors.New("db query: a saved query runs with its own write flag; leave out -write")
+			return errors.New("addon query: a saved query runs with its own write flag; leave out -write")
 		}
 		if q.Write {
-			if err := c.sessionReady("dbs", id, sf); err != nil {
+			if err := c.sessionReady("addons", id, sf); err != nil {
 				return err
 			}
 		}
@@ -99,14 +99,14 @@ func cmdDBQuery(args []string) error {
 		sql = string(b)
 	}
 	if *explain != "" && *explain != "plan" && *explain != "analyze" {
-		return errors.New("db query: -explain plan or analyze")
+		return errors.New("addon query: -explain plan or analyze")
 	}
 	c, err := newClient()
 	if err != nil {
 		return err
 	}
 	if *write {
-		if err := c.sessionReady("dbs", id, sf); err != nil {
+		if err := c.sessionReady("addons", id, sf); err != nil {
 			return err
 		}
 	}
@@ -120,7 +120,7 @@ func cmdDBQuery(args []string) error {
 // runConsole sends a console request and prints its answer.
 func runConsole(c *client, id string, body map[string]any, explain, asJSON, asCSV bool) error {
 	var raw json.RawMessage
-	if err := c.doJSON("POST", "/api/dbs/"+url.PathEscape(id)+"/query", body, &raw); err != nil {
+	if err := c.doJSON("POST", "/api/addons/"+url.PathEscape(id)+"/query", body, &raw); err != nil {
 		return err
 	}
 	if asJSON {

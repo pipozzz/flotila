@@ -90,7 +90,7 @@ func parseCpRemote(s string) (cpRemote, bool, error) {
 func (r cpRemote) url(rest string, extra url.Values) string {
 	base := "/api/apps/"
 	if r.db {
-		base = "/api/dbs/"
+		base = "/api/addons/"
 	}
 	q := url.Values{"path": {r.path}}
 	if r.service != "" {
@@ -174,7 +174,7 @@ func cmdCp(args []string) error {
 	}
 	kind := "apps"
 	if remote.db {
-		kind = "dbs"
+		kind = "addons"
 	}
 	if err := c.sessionReady(kind, remote.id, sf); err != nil {
 		return err

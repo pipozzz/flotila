@@ -11,11 +11,11 @@ import (
 	"text/tabwriter"
 )
 
-// cmdDBSchema: flotila db schema DB [TABLE] [-schema S] [-q TEXT]
+// cmdDBSchema: flotila addon schema DB [TABLE] [-schema S] [-q TEXT]
 // [-limit N] [-json] lists a database's tables and views, or describes
 // one table: columns, indexes, foreign keys and a view's definition.
 func cmdDBSchema(args []string) error {
-	fs := flag.NewFlagSet("db schema", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon schema", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	schema := fs.String("schema", "", "postgres schema (default: all; for a table: public)")
 	q := fs.String("q", "", "only tables whose name contains this")
@@ -26,7 +26,7 @@ func cmdDBSchema(args []string) error {
 		return err
 	}
 	if len(pos) < 1 || len(pos) > 2 {
-		return errors.New("db schema: want DB [TABLE]")
+		return errors.New("addon schema: want DB [TABLE]")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -50,7 +50,7 @@ func cmdDBSchema(args []string) error {
 	if *schema != "" {
 		v.Set("schema", *schema)
 	}
-	base := "/api/dbs/" + url.PathEscape(id) + "/schema"
+	base := "/api/addons/" + url.PathEscape(id) + "/schema"
 	if table != "" {
 		v.Set("name", table)
 		var d cliSchemaTable

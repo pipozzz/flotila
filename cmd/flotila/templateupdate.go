@@ -58,7 +58,7 @@ func appsTemplateUpdate(args []string) error {
 		Changes   []tmplChange `json:"changes"`
 		Databases []struct {
 			Name, From, To, Note string
-		} `json:"databases"`
+		} `json:"addons"`
 		Error string `json:"error"`
 	}
 	if err := c.getJSON(appPath(id, "/template-update"), &v); err != nil {

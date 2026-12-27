@@ -66,7 +66,7 @@ func cmdProjects(args []string) error {
 			Name         string         `json:"name"`
 			Environments []string       `json:"environments"`
 			Apps         map[string]int `json:"apps"`
-			DBs          map[string]int `json:"dbs"`
+			DBs          map[string]int `json:"addons"`
 			Archived     *cliArchive    `json:"archived"`
 		}
 		b, _, err := c.do("GET", "/api/projects"+q, nil)
@@ -120,7 +120,7 @@ func cmdProjects(args []string) error {
 					ID      string `json:"id"`
 					Kind    string `json:"kind"`
 					Backups bool   `json:"backups"`
-				} `json:"databases"`
+				} `json:"addons"`
 				CronSuspended int      `json:"cron_suspended"`
 				Blocked       []string `json:"blocked"`
 			} `json:"preview"`

@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// cmdDBRestore: flotila db restore DB SNAPSHOT|latest -table T[,T...]
+// cmdDBRestore: flotila addon restore DB SNAPSHOT|latest -table T[,T...]
 // [-original [-replace]] [-from DB] [-copy] [-nowait] restores chosen
 // tables of a backup; -list prints the tables a snapshot holds.
 func cmdDBRestore(args []string) error {
-	fs := flag.NewFlagSet("db restore", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon restore", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	var tables []string
 	fs.Func("table", "a table to restore (repeat, or comma-separated; postgres: [schema.]table)", func(v string) error {
@@ -36,10 +36,10 @@ func cmdDBRestore(args []string) error {
 		return err
 	}
 	if len(pos) != 2 || (!*list && len(tables) == 0) {
-		return errors.New("db restore: want DB SNAPSHOT|latest -table T [-table T] [-original [-replace]] [-from DB] [-copy] [-nowait], or DB SNAPSHOT -list (whole restores: the UI or the API)")
+		return errors.New("addon restore: want DB SNAPSHOT|latest -table T [-table T] [-original [-replace]] [-from DB] [-copy] [-nowait], or DB SNAPSHOT -list (whole restores: the UI or the API)")
 	}
 	if *replace && !*original {
-		return errors.New("db restore: -replace needs -original")
+		return errors.New("addon restore: -replace needs -original")
 	}
 	id, snap := dashID(pos[0]), pos[1]
 	src := id
@@ -54,7 +54,7 @@ func cmdDBRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	base := "/api/dbs/" + url.PathEscape(id)
+	base := "/api/addons/" + url.PathEscape(id)
 	if snap == "latest" {
 		q := ""
 		if repo != "" {
@@ -76,7 +76,7 @@ func cmdDBRestore(args []string) error {
 			}
 		}
 		if snap == "latest" {
-			return fmt.Errorf("db restore: %s has no backups", src)
+			return fmt.Errorf("addon restore: %s has no backups", src)
 		}
 	}
 	if *list {

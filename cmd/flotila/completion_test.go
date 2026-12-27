@@ -212,7 +212,7 @@ func TestCompletionFlagsMatchSource(t *testing.T) {
 func fakeFetch(kind string) []string {
 	return map[string][]string{
 		"app":     {"shop/prod/web", "shop/prod/worker", "blog/prod/ghost"},
-		"db":      {"shop/prod/pg"},
+		"addon":   {"shop/prod/pg"},
 		"project": {"shop", "blog"},
 		"env":     {"prod", "staging"},
 	}[kind]
@@ -224,16 +224,16 @@ func TestComplete(t *testing.T) {
 		want  []string
 	}{
 		{[]string{"dep"}, []string{"deploy"}},
-		{[]string{"d"}, []string{"db", "deploy", "dev", "doctor"}},
+		{[]string{"d"}, []string{"deploy", "dev", "doctor"}},
 		{[]string{"__"}, nil},
 		{[]string{"deploy", "-"}, []string{"-a", "-at", "-cancel", "-debounce", "-dir", "-image", "-no-cache", "-note", "-once-healthy", "-ref", "-scheduled", "-wait", "-watch"}},
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
 		{[]string{"deploy", "-a", "x", "-dir", ""}, []string{":dirs"}},
 		{[]string{"deploy", "-wait", ""}, nil},
-		{[]string{"db", ""}, []string{"backup", "connect", "dump", "import", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
-		{[]string{"db", "dump", ""}, []string{"shop/prod/pg"}},
-		{[]string{"db", "dump", "-o", ""}, []string{":files"}},
-		{[]string{"db", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
+		{[]string{"addon", ""}, []string{"backup", "connect", "dump", "import", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
+		{[]string{"addon", "dump", ""}, []string{"shop/prod/pg"}},
+		{[]string{"addon", "dump", "-o", ""}, []string{":files"}},
+		{[]string{"addon", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
 		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "import", "keep", "list", "matrix", "rollback", "rotate", "schedule", "set", "stale", "unset"}},
 		{[]string{"env", "set", "-a", "shop/prod/web", ""}, nil},
 		{[]string{"env", "diff", "-p", "shop", "s"}, []string{"staging"}},
@@ -295,7 +295,7 @@ func TestCompleteFromAPI(t *testing.T) {
 		t.Fatalf("environments: %q", out)
 	}
 	// An error (here 404) completes nothing and prints nothing.
-	if out := captureStdout(t, func() { cmdComplete([]string{"db", "dump", ""}) }); out != "" {
+	if out := captureStdout(t, func() { cmdComplete([]string{"addon", "dump", ""}) }); out != "" {
 		t.Fatalf("on error: %q", out)
 	}
 	// Not logged in: nothing, no request.

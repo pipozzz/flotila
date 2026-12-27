@@ -38,7 +38,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "builds": cmdBuilds, "undo": cmdUndo, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy, "dev": cmdDevRun,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
+	"addon": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "comment": cmdComment, "errors": cmdErrors, "share": cmdShare, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 	"upgrade": cmdUpgrade, "self-update": cmdUpgrade,
 }
@@ -243,13 +243,13 @@ const devUsage = `
                                                page (all services with a domain;
                                                -allow: comma-separated IPs/CIDRs
                                                that still get through)
-  flotila db upgrade DB VERSION [-name NEW] [-switch] [-nowait]
+  flotila addon upgrade DB VERSION [-name NEW] [-switch] [-nowait]
                                                a major version upgrade into a new
                                                database (default name <db>-<major>):
                                                backup, copy, row counts checked;
                                                -switch moves the apps over when the
                                                check passed (else POST …/switch)
-  flotila db dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked]
+  flotila addon dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked]
                                                a dump (pg_dump, gzipped mysqldump,
                                                mongodump, redis RDB, libSQL file) of
                                                the live database or a backup, to FILE
@@ -257,48 +257,48 @@ const devUsage = `
                                                - for stdout); masked by the database's
                                                masking rules when it has any
                                                (-unmasked: the project's admins)
-  flotila db connect DB [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]
+  flotila addon connect DB [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]
                                                your own temporary user (readonly;
                                                -rw for admins) through a tunnel, in
                                                psql or mysql; revoked when it exits
-  flotila db schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]
+  flotila addon schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]
                                                tables and views with row estimates
                                                and sizes (postgres, mysql, mariadb),
                                                or one table's columns, indexes and
                                                foreign keys (TABLE or schema.table)
-  flotila db query DB SQL|- [-write] [-explain plan|analyze] [-json]
+  flotila addon query DB SQL|- [-write] [-explain plan|analyze] [-json]
                                                a statement in the SQL console (read-
                                                only; -write for admins), or its plan
                                                as a tree with hints (-explain; analyze
                                                runs it and rolls back)
-  flotila db query DB -saved NAME [-p name=value]... [-csv]
+  flotila addon query DB -saved NAME [-p name=value]... [-csv]
                                                a saved or built-in query (largest
                                                tables, blocking locks, slow queries…)
                                                with typed parameters; -list lists them
-  flotila db backup DB [-pin] [-note TEXT]
+  flotila addon backup DB [-pin] [-note TEXT]
                                                run the backup now; -pin: retention
                                                keeps its snapshots (both repositories)
-  flotila db pin|unpin DB SNAPSHOT [-note TEXT] [-copy]
+  flotila addon pin|unpin DB SNAPSHOT [-note TEXT] [-copy]
                                                pin a snapshot with a note, or unpin it
                                                (-copy: in the second repository;
                                                unpin: the project's admins)
-  flotila db users DB | users create DB NAME [-role R] [-schema S] [-rotate-with-db]
-  flotila db users rotate|delete DB NAME [-json]
+  flotila addon users DB | users create DB NAME [-role R] [-schema S] [-rotate-with-db]
+  flotila addon users rotate|delete DB NAME [-json]
                                                the database's users (per link and made
                                                by hand); create, rotate (password shown
                                                once) or drop one (the project's admins)
-  flotila db restore DB SNAPSHOT|latest -table T[,T] [-original [-replace]]
+  flotila addon restore DB SNAPSHOT|latest -table T[,T] [-original [-replace]]
                     [-from DB] [-copy] [-nowait] | -list
                                                restore chosen tables of a backup
                                                (admins): <table>_restored_<time>
                                                next to them, or -original names
                                                (-replace: their rows, backed up
                                                first); -list prints the tables
-  flotila db refresh DB [-status] [-nowait]
+  flotila addon refresh DB [-status] [-nowait]
                                                restore the refresh source's latest
                                                backup into DB now (admins) and follow
                                                it; -status: the setting and last runs
-  flotila db import DB [URL|-] [-skip-backup] [-nowait] | -status | -cancel
+  flotila addon import DB [URL|-] [-skip-backup] [-nowait] | -status | -cancel
                                                fill DB from an external database
                                                (admins): the URL from the argument,
                                                stdin (-) or FLOTILA_IMPORT_URL
@@ -2447,8 +2447,8 @@ func cmdApprovals(args []string) error {
 	return errors.New("approvals: want nothing (list), approve ID or reject ID")
 }
 
-// cmdDB: flotila db upgrade DB VERSION, a major version upgrade into a new
-// database, followed until it is ready (or failed); flotila db dump DB, a
+// cmdDB: flotila addon upgrade DB VERSION, a major version upgrade into a new
+// database, followed until it is ready (or failed); flotila addon dump DB, a
 // logical dump downloaded to a file.
 func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "dump" {
@@ -2479,9 +2479,9 @@ func cmdDB(args []string) error {
 		return cmdDBBackup(args[0], args[1:])
 	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
+		return errors.New("addon: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT], pin|unpin DB SNAPSHOT [-note TEXT] [-copy], users [create|rotate|delete] DB [NAME] or restore DB SNAPSHOT|latest -table T [-original [-replace]] [-from DB] [-copy] [-nowait] [-list], refresh DB [-status] [-nowait], or import DB [URL|-] [-skip-backup] [-nowait] [-status] [-cancel]")
 	}
-	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	name := fs.String("name", "", "the new database (default: <db>-<major>)")
 	sw := fs.Bool("switch", false, "move the environment's apps over once the check passed")
@@ -2491,7 +2491,7 @@ func cmdDB(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return errors.New("db upgrade: want DB VERSION")
+		return errors.New("addon upgrade: want DB VERSION")
 	}
 	id, version := pos[0], pos[1]
 	if strings.Count(id, "/") == 2 {
@@ -2512,7 +2512,7 @@ func cmdDB(args []string) error {
 	var res struct {
 		DB string `json:"db"`
 	}
-	if err := c.doJSON("POST", "/api/dbs/"+url.PathEscape(id)+"/upgrade", map[string]any{"name": *name, "version": version, "switch": *sw}, &res); err != nil {
+	if err := c.doJSON("POST", "/api/addons/"+url.PathEscape(id)+"/upgrade", map[string]any{"name": *name, "version": version, "switch": *sw}, &res); err != nil {
 		return err
 	}
 	fmt.Printf("upgrading into %s (%s)\n", res.DB, version)
@@ -2532,7 +2532,7 @@ func cmdDB(args []string) error {
 				} `json:"tables"`
 			} `json:"upgrade"`
 		}
-		if err := c.getJSON("/api/dbs/"+url.PathEscape(res.DB)+"/upgrade", &st); err != nil {
+		if err := c.getJSON("/api/addons/"+url.PathEscape(res.DB)+"/upgrade", &st); err != nil {
 			return err
 		}
 		u := st.Upgrade
@@ -2553,7 +2553,7 @@ func cmdDB(args []string) error {
 					return errors.New(u.Error)
 				}
 			} else {
-				fmt.Printf("check passed; move the apps with: curl -X POST …/api/dbs/%s/switch -d '{\"from\":\"%s\"}'\n", res.DB, id)
+				fmt.Printf("check passed; move the apps with: curl -X POST …/api/addons/%s/switch -d '{\"from\":\"%s\"}'\n", res.DB, id)
 			}
 			return nil
 		}
@@ -2564,11 +2564,11 @@ func cmdDB(args []string) error {
 // dumpPoll is how often db dump asks whether the file is ready.
 var dumpPoll = 3 * time.Second
 
-// cmdDBDump: flotila db dump DB [-o FILE] [-backup latest|ID]
+// cmdDBDump: flotila addon dump DB [-o FILE] [-backup latest|ID]
 // [-masked|-unmasked] starts a dump, waits until its file is ready and
 // downloads it through a short-lived link.
 func cmdDBDump(args []string) error {
-	fs := flag.NewFlagSet("db dump", flag.ContinueOnError)
+	fs := flag.NewFlagSet("addon dump", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	out := fs.String("o", "", "the file (default: the server's name; - for stdout)")
 	backup := fs.String("backup", "", "from a backup instead of the live database: latest or a snapshot ID")
@@ -2579,10 +2579,10 @@ func cmdDBDump(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("db dump: want DB")
+		return errors.New("addon dump: want DB")
 	}
 	if *masked && *unmasked {
-		return errors.New("db dump: -masked or -unmasked, not both")
+		return errors.New("addon dump: -masked or -unmasked, not both")
 	}
 	req := map[string]any{"snapshot": *backup}
 	if *masked || *unmasked {
@@ -2596,7 +2596,7 @@ func cmdDBDump(args []string) error {
 	if err != nil {
 		return err
 	}
-	base := "/api/dbs/" + url.PathEscape(id) + "/dumps"
+	base := "/api/addons/" + url.PathEscape(id) + "/dumps"
 	type dump struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`
