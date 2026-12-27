@@ -41,6 +41,7 @@ var devCommands = map[string]func(args []string) error{
 	"addon": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor, "version": cmdVersion,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "image": cmdImage, "security": cmdSecurity, "activity": cmdActivity, "comment": cmdComment, "errors": cmdErrors, "share": cmdShare, "events": cmdEvents, "cp": cmdCp, "trash": cmdTrash, "projects": cmdProjects, "pipeline": cmdPipeline, "lockdown": cmdLockdown, "announcements": cmdAnnouncements, "seal": cmdSeal, "snapshot": cmdSnapshot, "completion": cmdCompletion, "__complete": cmdComplete,
 	"upgrade": cmdUpgrade, "self-update": cmdUpgrade,
+	"api": cmdAPI,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -374,6 +375,10 @@ const devUsage = `
                                                live CPU, memory, instances and restarts
                                                of services and databases against what
                                                they reserve, redrawn every -n
+  flotila api [METHOD] /api/PATH [-d JSON|@FILE|-] [-H "Name: value"] [-i]
+                                               call any API route with the CLI's token (GET, or
+                                               POST with -d); -i prints status and headers
+  flotila api -list [TEXT]                     the API's routes
   flotila completion bash|zsh|fish             the shell completion script (commands,
                                                flags, app/database/project names)
   flotila gitops PROJECT [sync [-apply]]      the project's sync from flotila.yaml in
