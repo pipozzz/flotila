@@ -1665,7 +1665,8 @@ func (c *client) pollBuild(id, build string, tick func()) error {
 func (c *client) waitDeployment(id string, before int64) error {
 	fmt.Fprint(os.Stderr, "Rollout: waiting") // the step names of the UI's progress panel
 	defer fmt.Fprintln(os.Stderr)
-	msg, err := c.pollDeployment(id, before, func() { fmt.Fprint(os.Stderr, ".") })
+	msg, err := c.pollDeployment(id, before, func() { fmt.Fprint(os.Stderr, ".") },
+		func(why string) { fmt.Fprintf(os.Stderr, "\n%s\nStill waiting", why) })
 	if err == nil {
 		fmt.Fprint(os.Stderr, ": "+msg)
 		if v := c.verifyNote(id); v != "" {
@@ -1707,8 +1708,11 @@ func (c *client) verifyNote(id string) string {
 }
 
 // pollDeployment is waitDeployment without its output but for tick after
-// each look: what is live when it is done.
-func (c *client) pollDeployment(id string, before int64, tick func()) (string, error) {
+// each look: what is live when it is done. trouble gets why new instances
+// fail while the rollout still tries (an image that does not exist is
+// retried until the deadline), once per reason.
+func (c *client) pollDeployment(id string, before int64, tick func(), trouble func(why string)) (string, error) {
+	told := map[string]bool{}
 	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); {
 		var rel struct {
 			Status, Image, Error string
@@ -1743,6 +1747,12 @@ func (c *client) pollDeployment(id string, before int64, tick func()) (string, e
 				var cv canaryState
 				if c.getJSON(appPath(id, "/canary"), &cv) == nil && cv.Active && cv.Ready && cv.Version == *d.Version {
 					return fmt.Sprintf("version %d is healthy and waits for promotion (%s)", *d.Version, cv.next(id)), nil
+				}
+				if why := c.explain(id, *d.Version); why != "" {
+					if first, _, _ := strings.Cut(why, "\n"); !told[first] {
+						told[first] = true
+						trouble(why)
+					}
 				}
 			}
 		}

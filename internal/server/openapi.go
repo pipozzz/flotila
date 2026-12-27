@@ -81,8 +81,16 @@ func parseRoutes(src string) []apiRoute {
 	return out
 }
 
-// humanize turns a handler name into a summary: listProjects -> "List projects".
+// inHandlers: the code's words that the public API calls otherwise.
+var inHandlers = strings.NewReplacer("DBs", "Addons", "DB", "Addon", "PITR", "PointInTimeRecovery", "PG", "Postgres")
+
+// humanize turns a handler name into a summary: listProjects -> "List
+// projects", getDB -> "Get add-on".
 func humanize(name string) string {
+	if rest, ok := strings.CutPrefix(name, "db"); ok {
+		name = "addon" + rest
+	}
+	name = inHandlers.Replace(name)
 	var b strings.Builder
 	for i, c := range name {
 		if unicode.IsUpper(c) && i > 0 {
@@ -94,8 +102,10 @@ func humanize(name string) string {
 		}
 		b.WriteRune(c)
 	}
-	return b.String()
+	return addonWord.ReplaceAllString(b.String(), "${1}dd-on")
 }
+
+var addonWord = regexp.MustCompile(`\b([Aa])ddon`)
 
 // schemaGen builds JSON Schemas (OpenAPI 3.1 dialect) from Go types.
 type schemaGen struct {

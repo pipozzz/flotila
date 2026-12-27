@@ -48,6 +48,8 @@ environments:
   CLI's environment (CI secrets); a missing variable is an error. A
   [sealed value](/guide/env#sealed-values) (`flotila seal KEY=VALUE`) can be
   committed: only the server opens it.
+- A field an app, one of its services or cron entries, or an add-on does
+  not have (a typo) is ignored and listed as a note of the plan.
 - Apps, databases and env groups the file does not name are listed as
   notes; with `-prune` they are deleted (databases keep their data on
   disk). Groups are written before the apps (an app's `env_groups` must

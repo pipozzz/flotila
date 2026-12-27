@@ -284,7 +284,10 @@ func (u uiClient) follow(ctx context.Context, id, reason string, say func(string
 		}
 	}
 	say("rolling out")
-	msg, err := c.pollDeployment(id, before, func() {})
+	msg, err := c.pollDeployment(id, before, func() {}, func(why string) {
+		why, _, _ = strings.Cut(strings.TrimSpace(why), "\n")
+		say("rolling out, but " + strings.TrimPrefix(why, "why: "))
+	})
 	if err != nil {
 		return "", err
 	}
@@ -341,6 +344,7 @@ func (u uiClient) shell(ctx context.Context, t tui.Target, inst, reason string) 
 		}
 	}
 	fmt.Fprintf(os.Stderr, "Shell in %s, instance %s; exit returns to the list.\n", plain(t.Name), plain(inst))
+	began := time.Now()
 	err = c.terminal(recordPath(kind, t.ID, "/exec?"+url.Values{"alloc": {inst}}.Encode()))
 	// What a program in the session may have left on: mouse reports,
 	// focus reports, keypad modes, colours, a hidden cursor.
@@ -350,6 +354,8 @@ func (u uiClient) shell(ctx context.Context, t tui.Target, inst, reason string) 
 	switch {
 	case errors.As(err, &refused):
 		return &tui.Error{Code: refused.code, Msg: refused.msg}
+	case errors.As(err, &status) && (status == 126 || status == 127) && time.Since(began) < 3*time.Second:
+		return errors.New("no shell started: the image seems to have no /bin/sh")
 	case errors.As(err, &status):
 		return nil // of the shell's last command
 	}
