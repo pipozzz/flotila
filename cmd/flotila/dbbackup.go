@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -18,6 +19,7 @@ func cmdDBBackup(sub string, args []string) error {
 	pin := fs.Bool("pin", false, "pin the backup's snapshots (retention keeps them)")
 	note := fs.String("note", "", "why it is pinned")
 	cp := fs.Bool("copy", false, "the snapshot in the second repository")
+	wait := fs.Bool("wait", false, "wait until the backup ended")
 	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -29,14 +31,14 @@ func cmdDBBackup(sub string, args []string) error {
 	}
 	if len(pos) != want {
 		if sub == "backup" {
-			return usagef("addon backup: want DB [-pin] [-note TEXT]")
+			return usagef("addon backup: want DB [-wait] [-pin] [-note TEXT]")
 		}
 		return usagef("addon %s: want DB SNAPSHOT [-copy]", sub)
 	}
-	id := pos[0]
-	if strings.Count(id, "/") == 2 {
-		id = strings.ReplaceAll(id, "/", "--")
+	if *wait && sub != "backup" {
+		return usagef("-wait goes with addon backup")
 	}
+	id := dashID(pos[0])
 	c, err := newClient()
 	if err != nil {
 		return err
@@ -58,6 +60,14 @@ func cmdDBBackup(sub string, args []string) error {
 			sayf("backup of %s started (%s); its snapshots are pinned when it ends\n", id, out.Job)
 		} else {
 			sayf("backup of %s started\n", id)
+		}
+		if *wait {
+			started := c.last
+			if err := c.waitBackup(id, out.Job); err != nil {
+				return err
+			}
+			c.last = started // -json: the answer of the start
+			sayf("backup of %s succeeded\n", id)
 		}
 	case "pin":
 		var out struct {
@@ -81,6 +91,37 @@ func cmdDBBackup(sub string, args []string) error {
 		return c.printAnswer()
 	}
 	return nil
+}
+
+// backupWaitEvery is how often -wait looks (tests shorten it).
+var backupWaitEvery = 3 * time.Second
+
+// waitBackup follows the run job of an add-on's backup until it ended.
+func (c *client) waitBackup(id, job string) error {
+	if job == "" {
+		return errors.New("-wait: the control plane did not say which run it started (needs 0.71 or newer); the backup runs")
+	}
+	for deadline := time.Now().Add(12 * time.Hour); time.Now().Before(deadline); {
+		var st struct {
+			Last *struct {
+				Job    string `json:"job"`
+				Status string `json:"status"`
+			} `json:"last"`
+		}
+		if err := c.getJSON("/api/addons/"+url.PathEscape(id)+"/backups/status?run="+url.QueryEscape(job), &st); err != nil {
+			return err
+		}
+		if st.Last != nil && st.Last.Job == job {
+			if st.Last.Status != "succeeded" {
+				return fmt.Errorf("the backup of %s failed (its log: the Backups tab in the UI)", id)
+			}
+			return nil
+		}
+		if err := c.sleep(backupWaitEvery); err != nil {
+			return err
+		}
+	}
+	return errors.New("the backup did not end in 12 hours")
 }
 
 // cmdDBBackups: flotila addon backups DB [-copy] lists the snapshots, the

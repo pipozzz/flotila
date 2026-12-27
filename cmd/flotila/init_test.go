@@ -24,6 +24,7 @@ func TestInitProjectFile(t *testing.T) {
 	env := doc["environments"].(map[string]any)["production"].(map[string]any)
 	a := env["apps"].(map[string]any)["web"].(map[string]any)
 	if doc["project"] != "shop" || env["addons"].(map[string]any)["db"].(map[string]any)["kind"] != "postgres" ||
+		env["addons"].(map[string]any)["db"].(map[string]any)["backup"] == nil ||
 		a["source"].(map[string]any)["upload"] != true || a["addons"].([]any)[0].(map[string]any)["addon"] != "db" {
 		t.Fatalf("file:\n%s", b)
 	}

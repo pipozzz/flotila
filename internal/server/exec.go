@@ -112,6 +112,19 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		}
 		job, cmd, alloc, runJob = *j.ID, v.Command, v.Alloc, *j.ID
 	}
+	if alloc == "" && strings.HasPrefix(r.URL.Path, "/api/addons/") {
+		// Without an instance: the primary (flotila addon exec).
+		d, ok := s.loadDB(w, job)
+		if !ok {
+			return
+		}
+		al, err := s.primaryAlloc(d)
+		if err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+		alloc = al.ID
+	}
 	al, err := s.findAlloc(job, alloc)
 	if err != nil {
 		httpErr(w, 404, err)

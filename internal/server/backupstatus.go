@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/hashicorp/cronexpr"
@@ -67,6 +68,10 @@ func (s *Server) getBackupStatus(w http.ResponseWriter, r *http.Request) {
 	var since time.Time
 	if j, _, err := s.nomad.Jobs().Info(parent, &api.QueryOptions{Namespace: render.SystemNamespace, AllowStale: true}); err == nil && j.SubmitTime != nil {
 		since = time.Unix(0, *j.SubmitTime)
+	}
+	if run := r.URL.Query().Get("run"); run != "" {
+		// Only this run (addon backup -wait), however many came after it.
+		kids = slices.DeleteFunc(kids, func(k *api.JobListStub) bool { return k.ID != run })
 	}
 	backupRuns(&v, kids, since, time.Now())
 	writeJSON(w, v)

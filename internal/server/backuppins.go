@@ -362,11 +362,15 @@ func (s *Server) startBackup(w http.ResponseWriter, r *http.Request, name string
 		httpErr(w, 502, err)
 		return
 	}
+	ev, _, err := s.nomad.Evaluations().Info(eval, sysQ)
 	if !body.Pin {
-		writeJSON(w, map[string]string{"eval_id": eval})
+		out := map[string]string{"eval_id": eval}
+		if err == nil {
+			out["job"] = ev.JobID // GET …/backups/status?run= follows it
+		}
+		writeJSON(w, out)
 		return
 	}
-	ev, _, err := s.nomad.Evaluations().Info(eval, sysQ)
 	if err != nil {
 		httpErr(w, 502, fmt.Errorf("the backup runs, but it cannot be pinned: %w", err))
 		return

@@ -13,6 +13,35 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-27
+
+Databases made from the command line are backed up like those made in the UI,
+and the CLI can wait for a backup or open a shell in a database.
+
+### Breaking / action needed
+
+- `flotila addon create`, `flotila init` and the deploy button now turn on
+  daily backups (03:00 UTC, kept 14 days) for kinds that have them; use
+  `flotila addon create -backup off` for a database that needs none. Add-ons
+  that exist are not changed: the *Backups* health check lists databases
+  without backups.
+- `flotila deploy` of an image app without `-image` deploys the same image
+  again instead of failing with an error.
+
+### Added
+
+- `flotila addon create -backup CRON|off`, with a warning when the cluster has
+  no backup repository (#940).
+- `flotila addon backup -wait` returns when the backup ended, with status 1
+  when it failed.
+- `flotila addon exec DB [-- CMD]`: a shell or a command in a database's
+  container.
+
+### Fixed
+
+- The *Backups* health check no longer fails because of an old repository test
+  once a backup made after it has succeeded.
+
 ## [0.70.1] - 2026-12-27
 
 Fixes only. Upgrade if you run ClickHouse or Qdrant: their backups could not

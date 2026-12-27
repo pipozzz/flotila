@@ -544,6 +544,13 @@ func (d *Database) Normalize() {
 	}
 }
 
+// What the forms and the CLI give a new add-on: a backup a day at 03:00
+// UTC, kept for 14 days.
+const (
+	DefaultBackupSchedule = "0 3 * * *"
+	DefaultKeepDaily      = 14
+)
+
 // DBBackup schedules a dump of the database to the restic repository.
 type DBBackup struct {
 	Schedule  string `json:"schedule"` // cron
@@ -695,7 +702,7 @@ func (d *Database) Defaults() {
 		d.MemoryMB = k.MemoryMB
 	}
 	if d.Backup != nil && d.Backup.KeepDaily == 0 {
-		d.Backup.KeepDaily = 14
+		d.Backup.KeepDaily = DefaultKeepDaily
 	}
 	d.normalizeRedis()
 	d.normalizeMaintenance()

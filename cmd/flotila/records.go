@@ -716,12 +716,13 @@ func appsCreate(args []string) error {
 }
 
 // addonCreate: flotila addon create P/E/NAME -kind K [-version V] [-size S]
-// [-link APP] | -f FILE [-link APP].
+// [-backup CRON|off] [-link APP] | -f FILE [-link APP].
 func addonCreate(args []string) error {
 	fs := flag.NewFlagSet("addon create", flag.ContinueOnError)
 	kind := fs.String("kind", "", "postgres, mysql, redis, s3…")
 	version := fs.String("version", "", "version (default: the kind's)")
 	size := fs.String("size", "", "size preset (default: the kind's defaults)")
+	backup := fs.String("backup", app.DefaultBackupSchedule, "when to back it up, cron in UTC; off: never")
 	link := fs.String("link", "", "link it to this app of the environment")
 	file := fs.String("f", "", "the add-on as YAML, the shape addon edit shows (- for stdin)")
 	jsonFlag(fs)
@@ -759,7 +760,45 @@ func addonCreate(args []string) error {
 			return err
 		}
 	}
-	return r.create(entry, *link)
+	b, err := backupEntry(*kind, *backup, flagSet(fs, "backup"))
+	if err != nil {
+		return err
+	}
+	if b != nil {
+		entry["backup"] = b
+	}
+	if err := r.create(entry, *link); err != nil {
+		return err
+	}
+	if b != nil {
+		c.noteBackupRepo()
+	}
+	return nil
+}
+
+// backupEntry is a new add-on's backup setting as the UI's form makes it;
+// nil for off and for kinds without backups. asked: -backup was given.
+func backupEntry(kind, schedule string, asked bool) (map[string]any, error) {
+	if schedule == "off" {
+		return nil, nil
+	}
+	if k, ok := app.Kinds[kind]; ok && k.NoBackup {
+		if asked {
+			return nil, usagef("-backup: %s has no backups", kind)
+		}
+		return nil, nil
+	}
+	return map[string]any{"schedule": schedule, "keep_daily": app.DefaultKeepDaily}, nil
+}
+
+// noteBackupRepo says when scheduled backups have nowhere to go.
+func (c *client) noteBackupRepo() {
+	var sys struct {
+		Repository *bool `json:"backup_repository"`
+	}
+	if c.getJSON("/api/system", &sys) == nil && sys.Repository != nil && !*sys.Repository {
+		fmt.Fprintln(os.Stderr, "warning: no backup repository is configured, so its backups fail until an admin sets one (System page)")
+	}
 }
 
 // projectsCreate: flotila projects create NAME [-e production,staging]

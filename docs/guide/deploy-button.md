@@ -37,7 +37,7 @@ knows, and nothing from the repository is ever run or cloned for it.
 - **A database**: `DATABASE_URL`, `POSTGRES_URL`, `MYSQL_URL`,
   `MONGODB_URL` or `REDIS_URL` in `.env.example` (or `.env.sample`,
   `.env.template`, `.env.dist`), else a database image in a compose file.
-  The page offers to create one (`<app>-db`) and link it, so the app gets
+  The page offers to create one (`<app>-db`, backed up daily) and link it, so the app gets
   the variable.
 - **A `flotila.yaml`** (or `flotila.yml`) next to the code wins:
   - a **project file** (`project:`, `environments:`, as `flotila export` or
