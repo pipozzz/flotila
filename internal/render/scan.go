@@ -107,7 +107,7 @@ exit 0`, scanner, ScanLinesMax, ScanPackagesMax)
 		SetConfig("args", []string{literal(script)})
 	t.Env = map[string]string{
 		"IMAGES":        strings.Join(images, " "),
-		"TPL":           literal(ScanTemplate),
+		"TPL":           literalEnv(ScanTemplate),
 		"DOCKER_CONFIG": "${NOMAD_SECRETS_DIR}/docker",
 	}
 	t.Templates = []*api.Template{{

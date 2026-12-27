@@ -50,7 +50,7 @@ func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 	if len(sc.Env) > 0 {
 		t.Env = map[string]string{}
 		for k, v := range sc.Env {
-			t.Env[k] = literal(v)
+			t.Env[k] = literalEnv(v)
 		}
 	}
 	if sc.InheritsEnv() {

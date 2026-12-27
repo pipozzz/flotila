@@ -146,7 +146,7 @@ func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api
 		}
 	}
 	sort.Slice(mine, func(i, j int) bool { return mine[i].CreateIndex > mine[j].CreateIndex })
-	for _, check := range []func(*explanation, *api.Job, *api.AllocationListStub) bool{imageFailure, oomFailure, crashFailure} {
+	for _, check := range []func(*explanation, *api.Job, *api.AllocationListStub) bool{configFailure, imageFailure, oomFailure, crashFailure} {
 		for _, al := range mine {
 			if check(e, job, al) {
 				return e
@@ -279,6 +279,34 @@ func imageFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 		}
 	}
 	return false
+}
+
+// configFailure: Nomad refused the task before it started (a setting the
+// Docker driver cannot read).
+func configFailure(e *explanation, _ *api.Job, al *api.AllocationListStub) bool {
+	for _, ts := range al.TaskStates {
+		for _, ev := range ts.Events {
+			if ev.Type != api.TaskFailedValidation {
+				continue
+			}
+			e.Kind, e.Service = "config", al.TaskGroup
+			e.Reason = fmt.Sprintf("Nomad refused the settings of service %s: %s", al.TaskGroup, truncate(errorText(orDefault(ev.ValidationError, ev.DisplayMessage)), 300))
+			e.Hint = "check the service's command, entrypoint and container options"
+			return true
+		}
+	}
+	return false
+}
+
+// errorText is an error's first line, or a list of errors ("2 errors
+// occurred:" and a line for each) on one line without its heading.
+func errorText(s string) string {
+	head, rest, ok := strings.Cut(s, "occurred:")
+	if !ok || len(head) >= 20 {
+		return firstLine(s)
+	}
+	s = rest
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "* ", " ")), " ")
 }
 
 func oomFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool {

@@ -13,6 +13,23 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-27
+
+Fixes only. Upgrade if you build apps from a git repository.
+
+### Fixed
+
+- A build that clones a git repository failed before it started ("failed to
+  parse config"): Nomad read the shell syntax of the build script as its own
+  template. Releases since 0.4.0 have this; builds of uploaded directories
+  worked.
+- A service's command or entrypoint with `%{`, such as `curl -w
+  '%{http_code}'`, no longer keeps the service from starting.
+- A deploy whose settings Nomad refuses is explained with Nomad's reason; it
+  used to say nothing.
+- PostgreSQL replicas that have applied everything show a lag of 0 while the
+  primary is idle, not the time since the last transaction.
+
 ## [0.68.0] - 2026-12-27
 
 PostgreSQL 18, and backups from the CLI: what running flotila by hand found.
