@@ -26,6 +26,13 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        kind: postgres
+        version: 18-alpine
+      redis:
+        kind: redis
+        version: 7-alpine
     apps:
       email:
         image: maildev/maildev
@@ -36,10 +43,10 @@ environments:
             name: web
             port: 1080
       scheduler:
-        databases:
-          - db: postgres
+        addons:
+          - addon: postgres
             env: REDASH_DATABASE_URL
-          - db: redis
+          - addon: redis
             env: REDASH_REDIS_URL
         env:
           REDASH_ENFORCE_CSRF: "true"
@@ -60,10 +67,10 @@ environments:
                 service: web
             name: scheduler
       server:
-        databases:
-          - db: postgres
+        addons:
+          - addon: postgres
             env: REDASH_DATABASE_URL
-          - db: redis
+          - addon: redis
             env: REDASH_REDIS_URL
         env:
           PYTHONUNBUFFERED: "0"
@@ -95,11 +102,4 @@ environments:
               - condition: started
                 service: web
             name: worker
-    databases:
-      postgres:
-        kind: postgres
-        version: 18-alpine
-      redis:
-        kind: redis
-        version: 7-alpine
 project: redash

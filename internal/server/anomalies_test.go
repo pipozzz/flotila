@@ -72,18 +72,18 @@ func TestAnomalyMassDelete(t *testing.T) {
 	}
 	// Quiet for the window, then again.
 	for range 5 {
-		f.add(time.Second, del("eve", "/api/dbs/d"))
+		f.add(time.Second, del("eve", "/api/addons/d"))
 	}
 	if len(f.findings("mass_delete")) != 1 {
 		t.Fatal("a second finding within the window")
 	}
 	for range 5 {
-		f.add(3*time.Minute, del("eve", "/api/dbs/d"))
+		f.add(3*time.Minute, del("eve", "/api/addons/d"))
 	}
 	if len(f.findings("mass_delete")) != 1 {
 		t.Fatal("spread over more than the window: no finding expected")
 	}
-	f.add(10*time.Minute, del("eve", "/api/dbs/d"))
+	f.add(10*time.Minute, del("eve", "/api/addons/d"))
 	for range 4 {
 		f.add(time.Second, del("eve", "/api/teams/t"))
 	}
@@ -96,16 +96,16 @@ func TestAnomalySecretReads(t *testing.T) {
 	p := app.DefaultAnomalyPolicy()
 	p.Detectors["secret_reads"] = app.AnomalySetting{Enabled: true, Threshold: 3, Window: 5}
 	f := newAnomalyFeed(t, &p)
-	f.add(time.Second, store.Event{User: "eve", Method: "READ", Path: "/api/dbs/a/credentials", Detail: "via session: database credentials"})
-	f.add(time.Second, store.Event{User: "eve", Method: "POST", Path: "/api/dbs/a/dumps", Detail: "via session"})
-	f.add(time.Second, store.Event{User: "eve", Method: "POST", Path: "/api/dbs/a/backups", Detail: "via session"}) // not a secret
+	f.add(time.Second, store.Event{User: "eve", Method: "READ", Path: "/api/addons/a/credentials", Detail: "via session: database credentials"})
+	f.add(time.Second, store.Event{User: "eve", Method: "POST", Path: "/api/addons/a/dumps", Detail: "via session"})
+	f.add(time.Second, store.Event{User: "eve", Method: "POST", Path: "/api/addons/a/backups", Detail: "via session"}) // not a secret
 	f.add(time.Second, store.Event{Type: "file_copy", User: "eve", Name: "shop--prod--web", Detail: "upload /x into allocation 1"})
 	if len(f.run.found) != 0 {
 		t.Fatalf("early: %+v", f.run.found)
 	}
 	f.add(time.Second, store.Event{Type: "file_copy", User: "eve", Name: "shop--prod--web", Detail: "download /etc from allocation 1: 1 KiB"})
 	// file_copy has no "via": a credential of its own.
-	f.add(time.Second, store.Event{User: "eve", Method: "POST", Path: "/api/dbs/a/temp-credentials", Detail: "via session"})
+	f.add(time.Second, store.Event{User: "eve", Method: "POST", Path: "/api/addons/a/temp-credentials", Detail: "via session"})
 	got := f.findings("secret_reads")
 	if len(got) != 1 || got[0].Subject != "eve (session)" || !strings.Contains(got[0].Detail, "temp-credentials") {
 		t.Fatalf("finding: %+v", got)

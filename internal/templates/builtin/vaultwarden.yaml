@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. vault.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the vaultwarden/server image", default: "1.38.0"}
   - {name: signups, title: Sign-ups allowed, description: "true lets anyone register an account; false closes registration", default: "true"}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -20,8 +20,8 @@ apps:
       SIGNUPS_ALLOWED: "${signups}"
       ROCKET_PORT: "8080"
       DATA_FOLDER: /data
-    databases:
-      - db: "${name}-db"          # DATABASE_URL
+    addons:
+      - addon: "${name}-db"          # DATABASE_URL
     services:
       - name: web
         port: 8080

@@ -131,7 +131,7 @@ func inboxLink(e *store.Event) string {
 	case strings.HasPrefix(e.Type, "drill_") && strings.HasPrefix(e.Detail, volumeDrillMark):
 		return "#/apps/" + e.Name + "/backups" // an app's volume drill (voldrills.go)
 	case strings.HasPrefix(e.Type, "db_") || strings.HasPrefix(e.Type, "backup_") || strings.HasPrefix(e.Type, "drill_"):
-		return "#/dbs/" + e.Name
+		return "#/addons/" + e.Name
 	}
 	return "#/apps/" + e.Name
 }

@@ -17,7 +17,7 @@ type Quota struct {
 	CPU       int `json:"cpu,omitempty"` // MHz
 	MemoryMB  int `json:"memory_mb,omitempty"`
 	Apps      int `json:"apps,omitempty"`
-	Databases int `json:"databases,omitempty"`
+	Databases int `json:"addons,omitempty"`
 	Volumes   int `json:"volumes,omitempty"`
 	// VolumeGB: the sum of the measured sizes of the project's volumes
 	// (apps' and databases'); a volume not measured yet counts 0.
@@ -31,7 +31,7 @@ type Usage struct {
 	CPU       int `json:"cpu"`
 	MemoryMB  int `json:"memory_mb"`
 	Apps      int `json:"apps"`
-	Databases int `json:"databases"`
+	Databases int `json:"addons"`
 	Volumes   int `json:"volumes"`
 	// VolumeBytes: what the measured volumes hold (VolumesSized of
 	// Volumes; server/volumeusage.go), limited by Quota.VolumeGB.
@@ -124,7 +124,7 @@ func (q Quota) Check(total, before, after Usage) error {
 	check("cpu", " MHz", q.CPU, total.CPU, before.CPU, after.CPU)
 	check("memory", " MB", q.MemoryMB, total.MemoryMB, before.MemoryMB, after.MemoryMB)
 	check("apps", "", q.Apps, total.Apps, before.Apps, after.Apps)
-	check("databases", "", q.Databases, total.Databases, before.Databases, after.Databases)
+	check("addons", "", q.Databases, total.Databases, before.Databases, after.Databases)
 	check("volumes", "", q.Volumes, total.Volumes, before.Volumes, after.Volumes)
 	check("gpus", "", q.GPUs, total.GPUs, before.GPUs, after.GPUs)
 	if q.VolumeGB > 0 && after.Volumes > before.Volumes && total.VolumeBytes >= q.VolumeBytes() {

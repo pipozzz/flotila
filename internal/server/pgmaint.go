@@ -22,7 +22,7 @@ import (
 
 // Postgres maintenance: per table dead tuples, (auto)vacuum and analyze
 // times, estimated bloat of tables and indexes and the transaction ID
-// age (GET /api/dbs/{id}/maintenance, read with psql through exec like
+// age (GET /api/addons/{id}/maintenance, read with psql through exec like
 // the insights); VACUUM (ANALYZE), ANALYZE and REINDEX CONCURRENTLY run
 // by a project admin (POST) or on the database's maintenance schedule.
 //
@@ -146,7 +146,7 @@ func (s *Server) maintDB(w http.ResponseWriter, r *http.Request) *app.Database {
 	return d
 }
 
-// getMaintenance: GET /api/dbs/{name}/maintenance.
+// getMaintenance: GET /api/addons/{name}/maintenance.
 func (s *Server) getMaintenance(w http.ResponseWriter, r *http.Request) {
 	d := s.maintDB(w, r)
 	if d == nil {
@@ -179,7 +179,7 @@ func (s *Server) getMaintenance(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// maintRequest is the body of POST /api/dbs/{name}/maintenance.
+// maintRequest is the body of POST /api/addons/{name}/maintenance.
 type maintRequest struct {
 	Action string `json:"action"` // vacuum (VACUUM (ANALYZE)), analyze, reindex
 	Schema string `json:"schema,omitempty"`
@@ -267,7 +267,7 @@ func maintCmd(d *app.Database, stmt string) []string {
 		"-c", fmt.Sprintf("SET statement_timeout = '%ds'", int(maintLimit.Seconds())), "-c", stmt}
 }
 
-// postMaintenance: POST /api/dbs/{name}/maintenance starts a run in the
+// postMaintenance: POST /api/addons/{name}/maintenance starts a run in the
 // background (202 with the run; GET shows how it went).
 func (s *Server) postMaintenance(w http.ResponseWriter, r *http.Request) {
 	d := s.maintDB(w, r)

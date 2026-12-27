@@ -23,10 +23,17 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        kind: postgres
+        version: 15-alpine
+      redis:
+        kind: redis
+        version: alpine
     apps:
       result:
-        databases:
-          - db: db
+        addons:
+          - addon: db
         image: ""
         services:
           - depends_on:
@@ -49,8 +56,8 @@ environments:
                 service: web
             name: seed
       vote:
-        databases:
-          - db: redis
+        addons:
+          - addon: redis
         image: ""
         services:
           - depends_on:
@@ -67,20 +74,13 @@ environments:
               - name: vote
                 path: /usr/local/app
       worker:
-        databases:
-          - db: db
-          - db: redis
+        addons:
+          - addon: db
+          - addon: redis
         image: ""
         services:
           - depends_on:
               - database: db
               - database: redis
             name: worker
-    databases:
-      db:
-        kind: postgres
-        version: 15-alpine
-      redis:
-        kind: redis
-        version: alpine
 project: voting

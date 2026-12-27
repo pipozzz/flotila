@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. tables.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the nocodb/nocodb image", default: "2026.12.0"}
   - {name: jwt_secret, title: JWT secret, description: "Signs sign-in tokens; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -19,8 +19,8 @@ apps:
     env:
       NC_SITE_URL: "https://${domain}"
       NC_AUTH_JWT_SECRET: "${jwt_secret}"
-    databases:
-      - db: "${name}-db"          # DATABASE_URL
+    addons:
+      - addon: "${name}-db"          # DATABASE_URL
     services:
       - name: web
         port: 8080

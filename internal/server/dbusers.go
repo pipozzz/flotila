@@ -469,7 +469,7 @@ func (s *Server) dropOldLinkPasswords(ctx context.Context, d *app.Database, al *
 	return s.dbExec(ctx, d, al, sql)
 }
 
-// getDBUsers: GET /api/dbs/{name}/users: the links with users of their
+// getDBUsers: GET /api/addons/{name}/users: the links with users of their
 // own and the users made by hand ({"users":[{"app","user","role",
 // "manual",…}]}; no passwords).
 func (s *Server) getDBUsers(w http.ResponseWriter, r *http.Request) {

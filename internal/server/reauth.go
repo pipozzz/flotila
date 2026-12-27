@@ -96,10 +96,10 @@ var reauthRoutes = map[string]func(*http.Request) bool{
 	"POST /api/projects/{project}/unarchive":            nil,
 	"DELETE /api/projects/{project}/environments/{env}": nil,
 	"DELETE /api/apps/{name}":                           purgeRequest,
-	"DELETE /api/dbs/{name}":                            purgeRequest,
+	"DELETE /api/addons/{name}":                         purgeRequest,
 	// Database secrets.
-	"GET /api/dbs/{name}/credentials":       nil,
-	"POST /api/dbs/{name}/temp-credentials": nil,
+	"GET /api/addons/{name}/credentials":       nil,
+	"POST /api/addons/{name}/temp-credentials": nil,
 	// Backups.
 	"PUT /api/backups/repository":                      nil,
 	"POST /api/backups/repositories/{repo}/rotate-key": nil,

@@ -156,7 +156,7 @@ func flatten(prefix string, v any, out map[string]string) {
 // itemName names a list item: services, crons and links by name or db,
 // config files by path.
 func itemName(m map[string]any) string {
-	for _, k := range []string{"name", "db", "path"} {
+	for _, k := range []string{"name", "addon", "db", "path"} {
 		if v, ok := m[k].(string); ok && v != "" {
 			return v
 		}

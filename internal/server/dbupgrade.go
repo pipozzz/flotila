@@ -21,12 +21,12 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Major version upgrades (app.DBUpgrade): POST /api/dbs/{name}/upgrade
+// Major version upgrades (app.DBUpgrade): POST /api/addons/{name}/upgrade
 // creates a new database with the target version next to the old one,
 // forces a backup of the old one, then the copy job (render.UpgradeJob)
 // dumps the old one into the new one and compares the row counts of every
 // table. A passed check makes the new database ready; with "switch" the
-// environment's apps move over (the same as POST /api/dbs/{new}/switch).
+// environment's apps move over (the same as POST /api/addons/{new}/switch).
 // The old database is never written to and stays until it is deleted; a
 // failed upgrade leaves it as it was.
 
@@ -39,7 +39,7 @@ type upgradeReq struct {
 	Switch  bool   `json:"switch"`  // move the apps once the check passed
 }
 
-// upgradeDB: POST /api/dbs/{name}/upgrade.
+// upgradeDB: POST /api/addons/{name}/upgrade.
 func (s *Server) upgradeDB(w http.ResponseWriter, r *http.Request) {
 	src, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -146,7 +146,7 @@ func (s *Server) upgradeDB(w http.ResponseWriter, r *http.Request) {
 
 // internalDB creates d through the normal PUT.
 func (s *Server) internalDB(r *http.Request, d *app.Database) string {
-	return s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", d.ID, "", d)
+	return s.internal(r, http.MethodPut, s.putDB, "/api/addons/", d.ID, "", d)
 }
 
 // upgradeFrom names the database an unfinished upgrade of src goes into.
@@ -164,7 +164,7 @@ func (s *Server) upgradeFrom(src string) (string, error) {
 	return "", nil
 }
 
-// getDBUpgrade: GET /api/dbs/{name}/upgrade, the upgrade that created this
+// getDBUpgrade: GET /api/addons/{name}/upgrade, the upgrade that created this
 // database and the copy job's output.
 func (s *Server) getDBUpgrade(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
@@ -375,7 +375,7 @@ func (s *Server) upgradeSwitch(d, src *app.Database) error {
 }
 
 // upgradeSwitched marks a ready upgrade switched when its apps were moved
-// with POST /api/dbs/{name}/switch.
+// with POST /api/addons/{name}/switch.
 func (s *Server) upgradeSwitched(d *app.Database, from string, apps []string) {
 	if d.Upgrade == nil || d.Upgrade.Status != "ready" || d.Upgrade.From != from {
 		return

@@ -98,7 +98,7 @@ type App struct {
 	WaitApps []Dependency `json:"-"`
 	Backup   *Backup      `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every service.
-	Databases []DBLink  `json:"databases,omitempty"`
+	Databases []DBLink  `json:"addons,omitempty"`
 	Services  []Service `json:"services"`
 	// Labels select apps for rollouts: {"template":"ghost","tier":"customer"}.
 	Labels map[string]string `json:"labels,omitempty"`

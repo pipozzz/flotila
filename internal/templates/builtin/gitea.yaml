@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. git.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the gitea/gitea image", default: "28.5.0"}
   - {name: secret_key, title: Secret key, description: "Encrypts stored secrets (2FA, tokens); generated if empty, keep it", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -26,8 +26,8 @@ apps:
       GITEA__server__DISABLE_SSH: "true"
       GITEA__security__INSTALL_LOCK: "true"
       GITEA__security__SECRET_KEY: "${secret_key}"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           hostport: GITEA__database__HOST
           user: GITEA__database__USER

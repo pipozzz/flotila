@@ -161,7 +161,7 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	out := map[string]any{"db": d, "summary": s.dbSummary(d), "linked_apps": linked, "peers": peers}
+	out := map[string]any{"addon": d, "summary": s.dbSummary(d), "linked_apps": linked, "peers": peers}
 	if et := s.setETag(w, "db", d.ID, store.Stale); et != "" {
 		out["etag"] = et // for If-Match (etag.go)
 	}
@@ -331,7 +331,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		if d.Version != "" && d.Version != old.Version && slices.Contains(app.UpgradeKinds, old.Kind) {
 			a, b := app.MajorVersion(old.Kind, old.Version), app.MajorVersion(old.Kind, d.Version)
 			if c := app.CompareMajor(a, b); c > 0 || c < 0 && old.Kind == "postgres" {
-				httpErr(w, 422, fmt.Errorf("version: %s cannot move from %s to %s in place; upgrade into a new database instead (POST /api/dbs/%s/upgrade)", old.Kind, old.Version, d.Version, old.ID))
+				httpErr(w, 422, fmt.Errorf("version: %s cannot move from %s to %s in place; upgrade into a new database instead (POST /api/addons/%s/upgrade)", old.Kind, old.Version, d.Version, old.ID))
 				return
 			}
 		}
@@ -498,7 +498,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	}
 	s.noteJob(defaultNS, d.ID, "db", d.ID)
 	slog.Info("db deployed", "db", d.ID, "kind", d.Kind, "eval", resp.EvalID)
-	out := map[string]any{"db": d.ID, "eval_id": resp.EvalID}
+	out := map[string]any{"addon": d.ID, "eval_id": resp.EvalID}
 	if warning != "" {
 		out["warning"] = warning
 	}

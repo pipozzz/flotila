@@ -42,7 +42,7 @@ type referencesView struct {
 	Project      string     `json:"project"`
 	Environment  string     `json:"environment"`
 	Apps         []refApp   `json:"apps"`
-	Databases    []refDB    `json:"databases"`
+	Databases    []refDB    `json:"addons"`
 	SecretStores []refStore `json:"secret_stores"`
 	AddressKeys  []string   `json:"address_keys"`
 }

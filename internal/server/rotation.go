@@ -432,7 +432,7 @@ func viewRotation(d *app.Database, r *store.DBRotation) rotationView {
 	return v
 }
 
-// getRotation: GET /api/dbs/{name}/rotation.
+// getRotation: GET /api/addons/{name}/rotation.
 func (s *Server) getRotation(w http.ResponseWriter, r *http.Request) {
 	d, err := s.store.GetDB(r.PathValue("name"))
 	if errors.Is(err, store.ErrNotFound) {
@@ -450,7 +450,7 @@ func (s *Server) getRotation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, viewRotation(d, rec))
 }
 
-// rotateDBPassword: POST /api/dbs/{name}/rotate. Runs the rotation and
+// rotateDBPassword: POST /api/addons/{name}/rotate. Runs the rotation and
 // answers when the new password is stored (the apps restart after).
 func (s *Server) rotateDBPassword(w http.ResponseWriter, r *http.Request) {
 	d, err := s.store.GetDB(r.PathValue("name"))

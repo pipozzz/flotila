@@ -27,7 +27,7 @@ import (
 // flotila/db-health/<db>; the alert loop turns it into the observations
 // db_connections, db_long_transaction and db_replication_lag (rules with
 // thresholds and scopes like the other kinds), and the database page
-// shows it with the thresholds in force (GET /api/dbs/{id}/health).
+// shows it with the thresholds in force (GET /api/addons/{id}/health).
 
 const (
 	dbHealthEvery = time.Minute     // per database
@@ -315,7 +315,7 @@ func dbHealthObservations(recs []*store.DBHealth, refs map[string]workloadRef, n
 	return out
 }
 
-// dbHealthView is GET /api/dbs/{name}/health.
+// dbHealthView is GET /api/addons/{name}/health.
 type dbHealthView struct {
 	*store.DBHealth // measured missing: not measured yet
 	// Thresholds: per kind the lowest threshold of the enabled rules that
@@ -403,7 +403,7 @@ func alertsAbout(st *store.NotifyState, id string, kinds func(string) bool) []db
 	return out
 }
 
-// getDBHealth: GET /api/dbs/{name}/health. The statement of the longest
+// getDBHealth: GET /api/addons/{name}/health. The statement of the longest
 // transaction only for the project's deployers with the db scope (like
 // the insights).
 func (s *Server) getDBHealth(w http.ResponseWriter, r *http.Request) {

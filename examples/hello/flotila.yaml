@@ -9,7 +9,7 @@ project: hello
 description: flotila's demo app, a guestbook that shows the platform at work
 environments:
   production:
-    databases:
+    addons:
       hello-db:
         kind: postgres
         backup: {schedule: "0 3 * * *"}
@@ -24,9 +24,9 @@ environments:
           watch_paths: ["examples/hello/**"]
         env:
           APP_VERSION: "1"           # change it to deploy a new version (a canary)
-        databases:                   # DATABASE_URL and REDIS_URL
-          - db: hello-db
-          - db: hello-redis
+        addons:                   # DATABASE_URL and REDIS_URL
+          - addon: hello-db
+          - addon: hello-redis
         release: [migrate]           # once per new image, before it starts
         cron:
           - name: cleanup            # removes messages older than KEEP_FOR (7 days)

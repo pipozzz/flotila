@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. wiki.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the docmost/docmost image", default: "0.98.2"}
   - {name: app_secret, title: App secret, description: "Signs sessions (at least 32 characters); generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -22,9 +22,9 @@ apps:
       APP_URL: "https://${domain}"
       APP_SECRET: "${app_secret}"
       STORAGE_DRIVER: local
-    databases:
-      - db: "${name}-db"          # DATABASE_URL
-      - db: "${name}-redis"       # REDIS_URL
+    addons:
+      - addon: "${name}-db"          # DATABASE_URL
+      - addon: "${name}-redis"       # REDIS_URL
     services:
       - name: web
         port: 3000

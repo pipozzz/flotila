@@ -150,8 +150,8 @@ func TestWeb(t *testing.T) {
 		"apps.shop.env.CACHE_PREFIX":                       "production-cache", // $(RAILS_ENV) filled
 		"apps.shop.env.POD_NAME":                           nil,
 		"apps.shop.env.REDIS_URL":                          nil, // a link now
-		"apps.shop.databases.0.db":                         "redis",
-		"databases.redis.kind":                             "redis",
+		"apps.shop.addons.0.addon":                         "redis",
+		"addons.redis.kind":                                "redis",
 		"apps.shop.services.0.name":                        "web",
 		"apps.shop.services.0.port":                        3000, // the Service's targetPort http
 		"apps.shop.services.0.count":                       3,
@@ -206,23 +206,23 @@ func TestWeb(t *testing.T) {
 func TestPostgresStatefulSet(t *testing.T) {
 	doc, warnings := convert(t, "postgres.yaml", Options{Project: "billing", Environment: "production"})
 	check(t, doc, warnings, map[string]any{
-		"databases.postgres.kind":                         "postgres",
-		"databases.postgres.version":                      "16.4",
-		"databases.postgres.memory_mb":                    2048,
-		"apps.billing-api.env":                            nil, // every DB_* value became a link part
-		"apps.billing-api.databases.0.db":                 "postgres",
-		"apps.billing-api.databases.0.env_parts.host":     "DB_HOST",
-		"apps.billing-api.databases.0.env_parts.password": "DB_PASSWORD",
-		"apps.billing-api.databases.0.env_parts.user":     "DB_USER",
-		"apps.billing-api.services.0.port":                8000,
-		"apps.billing-api.services.0.domains":             []any{"example.com"},
-		"apps.billing-api.services.0.path":                "/billing",
-		"apps.billing-api.services.0.strip_prefix":        true,
-		"apps.billing-api.services.0.health.type":         "tcp",
-		"apps.billing-api.services.0.volumes.0.name":      "billing-uploads",
-		"apps.billing-api.services.0.volumes.0.path":      "/srv/uploads",
-		"apps.billing-api.services.0.volumes.0.seed":      nil, // a claim is not filled from the image
-		"apps.billing-api.services.0.count":               1,
+		"addons.postgres.kind":                         "postgres",
+		"addons.postgres.version":                      "16.4",
+		"addons.postgres.memory_mb":                    2048,
+		"apps.billing-api.env":                         nil, // every DB_* value became a link part
+		"apps.billing-api.addons.0.addon":              "postgres",
+		"apps.billing-api.addons.0.env_parts.host":     "DB_HOST",
+		"apps.billing-api.addons.0.env_parts.password": "DB_PASSWORD",
+		"apps.billing-api.addons.0.env_parts.user":     "DB_USER",
+		"apps.billing-api.services.0.port":             8000,
+		"apps.billing-api.services.0.domains":          []any{"example.com"},
+		"apps.billing-api.services.0.path":             "/billing",
+		"apps.billing-api.services.0.strip_prefix":     true,
+		"apps.billing-api.services.0.health.type":      "tcp",
+		"apps.billing-api.services.0.volumes.0.name":   "billing-uploads",
+		"apps.billing-api.services.0.volumes.0.path":   "/srv/uploads",
+		"apps.billing-api.services.0.volumes.0.seed":   nil, // a claim is not filled from the image
+		"apps.billing-api.services.0.count":            1,
 	}, []string{
 		"containers exporter, fix-perms dropped: flotila runs the database itself",
 		"data in postgres-data is not migrated",
@@ -260,8 +260,8 @@ func TestMigrations(t *testing.T) {
 		t.Errorf("project = %v", doc["project"])
 	}
 	check(t, doc, warnings, map[string]any{
-		"databases.db.kind":                          "postgres",
-		"apps.notes.databases.0.db":                  "db",
+		"addons.db.kind":                             "postgres",
+		"apps.notes.addons.0.addon":                  "db",
 		"apps.notes.env":                             nil,
 		"apps.notes.release":                         []any{"python", "manage.py", "migrate"},
 		"apps.notes.services.1":                      nil, // the Job is no service

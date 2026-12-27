@@ -153,8 +153,8 @@ func TestComposeFilesGiven(t *testing.T) {
 		}
 	}
 	// The database's env file: its password is a credential the links use, not copied.
-	if get(t, m, "databases", "db", "kind") != "postgres" {
-		t.Errorf("db: %v", m["databases"])
+	if get(t, m, "addons", "db", "kind") != "postgres" {
+		t.Errorf("db: %v", m["addons"])
 	}
 }
 

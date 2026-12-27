@@ -74,9 +74,9 @@ check "redirect target answers 302" "$(docker exec bs1 curl -s -m 3 -o /dev/null
 # Apps and databases start while the guard is checked.
 call PUT /api/apps/sec--prod--web '{"image":"nginx:1.27-alpine","services":[{"name":"web","port":80,"count":1,"cpu":100,"memory_mb":64}]}'
 check "app sec/prod/web" "$CODE" 200
-call PUT /api/dbs/sec--prod--pg '{"kind":"postgres","memory_mb":256}'
+call PUT /api/addons/sec--prod--pg '{"kind":"postgres","memory_mb":256}'
 check "database sec/prod/pg (postgres)" "$CODE" 200
-call PUT /api/dbs/sec--prod--my '{"kind":"mariadb","memory_mb":256}'
+call PUT /api/addons/sec--prod--my '{"kind":"mariadb","memory_mb":256}'
 check "database sec/prod/my (mariadb)" "$CODE" 200
 
 echo "==> 1. outbound guard: private targets refused by default"
@@ -189,8 +189,8 @@ e=$(jq -r .expires_at <<<"$BODY")
 check "  through /api/users/secadm/tokens: no later than the parent" "$([ "$CODE" = 200 ] && [ "$e" != null ] && [ "$(date -d "$e" +%s)" -le "$PARENT" ] && echo yes || echo "no ($CODE $e)")" yes
 
 echo "==> 3. SQL console"
-pgq() { call POST /api/dbs/sec--prod--pg/query "$(jq -cn --arg s "$1" '{sql: $s}')"; }
-myq() { call POST /api/dbs/sec--prod--my/query "$(jq -cn --arg s "$1" '{sql: $s}')"; }
+pgq() { call POST /api/addons/sec--prod--pg/query "$(jq -cn --arg s "$1" '{sql: $s}')"; }
+myq() { call POST /api/addons/sec--prod--my/query "$(jq -cn --arg s "$1" '{sql: $s}')"; }
 # Ready: the row back (a database still initializing may answer without it).
 pg_up() { pgq "SELECT 1 AS one"; [ "$CODE" = 200 ] && [ "$(jq -c .rows <<<"$BODY")" = '[["1"]]' ]; }
 my_up() { myq "SELECT 1 AS one"; [ "$CODE" = 200 ] && [ "$(jq -c .rows <<<"$BODY")" = '[["1"]]' ]; }
@@ -212,7 +212,7 @@ myq 'SELECT 1; system id'
 check "mariadb: SELECT 1; system id: not run" "$(hasnt "$BODY" "uid=")" yes
 # A dump writes its job's variable in flotila-system (the policy's
 # flotila-dump-*, missing before #582).
-call POST /api/dbs/sec--prod--pg/dumps '{}'
+call POST /api/addons/sec--prod--pg/dumps '{}'
 check "postgres dump starts (control plane policy covers its variable)" "$CODE" 200
 
 echo "==> 4. file copy (cp)"

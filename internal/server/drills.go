@@ -66,7 +66,7 @@ type drillsView struct {
 	Runs     []store.DrillRun `json:"runs"`
 }
 
-// getDrills: GET /api/dbs/{name}/drills.
+// getDrills: GET /api/addons/{name}/drills.
 func (s *Server) getDrills(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -91,7 +91,7 @@ func (s *Server) getDrills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// runDrill: POST /api/dbs/{name}/drills starts a drill now.
+// runDrill: POST /api/addons/{name}/drills starts a drill now.
 func (s *Server) runDrill(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {

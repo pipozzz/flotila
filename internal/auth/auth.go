@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -182,7 +183,7 @@ type Token struct {
 	// request from elsewhere is refused with 403.
 	AllowIPs []string `json:"allow_ips,omitempty"`
 	// Scopes: the kinds of work the token is for (read, deploy, env,
-	// logs, exec, db, admin; empty: all its role allows).
+	// logs, exec, addons, admin; empty: all its role allows).
 	Scopes []string `json:"scopes,omitempty"`
 	// CreatedIP: the address the token was made from (a CLI login's: the
 	// CLI's that collected it); Networks: other networks (/24, /48) it was
@@ -387,3 +388,24 @@ func NewKey() string {
 
 func b64(b []byte) string            { return base64.RawURLEncoding.EncodeToString(b) }
 func unb64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
+
+// UpgradeScopes reads stored token scopes: "db" was renamed to "addons"
+// with the add-ons (#902).
+func UpgradeScopes(in []string) []string {
+	for i, s := range in {
+		if s == "db" {
+			in[i] = "addons"
+		}
+	}
+	return in
+}
+
+// UnmarshalJSON reads a token record (old scope names, UpgradeScopes).
+func (t *Token) UnmarshalJSON(b []byte) error {
+	type plain Token
+	if err := json.Unmarshal(b, (*plain)(t)); err != nil {
+		return err
+	}
+	t.Scopes = UpgradeScopes(t.Scopes)
+	return nil
+}

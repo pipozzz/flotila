@@ -510,7 +510,7 @@ func (d *Database) validateParams() []error {
 		}
 		p, ok := d.ParamDef(k)
 		if !ok {
-			errs = append(errs, fmt.Errorf("params.%s: not on the allow list for %s (GET /api/dbs/{id}/params lists it)", k, d.Kind))
+			errs = append(errs, fmt.Errorf("params.%s: not on the allow list for %s (GET /api/addons/{id}/params lists it)", k, d.Kind))
 			continue
 		}
 		c, err := p.canon(d.Kind, v)

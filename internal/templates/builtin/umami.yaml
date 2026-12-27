@@ -7,7 +7,7 @@ params:
   - {name: domain, title: Domain, description: "Public domain, e.g. stats.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the umami image", default: postgresql-latest}
   - {name: app_secret, title: App secret, description: "Signs sessions; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -17,8 +17,8 @@ apps:
     labels: {template: umami}
     env:
       APP_SECRET: "${app_secret}"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
     services:
       - name: web
         port: 3000

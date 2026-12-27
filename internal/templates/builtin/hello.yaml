@@ -6,7 +6,7 @@ notes: "Open https://${domain}: the page says which instance and version answere
 params:
   - {name: domain, title: Domain, description: "Public domain, e.g. hello.example.com", required: true}
   - {name: ref, title: Git ref, description: "Branch or tag of github.com/pipozzz/flotila to build", default: main}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -22,9 +22,9 @@ apps:
       watch_paths: ["examples/hello/**"]
     env:
       APP_VERSION: "1"
-    databases:
-      - db: "${name}-db"
-      - db: "${name}-redis"
+    addons:
+      - addon: "${name}-db"
+      - addon: "${name}-redis"
     release: [migrate]
     cron:
       - name: cleanup

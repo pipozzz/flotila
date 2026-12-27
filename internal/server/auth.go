@@ -260,7 +260,7 @@ func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity
 func (s *Server) targetProject(r *http.Request) (project string, known bool) {
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/api/apps/") || strings.HasPrefix(p, "/api/dbs/"):
+	case strings.HasPrefix(p, "/api/apps/") || strings.HasPrefix(p, "/api/addons/"):
 		name := r.PathValue("name")
 		if name == "" {
 			return "", false

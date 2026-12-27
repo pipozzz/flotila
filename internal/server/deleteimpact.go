@@ -401,7 +401,7 @@ func (s *Server) trashImpact(w http.ResponseWriter, r *http.Request, trashKind, 
 	s.writeImpact(w, r, d)
 }
 
-// dbImpact: DELETE /api/dbs/{name}?dry_run=true.
+// dbImpact: DELETE /api/addons/{name}?dry_run=true.
 func (s *Server) dbImpact(w http.ResponseWriter, r *http.Request, db *app.Database, purge, purgeData bool) {
 	d := newImpact("database", db.ID)
 	linked, err := s.linkedApps(db.ID)

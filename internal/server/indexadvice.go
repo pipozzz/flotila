@@ -16,7 +16,7 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Missing index advice for postgres (GET /api/dbs/{name}/insights/indexes/advice):
+// Missing index advice for postgres (GET /api/addons/{name}/insights/indexes/advice):
 // one psql exec explains the heaviest statements of pg_stat_statements
 // (a generic plan, never ANALYZE, in a read-only transaction) and reads
 // the tables' scan statistics and the existing btree indexes;
@@ -173,7 +173,7 @@ func (s *Server) getIndexAdvice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// Creating a suggested index (POST /api/dbs/{name}/insights/indexes/advice/create,
+// Creating a suggested index (POST /api/addons/{name}/insights/indexes/advice/create,
 // the project's admin): the body names the suggestion's schema, table and
 // columns; the server checks them against the catalog and runs
 // app.CreateIndexSQL (CREATE INDEX CONCURRENTLY IF NOT EXISTS) as the

@@ -43,7 +43,7 @@ echo; echo ` + rabbitInsightsSep + `
 get "queues/$1?page=1&page_size=` + fmt.Sprint(rabbitMaxQueues) + `&sort=messages&sort_reverse=true&columns=` + rabbitQueueColumns + `"`
 }
 
-// rabbitInsightsView is GET /api/dbs/{name}/insights for rabbitmq.
+// rabbitInsightsView is GET /api/addons/{name}/insights for rabbitmq.
 type rabbitInsightsView struct {
 	Kind string             `json:"kind"` // rabbitmq
 	Data rabbitInsightsData `json:"data"`

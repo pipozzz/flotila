@@ -117,17 +117,17 @@ func (id identity) clusterAdmin() bool {
 // credentials into them) that only cluster admins with a reason open
 // while locked down.
 var lockdownSessionRoutes = map[string]bool{
-	"GET /api/apps/{name}/exec":             true,
-	"GET /api/dbs/{name}/exec":              true,
-	"GET /api/apps/{name}/files":            true,
-	"PUT /api/apps/{name}/files":            true,
-	"GET /api/apps/{name}/files/stat":       true,
-	"GET /api/dbs/{name}/files":             true,
-	"PUT /api/dbs/{name}/files":             true,
-	"GET /api/dbs/{name}/files/stat":        true,
-	"GET /api/dbs/{name}/proxy":             true,
-	"GET /api/apps/{name}/proxy":            true,
-	"POST /api/dbs/{name}/temp-credentials": true,
+	"GET /api/apps/{name}/exec":                true,
+	"GET /api/addons/{name}/exec":              true,
+	"GET /api/apps/{name}/files":               true,
+	"PUT /api/apps/{name}/files":               true,
+	"GET /api/apps/{name}/files/stat":          true,
+	"GET /api/addons/{name}/files":             true,
+	"PUT /api/addons/{name}/files":             true,
+	"GET /api/addons/{name}/files/stat":        true,
+	"GET /api/addons/{name}/proxy":             true,
+	"GET /api/apps/{name}/proxy":               true,
+	"POST /api/addons/{name}/temp-credentials": true,
 }
 
 // lockdownOwnRoutes: writes about the caller's own account that stay

@@ -26,10 +26,17 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      penpot-postgres:
+        kind: postgres
+        version: "15"
+      penpot-valkey:
+        kind: valkey
+        version: "8.1"
     apps:
       penpot-admin-console:
-        databases:
-          - db: penpot-postgres
+        addons:
+          - addon: penpot-postgres
             env: PENPOT_DATABASE_URI
             env_parts:
               password: PENPOT_DATABASE_PASSWORD
@@ -47,13 +54,13 @@ environments:
             name: web
             port: 3000
       penpot-backend:
-        databases:
-          - db: penpot-postgres
+        addons:
+          - addon: penpot-postgres
             env: PENPOT_DATABASE_URI
             env_parts:
               password: PENPOT_DATABASE_PASSWORD
               user: PENPOT_DATABASE_USERNAME
-          - db: penpot-valkey
+          - addon: penpot-valkey
             env: PENPOT_REDIS_URI
         env:
           PENPOT_ADMIN_CONSOLE_URI: http://${{penpot-admin-console.web.HOSTPORT}}
@@ -86,8 +93,8 @@ environments:
                 path: /opt/data/assets
                 seed: true
       penpot-exporter:
-        databases:
-          - db: penpot-valkey
+        addons:
+          - addon: penpot-valkey
             env: PENPOT_REDIS_URI
         env:
           PENPOT_FLAGS: disable-email-verification enable-smtp enable-prepl-server disable-secure-session-cookies enable-mcp
@@ -131,11 +138,4 @@ environments:
         image: penpotapp/mcp:2.18
         services:
           - name: penpot-mcp
-    databases:
-      penpot-postgres:
-        kind: postgres
-        version: "15"
-      penpot-valkey:
-        kind: valkey
-        version: "8.1"
 project: penpot

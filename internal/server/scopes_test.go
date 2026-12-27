@@ -43,20 +43,20 @@ func TestRouteScopes(t *testing.T) {
 	}
 	// A few that must not drift.
 	for p, want := range map[string]string{
-		"GET /api/apps/{name}":                                scopeRead,
-		"PATCH /api/apps/{name}":                              scopeDeploy,
-		"POST /api/apps/{name}/build":                         scopeDeploy,
-		"GET /api/apps/{name}/logs":                           scopeLogs,
-		"GET /api/apps/{name}/exec":                           scopeExec,
-		"POST /api/apps/{name}/runs":                          scopeExec,
-		"GET /api/apps/{name}/proxy":                          scopeExec,
-		"POST /api/dbs/{name}/query":                          scopeDB,
-		"POST /api/dbs/{name}/insights/indexes/advice/create": scopeDB,
-		"GET /api/dbs/{name}/credentials":                     scopeDB,
-		"POST /api/dbs/{name}/dumps":                          scopeDB,
-		"PUT /api/projects/{project}/env-groups/{group}":      scopeEnv,
-		"POST /api/me/tokens":                                 scopeAdmin,
-		"PUT /api/users/{name}":                               scopeAdmin,
+		"GET /api/apps/{name}":                                   scopeRead,
+		"PATCH /api/apps/{name}":                                 scopeDeploy,
+		"POST /api/apps/{name}/build":                            scopeDeploy,
+		"GET /api/apps/{name}/logs":                              scopeLogs,
+		"GET /api/apps/{name}/exec":                              scopeExec,
+		"POST /api/apps/{name}/runs":                             scopeExec,
+		"GET /api/apps/{name}/proxy":                             scopeExec,
+		"POST /api/addons/{name}/query":                          scopeDB,
+		"POST /api/addons/{name}/insights/indexes/advice/create": scopeDB,
+		"GET /api/addons/{name}/credentials":                     scopeDB,
+		"POST /api/addons/{name}/dumps":                          scopeDB,
+		"PUT /api/projects/{project}/env-groups/{group}":         scopeEnv,
+		"POST /api/me/tokens":                                    scopeAdmin,
+		"PUT /api/users/{name}":                                  scopeAdmin,
 	} {
 		if routeScopes[p] != want {
 			t.Errorf("%s: scope %q, want %q", p, routeScopes[p], want)

@@ -52,10 +52,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      hoppscotch-db:
+        kind: postgres
+        version: "15"
     apps:
       hoppscotch-aio:
-        databases:
-          - db: hoppscotch-db
+        addons:
+          - addon: hoppscotch-db
         image: ""
         services:
           - depends_on:
@@ -125,8 +129,8 @@ environments:
             name: hoppscotch-sh-admin
             port: 80
       hoppscotch-backend:
-        databases:
-          - db: hoppscotch-db
+        addons:
+          - addon: hoppscotch-db
         env:
           PORT: "8080"
         image: ""
@@ -139,8 +143,8 @@ environments:
             name: web
             port: 80
       hoppscotch-old-backend:
-        databases:
-          - db: hoppscotch-db
+        addons:
+          - addon: hoppscotch-db
         env:
           PORT: "3000"
         image: ""
@@ -149,8 +153,4 @@ environments:
               - database: hoppscotch-db
             name: web
             port: 3000
-    databases:
-      hoppscotch-db:
-        kind: postgres
-        version: "15"
 project: hoppscotch

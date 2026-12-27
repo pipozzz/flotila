@@ -21,7 +21,7 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Database dumps for download: POST /api/dbs/{name}/dumps starts the
+// Database dumps for download: POST /api/addons/{name}/dumps starts the
 // dump job (render.DumpJob) from the running database or a backup; once
 // it is ready, a deployer asks for a link (/dl/dump/<token>, valid for
 // dumpLinkTTL) that streams the file from the job's allocation through
@@ -162,7 +162,7 @@ func (s *Server) refreshDump(db *app.Database, d *dumpRec, now time.Time) {
 	}
 }
 
-// listDumps: GET /api/dbs/{name}/dumps, newest first.
+// listDumps: GET /api/addons/{name}/dumps, newest first.
 func (s *Server) listDumps(w http.ResponseWriter, r *http.Request) {
 	db, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -207,7 +207,7 @@ func dumpMasked(db *app.Database, asked *bool, admin bool) (bool, int, error) {
 	return *asked, 0, nil
 }
 
-// createDump: POST /api/dbs/{name}/dumps {"snapshot": "" | "latest" | ID,
+// createDump: POST /api/addons/{name}/dumps {"snapshot": "" | "latest" | ID,
 // "masked": bool (default: whether the database has masking rules)}.
 func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	db, ok := s.loadDB(w, r.PathValue("name"))
@@ -305,7 +305,7 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d)
 }
 
-// dumpLink: POST /api/dbs/{name}/dumps/{id}/link → {"url","expires"}.
+// dumpLink: POST /api/addons/{name}/dumps/{id}/link → {"url","expires"}.
 func (s *Server) dumpLink(w http.ResponseWriter, r *http.Request) {
 	db, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -337,7 +337,7 @@ func (s *Server) dumpLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"url": "/dl/dump/" + d.Token, "expires": d.TokenExp, "file": dumpName(db, d), "size": d.Size})
 }
 
-// deleteDump: DELETE /api/dbs/{name}/dumps/{id} removes the job and file.
+// deleteDump: DELETE /api/addons/{name}/dumps/{id} removes the job and file.
 func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
 	db, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {

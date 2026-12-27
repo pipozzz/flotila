@@ -319,7 +319,7 @@ func (s *Server) restoreTrash(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
-		handler, prefix = s.putDB, "/api/dbs/"
+		handler, prefix = s.putDB, "/api/addons/"
 	default:
 		httpErr(w, 500, fmt.Errorf("unknown kind %q", e.Kind))
 		return

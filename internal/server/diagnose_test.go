@@ -238,7 +238,7 @@ func TestJudgeDatabasesEnvVolumes(t *testing.T) {
 	a := diagApp()
 	dbs := []diagDB{{ID: "shop--prod--db", Name: "db", Kind: "postgres", Healthy: true, Health: &store.DBHealth{Connections: 90, MaxConnections: 100}, ConnLimit: 80}}
 	c := judgeDatabases(a, dbs)
-	if c.Status != "warn" || c.Link != "#/dbs/shop--prod--db" || !strings.Contains(c.Finding, "90 of 100") {
+	if c.Status != "warn" || c.Link != "#/addons/shop--prod--db" || !strings.Contains(c.Finding, "90 of 100") {
 		t.Fatalf("connections: %+v", c)
 	}
 	dbs = []diagDB{{ID: "shop--prod--gone", Name: "gone", Missing: true}}

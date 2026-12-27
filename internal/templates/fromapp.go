@@ -144,7 +144,7 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 		}
 		n := dbName(db.Name)
 		tdbs[n], renamed[db.Name] = dbBody(db), n
-		m := map[string]any{"db": n}
+		m := map[string]any{"addon": n}
 		if l.Env != "" && l.Env != app.Kinds[db.Kind].EnvVar {
 			m["env"] = l.Env
 		}
@@ -163,7 +163,7 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 		links = append(links, m)
 	}
 	if len(links) > 0 {
-		body["databases"] = links
+		body["addons"] = links
 	}
 
 	// Strings of the app that look like placeholders stay literal: a
@@ -399,7 +399,7 @@ func templateYAML(t *Template) ([]byte, error) {
 		{"title", t.Title, false},
 		{"description", t.Description, t.Description == ""},
 		{"params", t.Params, len(t.Params) == 0},
-		{"databases", t.Databases, len(t.Databases) == 0},
+		{"addons", t.Databases, len(t.Databases) == 0},
 		{"apps", t.Apps, false},
 	} {
 		if f.e {

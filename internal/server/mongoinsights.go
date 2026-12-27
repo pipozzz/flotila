@@ -36,7 +36,7 @@ const (
 // mongoSystemDBs are MongoDB's own databases: listed, not measured.
 var mongoSystemDBs = []string{"admin", "config", "local"}
 
-// mongoInsightsView is GET /api/dbs/{name}/insights for mongodb.
+// mongoInsightsView is GET /api/addons/{name}/insights for mongodb.
 type mongoInsightsView struct {
 	Kind string `json:"kind"` // mongodb
 	// Enabled: the database's profile option is set; SlowMS: its

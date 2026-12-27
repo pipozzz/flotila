@@ -40,30 +40,30 @@ func TestConvert(t *testing.T) {
 		project string
 	}{
 		{file: "wordpress.yml", want: map[string]any{
-			"databases.db.kind":                             "mysql",
-			"databases.db.version":                          "8.0",
-			"apps.wordpress.image":                          "wordpress:latest",
-			"apps.wordpress.env":                            nil, // every value came from the link
-			"apps.wordpress.databases.0.db":                 "db",
-			"apps.wordpress.databases.0.env_parts.hostport": "WORDPRESS_DB_HOST", // the port is dynamic
-			"apps.wordpress.databases.0.env_parts.host":     nil,
-			"apps.wordpress.databases.0.env_parts.user":     "WORDPRESS_DB_USER",
-			"apps.wordpress.databases.0.env_parts.password": "WORDPRESS_DB_PASSWORD",
-			"apps.wordpress.databases.0.env_parts.database": "WORDPRESS_DB_NAME",
-			"apps.wordpress.services.0.name":                "web",
-			"apps.wordpress.services.0.port":                80.0,
-			"apps.wordpress.services.0.domains.0":           "blog.example.com",
-			"apps.wordpress.services.0.volumes.0.name":      "wp-data",
-			"apps.wordpress.services.0.volumes.0.path":      "/var/www/html",
-			"apps.wordpress.services.0.count":               nil, // flotila's default
+			"addons.db.kind":                             "mysql",
+			"addons.db.version":                          "8.0",
+			"apps.wordpress.image":                       "wordpress:latest",
+			"apps.wordpress.env":                         nil, // every value came from the link
+			"apps.wordpress.addons.0.addon":              "db",
+			"apps.wordpress.addons.0.env_parts.hostport": "WORDPRESS_DB_HOST", // the port is dynamic
+			"apps.wordpress.addons.0.env_parts.host":     nil,
+			"apps.wordpress.addons.0.env_parts.user":     "WORDPRESS_DB_USER",
+			"apps.wordpress.addons.0.env_parts.password": "WORDPRESS_DB_PASSWORD",
+			"apps.wordpress.addons.0.env_parts.database": "WORDPRESS_DB_NAME",
+			"apps.wordpress.services.0.name":             "web",
+			"apps.wordpress.services.0.port":             80.0,
+			"apps.wordpress.services.0.domains.0":        "blog.example.com",
+			"apps.wordpress.services.0.volumes.0.name":   "wp-data",
+			"apps.wordpress.services.0.volumes.0.path":   "/var/www/html",
+			"apps.wordpress.services.0.count":            nil, // flotila's default
 		}, warn: []string{"db: data in db_data is not migrated", "db: command dropped"}},
 
 		{file: "ghost.yml", want: map[string]any{
-			"apps.ghost.databases.0.env_parts.host":         "database__connection__host",
-			"apps.ghost.databases.0.env_parts.port":         "database__connection__port", // added: the port is dynamic
-			"apps.ghost.databases.0.env_parts.user":         "database__connection__user",
-			"apps.ghost.databases.0.env_parts.password":     "database__connection__password",
-			"apps.ghost.databases.0.env_parts.database":     "database__connection__database",
+			"apps.ghost.addons.0.env_parts.host":            "database__connection__host",
+			"apps.ghost.addons.0.env_parts.port":            "database__connection__port", // added: the port is dynamic
+			"apps.ghost.addons.0.env_parts.user":            "database__connection__user",
+			"apps.ghost.addons.0.env_parts.password":        "database__connection__password",
+			"apps.ghost.addons.0.env_parts.database":        "database__connection__database",
 			"apps.ghost.env.database__client":               "mysql",
 			"apps.ghost.env.database__connection__password": nil,
 			"apps.ghost.services.0.port":                    2368.0,
@@ -72,52 +72,52 @@ func TestConvert(t *testing.T) {
 		{file: "node.yml", project: "", want: map[string]any{
 			// web, worker and migrate share image and env: one app;
 			// migrate (restart: no) is its release command (#674).
-			"apps.web.image":                          "ghcr.io/acme/shop:1.4.2",
-			"apps.web.services.0.name":                "web",
-			"apps.web.services.0.command.0":           "node",
-			"apps.web.services.0.port":                3000.0,
-			"apps.web.services.0.count":               3.0,
-			"apps.web.services.0.cpu":                 500.0,
-			"apps.web.services.0.memory_mb":           512.0,
-			"apps.web.services.0.health_path":         "/healthz",
-			"apps.web.services.0.domains.1":           "www.shop.example.com",
-			"apps.web.release.0":                      "sh",
-			"apps.web.release.2":                      "npm run migrate && echo done",
-			"apps.web.services.1.name":                "worker",
-			"apps.web.services.1.command.3":           "default",
-			"apps.web.services.1.port":                nil,
-			"apps.web.services.1.memory_mb":           256.0,
-			"apps.web.services.2":                     nil,
-			"apps.web.databases.0.db":                 "cache",
-			"apps.web.databases.0.env":                nil, // REDIS_URL is the default
-			"apps.web.databases.1.db":                 "postgres",
-			"apps.web.env.DATABASE_URL":               nil,
-			"apps.web.env.SESSION_SECRET":             "${SESSION_SECRET}",
-			"apps.web.env.LOG_LEVEL":                  "info",
-			"apps.web.env.API_URL":                    "http://${{api.web.HOSTPORT}}/v1",
-			"apps.api.databases.0.env_parts.port":     "PGPORT",
-			"apps.api.databases.0.env_parts.password": "PGPASSWORD",
-			"apps.api.env":                            nil,
-			"databases.postgres.version":              "16-alpine",
-			"databases.cache.kind":                    "valkey",
-			"databases.cache.version":                 "8",
+			"apps.web.image":                       "ghcr.io/acme/shop:1.4.2",
+			"apps.web.services.0.name":             "web",
+			"apps.web.services.0.command.0":        "node",
+			"apps.web.services.0.port":             3000.0,
+			"apps.web.services.0.count":            3.0,
+			"apps.web.services.0.cpu":              500.0,
+			"apps.web.services.0.memory_mb":        512.0,
+			"apps.web.services.0.health_path":      "/healthz",
+			"apps.web.services.0.domains.1":        "www.shop.example.com",
+			"apps.web.release.0":                   "sh",
+			"apps.web.release.2":                   "npm run migrate && echo done",
+			"apps.web.services.1.name":             "worker",
+			"apps.web.services.1.command.3":        "default",
+			"apps.web.services.1.port":             nil,
+			"apps.web.services.1.memory_mb":        256.0,
+			"apps.web.services.2":                  nil,
+			"apps.web.addons.0.addon":              "cache",
+			"apps.web.addons.0.env":                nil, // REDIS_URL is the default
+			"apps.web.addons.1.addon":              "postgres",
+			"apps.web.env.DATABASE_URL":            nil,
+			"apps.web.env.SESSION_SECRET":          "${SESSION_SECRET}",
+			"apps.web.env.LOG_LEVEL":               "info",
+			"apps.web.env.API_URL":                 "http://${{api.web.HOSTPORT}}/v1",
+			"apps.api.addons.0.env_parts.port":     "PGPORT",
+			"apps.api.addons.0.env_parts.password": "PGPASSWORD",
+			"apps.api.env":                         nil,
+			"addons.postgres.version":              "16-alpine",
+			"addons.cache.kind":                    "valkey",
+			"addons.cache.version":                 "8",
 		}, warn: []string{"?sslmode=disable are lost", "init scripts", "3000 is used, 9229 dropped",
 			"one app web with services web, worker", "runs as the release command of web", "${PG_PASSWORD}, ${SESSION_SECRET}", "now takes the address of api's service web (http://${{api.web.HOSTPORT}}/v1)"}},
 
 		{file: "build.yml", want: map[string]any{
-			"apps.app.image":                          "",
-			"apps.app.env.DJANGO_SETTINGS_MODULE":     "mysite.settings",
-			"apps.app.databases.0.env_parts.hostport": "DB_HOST",
-			"apps.app.services.0.volumes.0.name":      "media",
-			"apps.app.services.0.volumes.1":           nil, // .:/code and the docker socket are dropped
-			"apps.app.services.0.entrypoint.0":        "/entrypoint.sh",
-			"apps.site.image":                         nil,
-			"apps.site.source.repo":                   "https://github.com/acme/site.git",
-			"apps.site.source.ref":                    "v2",
-			"apps.site.source.context":                "web",
-			"databases.db.kind":                       "postgres",
-			"databases.db.version":                    "16", // postgis/postgis:16-3.4
-			"databases.db.extensions.0":               "postgis",
+			"apps.app.image":                       "",
+			"apps.app.env.DJANGO_SETTINGS_MODULE":  "mysite.settings",
+			"apps.app.addons.0.env_parts.hostport": "DB_HOST",
+			"apps.app.services.0.volumes.0.name":   "media",
+			"apps.app.services.0.volumes.1":        nil, // .:/code and the docker socket are dropped
+			"apps.app.services.0.entrypoint.0":     "/entrypoint.sh",
+			"apps.site.image":                      nil,
+			"apps.site.source.repo":                "https://github.com/acme/site.git",
+			"apps.site.source.ref":                 "v2",
+			"apps.site.source.context":             "web",
+			"addons.db.kind":                       "postgres",
+			"addons.db.version":                    "16", // postgis/postgis:16-3.4
+			"addons.db.extensions.0":               "postgis",
 		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "Docker socket", "postgres 16 with the postgis extension",
 			"bind mount .:/code dropped", "bind mounts ./media became empty", "POSTGRES_PASSWORD_FILE"}},
 
@@ -129,62 +129,62 @@ func TestConvert(t *testing.T) {
 			"apps.batch.services.0.memory_max_mb": 512.0,
 			"apps.plain.services.0.memory_mb":     512.0,
 			"apps.plain.services.0.memory_max_mb": nil,
-			"databases.db.memory_mb":              1024.0, // a database reserves its limit
+			"addons.db.memory_mb":                 1024.0, // a database reserves its limit
 		}, warn: []string{"api: memory reservation 256 MB with a limit of 1024 MB: memory_max_mb needs memory oversubscription"}},
 
 		{file: "mongo.yml", want: map[string]any{
-			"databases.mongo.kind":      "mongodb",
-			"databases.mongo.version":   "8.0",
-			"apps.chat.databases.0.db":  "mongo",
-			"apps.chat.databases.0.env": "MONGO_URL",
+			"addons.mongo.kind":         "mongodb",
+			"addons.mongo.version":      "8.0",
+			"apps.chat.addons.0.addon":  "mongo",
+			"apps.chat.addons.0.env":    "MONGO_URL",
 			"apps.chat.env":             nil,
 			"apps.chat.services.0.port": 8080.0,
 		}, warn: []string{`database "mongo"`, "mongo-data is not migrated"}},
 
 		{file: "services.yml", want: map[string]any{
-			"databases.s3-bucket.kind":                "s3",
-			"databases.s3-bucket.version":             nil, // MinIO's tag does not apply
-			"databases.meilisearch.kind":              "meilisearch",
-			"databases.meilisearch.version":           "v1.60",
-			"databases.nats.kind":                     "nats",
-			"databases.clickhouse.kind":               "clickhouse",
-			"apps.app.env":                            nil, // every value came from a link
-			"apps.app.databases.0.db":                 "clickhouse",
-			"apps.app.databases.0.env":                nil, // CLICKHOUSE_URL is the default
-			"apps.app.databases.0.env_parts.password": "CLICKHOUSE_PASSWORD",
-			"apps.app.databases.1.env":                "MEILI_HOST",
-			"apps.app.databases.1.env_parts":          nil, // MEILI_MASTER_KEY comes with the link
-			"apps.app.databases.2.db":                 "nats",
-			"apps.app.databases.3.db":                 "s3-bucket",
-			"apps.app.databases.3.env":                nil, // S3_ENDPOINT is the default
-			"apps.app.databases.3.env_parts.user":     "AWS_ACCESS_KEY_ID",
-			"apps.app.databases.3.env_parts.password": "AWS_SECRET_ACCESS_KEY",
+			"addons.s3-bucket.kind":                "s3",
+			"addons.s3-bucket.version":             nil, // MinIO's tag does not apply
+			"addons.meilisearch.kind":              "meilisearch",
+			"addons.meilisearch.version":           "v1.60",
+			"addons.nats.kind":                     "nats",
+			"addons.clickhouse.kind":               "clickhouse",
+			"apps.app.env":                         nil, // every value came from a link
+			"apps.app.addons.0.addon":              "clickhouse",
+			"apps.app.addons.0.env":                nil, // CLICKHOUSE_URL is the default
+			"apps.app.addons.0.env_parts.password": "CLICKHOUSE_PASSWORD",
+			"apps.app.addons.1.env":                "MEILI_HOST",
+			"apps.app.addons.1.env_parts":          nil, // MEILI_MASTER_KEY comes with the link
+			"apps.app.addons.2.addon":              "nats",
+			"apps.app.addons.3.addon":              "s3-bucket",
+			"apps.app.addons.3.env":                nil, // S3_ENDPOINT is the default
+			"apps.app.addons.3.env_parts.user":     "AWS_ACCESS_KEY_ID",
+			"apps.app.addons.3.env_parts.password": "AWS_SECRET_ACCESS_KEY",
 		}, warn: []string{"Garage instead of MinIO", "named s3-bucket", `S3_BUCKET="uploads" became "s3-bucket"`, "rclone sync"}},
 
 		{file: "rabbitmq.yml", want: map[string]any{
-			"databases.rabbit.kind":       "rabbitmq",
-			"databases.rabbit.version":    nil, // not a -management tag
-			"apps.worker.env":             nil,
-			"apps.worker.databases.0.db":  "rabbit",
-			"apps.worker.databases.0.env": "AMQP_URL",
+			"addons.rabbit.kind":         "rabbitmq",
+			"addons.rabbit.version":      nil, // not a -management tag
+			"apps.worker.env":            nil,
+			"apps.worker.addons.0.addon": "rabbit",
+			"apps.worker.addons.0.env":   "AMQP_URL",
 		}, warn: []string{`version "3.13-alpine" does not apply`}},
 
 		{file: "qdrant.yml", want: map[string]any{
-			"databases.qdrant.kind":          "qdrant",
-			"databases.qdrant.version":       "v1.13.2",
-			"apps.api.env":                   nil, // the URL and the key come with the link
-			"apps.api.databases.0.db":        "qdrant",
-			"apps.api.databases.0.env":       nil, // QDRANT_URL is the default
-			"apps.api.databases.0.env_parts": nil,
+			"addons.qdrant.kind":          "qdrant",
+			"addons.qdrant.version":       "v1.13.2",
+			"apps.api.env":                nil, // the URL and the key come with the link
+			"apps.api.addons.0.addon":     "qdrant",
+			"apps.api.addons.0.env":       nil, // QDRANT_URL is the default
+			"apps.api.addons.0.env_parts": nil,
 		}, warn: []string{"snapshots/upload"}},
 
 		{file: "redpanda.yml", want: map[string]any{
-			"databases.redpanda.kind":        "redpanda",
-			"databases.redpanda.version":     "v26.2.8",
-			"apps.api.env":                   nil, // brokers and credentials come with the link
-			"apps.api.databases.0.db":        "redpanda",
-			"apps.api.databases.0.env":       nil, // KAFKA_BROKERS is the default
-			"apps.api.databases.0.env_parts": nil,
+			"addons.redpanda.kind":        "redpanda",
+			"addons.redpanda.version":     "v26.2.8",
+			"apps.api.env":                nil, // brokers and credentials come with the link
+			"apps.api.addons.0.addon":     "redpanda",
+			"apps.api.addons.0.env":       nil, // KAFKA_BROKERS is the default
+			"apps.api.addons.0.env_parts": nil,
 		}, warn: []string{"topics start empty", "command dropped"}},
 
 		{file: "depends.yml", want: map[string]any{
@@ -309,11 +309,11 @@ func TestConvert(t *testing.T) {
 			"apps.tool.services.0.name":                          "tool",
 			"apps.tool.services.0.command.0":                     "sh",
 			"apps.tool.services.0.command.2":                     "while true; do date; sleep 60; done",
-			"apps.tool.databases.0.env_parts.hostport":           "MYSQL",
-			"apps.tool.databases.0.env_parts.password":           "DB_PASS",
-			"apps.tool.databases.0.env_parts.database":           "DB_NAME",
-			"databases.maria.kind":                               "mariadb",
-			"databases.maria.version":                            "11",
+			"apps.tool.addons.0.env_parts.hostport":              "MYSQL",
+			"apps.tool.addons.0.env_parts.password":              "DB_PASS",
+			"apps.tool.addons.0.env_parts.database":              "DB_NAME",
+			"addons.maria.kind":                                  "mariadb",
+			"addons.maria.version":                               "11",
 		}, warn: []string{"DB_PASS was the root password", "${DOMAIN}, ${PASSTHROUGH}"}},
 	}
 	for _, tt := range tests {

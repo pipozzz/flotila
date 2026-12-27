@@ -30,6 +30,18 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      meilisearch:
+        kind: meilisearch
+        version: v1.35.1
+      mongodb:
+        kind: mongodb
+        version: 8.0.20
+      vectordb:
+        extensions:
+          - vector
+        kind: postgres
+        version: "15"
     apps:
       admin-panel:
         env:
@@ -47,10 +59,10 @@ environments:
             name: web
             port: 3000
       api:
-        databases:
-          - db: meilisearch
+        addons:
+          - addon: meilisearch
             env: MEILI_HOST
-          - db: mongodb
+          - addon: mongodb
             env: MONGO_URI
         env:
           HOST: 0.0.0.0
@@ -94,8 +106,8 @@ environments:
                 path: /app/data
                 seed: true
       rag-api:
-        databases:
-          - db: vectordb
+        addons:
+          - addon: vectordb
             env_parts:
               host: DB_HOST
               port: DB_PORT
@@ -110,16 +122,4 @@ environments:
               type: tcp
             name: web
             port: 8000
-    databases:
-      meilisearch:
-        kind: meilisearch
-        version: v1.35.1
-      mongodb:
-        kind: mongodb
-        version: 8.0.20
-      vectordb:
-        extensions:
-          - vector
-        kind: postgres
-        version: "15"
 project: librechat

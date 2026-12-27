@@ -435,7 +435,7 @@ func (s *Server) getAppVolumes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.volumesOut(a.ID, names))
 }
 
-// GET /api/dbs/{name}/volumes
+// GET /api/addons/{name}/volumes
 func (s *Server) getDBVolumes(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {

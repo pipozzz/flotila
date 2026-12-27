@@ -27,12 +27,22 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        kind: postgres
+        version: 18-alpine
+      redis:
+        kind: valkey
+        version: 9.1-alpine
+      redis-cache:
+        kind: valkey
+        version: 9.1-alpine
     apps:
       netbox:
-        databases:
-          - db: postgres
-          - db: redis
-          - db: redis-cache
+        addons:
+          - addon: postgres
+          - addon: redis
+          - addon: redis-cache
             env: REDIS_CACHE_URL
         image: docker.io/netboxcommunity/netbox:v4.7-5.1.2
         services:
@@ -100,14 +110,4 @@ environments:
               - name: netbox-scripts-files
                 path: /opt/netbox/netbox/scripts
                 seed: true
-    databases:
-      postgres:
-        kind: postgres
-        version: 18-alpine
-      redis:
-        kind: valkey
-        version: 9.1-alpine
-      redis-cache:
-        kind: valkey
-        version: 9.1-alpine
 project: netbox

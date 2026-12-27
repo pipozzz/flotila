@@ -8,10 +8,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        kind: postgres
+        version: 15-alpine
     apps:
       umami:
-        databases:
-          - db: db
+        addons:
+          - addon: db
         env:
           APP_SECRET: ${APP_SECRET}
           TWO_FACTOR_ENCRYPTION_KEY: replace-me-with-a-64-character-hex-string
@@ -28,8 +32,4 @@ environments:
             health_path: /api/heartbeat
             name: web
             port: 3000
-    databases:
-      db:
-        kind: postgres
-        version: 15-alpine
 project: umami

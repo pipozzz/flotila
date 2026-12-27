@@ -38,10 +38,22 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      clickhouse:
+        kind: clickhouse
+        version: 26.3.62.3
+      minio:
+        kind: s3
+      postgres:
+        kind: postgres
+        version: "17"
+      redis:
+        kind: redis
+        version: "7"
     apps:
       langfuse-ai-gateway:
-        databases:
-          - db: redis
+        addons:
+          - addon: redis
             env: LANGFUSE_AI_GATEWAY_REDIS_URL
             env_parts:
               password: LANGFUSE_AI_GATEWAY_REDIS_AUTH
@@ -71,26 +83,26 @@ environments:
             shutdown:
               timeout: 1m
       langfuse-web:
-        databases:
-          - db: clickhouse
+        addons:
+          - addon: clickhouse
             env: CLICKHOUSE_MIGRATION_URL
             env_parts:
               database: CLICKHOUSE_CLUSTER_NAME
               password: CLICKHOUSE_PASSWORD
               user: CLICKHOUSE_USER
-          - db: minio
+          - addon: minio
             env: LANGFUSE_S3_BATCH_EXPORT_ENDPOINT
-          - db: postgres
-          - db: redis
+          - addon: postgres
+          - addon: redis
             env_parts:
               host: REDIS_HOST
               password: REDIS_AUTH
               port: REDIS_PORT
-          - db: clickhouse
+          - addon: clickhouse
             env: CLICKHOUSE_URL
-          - db: minio
+          - addon: minio
             env: LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT
-          - db: minio
+          - addon: minio
             env: LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT
         env:
           AWS_ACCESS_KEY_ID: ""
@@ -208,26 +220,26 @@ environments:
             name: web
             port: 3000
       langfuse-worker:
-        databases:
-          - db: clickhouse
+        addons:
+          - addon: clickhouse
             env: CLICKHOUSE_MIGRATION_URL
             env_parts:
               database: CLICKHOUSE_CLUSTER_NAME
               password: CLICKHOUSE_PASSWORD
               user: CLICKHOUSE_USER
-          - db: minio
+          - addon: minio
             env: LANGFUSE_S3_BATCH_EXPORT_ENDPOINT
-          - db: postgres
-          - db: redis
+          - addon: postgres
+          - addon: redis
             env_parts:
               host: REDIS_HOST
               password: REDIS_AUTH
               port: REDIS_PORT
-          - db: clickhouse
+          - addon: clickhouse
             env: CLICKHOUSE_URL
-          - db: minio
+          - addon: minio
             env: LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT
-          - db: minio
+          - addon: minio
             env: LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT
         env:
           AWS_ACCESS_KEY_ID: ""
@@ -315,16 +327,4 @@ environments:
               - database: redis
             name: web
             port: 3030
-    databases:
-      clickhouse:
-        kind: clickhouse
-        version: 26.3.62.3
-      minio:
-        kind: s3
-      postgres:
-        kind: postgres
-        version: "17"
-      redis:
-        kind: redis
-        version: "7"
 project: langfuse

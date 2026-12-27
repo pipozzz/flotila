@@ -11,17 +11,24 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        kind: mariadb
+        version: "11.8"
+      redis:
+        kind: redis
+        version: alpine
     apps:
       nc:
-        databases:
-          - db: db
+        addons:
+          - addon: db
             env_parts:
               database: MYSQL_DATABASE
               host: MYSQL_HOST
               password: MYSQL_PASSWORD
               port: MYSQL_PORT
               user: MYSQL_USER
-          - db: redis
+          - addon: redis
             env_parts:
               host: REDIS_HOST
               port: REDIS_PORT
@@ -33,11 +40,4 @@ environments:
               - name: nc-data
                 path: /var/www/html
                 seed: true
-    databases:
-      db:
-        kind: mariadb
-        version: "11.8"
-      redis:
-        kind: redis
-        version: alpine
 project: awesome-nextcloud

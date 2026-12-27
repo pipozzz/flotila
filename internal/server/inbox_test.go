@@ -57,9 +57,9 @@ func TestInboxLink(t *testing.T) {
 		want string
 	}{
 		{store.Event{Type: "deploy_failed", Project: "shop", Name: "shop--prod--web"}, "#/apps/shop--prod--web"},
-		{store.Event{Type: "db_updated", Project: "shop", Name: "shop--prod--main"}, "#/dbs/shop--prod--main"},
-		{store.Event{Type: "backup_failed", Project: "shop", Name: "shop--prod--main"}, "#/dbs/shop--prod--main"},
-		{store.Event{Type: "drill_failed", Project: "shop", Name: "shop--prod--main", Detail: "the restore drill failed: x"}, "#/dbs/shop--prod--main"},
+		{store.Event{Type: "db_updated", Project: "shop", Name: "shop--prod--main"}, "#/addons/shop--prod--main"},
+		{store.Event{Type: "backup_failed", Project: "shop", Name: "shop--prod--main"}, "#/addons/shop--prod--main"},
+		{store.Event{Type: "drill_failed", Project: "shop", Name: "shop--prod--main", Detail: "the restore drill failed: x"}, "#/addons/shop--prod--main"},
 		{store.Event{Type: "drill_failed", Project: "shop", Name: "shop--prod--cms", Detail: volumeDrillMark + "the restore drill failed: x"}, "#/apps/shop--prod--cms/backups"},
 		{store.Event{Type: "token_expired", Name: "ana"}, "#/account"},
 		{store.Event{Type: "invite_accepted", Name: "eva"}, "#/users"},

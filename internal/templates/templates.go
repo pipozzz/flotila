@@ -30,7 +30,7 @@ type Template struct {
 	Description string                    `json:"description,omitempty"`
 	Notes       string                    `json:"notes,omitempty"` // shown after deploy; may use ${params}
 	Params      []Param                   `json:"params,omitempty"`
-	Databases   map[string]map[string]any `json:"databases,omitempty"`
+	Databases   map[string]map[string]any `json:"addons,omitempty"`
 	Apps        map[string]map[string]any `json:"apps"`
 	// Version of the template itself (registries require one), not of
 	// the app it deploys.
@@ -258,11 +258,11 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 		a["labels"] = labels
 	}
 	for n := range raw.D {
-		if err := app.ValidSegment("database", n); err != nil {
+		if err := app.ValidSegment("add-on", n); err != nil {
 			return nil, nil, "", err
 		}
 		if _, clash := raw.A[n]; clash {
-			return nil, nil, "", fmt.Errorf("%s is both an app and a database", n)
+			return nil, nil, "", fmt.Errorf("%s is both an app and an add-on", n)
 		}
 	}
 	return raw.D, raw.A, fill(t.Notes), nil
@@ -322,4 +322,25 @@ func walk(v any, f func(string) string) any {
 		return out
 	}
 	return v
+}
+
+// UnmarshalJSON reads a template; one written before the rename to
+// add-ons (#902) says "databases" and links {db: ...} (app.UpgradeAppMap).
+func (t *Template) UnmarshalJSON(b []byte) error {
+	type plain Template
+	var v struct {
+		plain
+		Old map[string]map[string]any `json:"databases"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*t = Template(v.plain)
+	if t.Databases == nil && v.Old != nil {
+		t.Databases = v.Old
+	}
+	for _, m := range t.Apps {
+		app.UpgradeAppMap(m)
+	}
+	return nil
 }

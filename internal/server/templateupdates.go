@@ -89,7 +89,7 @@ var tmplSkipTop = map[string]bool{
 	"id": true, "name": true, "project": true, "environment": true, "build": true, "released": true,
 	"restarted": true, "repo_config": true, "signature": true, "sleeping": true, "woken": true,
 	"slept": true, "scheduled": true, "restoring": true, "filling": true, "paused": true,
-	"paused_counts": true, "resumed": true, "databases": true, "env_groups": true,
+	"paused_counts": true, "resumed": true, "addons": true, "env_groups": true,
 	"secret_keys": true, "not_secret_keys": true, "env_schema": true,
 }
 
@@ -522,7 +522,7 @@ func expandFor(t *templates.Template, o *store.TemplateOrigin, cur *app.App) (*t
 	}
 	hash := templates.SpecHash(entry, dbs)
 	e := maps.Clone(entry)
-	delete(e, "databases")
+	delete(e, "addons")
 	delete(e, "notes")
 	_, a, err := desiredApp(e, cur, cur.ID, cur.Project, cur.Environment, cur.Name, map[string]string{}, map[string]string{})
 	if err != nil {
@@ -617,7 +617,7 @@ type tmplUpdateView struct {
 	// what it would change in the app.
 	Available bool         `json:"available"`
 	Changes   []tmplChange `json:"changes"`
-	Databases []tmplDBNote `json:"databases,omitempty"`
+	Databases []tmplDBNote `json:"addons,omitempty"`
 	// Error: why the template cannot be expanded again (gone, a new
 	// required param …).
 	Error string `json:"error,omitempty"`

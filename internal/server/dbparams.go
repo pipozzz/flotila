@@ -16,7 +16,7 @@ import (
 )
 
 // Database configuration parameters (Database.Params, app/dbparams.go).
-// GET /api/dbs/{name}/params lists the kind's allow list with the
+// GET /api/addons/{name}/params lists the kind's allow list with the
 // database's values and the server's current ones, read through exec in
 // the primary (the same clients as insights). A database that does not
 // run still answers, with live_error and no current values.
@@ -31,7 +31,7 @@ var paramsShownManaged = map[string][]string{
 	"valkey":   {"maxmemory", "maxmemory-policy"},
 }
 
-// paramRow is one parameter of GET /api/dbs/{name}/params.
+// paramRow is one parameter of GET /api/addons/{name}/params.
 type paramRow struct {
 	app.ParamDef
 	Value   string `json:"value,omitempty"`   // the database's (params)
@@ -178,7 +178,7 @@ func paramsRows(d *app.Database, live map[string]string) paramsView {
 	return v
 }
 
-// getDBParams: GET /api/dbs/{name}/params.
+// getDBParams: GET /api/addons/{name}/params.
 func (s *Server) getDBParams(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -202,7 +202,7 @@ func (s *Server) getDBParams(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// getParamDefs: GET /api/db-params/{kind}: a kind's allow list and the
+// getParamDefs: GET /api/addon-params/{kind}: a kind's allow list and the
 // parameters flotila manages (the database form offers them before a
 // database exists).
 func (s *Server) getParamDefs(w http.ResponseWriter, r *http.Request) {

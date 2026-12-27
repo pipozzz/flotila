@@ -179,7 +179,7 @@ func TestListsOnePass(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &l.apps); err != nil {
 			t.Fatalf("apps %d %s", w.Code, w.Body)
 		}
-		w = callAs(s.listDBs, id, "GET", "/api/dbs", "")
+		w = callAs(s.listDBs, id, "GET", "/api/addons", "")
 		if err := json.Unmarshal(w.Body.Bytes(), &l.dbs); err != nil {
 			t.Fatalf("dbs %d %s", w.Code, w.Body)
 		}
@@ -231,7 +231,7 @@ func TestListsOnePass(t *testing.T) {
 	// shop--production--main's volume is on node-1 (only in that list).
 	s2, n2 := newListNomad(t)
 	n2.put("flotila/dbs/shop--production--main", "spec", app.Database{Name: "main", Kind: "postgres", Project: "shop", Environment: "production"})
-	if w := callAs(s2.listDBs, rootID, "GET", "/api/dbs", ""); !strings.Contains(w.Body.String(), `"node":"node-1"`) {
+	if w := callAs(s2.listDBs, rootID, "GET", "/api/addons", ""); !strings.Contains(w.Body.String(), `"node":"node-1"`) {
 		t.Errorf("node name: %s", w.Body)
 	}
 
@@ -263,7 +263,7 @@ func TestListsOnePass(t *testing.T) {
 	var ps []struct {
 		Name string         `json:"name"`
 		Apps map[string]int `json:"apps"`
-		DBs  map[string]int `json:"dbs"`
+		DBs  map[string]int `json:"addons"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &ps); err != nil || len(ps) != 4 {
 		t.Fatalf("projects %d %s", w.Code, w.Body)

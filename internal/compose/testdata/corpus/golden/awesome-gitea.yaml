@@ -6,10 +6,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        kind: postgres
+        version: alpine
     apps:
       gitea:
-        databases:
-          - db: db
+        addons:
+          - addon: db
             env_parts:
               database: DB_NAME
               hostport: DB_HOST
@@ -25,8 +29,4 @@ environments:
               - name: git-data
                 path: /data
                 seed: true
-    databases:
-      db:
-        kind: postgres
-        version: alpine
 project: awesome-gitea

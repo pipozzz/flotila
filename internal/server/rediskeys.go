@@ -141,7 +141,7 @@ type redisBrowseKey struct {
 	Bytes  int64  `json:"bytes"`  // MEMORY USAGE (sampled for collections)
 }
 
-// redisBrowseView is GET /api/dbs/{name}/insights/keys/browse.
+// redisBrowseView is GET /api/addons/{name}/insights/keys/browse.
 type redisBrowseView struct {
 	DB      int              `json:"db"`
 	Pattern string           `json:"pattern"`
@@ -159,7 +159,7 @@ type redisKeyItem struct {
 	Fields []redisKeyItem `json:"fields,omitempty"`
 }
 
-// redisKeyView is GET /api/dbs/{name}/insights/key.
+// redisKeyView is GET /api/addons/{name}/insights/key.
 type redisKeyView struct {
 	DB     int            `json:"db"`
 	Key    string         `json:"key"`
@@ -465,7 +465,7 @@ func parseRedisKey(out string) (*redisKeyView, error) {
 	return v, nil
 }
 
-// redisKeyWrite is POST /api/dbs/{name}/insights/key.
+// redisKeyWrite is POST /api/addons/{name}/insights/key.
 type redisKeyWrite struct {
 	DB     int    `json:"db"`
 	Key    string `json:"key"`

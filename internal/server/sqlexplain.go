@@ -13,7 +13,7 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// EXPLAIN in the SQL console: POST /api/dbs/{name}/query with "explain":
+// EXPLAIN in the SQL console: POST /api/addons/{name}/query with "explain":
 // "plan" or "analyze" returns the statement's plan, normalized into one
 // tree for every engine (planNode, sqlplan.go), with hints and the
 // engine's own JSON. Postgres: EXPLAIN (FORMAT JSON), analyze adds

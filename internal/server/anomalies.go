@@ -47,9 +47,9 @@ const (
 
 var (
 	// anomalyDeletePath: deletes that remove a whole resource.
-	anomalyDeletePath = regexp.MustCompile(`^/api/(apps|dbs|projects|users|teams)/[^/]+$|^/api/projects/[^/]+/(environments|trash)/[^/]+$`)
+	anomalyDeletePath = regexp.MustCompile(`^/api/(apps|addons|projects|users|teams)/[^/]+$|^/api/projects/[^/]+/(environments|trash)/[^/]+$`)
 	// anomalySecretPost: writes that hand out a secret.
-	anomalySecretPost = regexp.MustCompile(`^/api/dbs/[^/]+/(dumps|dumps/[^/]+/link|temp-credentials)$|^/api/apps/[^/]+/template$`)
+	anomalySecretPost = regexp.MustCompile(`^/api/addons/[^/]+/(dumps|dumps/[^/]+/link|temp-credentials)$|^/api/apps/[^/]+/template$`)
 	anomalyUserPath   = regexp.MustCompile(`^/api/users/([^/]+)$`)
 	anomalyTokenPath  = regexp.MustCompile(`^/api/users/([^/]+)/tokens(/[^/]+)?$`)
 )

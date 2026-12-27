@@ -25,6 +25,15 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        extensions:
+          - vector
+        kind: postgres
+        version: "16"
+      redis:
+        kind: redis
+        version: alpine
     apps:
       base:
         image: chatwoot/chatwoot:latest
@@ -35,9 +44,9 @@ environments:
                 path: /app/storage
                 seed: true
       rails:
-        databases:
-          - db: postgres
-          - db: redis
+        addons:
+          - addon: postgres
+          - addon: redis
         env:
           INSTALLATION_ENV: docker
           NODE_ENV: production
@@ -82,13 +91,4 @@ environments:
               - from: web
                 name: storage-data
                 path: /app/storage
-    databases:
-      postgres:
-        extensions:
-          - vector
-        kind: postgres
-        version: "16"
-      redis:
-        kind: redis
-        version: alpine
 project: chatwoot

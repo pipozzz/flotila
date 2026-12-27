@@ -6,7 +6,7 @@ notes: "Open https://${domain} to finish the installation."
 params:
   - {name: domain, title: Domain, description: "Public domain, e.g. www.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the wordpress image", default: "6-apache"}
-databases:
+addons:
   "${name}-db":
     kind: mysql
     backup: {schedule: "0 3 * * *"}
@@ -14,8 +14,8 @@ apps:
   "${name}":
     image: "wordpress:${version}"
     labels: {template: wordpress}
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           hostport: WORDPRESS_DB_HOST
           user: WORDPRESS_DB_USER

@@ -11,10 +11,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      db:
+        kind: mysql
+        version: "8.0"
     apps:
       ghost:
-        databases:
-          - db: db
+        addons:
+          - addon: db
             env_parts:
               database: database__connection__database
               host: database__connection__host
@@ -32,8 +36,4 @@ environments:
               - name: ghost
                 path: /var/lib/ghost/content
                 seed: true
-    databases:
-      db:
-        kind: mysql
-        version: "8.0"
 project: ghost

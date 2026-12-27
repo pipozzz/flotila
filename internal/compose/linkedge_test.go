@@ -39,9 +39,9 @@ func TestLinkEdgeCases(t *testing.T) {
 	if _, ok := env.Databases["minio"]; !ok || env.Databases["minio2"] != nil || env.Databases["other1"] == nil {
 		t.Errorf("databases %v", env.Databases)
 	}
-	b, _ := json.Marshal(env.Apps["api"]["databases"])
+	b, _ := json.Marshal(env.Apps["api"]["addons"])
 	links := string(b)
-	if strings.Count(links, `"db":"minio"`) != 1 {
+	if strings.Count(links, `"addon":"minio"`) != 1 {
 		t.Errorf("one link to the MinIO cluster: %s", links)
 	}
 	if !strings.Contains(links, `"user":"DB_USER"`) || !strings.Contains(links, `"host":"POSTGRES_SEEDS"`) {

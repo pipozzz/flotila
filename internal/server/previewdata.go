@@ -360,7 +360,7 @@ func (s *Server) getAppPreviewData(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, viewPreviewData(rec))
 }
 
-// getPreviewData: GET /api/dbs/{name}/preview-data, how a preview
+// getPreviewData: GET /api/addons/{name}/preview-data, how a preview
 // database was filled ({} when it was not).
 func (s *Server) getPreviewData(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.loadDB(w, r.PathValue("name")); !ok {

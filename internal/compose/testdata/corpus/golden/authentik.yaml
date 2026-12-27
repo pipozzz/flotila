@@ -21,10 +21,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgresql:
+        kind: postgres
+        version: 16-alpine
     apps:
       server:
-        databases:
-          - db: postgresql
+        addons:
+          - addon: postgresql
             env_parts:
               database: AUTHENTIK_POSTGRESQL__NAME
               host: AUTHENTIK_POSTGRESQL__HOST
@@ -67,8 +71,4 @@ environments:
               - from: web
                 name: custom-templates
                 path: /templates
-    databases:
-      postgresql:
-        kind: postgres
-        version: 16-alpine
 project: authentik

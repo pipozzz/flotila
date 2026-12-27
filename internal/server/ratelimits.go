@@ -214,13 +214,13 @@ func rateClass(r *http.Request) string {
 	if isWebsocket(r) {
 		return "exec"
 	}
-	if strings.HasPrefix(p, "/api/apps/") || strings.HasPrefix(p, "/api/dbs/") {
+	if strings.HasPrefix(p, "/api/apps/") || strings.HasPrefix(p, "/api/addons/") {
 		for _, suf := range []string{"/exec", "/files", "/files/stat", "/proxy"} {
 			if strings.HasSuffix(p, suf) {
 				return "exec"
 			}
 		}
-		if strings.HasPrefix(p, "/api/dbs/") && strings.HasSuffix(p, "/query") { // the SQL console
+		if strings.HasPrefix(p, "/api/addons/") && strings.HasSuffix(p, "/query") { // the SQL console
 			return "exec"
 		}
 	}

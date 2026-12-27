@@ -6,7 +6,7 @@ notes: "Open https://${domain} right away to create the first account: it become
 params:
   - {name: domain, title: Domain, description: "Public domain, e.g. chat.example.com", required: true}
   - {name: version, title: Version, description: "Tag of the mattermost/mattermost-team-edition image", default: "12.2.1"}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -23,8 +23,8 @@ apps:
       MM_PLUGINSETTINGS_DIRECTORY: /mattermost/data/plugins
       MM_PLUGINSETTINGS_CLIENTDIRECTORY: /mattermost/data/client-plugins
       MM_LOGSETTINGS_ENABLEFILE: "false"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env: MM_SQLSETTINGS_DATASOURCE   # postgres://…?sslmode=disable
     services:
       - name: web

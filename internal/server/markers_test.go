@@ -94,8 +94,8 @@ func TestEventMarkers(t *testing.T) {
 		t.Errorf("markers: %+v", ms)
 	}
 	db := []store.Event{
-		{Time: t0, Type: "audit", Name: "p--e--d", Method: "PUT", Path: "/api/dbs/p--e--d", Status: 200, User: "ann"},
-		{Time: t0, Type: "audit", Name: "p--e--d", Method: "POST", Path: "/api/dbs/p--e--d/restore", Status: 202},
+		{Time: t0, Type: "audit", Name: "p--e--d", Method: "PUT", Path: "/api/addons/p--e--d", Status: 200, User: "ann"},
+		{Time: t0, Type: "audit", Name: "p--e--d", Method: "POST", Path: "/api/addons/p--e--d/restore", Status: 202},
 		{Time: t0, Type: "db_failover", Name: "p--e--d"},
 	}
 	for i := range db {
@@ -113,7 +113,7 @@ func TestMarkerEvent(t *testing.T) {
 	no := []store.Event{
 		{Type: "audit", Name: "x", Method: "POST", Path: "/api/apps/x/restart", Status: 403},
 		{Type: "audit", Name: "x", Method: "PUT", Path: "/api/apps/x", Status: 200}, // deploy records hold these
-		{Type: "audit", Name: "x", Method: "PUT", Path: "/api/dbs/x/notes", Status: 200},
+		{Type: "audit", Name: "x", Method: "PUT", Path: "/api/addons/x/notes", Status: 200},
 		{Type: "build_failed", Name: "x"},
 	}
 	for i := range no {

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+
+	"github.com/pipozzz/flotila/internal/auth"
 )
 
 // CI trust rules (server/citrust.go): a project trusts the ID tokens of
@@ -93,4 +95,14 @@ func (s *Store) ListCITrust(project string) ([]*CITrust, error) {
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// UnmarshalJSON reads a CI trust rule (old scope names, auth.UpgradeScopes).
+func (c *CITrust) UnmarshalJSON(b []byte) error {
+	type plain CITrust
+	if err := json.Unmarshal(b, (*plain)(c)); err != nil {
+		return err
+	}
+	c.Scopes = auth.UpgradeScopes(c.Scopes)
+	return nil
 }

@@ -38,7 +38,7 @@ var ProxyIdle = 30 * time.Minute
 func (s *Server) proxyTarget(w http.ResponseWriter, r *http.Request) (job, group, label string, ok bool) {
 	name := r.PathValue("name")
 	q := r.URL.Query()
-	if strings.HasPrefix(r.URL.Path, "/api/dbs/") {
+	if strings.HasPrefix(r.URL.Path, "/api/addons/") {
 		d, okDB := s.loadDB(w, name)
 		if !okDB {
 			return "", "", "", false

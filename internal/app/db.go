@@ -592,7 +592,7 @@ type DBDrill struct {
 
 // DBLink injects a database's connection URL into an app as Env.
 type DBLink struct {
-	DB   string `json:"db"`             // database ID
+	DB   string `json:"addon"`          // database ID
 	Name string `json:"name,omitempty"` // its name, filled in by the platform
 	Env  string `json:"env,omitempty"`  // default by kind: DATABASE_URL / REDIS_URL
 	Kind string `json:"kind,omitempty"` // filled in by the platform
@@ -1188,7 +1188,7 @@ type ProjectFile struct {
 type EnvironmentFile struct {
 	// EnvGroups are the environment's own env groups.
 	EnvGroups map[string]EnvGroupFile   `json:"env_groups,omitempty"`
-	Databases map[string]map[string]any `json:"databases,omitempty"`
+	Databases map[string]map[string]any `json:"addons,omitempty"`
 	Apps      map[string]map[string]any `json:"apps,omitempty"`
 }
 

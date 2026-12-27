@@ -23,7 +23,7 @@ import (
 // (flotila/sql-queries/user/<name>) or shared with the project
 // (flotila/sql-queries/<project>), for one database or every database of
 // its kind; plus the built-in library (sqllibrary.go). They run through
-// POST /api/dbs/{id}/query with "saved": the same roles, read-only role,
+// POST /api/addons/{id}/query with "saved": the same roles, read-only role,
 // session gate and audit as a typed statement, the parameters bound as
 // literals (sqlparams.go). A query that writes is saved and run only by
 // the project's admins.
@@ -135,7 +135,7 @@ func consoleKind(kind string) bool {
 	return false
 }
 
-// listSavedQueries: GET /api/dbs/{id}/queries
+// listSavedQueries: GET /api/addons/{id}/queries
 func (s *Server) listSavedQueries(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.dbOf(w, r)
 	if !ok {
@@ -205,7 +205,7 @@ func validSavedQuery(id identity, d *app.Database, req saveQueryReq) (store.Save
 	return q, nil
 }
 
-// saveSavedQuery: POST /api/dbs/{id}/queries {name, description, sql,
+// saveSavedQuery: POST /api/addons/{id}/queries {name, description, sql,
 // write, params, shared, scope}. The same name in the same place
 // replaces that query. A query that writes needs the project's admin.
 func (s *Server) saveSavedQuery(w http.ResponseWriter, r *http.Request) {
@@ -258,7 +258,7 @@ func (s *Server) saveSavedQuery(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, savedQueryView{SavedQuery: q, CanDelete: true})
 }
 
-// deleteSavedQuery: DELETE /api/dbs/{id}/queries/{query}: the caller's
+// deleteSavedQuery: DELETE /api/addons/{id}/queries/{query}: the caller's
 // own, or a shared one by a deployer of the project (one that writes: its
 // admin).
 func (s *Server) deleteSavedQuery(w http.ResponseWriter, r *http.Request) {

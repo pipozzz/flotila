@@ -102,7 +102,7 @@ func runbookLink(rule *store.AlertRule, target string, t runbookTargets, base st
 		case t.apps[target]:
 			page = "#/apps/" + url.PathEscape(target)
 		case t.dbs[target]:
-			page = "#/dbs/" + url.PathEscape(target)
+			page = "#/addons/" + url.PathEscape(target)
 		}
 		if page == "" {
 			return defaultRunbook(rule.Kind)

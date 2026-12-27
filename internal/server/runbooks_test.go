@@ -44,7 +44,7 @@ func TestRunbookLink(t *testing.T) {
 		{store.AlertRule{Kind: "service_down"}, "shop--prod--web", "", "https://flotila.dev/guide/runbooks#service-down"},
 		{store.AlertRule{Kind: "crash_loop", Runbook: "https://wiki.example.com/crash"}, "shop--prod--web", "", "https://wiki.example.com/crash"},
 		{store.AlertRule{Kind: "crash_loop", Runbook: "notes#on-call"}, "shop--prod--web", "https://flotila.example.com", "https://flotila.example.com/#/apps/shop--prod--web?note=on-call"},
-		{store.AlertRule{Kind: "db_connections", Runbook: "notes"}, "shop--prod--pg", "", "#/dbs/shop--prod--pg"},
+		{store.AlertRule{Kind: "db_connections", Runbook: "notes"}, "shop--prod--pg", "", "#/addons/shop--prod--pg"},
 		{store.AlertRule{Kind: "check_down", Runbook: "notes#x"}, "homepage", "", "https://flotila.dev/guide/runbooks#check-down"}, // not an app
 		{store.AlertRule{Kind: "nope"}, "x", "", ""},
 	}

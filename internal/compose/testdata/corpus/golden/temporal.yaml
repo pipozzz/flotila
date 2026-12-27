@@ -19,10 +19,13 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgresql:
+        kind: postgres
     apps:
       temporal:
-        databases:
-          - db: postgresql
+        addons:
+          - addon: postgresql
             env_parts:
               host: POSTGRES_SEEDS
               password: POSTGRES_PWD
@@ -66,7 +69,4 @@ environments:
                 service: web
             name: web
             port: 8080
-    databases:
-      postgresql:
-        kind: postgres
 project: temporal

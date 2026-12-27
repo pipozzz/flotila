@@ -42,7 +42,7 @@ echo; echo ` + redpandaInsightsSep + `
 du -sk ` + app.Kinds["redpanda"].DataDir + ` 2>/dev/null | cut -f1 || true`
 }
 
-// redpandaInsightsView is GET /api/dbs/{name}/insights for redpanda.
+// redpandaInsightsView is GET /api/addons/{name}/insights for redpanda.
 type redpandaInsightsView struct {
 	Kind string               `json:"kind"` // redpanda
 	Data redpandaInsightsData `json:"data"`

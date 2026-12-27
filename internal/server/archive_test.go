@@ -195,7 +195,7 @@ func TestArchiveBlockedAndRaces(t *testing.T) {
 		t.Fatalf("archive: %d %v", code, m)
 	}
 	// Sessions into it: admins only.
-	if code, m := adminCall(t, s, toks["dave"], "POST", "/api/dbs/"+db+"/temp-credentials", `{}`); code != 423 || !strings.Contains(m["error"].(string), "admins only") {
+	if code, m := adminCall(t, s, toks["dave"], "POST", "/api/addons/"+db+"/temp-credentials", `{}`); code != 423 || !strings.Contains(m["error"].(string), "admins only") {
 		t.Fatalf("deployer session: %d %v", code, m)
 	}
 	// An unchecked PutProject (another writer's stale copy) keeps the archive.

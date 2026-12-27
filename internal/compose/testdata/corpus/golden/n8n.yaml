@@ -13,10 +13,14 @@
 # then flotila plan / flotila apply.
 environments:
   production:
+    addons:
+      postgres:
+        kind: postgres
+        version: "18"
     apps:
       n8n:
-        databases:
-          - db: postgres
+        addons:
+          - addon: postgres
             env_parts:
               database: DB_POSTGRESDB_DATABASE
               host: DB_POSTGRESDB_HOST
@@ -50,8 +54,4 @@ environments:
                 condition: started
                 service: web
             name: n8n-runner
-    databases:
-      postgres:
-        kind: postgres
-        version: "18"
 project: n8n

@@ -56,7 +56,7 @@ func insightsQuery(statements bool) string {
 )`
 }
 
-// insightsView is GET /api/dbs/{name}/insights.
+// insightsView is GET /api/addons/{name}/insights.
 type insightsView struct {
 	Kind string `json:"kind"` // postgres (redis: redisInsightsView; mysql, mariadb: myInsightsView; mongodb: mongoInsightsView)
 	// Statements: pg_stat_statements is loaded (insights on and postgres
@@ -193,8 +193,8 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 }
 
 // stopConnection cancels a connection's query or terminates it
-// (POST /api/dbs/{name}/connections/{pid}/cancel|terminate); redis: kills
-// a client (POST /api/dbs/{name}/connections/{client id}/kill); mysql and
+// (POST /api/addons/{name}/connections/{pid}/cancel|terminate); redis: kills
+// a client (POST /api/addons/{name}/connections/{client id}/kill); mysql and
 // mariadb: KILL QUERY (cancel) or KILL CONNECTION (terminate); mongodb:
 // killOp of a client operation (POST .../connections/{opid}/kill).
 func (s *Server) stopConnection(w http.ResponseWriter, r *http.Request) {

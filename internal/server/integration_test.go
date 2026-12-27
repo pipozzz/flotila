@@ -140,7 +140,7 @@ func (c *itClient) call(method, path string, body any) (int, any) {
 // query.
 func trashable(path string) bool {
 	p, q, _ := strings.Cut(path, "?")
-	for _, pre := range []string{"/api/apps/", "/api/dbs/"} {
+	for _, pre := range []string{"/api/apps/", "/api/addons/"} {
 		if rest, ok := strings.CutPrefix(p, pre); ok && rest != "" && !strings.Contains(rest, "/") {
 			return !strings.Contains(q, "purge=")
 		}
@@ -249,7 +249,7 @@ func TestIntegration(t *testing.T) {
 	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api", proj + "--staging--scaled", proj + "--staging--guarded", proj + "--staging--crashy"} {
 		root.call("DELETE", "/api/apps/"+id, nil)
 	}
-	root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+	root.call("DELETE", "/api/addons/"+cache+"?purge_data=true", nil)
 	if sc, _ := s.store.GetSchema(); sc != nil && sc.Version != SchemaVersion {
 		setSchema(t, s, SchemaVersion)
 	}
@@ -338,21 +338,21 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("project not listed: %v", ps)
 		}
 		root.must(422, "PUT", "/api/projects/Bad_Name", map[string]any{"environments": []string{"x"}})
-		root.must(422, "PUT", "/api/dbs/"+proj+"--nope--db", map[string]any{"kind": "redis"})
+		root.must(422, "PUT", "/api/addons/"+proj+"--nope--db", map[string]any{"kind": "redis"})
 	})
 
 	run("database", func(t *testing.T) {
 		root.t = t
-		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis"})
 		// Not healthy yet: the restore would not find it.
-		root.must(409, "POST", "/api/dbs/"+cache+"/restore", map[string]any{"snapshot": "0123abcd"})
-		d := root.must(200, "GET", "/api/dbs/"+cache, nil)
-		if fmt.Sprint(get(d, "db", "kind")) != "redis" && fmt.Sprint(get(d, "kind")) != "redis" {
+		root.must(409, "POST", "/api/addons/"+cache+"/restore", map[string]any{"snapshot": "0123abcd"})
+		d := root.must(200, "GET", "/api/addons/"+cache, nil)
+		if fmt.Sprint(get(d, "addon", "kind")) != "redis" && fmt.Sprint(get(d, "kind")) != "redis" {
 			t.Fatalf("db: %v", d)
 		}
-		waitHealthy(t, root, "dbs", cache, 0)
+		waitHealthy(t, root, "addons", cache, 0)
 		// The address is known once the database runs.
-		cr := root.must(200, "GET", "/api/dbs/"+cache+"/credentials", nil)
+		cr := root.must(200, "GET", "/api/addons/"+cache+"/credentials", nil)
 		if !strings.HasPrefix(fmt.Sprint(get(cr, "url")), "redis://") || get(cr, "password") == nil {
 			t.Fatalf("credentials: %v", cr)
 		}
@@ -361,10 +361,10 @@ func TestIntegration(t *testing.T) {
 	run("app", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{
-			"image":     "traefik/whoami:v1.10",
-			"labels":    map[string]string{"tier": "api"},
-			"env":       map[string]string{"API_KEY": "s3cr:et\"#", "MODE": "staging"},
-			"databases": []any{map[string]any{"db": cache}},
+			"image":  "traefik/whoami:v1.10",
+			"labels": map[string]string{"tier": "api"},
+			"env":    map[string]string{"API_KEY": "s3cr:et\"#", "MODE": "staging"},
+			"addons": []any{map[string]any{"addon": cache}},
 			"services": []any{
 				map[string]any{"name": "web", "port": 80, "count": 1, "domains": []string{"api.it.localhost"}, "health_path": "/health"},
 				map[string]any{"name": "worker", "command": []string{"/whoami", "--port", "8081"}, "count": 1},
@@ -437,8 +437,8 @@ func TestIntegration(t *testing.T) {
 		}
 
 		// A query through the tunnel to the Redis database.
-		cr := root.must(200, "GET", "/api/dbs/"+cache+"/credentials", nil)
-		conn := dial("/api/dbs/" + cache + "/proxy")
+		cr := root.must(200, "GET", "/api/addons/"+cache+"/credentials", nil)
+		conn := dial("/api/addons/" + cache + "/proxy")
 		exchange(conn, fmt.Sprintf("AUTH %s\r\nSET it-proxy works\r\nGET it-proxy\r\n", get(cr, "password")), "works")
 		conn.Close()
 
@@ -448,7 +448,7 @@ func TestIntegration(t *testing.T) {
 		conn.Close()
 		root.must(422, "GET", "/api/apps/"+appID+"/proxy?service=worker", nil) // no port
 		root.must(404, "GET", "/api/apps/"+appID+"/proxy?service=nope", nil)
-		root.must(400, "GET", "/api/dbs/"+cache+"/proxy", nil) // not a websocket
+		root.must(400, "GET", "/api/addons/"+cache+"/proxy", nil) // not a websocket
 		// The tunnel is in the audit log (events are written in the background).
 		for i := 0; ; i++ {
 			if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project="+proj+"&limit=20", nil)), "PROXY") {
@@ -464,7 +464,7 @@ func TestIntegration(t *testing.T) {
 		was := ProxyIdle
 		ProxyIdle = 2 * time.Second
 		defer func() { ProxyIdle = was }()
-		conn = dial("/api/dbs/" + cache + "/proxy")
+		conn = dial("/api/addons/" + cache + "/proxy")
 		defer conn.Close()
 		conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 		typ, b, err := conn.ReadMessage()
@@ -568,7 +568,7 @@ scrape_configs:
 			t.Fatalf("window %v %v", get(h, "step"), get(h, "range"))
 		}
 
-		d := root.must(200, "GET", "/api/dbs/"+cache+"/metrics/history?range=6h", nil)
+		d := root.must(200, "GET", "/api/addons/"+cache+"/metrics/history?range=6h", nil)
 		if n := names(get(chart(d, "memory"), "series"), "name"); !slices.Equal(n, []string{"db"}) {
 			t.Fatalf("db memory series %v", n)
 		}
@@ -1090,7 +1090,7 @@ done`
 		root.must(409, "DELETE", "/api/projects/"+proj, nil)
 		root.must(409, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"production"}})
 		root.must(422, "PUT", "/api/apps/"+proj+"--production--api", map[string]any{
-			"image": "nginx", "port": 80, "databases": []any{map[string]any{"db": cache}}})
+			"image": "nginx", "port": 80, "addons": []any{map[string]any{"addon": cache}}})
 	})
 
 	run("patch", func(t *testing.T) {
@@ -3911,7 +3911,7 @@ done`
 		prod, stg, db := p+"--production--web", p+"--staging--web", p+"--production--main"
 		defer root.call("DELETE", "/api/apps/"+prod, nil)
 		defer root.call("DELETE", "/api/apps/"+stg, nil)
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil)
 
 		// Global: warn about untagged images; the project: production
 		// needs two web instances, small instances and backups.
@@ -3944,7 +3944,7 @@ done`
 		if w := fmt.Sprint(get(r, "warnings")); !strings.Contains(w, "tags: image traefik/whoami: give a version tag") {
 			t.Fatalf("warnings: %v", r)
 		}
-		code, out = root.call("PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		code, out = root.call("PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		if code != 422 || !strings.Contains(fmt.Sprint(out), "prod: set a backup schedule") {
 			t.Fatalf("db denied: %d %v", code, out)
 		}
@@ -3993,7 +3993,7 @@ done`
 		dep.must(200, "GET", "/api/apps/"+appID, nil)
 		dep.must(403, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"production", "staging"}})
 		dep.must(403, "PUT", "/api/apps/itother--production--x", map[string]any{"image": "nginx", "port": 80})
-		dep.must(403, "DELETE", "/api/dbs/"+cache, nil) // admin only
+		dep.must(403, "DELETE", "/api/addons/"+cache, nil) // admin only
 		viewer := root.must(200, "PUT", "/api/users/itviewer", map[string]any{"role": "viewer"})
 		_ = viewer
 		defer root.call("DELETE", "/api/users/itviewer", nil)
@@ -4001,7 +4001,7 @@ done`
 		v := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(vt, "token"))}
 		v.must(200, "GET", "/api/apps/"+appID, nil)
 		v.must(403, "PATCH", "/api/apps/"+appID, map[string]any{"image": "nginx"})
-		v.must(403, "GET", "/api/dbs/"+cache+"/credentials", nil)
+		v.must(403, "GET", "/api/addons/"+cache+"/credentials", nil)
 	})
 
 	run("two-factor", func(t *testing.T) {
@@ -4375,9 +4375,9 @@ done`
 			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
 			"cron":     []any{map[string]any{"name": "hello", "schedule": "0 3 * *", "command": []string{"true"}}}})
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
-			"env":       map[string]string{"GREETING": "ahoj"},
-			"databases": []any{map[string]any{"db": cache}},
-			"services":  []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+			"env":      map[string]string{"GREETING": "ahoj"},
+			"addons":   []any{map[string]any{"addon": cache}},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
 			"cron": []any{map[string]any{"name": "hello", "schedule": "0 3 * * *", "time_zone": "Europe/Bratislava",
 				"command": []string{"sh", "-c", `echo "cron says $GREETING, redis ${REDIS_URL:+linked}"; sleep 1`}}}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
@@ -4512,12 +4512,12 @@ done`
 	run("pgvector", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--vec"
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "version": "12-alpine", "extensions": []string{"vector"}})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{"pg_cron"}})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "version": "12-alpine", "extensions": []string{"vector"}})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "extensions": []string{"pg_cron"}})
 		// A plain (alpine) database with data and a text index first.
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
-		waitHealthy(t, root, "dbs", db, 0)
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/addons/"+db, nil)
+		waitHealthy(t, root, "addons", db, 0)
 		// psql inside the database's container (local socket).
 		psql := func(sql string) string {
 			t.Helper()
@@ -4526,8 +4526,8 @@ done`
 		psql("CREATE TABLE t (name text PRIMARY KEY); INSERT INTO t VALUES ('zeta'), ('Alpha'), ('beta')")
 
 		// Switch to pgvector: same data, the extension, collation refreshed.
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"vector"}})
-		waitHealthy(t, root, "dbs", db, 1)
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"vector"}})
+		waitHealthy(t, root, "addons", db, 1)
 		if j, _, err := nc.Jobs().Info(db, nil); err != nil || j.TaskGroups[0].Tasks[0].Config["image"] != "pgvector/pgvector:pg17" {
 			t.Fatalf("db job: %v", err)
 		}
@@ -4552,29 +4552,29 @@ done`
 			t.Fatalf("nearest: %q", id)
 		}
 		// Omitted extensions are kept; removing one is refused.
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); !strings.Contains(fmt.Sprint(d), "vector") {
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); !strings.Contains(fmt.Sprint(d), "vector") {
 			t.Fatalf("extensions dropped: %v", d)
 		}
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
 	})
 
 	run("postgis and timescaledb", func(t *testing.T) {
 		root.t = t
 		geo, ts := proj+"--staging--geo", proj+"--staging--tsdb"
-		root.must(422, "PUT", "/api/dbs/"+geo, map[string]any{"kind": "postgres", "extensions": []string{"postgis", "timescaledb"}})
-		root.must(422, "PUT", "/api/dbs/"+ts, map[string]any{"kind": "postgres", "version": "14-alpine", "extensions": []string{"timescaledb"}})
-		root.must(200, "PUT", "/api/dbs/"+geo, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"postgis"}})
-		defer root.call("DELETE", "/api/dbs/"+geo+"?purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+ts, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"timescaledb"}})
-		defer root.call("DELETE", "/api/dbs/"+ts+"?purge_data=true", nil)
+		root.must(422, "PUT", "/api/addons/"+geo, map[string]any{"kind": "postgres", "extensions": []string{"postgis", "timescaledb"}})
+		root.must(422, "PUT", "/api/addons/"+ts, map[string]any{"kind": "postgres", "version": "14-alpine", "extensions": []string{"timescaledb"}})
+		root.must(200, "PUT", "/api/addons/"+geo, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"postgis"}})
+		defer root.call("DELETE", "/api/addons/"+geo+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+ts, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"timescaledb"}})
+		defer root.call("DELETE", "/api/addons/"+ts+"?purge_data=true", nil)
 		psql := func(db, name, sql string) string {
 			t.Helper()
 			return allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", name, "-v", "ON_ERROR_STOP=1", "-tAc", sql)
 		}
 		ready := func(db, name, ext string) {
 			t.Helper()
-			waitHealthy(t, root, "dbs", db, 0)
+			waitHealthy(t, root, "addons", db, 0)
 			for i := 0; psql(db, name, "SELECT count(*) FROM pg_extension WHERE extname = '"+ext+"'") != "1"; i++ {
 				if i == 60 {
 					t.Fatalf("extension %s not created", ext)
@@ -4609,31 +4609,31 @@ done`
 	run("postgres pooler", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--pooled"
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mysql", "pooler": map[string]any{}})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "pooler": map[string]any{"mode": "statement"}})
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "mysql", "pooler": map[string]any{}})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "pooler": map[string]any{"mode": "statement"}})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil)
 		appID := proj + "--staging--pooledapp"
 		link := func(extra map[string]any) map[string]any {
-			l := map[string]any{"db": db, "env": "POOLED_URL"}
+			l := map[string]any{"addon": db, "env": "POOLED_URL"}
 			maps.Copy(l, extra)
-			return map[string]any{"image": "busybox:1.37", "databases": []any{l},
+			return map[string]any{"image": "busybox:1.37", "addons": []any{l},
 				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}}}
 		}
 		root.must(422, "PUT", "/api/apps/"+appID, link(map[string]any{"pooled": true}))
 
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "pooler": map[string]any{"pool_size": 5}})
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "pooler", "mode") != "transaction" || get(d, "db", "pooler", "pool_size") != 5.0 {
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "pooler": map[string]any{"pool_size": 5}})
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); get(d, "addon", "pooler", "mode") != "transaction" || get(d, "addon", "pooler", "pool_size") != 5.0 {
 			t.Fatalf("pooler defaults: %v", d)
 		}
 		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 2 || *j.TaskGroups[1].Name != "pool" {
 			t.Fatalf("job: %v", err)
 		}
-		waitHealthy(t, root, "dbs", db, 1)
+		waitHealthy(t, root, "addons", db, 1)
 		root.must(422, "PUT", "/api/apps/"+appID, link(map[string]any{"pooled": true, "replica": true}))
 		root.must(200, "PUT", "/api/apps/"+appID, link(map[string]any{"pooled": true}))
 		defer root.call("DELETE", "/api/apps/"+appID, nil)
-		if a := root.must(200, "GET", "/api/apps/"+appID, nil); get(a, "app", "databases", 0, "pooled") != true {
+		if a := root.must(200, "GET", "/api/apps/"+appID, nil); get(a, "app", "addons", 0, "pooled") != true {
 			t.Fatalf("link: %v", a)
 		}
 		// The pooler takes the app's password (its stats console needs no
@@ -4657,9 +4657,9 @@ done`
 		}
 
 		// The pooler stays while apps link through it.
-		root.must(409, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(409, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
 		root.must(204, "DELETE", "/api/apps/"+appID, nil)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
 		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 1 {
 			t.Fatalf("job after removing the pooler: %v", err)
 		}
@@ -4668,14 +4668,14 @@ done`
 	run("postgres replicas", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--ha"
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 3})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mongodb", "replicas": 1})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "failover": map[string]any{}})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 1, "failover": map[string]any{"after_seconds": 10}})
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
-		waitHealthy(t, root, "dbs", db, 0)
-		root.must(422, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "replicas": 3})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "mongodb", "replicas": 1})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "failover": map[string]any{}})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "replicas": 1, "failover": map[string]any{"after_seconds": 10}})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil)
+		waitHealthy(t, root, "addons", db, 0)
+		root.must(422, "POST", "/api/addons/"+db+"/promote", map[string]any{"member": 1})
 		psql := func(group, sql string) string {
 			t.Helper()
 			return groupExec(t, nc, db, group, "postgres", "psql", "-U", "app", "-d", "ha", "-v", "ON_ERROR_STOP=1", "-tAc", sql)
@@ -4683,7 +4683,7 @@ done`
 		psql("db", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
 
 		// A replica: on the same node here (one node), which the API says.
-		res := root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1, "pooler": map[string]any{}, "failover": map[string]any{}})
+		res := root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1, "pooler": map[string]any{}, "failover": map[string]any{}})
 		if w := fmt.Sprint(get(res, "warning")); !strings.Contains(w, "share a node") {
 			t.Fatalf("no warning about the shared node: %v", res)
 		}
@@ -4692,14 +4692,14 @@ done`
 		} else if dc := j.TaskGroups[1].Disconnect; dc == nil || dc.StopOnClientAfter == nil || *dc.StopOnClientAfter != app.FenceSeconds*time.Second {
 			t.Fatalf("members not fenced for automatic failover: %+v", dc)
 		}
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "failover", "after_seconds") != 60.0 {
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); get(d, "addon", "failover", "after_seconds") != 60.0 {
 			t.Fatalf("failover: %v", d)
 		}
 		if os.Getenv("FLOTILA_IT_IFACE") == "" {
 			// Allocations on 127.0.0.1 cannot reach each other: the replica
 			// never copies the data. The primary still runs and says so.
 			for i := 0; ; i++ {
-				m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+				m := root.must(200, "GET", "/api/addons/"+db+"/members", nil)
 				if fmt.Sprint(get(m, "members", 0, "role")) == "primary" {
 					break
 				}
@@ -4711,14 +4711,14 @@ done`
 			t.Log("replication not tested: set FLOTILA_IT_IFACE=docker0")
 			return
 		}
-		waitHealthy(t, root, "dbs", db, 1)
+		waitHealthy(t, root, "addons", db, 1)
 		// waitRoles waits until member primary is the primary and every
 		// other member a streaming replica.
 		waitRoles := func(primary int) {
 			t.Helper()
 			deadline := time.Now().Add(5 * time.Minute)
 			for {
-				m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+				m := root.must(200, "GET", "/api/addons/"+db+"/members", nil)
 				ok := true
 				for _, x := range get(m, "members").([]any) {
 					x := x.(map[string]any)
@@ -4761,8 +4761,8 @@ done`
 		}
 
 		// Promote the replica: the old primary follows it.
-		root.must(200, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
-		root.must(409, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+		root.must(200, "POST", "/api/addons/"+db+"/promote", map[string]any{"member": 1})
+		root.must(409, "POST", "/api/addons/"+db+"/promote", map[string]any{"member": 1})
 		waitRoles(1)
 		psql("db-1", "INSERT INTO t VALUES (3)")
 		waitRows("db", "1,2,3")
@@ -4781,13 +4781,13 @@ done`
 		if got := psql("db-1", "SELECT count(*) FROM pg_tables WHERE tablename = 'p'"); got != "1" {
 			t.Fatalf("the pooler wrote elsewhere: %q", got)
 		}
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "primary") != 1.0 {
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); get(d, "addon", "primary") != 1.0 {
 			t.Fatalf("primary not recorded: %v", d)
 		}
 		// The primary member cannot go away, a replica can copy again.
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(409, "POST", "/api/dbs/"+db+"/resync", map[string]any{"member": 1})
-		root.must(200, "POST", "/api/dbs/"+db+"/resync", map[string]any{"member": 0})
+		root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(409, "POST", "/api/addons/"+db+"/resync", map[string]any{"member": 1})
+		root.must(200, "POST", "/api/addons/"+db+"/resync", map[string]any{"member": 0})
 		time.Sleep(10 * time.Second)
 		waitRoles(1)
 		psql("db-1", "INSERT INTO t VALUES (4)")
@@ -4799,11 +4799,11 @@ done`
 		for _, kind := range []string{"mysql", "mariadb"} {
 			db := proj + "--staging--" + kind + "ha"
 			name := kind + "ha"
-			root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "version": "5.7", "replicas": 1})
-			root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "replicas": 1, "failover": map[string]any{}})
-			root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "memory_mb": 512})
-			defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
-			waitHealthy(t, root, "dbs", db, 0)
+			root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "version": "5.7", "replicas": 1})
+			root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "replicas": 1, "failover": map[string]any{}})
+			root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "memory_mb": 512})
+			defer root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil)
+			waitHealthy(t, root, "addons", db, 0)
 			client := kind
 			// sql runs as root in a member (the login its start script
 			// writes; before replicas, the image's root password).
@@ -4816,13 +4816,13 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			}
 			sql("db", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
 
-			root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "memory_mb": 512, "replicas": 1})
+			root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "memory_mb": 512, "replicas": 1})
 			if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 2 || *j.TaskGroups[1].Name != "db-1" {
 				t.Fatalf("%s job: %v", kind, err)
 			}
 			if os.Getenv("FLOTILA_IT_IFACE") == "" {
 				for i := 0; ; i++ {
-					m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+					m := root.must(200, "GET", "/api/addons/"+db+"/members", nil)
 					if fmt.Sprint(get(m, "members", 0, "role")) == "primary" {
 						break
 					}
@@ -4834,12 +4834,12 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Logf("%s replication not tested: set FLOTILA_IT_IFACE=docker0", kind)
 				continue
 			}
-			waitHealthy(t, root, "dbs", db, 1)
+			waitHealthy(t, root, "addons", db, 1)
 			waitRoles := func(primary int) {
 				t.Helper()
 				deadline := time.Now().Add(5 * time.Minute)
 				for {
-					m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+					m := root.must(200, "GET", "/api/addons/"+db+"/members", nil)
 					ok := true
 					for _, x := range get(m, "members").([]any) {
 						x := x.(map[string]any)
@@ -4882,11 +4882,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatalf("%s: the replica took a write", kind)
 			}
 
-			root.must(200, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+			root.must(200, "POST", "/api/addons/"+db+"/promote", map[string]any{"member": 1})
 			waitRoles(1)
 			sql("db-1", "INSERT INTO t VALUES (3)")
 			waitRows("db", "1,2,3")
-			root.must(200, "POST", "/api/dbs/"+db+"/resync", map[string]any{"member": 0})
+			root.must(200, "POST", "/api/addons/"+db+"/resync", map[string]any{"member": 0})
 			time.Sleep(10 * time.Second)
 			waitRoles(1)
 			sql("db-1", "INSERT INTO t VALUES (4)")
@@ -4897,16 +4897,16 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 	run("mariadb", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--maria"
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mariadb", "memory_mb": 256})
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "version") != "11.4" {
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		defer root.call("DELETE", "/api/addons/"+db, nil)
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); get(d, "addon", "version") != "11.4" {
 			t.Fatalf("db: %v", d)
 		}
-		waitHealthy(t, root, "dbs", db, 0)
+		waitHealthy(t, root, "addons", db, 0)
 		if j, _, err := nc.Jobs().Info(db, nil); err != nil || j.TaskGroups[0].Tasks[0].Config["image"] != "mariadb:11.4" {
 			t.Fatalf("job: %v", err)
 		}
-		cr := root.must(200, "GET", "/api/dbs/"+db+"/credentials", nil)
+		cr := root.must(200, "GET", "/api/addons/"+db+"/credentials", nil)
 		if !strings.HasPrefix(fmt.Sprint(get(cr, "url")), "mysql://app:") || get(cr, "database") != "maria" {
 			t.Fatalf("credentials: %v", cr)
 		}
@@ -4928,10 +4928,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 	run("mongodb", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--docs"
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mongodb", "memory_mb": 512})
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
-		waitHealthy(t, root, "dbs", db, 0)
-		cr := root.must(200, "GET", "/api/dbs/"+db+"/credentials", nil)
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "mongodb", "memory_mb": 512})
+		defer root.call("DELETE", "/api/addons/"+db, nil)
+		waitHealthy(t, root, "addons", db, 0)
+		cr := root.must(200, "GET", "/api/addons/"+db+"/credentials", nil)
 		if u := fmt.Sprint(get(cr, "url")); !strings.HasPrefix(u, "mongodb://app:") || !strings.HasSuffix(u, "/docs?authSource=admin") {
 			t.Fatalf("credentials: %v", cr)
 		}
@@ -4976,10 +4976,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 	run("libsql", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--lite"
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "libsql"})
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
-		waitHealthy(t, root, "dbs", db, 0)
-		cr := root.must(200, "GET", "/api/dbs/"+db+"/credentials", nil)
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "libsql"})
+		defer root.call("DELETE", "/api/addons/"+db, nil)
+		waitHealthy(t, root, "addons", db, 0)
+		cr := root.must(200, "GET", "/api/addons/"+db+"/credentials", nil)
 		base, token := fmt.Sprint(get(cr, "url")), fmt.Sprint(get(cr, "token"))
 		if !strings.HasPrefix(base, "http://") || !strings.HasPrefix(token, "eyJ") || get(cr, "password") != nil {
 			t.Fatalf("credentials: %v", cr)
@@ -5077,9 +5077,9 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// Apps get the URL and the token.
 		id := proj + "--staging--liteapp"
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
-			"databases": []any{map[string]any{"db": db}},
-			"services":  []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
-			"cron":      []any{map[string]any{"name": "env", "schedule": "0 3 * * *", "command": []string{"sh", "-c", `echo "url=$LIBSQL_URL token=${#LIBSQL_AUTH_TOKEN}"; sleep 1`}}}})
+			"addons":   []any{map[string]any{"addon": db}},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+			"cron":     []any{map[string]any{"name": "env", "schedule": "0 3 * * *", "command": []string{"sh", "-c", `echo "url=$LIBSQL_URL token=${#LIBSQL_AUTH_TOKEN}"; sleep 1`}}}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		root.must(200, "POST", "/api/apps/"+id+"/cron/env/run", nil)
 		deadline := time.Now().Add(3 * time.Minute)
@@ -5103,10 +5103,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// and deletes through the control plane with the service's key.
 		root.t = t
 		id := proj + "--staging--media"
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "s3"})
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-		waitHealthy(t, root, "dbs", id, 0)
-		base := "/api/dbs/" + id
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "s3"})
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+		waitHealthy(t, root, "addons", id, 0)
+		base := "/api/addons/" + id
 		var bs any
 		for i := 0; ; i++ { // the setup task creates the key and bucket after start
 			code, out := root.call("GET", base+"/buckets", nil)
@@ -5168,19 +5168,19 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// against the running services).
 		root.t = t
 		pre := proj + "--staging--"
-		root.must(422, "PUT", "/api/dbs/"+pre+"up", map[string]any{"kind": "s3"}) // bucket names need 3 characters
-		root.must(422, "PUT", "/api/dbs/"+pre+"search", map[string]any{"kind": "meilisearch", "backup": map[string]any{"schedule": "0 3 * * *"}})
+		root.must(422, "PUT", "/api/addons/"+pre+"up", map[string]any{"kind": "s3"}) // bucket names need 3 characters
+		root.must(422, "PUT", "/api/addons/"+pre+"search", map[string]any{"kind": "meilisearch", "backup": map[string]any{"schedule": "0 3 * * *"}})
 		kinds := map[string]string{"olap-db": "clickhouse", "files": "s3", "search": "meilisearch", "events": "nats"}
 		for name, kind := range kinds {
-			root.must(200, "PUT", "/api/dbs/"+pre+name, map[string]any{"kind": kind})
-			defer root.call("DELETE", "/api/dbs/"+pre+name+"?purge_data=true", nil)
+			root.must(200, "PUT", "/api/addons/"+pre+name, map[string]any{"kind": kind})
+			defer root.call("DELETE", "/api/addons/"+pre+name+"?purge_data=true", nil)
 		}
 		creds := map[string]any{}
 		for name := range kinds {
-			waitHealthy(t, root, "dbs", pre+name, 0)
-			creds[name] = root.must(200, "GET", "/api/dbs/"+pre+name+"/credentials", nil)
+			waitHealthy(t, root, "addons", pre+name, 0)
+			creds[name] = root.must(200, "GET", "/api/addons/"+pre+name+"/credentials", nil)
 		}
-		root.must(422, "POST", "/api/dbs/"+pre+"search/restore", map[string]any{"snapshot": "x"})
+		root.must(422, "POST", "/api/addons/"+pre+"search/restore", map[string]any{"snapshot": "x"})
 		retry := func(what string, ok func() error) {
 			t.Helper()
 			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
@@ -5297,7 +5297,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// Backups: the dump and restore scripts as rendered, in their
 		// images, against the running services (the restic part is the
 		// same as for every kind).
-		root.must(200, "PUT", "/api/dbs/"+pre+"files", map[string]any{"kind": "s3", "backup": map[string]any{"schedule": "0 3 * * *"}})
+		root.must(200, "PUT", "/api/addons/"+pre+"files", map[string]any{"kind": "s3", "backup": map[string]any{"schedule": "0 3 * * *"}})
 		if _, _, err := nc.Jobs().Info(render.BackupJobID(pre+"files"), sysQ); err != nil {
 			t.Fatalf("s3 backup job: %v", err)
 		}
@@ -5398,8 +5398,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// An app's links: every variable, rendered by Nomad's template.
 		appID := pre + "svcuser"
 		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37",
-			"databases": []any{map[string]any{"db": pre + "olap-db"}, map[string]any{"db": pre + "search"}, map[string]any{"db": pre + "events"},
-				map[string]any{"db": pre + "files", "env": "AWS_ENDPOINT_URL", "env_parts": map[string]string{"database": "BUCKET_NAME"}}},
+			"addons": []any{map[string]any{"addon": pre + "olap-db"}, map[string]any{"addon": pre + "search"}, map[string]any{"addon": pre + "events"},
+				map[string]any{"addon": pre + "files", "env": "AWS_ENDPOINT_URL", "env_parts": map[string]string{"database": "BUCKET_NAME"}}},
 			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		defer root.call("DELETE", "/api/apps/"+appID, nil)
 		waitHealthy(t, root, "apps", appID, 0)
@@ -6001,18 +6001,18 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// An app created together with its database: the release waits
 		// until the database is up, then gets its link (not an empty one).
 		db, id2 := "itrel--staging--cache", "itrel--staging--rel2"
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/addons/"+db, nil)
 		defer root.call("DELETE", "/api/apps/"+id2, nil)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/"+id2, map[string]any{"image": "busybox:1.37",
-			"release":   []string{"sh", "-c", `case "$CACHE_URL" in redis://*@*:[0-9]*) echo linked; sleep 1 ;; *) echo "no link: $CACHE_URL"; sleep 1; exit 4 ;; esac`},
-			"databases": []any{map[string]any{"db": db, "env": "CACHE_URL"}},
-			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+			"release":  []string{"sh", "-c", `case "$CACHE_URL" in redis://*@*:[0-9]*) echo linked; sleep 1 ;; *) echo "no link: $CACHE_URL"; sleep 1; exit 4 ;; esac`},
+			"addons":   []any{map[string]any{"addon": db, "env": "CACHE_URL"}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		if v := root.must(200, "GET", "/api/apps/"+id2+"/release", nil); fmt.Sprint(get(v, "waiting")) != "["+db+"]" || get(v, "status") != "none" {
 			t.Fatalf("release before the database is up: %v", v)
 		}
 		root.must(409, "POST", "/api/apps/"+id2+"/release", nil) // waits
-		waitHealthy(t, root, "dbs", db, 0)
+		waitHealthy(t, root, "addons", db, 0)
 		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
 			s.reconcileReleases()
 			v := root.must(200, "GET", "/api/apps/"+id2+"/release", nil)
@@ -6076,20 +6076,20 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/itins", map[string]any{"environments": []string{"prod"}})
 		id, cache := "itins--prod--pg", "itins--prod--cache"
 		defer root.call("DELETE", "/api/projects/itins", nil)
-		defer root.call("DELETE", "/api/dbs/"+id, nil)
-		defer root.call("DELETE", "/api/dbs/"+cache, nil)
-		root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "insights": true})
-		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "insights") != true {
+		defer root.call("DELETE", "/api/addons/"+id, nil)
+		defer root.call("DELETE", "/api/addons/"+cache, nil)
+		root.must(422, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis", "insights": true})
+		root.must(200, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); get(d, "addon", "insights") != true {
 			t.Fatalf("new postgres without insights: %v", d)
 		}
 		// An update without the field keeps it.
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "insights") != true {
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); get(d, "addon", "insights") != true {
 			t.Fatalf("insights dropped by an update: %v", d)
 		}
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		psql := func(sql string) (string, error) {
 			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
 		}
@@ -6099,7 +6099,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		for range 3 {
 			psql("SELECT count(*) FROM items WHERE id = 7")
 		}
-		v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil)
 		if get(v, "enabled") != true || get(v, "statements") != true {
 			t.Fatalf("insights %v", v)
 		}
@@ -6115,8 +6115,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			!found(get(v, "data", "indexes"), "name", "items_note") {
 			t.Fatalf("insights data: %v", get(v, "data"))
 		}
-		root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
-		if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); found(get(v, "data", "frequent"), "query", "FROM items WHERE id = $1") {
+		root.must(204, "POST", "/api/addons/"+id+"/insights/reset", nil)
+		if v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil); found(get(v, "data", "frequent"), "query", "FROM items WHERE id = $1") {
 			t.Fatalf("after reset: %v", get(v, "data", "frequent"))
 		}
 		// A running query, cancelled by an admin.
@@ -6124,7 +6124,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		go func() { _, err := psql("SELECT pg_sleep(60)"); done <- err }()
 		var pid any
 		for deadline := time.Now().Add(30 * time.Second); pid == nil; time.Sleep(time.Second) {
-			for _, c := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "connections").([]any) {
+			for _, c := range get(root.must(200, "GET", "/api/addons/"+id+"/insights", nil), "data", "connections").([]any) {
 				if strings.Contains(fmt.Sprint(get(c, "query")), "pg_sleep") {
 					pid = get(c, "pid")
 				}
@@ -6133,10 +6133,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatal("the sleeping query is not among the connections")
 			}
 		}
-		root.must(400, "POST", "/api/dbs/"+id+"/connections/x/cancel", nil)
-		root.must(404, "POST", "/api/dbs/"+id+"/connections/1/cancel", nil)
-		root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/kill", id, pid), nil)
-		root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/cancel", id, pid), nil)
+		root.must(400, "POST", "/api/addons/"+id+"/connections/x/cancel", nil)
+		root.must(404, "POST", "/api/addons/"+id+"/connections/1/cancel", nil)
+		root.must(404, "POST", fmt.Sprintf("/api/addons/%s/connections/%v/kill", id, pid), nil)
+		root.must(200, "POST", fmt.Sprintf("/api/addons/%s/connections/%v/cancel", id, pid), nil)
 		select {
 		case err := <-done:
 			if err == nil || !strings.Contains(err.Error(), "cancel") {
@@ -6148,7 +6148,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 	})
 
 	run("sql console", func(t *testing.T) {
-		// POST /api/dbs/{id}/query: read-only by default as a role that
+		// POST /api/addons/{id}/query: read-only by default as a role that
 		// cannot write, writes for admins; postgres, mariadb and redis.
 		root.t = t
 		const p = "itsql"
@@ -6156,22 +6156,22 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{pg, my, rd} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		}
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+rd, map[string]any{"kind": "redis"})
 		for _, id := range []string{pg, my, rd} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		q := func(code int, id, sql string, write bool) any {
 			t.Helper()
-			return root.must(code, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "write": write})
+			return root.must(code, "POST", "/api/addons/"+id+"/query", map[string]any{"sql": sql, "write": write})
 		}
 		// The database answers once it accepts connections.
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
-			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			st, _ := root.call("POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"})
 			if st == 200 && st2 == 200 {
 				break
 			}
@@ -6228,23 +6228,23 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod", "pr-1"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{src, cp, my} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		}
 		rules := []any{map[string]any{"table": "users", "column": "email", "rule": "email"}, map[string]any{"table": "users", "column": "name", "rule": "name"},
 			map[string]any{"table": "users", "column": "phone", "rule": "phone"}, map[string]any{"table": "users", "column": "note", "rule": "fixed:redacted"},
 			map[string]any{"table": "audit", "rule": "truncate"}}
-		root.must(422, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "masking": []any{map[string]any{"table": "users;x", "column": "email", "rule": "email"}}})
-		root.must(422, "PUT", "/api/dbs/"+p+"--prod--cache", map[string]any{"kind": "redis", "masking": rules})
-		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "masking": rules})
-		root.must(200, "PUT", "/api/dbs/"+cp, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256, "masking": rules[:1]})
+		root.must(422, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "masking": []any{map[string]any{"table": "users;x", "column": "email", "rule": "email"}}})
+		root.must(422, "PUT", "/api/addons/"+p+"--prod--cache", map[string]any{"kind": "redis", "masking": rules})
+		root.must(200, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "masking": rules})
+		root.must(200, "PUT", "/api/addons/"+cp, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256, "masking": rules[:1]})
 		for _, id := range []string{src, cp, my} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			a, _ := root.call("POST", "/api/dbs/"+src+"/query", map[string]any{"sql": "SELECT 1"})
-			b, _ := root.call("POST", "/api/dbs/"+cp+"/query", map[string]any{"sql": "SELECT 1"})
-			c, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			a, _ := root.call("POST", "/api/addons/"+src+"/query", map[string]any{"sql": "SELECT 1"})
+			b, _ := root.call("POST", "/api/addons/"+cp+"/query", map[string]any{"sql": "SELECT 1"})
+			c, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"})
 			if a == 200 && b == 200 && c == 200 {
 				break
 			}
@@ -6255,10 +6255,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		schema := "CREATE TABLE users (id int, email text, name text, phone text, note text); CREATE TABLE audit (id int);" +
 			" INSERT INTO users VALUES (1, 'ana@shop.example', 'Ana Novak', '+421 900 123 456', 'VIP'), (2, NULL, 'Ben', NULL, NULL); INSERT INTO audit VALUES (1), (2)"
 		for _, id := range []string{src, cp} {
-			root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": schema, "write": true})
+			root.must(200, "POST", "/api/addons/"+id+"/query", map[string]any{"sql": schema, "write": true})
 		}
 		// The dry run: rows per rule, unknown columns as warnings.
-		chk := root.must(200, "POST", "/api/dbs/"+src+"/masking/check", map[string]any{"masking": append(rules, map[string]any{"table": "users", "column": "nope", "rule": "null"})})
+		chk := root.must(200, "POST", "/api/addons/"+src+"/masking/check", map[string]any{"masking": append(rules, map[string]any{"table": "users", "column": "nope", "rule": "null"})})
 		if get(chk, "checks", 0, "rows") != 1.0 || get(chk, "checks", 4, "rows") != 2.0 || get(chk, "checks", 5, "warning") == nil {
 			t.Fatalf("check: %v", chk)
 		}
@@ -6268,11 +6268,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatal(err)
 		}
 		s.previewDataOnce()
-		v := root.must(200, "GET", "/api/dbs/"+cp+"/preview-data", nil)
+		v := root.must(200, "GET", "/api/addons/"+cp+"/preview-data", nil)
 		if get(v, "status") != "done" || get(v, "masked") != 5.0 {
 			t.Fatalf("fill: %v", v)
 		}
-		r := root.must(200, "POST", "/api/dbs/"+cp+"/query", map[string]any{"sql": "SELECT email, name, phone, note FROM users ORDER BY id"})
+		r := root.must(200, "POST", "/api/addons/"+cp+"/query", map[string]any{"sql": "SELECT email, name, phone, note FROM users ORDER BY id"})
 		row := fmt.Sprint(get(r, "rows", 0))
 		if strings.Contains(row, "ana@") || strings.Contains(row, "Novak") || strings.Contains(row, "900") || !strings.Contains(row, "@example.com") ||
 			!strings.Contains(row, "Person ") || !strings.Contains(row, "+1555") || !strings.Contains(row, "redacted") {
@@ -6281,25 +6281,25 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if row2 := fmt.Sprint(get(r, "rows", 1)); !strings.Contains(row2, "Person ") || strings.Contains(row2, "redacted") {
 			t.Fatalf("nulls stay null: %v", row2) // the NULL note stays NULL
 		}
-		if r := root.must(200, "POST", "/api/dbs/"+cp+"/query", map[string]any{"sql": "SELECT count(*) FROM audit"}); get(r, "rows", 0, 0) != "0" {
+		if r := root.must(200, "POST", "/api/addons/"+cp+"/query", map[string]any{"sql": "SELECT count(*) FROM audit"}); get(r, "rows", 0, 0) != "0" {
 			t.Fatalf("truncate: %v", r)
 		}
 		// The source is never touched.
-		if r := root.must(200, "POST", "/api/dbs/"+src+"/query", map[string]any{"sql": "SELECT email FROM users WHERE id = 1"}); get(r, "rows", 0, 0) != "ana@shop.example" {
+		if r := root.must(200, "POST", "/api/addons/"+src+"/query", map[string]any{"sql": "SELECT email FROM users WHERE id = 1"}); get(r, "rows", 0, 0) != "ana@shop.example" {
 			t.Fatalf("source changed: %v", r)
 		}
 		// MariaDB rules run too.
-		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "CREATE TABLE users (id int, email varchar(200)); INSERT INTO users VALUES (1, 'ana@shop.example')", "write": true})
+		root.must(200, "POST", "/api/addons/"+my+"/query", map[string]any{"sql": "CREATE TABLE users (id int, email varchar(200)); INSERT INTO users VALUES (1, 'ana@shop.example')", "write": true})
 		d, _ := s.store.GetDB(my)
 		if err := s.applyMasking(context.Background(), d, d.Masking); err != nil {
 			t.Fatal(err)
 		}
-		if r := root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT email FROM users"}); !strings.HasSuffix(fmt.Sprint(get(r, "rows", 0, 0)), "@example.com") {
+		if r := root.must(200, "POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT email FROM users"}); !strings.HasSuffix(fmt.Sprint(get(r, "rows", 0, 0)), "@example.com") {
 			t.Fatalf("mariadb masked: %v", r)
 		}
 		// A masked restore needs rules where they come from.
-		root.must(422, "POST", "/api/dbs/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true})
-		root.must(422, "POST", "/api/dbs/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true, "from": my})
+		root.must(422, "POST", "/api/addons/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true})
+		root.must(422, "POST", "/api/addons/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true, "from": my})
 	})
 
 	run("temporary database credentials", func(t *testing.T) {
@@ -6313,16 +6313,16 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{pg, my} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		}
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
 		for _, id := range []string{pg, my} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
-			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			st, _ := root.call("POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"})
 			if st == 200 && st2 == 200 {
 				break
 			}
@@ -6330,14 +6330,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatalf("databases do not answer: %d %d", st, st2)
 			}
 		}
-		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
-		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
+		root.must(200, "POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
+		root.must(200, "POST", "/api/addons/"+my+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
 		root.must(200, "PUT", "/api/users/ittmpdep", map[string]any{"role": "deployer", "projects": []string{p}})
 		defer root.call("DELETE", "/api/users/ittmpdep", nil)
 		tok := root.must(200, "POST", "/api/users/ittmpdep/tokens", map[string]any{"name": "it"})
 		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
 
-		base := "/api/dbs/" + pg + "/temp-credentials"
+		base := "/api/addons/" + pg + "/temp-credentials"
 		root.must(422, "POST", base, map[string]any{"role": "owner"})
 		root.must(422, "POST", base, map[string]any{"ttl_minutes": 5})
 		dep.must(403, "POST", base, map[string]any{"role": "readwrite"})
@@ -6388,7 +6388,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 
 		// MariaDB.
-		m := dep.must(200, "POST", "/api/dbs/"+my+"/temp-credentials", nil)
+		m := dep.must(200, "POST", "/api/addons/"+my+"/temp-credentials", nil)
 		mUser, mPw := get(m, "credential", "user").(string), get(m, "password").(string)
 		mysql := func(sql string) (string, error) {
 			return groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+mPw, "mariadb", "-h127.0.0.1", "-u"+mUser, "-N", "-e", sql, "my")
@@ -6399,7 +6399,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if _, err := mysql("INSERT INTO notes VALUES (2)"); err == nil {
 			t.Fatal("mariadb readonly user inserted")
 		}
-		dep.must(204, "DELETE", "/api/dbs/"+my+"/temp-credentials/"+mUser, nil)
+		dep.must(204, "DELETE", "/api/addons/"+my+"/temp-credentials/"+mUser, nil)
 		if _, err := mysql("SELECT 1"); err == nil {
 			t.Fatal("revoked mariadb user still signs in")
 		}
@@ -6410,7 +6410,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("without an elevation: %v", r)
 		}
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "access": map[string]any{}})
-		root.must(404, "POST", "/api/dbs/"+p+"--prod--nope/temp-credentials", nil)
+		root.must(404, "POST", "/api/addons/"+p+"--prod--nope/temp-credentials", nil)
 	})
 
 	run("password rotation", func(t *testing.T) {
@@ -6422,20 +6422,20 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/itrot", map[string]any{"environments": []string{"prod"}})
 		pg, cache, web := "itrot--prod--pg", "itrot--prod--cache", "itrot--prod--web"
 		defer root.call("DELETE", "/api/projects/itrot", nil)
-		defer root.call("DELETE", "/api/dbs/"+pg, nil)
-		defer root.call("DELETE", "/api/dbs/"+cache, nil)
+		defer root.call("DELETE", "/api/addons/"+pg, nil)
+		defer root.call("DELETE", "/api/addons/"+cache, nil)
 		defer root.call("DELETE", "/api/apps/"+web, nil)
-		root.must(422, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "1h"}})
-		root.must(422, "PUT", "/api/dbs/itrot--prod--mongo", map[string]any{"kind": "mongodb", "rotate": map[string]any{}})
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(422, "POST", "/api/dbs/"+pg+"/rotate", nil) // off
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "30d"}})
-		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "rotate": map[string]any{}})
+		root.must(422, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "1h"}})
+		root.must(422, "PUT", "/api/addons/itrot--prod--mongo", map[string]any{"kind": "mongodb", "rotate": map[string]any{}})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "POST", "/api/addons/"+pg+"/rotate", nil) // off
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "30d"}})
+		root.must(200, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis", "rotate": map[string]any{}})
 		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37",
-			"databases": []any{map[string]any{"db": pg}},
-			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
-		waitHealthy(t, root, "dbs", pg, 0)
-		waitHealthy(t, root, "dbs", cache, 0)
+			"addons":   []any{map[string]any{"addon": pg}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "addons", pg, 0)
+		waitHealthy(t, root, "addons", cache, 0)
 		pass := func(id string) string {
 			v, _, err := nc.Variables().Peek("nomad/jobs/"+id, nil)
 			if err != nil || v == nil {
@@ -6466,7 +6466,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// yet: the rotation waits for it.
 		var v any
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, body := root.call("POST", "/api/dbs/"+pg+"/rotate", nil)
+			st, body := root.call("POST", "/api/addons/"+pg+"/rotate", nil)
 			if st == 200 {
 				v = body
 				break
@@ -6488,14 +6488,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if err := pgLogin(old); err == nil {
 			t.Fatal("the old password still works")
 		}
-		if s := fmt.Sprint(root.must(200, "GET", "/api/dbs/"+pg+"/rotation", nil)); strings.Contains(s, next) || strings.Contains(s, old) {
+		if s := fmt.Sprint(root.must(200, "GET", "/api/addons/"+pg+"/rotation", nil)); strings.Contains(s, next) || strings.Contains(s, old) {
 			t.Fatalf("a password in the view: %s", s)
 		}
 		// Redis keeps the old password through the grace period.
 		redisOld := pass(cache)
 		var rv any
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, body := root.call("POST", "/api/dbs/"+cache+"/rotate", nil)
+			st, body := root.call("POST", "/api/addons/"+cache+"/rotate", nil)
 			if st == 200 {
 				rv = body
 				break
@@ -6507,7 +6507,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if get(rv, "status") != "grace" || get(rv, "grace_until") == nil {
 			t.Fatalf("redis rotation %v", rv)
 		}
-		root.must(409, "POST", "/api/dbs/"+cache+"/rotate", nil) // still in grace
+		root.must(409, "POST", "/api/addons/"+cache+"/rotate", nil) // still in grace
 		ping := func(pw string) string {
 			out, _ := groupExecErr(nc, cache, "db", "redis", "env", "REDISCLI_AUTH="+pw, "redis-cli", "--no-auth-warning", "PING")
 			return strings.TrimSpace(out)
@@ -6525,24 +6525,24 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/itdbu", map[string]any{"environments": []string{"prod"}})
 		pg, own, ro, other := "itdbu--prod--pg", "itdbu--prod--api", "itdbu--prod--report", "itdbu--prod--other"
 		defer root.call("DELETE", "/api/projects/itdbu", nil)
-		defer root.call("DELETE", "/api/dbs/"+pg, nil)
+		defer root.call("DELETE", "/api/addons/"+pg, nil)
 		defer root.call("DELETE", "/api/apps/"+own, nil)
 		defer root.call("DELETE", "/api/apps/"+ro, nil)
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "30d"}})
-		waitHealthy(t, root, "dbs", pg, 0)
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "30d"}})
+		waitHealthy(t, root, "addons", pg, 0)
 		worker := []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}
 		appSpec := func(role string) map[string]any {
-			l := map[string]any{"db": pg}
+			l := map[string]any{"addon": pg}
 			if role != "" {
 				l["role"] = role
 			}
-			return map[string]any{"image": "busybox:1.37", "databases": []any{l}, "services": worker}
+			return map[string]any{"image": "busybox:1.37", "addons": []any{l}, "services": worker}
 		}
 		root.must(422, "PUT", "/api/apps/"+own, appSpec("superuser"))
 		root.must(200, "PUT", "/api/apps/"+own, appSpec("owner"))
 		root.must(200, "PUT", "/api/apps/"+ro, appSpec("readonly"))
 		root.must(422, "PUT", "/api/apps/"+other, appSpec("owner")) // one owner per database
-		users := root.must(200, "GET", "/api/dbs/"+pg+"/users", nil)
+		users := root.must(200, "GET", "/api/addons/"+pg+"/users", nil)
 		if us := fmt.Sprint(get(users, "users")); !strings.Contains(us, app.LinkUser(own)) || !strings.Contains(us, "readonly") || get(users, "supported") != true {
 			t.Fatalf("users: %v", users)
 		}
@@ -6576,7 +6576,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// Rotation renews the link users' passwords too.
 		before := linkPw(ro)
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, body := root.call("POST", "/api/dbs/"+pg+"/rotate", nil)
+			st, body := root.call("POST", "/api/addons/"+pg+"/rotate", nil)
 			if st == 200 {
 				if get(body, "error") != nil {
 					t.Fatalf("rotation: %v", body)
@@ -6601,16 +6601,16 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if _, err := groupExecErr(nc, pg, "db", "postgres", "sh", "-c", `PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U "$2" -d pg -qAtc 'SELECT 1'`, "-", roPw, roUser); err == nil {
 			t.Fatal("the dropped user still signs in")
 		}
-		if us := fmt.Sprint(get(root.must(200, "GET", "/api/dbs/"+pg+"/users", nil), "users")); strings.Contains(us, roUser) {
+		if us := fmt.Sprint(get(root.must(200, "GET", "/api/addons/"+pg+"/users", nil), "users")); strings.Contains(us, roUser) {
 			t.Fatalf("users after removal: %s", us)
 		}
 		// MariaDB: the same through GRANT on the database.
 		my := "itdbu--prod--my"
-		defer root.call("DELETE", "/api/dbs/"+my, nil)
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
-		waitHealthy(t, root, "dbs", my, 0)
+		defer root.call("DELETE", "/api/addons/"+my, nil)
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		waitHealthy(t, root, "addons", my, 0)
 		root.must(200, "PUT", "/api/apps/"+ro, map[string]any{"image": "busybox:1.37", "services": worker,
-			"databases": []any{map[string]any{"db": my, "role": "readonly"}}})
+			"addons": []any{map[string]any{"addon": my, "role": "readonly"}}})
 		myPw := func() string {
 			v, _, _ := nc.Variables().Peek(render.LinkPath(ro, "worker"), nil)
 			if v == nil {
@@ -6661,11 +6661,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/itttl", map[string]any{"environments": []string{"staging"}})
 		defer root.call("DELETE", "/api/projects/itttl", nil)
 		defer root.call("DELETE", "/api/apps/itttl--staging--web", nil)
-		defer root.call("DELETE", "/api/dbs/itttl--staging--cache", nil)
-		root.must(200, "PUT", "/api/dbs/itttl--staging--cache", map[string]any{"kind": "redis"})
+		defer root.call("DELETE", "/api/addons/itttl--staging--cache", nil)
+		root.must(200, "PUT", "/api/addons/itttl--staging--cache", map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/itttl--staging--web", map[string]any{"image": "busybox:1.37",
-			"databases": []any{map[string]any{"db": "itttl--staging--cache"}},
-			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+			"addons":   []any{map[string]any{"addon": "itttl--staging--cache"}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		envs := "/api/projects/itttl/environments"
 		root.must(422, "POST", envs, map[string]any{"name": "demo", "from": "staging", "ttl": "5m"})
 		root.must(422, "POST", envs, map[string]any{"name": "demo", "from": "staging", "ttl": "1h", "data": "previews"}) // no previews.data
@@ -6710,7 +6710,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if st, _ := root.call("GET", "/api/apps/itttl--demo--web", nil); st != 404 {
 			t.Fatalf("app after expiry: %d", st)
 		}
-		if st, _ := root.call("GET", "/api/dbs/itttl--demo--cache", nil); st != 404 {
+		if st, _ := root.call("GET", "/api/addons/itttl--demo--cache", nil); st != 404 {
 			t.Fatalf("db after expiry: %d", st)
 		}
 		if p, _ := s.store.GetProject("itttl"); p == nil || slices.Contains(p.Environments, "demo") {
@@ -6975,15 +6975,15 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging", "prod"}})
 		api, web, cache := p+"--staging--api", p+"--staging--web", p+"--staging--cache"
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+cache+"?purge_data=true", nil)
 		defer root.call("DELETE", "/api/apps/"+api, nil)
 		defer root.call("DELETE", "/api/apps/"+web, nil)
-		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "traefik/whoami:v1.10",
 			"services": []any{map[string]any{"name": "web", "port": 80, "cpu": 50, "memory_mb": 32, "domains": []string{"api.itmap.localhost"}}}})
 		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "traefik/whoami:v1.10", "env": map[string]string{"API_URL": "${{api.URL}}"},
-			"databases": []any{map[string]any{"db": cache}},
-			"services":  []any{map[string]any{"name": "web", "port": 80, "cpu": 50, "memory_mb": 32, "domains": []string{"web.itmap.localhost"}}}})
+			"addons":   []any{map[string]any{"addon": cache}},
+			"services": []any{map[string]any{"name": "web", "port": 80, "cpu": 50, "memory_mb": 32, "domains": []string{"web.itmap.localhost"}}}})
 		traces := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintln(w, `{"resource_attr:flotila.environment":"staging","resource_attr:flotila.app":"web","span_attr:server.address":"api.stripe.com","calls":"600","errors":"60"}`)
 			fmt.Fprintln(w, `{"resource_attr:flotila.environment":"staging","resource_attr:flotila.app":"web","span_attr:server.address":"api.itmap.localhost","calls":"60"}`)
@@ -7039,7 +7039,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer func() {
 			root.call("DELETE", "/api/apps/"+web, nil)
 			root.call("DELETE", "/api/apps/"+api, nil)
-			root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+			root.call("DELETE", "/api/addons/"+cache+"?purge_data=true", nil)
 			root.call("DELETE", groups+"mail", nil)
 			root.call("DELETE", groups+"mail?environment=staging", nil)
 			root.call("DELETE", "/api/projects/"+p, nil)
@@ -7050,7 +7050,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", groups+"mail", map[string]any{"description": "outgoing mail", "env": map[string]string{"SMTP_HOST": "smtp.example.com", "GREETING": "hello"}})
 		root.must(404, "PUT", groups+"mail?environment=nope", map[string]any{"env": map[string]string{}})
 		root.must(422, "PUT", groups+"Bad", map[string]any{"env": map[string]string{}})
-		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "busybox:1.37", "env": map[string]string{"TOKEN": "s3cret"}, "services": worker("sleep 3600")})
 
 		// Unknown groups, apps and keys, loops, embedded database references.
@@ -7073,7 +7073,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("group view: %v", g)
 		}
 		root.must(409, "DELETE", groups+"mail", nil)
-		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // referenced
+		root.must(409, "DELETE", "/api/addons/"+cache, nil) // referenced
 		vars, err := s.store.GetVar("default", render.LinkPath(web, "worker"))
 		if err != nil || vars[cache] == "" || !strings.Contains(vars[render.ResolvedEnvKey], `"API_TOKEN":"s3cret"`) || strings.Contains(vars[render.ResolvedEnvKey], "REDIS_URL") {
 			t.Fatalf("resolved env variable: %v %v", vars, err)
@@ -7101,7 +7101,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// healthy in Consul the link template renders again and restarts the
 		// task. Waiting for the database first tells a slow redis start (an
 		// image pull on a busy runner) from a link that never re-renders.
-		waitHealthy(t, root, "dbs", cache, 0)
+		waitHealthy(t, root, "addons", cache, 0)
 		waitLog("g=override s=smtp.example.com t=s3cret r=redis h=")
 
 		// A changed group redeploys the app (a rollout).
@@ -7562,12 +7562,12 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		defer root.call("PUT", "/api/backups/copy", map[string]any{"repository": ""})
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		if c := root.must(200, "GET", "/api/backups/copy", nil); get(c, "configured") != false {
 			t.Fatalf("copy before: %v", c)
 		}
 		backup := map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "keep_weekly": 2, "copy": true}
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": backup}) // nothing to copy to
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": backup}) // nothing to copy to
 		root.must(422, "PUT", "/api/backups/copy", map[string]any{"repository": "s3:host/bucket with space", "password": "x"})
 		root.must(422, "PUT", "/api/backups/copy", map[string]any{"repository": copyRepo})                                           // no password
 		root.must(422, "PUT", "/api/backups/copy", map[string]any{"repository": copyRepo, "password": "it2", "access_key_id": "AK"}) // no secret
@@ -7575,8 +7575,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if get(c, "configured") != true || get(c, "password") != nil {
 			t.Fatalf("copy: %v", c)
 		}
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_monthly": 999}})
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": backup})
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_monthly": 999}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": backup})
 		vars, _ := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.BackupJobID(id)))
 		if vars["COPY_RESTIC_REPOSITORY"] != copyRepo || vars["COPY_RESTIC_PASSWORD"] != "it2" || vars["PASSWORD"] == "" {
 			t.Fatalf("backup job keys: %v", slices.Collect(maps.Keys(vars)))
@@ -7594,7 +7594,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if strings.Count(script, "--keep-daily 3 --keep-weekly 2 --keep-tag flotila-pinned --prune") != 2 {
 			t.Fatalf("backup script:\n%s", script)
 		}
-		if c := root.must(200, "GET", "/api/backups/copy", nil); fmt.Sprint(get(c, "databases")) != "["+id+"]" {
+		if c := root.must(200, "GET", "/api/backups/copy", nil); fmt.Sprint(get(c, "addons")) != "["+id+"]" {
 			t.Fatalf("copying databases: %v", c)
 		}
 		root.must(409, "PUT", "/api/backups/copy", map[string]any{"repository": ""}) // in use
@@ -7603,36 +7603,36 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if vars, _ := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.BackupJobID(id))); vars["COPY_AWS_DEFAULT_REGION"] != "eu-1" || vars["COPY_RESTIC_PASSWORD"] != "it2" {
 			t.Fatalf("keys after an update: %v", slices.Collect(maps.Keys(vars)))
 		}
-		root.must(422, "GET", "/api/dbs/"+id+"/backups?repo=other", nil)
-		root.must(422, "POST", "/api/dbs/"+id+"/restore", map[string]any{"snapshot": "abcd1234", "repo": "other"})
+		root.must(422, "GET", "/api/addons/"+id+"/backups?repo=other", nil)
+		root.must(422, "POST", "/api/addons/"+id+"/restore", map[string]any{"snapshot": "abcd1234", "repo": "other"})
 		if repo == "" {
 			t.Log("FLOTILA_IT_RESTIC not set: no backup runs")
 			return
 		}
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		allocExec(t, nc, id, "redis", "sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning set copied yes`)
-		root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+		root.must(200, "POST", "/api/addons/"+id+"/backups", nil)
 		var snap string
 		for deadline := time.Now().Add(4 * time.Minute); snap == ""; time.Sleep(5 * time.Second) {
-			if list, ok := root.must(200, "GET", "/api/dbs/"+id+"/backups?repo=copy", nil).([]any); ok && len(list) > 0 {
+			if list, ok := root.must(200, "GET", "/api/addons/"+id+"/backups?repo=copy", nil).([]any); ok && len(list) > 0 {
 				snap = fmt.Sprint(get(list, 0, "id"))
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("no backup in the second repository")
 			}
 		}
-		if list := root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any); len(list) == 0 {
+		if list := root.must(200, "GET", "/api/addons/"+id+"/backups", nil).([]any); len(list) == 0 {
 			t.Fatal("no backup in the first repository")
 		}
 		allocExec(t, nc, id, "redis", "sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning del copied`)
-		root.must(200, "POST", "/api/dbs/"+id+"/restore", map[string]any{"snapshot": snap, "repo": "copy"})
+		root.must(200, "POST", "/api/addons/"+id+"/restore", map[string]any{"snapshot": snap, "repo": "copy"})
 		for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
-			st := fmt.Sprint(get(root.must(200, "GET", "/api/dbs/"+id+"/restore", nil), "status"))
+			st := fmt.Sprint(get(root.must(200, "GET", "/api/addons/"+id+"/restore", nil), "status"))
 			if st == "succeeded" {
 				break
 			}
 			if st == "failed" || time.Now().After(deadline) {
-				t.Fatalf("restore from the copy: %v", root.must(200, "GET", "/api/dbs/"+id+"/restore", nil))
+				t.Fatalf("restore from the copy: %v", root.must(200, "GET", "/api/addons/"+id+"/restore", nil))
 			}
 		}
 		if v := allocExec(t, nc, id, "redis", "sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning get copied`); v != "yes" {
@@ -7652,19 +7652,19 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer func() {
 			root.call("DELETE", "/api/apps/"+web, nil)
 			for _, d := range []string{dst, src} {
-				root.call("DELETE", "/api/dbs/"+d+"?purge_data=true", nil)
+				root.call("DELETE", "/api/addons/"+d+"?purge_data=true", nil)
 			}
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
-		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "version": "16-alpine", "memory_mb": 256})
-		waitHealthy(t, root, "dbs", src, 0)
-		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": src}},
+		root.must(200, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "version": "16-alpine", "memory_mb": 256})
+		waitHealthy(t, root, "addons", src, 0)
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "addons": []any{map[string]any{"addon": src}},
 			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		// In place: refused (the data directory of 16 does not start on 17).
-		root.must(422, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "version": "17-alpine", "memory_mb": 256})
-		root.must(422, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "main-15", "version": "15-alpine"})
-		root.must(422, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "Bad", "version": "17-alpine"})
-		root.must(409, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "web", "version": "17-alpine"})
+		root.must(422, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "version": "17-alpine", "memory_mb": 256})
+		root.must(422, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "main-15", "version": "15-alpine"})
+		root.must(422, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "Bad", "version": "17-alpine"})
+		root.must(409, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "web", "version": "17-alpine"})
 
 		iface := os.Getenv("FLOTILA_IT_IFACE") != ""
 		psql := func(db, name, sql string) string {
@@ -7673,14 +7673,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		psql(src, "main", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t SELECT generate_series(1, 250); CREATE SCHEMA s; CREATE TABLE s.empty (x text)")
 
-		res := root.must(200, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "main-17", "version": "17-alpine", "switch": true})
+		res := root.must(200, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "main-17", "version": "17-alpine", "switch": true})
 		if get(res, "db") != dst || get(res, "upgrade", "status") != "starting" || get(res, "upgrade", "from_version") != "16-alpine" {
 			t.Fatalf("upgrade: %v", res)
 		}
-		root.must(409, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "main-18", "version": "17-alpine"})
-		root.must(409, "PUT", "/api/dbs/"+dst, map[string]any{"kind": "postgres", "version": "17-alpine"})
-		root.must(409, "POST", "/api/dbs/"+dst+"/switch", map[string]any{"from": src})
-		if d := root.must(200, "GET", "/api/dbs/"+dst, nil); get(d, "db", "version") != "17-alpine" || get(d, "db", "upgrade", "from") != src {
+		root.must(409, "POST", "/api/addons/"+src+"/upgrade", map[string]any{"name": "main-18", "version": "17-alpine"})
+		root.must(409, "PUT", "/api/addons/"+dst, map[string]any{"kind": "postgres", "version": "17-alpine"})
+		root.must(409, "POST", "/api/addons/"+dst+"/switch", map[string]any{"from": src})
+		if d := root.must(200, "GET", "/api/addons/"+dst, nil); get(d, "addon", "version") != "17-alpine" || get(d, "addon", "upgrade", "from") != src {
 			t.Fatalf("new database: %v", d)
 		}
 		if !iface {
@@ -7690,7 +7690,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		var up any
 		for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
 			s.reconcileUpgrades()
-			up = root.must(200, "GET", "/api/dbs/"+dst+"/upgrade", nil)
+			up = root.must(200, "GET", "/api/addons/"+dst+"/upgrade", nil)
 			st := get(up, "upgrade", "status")
 			if st == "switched" {
 				break
@@ -7707,8 +7707,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if n := psql(dst, "main-17", "SELECT count(*) || ' ' || current_setting('server_version_num')::int / 10000 FROM t"); n != "250 17" {
 			t.Fatalf("new database: %q", n)
 		}
-		if a := root.must(200, "GET", "/api/apps/"+web, nil); get(a, "app", "databases", 0, "db") != dst {
-			t.Fatalf("app not switched: %v", get(a, "app", "databases"))
+		if a := root.must(200, "GET", "/api/apps/"+web, nil); get(a, "app", "addons", 0, "addon") != dst {
+			t.Fatalf("app not switched: %v", get(a, "app", "addons"))
 		}
 		// The old database is untouched and still there.
 		if n := psql(src, "main", "SELECT count(*) FROM t"); n != "250" {
@@ -7742,23 +7742,23 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			root.call("DELETE", "/api/apps/"+api, nil)
 			root.call("DELETE", groups+"db?environment=staging", nil)
 			for _, d := range []string{orders, spare, restored} {
-				root.call("DELETE", "/api/dbs/"+d+"?purge_data=true", nil)
+				root.call("DELETE", "/api/addons/"+d+"?purge_data=true", nil)
 			}
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
-		root.must(422, "PUT", "/api/dbs/"+p+"--staging--my", map[string]any{"kind": "mysql", "backup": map[string]any{"schedule": "0 3 * * *", "pitr": true}})
-		root.must(200, "PUT", "/api/dbs/"+orders, map[string]any{"kind": "postgres", "memory_mb": 256,
+		root.must(422, "PUT", "/api/addons/"+p+"--staging--my", map[string]any{"kind": "mysql", "backup": map[string]any{"schedule": "0 3 * * *", "pitr": true}})
+		root.must(200, "PUT", "/api/addons/"+orders, map[string]any{"kind": "postgres", "memory_mb": 256,
 			"backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "pitr": true}})
-		root.must(200, "PUT", "/api/dbs/"+spare, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(422, "GET", "/api/dbs/"+spare+"/pitr", nil)
-		root.must(422, "POST", "/api/dbs/"+spare+"/pitr", map[string]any{"name": "x"})
-		root.must(422, "POST", "/api/dbs/"+spare+"/backups", nil) // no schedule
+		root.must(200, "PUT", "/api/addons/"+spare, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "GET", "/api/addons/"+spare+"/pitr", nil)
+		root.must(422, "POST", "/api/addons/"+spare+"/pitr", map[string]any{"name": "x"})
+		root.must(422, "POST", "/api/addons/"+spare+"/backups", nil) // no schedule
 
 		j, _, err := nc.Jobs().Info(render.WALJobID(orders), sysQ)
 		if err != nil || len(j.TaskGroups[0].Tasks) != 3 || j.TaskGroups[0].Tasks[1].Name != "receive" {
 			t.Fatalf("WAL job: %v", err)
 		}
-		waitHealthy(t, root, "dbs", orders, 0)
+		waitHealthy(t, root, "addons", orders, 0)
 		psql := func(db, name, sql string) string {
 			t.Helper()
 			return allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", name, "-tAc", sql)
@@ -7779,13 +7779,13 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// environment's group move to the other database, and back.
 		worker := []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "sleep 3600"}}}
 		root.must(200, "PUT", groups+"db?environment=staging", map[string]any{"env": map[string]string{"DB2": "${{orders.URL}}"}})
-		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": orders}}, "services": worker})
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "addons": []any{map[string]any{"addon": orders}}, "services": worker})
 		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "busybox:1.37", "env": map[string]string{"H": "${{ orders.HOST }}"}, "env_groups": []string{"db"}, "services": worker})
-		root.must(422, "POST", "/api/dbs/"+spare+"/switch", map[string]any{"from": spare})
-		root.must(422, "POST", "/api/dbs/"+spare+"/switch", map[string]any{"from": p + "--staging--nope"})
+		root.must(422, "POST", "/api/addons/"+spare+"/switch", map[string]any{"from": spare})
+		root.must(422, "POST", "/api/addons/"+spare+"/switch", map[string]any{"from": p + "--staging--nope"})
 		switched := func(from, to, name string) {
 			t.Helper()
-			res := root.must(200, "POST", "/api/dbs/"+to+"/switch", map[string]any{"from": from})
+			res := root.must(200, "POST", "/api/addons/"+to+"/switch", map[string]any{"from": from})
 			if fmt.Sprint(get(res, "apps")) != "["+api+" "+web+"]" || fmt.Sprint(get(res, "groups")) != "[db]" || get(res, "errors") != nil {
 				t.Fatalf("switch to %s: %v", to, res)
 			}
@@ -7799,7 +7799,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			if b.Env["H"] != "${{ "+name+".HOST }}" || g.Env["DB2"] != "${{"+name+".URL}}" {
 				t.Fatalf("references after the switch: %v %v", b.Env, g.Env)
 			}
-			if d := root.must(200, "GET", "/api/dbs/"+from, nil); fmt.Sprint(get(d, "linked_apps")) != "[]" {
+			if d := root.must(200, "GET", "/api/addons/"+from, nil); fmt.Sprint(get(d, "linked_apps")) != "[]" {
 				t.Fatalf("still linked: %v", d)
 			}
 		}
@@ -7808,7 +7808,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 
 		if repo == "" {
 			if v, err := s.store.GetVar(render.SystemNamespace, "nomad/jobs"); err == nil && v["RESTIC_REPOSITORY"] == "" {
-				root.must(422, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "orders-t"}) // no repository
+				root.must(422, "POST", "/api/addons/"+orders+"/pitr", map[string]any{"name": "orders-t"}) // no repository
 			}
 			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
 			return
@@ -7822,11 +7822,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			}
 			time.Sleep(2 * time.Second)
 		}
-		root.must(200, "POST", "/api/dbs/"+orders+"/backups", nil)
+		root.must(200, "POST", "/api/addons/"+orders+"/backups", nil)
 		waitWindow := func(cond func(w map[string]any) bool) map[string]any {
 			t.Helper()
 			for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(10 * time.Second) {
-				w := root.must(200, "GET", "/api/dbs/"+orders+"/pitr", nil).(map[string]any)
+				w := root.must(200, "GET", "/api/addons/"+orders+"/pitr", nil).(map[string]any)
 				if cond(w) {
 					return w
 				}
@@ -7845,23 +7845,23 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			to, _ := time.Parse(time.RFC3339, fmt.Sprint(w["to"]))
 			return to.After(target)
 		})
-		root.must(422, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "orders-t", "target_time": target.Add(time.Hour)})
-		root.must(422, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "Bad"})
-		root.must(409, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "spare"})
-		root.must(200, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "orders-t", "target_time": target})
-		root.must(409, "PUT", "/api/dbs/"+restored, map[string]any{"kind": "postgres"}) // still restoring
+		root.must(422, "POST", "/api/addons/"+orders+"/pitr", map[string]any{"name": "orders-t", "target_time": target.Add(time.Hour)})
+		root.must(422, "POST", "/api/addons/"+orders+"/pitr", map[string]any{"name": "Bad"})
+		root.must(409, "POST", "/api/addons/"+orders+"/pitr", map[string]any{"name": "spare"})
+		root.must(200, "POST", "/api/addons/"+orders+"/pitr", map[string]any{"name": "orders-t", "target_time": target})
+		root.must(409, "PUT", "/api/addons/"+restored, map[string]any{"kind": "postgres"}) // still restoring
 		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
 			s.reconcilePITR()
-			d := root.must(200, "GET", "/api/dbs/"+restored, nil)
-			st := fmt.Sprint(get(d, "db", "origin", "status"))
+			d := root.must(200, "GET", "/api/addons/"+restored, nil)
+			st := fmt.Sprint(get(d, "addon", "origin", "status"))
 			if st == "ready" {
 				break
 			}
 			if st == "failed" || time.Now().After(deadline) {
-				t.Fatalf("restore %s: %v", st, root.must(200, "GET", "/api/dbs/"+restored+"/origin", nil))
+				t.Fatalf("restore %s: %v", st, root.must(200, "GET", "/api/addons/"+restored+"/origin", nil))
 			}
 		}
-		waitHealthy(t, root, "dbs", restored, 0)
+		waitHealthy(t, root, "addons", restored, 0)
 		// Replayed to the target, promoted, renamed, this database's password.
 		for i := 0; ; i++ {
 			out := allocExec(t, nc, restored, "postgres", "psql", "-U", "app", "-d", "postgres", "-tAc", "SELECT count(*) FROM pg_database WHERE datname = 'orders-t'")
@@ -7879,7 +7879,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if v := psql(restored, "orders-t", "SELECT pg_is_in_recovery()::text || coalesce(nullif(current_setting('restore_command'), ''), '-')"); v != "false-" {
 			t.Fatalf("recovery settings left: %q", v)
 		}
-		cr := root.must(200, "GET", "/api/dbs/"+restored+"/credentials", nil)
+		cr := root.must(200, "GET", "/api/addons/"+restored+"/credentials", nil)
 		if out := allocExec(t, nc, restored, "postgres", "sh", "-c", `PGPASSWORD='`+fmt.Sprint(get(cr, "password"))+`' psql -h "$(hostname -i | cut -d' ' -f1)" -U app -d orders-t -tAc 'SELECT count(*) FROM t'`); out != "2" {
 			t.Fatalf("login with the new password: %q", out)
 		}
@@ -7905,36 +7905,36 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
 		id := p + "--staging--orders"
 		defer func() {
-			root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
 		body := func(check string) map[string]any {
 			return map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *",
 				"drill": map[string]any{"schedule": "0 5 * * 0", "check": check}}}
 		}
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "backup": map[string]any{"schedule": "0 3 * * *", "drill": map[string]any{}}})
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(422, "POST", "/api/dbs/"+id+"/drills", nil) // no drill schedule
-		root.must(200, "PUT", "/api/dbs/"+id, body(""))
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "backup": map[string]any{"schedule": "0 3 * * *", "drill": map[string]any{}}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "POST", "/api/addons/"+id+"/drills", nil) // no drill schedule
+		root.must(200, "PUT", "/api/addons/"+id, body(""))
 		j, _, err := nc.Jobs().Info(render.DrillJobID(id), sysQ)
 		if err != nil || j.Periodic == nil || *j.Periodic.Spec != "0 5 * * 0" || len(j.TaskGroups[0].Tasks) != 3 {
 			t.Fatalf("drill job: %v", err)
 		}
-		v := root.must(200, "GET", "/api/dbs/"+id+"/drills", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/drills", nil)
 		if !strings.Contains(fmt.Sprint(get(v, "check")), "pg_tables") || fmt.Sprint(get(v, "runs")) != "[]" {
 			t.Fatalf("drills: %v", v)
 		}
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		allocExec(t, nc, id, "postgres", "psql", "-U", "app", "-d", "orders", "-tAc", "DROP TABLE IF EXISTS t; CREATE TABLE t (n int); INSERT INTO t VALUES (1), (2)")
 
 		// drill starts one now and waits for its record.
 		drill := func() map[string]any {
 			t.Helper()
 			start := time.Now().Add(-time.Second)
-			root.must(200, "POST", "/api/dbs/"+id+"/drills", nil)
+			root.must(200, "POST", "/api/addons/"+id+"/drills", nil)
 			for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
 				s.reconcileDrills()
-				runs := root.must(200, "GET", "/api/dbs/"+id+"/drills", nil).(map[string]any)["runs"].([]any)
+				runs := root.must(200, "GET", "/api/addons/"+id+"/drills", nil).(map[string]any)["runs"].([]any)
 				for _, r := range runs {
 					if t0, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r.(map[string]any)["started"])); t0.After(start) {
 						return r.(map[string]any)
@@ -7957,9 +7957,9 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		} else {
 			// keep_daily keeps one snapshot a day: wait for a newer one.
 			asked := time.Now().Add(-time.Second)
-			root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+			root.must(200, "POST", "/api/addons/"+id+"/backups", nil)
 			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
-				_, v := root.call("GET", "/api/dbs/"+id+"/backups", nil) // 502 while a prune holds the lock
+				_, v := root.call("GET", "/api/addons/"+id+"/backups", nil) // 502 while a prune holds the lock
 				snaps, _ := v.([]any)
 				if len(snaps) > 0 {
 					if at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(snaps[0].(map[string]any)["time"])); at.After(asked) {
@@ -7975,7 +7975,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatalf("drill: %v", run)
 			}
 			// A check that errors fails the drill and says why.
-			root.must(200, "PUT", "/api/dbs/"+id, body("SELECT 1/(count(*) - 2) FROM t"))
+			root.must(200, "PUT", "/api/addons/"+id, body("SELECT 1/(count(*) - 2) FROM t"))
 			run = drill()
 			if run["status"] != "failed" || !strings.Contains(fmt.Sprint(run["error"]), "division by zero") {
 				t.Fatalf("failing check: %v", run)
@@ -7986,32 +7986,32 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			// Every other kind: back up an empty database, drill it.
 			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
 				other := p + "--staging--" + kind + "-db"
-				defer root.call("DELETE", "/api/dbs/"+other+"?purge_data=true", nil)
-				root.must(200, "PUT", "/api/dbs/"+other, map[string]any{"kind": kind, "backup": map[string]any{"schedule": "0 3 * * *",
+				defer root.call("DELETE", "/api/addons/"+other+"?purge_data=true", nil)
+				root.must(200, "PUT", "/api/addons/"+other, map[string]any{"kind": kind, "backup": map[string]any{"schedule": "0 3 * * *",
 					"drill": map[string]any{"schedule": "0 5 * * 0"}}})
 			}
 			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
 				other := p + "--staging--" + kind + "-db"
-				waitHealthy(t, root, "dbs", other, 0)
-				root.must(200, "POST", "/api/dbs/"+other+"/backups", nil)
+				waitHealthy(t, root, "addons", other, 0)
+				root.must(200, "POST", "/api/addons/"+other+"/backups", nil)
 			}
 			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
 				other := p + "--staging--" + kind + "-db"
 				for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
-					if _, v := root.call("GET", "/api/dbs/"+other+"/backups", nil); len(asList(v)) > 0 {
+					if _, v := root.call("GET", "/api/addons/"+other+"/backups", nil); len(asList(v)) > 0 {
 						break
 					}
 					if time.Now().After(deadline) {
 						t.Fatalf("%s: no backup", kind)
 					}
 				}
-				root.must(200, "POST", "/api/dbs/"+other+"/drills", nil)
+				root.must(200, "POST", "/api/addons/"+other+"/drills", nil)
 			}
 			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
 				other := p + "--staging--" + kind + "-db"
 				for deadline := time.Now().Add(8 * time.Minute); ; time.Sleep(5 * time.Second) {
 					s.reconcileDrills()
-					runs := root.must(200, "GET", "/api/dbs/"+other+"/drills", nil).(map[string]any)["runs"].([]any)
+					runs := root.must(200, "GET", "/api/addons/"+other+"/drills", nil).(map[string]any)["runs"].([]any)
 					if len(runs) > 0 {
 						if run := runs[0].(map[string]any); run["status"] != "succeeded" || run["check"] == nil {
 							t.Fatalf("%s drill: %v", kind, run)
@@ -8028,11 +8028,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 
 		// Without the schedule the job goes; deleting the database drops the records.
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"}})
 		if _, _, err := nc.Jobs().Info(render.DrillJobID(id), sysQ); err == nil {
 			t.Fatal("drill job still there")
 		}
-		root.must(204, "DELETE", "/api/dbs/"+id, nil)
+		root.must(204, "DELETE", "/api/addons/"+id, nil)
 		if rec, err := s.store.GetDrills(id); err != nil || len(rec.Runs) != 0 {
 			t.Fatalf("drill records left: %v %v", rec, err)
 		}
@@ -9538,7 +9538,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if code, out := root.call("PUT", "/api/apps/"+qp+"--prod--api", web(0, "1")); code != 422 || !strings.Contains(fmt.Sprint(out), "apps 2 of 1") {
 			t.Fatalf("second app: %d %s", code, out)
 		}
-		if code, out := root.call("PUT", "/api/dbs/"+qp+"--prod--pg", map[string]any{"kind": "postgres", "memory_mb": 2000}); code != 422 || !strings.Contains(fmt.Sprint(out), "memory") {
+		if code, out := root.call("PUT", "/api/addons/"+qp+"--prod--pg", map[string]any{"kind": "postgres", "memory_mb": 2000}); code != 422 || !strings.Contains(fmt.Sprint(out), "memory") {
 			t.Fatalf("database past memory: %d %s", code, out)
 		}
 		// A project PUT without quota keeps it; usage per environment.
@@ -10063,11 +10063,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("app: %v", a)
 		}
 		// A database's pool is fixed once it has data.
-		if r := root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu", "prefer": true}}); !strings.Contains(fmt.Sprint(get(r, "error")), "cannot change") {
+		if r := root.must(422, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu", "prefer": true}}); !strings.Contains(fmt.Sprint(get(r, "error")), "cannot change") {
 			t.Fatalf("db pool change: %v", r)
 		}
-		root.must(422, "PUT", "/api/dbs/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu"}})
-		root.must(422, "PUT", "/api/dbs/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"spread": "zone"}})
+		root.must(422, "PUT", "/api/addons/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu"}})
+		root.must(422, "PUT", "/api/addons/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"spread": "zone"}})
 	})
 
 	run("deploy freezes", func(t *testing.T) {
@@ -10285,14 +10285,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// link streams it without signing in, expired links are refused.
 		root.t = t
 		id := proj + "--staging--dumpme"
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-		waitHealthy(t, root, "dbs", id, 0)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+		waitHealthy(t, root, "addons", id, 0)
 		if _, err := groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "dumpme", "-qAtc",
 			"CREATE TABLE dumped_rows (id int); INSERT INTO dumped_rows VALUES (1), (2)"); err != nil {
 			t.Fatal(err)
 		}
-		base := "/api/dbs/" + id + "/dumps"
+		base := "/api/addons/" + id + "/dumps"
 		root.must(422, "POST", base, map[string]any{"snapshot": "latest"}) // no backups
 		root.must(422, "POST", base, map[string]any{"snapshot": "../x"})
 		d := root.must(200, "POST", base, nil)
@@ -10499,13 +10499,13 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				root.call("DELETE", "/api/projects/"+p+"/environments/"+e+"?purge_data=true", nil)
 			}
 			root.call("DELETE", "/api/apps/"+tool, nil)
-			root.call("DELETE", "/api/dbs/"+src+"?purge_data=true", nil)
+			root.call("DELETE", "/api/addons/"+src+"?purge_data=true", nil)
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
-		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/apps/"+tool, map[string]any{"image": "postgres:17-alpine", "databases": []any{map[string]any{"db": src}},
+		root.must(200, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/apps/"+tool, map[string]any{"image": "postgres:17-alpine", "addons": []any{map[string]any{"addon": src}},
 			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 64, "command": []string{"sleep", "3600"}}}})
-		waitHealthy(t, root, "dbs", src, 0)
+		waitHealthy(t, root, "addons", src, 0)
 
 		// open copies staging into env and queues the fills, as a pull
 		// request's webhook does; fill runs the loop until the record ends.
@@ -10522,7 +10522,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Helper()
 			for deadline := time.Now().Add(8 * time.Minute); ; time.Sleep(3 * time.Second) {
 				s.previewDataOnce()
-				v := root.must(200, "GET", "/api/dbs/"+db+"/preview-data", nil).(map[string]any)
+				v := root.must(200, "GET", "/api/addons/"+db+"/preview-data", nil).(map[string]any)
 				if v["status"] == "done" || v["status"] == "failed" {
 					return v
 				}
@@ -10543,7 +10543,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		} else if out := strings.TrimSpace(allocExec(t, nc, pv, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", "SELECT n FROM seeded")); out != "42" {
 			t.Fatalf("seeded table: %q", out)
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+src+"/preview-data", nil).(map[string]any); len(v) != 0 {
+		if v := root.must(200, "GET", "/api/addons/"+src+"/preview-data", nil).(map[string]any); len(v) != 0 {
 			t.Fatalf("source has preview data: %v", v)
 		}
 		// Closing the preview deletes the database; the loop drops the record.
@@ -10566,13 +10566,13 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatal(err)
 			}
 			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
-			root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"}})
-			waitHealthy(t, root, "dbs", src, 0)
+			root.must(200, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"}})
+			waitHealthy(t, root, "addons", src, 0)
 			allocExec(t, nc, src, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", "CREATE TABLE orders AS SELECT 7 AS n")
 			asked := time.Now().Add(-time.Second)
-			root.must(200, "POST", "/api/dbs/"+src+"/backups", nil)
+			root.must(200, "POST", "/api/addons/"+src+"/backups", nil)
 			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
-				_, v := root.call("GET", "/api/dbs/"+src+"/backups", nil)
+				_, v := root.call("GET", "/api/addons/"+src+"/backups", nil)
 				if snaps, _ := v.([]any); len(snaps) > 0 {
 					if at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(snaps[0].(map[string]any)["time"])); at.After(asked) {
 						break
@@ -10639,7 +10639,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})
 		a := root.must(200, "GET", "/api/apps/"+proj+"--qa--api", nil)
-		if l := fmt.Sprint(get(a, "app", "databases", 0, "db")); l != proj+"--qa--cache" {
+		if l := fmt.Sprint(get(a, "app", "addons", 0, "addon")); l != proj+"--qa--cache" {
 			t.Fatalf("link not remapped: %s", l)
 		}
 		if strings.Contains(fmt.Sprint(get(a, "app", "services")), "api.it.localhost") {
@@ -10658,13 +10658,13 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		id := p + "--prod--shop"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-		base := "/api/dbs/" + id + "/dumps"
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+		base := "/api/addons/" + id + "/dumps"
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "mariadb", "memory_mb": 256})
 		root.must(422, "POST", base, map[string]any{"masked": true}) // no rules
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mariadb", "memory_mb": 256, "masking": []any{
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "mariadb", "memory_mb": 256, "masking": []any{
 			map[string]any{"table": "users", "column": "email", "rule": "email"}, map[string]any{"table": "audit", "rule": "truncate"}}})
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		allocExec(t, nc, id, "mariadb", "sh", "-c", `export MYSQL_PWD="$MARIADB_PASSWORD"; for i in $(seq 60); do mariadb -h 127.0.0.1 -u app shop -e "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done; `+
 			`mariadb -h 127.0.0.1 -u app shop -e "CREATE TABLE users (id int PRIMARY KEY, email varchar(80)); CREATE TABLE audit (id int); INSERT INTO users VALUES (1, 'ana@real.example'), (2, NULL); INSERT INTO audit VALUES (987654321)"`)
 
@@ -11200,20 +11200,20 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer root.call("DELETE", "/api/projects/"+tp, nil)
 		dropDB := func(id string) {
 			for i := 0; i < 10; i++ { // reads may lag the app's delete
-				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+				if code, _ := root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
 					return
 				}
 				time.Sleep(time.Second)
 			}
 		}
 		db, id := tp+"--prod--shop-cache", tp+"--prod--shop"
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		defer dropDB(db)
 		svc := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 100, "memory_mb": 128,
 			"health_path": "/", "domains": []string{"shop.ittpl.localhost"}}
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10",
-			"env":       map[string]string{"LOG_LEVEL": "verbose-xyz", "API_TOKEN": "tok-secret-xyz"},
-			"databases": []any{map[string]any{"db": db}}, "services": []any{svc}})
+			"env":    map[string]string{"LOG_LEVEL": "verbose-xyz", "API_TOKEN": "tok-secret-xyz"},
+			"addons": []any{map[string]any{"addon": db}}, "services": []any{svc}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 
 		pv := root.must(200, "POST", "/api/apps/"+id+"/template", map[string]any{"name": "itshop"})
@@ -11262,7 +11262,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		orig, cp := root.must(200, "GET", "/api/apps/"+id, nil), root.must(200, "GET", "/api/apps/"+cid, nil)
 		if fmt.Sprint(get(cp, "env_keys")) != "[API_TOKEN]" || get(cp, "app", "image") != "traefik/whoami:v1.10" ||
-			get(cp, "app", "databases", 0, "db") != cdb || get(cp, "app", "labels", "template") != "itshop" {
+			get(cp, "app", "addons", 0, "addon") != cdb || get(cp, "app", "labels", "template") != "itshop" {
 			t.Fatalf("copy: %v", cp)
 		}
 		ov, cs := get(orig, "app", "services", 0).(map[string]any), get(cp, "app", "services", 0).(map[string]any)
@@ -11274,7 +11274,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if !reflect.DeepEqual(ov, cs) {
 			t.Fatalf("services differ:\n%v\n%v", ov, cs)
 		}
-		if d := root.must(200, "GET", "/api/dbs/"+cdb, nil); fmt.Sprint(d) == "" || !strings.Contains(fmt.Sprint(d), "redis") {
+		if d := root.must(200, "GET", "/api/addons/"+cdb, nil); fmt.Sprint(d) == "" || !strings.Contains(fmt.Sprint(d), "redis") {
 			t.Fatalf("copy's database: %v", d)
 		}
 	})
@@ -11536,7 +11536,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer s.store.PutVolumeUsage(&store.VolumeUsage{Owner: owner})
 		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"quota": map[string]int{"volume_gb": -1}})
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"quota": map[string]int{"volume_gb": 1}})
-		if code, out := root.call("PUT", "/api/dbs/"+p+"--prod--pg", map[string]any{"kind": "postgres"}); code != 422 ||
+		if code, out := root.call("PUT", "/api/addons/"+p+"--prod--pg", map[string]any{"kind": "postgres"}); code != 422 ||
 			!strings.Contains(fmt.Sprint(out), "volume size 2 GB of 1 GB measured") {
 			t.Fatalf("new database over the volume size: %d %v", code, out)
 		}
@@ -11592,14 +11592,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/itrins", map[string]any{"environments": []string{"prod"}})
 		id := "itrins--prod--cache"
 		defer root.call("DELETE", "/api/projects/itrins", nil)
-		defer root.call("DELETE", "/api/dbs/"+id, nil)
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory": "200mb"}})
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory_policy": "lru"}})
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory": "64MB", "maxmemory_policy": "allkeys-lru"}})
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "redis", "maxmemory") != "64mb" {
-			t.Fatalf("stored settings: %v", get(d, "db", "redis"))
+		defer root.call("DELETE", "/api/addons/"+id, nil)
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory": "200mb"}})
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory_policy": "lru"}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory": "64MB", "maxmemory_policy": "allkeys-lru"}})
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); get(d, "addon", "redis", "maxmemory") != "64mb" {
+			t.Fatalf("stored settings: %v", get(d, "addon", "redis"))
 		}
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		cli := func(args ...string) string {
 			return allocExec(t, nc, id, "redis", append([]string{"sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, "redis-cli"}, args...)...)
 		}
@@ -11608,7 +11608,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		cli("EVAL", "for i = 1, 300 do redis.call('SET', 'k' .. i, i) end", "0")
 		cli("GET", "big")
 		cli("GET", "missing")
-		v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil)
 		if get(v, "kind") != "redis" || get(v, "data", "memory", "maxmemory") != float64(64<<20) || get(v, "data", "memory", "policy") != "allkeys-lru" ||
 			get(v, "data", "persistence", "aof") != true || get(v, "data", "keyspace", 0, "keys") != float64(301) {
 			t.Fatalf("insights %v", v)
@@ -11619,15 +11619,15 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if sl, _ := get(v, "data", "slowlog").([]any); len(sl) == 0 {
 			t.Fatalf("slow log %v", get(v, "data", "slowlog"))
 		}
-		k := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys", nil)
+		k := root.must(200, "GET", "/api/addons/"+id+"/insights/keys", nil)
 		if get(k, "keys", 0, "key") != "big" || get(k, "keys", 0, "type") != "string" || get(k, "sampled") != false || get(k, "total") != float64(301) {
 			t.Fatalf("keys %v", k)
 		}
 		if n, _ := get(k, "scanned").(float64); n < 301 {
 			t.Fatalf("scanned %v", k)
 		}
-		root.must(400, "GET", "/api/dbs/"+id+"/insights/keys?db=x", nil)
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys?db=1", nil); len(get(k, "keys").([]any)) != 0 {
+		root.must(400, "GET", "/api/addons/"+id+"/insights/keys?db=x", nil)
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/keys?db=1", nil); len(get(k, "keys").([]any)) != 0 {
 			t.Fatalf("db 1: %v", k)
 		}
 		// A blocked client, killed by an admin.
@@ -11638,7 +11638,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}()
 		var client any
 		for deadline := time.Now().Add(30 * time.Second); client == nil; time.Sleep(time.Second) {
-			for _, c := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "clients").([]any) {
+			for _, c := range get(root.must(200, "GET", "/api/addons/"+id+"/insights", nil), "data", "clients").([]any) {
 				if get(c, "cmd") == "blpop" {
 					client = get(c, "id")
 				}
@@ -11647,16 +11647,16 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				t.Fatal("the blocked client is not among the clients")
 			}
 		}
-		root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/cancel", id, client), nil)
-		root.must(404, "POST", "/api/dbs/"+id+"/connections/999999/kill", nil)
-		root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/kill", id, client), nil)
+		root.must(404, "POST", fmt.Sprintf("/api/addons/%s/connections/%v/cancel", id, client), nil)
+		root.must(404, "POST", "/api/addons/"+id+"/connections/999999/kill", nil)
+		root.must(200, "POST", fmt.Sprintf("/api/addons/%s/connections/%v/kill", id, client), nil)
 		select {
 		case <-done:
 		case <-time.After(20 * time.Second):
 			t.Fatal("killed client still blocked")
 		}
-		root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
-		if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); get(v, "data", "stats", "hits") != float64(0) {
+		root.must(204, "POST", "/api/addons/"+id+"/insights/reset", nil)
+		if v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil); get(v, "data", "stats", "hits") != float64(0) {
 			t.Fatalf("after reset: %v", get(v, "data", "stats"))
 		}
 		// The settings are on redis's command line.
@@ -12049,7 +12049,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer func() {
 			root.call("DELETE", "/api/apps/"+id, nil)
 			for i := 0; i < 10; i++ { // reads may lag the app's delete
-				if code, _ := root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil); code == 204 || code == 404 {
+				if code, _ := root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil); code == 204 || code == 404 {
 					return
 				}
 				time.Sleep(time.Second)
@@ -12065,7 +12065,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if get(a, "app", "labels", "template") != "listmonk" || len(get(a, "app", "release").([]any)) == 0 {
 			t.Fatalf("app %v", a)
 		}
-		waitHealthy(t, root, "dbs", db, 0)
+		waitHealthy(t, root, "addons", db, 0)
 		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(2 * time.Second) {
 			s.reconcileReleases()
 			v := root.must(200, "GET", "/api/apps/"+id+"/release", nil)
@@ -12681,14 +12681,14 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/projects/itmaint", map[string]any{"environments": []string{"prod"}})
 		id, cache := "itmaint--prod--pg", "itmaint--prod--cache"
 		defer root.call("DELETE", "/api/projects/itmaint", nil)
-		defer root.call("DELETE", "/api/dbs/"+id, nil)
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "maintenance": map[string]any{"schedule": "* * * * *"}})
-		root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "maintenance": map[string]any{"schedule": "0 3 * * 0"}})
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "maintenance": map[string]any{"schedule": "0  3 * * 0"}})
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "maintenance", "schedule") != "0 3 * * 0" {
-			t.Fatalf("stored schedule: %v", get(d, "db", "maintenance"))
+		defer root.call("DELETE", "/api/addons/"+id, nil)
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "maintenance": map[string]any{"schedule": "* * * * *"}})
+		root.must(422, "PUT", "/api/addons/"+cache, map[string]any{"kind": "redis", "maintenance": map[string]any{"schedule": "0 3 * * 0"}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "maintenance": map[string]any{"schedule": "0  3 * * 0"}})
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); get(d, "addon", "maintenance", "schedule") != "0 3 * * 0" {
+			t.Fatalf("stored schedule: %v", get(d, "addon", "maintenance"))
 		}
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		psql := func(sql string) (string, error) {
 			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
 		}
@@ -12704,7 +12704,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 			}
 			return nil
 		}
-		v := root.must(200, "GET", "/api/dbs/"+id+"/maintenance", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/maintenance", nil)
 		items := find(get(v, "data", "tables"), "items")
 		if get(v, "schedule") != "0 3 * * 0" || get(v, "next") == nil || items == nil || get(items, "autovacuum") != false || get(items, "bloat_bytes") == nil {
 			t.Fatalf("maintenance %v", v)
@@ -12718,15 +12718,15 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if find(get(v, "data", "indexes"), "items_note") == nil {
 			t.Fatalf("indexes: %v", get(v, "data", "indexes"))
 		}
-		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "drop", "table": "items"})
-		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "reindex", "table": "items"})
-		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "items_note"})
-		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "schema": "pg_catalog", "table": "pg_class"})
-		root.must(404, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "nope"})
+		root.must(422, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "drop", "table": "items"})
+		root.must(422, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "reindex", "table": "items"})
+		root.must(422, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "items_note"})
+		root.must(422, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "vacuum", "schema": "pg_catalog", "table": "pg_class"})
+		root.must(404, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "nope"})
 		finished := func(what string) map[string]any {
 			t.Helper()
 			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
-				v := root.must(200, "GET", "/api/dbs/"+id+"/maintenance", nil)
+				v := root.must(200, "GET", "/api/addons/"+id+"/maintenance", nil)
 				if get(v, "running") == nil {
 					if get(v, "runs", 0, "status") != "succeeded" {
 						t.Fatalf("%s: %v", what, get(v, "runs", 0))
@@ -12746,7 +12746,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 			locked <- err
 		}()
 		time.Sleep(2 * time.Second)
-		run := root.must(202, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "items"})
+		run := root.must(202, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "items"})
 		if get(run, "status") != "running" || get(run, "target") != "public.items" || get(run, "by") != "root" {
 			t.Fatalf("run %v", run)
 		}
@@ -12754,7 +12754,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if m, err := s.store.GetMaint(id); err != nil || m.Running == nil || m.Running.ID != get(run, "id") {
 			t.Fatalf("not running: %+v %v", m, err)
 		}
-		root.must(409, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "analyze"})
+		root.must(409, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "analyze"})
 		if err := <-locked; err != nil {
 			t.Fatal(err)
 		}
@@ -12765,7 +12765,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if get(find(get(v, "data", "tables"), "items"), "last_vacuum") == nil {
 			t.Fatalf("last_vacuum: %v", find(get(v, "data", "tables"), "items"))
 		}
-		root.must(202, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "reindex", "index": "items_note"})
+		root.must(202, "POST", "/api/addons/"+id+"/maintenance", map[string]any{"action": "reindex", "index": "items_note"})
 		finished("reindex")
 		if out, err := psql("SELECT indisvalid FROM pg_index WHERE indexrelid = 'items_note'::regclass"); err != nil || strings.TrimSpace(out) != "t" {
 			t.Fatalf("index after reindex: %q %v", out, err)
@@ -12808,7 +12808,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if c := s.checkWraparound(); c.Status != "warn" || !slices.ContainsFunc(c.Items, func(i string) bool { return strings.HasPrefix(i, id) }) {
 			t.Fatalf("health %+v", c)
 		}
-		root.must(204, "DELETE", "/api/dbs/"+id, nil)
+		root.must(204, "DELETE", "/api/addons/"+id, nil)
 		if m, err := s.store.GetMaint(id); err != nil || m.Index != 0 {
 			t.Fatalf("record after delete: %+v %v", m, err)
 		}
@@ -12823,30 +12823,30 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		const p = "itmyins"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		root.must(422, "PUT", "/api/dbs/"+p+"--prod--mongo", map[string]any{"kind": "mongodb", "insights": true})
+		root.must(422, "PUT", "/api/addons/"+p+"--prod--mongo", map[string]any{"kind": "mongodb", "insights": true})
 		for _, kind := range []string{"mysql", "mariadb"} {
 			t.Run(kind, func(t *testing.T) {
 				root.t = t
 				// Not named mysql: that schema is the server's own.
 				id := p + "--prod--" + kind + "ins"
-				defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+				defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 				body := map[string]any{"kind": kind, "memory_mb": 512}
 				if kind == "mariadb" {
 					body["insights"] = true
 				}
-				root.must(200, "PUT", "/api/dbs/"+id, body)
-				waitHealthy(t, root, "dbs", id, 0)
+				root.must(200, "PUT", "/api/addons/"+id, body)
+				waitHealthy(t, root, "addons", id, 0)
 				q := func(sql string, write bool) {
 					t.Helper()
-					root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "write": write})
+					root.must(200, "POST", "/api/addons/"+id+"/query", map[string]any{"sql": sql, "write": write})
 				}
 				// Ready when both the console and insights answer: right
 				// after the start the entrypoint's temporary server can
 				// answer one and not the other (#778).
 				for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-					st, _ := root.call("POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "SELECT 1"})
+					st, _ := root.call("POST", "/api/addons/"+id+"/query", map[string]any{"sql": "SELECT 1"})
 					if st == 200 {
-						st, _ = root.call("GET", "/api/dbs/"+id+"/insights", nil)
+						st, _ = root.call("GET", "/api/addons/"+id+"/insights", nil)
 					}
 					if st == 200 {
 						break
@@ -12860,7 +12860,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 				var v any
 				for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(2 * time.Second) {
 					var st int
-					st, v = root.call("GET", "/api/dbs/"+id+"/insights", nil)
+					st, v = root.call("GET", "/api/addons/"+id+"/insights", nil)
 					if st == 200 && strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
 						break
 					}
@@ -12885,7 +12885,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 				}()
 				var pid any
 				for deadline := time.Now().Add(30 * time.Second); pid == nil; time.Sleep(time.Second) {
-					for _, c := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "connections").([]any) {
+					for _, c := range get(root.must(200, "GET", "/api/addons/"+id+"/insights", nil), "data", "connections").([]any) {
 						if strings.Contains(fmt.Sprint(get(c, "query")), "SLEEP(60)") {
 							pid = get(c, "pid")
 						}
@@ -12894,16 +12894,16 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 						t.Fatal("the sleeping connection is not listed")
 					}
 				}
-				root.must(404, "POST", "/api/dbs/"+id+"/connections/999999/terminate", nil)
-				root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/kill", id, pid), nil)
-				root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/terminate", id, pid), nil)
+				root.must(404, "POST", "/api/addons/"+id+"/connections/999999/terminate", nil)
+				root.must(404, "POST", fmt.Sprintf("/api/addons/%s/connections/%v/kill", id, pid), nil)
+				root.must(200, "POST", fmt.Sprintf("/api/addons/%s/connections/%v/terminate", id, pid), nil)
 				select {
 				case <-done:
 				case <-time.After(20 * time.Second):
 					t.Fatal("the terminated connection still sleeps")
 				}
-				root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
-				if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
+				root.must(204, "POST", "/api/addons/"+id+"/insights/reset", nil)
+				if v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil); strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
 					t.Fatalf("after reset: %v", get(v, "data", "frequent"))
 				}
 			})
@@ -12920,11 +12920,11 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		id := p + "--prod--docs"
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mongodb", "profile": map[string]any{"slowms": 0}})
-		root.must(422, "PUT", "/api/dbs/"+p+"--prod--cache", map[string]any{"kind": "redis", "profile": map[string]any{"slowms": 50}})
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mongodb", "profile": map[string]any{"slowms": 50}})
-		waitHealthy(t, root, "dbs", id, 0)
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "mongodb", "profile": map[string]any{"slowms": 0}})
+		root.must(422, "PUT", "/api/addons/"+p+"--prod--cache", map[string]any{"kind": "redis", "profile": map[string]any{"slowms": 50}})
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "mongodb", "profile": map[string]any{"slowms": 50}})
+		waitHealthy(t, root, "addons", id, 0)
 		mongo := func(js string) (string, error) {
 			return groupExecErr(nc, id, "db", "mongodb", "sh", "-c",
 				`exec mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin docs --eval "$0"`, js)
@@ -12943,7 +12943,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 		var v any
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(2 * time.Second) {
-			v = root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+			v = root.must(200, "GET", "/api/addons/"+id+"/insights", nil)
 			if strings.Contains(fmt.Sprint(get(v, "data", "slow")), "docs.marker") {
 				break
 			}
@@ -12974,7 +12974,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}()
 		var opid int64
 		for deadline := time.Now().Add(30 * time.Second); opid == 0; time.Sleep(time.Second) {
-			for _, o := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "operations").([]any) {
+			for _, o := range get(root.must(200, "GET", "/api/addons/"+id+"/insights", nil), "data", "operations").([]any) {
 				if n, ok := get(o, "opid").(float64); ok && strings.Contains(fmt.Sprint(get(o, "command")), "sleep(60000)") {
 					opid = int64(n)
 				}
@@ -12983,9 +12983,9 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 				t.Fatal("the sleeping operation is not listed")
 			}
 		}
-		root.must(404, "POST", "/api/dbs/"+id+"/connections/999999999/kill", nil)
-		root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%d/terminate", id, opid), nil)
-		root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%d/kill", id, opid), nil)
+		root.must(404, "POST", "/api/addons/"+id+"/connections/999999999/kill", nil)
+		root.must(404, "POST", fmt.Sprintf("/api/addons/%s/connections/%d/terminate", id, opid), nil)
+		root.must(200, "POST", fmt.Sprintf("/api/addons/%s/connections/%d/kill", id, opid), nil)
 		select {
 		case err := <-done:
 			if err == nil {
@@ -12994,13 +12994,13 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		case <-time.After(20 * time.Second):
 			t.Fatal("the killed operation still sleeps")
 		}
-		root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
-		if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); strings.Contains(fmt.Sprint(get(v, "data", "slow")), "sleep(100)") {
+		root.must(204, "POST", "/api/addons/"+id+"/insights/reset", nil)
+		if v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil); strings.Contains(fmt.Sprint(get(v, "data", "slow")), "sleep(100)") {
 			t.Fatalf("after reset: %v", get(v, "data", "slow"))
 		}
 		// Without a profile the server runs as before: the profiler is off.
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mongodb"})
-		if get(root.must(200, "GET", "/api/dbs/"+id, nil), "db", "profile") != nil {
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "mongodb"})
+		if get(root.must(200, "GET", "/api/addons/"+id, nil), "db", "profile") != nil {
 			t.Fatal("profile kept")
 		}
 	})
@@ -13308,10 +13308,10 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		for _, c := range [][2]string{{"postgres", "postgres"}, {"postgres", "template1"}, {"mysql", "mysql"}, {"mariadb", "sys"},
 			{"mongodb", "admin"}, {"mongodb", "local"}, {"clickhouse", "system"}, {"clickhouse", "information-schema"}} {
 			id := p + "--prod--" + c[1]
-			if e := fmt.Sprint(root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": c[0]})); !strings.Contains(e, "reserved") {
+			if e := fmt.Sprint(root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": c[0]})); !strings.Contains(e, "reserved") {
 				t.Fatalf("%s %s: %s", c[0], c[1], e)
 			}
-			root.must(404, "GET", "/api/dbs/"+id, nil)
+			root.must(404, "GET", "/api/addons/"+id, nil)
 		}
 	})
 
@@ -13432,9 +13432,9 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		id := p + "--prod--cache"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128})
-		waitHealthy(t, root, "dbs", id, 0)
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "memory_mb": 128})
+		waitHealthy(t, root, "addons", id, 0)
 		cli := func(args ...string) string {
 			return allocExec(t, nc, id, "redis", append([]string{"sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, "redis-cli"}, args...)...)
 		}
@@ -13449,7 +13449,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		seen := map[string]bool{}
 		cursor, pages := "0", 0
 		for {
-			pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern="+url.QueryEscape("user:*")+"&count=40&cursor="+cursor, nil)
+			pg := root.must(200, "GET", "/api/addons/"+id+"/insights/keys/browse?pattern="+url.QueryEscape("user:*")+"&count=40&cursor="+cursor, nil)
 			for _, k := range get(pg, "keys").([]any) {
 				name := fmt.Sprint(get(k, "key"))
 				if !strings.HasPrefix(name, "user:") || get(k, "type") != "string" || get(k, "ttl_ms") != float64(-1) {
@@ -13465,10 +13465,10 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if len(seen) != 151 || pages < 2 {
 			t.Fatalf("browse: %d keys in %d pages", len(seen), pages)
 		}
-		root.must(400, "GET", "/api/dbs/"+id+"/insights/keys/browse?cursor=x", nil)
-		root.must(400, "GET", "/api/dbs/"+id+"/insights/keys/browse?count=0", nil)
+		root.must(400, "GET", "/api/addons/"+id+"/insights/keys/browse?cursor=x", nil)
+		root.must(400, "GET", "/api/addons/"+id+"/insights/keys/browse?count=0", nil)
 		// The binary key: shown escaped, addressed by its hex.
-		pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern=bin*", nil)
+		pg := root.must(200, "GET", "/api/addons/"+id+"/insights/keys/browse?pattern=bin*", nil)
 		if get(pg, "keys", 0, "key") != `bin\xff\x00\nkey` || get(pg, "keys", 0, "binary") != true {
 			t.Fatalf("binary key %v", pg)
 		}
@@ -13476,35 +13476,35 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if binHex != "62696eff000a6b6579" {
 			t.Fatalf("binary key hex %v", pg)
 		}
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key_hex="+binHex, nil); get(k, "value", "text") != `x\xfe` || get(k, "value", "binary") != true {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key_hex="+binHex, nil); get(k, "value", "text") != `x\xfe` || get(k, "value", "binary") != true {
 			t.Fatalf("binary value %v", k)
 		}
 		// Previews.
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=user:big", nil); get(k, "length") != float64(5000) || get(k, "value", "truncated") != true || len(fmt.Sprint(get(k, "value", "text"))) != 1024 {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key=user:big", nil); get(k, "length") != float64(5000) || get(k, "value", "truncated") != true || len(fmt.Sprint(get(k, "value", "text"))) != 1024 {
 			t.Fatalf("string preview %v", get(k, "length"))
 		}
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=queue:mail", nil); get(k, "type") != "list" || get(k, "items", 2, "value", "text") != "c" || get(k, "more") != false {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key=queue:mail", nil); get(k, "type") != "list" || get(k, "items", 2, "value", "text") != "c" || get(k, "more") != false {
 			t.Fatalf("list preview %v", k)
 		}
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=config", nil); get(k, "type") != "hash" || len(get(k, "items").([]any)) != 2 {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key=config", nil); get(k, "type") != "hash" || len(get(k, "items").([]any)) != 2 {
 			t.Fatalf("hash preview %v", k)
 		}
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=board", nil); get(k, "items", 1, "value", "text") != "bob" || get(k, "items", 1, "score") != "20" {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key=board", nil); get(k, "items", 1, "value", "text") != "bob" || get(k, "items", 1, "score") != "20" {
 			t.Fatalf("zset preview %v", k)
 		}
-		root.must(404, "GET", "/api/dbs/"+id+"/insights/key?key=nope", nil)
-		root.must(400, "GET", "/api/dbs/"+id+"/insights/key", nil)
+		root.must(404, "GET", "/api/addons/"+id+"/insights/key?key=nope", nil)
+		root.must(400, "GET", "/api/addons/"+id+"/insights/key", nil)
 
 		// An admin's TTL, persist and delete.
 		w := func(code int, body map[string]any) any {
 			t.Helper()
-			return root.must(code, "POST", "/api/dbs/"+id+"/insights/key", body)
+			return root.must(code, "POST", "/api/addons/"+id+"/insights/key", body)
 		}
 		w(422, map[string]any{"key": "user:1", "action": "expire"})
 		w(422, map[string]any{"key": "user:1", "action": "rename"})
 		w(404, map[string]any{"key": "nope", "action": "delete"})
 		w(200, map[string]any{"key": "user:1", "action": "expire", "ttl_s": 3600})
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=user:1", nil); get(k, "ttl_ms").(float64) <= 3500e3 {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key=user:1", nil); get(k, "ttl_ms").(float64) <= 3500e3 {
 			t.Fatalf("ttl %v", get(k, "ttl_ms"))
 		}
 		if r := w(200, map[string]any{"key": "user:1", "action": "persist"}); get(r, "changed") != true {
@@ -13518,7 +13518,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if out := cli("EXISTS", "queue:mail"); out != "0" {
 			t.Fatalf("deleted key exists: %q", out)
 		}
-		if pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern=bin*", nil); len(get(pg, "keys").([]any)) != 0 {
+		if pg := root.must(200, "GET", "/api/addons/"+id+"/insights/keys/browse?pattern=bin*", nil); len(get(pg, "keys").([]any)) != 0 {
 			t.Fatalf("deleted binary key %v", pg)
 		}
 		evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project="+p+"&limit=50", nil))
@@ -13528,7 +13528,7 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 	})
 
 	run("schema browser", func(t *testing.T) {
-		// GET /api/dbs/{id}/schema and /schema/table: tables with
+		// GET /api/addons/{id}/schema and /schema/table: tables with
 		// estimates, a name filter and paging, and one table's columns,
 		// indexes and foreign keys both ways; postgres and mariadb.
 		root.t = t
@@ -13537,17 +13537,17 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{pg, my, rd} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		}
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+rd, map[string]any{"kind": "redis"})
 		for _, id := range []string{pg, my, rd} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
-			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			st, _ := root.call("POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"})
 			if st == 200 && st2 == 200 {
 				break
 			}
@@ -13555,13 +13555,13 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 				t.Fatalf("databases do not answer: %d %d", st, st2)
 			}
 		}
-		root.must(422, "GET", "/api/dbs/"+rd+"/schema", nil)
-		root.must(400, "GET", "/api/dbs/"+pg+"/schema?q="+url.QueryEscape(`a\b`), nil)
-		root.must(400, "GET", "/api/dbs/"+pg+"/schema?limit=0", nil)
-		root.must(400, "GET", "/api/dbs/"+pg+"/schema/table", nil)
+		root.must(422, "GET", "/api/addons/"+rd+"/schema", nil)
+		root.must(400, "GET", "/api/addons/"+pg+"/schema?q="+url.QueryEscape(`a\b`), nil)
+		root.must(400, "GET", "/api/addons/"+pg+"/schema?limit=0", nil)
+		root.must(400, "GET", "/api/addons/"+pg+"/schema/table", nil)
 
 		// Postgres: two schemas, a foreign key, an index, a check and a view.
-		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"write": true, "sql": `CREATE SCHEMA billing;
+		root.must(200, "POST", "/api/addons/"+pg+"/query", map[string]any{"write": true, "sql": `CREATE SCHEMA billing;
 CREATE TABLE customers (id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, email text NOT NULL UNIQUE);
 CREATE TABLE "o'rders" (id serial PRIMARY KEY, customer_id bigint NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
   total int NOT NULL DEFAULT 0 CHECK (total >= 0), note text);
@@ -13569,7 +13569,7 @@ CREATE INDEX orders_customer_idx ON "o'rders" (customer_id, total) WHERE note IS
 CREATE TABLE billing.invoices (id int PRIMARY KEY, order_id int REFERENCES "o'rders" (id));
 CREATE VIEW open_orders AS SELECT id, total FROM "o'rders" WHERE note IS NULL;
 INSERT INTO customers (email) SELECT 'c' || g || '@example.com' FROM generate_series(1, 500) g; ANALYZE customers`})
-		v := root.must(200, "GET", "/api/dbs/"+pg+"/schema", nil)
+		v := root.must(200, "GET", "/api/addons/"+pg+"/schema", nil)
 		if get(v, "kind") != "postgres" || get(v, "total") != float64(4) || get(v, "truncated") != false {
 			t.Fatalf("overview %v", v)
 		}
@@ -13580,14 +13580,14 @@ INSERT INTO customers (email) SELECT 'c' || g || '@example.com' FROM generate_se
 			get(v, "tables", 2, "name") != "o'rders" || get(v, "tables", 3, "kind") != "view" {
 			t.Fatalf("tables %v", get(v, "tables"))
 		}
-		v = root.must(200, "GET", "/api/dbs/"+pg+"/schema?schema=public&q=RDE&limit=1", nil)
+		v = root.must(200, "GET", "/api/addons/"+pg+"/schema?schema=public&q=RDE&limit=1", nil)
 		if get(v, "total") != float64(2) || get(v, "truncated") != true || len(get(v, "tables").([]any)) != 1 || get(v, "tables", 0, "name") != "o'rders" {
 			t.Fatalf("filtered %v", v)
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+pg+"/schema?schema=public&q=RDE&limit=1&offset=1", nil); get(v, "tables", 0, "name") != "open_orders" {
+		if v := root.must(200, "GET", "/api/addons/"+pg+"/schema?schema=public&q=RDE&limit=1&offset=1", nil); get(v, "tables", 0, "name") != "open_orders" {
 			t.Fatalf("second page %v", v)
 		}
-		tb := root.must(200, "GET", "/api/dbs/"+pg+"/schema/table?name="+url.QueryEscape("o'rders"), nil)
+		tb := root.must(200, "GET", "/api/addons/"+pg+"/schema/table?name="+url.QueryEscape("o'rders"), nil)
 		cols := fmt.Sprint(get(tb, "columns"))
 		if len(get(tb, "columns").([]any)) != 4 || get(tb, "columns", 0, "primary") != true || get(tb, "columns", 1, "type") != "bigint" ||
 			get(tb, "columns", 1, "nullable") != false || get(tb, "columns", 2, "default") != "0" || !strings.Contains(cols, "nextval") {
@@ -13611,29 +13611,29 @@ INSERT INTO customers (email) SELECT 'c' || g || '@example.com' FROM generate_se
 		if !strings.Contains(fmt.Sprint(get(tb, "checks", 0, "definition")), "total >= 0") {
 			t.Fatalf("checks %v", get(tb, "checks"))
 		}
-		if c := root.must(200, "GET", "/api/dbs/"+pg+"/schema/table?name=customers", nil); get(c, "columns", 0, "extra") != "identity by default" || get(c, "referenced_by", 0, "table") != "o'rders" {
+		if c := root.must(200, "GET", "/api/addons/"+pg+"/schema/table?name=customers", nil); get(c, "columns", 0, "extra") != "identity by default" || get(c, "referenced_by", 0, "table") != "o'rders" {
 			t.Fatalf("customers %v", c)
 		}
-		if vw := root.must(200, "GET", "/api/dbs/"+pg+"/schema/table?schema=public&name=open_orders", nil); get(vw, "kind") != "view" || !strings.Contains(fmt.Sprint(get(vw, "definition")), "note IS NULL") {
+		if vw := root.must(200, "GET", "/api/addons/"+pg+"/schema/table?schema=public&name=open_orders", nil); get(vw, "kind") != "view" || !strings.Contains(fmt.Sprint(get(vw, "definition")), "note IS NULL") {
 			t.Fatalf("view %v", vw)
 		}
-		root.must(200, "GET", "/api/dbs/"+pg+"/schema/table?schema=billing&name=invoices", nil)
-		root.must(404, "GET", "/api/dbs/"+pg+"/schema/table?name=invoices", nil) // not in public
-		root.must(404, "GET", "/api/dbs/"+pg+"/schema/table?name="+url.QueryEscape("x' OR '1'='1"), nil)
+		root.must(200, "GET", "/api/addons/"+pg+"/schema/table?schema=billing&name=invoices", nil)
+		root.must(404, "GET", "/api/addons/"+pg+"/schema/table?name=invoices", nil) // not in public
+		root.must(404, "GET", "/api/addons/"+pg+"/schema/table?name="+url.QueryEscape("x' OR '1'='1"), nil)
 
 		// MariaDB: the database is the one schema.
-		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"write": true, "sql": `CREATE TABLE customers (id bigint AUTO_INCREMENT PRIMARY KEY, email varchar(200) NOT NULL, UNIQUE KEY email (email));
+		root.must(200, "POST", "/api/addons/"+my+"/query", map[string]any{"write": true, "sql": `CREATE TABLE customers (id bigint AUTO_INCREMENT PRIMARY KEY, email varchar(200) NOT NULL, UNIQUE KEY email (email));
 CREATE TABLE orders (id int AUTO_INCREMENT PRIMARY KEY, customer_id bigint NOT NULL, note varchar(50) DEFAULT 'none', KEY by_customer (customer_id, note(10)),
   CONSTRAINT orders_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE);
 CREATE VIEW recent AS SELECT id FROM orders`})
-		v = root.must(200, "GET", "/api/dbs/"+my+"/schema?q=e", nil)
+		v = root.must(200, "GET", "/api/addons/"+my+"/schema?q=e", nil)
 		if get(v, "kind") != "mariadb" || get(v, "schemas", 0, "tables") != float64(2) || get(v, "schemas", 0, "views") != float64(1) || get(v, "total") != float64(3) {
 			t.Fatalf("mariadb overview %v", v)
 		}
 		if get(v, "tables", 1, "name") != "orders" || get(v, "tables", 1, "engine") != "InnoDB" || get(v, "tables", 2, "kind") != "view" {
 			t.Fatalf("mariadb tables %v", get(v, "tables"))
 		}
-		tb = root.must(200, "GET", "/api/dbs/"+my+"/schema/table?name=orders", nil)
+		tb = root.must(200, "GET", "/api/addons/"+my+"/schema/table?name=orders", nil)
 		if get(tb, "columns", 0, "extra") != "auto_increment" || get(tb, "columns", 0, "primary") != true || get(tb, "columns", 2, "default") != "'none'" || get(tb, "columns", 1, "default") != nil {
 			t.Fatalf("mariadb columns %v", get(tb, "columns"))
 		}
@@ -13643,13 +13643,13 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if get(tb, "foreign_keys", 0, "name") != "orders_customer" || get(tb, "foreign_keys", 0, "ref_table") != "customers" || get(tb, "foreign_keys", 0, "on_delete") != "CASCADE" {
 			t.Fatalf("mariadb foreign keys %v", get(tb, "foreign_keys"))
 		}
-		if c := root.must(200, "GET", "/api/dbs/"+my+"/schema/table?name=customers", nil); get(c, "referenced_by", 0, "table") != "orders" {
+		if c := root.must(200, "GET", "/api/addons/"+my+"/schema/table?name=customers", nil); get(c, "referenced_by", 0, "table") != "orders" {
 			t.Fatalf("mariadb referenced by %v", c)
 		}
-		if vw := root.must(200, "GET", "/api/dbs/"+my+"/schema/table?name=recent", nil); get(vw, "kind") != "view" || !strings.Contains(fmt.Sprint(get(vw, "definition")), "orders") {
+		if vw := root.must(200, "GET", "/api/addons/"+my+"/schema/table?name=recent", nil); get(vw, "kind") != "view" || !strings.Contains(fmt.Sprint(get(vw, "definition")), "orders") {
 			t.Fatalf("mariadb view %v", vw)
 		}
-		root.must(404, "GET", "/api/dbs/"+my+"/schema/table?name=nope", nil)
+		root.must(404, "GET", "/api/addons/"+my+"/schema/table?name=nope", nil)
 	})
 
 	run("dotenv import", func(t *testing.T) {
@@ -13956,17 +13956,17 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		defer func() { // the app, then its service (reads may lag the app's delete), then the project
 			root.call("DELETE", "/api/apps/"+appID, nil)
 			for i := 0; i < 10; i++ {
-				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+				if code, _ := root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
 					break
 				}
 				time.Sleep(time.Second)
 			}
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "rabbitmq", "version": "4.4-alpine"}) // no management plugin
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "rabbitmq"})
-		waitHealthy(t, root, "dbs", id, 0)
-		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "rabbitmq", "version": "4.4-alpine"}) // no management plugin
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "rabbitmq"})
+		waitHealthy(t, root, "addons", id, 0)
+		cr := root.must(200, "GET", "/api/addons/"+id+"/credentials", nil)
 		pw := fmt.Sprint(get(cr, "password"))
 		if get(cr, "vhost") != "jobs" || get(cr, "url") != "amqp://app:"+pw+"@"+fmt.Sprint(get(cr, "address"))+"/jobs" {
 			t.Fatalf("credentials %v", cr)
@@ -14012,7 +14012,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 
 		// Insights: the queue with its message, read through exec.
 		retry("insights", func() error {
-			code, v := root.call("GET", "/api/dbs/"+id+"/insights", nil)
+			code, v := root.call("GET", "/api/addons/"+id+"/insights", nil)
 			if code != 200 {
 				return fmt.Errorf("HTTP %d %v", code, v)
 			}
@@ -14023,7 +14023,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			}
 			return fmt.Errorf("no queue orders with a message: %v", v)
 		})
-		root.must(422, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+		root.must(422, "POST", "/api/addons/"+id+"/insights/reset", nil)
 
 		// Backups: the rendered dump and restore scripts in their image
 		// against the management API (restic is the same for every kind).
@@ -14061,7 +14061,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 
 		// An app's link: RABBITMQ_URL and the management URL.
-		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": id}},
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37", "addons": []any{map[string]any{"addon": id}},
 			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		waitHealthy(t, root, "apps", appID, 0)
 		rn := root.must(200, "POST", "/api/apps/"+appID+"/runs", map[string]any{"command": []string{"sh", "-c", `echo "amqp=$RABBITMQ_URL mgmt=$RABBITMQ_MANAGEMENT_URL"; sleep 1`}})
@@ -14249,7 +14249,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 	})
 
 	run("sql explain", func(t *testing.T) {
-		// POST /api/dbs/{id}/query with "explain": the plan as a tree;
+		// POST /api/addons/{id}/query with "explain": the plan as a tree;
 		// analyze runs the statement read-only, or as a write (admin) in a
 		// transaction that is rolled back.
 		root.t = t
@@ -14258,16 +14258,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{pg, my} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		}
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
 		for _, id := range []string{pg, my} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
-			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			st, _ := root.call("POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"})
 			if st == 200 && st2 == 200 {
 				break
 			}
@@ -14277,7 +14277,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		q := func(c *itClient, code int, id, sql, explain string, write bool) any {
 			t.Helper()
-			return c.must(code, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "explain": explain, "write": write})
+			return c.must(code, "POST", "/api/addons/"+id+"/query", map[string]any{"sql": sql, "explain": explain, "write": write})
 		}
 		q(root, 200, pg, "CREATE TABLE items (id int PRIMARY KEY, kind text); INSERT INTO items SELECT g, CASE WHEN g % 100 = 0 THEN 'rare' ELSE 'common' END FROM generate_series(1, 20000) g", "", true)
 
@@ -14350,12 +14350,12 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		appID, dbID, host := p+"--prod--findweb", p+"--prod--finddb", "findshop.it.localhost"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+dbID+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+dbID+"?purge_data=true", nil)
 		defer root.call("DELETE", "/api/apps/"+appID, nil)
 		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
 			map[string]any{"name": "web", "port": 80, "count": 0, "domains": []string{host}},
 			map[string]any{"name": "findworker", "count": 0, "command": []string{"sleep", "1"}}}})
-		root.must(200, "PUT", "/api/dbs/"+dbID, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+dbID, map[string]any{"kind": "redis"})
 		for _, u := range []string{"itfindown", "itfindother"} {
 			defer root.call("DELETE", "/api/users/"+u, nil)
 		}
@@ -14499,53 +14499,53 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		defer func() { // the app, then the database (reads may lag the app's delete), then the project
 			root.call("DELETE", "/api/apps/"+appID, nil)
 			for i := 0; i < 10; i++ {
-				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+				if code, _ := root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
 					break
 				}
 				time.Sleep(time.Second)
 			}
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "valkey", "memory_mb": 128,
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "valkey", "memory_mb": 128,
 			"redis": map[string]any{"maxmemory": "64mb", "maxmemory_policy": "allkeys-lru"}})
-		waitHealthy(t, root, "dbs", id, 0)
+		waitHealthy(t, root, "addons", id, 0)
 		if out := allocExec(t, nc, id, "valkey", "sh", "-c", `valkey-cli -a "$REDIS_PASSWORD" --no-auth-warning CONFIG GET maxmemory-policy | tail -1`); out != "allkeys-lru" {
 			t.Fatalf("valkey settings: %q", out)
 		}
 
 		// The console: a write as the admin, then a read.
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			if code, _ := root.call("POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "SET greeting ahoj", "write": true}); code == 200 {
+			if code, _ := root.call("POST", "/api/addons/"+id+"/query", map[string]any{"sql": "SET greeting ahoj", "write": true}); code == 200 {
 				break
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("valkey console: no answer")
 			}
 		}
-		if r := root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "GET greeting"}); fmt.Sprint(get(r, "rows")) != "[[ahoj]]" {
+		if r := root.must(200, "POST", "/api/addons/"+id+"/query", map[string]any{"sql": "GET greeting"}); fmt.Sprint(get(r, "rows")) != "[[ahoj]]" {
 			t.Fatalf("console read %v", r)
 		}
-		root.must(422, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "DEL greeting"})
+		root.must(422, "POST", "/api/addons/"+id+"/query", map[string]any{"sql": "DEL greeting"})
 
 		// Insights and the key browser.
-		in := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		in := root.must(200, "GET", "/api/addons/"+id+"/insights", nil)
 		if get(in, "kind") != "valkey" || !strings.HasPrefix(fmt.Sprint(get(in, "data", "version")), "9.") || get(in, "data", "memory", "policy") != "allkeys-lru" {
 			t.Fatalf("valkey insights %v", in)
 		}
-		pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern=greet*", nil)
+		pg := root.must(200, "GET", "/api/addons/"+id+"/insights/keys/browse?pattern=greet*", nil)
 		if len(get(pg, "keys").([]any)) != 1 || get(pg, "keys", 0, "key") != "greeting" || get(pg, "keys", 0, "type") != "string" {
 			t.Fatalf("valkey browse %v", pg)
 		}
-		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=greeting", nil); get(k, "value", "text") != "ahoj" {
+		if k := root.must(200, "GET", "/api/addons/"+id+"/insights/key?key=greeting", nil); get(k, "value", "text") != "ahoj" {
 			t.Fatalf("valkey key %v", k)
 		}
 
 		// An app's link: REDIS_URL with the redis:// URL of the credentials.
-		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		cr := root.must(200, "GET", "/api/addons/"+id+"/credentials", nil)
 		if u := fmt.Sprint(get(cr, "url")); !strings.HasPrefix(u, "redis://default:") {
 			t.Fatalf("valkey credentials %v", cr)
 		}
-		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": id}},
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37", "addons": []any{map[string]any{"addon": id}},
 			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		waitHealthy(t, root, "apps", appID, 0)
 		if got := groupExec(t, nc, appID, "worker", "app", "sh", "-c", `echo "$REDIS_URL"`); got != fmt.Sprint(get(cr, "url")) {
@@ -15351,16 +15351,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		id := p + "--prod--pg"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+id, nil)
+		defer root.call("DELETE", "/api/addons/"+id, nil)
 		spec := func(exts ...string) map[string]any {
 			return map[string]any{"kind": "postgres", "memory_mb": 256, "pg_extensions": exts}
 		}
-		root.must(422, "PUT", "/api/dbs/"+id, spec("pg_cron"))
-		root.must(422, "PUT", "/api/dbs/"+id, spec("vector")) // needs the pgvector image
-		root.must(422, "PUT", "/api/dbs/"+id, spec(`citext"; DROP TABLE x; --`))
-		root.must(422, "PUT", "/api/dbs/"+p+"--prod--my", map[string]any{"kind": "mysql", "pg_extensions": []string{"citext"}})
-		root.must(200, "PUT", "/api/dbs/"+id, spec("pg_trgm", "citext", "uuid-ossp"))
-		waitHealthy(t, root, "dbs", id, 0)
+		root.must(422, "PUT", "/api/addons/"+id, spec("pg_cron"))
+		root.must(422, "PUT", "/api/addons/"+id, spec("vector")) // needs the pgvector image
+		root.must(422, "PUT", "/api/addons/"+id, spec(`citext"; DROP TABLE x; --`))
+		root.must(422, "PUT", "/api/addons/"+p+"--prod--my", map[string]any{"kind": "mysql", "pg_extensions": []string{"citext"}})
+		root.must(200, "PUT", "/api/addons/"+id, spec("pg_trgm", "citext", "uuid-ossp"))
+		waitHealthy(t, root, "addons", id, 0)
 		psql := func(sql string) (string, error) {
 			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
 		}
@@ -15375,7 +15375,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		// The loop creates them once the database runs.
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
 			s.maintOnce(context.Background(), time.Now().UTC())
-			if v := root.must(200, "GET", "/api/dbs/"+id+"/extensions", nil); len(get(v, "pending").([]any)) == 0 {
+			if v := root.must(200, "GET", "/api/addons/"+id+"/extensions", nil); len(get(v, "pending").([]any)) == 0 {
 				break
 			} else if time.Now().After(deadline) {
 				t.Fatalf("still pending: %v", v)
@@ -15392,7 +15392,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			}
 			return nil
 		}
-		v := root.must(200, "GET", "/api/dbs/"+id+"/extensions", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/extensions", nil)
 		if r := row(v, "citext"); get(r, "wanted") != true || get(r, "installed_version") == "" || get(r, "droppable") == true {
 			t.Fatalf("citext %v", r)
 		}
@@ -15400,34 +15400,34 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			t.Fatalf("hstore %v", r)
 		}
 		// Omitted keeps the list; a save of a running database creates them.
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); fmt.Sprint(get(d, "db", "pg_extensions")) != "[pg_trgm citext uuid-ossp]" {
-			t.Fatalf("kept %v", get(d, "db", "pg_extensions"))
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); fmt.Sprint(get(d, "addon", "pg_extensions")) != "[pg_trgm citext uuid-ossp]" {
+			t.Fatalf("kept %v", get(d, "addon", "pg_extensions"))
 		}
-		if out := root.must(200, "PUT", "/api/dbs/"+id, spec("citext", "hstore")); get(out, "pg_extensions") != "created" {
+		if out := root.must(200, "PUT", "/api/addons/"+id, spec("citext", "hstore")); get(out, "pg_extensions") != "created" {
 			t.Fatalf("save %v", out)
 		}
 		if got := installed(); got != "citext,hstore,pg_trgm,uuid-ossp" {
 			t.Fatalf("after the save %q (nothing dropped)", got)
 		}
-		v = root.must(200, "GET", "/api/dbs/"+id+"/extensions", nil)
+		v = root.must(200, "GET", "/api/addons/"+id+"/extensions", nil)
 		if r := row(v, "pg_trgm"); get(r, "left") != true || get(r, "droppable") != true {
 			t.Fatalf("pg_trgm off the list %v", r)
 		}
 		// The export has them.
-		if doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil); fmt.Sprint(get(doc, "environments", "prod", "databases", "pg", "pg_extensions")) != "[citext hstore]" {
-			t.Fatalf("export %v", get(doc, "environments", "prod", "databases", "pg"))
+		if doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil); fmt.Sprint(get(doc, "environments", "prod", "addons", "pg", "pg_extensions")) != "[citext hstore]" {
+			t.Fatalf("export %v", get(doc, "environments", "prod", "addons", "pg"))
 		}
 		// Drops: not one on the list, not one off the allow list, not one
 		// that objects use.
-		root.must(409, "DELETE", "/api/dbs/"+id+"/extensions/citext", nil)
-		root.must(422, "DELETE", "/api/dbs/"+id+"/extensions/plpgsql", nil)
-		root.must(200, "DELETE", "/api/dbs/"+id+"/extensions/pg_trgm", nil)
+		root.must(409, "DELETE", "/api/addons/"+id+"/extensions/citext", nil)
+		root.must(422, "DELETE", "/api/addons/"+id+"/extensions/plpgsql", nil)
+		root.must(200, "DELETE", "/api/addons/"+id+"/extensions/pg_trgm", nil)
 		if _, err := psql("CREATE TABLE people (id uuid PRIMARY KEY DEFAULT uuid_generate_v4(), email citext)"); err != nil {
 			t.Fatal(err)
 		}
-		root.must(200, "PUT", "/api/dbs/"+id, spec("hstore"))
-		if code, out := root.call("DELETE", "/api/dbs/"+id+"/extensions/citext", nil); code != 409 || !strings.Contains(fmt.Sprint(out), "depend") {
+		root.must(200, "PUT", "/api/addons/"+id, spec("hstore"))
+		if code, out := root.call("DELETE", "/api/addons/"+id+"/extensions/citext", nil); code != 409 || !strings.Contains(fmt.Sprint(out), "depend") {
 			t.Fatalf("drop of a used extension: %d %v", code, out)
 		}
 		if got := installed(); got != "citext,hstore,uuid-ossp" {
@@ -15577,16 +15577,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		defer root.call("DELETE", "/api/projects/"+pr, nil)
 		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+other, nil)
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/addons/"+db, nil)
 		for _, id := range []string{src, toProd, toStg} {
 			defer root.call("DELETE", "/api/apps/"+id, nil)
 		}
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/"+src, map[string]any{"image": "busybox:1.37",
-			"env":       map[string]string{"A": "clone-secret-a", "B": "b"},
-			"labels":    map[string]string{"tier": "it"},
-			"databases": []any{map[string]any{"db": db, "env": "CACHE_URL"}},
-			"cron":      []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "command": []string{"true"}}},
+			"env":    map[string]string{"A": "clone-secret-a", "B": "b"},
+			"labels": map[string]string{"tier": "it"},
+			"addons": []any{map[string]any{"addon": db, "env": "CACHE_URL"}},
+			"cron":   []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "command": []string{"true"}}},
 			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"},
 				"files": []any{map[string]any{"path": "/run/it/a.txt", "content": "plain"},
 					map[string]any{"path": "/run/it/s.txt", "content": "clone-secret-file", "secret": true}}}}})
@@ -15713,15 +15713,15 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"max_pinned": 101}})
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"max_pinned": 2}})
 		if pr := root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}}); get(pr, "backups", "max_pinned") != 2.0 { // omitted: kept
 			t.Fatalf("project backups: %v", get(pr, "backups"))
 		}
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis"})
-		root.must(422, "GET", "/api/dbs/"+id+"/backups/pins", nil) // no backups
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis"})
+		root.must(422, "GET", "/api/addons/"+id+"/backups/pins", nil) // no backups
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}})
 		job, _, err := nc.Jobs().Info(render.BackupJobID(id), sysQ)
 		if err != nil {
 			t.Fatal(err)
@@ -15731,25 +15731,25 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 				t.Fatalf("forget keeps no pins: %v", tk.Config["args"])
 			}
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil); get(v, "max") != 2.0 || fmt.Sprint(get(v, "pins")) != "[]" {
+		if v := root.must(200, "GET", "/api/addons/"+id+"/backups/pins", nil); get(v, "max") != 2.0 || fmt.Sprint(get(v, "pins")) != "[]" {
 			t.Fatalf("pins before: %v", v)
 		}
-		root.must(400, "POST", "/api/dbs/"+id+"/backups/not-an-id/pin", map[string]any{"note": "x"})
-		root.must(422, "POST", "/api/dbs/"+id+"/backups/abcd1234/pin", map[string]any{"note": "x", "repo": "copy"}) // no copy
-		root.must(422, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true, "note": "bad\x1b"})
+		root.must(400, "POST", "/api/addons/"+id+"/backups/not-an-id/pin", map[string]any{"note": "x"})
+		root.must(422, "POST", "/api/addons/"+id+"/backups/abcd1234/pin", map[string]any{"note": "x", "repo": "copy"}) // no copy
+		root.must(422, "POST", "/api/addons/"+id+"/backups", map[string]any{"pin": true, "note": "bad\x1b"})
 		if repo == "" {
 			// The run fails without a repository: nothing is pinned, and
 			// the record says why.
-			out := root.must(200, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true, "note": "before the migration"})
+			out := root.must(200, "POST", "/api/addons/"+id+"/backups", map[string]any{"pin": true, "note": "before the migration"})
 			if get(out, "pin") != true || !strings.HasPrefix(fmt.Sprint(get(out, "job")), render.BackupJobID(id)+"/periodic-") {
 				t.Fatalf("pinned backup: %v", out)
 			}
-			if v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil); get(v, "pending", 0, "note") != "before the migration" || get(v, "pending", 0, "by") == nil {
+			if v := root.must(200, "GET", "/api/addons/"+id+"/backups/pins", nil); get(v, "pending", 0, "note") != "before the migration" || get(v, "pending", 0, "by") == nil {
 				t.Fatalf("pending: %v", v)
 			}
 			for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
 				s.reconcilePins()
-				v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil)
+				v := root.must(200, "GET", "/api/addons/"+id+"/backups/pins", nil)
 				if fmt.Sprint(get(v, "pending")) == "[]" {
 					if !strings.Contains(fmt.Sprint(get(v, "error")), "nothing was pinned") {
 						t.Fatalf("after a failed pinned backup: %v", v)
@@ -15762,28 +15762,28 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			}
 			return
 		}
-		waitHealthy(t, root, "dbs", id, 0)
-		out := root.must(200, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true, "note": "before the migration"})
+		waitHealthy(t, root, "addons", id, 0)
+		out := root.must(200, "POST", "/api/addons/"+id+"/backups", map[string]any{"pin": true, "note": "before the migration"})
 		job2 := fmt.Sprint(get(out, "job"))
 		var pinned string
 		for deadline := time.Now().Add(5 * time.Minute); pinned == ""; time.Sleep(3 * time.Second) {
 			s.reconcilePins()
-			v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil)
+			v := root.must(200, "GET", "/api/addons/"+id+"/backups/pins", nil)
 			if pins, _ := get(v, "pins").([]any); len(pins) == 1 {
 				pinned = fmt.Sprint(get(pins, 0, "snapshot"))
 			} else if get(v, "error") != nil || time.Now().After(deadline) {
 				t.Fatalf("pinned backup %s: %v", job2, v)
 			}
 		}
-		list := root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any)
+		list := root.must(200, "GET", "/api/addons/"+id+"/backups", nil).([]any)
 		if len(list) != 1 || get(list, 0, "pinned") != true || get(list, 0, "pin", "note") != "before the migration" || get(list, 0, "original") != pinned {
 			t.Fatalf("listing after the pinned backup: %v", list)
 		}
 		// A second, unpinned backup, then pinned by hand; the limit (2) is
 		// then reached.
-		root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+		root.must(200, "POST", "/api/addons/"+id+"/backups", nil)
 		for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
-			if list = root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any); len(list) == 2 {
+			if list = root.must(200, "GET", "/api/addons/"+id+"/backups", nil).([]any); len(list) == 2 {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -15794,18 +15794,18 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if get(list, 0, "pinned") == true {
 			t.Fatalf("the second backup is pinned: %v", list)
 		}
-		root.must(200, "POST", "/api/dbs/"+id+"/backups/"+second+"/pin", map[string]any{"note": "audit"})
-		root.must(409, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true})
-		list = root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any)
+		root.must(200, "POST", "/api/addons/"+id+"/backups/"+second+"/pin", map[string]any{"note": "audit"})
+		root.must(409, "POST", "/api/addons/"+id+"/backups", map[string]any{"pin": true})
+		list = root.must(200, "GET", "/api/addons/"+id+"/backups", nil).([]any)
 		if get(list, 0, "pinned") != true || get(list, 0, "pin", "note") != "audit" {
 			t.Fatalf("pinned by hand: %v", list)
 		}
-		root.must(204, "DELETE", "/api/dbs/"+id+"/backups/"+fmt.Sprint(get(list, 0, "id"))+"/pin", nil)
-		list = root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any)
+		root.must(204, "DELETE", "/api/addons/"+id+"/backups/"+fmt.Sprint(get(list, 0, "id"))+"/pin", nil)
+		list = root.must(200, "GET", "/api/addons/"+id+"/backups", nil).([]any)
 		if get(list, 0, "pinned") == true || get(list, 0, "pin") != nil || get(list, 1, "pinned") != true {
 			t.Fatalf("after unpinning: %v", list)
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil); len(get(v, "pins").([]any)) != 1 {
+		if v := root.must(200, "GET", "/api/addons/"+id+"/backups/pins", nil); len(get(v, "pins").([]any)) != 1 {
 			t.Fatalf("pins after unpinning: %v", v)
 		}
 	})
@@ -15819,8 +15819,8 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		id := p + "--prod--cache"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}})
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}})
 		bid := render.BackupJobID(id)
 		job, _, err := nc.Jobs().Info(bid, sysQ)
 		if err != nil {
@@ -15952,19 +15952,19 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		pg := p + "--prod--pg"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+pg+"?purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		waitHealthy(t, root, "dbs", pg, 0)
+		defer root.call("DELETE", "/api/addons/"+pg+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		waitHealthy(t, root, "addons", pg, 0)
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			if st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+			if st, _ := root.call("POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
 				break
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("the database does not answer")
 			}
 		}
-		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
-		base := "/api/dbs/" + pg + "/users"
+		root.must(200, "POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
+		base := "/api/addons/" + pg + "/users"
 		root.must(422, "POST", base, map[string]any{"user": "flotila_x"})
 		root.must(422, "POST", base, map[string]any{"user": "app"})
 		root.must(422, "POST", base, map[string]any{"user": "Bad-Name"})
@@ -15995,7 +15995,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			t.Fatal("readonly user inserted")
 		}
 		// A table made later is readable too (default privileges).
-		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "CREATE TABLE later (id int); INSERT INTO later VALUES (7)", "write": true})
+		root.must(200, "POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "CREATE TABLE later (id int); INSERT INTO later VALUES (7)", "write": true})
 		if out, err := psql(pw, "SELECT id FROM later"); err != nil || strings.TrimSpace(out) != "7" {
 			t.Fatalf("a later table: %q %v", out, err)
 		}
@@ -16345,16 +16345,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+pg+"?purge_data=true", nil)
-		defer root.call("DELETE", "/api/dbs/"+rd+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+pg+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+rd+"?purge_data=true", nil)
 		bk := map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": bk})
-		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis", "backup": bk})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": bk})
+		root.must(200, "PUT", "/api/addons/"+rd, map[string]any{"kind": "redis", "backup": bk})
 
-		root.must(422, "GET", "/api/dbs/"+rd+"/backups/abcd1234/tables", nil) // redis: no tables
-		root.must(400, "GET", "/api/dbs/"+pg+"/backups/not-an-id/tables", nil)
-		root.must(422, "GET", "/api/dbs/"+pg+"/backups/abcd1234/tables?repo=other", nil)
-		root.must(422, "GET", "/api/dbs/"+pg+"/backups/abcd1234/tables?from="+rd, nil) // another kind
+		root.must(422, "GET", "/api/addons/"+rd+"/backups/abcd1234/tables", nil) // redis: no tables
+		root.must(400, "GET", "/api/addons/"+pg+"/backups/not-an-id/tables", nil)
+		root.must(422, "GET", "/api/addons/"+pg+"/backups/abcd1234/tables?repo=other", nil)
+		root.must(422, "GET", "/api/addons/"+pg+"/backups/abcd1234/tables?from="+rd, nil) // another kind
 		many := make([]string, 51)
 		for i := range many {
 			many[i] = fmt.Sprintf("t%d", i)
@@ -16370,9 +16370,9 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			{"tables": []string{"users"}, "from": rd},
 		} {
 			b["snapshot"] = "abcd1234"
-			root.must(422, "POST", "/api/dbs/"+pg+"/restore", b)
+			root.must(422, "POST", "/api/addons/"+pg+"/restore", b)
 		}
-		root.must(422, "POST", "/api/dbs/"+rd+"/restore", map[string]any{"snapshot": "abcd1234", "tables": []string{"k"}})
+		root.must(422, "POST", "/api/addons/"+rd+"/restore", map[string]any{"snapshot": "abcd1234", "tables": []string{"k"}})
 
 		// The jobs as Nomad sees them.
 		d, err := s.store.GetDB(pg)
@@ -16397,38 +16397,38 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 
 		if repo == "" {
 			// No repository: the snapshot is not found (or restic fails).
-			if code, out := root.call("GET", "/api/dbs/"+pg+"/backups/abcd1234/tables", nil); code != 404 && code != 502 {
+			if code, out := root.call("GET", "/api/addons/"+pg+"/backups/abcd1234/tables", nil); code != 404 && code != 502 {
 				t.Fatalf("tables without a repository: %d %v", code, out)
 			}
 			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
 			return
 		}
-		waitHealthy(t, root, "dbs", pg, 0)
+		waitHealthy(t, root, "addons", pg, 0)
 		psql := func(sql string) string {
 			t.Helper()
 			return allocExec(t, nc, pg, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", sql)
 		}
 		psql("CREATE TABLE users (id int PRIMARY KEY, name text); CREATE TABLE orders (id int, user_id int REFERENCES users); " +
 			"INSERT INTO users VALUES (1, 'ana'), (2, 'bo'); INSERT INTO orders VALUES (10, 1)")
-		root.must(200, "POST", "/api/dbs/"+pg+"/backups", nil)
+		root.must(200, "POST", "/api/addons/"+pg+"/backups", nil)
 		var snap string
 		for deadline := time.Now().Add(5 * time.Minute); snap == ""; time.Sleep(3 * time.Second) {
-			if list := root.must(200, "GET", "/api/dbs/"+pg+"/backups", nil).([]any); len(list) > 0 {
+			if list := root.must(200, "GET", "/api/addons/"+pg+"/backups", nil).([]any); len(list) > 0 {
 				snap = fmt.Sprint(get(list, 0, "short_id"))
 			} else if time.Now().After(deadline) {
 				t.Fatal("no backup")
 			}
 		}
-		tl := root.must(200, "GET", "/api/dbs/"+pg+"/backups/"+snap+"/tables", nil)
+		tl := root.must(200, "GET", "/api/addons/"+pg+"/backups/"+snap+"/tables", nil)
 		if fmt.Sprint(get(tl, "tables")) != "[public.orders public.users]" {
 			t.Fatalf("tables: %v", tl)
 		}
-		root.must(422, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"nope"}})
+		root.must(422, "POST", "/api/addons/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"nope"}})
 		psql("DELETE FROM orders; UPDATE users SET name = 'changed'")
 		wait := func(id string) map[string]any {
 			t.Helper()
 			for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
-				v := root.must(200, "GET", "/api/dbs/"+pg+"/restore", nil).(map[string]any)
+				v := root.must(200, "GET", "/api/addons/"+pg+"/restore", nil).(map[string]any)
 				if v["id"] == id && (v["status"] == "succeeded" || v["status"] == "failed") {
 					return v
 				}
@@ -16437,7 +16437,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 				}
 			}
 		}
-		out := root.must(200, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"users"}})
+		out := root.must(200, "POST", "/api/addons/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"users"}})
 		as := fmt.Sprint(get(out, "tables", 0, "as"))
 		if !strings.HasPrefix(as, "public.users_restored_") {
 			t.Fatalf("rename: %v", out)
@@ -16452,12 +16452,12 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			t.Fatalf("the live table changed: %q", n)
 		}
 		// Under its own name: refused by the restore (it exists).
-		out = root.must(200, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"public.users"}, "target": "original"})
+		out = root.must(200, "POST", "/api/addons/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"public.users"}, "target": "original"})
 		if v := wait(fmt.Sprint(get(out, "restore_id"))); v["status"] != "failed" {
 			t.Fatalf("original over an existing table: %v", v)
 		}
 		// Replace: the rows come back, the live ones are backed up first.
-		out = root.must(200, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"users", "orders"}, "target": "original", "replace": true})
+		out = root.must(200, "POST", "/api/addons/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"users", "orders"}, "target": "original", "replace": true})
 		if get(out, "pre_restore_tag") != render.PreRestoreTag(pg) {
 			t.Fatalf("replace: %v", out)
 		}
@@ -16468,7 +16468,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			t.Fatalf("after replace: %q", n)
 		}
 		pre := false
-		for _, sn := range root.must(200, "GET", "/api/dbs/"+pg+"/backups", nil).([]any) {
+		for _, sn := range root.must(200, "GET", "/api/addons/"+pg+"/backups", nil).([]any) {
 			pre = pre || get(sn, "pre_restore") == true
 		}
 		if !pre {
@@ -17113,8 +17113,8 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		pg, rd := p+"--prod--pg", p+"--prod--rd"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+pg, nil)
-		defer root.call("DELETE", "/api/dbs/"+rd, nil)
+		defer root.call("DELETE", "/api/addons/"+pg, nil)
+		defer root.call("DELETE", "/api/addons/"+rd, nil)
 		spec := func(params map[string]any) map[string]any {
 			return map[string]any{"kind": "postgres", "memory_mb": 256, "params": params}
 		}
@@ -17125,21 +17125,21 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			{"work_mem": "8 MB"},
 			{"max_connections": 5},
 		} {
-			if code, out := root.call("PUT", "/api/dbs/"+pg, spec(bad)); code != 422 {
+			if code, out := root.call("PUT", "/api/addons/"+pg, spec(bad)); code != 422 {
 				t.Fatalf("%v: %d %v", bad, code, out)
 			}
 		}
 		withPool := spec(map[string]any{"max_connections": 50})
 		withPool["pooler"] = map[string]any{"pool_size": 40}
-		root.must(422, "PUT", "/api/dbs/"+pg, withPool)
-		root.must(422, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis", "params": map[string]any{"maxmemory": "10mb"}})
-		root.must(200, "PUT", "/api/dbs/"+pg, spec(map[string]any{"max_connections": 50, "Work_Mem": "8mb", "statement_timeout": "30s", "jit": false}))
-		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis", "memory_mb": 128, "params": map[string]any{"maxclients": 123, "notify_keyspace_events": "Ex"}})
-		if d := root.must(200, "GET", "/api/dbs/"+pg, nil); fmt.Sprint(get(d, "db", "params")) != "map[jit:off max_connections:50 statement_timeout:30s work_mem:8MB]" {
-			t.Fatalf("stored %v", get(d, "db", "params"))
+		root.must(422, "PUT", "/api/addons/"+pg, withPool)
+		root.must(422, "PUT", "/api/addons/"+rd, map[string]any{"kind": "redis", "params": map[string]any{"maxmemory": "10mb"}})
+		root.must(200, "PUT", "/api/addons/"+pg, spec(map[string]any{"max_connections": 50, "Work_Mem": "8mb", "statement_timeout": "30s", "jit": false}))
+		root.must(200, "PUT", "/api/addons/"+rd, map[string]any{"kind": "redis", "memory_mb": 128, "params": map[string]any{"maxclients": 123, "notify_keyspace_events": "Ex"}})
+		if d := root.must(200, "GET", "/api/addons/"+pg, nil); fmt.Sprint(get(d, "addon", "params")) != "map[jit:off max_connections:50 statement_timeout:30s work_mem:8MB]" {
+			t.Fatalf("stored %v", get(d, "addon", "params"))
 		}
-		waitHealthy(t, root, "dbs", pg, 0)
-		waitHealthy(t, root, "dbs", rd, 0)
+		waitHealthy(t, root, "addons", pg, 0)
+		waitHealthy(t, root, "addons", rd, 0)
 		current := func(v any, name string) any {
 			for _, r := range get(v, "params").([]any) {
 				if get(r, "name") == name {
@@ -17150,7 +17150,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		var v any
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
-			if v = root.must(200, "GET", "/api/dbs/"+pg+"/params", nil); get(v, "live_error") == nil || time.Now().After(deadline) {
+			if v = root.must(200, "GET", "/api/addons/"+pg+"/params", nil); get(v, "live_error") == nil || time.Now().After(deadline) {
 				break
 			}
 		}
@@ -17161,23 +17161,23 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			t.Fatalf("managed %s (insights' preload kept)", m)
 		}
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
-			if v = root.must(200, "GET", "/api/dbs/"+rd+"/params", nil); get(v, "live_error") == nil || time.Now().After(deadline) {
+			if v = root.must(200, "GET", "/api/addons/"+rd+"/params", nil); get(v, "live_error") == nil || time.Now().After(deadline) {
 				break
 			}
 		}
 		if current(v, "maxclients") != "123" || !strings.Contains(fmt.Sprint(current(v, "notify-keyspace-events")), "E") {
 			t.Fatalf("redis runs with %v", v)
 		}
-		root.must(404, "GET", "/api/db-params/clickhouse", nil)
-		if d := root.must(200, "GET", "/api/db-params/mysql", nil); !strings.Contains(fmt.Sprint(get(d, "managed")), "performance_schema") {
+		root.must(404, "GET", "/api/addon-params/clickhouse", nil)
+		if d := root.must(200, "GET", "/api/addon-params/mysql", nil); !strings.Contains(fmt.Sprint(get(d, "managed")), "performance_schema") {
 			t.Fatalf("mysql allow list %v", d)
 		}
 		// Export has them; a change in the file is planned with a restart note.
 		doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil)
-		if fmt.Sprint(get(doc, "environments", "prod", "databases", "pg", "params", "work_mem")) != "8MB" {
-			t.Fatalf("export %v", get(doc, "environments", "prod", "databases", "pg"))
+		if fmt.Sprint(get(doc, "environments", "prod", "addons", "pg", "params", "work_mem")) != "8MB" {
+			t.Fatalf("export %v", get(doc, "environments", "prod", "addons", "pg"))
 		}
-		get(doc, "environments", "prod", "databases", "pg", "params").(map[string]any)["work_mem"] = "16MB"
+		get(doc, "environments", "prod", "addons", "pg", "params").(map[string]any)["work_mem"] = "16MB"
 		pl := root.must(200, "POST", "/api/plan", doc)
 		if !strings.Contains(fmt.Sprint(pl), "params.work_mem") || !strings.Contains(fmt.Sprint(get(pl, "notes")), "restarts") {
 			t.Fatalf("plan %v", pl)
@@ -17423,11 +17423,11 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		defer root.call("DELETE", "/api/apps/"+id, nil)
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/addons/"+db, nil)
 		spec := map[string]any{"image": "busybox:1.37", "services": []any{
 			map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}}}}
 		root.must(200, "PUT", "/api/apps/"+id, spec)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis", "memory_mb": 64})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis", "memory_mb": 64})
 		root.must(404, "GET", "/api/apps/"+p+"--prod--nope/notes", nil)
 
 		n := root.must(200, "GET", "/api/apps/"+id+"/notes", nil)
@@ -17467,7 +17467,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		ro.must(403, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": "no"})
 
 		// Search finds the note's text, also for the viewer.
-		root.must(200, "PUT", "/api/dbs/"+db+"/notes", map[string]any{"text": "Cache only: **flush** freely."})
+		root.must(200, "PUT", "/api/addons/"+db+"/notes", map[string]any{"text": "Cache only: **flush** freely."})
 		found := func(c *itClient, q, typ, want string) bool {
 			for _, r := range get(c.must(200, "GET", "/api/search?q="+q, nil), "results").([]any) {
 				if get(r, "type") == typ && get(r, "id") == want {
@@ -17482,14 +17482,14 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 
 		// Export has them; a changed note is a "notes" change, applied.
 		doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil)
-		if get(doc, "environments", "prod", "apps", "web", "notes") != "Owners: the zebrafinch team (v13)." || get(doc, "environments", "prod", "databases", "cache", "notes") == nil {
+		if get(doc, "environments", "prod", "apps", "web", "notes") != "Owners: the zebrafinch team (v13)." || get(doc, "environments", "prod", "addons", "cache", "notes") == nil {
 			t.Fatalf("export %v", get(doc, "environments", "prod"))
 		}
 		if pl := root.must(200, "POST", "/api/plan", doc); strings.Contains(fmt.Sprint(get(pl, "changes")), "notes") {
 			t.Fatalf("exported file plans a notes change: %v", pl)
 		}
 		get(doc, "environments", "prod", "apps", "web").(map[string]any)["notes"] = "From the file."
-		get(doc, "environments", "prod", "databases", "cache").(map[string]any)["notes"] = ""
+		get(doc, "environments", "prod", "addons", "cache").(map[string]any)["notes"] = ""
 		pl := root.must(200, "POST", "/api/apply", doc)
 		if cs := fmt.Sprint(get(pl, "changes")); strings.Count(cs, "kind:notes") != 2 || strings.Contains(cs, "error") {
 			t.Fatalf("apply %v", pl)
@@ -17497,7 +17497,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if n := root.must(200, "GET", "/api/apps/"+id+"/notes", nil); get(n, "text") != "From the file." || get(n, "version") != float64(14) {
 			t.Fatalf("applied %v", n)
 		}
-		if n := root.must(200, "GET", "/api/dbs/"+db+"/notes", nil); get(n, "text") != "" || get(n, "kind") != "database" {
+		if n := root.must(200, "GET", "/api/addons/"+db+"/notes", nil); get(n, "text") != "" || get(n, "kind") != "database" {
 			t.Fatalf("cleared %v", n)
 		}
 
@@ -17632,16 +17632,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer func() {
 			for i := 0; i < 10; i++ {
-				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+				if code, _ := root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
 					break
 				}
 				time.Sleep(time.Second)
 			}
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "qdrant", "memory_mb": 256})
-		waitHealthy(t, root, "dbs", id, 0)
-		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "qdrant", "memory_mb": 256})
+		waitHealthy(t, root, "addons", id, 0)
+		cr := root.must(200, "GET", "/api/addons/"+id+"/credentials", nil)
 		key := fmt.Sprint(get(cr, "api_key"))
 		base := fmt.Sprint(get(cr, "url"))
 		if key == "" || base != "http://"+fmt.Sprint(get(cr, "address")) || !strings.HasPrefix(fmt.Sprint(get(cr, "grpc_url")), "http://") {
@@ -17694,7 +17694,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		// Insights: the collection with its points and alias, read by the
 		// control plane over HTTP.
 		retry("insights", func() error {
-			code, v := root.call("GET", "/api/dbs/"+id+"/insights", nil)
+			code, v := root.call("GET", "/api/addons/"+id+"/insights", nil)
 			if code != 200 {
 				return fmt.Errorf("HTTP %d %v", code, v)
 			}
@@ -17706,7 +17706,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			}
 			return fmt.Errorf("no collection docs with 3 points: %v", v)
 		})
-		root.must(422, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+		root.must(422, "POST", "/api/addons/"+id+"/insights/reset", nil)
 
 		// Backups: the rendered scripts in the curl image.
 		dump := t.TempDir()
@@ -17761,7 +17761,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			"protected": []any{map[string]any{"environment": "qa"}}})
 		defer func() {
 			for _, d := range []string{tgt, src, plain} {
-				root.call("DELETE", "/api/dbs/"+d+"?purge_data=true", nil)
+				root.call("DELETE", "/api/addons/"+d+"?purge_data=true", nil)
 			}
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
@@ -17770,43 +17770,43 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		tok := root.must(200, "POST", "/api/users/itrefdep/tokens", map[string]any{"name": "it"})
 		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
 
-		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"},
+		root.must(200, "PUT", "/api/addons/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"},
 			"masking": []any{map[string]any{"table": "users", "column": "email", "rule": "email"}}})
-		root.must(200, "PUT", "/api/dbs/"+plain, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+plain, map[string]any{"kind": "postgres", "memory_mb": 256})
 		db := func(rf map[string]any) map[string]any {
 			return map[string]any{"kind": "postgres", "memory_mb": 256, "refresh": rf}
 		}
-		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": tgt}))
-		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": "itother--production--db"}))
-		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": p + "--production--nope"}))
-		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": plain})) // no backups
-		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": src, "schedule": "*/5 * * * *"}))
-		root.must(422, "PUT", "/api/dbs/"+prot, db(map[string]any{"from": src})) // protected target
-		root.must(200, "PUT", "/api/dbs/"+tgt, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(422, "POST", "/api/dbs/"+tgt+"/refresh", nil) // none set
+		root.must(422, "PUT", "/api/addons/"+tgt, db(map[string]any{"from": tgt}))
+		root.must(422, "PUT", "/api/addons/"+tgt, db(map[string]any{"from": "itother--production--db"}))
+		root.must(422, "PUT", "/api/addons/"+tgt, db(map[string]any{"from": p + "--production--nope"}))
+		root.must(422, "PUT", "/api/addons/"+tgt, db(map[string]any{"from": plain})) // no backups
+		root.must(422, "PUT", "/api/addons/"+tgt, db(map[string]any{"from": src, "schedule": "*/5 * * * *"}))
+		root.must(422, "PUT", "/api/addons/"+prot, db(map[string]any{"from": src})) // protected target
+		root.must(200, "PUT", "/api/addons/"+tgt, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "POST", "/api/addons/"+tgt+"/refresh", nil) // none set
 		rf := map[string]any{"from": src, "mask": true, "stop_apps": true}
-		dep.must(403, "PUT", "/api/dbs/"+tgt, db(rf)) // the project's admin sets it
-		root.must(200, "PUT", "/api/dbs/"+tgt, db(rf))
-		dep.must(200, "PUT", "/api/dbs/"+tgt, db(rf)) // unchanged: a deployer's save keeps it
-		if d := root.must(200, "GET", "/api/dbs/"+tgt, nil); get(d, "db", "refresh", "from") != src || get(d, "db", "refresh", "mask") != true {
+		dep.must(403, "PUT", "/api/addons/"+tgt, db(rf)) // the project's admin sets it
+		root.must(200, "PUT", "/api/addons/"+tgt, db(rf))
+		dep.must(200, "PUT", "/api/addons/"+tgt, db(rf)) // unchanged: a deployer's save keeps it
+		if d := root.must(200, "GET", "/api/addons/"+tgt, nil); get(d, "addon", "refresh", "from") != src || get(d, "addon", "refresh", "mask") != true {
 			t.Fatalf("db: %v", d)
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+tgt+"/refresh", nil); get(v, "refresh", "stop_apps") != true || get(v, "running") != nil || fmt.Sprint(get(v, "runs")) != "[]" {
+		if v := root.must(200, "GET", "/api/addons/"+tgt+"/refresh", nil); get(v, "refresh", "stop_apps") != true || get(v, "running") != nil || fmt.Sprint(get(v, "runs")) != "[]" {
 			t.Fatalf("refresh: %v", v)
 		}
-		dep.must(403, "POST", "/api/dbs/"+tgt+"/refresh", nil)
+		dep.must(403, "POST", "/api/addons/"+tgt+"/refresh", nil)
 		started := time.Now().UTC().Add(-time.Second)
-		res := root.must(202, "POST", "/api/dbs/"+tgt+"/refresh", nil)
+		res := root.must(202, "POST", "/api/addons/"+tgt+"/refresh", nil)
 		id := fmt.Sprint(get(res, "running", "id"))
 		if get(res, "running", "status") != "waiting" || get(res, "running", "source") != src || get(res, "running", "by") != "root" {
 			t.Fatalf("started: %v", res)
 		}
-		root.must(409, "POST", "/api/dbs/"+tgt+"/refresh", nil)
+		root.must(409, "POST", "/api/addons/"+tgt+"/refresh", nil)
 
 		var run map[string]any
 		for deadline := time.Now().Add(5 * time.Minute); run == nil; time.Sleep(3 * time.Second) {
 			s.refreshOnce(time.Now().UTC())
-			v := root.must(200, "GET", "/api/dbs/"+tgt+"/refresh", nil)
+			v := root.must(200, "GET", "/api/addons/"+tgt+"/refresh", nil)
 			for _, r := range get(v, "runs").([]any) {
 				if r.(map[string]any)["id"] == id {
 					run = r.(map[string]any)
@@ -17832,19 +17832,19 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 
 		// A schedule starts from now: nothing in the past is caught up.
 		rf["schedule"] = "0 4 * * *"
-		root.must(200, "PUT", "/api/dbs/"+tgt, db(rf))
+		root.must(200, "PUT", "/api/addons/"+tgt, db(rf))
 		s.refreshOnce(time.Now().UTC())
 		m, err := s.store.GetRefresh(tgt)
 		if err != nil || m.Schedule != "0 4 * * *" || m.LastScheduled.IsZero() || m.Running != nil || len(m.Runs) != 1 {
 			t.Fatalf("schedule: %+v %v", m, err)
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+tgt+"/refresh", nil); get(v, "next") == nil {
+		if v := root.must(200, "GET", "/api/addons/"+tgt+"/refresh", nil); get(v, "next") == nil {
 			t.Fatalf("next: %v", v)
 		}
 		// Removing it is anyone's who may save; deleting the database
 		// drops the record.
-		dep.must(200, "PUT", "/api/dbs/"+tgt, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(204, "DELETE", "/api/dbs/"+tgt+"?purge_data=true", nil)
+		dep.must(200, "PUT", "/api/addons/"+tgt, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(204, "DELETE", "/api/addons/"+tgt+"?purge_data=true", nil)
 		if m, err := s.store.GetRefresh(tgt); err != nil || m.Index != 0 {
 			t.Fatalf("record left: %+v %v", m, err)
 		}
@@ -18464,7 +18464,7 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer func() {
 			s.dbTags, s.dbUpdateSameTag = nil, false
-			root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 			root.call("DELETE", "/api/projects/"+p, nil)
 		}()
 		var asked []string
@@ -18478,20 +18478,20 @@ envVarGroups:
 		db := func(u map[string]any) map[string]any {
 			return map[string]any{"kind": "redis", "memory_mb": 128, "updates": u}
 		}
-		root.must(422, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "sometimes"}))
-		root.must(422, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply"})) // no window
-		root.must(422, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply", "window": map[string]any{"cron": "0 3 * * 0", "duration": "5m"}}))
-		root.must(200, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "notify"}))
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "updates", "minor") != "notify" || get(d, "db", "version") != "7.4-alpine" {
+		root.must(422, "PUT", "/api/addons/"+id, db(map[string]any{"minor": "sometimes"}))
+		root.must(422, "PUT", "/api/addons/"+id, db(map[string]any{"minor": "apply"})) // no window
+		root.must(422, "PUT", "/api/addons/"+id, db(map[string]any{"minor": "apply", "window": map[string]any{"cron": "0 3 * * 0", "duration": "5m"}}))
+		root.must(200, "PUT", "/api/addons/"+id, db(map[string]any{"minor": "notify"}))
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); get(d, "addon", "updates", "minor") != "notify" || get(d, "addon", "version") != "7.4-alpine" {
 			t.Fatalf("db: %v", d)
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+id+"/update", nil); get(v, "mode") != "notify" || get(v, "checked") != nil || fmt.Sprint(get(v, "runs")) != "[]" || get(v, "series") != float64(1) {
+		if v := root.must(200, "GET", "/api/addons/"+id+"/update", nil); get(v, "mode") != "notify" || get(v, "checked") != nil || fmt.Sprint(get(v, "runs")) != "[]" || get(v, "series") != float64(1) {
 			t.Fatalf("before a check: %v", v)
 		}
 
 		started := time.Now().UTC().Add(-time.Second)
 		s.updatesOnce(ctx, time.Now().UTC())
-		v := root.must(200, "GET", "/api/dbs/"+id+"/update", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/update", nil)
 		if get(v, "available") != "7.6-alpine" || get(v, "checked") == nil || get(v, "found") == nil || get(v, "running") != nil {
 			t.Fatalf("after a check: %v", v)
 		}
@@ -18511,31 +18511,31 @@ envVarGroups:
 		// apply with a window that opens in three hours: nothing starts.
 		later := time.Now().UTC().Add(3 * time.Hour)
 		win := map[string]any{"cron": fmt.Sprintf("0 %d * * *", later.Hour()), "duration": "1h"}
-		root.must(200, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply", "window": win}))
+		root.must(200, "PUT", "/api/addons/"+id, db(map[string]any{"minor": "apply", "window": win}))
 		s.updatesOnce(ctx, time.Now().UTC())
-		v = root.must(200, "GET", "/api/dbs/"+id+"/update", nil)
+		v = root.must(200, "GET", "/api/addons/"+id+"/update", nil)
 		if get(v, "running") != nil || get(v, "window") != nil || get(v, "next_window") == nil || get(v, "mode") != "apply" {
 			t.Fatalf("outside the window: %v", v)
 		}
 
 		// Now, by hand: a tag of another major or form is refused; the
 		// update runs to the tag the database has (the test hook).
-		waitHealthy(t, root, "dbs", id, 0)
-		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "8.0-alpine"})
-		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.6"})
-		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.9-alpine"}) // no such tag
-		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.4-alpine"}) // not newer
+		waitHealthy(t, root, "addons", id, 0)
+		root.must(422, "POST", "/api/addons/"+id+"/update", map[string]any{"version": "8.0-alpine"})
+		root.must(422, "POST", "/api/addons/"+id+"/update", map[string]any{"version": "7.6"})
+		root.must(422, "POST", "/api/addons/"+id+"/update", map[string]any{"version": "7.9-alpine"}) // no such tag
+		root.must(422, "POST", "/api/addons/"+id+"/update", map[string]any{"version": "7.4-alpine"}) // not newer
 		s.dbUpdateSameTag = true
-		res := root.must(202, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.4-alpine"})
+		res := root.must(202, "POST", "/api/addons/"+id+"/update", map[string]any{"version": "7.4-alpine"})
 		runID := fmt.Sprint(get(res, "running", "id"))
 		if get(res, "running", "status") != "waiting" || get(res, "running", "from") != "7.4-alpine" || get(res, "running", "by") != "root" {
 			t.Fatalf("started: %v", res)
 		}
-		root.must(409, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.4-alpine"})
+		root.must(409, "POST", "/api/addons/"+id+"/update", map[string]any{"version": "7.4-alpine"})
 		var done map[string]any
 		for deadline := time.Now().Add(4 * time.Minute); done == nil; time.Sleep(2 * time.Second) {
 			s.updatesOnce(ctx, time.Now().UTC())
-			v = root.must(200, "GET", "/api/dbs/"+id+"/update", nil)
+			v = root.must(200, "GET", "/api/addons/"+id+"/update", nil)
 			for _, r := range get(v, "runs").([]any) {
 				if r.(map[string]any)["id"] == runID {
 					done = r.(map[string]any)
@@ -18548,7 +18548,7 @@ envVarGroups:
 		if done["status"] != "succeeded" || done["to"] != "7.4-alpine" || done["reverted"] != nil {
 			t.Fatalf("update: %v", done)
 		}
-		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "version") != "7.4-alpine" || get(d, "db", "updating") != nil {
+		if d := root.must(200, "GET", "/api/addons/"+id, nil); get(d, "addon", "version") != "7.4-alpine" || get(d, "addon", "updating") != nil {
 			t.Fatalf("db after the update: %v", d)
 		}
 		evs = s.updateEvents(started, nil)
@@ -18557,8 +18557,8 @@ envVarGroups:
 		}
 		root.must(200, "GET", "/api/events?type=db_updated", nil)
 		// A save keeps the setting; deleting the database drops the record.
-		root.must(200, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply", "window": win}))
-		root.must(204, "DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+id, db(map[string]any{"minor": "apply", "window": win}))
+		root.must(204, "DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		if m, err := s.store.GetDBUpdate(id); err != nil || m.Index != 0 {
 			t.Fatalf("record left: %+v %v", m, err)
 		}
@@ -18881,7 +18881,7 @@ envVarGroups:
 		host := "trash.it.localhost"
 		p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 7})
 		defer root.call("DELETE", "/api/projects/"+pr, nil)
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/addons/"+db, nil)
 		defer root.call("DELETE", "/api/apps/"+other, nil)
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		if get(p, "trash_days") != nil {
@@ -18889,13 +18889,13 @@ envVarGroups:
 		}
 		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 91})
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 3})
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
-		spec := map[string]any{"image": "busybox:1.37", "env": map[string]string{"FOO": "bar"}, "databases": []any{map[string]any{"db": db}},
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
+		spec := map[string]any{"image": "busybox:1.37", "env": map[string]string{"FOO": "bar"}, "addons": []any{map[string]any{"addon": db}},
 			"services": []any{map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "health_path": "/hostname", "domains": []string{host},
 				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}}}}
 		root.must(200, "PUT", "/api/apps/"+id, spec)
 		waitHealthy(t, root, "apps", id, 0)
-		root.must(409, "DELETE", "/api/dbs/"+db+"?purge=false", nil) // linked
+		root.must(409, "DELETE", "/api/addons/"+db+"?purge=false", nil) // linked
 
 		root.must(204, "DELETE", "/api/apps/"+id+"?purge=false", nil)
 		if _, _, err := nc.Jobs().Info(id, nil); err == nil {
@@ -18922,7 +18922,7 @@ envVarGroups:
 
 		// Its domain was free meanwhile: the restore refuses while taken.
 		taken := maps.Clone(spec)
-		delete(taken, "databases")
+		delete(taken, "addons")
 		root.must(200, "PUT", "/api/apps/"+other, taken)
 		root.must(409, "POST", "/api/projects/"+pr+"/trash/"+id+"/restore", nil)
 		root.must(204, "DELETE", "/api/apps/"+other, nil)
@@ -18938,12 +18938,12 @@ envVarGroups:
 
 		// Both to the trash; the app needs its database back first.
 		root.must(204, "DELETE", "/api/apps/"+id+"?purge=false", nil)
-		root.must(204, "DELETE", "/api/dbs/"+db+"?purge=false", nil)
-		root.must(404, "GET", "/api/dbs/"+db, nil)
+		root.must(204, "DELETE", "/api/addons/"+db+"?purge=false", nil)
+		root.must(404, "GET", "/api/addons/"+db, nil)
 		root.must(409, "POST", "/api/projects/"+pr+"/trash/"+id+"/restore", nil)
 		root.must(404, "POST", "/api/projects/itnope/trash/"+id+"/restore", nil)
 		root.must(200, "POST", "/api/projects/"+pr+"/trash/"+db+"/restore", nil)
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "kind") != "redis" {
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); get(d, "addon", "kind") != "redis" {
 			t.Fatalf("db %v", d)
 		}
 
@@ -18967,7 +18967,7 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 
 		// Purge by hand.
-		root.must(204, "DELETE", "/api/dbs/"+db+"?purge=false", nil)
+		root.must(204, "DELETE", "/api/addons/"+db+"?purge=false", nil)
 		root.must(204, "DELETE", "/api/projects/"+pr+"/trash/"+db+"?purge_data=true", nil)
 		root.must(404, "DELETE", "/api/projects/"+pr+"/trash/"+db, nil)
 		s.flushEvents()
@@ -18991,19 +18991,19 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		pg, my := p+"--prod--pg", p+"--prod--my"
-		defer root.call("DELETE", "/api/dbs/"+pg+"?purge=true&purge_data=true", nil)
-		defer root.call("DELETE", "/api/dbs/"+my+"?purge=true&purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mysql", "memory_mb": 512})
-		root.must(404, "GET", "/api/dbs/"+p+"--prod--nope/health", nil)
-		v := root.must(200, "GET", "/api/dbs/"+pg+"/health", nil)
+		defer root.call("DELETE", "/api/addons/"+pg+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+my+"?purge=true&purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mysql", "memory_mb": 512})
+		root.must(404, "GET", "/api/addons/"+p+"--prod--nope/health", nil)
+		v := root.must(200, "GET", "/api/addons/"+pg+"/health", nil)
 		if get(v, "measured") != nil || get(v, "thresholds", "db_connections", "threshold") != 80.0 || get(v, "every_seconds") != 60.0 {
 			t.Fatalf("before a measurement: %v", v)
 		}
-		waitHealthy(t, root, "dbs", pg, 0)
-		waitHealthy(t, root, "dbs", my, 0)
+		waitHealthy(t, root, "addons", pg, 0)
+		waitHealthy(t, root, "addons", my, 0)
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			if st, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+			if st, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -19023,7 +19023,7 @@ envVarGroups:
 		time.Sleep(4 * time.Second)
 		s.dbHealthOnce(context.Background(), time.Now().UTC())
 		for _, id := range []string{pg, my} {
-			v := root.must(200, "GET", "/api/dbs/"+id+"/health", nil)
+			v := root.must(200, "GET", "/api/addons/"+id+"/health", nil)
 			n, _ := get(v, "connections").(float64)
 			mx, _ := get(v, "max_connections").(float64)
 			secs, _ := get(v, "longest", "seconds").(float64)
@@ -19044,7 +19044,7 @@ envVarGroups:
 				t.Fatalf("no condition %s: %+v", k, conds)
 			}
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+pg+"/health", nil); get(v, "thresholds", "db_long_transaction", "rule") != "it-longtx" {
+		if v := root.must(200, "GET", "/api/addons/"+pg+"/health", nil); get(v, "thresholds", "db_long_transaction", "rule") != "it-longtx" {
 			t.Fatalf("thresholds %v", get(v, "thresholds"))
 		}
 		for range 2 {
@@ -19052,7 +19052,7 @@ envVarGroups:
 				t.Fatal(err)
 			}
 		}
-		root.must(204, "DELETE", "/api/dbs/"+pg+"?purge=true&purge_data=true", nil)
+		root.must(204, "DELETE", "/api/addons/"+pg+"?purge=true&purge_data=true", nil)
 		if h, err := s.store.GetDBHealth(pg); err != nil || h != nil {
 			t.Fatalf("record after delete: %+v %v", h, err)
 		}
@@ -19069,55 +19069,55 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{src, dst} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
-			root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
+			root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
 		}
 		for _, id := range []string{src, dst} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			if st, _ := root.call("POST", "/api/dbs/"+src+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+			if st, _ := root.call("POST", "/api/addons/"+src+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
 				break
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("the source does not answer")
 			}
 		}
-		root.must(200, "POST", "/api/dbs/"+src+"/query", map[string]any{"write": true,
+		root.must(200, "POST", "/api/addons/"+src+"/query", map[string]any{"write": true,
 			"sql": "CREATE TABLE items (id int PRIMARY KEY, name text); INSERT INTO items SELECT g, 'item ' || g FROM generate_series(1, 25) g; CREATE TABLE notes (body text); INSERT INTO notes VALUES ('a'), ('b')"})
-		creds := root.must(200, "GET", "/api/dbs/"+src+"/credentials", nil)
+		creds := root.must(200, "GET", "/api/addons/"+src+"/credentials", nil)
 		srcURL, pw := fmt.Sprint(get(creds, "url")), fmt.Sprint(get(creds, "password"))
 		if !strings.HasPrefix(srcURL, "postgres://") || pw == "" {
 			t.Fatalf("credentials: %v", creds)
 		}
 		// Bad URLs: refused, and the answer never quotes the password.
 		for _, u := range []string{"", "mysql://app:" + pw + "@h/db", srcURL + "?password=" + pw, strings.Replace(srcURL, "@", "@h;x", 1)} {
-			r := root.must(422, "POST", "/api/dbs/"+dst+"/import", map[string]any{"url": u})
+			r := root.must(422, "POST", "/api/addons/"+dst+"/import", map[string]any{"url": u})
 			if strings.Contains(fmt.Sprint(r), pw) {
 				t.Fatalf("%s: the password in %v", u, r)
 			}
 		}
-		if v := root.must(200, "GET", "/api/dbs/"+dst+"/import", nil); get(v, "supported") != true || get(v, "running") != nil || fmt.Sprint(get(v, "runs")) != "[]" {
+		if v := root.must(200, "GET", "/api/addons/"+dst+"/import", nil); get(v, "supported") != true || get(v, "running") != nil || fmt.Sprint(get(v, "runs")) != "[]" {
 			t.Fatalf("view: %v", v)
 		}
-		root.must(409, "DELETE", "/api/dbs/"+dst+"/import", nil)
+		root.must(409, "DELETE", "/api/addons/"+dst+"/import", nil)
 
 		started := time.Now().UTC().Add(-time.Second)
 		follow := func(u string) map[string]any {
 			t.Helper()
-			res := root.must(202, "POST", "/api/dbs/"+dst+"/import", map[string]any{"url": u})
+			res := root.must(202, "POST", "/api/addons/"+dst+"/import", map[string]any{"url": u})
 			id := fmt.Sprint(get(res, "running", "id"))
 			if src := fmt.Sprint(get(res, "running", "source")); !strings.Contains(src, ":***@") || strings.Contains(fmt.Sprint(res), pw) {
 				t.Fatalf("started: %v", res)
 			}
-			root.must(409, "POST", "/api/dbs/"+dst+"/import", map[string]any{"url": u})
+			root.must(409, "POST", "/api/addons/"+dst+"/import", map[string]any{"url": u})
 			// Only the job's variable holds the password.
 			if v, err := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.ImportJobID(dst))); err != nil || v["SRC_PASSWORD"] == "" || v["SRC_HOST"] == "" {
 				t.Fatalf("variable: %v %v", v, err)
 			}
 			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
 				s.importOnce(time.Now().UTC())
-				st, view := root.call("GET", "/api/dbs/"+dst+"/import", nil)
+				st, view := root.call("GET", "/api/addons/"+dst+"/import", nil)
 				if body, _ := json.Marshal(view); st != 200 || strings.Contains(string(body), pw) {
 					t.Fatalf("view %d (the password shown?): %s", st, body)
 				}
@@ -19160,7 +19160,7 @@ envVarGroups:
 			if counts["public.items"] != "25/25" || counts["public.notes"] != "2/2" {
 				t.Fatalf("tables: %v", run["tables"])
 			}
-			if r := root.must(200, "POST", "/api/dbs/"+dst+"/query", map[string]any{"sql": "SELECT count(*), max(name) FROM items"}); get(r, "rows", 0, 0) != "25" || get(r, "rows", 0, 1) != "item 9" {
+			if r := root.must(200, "POST", "/api/addons/"+dst+"/query", map[string]any{"sql": "SELECT count(*), max(name) FROM items"}); get(r, "rows", 0, 0) != "25" || get(r, "rows", 0, 1) != "item 9" {
 				t.Fatalf("loaded: %v", r)
 			}
 		} else {
@@ -19184,7 +19184,7 @@ envVarGroups:
 		}
 		root.must(200, "GET", "/api/events?type=db_imported,db_import_failed&project="+p, nil)
 		// Deleting the database drops the record.
-		root.must(204, "DELETE", "/api/dbs/"+dst+"?purge_data=true", nil)
+		root.must(204, "DELETE", "/api/addons/"+dst+"?purge_data=true", nil)
 		if m, err := s.store.GetImports(dst); err != nil || m.Index != 0 {
 			t.Fatalf("record left: %+v %v", m, err)
 		}
@@ -19226,7 +19226,7 @@ envVarGroups:
 		ifm := func(e any) map[string]string { return map[string]string{"If-Match": fmt.Sprint(e)} }
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+pr, nil)
-		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/addons/"+db, nil)
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 
 		// Project.
@@ -19259,15 +19259,15 @@ envVarGroups:
 		}
 
 		// Database: a stale If-Match changes nothing.
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
-		d0 := get(root.must(200, "GET", "/api/dbs/"+db, nil), "etag")
-		if code, _, out := hcall("PUT", "/api/dbs/"+db, map[string]any{"kind": "redis", "memory_mb": 96}, ifm(`"nope"`)); code != 412 {
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
+		d0 := get(root.must(200, "GET", "/api/addons/"+db, nil), "etag")
+		if code, _, out := hcall("PUT", "/api/addons/"+db, map[string]any{"kind": "redis", "memory_mb": 96}, ifm(`"nope"`)); code != 412 {
 			t.Fatalf("stale db PUT %d %v", code, out)
 		}
-		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "etag") != d0 || get(d, "db", "memory_mb") == 96.0 {
+		if d := root.must(200, "GET", "/api/addons/"+db, nil); get(d, "etag") != d0 || get(d, "addon", "memory_mb") == 96.0 {
 			t.Fatalf("db changed: %v", d)
 		}
-		if code, _, _ := hcall("DELETE", "/api/dbs/"+db+"?purge=true", nil, ifm(`"nope"`)); code != 412 {
+		if code, _, _ := hcall("DELETE", "/api/addons/"+db+"?purge=true", nil, ifm(`"nope"`)); code != 412 {
 			t.Fatalf("stale db DELETE %d", code)
 		}
 
@@ -19528,7 +19528,7 @@ envVarGroups:
 		id, db := pr+"--prod--worker", pr+"--prod--cache"
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 0})
 		defer root.call("DELETE", "/api/projects/"+pr, nil)
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil)
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		from := time.Now().Add(-time.Minute).Unix()
 		spec := func(image string, count int) map[string]any {
@@ -19542,7 +19542,7 @@ envVarGroups:
 		root.must(200, "PUT", "/api/apps/"+id, spec("busybox:1.37", 1)) // back to an earlier image
 		root.must(200, "POST", "/api/apps/"+id+"/pause", nil)
 		root.must(200, "POST", "/api/apps/"+id+"/resume", nil)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		s.flushEvents()
 
 		q := fmt.Sprintf("?from=%d&to=%d", from, time.Now().Add(time.Minute).Unix())
@@ -19581,11 +19581,11 @@ envVarGroups:
 		root.must(400, "GET", "/api/apps/"+id+"/markers?from=1&to=99999999", nil) // longer than 31 days
 		root.must(404, "GET", "/api/apps/"+pr+"--prod--nope/markers", nil)
 
-		d := root.must(200, "GET", "/api/dbs/"+db+"/markers"+q, nil)
+		d := root.must(200, "GET", "/api/addons/"+db+"/markers"+q, nil)
 		if get(d, "markers", 0, "kind") != "change" || get(d, "markers", 0, "by") == nil {
 			t.Fatalf("db markers %v", d)
 		}
-		root.must(404, "GET", "/api/dbs/"+pr+"--prod--nope/markers", nil)
+		root.must(404, "GET", "/api/addons/"+pr+"--prod--nope/markers", nil)
 	})
 
 	run("autoscale-metrics", func(t *testing.T) {
@@ -19597,15 +19597,15 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/itasm", map[string]any{"environments": []string{"prod"}})
 		db, id := "itasm--prod--q", "itasm--prod--w"
 		defer root.call("DELETE", "/api/projects/itasm", nil)
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge=true", nil)
+		defer root.call("DELETE", "/api/addons/"+db+"?purge=true", nil)
 		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		worker := func(metric map[string]any, links bool) map[string]any {
 			b := map[string]any{"image": "busybox:1.37",
 				"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"},
 					"autoscale": map[string]any{"min": 1, "max": 4, "metric": metric}}}}
 			if links {
-				b["databases"] = []any{map[string]any{"db": db}}
+				b["addons"] = []any{map[string]any{"addon": db}}
 			}
 			return b
 		}
@@ -19625,7 +19625,7 @@ envVarGroups:
 		if !strings.Contains(string(pol), `"metric"`) || !strings.Contains(string(pol), `flotila_autoscale_queue_depth{flotila_app=\"`+id+`\",flotila_service=\"worker\"}`) {
 			t.Fatalf("policy %s", pol)
 		}
-		waitHealthy(t, root, "dbs", db, 0)
+		waitHealthy(t, root, "addons", db, 0)
 		d, err := s.store.GetDB(db)
 		if err != nil {
 			t.Fatal(err)
@@ -21323,16 +21323,16 @@ envVarGroups:
 		id := p + "--prod--events"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		if out := root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redpanda", "memory_mb": 256}); !strings.Contains(fmt.Sprint(out), "at least 512") {
+		if out := root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redpanda", "memory_mb": 256}); !strings.Contains(fmt.Sprint(out), "at least 512") {
 			t.Fatalf("small memory: %v", out)
 		}
-		if out := root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redpanda", "backup": map[string]any{"schedule": "0 3 * * *"}}); !strings.Contains(fmt.Sprint(out), "not available for redpanda") {
+		if out := root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redpanda", "backup": map[string]any{"schedule": "0 3 * * *"}}); !strings.Contains(fmt.Sprint(out), "not available for redpanda") {
 			t.Fatalf("backup: %v", out)
 		}
-		root.must(404, "GET", "/api/dbs/"+id, nil)
+		root.must(404, "GET", "/api/addons/"+id, nil)
 		pl := root.must(200, "POST", "/api/plan", map[string]any{"project": p, "environments": map[string]any{"prod": map[string]any{
-			"databases": map[string]any{"events": map[string]any{"kind": "redpanda"}},
-			"apps": map[string]any{"orders": map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": "events"}},
+			"addons": map[string]any{"events": map[string]any{"kind": "redpanda"}},
+			"apps": map[string]any{"orders": map[string]any{"image": "busybox:1.37", "addons": []any{map[string]any{"addon": "events"}},
 				"services": []any{map[string]any{"name": "worker", "command": []string{"sleep", "3600"}}}}},
 		}}})
 		got := map[string]string{}
@@ -21352,15 +21352,15 @@ envVarGroups:
 
 		defer func() {
 			for i := 0; i < 10; i++ {
-				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+				if code, _ := root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
 					break
 				}
 				time.Sleep(time.Second)
 			}
 		}()
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redpanda", "memory_mb": 1024})
-		waitHealthy(t, root, "dbs", id, 0)
-		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redpanda", "memory_mb": 1024})
+		waitHealthy(t, root, "addons", id, 0)
+		cr := root.must(200, "GET", "/api/addons/"+id+"/credentials", nil)
 		if get(cr, "user") != "app" || get(cr, "sasl_mechanism") != "SCRAM-SHA-256" || get(cr, "brokers") != get(cr, "address") || fmt.Sprint(get(cr, "password")) == "" {
 			t.Fatalf("credentials %v", cr)
 		}
@@ -21375,17 +21375,17 @@ envVarGroups:
 		if out, _ := groupExecErr(nc, id, "db", "redpanda", "sh", "-c", `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9644/v1/brokers`); out != "401" && out != "403" {
 			t.Fatalf("Admin API without credentials: %q", out)
 		}
-		v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		v := root.must(200, "GET", "/api/addons/"+id+"/insights", nil)
 		if get(v, "kind") != "redpanda" || get(v, "data", "topics", 0, "name") != "orders" || get(v, "data", "topics", 0, "partitions") != 2.0 ||
 			get(v, "data", "topics", 0, "messages") != 1.0 || get(v, "data", "groups", 0, "name") != "billing" {
 			t.Fatalf("insights %v", v)
 		}
-		root.must(422, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+		root.must(422, "POST", "/api/addons/"+id+"/insights/reset", nil)
 
 		// The link: brokers at the address Consul publishes, the
 		// credentials next to it.
 		oid := p + "--prod--orders"
-		root.must(200, "PUT", "/api/apps/"+oid, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": id}},
+		root.must(200, "PUT", "/api/apps/"+oid, map[string]any{"image": "busybox:1.37", "addons": []any{map[string]any{"addon": id}},
 			"services": []any{map[string]any{"name": "worker", "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		defer root.call("DELETE", "/api/apps/"+oid, nil)
 		env := groupExec(t, nc, oid, "worker", app.MainTask, "env")
@@ -21615,8 +21615,8 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		dbBody := map[string]any{"kind": "postgres", "backup": map[string]any{"schedule": "0 3 * * *"}}
-		out := root.must(200, "PUT", "/api/dbs/"+id, dbBody)
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge=true", nil)
+		out := root.must(200, "PUT", "/api/addons/"+id, dbBody)
+		defer root.call("DELETE", "/api/addons/"+id+"?purge=true", nil)
 		if !strings.Contains(fmt.Sprint(get(out, "warnings")), "no backup repository is configured") {
 			t.Fatalf("no warning: %v", out)
 		}
@@ -21652,7 +21652,7 @@ envVarGroups:
 		if again, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs"); !maps.Equal(again, stored) {
 			t.Fatal("a PUT without secrets changed them")
 		}
-		if out := root.must(200, "PUT", "/api/dbs/"+id, dbBody); get(out, "warnings") != nil {
+		if out := root.must(200, "PUT", "/api/addons/"+id, dbBody); get(out, "warnings") != nil {
 			t.Fatalf("warning with a repository: %v", out)
 		}
 		if get(root.must(200, "GET", "/api/system", nil), "backup_repository") != true {
@@ -22005,12 +22005,12 @@ envVarGroups:
 			t.Fatalf("app in the list: %v", sum)
 		}
 		want := map[string]bool{}
-		for _, l := range get(one, "app", "databases").([]any) {
-			want[fmt.Sprint(get(l, "db"))] = true
+		for _, l := range get(one, "app", "addons").([]any) {
+			want[fmt.Sprint(get(l, "addon"))] = true
 		}
 		got := map[string]bool{}
-		for _, l := range get(sum, "databases").([]any) {
-			got[fmt.Sprint(get(l, "db"))] = true
+		for _, l := range get(sum, "addons").([]any) {
+			got[fmt.Sprint(get(l, "addon"))] = true
 		}
 		if !want[cache] || fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("links in the list %v, in the record %v", got, want)
@@ -22023,13 +22023,13 @@ envVarGroups:
 					a = x.(map[string]any)
 				}
 			}
-			for _, d := range root.must(200, "GET", "/api/dbs", nil).([]any) {
+			for _, d := range root.must(200, "GET", "/api/addons", nil).([]any) {
 				if get(d, "id") == cache {
 					db = d.(map[string]any)
 				}
 			}
 			job, _, err := s.nomad.Jobs().Info(appID, nil)
-			single := root.must(200, "GET", "/api/dbs/"+cache, nil)
+			single := root.must(200, "GET", "/api/addons/"+cache, nil)
 			if err == nil && get(a, "status") == *job.Status && db != nil && get(db, "status") == get(single, "summary", "status") &&
 				get(db, "node") == get(single, "summary", "node") && get(db, "running") == get(single, "summary", "running") {
 				break
@@ -22115,9 +22115,9 @@ envVarGroups:
 		if code != 422 || !strings.Contains(fmt.Sprint(out), "pools: service web: runs in node pool gpu") {
 			t.Fatalf("another pool: %d %v", code, out)
 		}
-		root.must(200, "PUT", "/api/apps/"+id, svc(nil))                                                                                                        // default
-		root.must(200, "PUT", "/api/apps/"+id, svc(map[string]any{"pool": p, "prefer": true}))                                                                  // its own, falling back to default
-		code, out = root.call("PUT", "/api/dbs/"+p+"--prod--main", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu", "prefer": true}}) // prefer: the pool has no node here
+		root.must(200, "PUT", "/api/apps/"+id, svc(nil))                                                                                                           // default
+		root.must(200, "PUT", "/api/apps/"+id, svc(map[string]any{"pool": p, "prefer": true}))                                                                     // its own, falling back to default
+		code, out = root.call("PUT", "/api/addons/"+p+"--prod--main", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu", "prefer": true}}) // prefer: the pool has no node here
 		if code != 422 || !strings.Contains(fmt.Sprint(out), "pools: runs in node pool gpu") {
 			t.Fatalf("db in another pool: %d %v", code, out)
 		}
@@ -22552,10 +22552,10 @@ envVarGroups:
 		db, id := p+"--prod--cache", p+"--prod--web"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+db+"?purge=true&purge_data=true", nil)
 		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
-		spec := map[string]any{"image": "traefik/whoami:v1.10", "databases": []any{map[string]any{"db": db}},
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "addons": []any{map[string]any{"addon": db}},
 			"services": []any{map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32}}}
 		root.must(200, "PUT", "/api/apps/"+id, spec)
 		tasks := func() []string {
@@ -22572,7 +22572,7 @@ envVarGroups:
 		if got := tasks(); len(got) != 2 || got[0] != render.DependsTask {
 			t.Fatalf("first deploy with a starting database: %v", got)
 		}
-		waitHealthy(t, root, "dbs", db, 0)
+		waitHealthy(t, root, "addons", db, 0)
 		waitHealthy(t, root, "apps", id, 0)
 		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
 		if got := tasks(); len(got) != 1 {
@@ -23640,19 +23640,19 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		pg, ms := p+"--prod--pg", p+"--prod--search"
-		defer root.call("DELETE", "/api/dbs/"+pg+"?purge=true&purge_data=true", nil)
-		defer root.call("DELETE", "/api/dbs/"+ms+"?purge=true&purge_data=true", nil)
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 5, "keep_weekly": 2}})
-		root.must(200, "PUT", "/api/dbs/"+ms, map[string]any{"kind": "meilisearch", "memory_mb": 256})
-		root.must(404, "GET", "/api/dbs/"+p+"--prod--nope/backups/status", nil)
-		v := root.must(200, "GET", "/api/dbs/"+pg+"/backups/status", nil)
+		defer root.call("DELETE", "/api/addons/"+pg+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+ms+"?purge=true&purge_data=true", nil)
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 5, "keep_weekly": 2}})
+		root.must(200, "PUT", "/api/addons/"+ms, map[string]any{"kind": "meilisearch", "memory_mb": 256})
+		root.must(404, "GET", "/api/addons/"+p+"--prod--nope/backups/status", nil)
+		v := root.must(200, "GET", "/api/addons/"+pg+"/backups/status", nil)
 		if get(v, "supported") != true || get(v, "schedule") != "0 3 * * *" || get(v, "retention", "daily") != 5.0 || get(v, "retention", "weekly") != 2.0 || get(v, "last") != nil || get(v, "stale") != nil {
 			t.Fatalf("status %v", v)
 		}
 		if next, err := time.Parse(time.RFC3339, fmt.Sprint(get(v, "next"))); err != nil || next.Hour() != 3 || time.Until(next) > 25*time.Hour {
 			t.Fatalf("next %v", get(v, "next"))
 		}
-		v = root.must(200, "GET", "/api/dbs/"+ms+"/backups/status", nil)
+		v = root.must(200, "GET", "/api/addons/"+ms+"/backups/status", nil)
 		if get(v, "supported") != false || get(v, "schedule") != nil {
 			t.Fatalf("meilisearch %v", v)
 		}
@@ -23933,7 +23933,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				t.Fatalf("check: %v", c)
 			}
 		}
-		for _, id := range []string{"state", "instances", "deploy", "health", "edge", "databases", "env", "alerts", "changes"} {
+		for _, id := range []string{"state", "instances", "deploy", "health", "edge", "addons", "env", "alerts", "changes"} {
 			if check(rep, id) == nil {
 				t.Fatalf("no %s check: %v", id, rep)
 			}
@@ -23941,8 +23941,8 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if st := get(check(rep, "instances"), "status"); (st != "ok" && st != "warn") || get(check(rep, "env"), "status") != "ok" || get(rep, "logs_hidden") == true {
 			t.Fatalf("running app: %v", rep)
 		}
-		if st := get(check(rep, "databases"), "status"); st == "fail" {
-			t.Fatalf("linked database: %v", check(rep, "databases"))
+		if st := get(check(rep, "addons"), "status"); st == "fail" {
+			t.Fatalf("linked database: %v", check(rep, "addons"))
 		}
 
 		big := proj + "--staging--diagbig"
@@ -23960,7 +23960,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		if get(rep, "status") != "fail" || get(check(rep, "instances"), "status") != "fail" || !strings.Contains(fmt.Sprint(get(check(rep, "deploy"), "finding")), "memory exhausted") {
 			t.Fatalf("unplaceable app: %v", rep)
 		}
-		if check(rep, "edge") != nil || check(rep, "traffic") != nil || check(rep, "databases") != nil {
+		if check(rep, "edge") != nil || check(rep, "traffic") != nil || check(rep, "addons") != nil {
 			t.Fatalf("checks that do not apply are left out: %v", rep)
 		}
 
@@ -26038,10 +26038,10 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		id, db := pr+"--prod--web", pr+"--prod--cache"
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+pr, nil)
-		defer root.call("DELETE", "/api/dbs/"+db+"?purge=true&purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+db+"?purge=true&purge_data=true", nil)
 		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
 		defer root.call("POST", "/api/projects/"+pr+"/unarchive", nil)
-		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
 			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 20, "memory_mb": 24, "command": []string{"sleep", "3600"}}},
 			"cron":     []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "command": []string{"true"}}}})
@@ -26066,7 +26066,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			time.Sleep(time.Second)
 		}
 		pv := root.must(200, "GET", "/api/projects/"+pr+"/archive", nil)
-		if get(pv, "archived") != nil || len(get(pv, "preview", "apps").([]any)) != 1 || len(get(pv, "preview", "databases").([]any)) != 1 || get(pv, "preview", "cron_suspended") != 1.0 {
+		if get(pv, "archived") != nil || len(get(pv, "preview", "apps").([]any)) != 1 || len(get(pv, "preview", "addons").([]any)) != 1 || get(pv, "preview", "cron_suspended") != 1.0 {
 			t.Fatalf("preview: %v", pv)
 		}
 		out := root.must(202, "POST", "/api/projects/"+pr+"/archive", map[string]any{"reason": "integration"})
@@ -26351,12 +26351,12 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
-		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"anomaly": map[string]any{"shrink_percent": 100}}})
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"max_pinned": 4, "anomaly": map[string]any{"shrink_percent": 40}}})
-		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "anomaly": map[string]any{"slow_factor": 1}}})
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "anomaly": map[string]any{"failures": 5}}})
-		v := root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil)
+		root.must(422, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "anomaly": map[string]any{"slow_factor": 1}}})
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "anomaly": map[string]any{"failures": 5}}})
+		v := root.must(200, "GET", "/api/addons/"+id+"/backups/stats", nil)
 		if get(v, "thresholds", "shrink_percent") != 40.0 || get(v, "thresholds", "failures") != 5.0 || get(v, "thresholds", "slow_factor") != 3.0 || fmt.Sprint(get(v, "runs")) != "[]" {
 			t.Fatalf("stats before: %v", v)
 		}
@@ -26368,13 +26368,13 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("the backup prints no summary: %s", args)
 		}
 		if repo != "" {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
-		root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+		root.must(200, "POST", "/api/addons/"+id+"/backups", nil)
 		var run map[string]any
 		for deadline := time.Now().Add(6 * time.Minute); run == nil; time.Sleep(3 * time.Second) {
 			s.backupStatsOnce(time.Now().UTC()) // the loops do not run here
-			if runs, _ := get(root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil), "runs").([]any); len(runs) > 0 {
+			if runs, _ := get(root.must(200, "GET", "/api/addons/"+id+"/backups/stats", nil), "runs").([]any); len(runs) > 0 {
 				run, _ = runs[0].(map[string]any)
 			} else if time.Now().After(deadline) {
 				t.Fatal("no backup run recorded")
@@ -26400,7 +26400,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}); err != nil {
 			t.Fatal(err)
 		}
-		v = root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil)
+		v = root.must(200, "GET", "/api/addons/"+id+"/backups/stats", nil)
 		if get(v, "findings", 0, "kind") != "shrink" || !strings.Contains(fmt.Sprint(get(v, "findings", 0, "message")), "80% smaller") {
 			t.Fatalf("findings: %v", get(v, "findings"))
 		}
@@ -26410,12 +26410,12 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		// A restore explains the drop: the runs before it are no baseline.
 		s.resetBackupStats(id, "restore")
-		v = root.must(200, "GET", "/api/dbs/"+id+"/backups/stats", nil)
+		v = root.must(200, "GET", "/api/addons/"+id+"/backups/stats", nil)
 		if fmt.Sprint(get(v, "findings")) != "[]" || get(v, "reset_reason") != "restore" {
 			t.Fatalf("after a restore: %v", v)
 		}
 		// The database's removal takes its record along.
-		root.must(204, "DELETE", "/api/dbs/"+id+"?purge=true&purge_data=true", nil)
+		root.must(204, "DELETE", "/api/addons/"+id+"?purge=true&purge_data=true", nil)
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(500 * time.Millisecond) { // stale reads
 			st, err := s.store.BackupStatsOf(id)
 			if err == nil && len(st.Runs) == 0 {
@@ -26528,7 +26528,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 	// #828: a delete's dry run says what depends on it and deletes nothing.
 	run("delete impact", func(t *testing.T) {
 		root.t = t
-		out := root.must(200, "DELETE", "/api/dbs/"+cache+"?dry_run=true", nil)
+		out := root.must(200, "DELETE", "/api/addons/"+cache+"?dry_run=true", nil)
 		if get(out, "dry_run") != true || !strings.Contains(fmt.Sprint(get(out, "refused")), appID) || !strings.Contains(fmt.Sprint(get(out, "dependents")), appID) {
 			t.Fatalf("db: %v", out)
 		}
@@ -26769,23 +26769,23 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 	run("saved queries", func(t *testing.T) {
 		// Saved console queries (#835): typed parameters bound as
 		// literals, shared and own lists, the built-in library, run
-		// through POST /api/dbs/{id}/query with "saved".
+		// through POST /api/addons/{id}/query with "saved".
 		root.t = t
 		const p = "itsq"
 		pg, my := p+"--prod--pg", p+"--prod--my"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
 		defer root.call("DELETE", "/api/projects/"+p, nil)
 		for _, id := range []string{pg, my} {
-			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			defer root.call("DELETE", "/api/addons/"+id+"?purge_data=true", nil)
 		}
-		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
-		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/addons/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
 		for _, id := range []string{pg, my} {
-			waitHealthy(t, root, "dbs", id, 0)
+			waitHealthy(t, root, "addons", id, 0)
 		}
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
-			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			st, _ := root.call("POST", "/api/addons/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/addons/"+my+"/query", map[string]any{"sql": "SELECT 1"})
 			if st == 200 && st2 == 200 {
 				break
 			}
@@ -26793,13 +26793,13 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 				t.Fatalf("databases do not answer: %d %d", st, st2)
 			}
 		}
-		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"write": true,
+		root.must(200, "POST", "/api/addons/"+pg+"/query", map[string]any{"write": true,
 			"sql": "CREATE TABLE people (id int, name text); INSERT INTO people VALUES (1, 'ana'), (2, 'o''brien'), (3, 'bo')"})
 		// Undeclared parameters and bad defaults are refused.
-		root.must(422, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "x", "sql": "SELECT :a"})
-		root.must(422, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "x", "sql": "SELECT :a",
+		root.must(422, "POST", "/api/addons/"+pg+"/queries", map[string]any{"name": "x", "sql": "SELECT :a"})
+		root.must(422, "POST", "/api/addons/"+pg+"/queries", map[string]any{"name": "x", "sql": "SELECT :a",
 			"params": []map[string]any{{"name": "a", "type": "int", "default": "one"}}})
-		q := root.must(200, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "People", "shared": true, "scope": "kind",
+		q := root.must(200, "POST", "/api/addons/"+pg+"/queries", map[string]any{"name": "People", "shared": true, "scope": "kind",
 			"sql":    "SELECT id, name FROM people WHERE id >= :min AND name <> :skip ORDER BY id",
 			"params": []map[string]any{{"name": "min", "type": "int", "default": "1"}, {"name": "skip", "type": "string", "default": "none"}}})
 		qid, _ := get(q, "id").(string)
@@ -26808,7 +26808,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		var list any
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Second) {
-			list = root.must(200, "GET", "/api/dbs/"+pg+"/queries", nil)
+			list = root.must(200, "GET", "/api/addons/"+pg+"/queries", nil)
 			if strings.Contains(fmt.Sprint(list), qid) || time.Now().After(deadline) {
 				break
 			}
@@ -26818,7 +26818,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		run := func(code int, id string, body map[string]any) any {
 			t.Helper()
-			return root.must(code, "POST", "/api/dbs/"+id+"/query", body)
+			return root.must(code, "POST", "/api/addons/"+id+"/query", body)
 		}
 		if r := run(200, pg, map[string]any{"saved": qid, "params": map[string]any{"min": 2}}); fmt.Sprint(get(r, "rows")) != "[[2 o'brien] [3 bo]]" {
 			t.Fatalf("run: %v", r)
@@ -26838,13 +26838,13 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("largest tables: %v", r)
 		}
 		run(200, pg, map[string]any{"saved": "builtin-index-usage"})
-		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"write": true, "sql": "CREATE TABLE people (id int, name text); INSERT INTO people VALUES (1, 'ana')"})
+		root.must(200, "POST", "/api/addons/"+my+"/query", map[string]any{"write": true, "sql": "CREATE TABLE people (id int, name text); INSERT INTO people VALUES (1, 'ana')"})
 		if r := run(200, my, map[string]any{"saved": "builtin-largest-tables"}); !strings.Contains(fmt.Sprint(get(r, "rows")), "people") {
 			t.Fatalf("mariadb largest tables: %v", r)
 		}
 		run(200, my, map[string]any{"saved": "builtin-replication-status"})
 		// A saved query of mariadb binds its string as a literal too.
-		mq := root.must(200, "POST", "/api/dbs/"+my+"/queries", map[string]any{"name": "By name", "sql": "SELECT id FROM people WHERE name = :n",
+		mq := root.must(200, "POST", "/api/addons/"+my+"/queries", map[string]any{"name": "By name", "sql": "SELECT id FROM people WHERE name = :n",
 			"params": []map[string]any{{"name": "n", "type": "string"}}})
 		if r := run(200, my, map[string]any{"saved": get(mq, "id"), "params": map[string]any{"n": `x\' OR 1=1 -- `}}); len(get(r, "rows").([]any)) != 0 {
 			t.Fatalf("mariadb injection: %v", r)
@@ -26854,12 +26854,12 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 		run(422, pg, map[string]any{"saved": qid, "explain": "plan"})
 		// The read-only flag holds: a saved read-only query cannot write.
-		w := root.must(200, "POST", "/api/dbs/"+pg+"/queries", map[string]any{"name": "Wipe", "sql": "DELETE FROM people"})
+		w := root.must(200, "POST", "/api/addons/"+pg+"/queries", map[string]any{"name": "Wipe", "sql": "DELETE FROM people"})
 		run(422, pg, map[string]any{"saved": get(w, "id")})
-		root.must(204, "DELETE", "/api/dbs/"+pg+"/queries/"+get(w, "id").(string), nil)
-		root.must(422, "DELETE", "/api/dbs/"+pg+"/queries/builtin-largest-tables", nil)
-		root.must(204, "DELETE", "/api/dbs/"+pg+"/queries/"+qid, nil)
-		root.must(404, "DELETE", "/api/dbs/"+pg+"/queries/"+qid, nil)
+		root.must(204, "DELETE", "/api/addons/"+pg+"/queries/"+get(w, "id").(string), nil)
+		root.must(422, "DELETE", "/api/addons/"+pg+"/queries/builtin-largest-tables", nil)
+		root.must(204, "DELETE", "/api/addons/"+pg+"/queries/"+qid, nil)
+		root.must(404, "DELETE", "/api/addons/"+pg+"/queries/"+qid, nil)
 		if r := run(200, pg, map[string]any{"sql": "SELECT count(*) FROM people"}); get(r, "rows", 0, 0) != "3" {
 			t.Fatalf("rows changed: %v", r)
 		}
@@ -27590,23 +27590,23 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		root.must(200, "PUT", "/api/projects/itidx", map[string]any{"environments": []string{"prod"}})
 		id := "itidx--prod--pg"
 		defer root.call("DELETE", "/api/projects/itidx", nil)
-		defer root.call("DELETE", "/api/dbs/"+id, nil)
-		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
-		waitHealthy(t, root, "dbs", id, 0)
+		defer root.call("DELETE", "/api/addons/"+id, nil)
+		root.must(200, "PUT", "/api/addons/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		waitHealthy(t, root, "addons", id, 0)
 		psql := func(sql string) (string, error) {
 			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
 		}
 		if _, err := psql("CREATE TABLE orders (id int PRIMARY KEY, customer_id int, status text); INSERT INTO orders SELECT g, g % 1000, CASE WHEN g % 2 = 0 THEN 'paid' ELSE 'open' END FROM generate_series(1, 20000) g; ANALYZE orders"); err != nil {
 			t.Fatal(err)
 		}
-		root.must(404, "GET", "/api/dbs/itidx--prod--nope/insights/indexes/advice", nil)
+		root.must(404, "GET", "/api/addons/itidx--prod--nope/insights/indexes/advice", nil)
 		advice := func(want bool) map[string]any {
 			var v map[string]any
 			for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(2 * time.Second) {
 				for range 3 {
 					psql("SELECT * FROM orders WHERE customer_id = 7 AND status = 'paid'")
 				}
-				v = root.must(200, "GET", "/api/dbs/"+id+"/insights/indexes/advice", nil).(map[string]any)
+				v = root.must(200, "GET", "/api/addons/"+id+"/insights/indexes/advice", nil).(map[string]any)
 				found := false
 				for _, s := range v["suggestions"].([]any) {
 					found = found || strings.Contains(fmt.Sprint(get(s, "statement")), "ON public.orders (customer_id, status)")
@@ -27624,7 +27624,7 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("advice %v", v)
 		}
 		// Create (#897): the server builds the statement from the names.
-		create := "/api/dbs/" + id + "/insights/indexes/advice/create"
+		create := "/api/addons/" + id + "/insights/indexes/advice/create"
 		if e := root.must(422, "POST", create, map[string]any{"schema": "public", "table": "orders", "columns": []string{"nope"}}); !strings.Contains(fmt.Sprint(e), "nope") {
 			t.Fatalf("missing column: %v", e)
 		}
@@ -27823,11 +27823,11 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 
 	run("delete", func(t *testing.T) {
 		root.t = t
-		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
+		root.must(409, "DELETE", "/api/addons/"+cache, nil) // still linked
 		root.must(204, "DELETE", "/api/apps/"+appID, nil)
 		var err error
 		for i := 0; i < 10; i++ { // reads may lag the delete for a moment
-			code, out := root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+			code, out := root.call("DELETE", "/api/addons/"+cache+"?purge_data=true", nil)
 			if code == 204 {
 				err = nil
 				break

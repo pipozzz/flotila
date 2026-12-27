@@ -38,8 +38,8 @@ echo "==> old cluster"
 NODES=1 ./up.sh >/dev/null
 until_ok 600 "flotila API" api_up
 api PUT /api/projects/shop '{"environments":["prod"]}' >/dev/null
-api PUT /api/dbs/shop--prod--main '{"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}' >/dev/null
-api PUT /api/apps/shop--prod--web '{"image":"traefik/whoami:v1.10","env":{"SECRET_KEY":"s3cr3t-value"},"databases":[{"db":"shop--prod--main","env":"DATABASE_URL"}],"services":[{"name":"web","port":80,"count":1,"cpu":100,"memory_mb":32,"domains":["web.bs.localhost"],"basic_auth":[{"user":"ops","password":"correct horse"}]}]}' >/dev/null
+api PUT /api/addons/shop--prod--main '{"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}' >/dev/null
+api PUT /api/apps/shop--prod--web '{"image":"traefik/whoami:v1.10","env":{"SECRET_KEY":"s3cr3t-value"},"addons":[{"addon":"shop--prod--main","env":"DATABASE_URL"}],"services":[{"name":"web","port":80,"count":1,"cpu":100,"memory_mb":32,"domains":["web.bs.localhost"],"basic_auth":[{"user":"ops","password":"correct horse"}]}]}' >/dev/null
 until_ok 600 "database" db_up
 psql "create table orders(id int, item text); insert into orders values (1,'boat'),(2,'oar')" >/dev/null
 nomad job periodic force -namespace flotila-system flotila-backup-shop--prod--main >/dev/null
@@ -65,12 +65,12 @@ echo "==> new cluster from the backups (bootstrap.sh --restore latest)"
 RESTORE=latest NODES=$NODES BS1_ARGS="--snapshot-key /root/flotila/test/bootstrap/.state/dr-snapshot-key.txt" ./up.sh |
   grep -E '==>|Restored|bootstrap:|warning' || true
 until_ok 600 "flotila API" api_up
-id=$(api GET /api/dbs/shop--prod--main/backups | jq -r '.[0].id')
-api PUT /api/dbs/shop--prod--main "$(api GET /api/dbs/shop--prod--main | jq -c '.db | {kind, version, backup}')" >/dev/null
+id=$(api GET /api/addons/shop--prod--main/backups | jq -r '.[0].id')
+api PUT /api/addons/shop--prod--main "$(api GET /api/addons/shop--prod--main | jq -c '.addon | {kind, version, backup}')" >/dev/null
 until_ok 600 "database" db_up
-start_restore() { api POST /api/dbs/shop--prod--main/restore "{\"snapshot\":\"$id\"}" | grep -q restore_id; }
+start_restore() { api POST /api/addons/shop--prod--main/restore "{\"snapshot\":\"$id\"}" | grep -q restore_id; }
 until_ok 300 "restore accepted (database healthy)" start_restore
-restored() { [ "$(api GET /api/dbs/shop--prod--main/restore | jq -r .status)" = succeeded ]; }
+restored() { [ "$(api GET /api/addons/shop--prod--main/restore | jq -r .status)" = succeeded ]; }
 until_ok 600 "database restore" restored
 echo "==> recovered in $(($(date +%s) - start)) s"
 

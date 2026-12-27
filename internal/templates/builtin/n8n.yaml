@@ -8,7 +8,7 @@ params:
   - {name: version, title: Version, description: "Tag of the n8nio/n8n image", default: latest}
   - {name: timezone, title: Time zone, description: "For schedules, e.g. Europe/Bratislava", default: UTC}
   - {name: encryption_key, title: Encryption key, description: "Encrypts stored credentials; generated if empty", secret: true}
-databases:
+addons:
   "${name}-db":
     kind: postgres
     backup: {schedule: "0 3 * * *"}
@@ -24,8 +24,8 @@ apps:
       N8N_PROXY_HOPS: "1"
       WEBHOOK_URL: "https://${domain}/"
       GENERIC_TIMEZONE: "${timezone}"
-    databases:
-      - db: "${name}-db"
+    addons:
+      - addon: "${name}-db"
         env_parts:
           host: DB_POSTGRESDB_HOST
           port: DB_POSTGRESDB_PORT

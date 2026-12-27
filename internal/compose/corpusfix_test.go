@@ -45,13 +45,13 @@ services:
   e: {image: pgvector/pgvector:pg11}
 `)
 	for name, want := range map[string][2]any{"a": {"vector", "16"}, "b": {"vector", "14"}, "c": {"timescaledb", "15"}, "d": {"postgis", "17"}, "e": {"vector", nil}} {
-		if k := get(t, env, "databases", name, "kind"); k != "postgres" {
+		if k := get(t, env, "addons", name, "kind"); k != "postgres" {
 			t.Errorf("%s: kind %v", name, k)
 		}
-		if x := get(t, env, "databases", name, "extensions", 0); x != want[0] {
+		if x := get(t, env, "addons", name, "extensions", 0); x != want[0] {
 			t.Errorf("%s: extension %v, want %v", name, x, want[0])
 		}
-		if v := get(t, env, "databases", name, "version"); v != want[1] {
+		if v := get(t, env, "addons", name, "version"); v != want[1] {
 			t.Errorf("%s: version %v, want %v", name, v, want[1])
 		}
 	}
@@ -70,7 +70,7 @@ func TestCorpusThirdPartyDBImage(t *testing.T) {
   supa: {image: supabase/postgres:17.6.1.136, volumes: ["data:/var/lib/postgresql/data"]}
   other: {image: example/postgres:16}
 `)
-	if x := get(t, env, "databases", "db", "extensions", 0); x != "vector" {
+	if x := get(t, env, "addons", "db", "extensions", 0); x != "vector" {
 		t.Errorf("immich: extension %v", x)
 	}
 	if v := get(t, env, "apps", "server", "env", "DB_VECTOR_EXTENSION"); v != "pgvector" {
@@ -135,7 +135,7 @@ services:
     depends_on: [database]
     environment: {DATABASE_URL: "sqlite:///data/app.db"}
 `)
-	if e := get(t, env, "apps", "app", "databases", 0, "env"); e != "DATABASE_2_URL" {
+	if e := get(t, env, "apps", "app", "addons", 0, "env"); e != "DATABASE_2_URL" {
 		t.Errorf("link env %v", e)
 	}
 	if v := get(t, env, "apps", "app", "env", "DATABASE_URL"); v != "sqlite:///data/app.db" {
@@ -170,15 +170,15 @@ services:
 		}
 	}
 	links := map[string]string{}
-	for _, l := range app["databases"].([]any) {
+	for _, l := range app["addons"].([]any) {
 		m := l.(map[string]any)
 		e, _ := m["env"].(string)
-		links[e] = m["db"].(string)
+		links[e] = m["addon"].(string)
 	}
 	if links["DATABASE_URL"] != "pg" || links["DATABASE_READ_URL"] != "pg" || links[""] != "cache" { // REDIS_URL: the default
 		t.Errorf("links %v", links)
 	}
-	if get(t, env, "apps", "nodeps", "env", "REDIS_URL") != "${REDIS_URL}" || get(t, env, "apps", "nodeps", "databases") != nil {
+	if get(t, env, "apps", "nodeps", "env", "REDIS_URL") != "${REDIS_URL}" || get(t, env, "apps", "nodeps", "addons") != nil {
 		t.Errorf("an app without depends_on keeps its variable: %v", get(t, env, "apps", "nodeps"))
 	}
 	if !hasWarning(warnings, "app: REDIS_URL (left to the host) became the link to cache") {
@@ -194,7 +194,7 @@ services:
     image: x
     environment: {DATABASE_URL: "postgres://u:p@${HOST}/x"}
 `)
-	if get(t, env, "apps", "app", "databases") != nil {
+	if get(t, env, "apps", "app", "addons") != nil {
 		t.Errorf("linked with two candidates: %v", get(t, env, "apps", "app"))
 	}
 }
@@ -220,13 +220,13 @@ services:
     image: temporal
     environment: {DB: postgres12, DB_CONN_MAX_IDLE_TIME: 1s, DISABLE_DB_MIGRATIONS: "true", APP_DB_NAME: mine, DB_HOST: db}
 `)
-	if p := get(t, env, "apps", "kong", "databases", 0, "env_parts", "database"); p != "KONG_PG_DATABASE" {
+	if p := get(t, env, "apps", "kong", "addons", 0, "env_parts", "database"); p != "KONG_PG_DATABASE" {
 		t.Errorf("kong database part %v", p)
 	}
 	if v := get(t, env, "apps", "kong", "env", "KONG_DATABASE"); v != "off" {
 		t.Errorf("KONG_DATABASE %v", v)
 	}
-	if p := get(t, env, "apps", "temporal", "databases", 0, "env_parts", "database"); p != "APP_DB_NAME" {
+	if p := get(t, env, "apps", "temporal", "addons", 0, "env_parts", "database"); p != "APP_DB_NAME" {
 		t.Errorf("temporal database part %v", p)
 	}
 	for _, k := range []string{"DB", "DB_CONN_MAX_IDLE_TIME", "DISABLE_DB_MIGRATIONS"} {
@@ -256,10 +256,10 @@ services:
       PG_HOST: pg
       PG_USERNAME: same
 `)
-	links := get(t, env, "apps", "app", "databases").([]any)
+	links := get(t, env, "apps", "app", "addons").([]any)
 	var pw any
 	for _, l := range links {
-		if l.(map[string]any)["db"] == "redis" {
+		if l.(map[string]any)["addon"] == "redis" {
 			pw = get(t, l, "env_parts", "password")
 		}
 	}

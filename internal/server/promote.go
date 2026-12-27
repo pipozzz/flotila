@@ -79,7 +79,7 @@ type envCompare struct {
 	From      string         `json:"from"`
 	To        string         `json:"to"`
 	Apps      []appCompare   `json:"apps"`
-	Databases []dbCompare    `json:"databases"`
+	Databases []dbCompare    `json:"addons"`
 	Summary   map[string]int `json:"summary"` // apps by status
 }
 
@@ -97,11 +97,11 @@ func compareSpec(a *app.App) map[string]string {
 			b["source_hash"] = src
 		}
 	}
-	if links, ok := m["databases"].([]any); ok {
+	if links, ok := m["addons"].([]any); ok {
 		for _, l := range links {
 			if lm, ok := l.(map[string]any); ok {
-				if id, ok := lm["db"].(string); ok {
-					_, _, lm["db"] = splitID(id)
+				if id, ok := lm["addon"].(string); ok {
+					_, _, lm["addon"] = splitID(id)
 				}
 			}
 		}
