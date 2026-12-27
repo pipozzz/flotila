@@ -740,7 +740,7 @@
             {#if p.previews?.data?.some((d) => d.mode && d.mode !== 'empty')}
               <div class="flex items-start gap-3 pt-6">
                 <Toggle id="env-data" bind:checked={envData} label="Fill databases like previews" />
-                <label for="env-data" class="text-[12.5px] text-muted">Fill the databases like previews do ({p.previews.data.filter((d) => d.mode && d.mode !== 'empty').map((d) => `${d.db}: ${d.mode}`).join(', ')}).</label>
+                <label for="env-data" class="text-[12.5px] text-muted">Fill the databases like previews do ({p.previews.data.filter((d) => d.mode && d.mode !== 'empty').map((d) => `${d.addon}: ${d.mode}`).join(', ')}).</label>
               </div>
             {/if}
           </div>

@@ -174,7 +174,7 @@
                 {@const cp = pct(r.cpu, r.cpu_reserved)}
                 {@const mp = pct(r.memory_mb, r.memory_reserved_mb)}
                 <tr class="border-t border-line">
-                  <td class="max-w-0 truncate py-1 pr-2" title="{r.environment}/{r.name}{r.service ? ' · ' + r.service : ''}"><span class="mono">{r.environment}/{r.name}</span><span class="text-faint">{r.kind === 'app' ? ` · ${r.service}` : ` · ${r.db_kind}`}</span></td>
+                  <td class="max-w-0 truncate py-1 pr-2" title="{r.environment}/{r.name}{r.service ? ' · ' + r.service : ''}"><span class="mono">{r.environment}/{r.name}</span><span class="text-faint">{r.kind === 'app' ? ` · ${r.service}` : ` · ${r.addon_kind}`}</span></td>
                   <td class="pr-2 {r.running < r.desired ? 'text-warn' : ''}">{r.running}/{r.desired}{#if r.running < r.desired}<span class="sr-only"> (fewer than desired)</span>{/if}</td>
                   <td class="pr-2">{cp == null ? '—' : cp + '%'}</td>
                   <td>{mp == null ? '—' : mp + '%'}</td>
