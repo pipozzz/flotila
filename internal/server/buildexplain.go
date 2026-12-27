@@ -284,7 +284,7 @@ func classifyBuild(lines []string, ts *api.TaskState, clientStatus string) build
 			ev := ts.Events[i]
 			if ev.Type == api.TaskDriverFailure || ev.Type == api.TaskSetupFailure || ev.Type == "Failed Validation" {
 				e.Kind = "start"
-				e.Summary = "the build could not start on its node: " + truncate(firstLine(orDefault(ev.DriverError, orDefault(ev.SetupError, ev.DisplayMessage))), 200)
+				e.Summary = "the build could not start on its node: " + truncate(errorText(orDefault(ev.DriverError, orDefault(ev.SetupError, ev.DisplayMessage))), 300)
 				e.Hint = "the build runs the moby/buildkit image on a node of the cluster: check that the node can pull it and runs Docker, then build again"
 				e.Docs = buildDocs + "when-a-build-fails"
 				return e

@@ -62,10 +62,16 @@ var (
 
 func ptr[T any](v T) *T { return &v }
 
-// literal escapes Nomad's interpolation in a user's command, so shell syntax
-// like "${VAR:-default}" reaches the container as written. Every variable
-// Nomad would interpolate is in the task's environment anyway.
-func literal(s string) string { return strings.ReplaceAll(s, "${", "$${") }
+// literal escapes a string of a task's driver config, which Nomad reads as
+// an HCL template: shell syntax like "${VAR:-default}" and "%{http_code}"
+// reaches the container as written (unescaped, the task fails to parse).
+// Every variable Nomad would interpolate is in the task's environment
+// anyway.
+func literal(s string) string { return strings.ReplaceAll(literalEnv(s), "%{", "%%{") }
+
+// literalEnv is literal for a value of the task's env, where Nomad
+// interpolates only "${".
+func literalEnv(s string) string { return strings.ReplaceAll(s, "${", "$${") }
 
 // ResolvedEnvKey is the item of LinkPath(app, service) that holds the
 // app's resolved env as JSON (app.ResolvedEnv); not an env name, so it
@@ -803,7 +809,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{script}).
+		SetConfig("args", []string{literal(script)}).
 		SetConfig("security_opt", []string{"seccomp=unconfined", "apparmor=unconfined"})
 	if o.HostNetwork {
 		task.SetConfig("network_mode", "host")

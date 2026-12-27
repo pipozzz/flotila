@@ -1520,7 +1520,7 @@ GET    /api/apps/{id}/deployment the job version and its latest deployment
 GET    /api/addons/{id}/deployment  the same for a database
 GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
                                  failed or is stuck: {"version","status","kind":
-                                 "placement|image_pull|oom|crash|depends_on|health_check|deadline|verify|verify_alert"
+                                 "placement|config|image_pull|oom|crash|depends_on|health_check|deadline|verify|verify_alert"
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
                                  "service","task" (a sidecar, init or post_stop task that
                                  failed),"reason","hint","logs"}

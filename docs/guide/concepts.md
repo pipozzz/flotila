@@ -675,6 +675,7 @@ placement and task events and picks the most specific cause:
 | Kind | What it means | Hint |
 |------|---------------|------|
 | No room (`placement`) | no node can take an instance: memory, CPU or disk exhausted, a constraint or node pool, the volume's node, missing or busy [GPUs](#gpus-and-ephemeral-disk) (the devices asked for are named) | the resources asked for, the placement to check, the GPU device plugin |
+| Settings (`config`) | Nomad refuses the task before it starts | the service's command, entrypoint and container options |
 | Image (`image_pull`) | the image cannot be pulled | registry credentials, the name and tag, or the node's network |
 | Out of memory (`oom`) | an instance was killed for using more memory than reserved (or than its `memory_max_mb`) | raise the memory (with `memory_max_mb`: the limit) |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |

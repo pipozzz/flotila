@@ -77,6 +77,11 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 			if task.Driver != "docker" {
 				t.Errorf("%s: driver %s (only docker)", where, task.Driver)
 			}
+			for k, v := range task.Config {
+				if bad := badTemplate(v); bad != "" {
+					t.Errorf("%s: %s: Nomad cannot parse %q (literal() is missing)", where, k, bad)
+				}
+			}
 			for _, k := range hostKeys {
 				v, ok := task.Config[k]
 				if !ok {
@@ -115,6 +120,32 @@ func checkHostAccess(t reporter, name string, job *api.Job, allow hostAllow) {
 			}
 		}
 	}
+}
+
+// nomadRef is an interpolation Nomad resolves itself.
+var nomadRef = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_.-]*\}`)
+
+// badTemplate is the first place in a driver option that Nomad, which reads
+// every string there as an HCL template, would refuse or eat: the task then
+// fails with "failed to parse config" before it starts.
+func badTemplate(v any) string {
+	switch v := v.(type) {
+	case string:
+		s := strings.NewReplacer("$${", "", "%%{", "").Replace(v)
+		for i := range s {
+			rest := s[i:]
+			if strings.HasPrefix(rest, "%{") || strings.HasPrefix(rest, "${") && !nomadRef.MatchString(rest) {
+				return rest[:min(len(rest), 40)]
+			}
+		}
+	case []string:
+		for _, e := range v {
+			if bad := badTemplate(e); bad != "" {
+				return bad
+			}
+		}
+	}
+	return ""
 }
 
 // tmpfsOnly: every mount is a tmpfs mount without a source.

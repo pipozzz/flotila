@@ -106,7 +106,8 @@ type dbMember struct {
 	Status  string `json:"status"` // the allocation's: running, pending, ...
 	// Replicas: streaming from the primary, and how far behind the replay
 	// is (postgres: bytes of WAL received but not applied, seconds since
-	// the last applied transaction, which grows while the primary is idle;
+	// the last applied transaction, 0 when it is streaming and has applied
+	// all it received;
 	// mysql, mariadb: replicating, and the seconds behind it reports).
 	Streaming  bool    `json:"streaming,omitempty"`
 	LagBytes   int64   `json:"lag_bytes,omitempty"`
@@ -118,7 +119,9 @@ type dbMember struct {
 const memberQuery = `SELECT CASE WHEN pg_is_in_recovery() THEN 'replica' ELSE 'primary' END
  || '|' || COALESCE((SELECT status = 'streaming' FROM pg_stat_wal_receiver LIMIT 1), false)
  || '|' || COALESCE(pg_wal_lsn_diff(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()), 0)::bigint
- || '|' || COALESCE(EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp()), 0)::numeric(12,1)`
+ || '|' || CASE WHEN NOT pg_is_in_recovery() THEN 0
+ WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming') THEN 0
+ ELSE COALESCE(EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp()), 0) END::numeric(12,1)`
 
 // dbMembers reports each member, asking the running ones with psql.
 func (s *Server) dbMembers(ctx context.Context, d *app.Database) []dbMember {
