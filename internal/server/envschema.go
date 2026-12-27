@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -91,4 +92,12 @@ func (s *Server) checkEnvSchema(a, old *app.App) ([]string, error) {
 		warn = append(warn, p.String())
 	}
 	return warn, nil
+}
+
+// schemaChanged: the env schema differs ({} and none are the same).
+func schemaChanged(a, b map[string]*app.EnvSchemaKey) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return false
+	}
+	return !reflect.DeepEqual(a, b)
 }

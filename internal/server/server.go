@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -1221,7 +1220,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			wasSchema = old.EnvSchema
 		}
 		// env_schema too: its checks say things about the values (envschema.go).
-		changed := !maps.Equal(a.Env, was) || !maps.Equal(app.FlatEnv(nil, a.ServiceEnv()), wasSvc) || !reflect.DeepEqual(a.EnvSchema, wasSchema)
+		// An empty schema ({}, Terraform) is no schema.
+		changed := !maps.Equal(a.Env, was) || !maps.Equal(app.FlatEnv(nil, a.ServiceEnv()), wasSvc) || schemaChanged(a.EnvSchema, wasSchema)
 		if changed && id.can(scopeEnv) {
 			id.used(scopeEnv) // token usage (tokenusage.go)
 		} else if changed {

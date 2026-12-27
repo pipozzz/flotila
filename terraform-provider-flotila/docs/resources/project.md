@@ -66,6 +66,7 @@ resource "flotila_project" "shop" {
 - `archived` (Boolean) Archive the project: every app is paused (cron suspended), databases stop after a final backup (volumes and backups stay) and the project turns read-only until it is unarchived; false unarchives it (databases first, then the apps the archive paused). While it stays archived the other attributes are not written (the project is read-only). Omitted leaves it as it is. Needs the admin role in the project.
 - `backup_anomaly` (Attributes) Thresholds of the backup_anomaly alert for the project's databases and apps (a database's backup.anomaly_* win): a backup much smaller or slower than the median of the 7 before it, or failing several times in a row. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--backup_anomaly))
 - `budget` (Attributes) Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--budget))
+- `costs` (Attributes) Cost settings (docs: Costs, Cost anomalies). Omitted keeps what the project has; {} removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--costs))
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
 - `idle_days` (Number) Window of the idle app report: apps without requests, deploys and CPU use for this many days are idle, sent as app_idle and listed in the digest (0-90, default 14; 0: no app_idle events or digest section). Omitted keeps what the project has. Setting it needs the admin role in the project.
@@ -118,6 +119,23 @@ Optional:
 - `environments` (Map of Number) Budget per environment, e.g. { production = 300 }.
 - `monthly` (Number) Budget for the whole project.
 - `thresholds` (List of Number) Percent of a budget that alert, default [80, 100].
+
+
+<a id="nestedatt--costs"></a>
+### Nested Schema for `costs`
+
+Optional:
+
+- `anomalies` (Attributes) Cost anomaly detection: the last 24 hours of the project, an app or a database costing several times the median day of the 14 before (cost_anomaly alert). (see [below for nested schema](#nestedatt--costs--anomalies))
+
+<a id="nestedatt--costs--anomalies"></a>
+### Nested Schema for `costs.anomalies`
+
+Optional:
+
+- `enabled` (Boolean) Detect anomalies (default true).
+- `min_daily` (Number) The least daily increase a finding needs, in the pricing currency (default 1).
+
 
 
 <a id="nestedatt--freezes"></a>
