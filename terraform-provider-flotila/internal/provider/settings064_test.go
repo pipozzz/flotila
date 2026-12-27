@@ -31,6 +31,14 @@ func TestCacheState(t *testing.T) {
 	}
 	// Off and empty is not stored: the block stays.
 	off := &cacheModel{Enabled: types.BoolValue(false), TTL: types.StringNull(), Exclude: types.ListNull(types.StringType)}
+	offBlank := &cacheModel{Enabled: types.BoolValue(false), TTL: types.StringNull(), Exclude: tfStrs("")}
+	if cacheState(ctx, nil, offBlank) != offBlank {
+		t.Fatal("off with a blank exclude")
+	}
+	dup := &cacheModel{Enabled: types.BoolValue(true), TTL: types.StringNull(), Exclude: tfStrs("/a", " /a")}
+	if got := cacheState(ctx, &apiCache{Enabled: true, Exclude: []string{"/a", "/a"}}, dup); !got.Exclude.Equal(dup.Exclude) {
+		t.Fatalf("repeats %+v", got)
+	}
 	if cacheState(ctx, nil, off) != off || cacheState(ctx, nil, prior) != nil || cacheState(ctx, nil, nil) != nil {
 		t.Fatal("nil cache")
 	}
@@ -48,6 +56,15 @@ func TestGeoState(t *testing.T) {
 	}
 	if geoState(ctx, nil, prior) != nil {
 		t.Fatal("removed geo kept")
+	}
+	// Blank or empty lists are not stored: the block stays as configured.
+	blank := &geoModel{Allow: tfStrs(" "), Deny: types.ListNull(types.StringType)}
+	if geoState(ctx, nil, blank) != blank {
+		t.Fatal("blank geo")
+	}
+	mixed := &geoModel{Allow: tfStrs("de"), Deny: tfStrs("")}
+	if got := geoState(ctx, &apiGeo{Allow: []string{"DE"}}, mixed); !got.Deny.Equal(mixed.Deny) || !got.Allow.Equal(mixed.Allow) {
+		t.Fatalf("mixed %+v", got)
 	}
 }
 

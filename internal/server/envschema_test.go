@@ -94,3 +94,16 @@ func TestEnvSchemaCanon(t *testing.T) {
 		t.Fatal("no diff")
 	}
 }
+
+// {} (Terraform) and no schema are the same: a token without the env
+// scope may send it.
+func TestEnvSchemaChanged(t *testing.T) {
+	empty := map[string]*app.EnvSchemaKey{}
+	one := map[string]*app.EnvSchemaKey{"A": {Required: true}}
+	if schemaChanged(empty, nil) || schemaChanged(nil, empty) || schemaChanged(one, map[string]*app.EnvSchemaKey{"A": {Required: true}}) {
+		t.Fatal("unchanged reported")
+	}
+	if !schemaChanged(one, nil) || !schemaChanged(empty, one) {
+		t.Fatal("change missed")
+	}
+}

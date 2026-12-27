@@ -47,6 +47,17 @@ func cacheBody(ctx context.Context, c *cacheModel) map[string]any {
 	return m
 }
 
+// trimmed is a list's entries trimmed, blanks dropped (as the API does).
+func trimmed(ctx context.Context, l types.List) []string {
+	var out []string
+	for _, v := range strList(ctx, l) {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // cacheTTL parses a ttl like the API (a "d" suffix for days).
 func cacheTTL(s string) (time.Duration, error) {
 	s = strings.TrimSpace(s)
@@ -65,7 +76,7 @@ func cacheState(ctx context.Context, a *apiCache, prior *cacheModel) *cacheModel
 		prior = &cacheModel{Enabled: types.BoolNull(), TTL: types.StringNull(), Exclude: types.ListNull(types.StringType)}
 	}
 	if a == nil {
-		if !prior.Enabled.IsNull() && !prior.Enabled.ValueBool() && strings.TrimSpace(prior.TTL.ValueString()) == "" && len(strList(ctx, prior.Exclude)) == 0 {
+		if !prior.Enabled.IsNull() && !prior.Enabled.ValueBool() && strings.TrimSpace(prior.TTL.ValueString()) == "" && len(trimmed(ctx, prior.Exclude)) == 0 {
 			return prior
 		}
 		return nil
@@ -79,8 +90,17 @@ func cacheState(ctx context.Context, a *apiCache, prior *cacheModel) *cacheModel
 	return &cacheModel{
 		Enabled: types.BoolValue(a.Enabled),
 		TTL:     ttl,
-		Exclude: sameNormalized(ctx, a.Exclude, prior.Exclude, func(s string) string { return s }),
+		Exclude: samePaths(ctx, a.Exclude, prior.Exclude),
 	}
+}
+
+// samePaths keeps the configured exclude list when the API's is it
+// trimmed (repeats kept, like the API).
+func samePaths(ctx context.Context, api []string, prior types.List) types.List {
+	if !prior.IsNull() && !prior.IsUnknown() && slices.Equal(trimmed(ctx, prior), api) {
+		return prior
+	}
+	return listOf(api, prior)
 }
 
 // geoModel: countries a web service serves or refuses at the edge.
@@ -118,13 +138,13 @@ func geoBody(ctx context.Context, g *geoModel) map[string]any {
 // form (upper case, sorted, no repeats).
 func geoCodes(ctx context.Context, api []string, prior types.List) types.List {
 	var n []string
-	for _, c := range strList(ctx, prior) {
-		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" && !slices.Contains(n, c) {
+	for _, c := range trimmed(ctx, prior) {
+		if c = strings.ToUpper(c); !slices.Contains(n, c) {
 			n = append(n, c)
 		}
 	}
 	slices.Sort(n)
-	if len(n) > 0 && slices.Equal(n, api) {
+	if !prior.IsNull() && !prior.IsUnknown() && slices.Equal(n, api) {
 		return prior
 	}
 	return listOf(api, prior)
@@ -134,7 +154,7 @@ func geoCodes(ctx context.Context, api []string, prior types.List) types.List {
 // empty lists, which the API does not store.
 func geoState(ctx context.Context, a *apiGeo, prior *geoModel) *geoModel {
 	if a == nil {
-		if prior != nil && len(strList(ctx, prior.Allow)) == 0 && len(strList(ctx, prior.Deny)) == 0 {
+		if prior != nil && len(trimmed(ctx, prior.Allow)) == 0 && len(trimmed(ctx, prior.Deny)) == 0 {
 			return prior
 		}
 		return nil

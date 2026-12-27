@@ -634,8 +634,8 @@ the stored one (`{}` clears it); an API token changes it only with the
 The app page's Environment variables card lists missing and invalid keys
 with their descriptions, the app form edits the schema (Environment
 variables → Env schema), `flotila.yaml` export, plan and apply and
-Terraform's `flotila_app` carry `env_schema`; a plan shows the problems as the change's policy
-warnings.
+Terraform's `flotila_app` carry `env_schema`; a plan shows the problems
+as the change's policy warnings.
 
 ## Sealed values
 
