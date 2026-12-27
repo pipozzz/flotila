@@ -13,6 +13,23 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-27
+
+Fixes only. Upgrade if you run ClickHouse or Qdrant: their backups could not
+be restored.
+
+### Breaking / action needed
+
+- Qdrant: a restore before this release was reported as succeeded and restored
+  nothing. If you relied on one, run it again. The backups themselves are
+  complete, for ClickHouse too: nothing has to be backed up again.
+
+### Fixed
+
+- Restoring a ClickHouse backup failed before it started, and restoring a
+  Qdrant backup did nothing. Restore drills and filling another database from
+  a backup had the same problem (#938).
+
 ## [0.70.0] - 2026-12-27
 
 ### Breaking / action needed

@@ -24,7 +24,9 @@ var dumpDir = map[string]bool{"clickhouse": true, "s3": true, "qdrant": true}
 // fetchBackup puts a database backup from the snapshot under /alloc/data.
 func fetchBackup(snapshot, kind string) string {
 	if dumpDir[kind] {
-		return fmt.Sprintf(`restic restore %[1]s:/alloc/data/%[2]s --target /alloc/data/%[2]s && echo "fetched $(find /alloc/data/%[2]s -type f | wc -l) files"`, snapshot, DumpFile[kind])
+		// restic makes the target readable to root only; the tool's image
+		// (curl's) runs as another user.
+		return fmt.Sprintf(`restic restore %[1]s:/alloc/data/%[2]s --target /alloc/data/%[2]s && chmod -R a+rX /alloc/data/%[2]s && echo "fetched $(find /alloc/data/%[2]s -type f | wc -l) files"`, snapshot, DumpFile[kind])
 	}
 	return fetchDump(snapshot, DumpFile[kind])
 }
@@ -123,7 +125,7 @@ func shTask(image, what, script string) *api.Task {
 	t := api.NewTask("restore", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{"set -e; echo \"flotila: restoring " + what + "\"; " + script + "; echo 'flotila: restore finished'"})
+		SetConfig("args", []string{literal("set -e; echo \"flotila: restoring " + what + "\"; " + script + "; echo 'flotila: restore finished'")})
 	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
 	return t
 }
