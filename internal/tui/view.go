@@ -114,7 +114,7 @@ func (m *Model) message() []string {
 	text, mark, style := m.note.text, "·", cyan.Styled
 	switch {
 	case m.ask != nil:
-		text, mark, style = m.ask.String(), "?", yellow.Styled
+		text, mark, style = m.ask.text, "?", yellow.Styled
 	case text == "":
 		return nil
 	case m.note.kind == noteOK:
@@ -122,7 +122,14 @@ func (m *Model) message() []string {
 	case m.note.kind == noteErr:
 		mark, style = "✗", red.Styled
 	}
-	out := wrap(text, m.w-4, noteMax)
+	limit := noteMax
+	if m.ask != nil && m.ask.input {
+		limit--
+	}
+	out := wrap(text, m.w-4, limit)
+	if limit < noteMax { // the end of what is typed stays in sight
+		out = append(out, "> "+cutLeft(m.ask.value, m.w-8)+"▏")
+	}
 	for i, l := range out {
 		if i > 0 {
 			mark = " "
@@ -400,8 +407,13 @@ func (m *Model) detailBody(h int) []string {
 		}
 	}
 	sel := 0
+	if m.detailErr != "" {
+		out = append(out, "", "  "+yellow.Styled("! Not refreshed: ")+clean(m.detailErr))
+	}
 	if m.info == nil {
-		out = append(out, "", "  Loading…")
+		if m.detailErr == "" {
+			out = append(out, "", "  Loading…")
+		}
 	} else {
 		if m.detail.Kind == KindApp {
 			title("LAST DEPLOYS")

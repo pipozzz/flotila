@@ -31,6 +31,7 @@ type fake struct {
 	appErr    error
 	appWait   chan struct{}
 	detail    Detail
+	detailErr error
 	lines     []string
 	logsEnded chan struct{}
 	deployErr error
@@ -85,7 +86,7 @@ func (f *fake) App(ctx context.Context, id string) (App, error) {
 func (f *fake) Detail(context.Context, Target) (Detail, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.detail, nil
+	return f.detail, f.detailErr
 }
 func (f *fake) Logs(ctx context.Context, t Target, inst string, each func(string)) error {
 	f.call("logs %s %s", t.ID, inst)
@@ -529,7 +530,7 @@ func TestLogs(t *testing.T) {
 
 // What the server sends cannot reach the terminal as anything but text.
 func TestHostileText(t *testing.T) {
-	evil := "a\x1b[2J\x1b]0;title\x07\x1bPq\x1b\\\u009b31m\u202e\u200b\r\n\tb\xff界"
+	evil := "a👍🏽\x1b[2J\x1b]0;title\x07\x1bPq\x1b\\\u009b31m\u202e\u200b\r\n\tb\xff界"
 	f := newFake()
 	f.usage.Rows = []UsageRow{{Kind: KindApp, ID: "x--y--z", Project: evil, Environment: evil, Name: evil, Service: evil, Status: evil}}
 	f.usage.MetricsError = evil
@@ -585,4 +586,41 @@ func TestIdle(t *testing.T) {
 	if d.keys("<down>"); d.m.gen == gen || d.m.interval() != refreshEvery {
 		t.Fatal("a key does not wake the refresh")
 	}
+}
+
+// Only the list decides whether the page is stale.
+func TestDetailError(t *testing.T) {
+	f := newFake()
+	f.detailErr = &Error{404, "no such app"}
+	d := open(t, f, 80, 24)
+	d.keys("<enter>")
+	d.sees("Not refreshed: no such app")
+	if s := d.frame(); d.m.fails != 0 || strings.Contains(s, "stale") || strings.Contains(s, "Loading") {
+		t.Fatalf("fails %d:\n%s", d.m.fails, s)
+	}
+	f.set(func() { f.detailErr = nil })
+	d.exec(d.m.refresh())
+	d.sees("LAST DEPLOYS")
+	if d.sees("jana"); strings.Contains(d.frame(), "Not refreshed") {
+		t.Fatal("the error stays")
+	}
+}
+
+func TestStartScope(t *testing.T) {
+	m := newModel(context.Background(), newFake(), "x", "shop", "production")
+	m.projects, _ = newFake().Projects(context.Background())
+	m.buildSide()
+	if got := m.side[m.sideCur].scope; got != m.scope {
+		t.Fatalf("the cursor is on %v", got)
+	}
+}
+
+func TestLongReason(t *testing.T) {
+	f := newFake()
+	f.needs = true
+	d := open(t, f, 80, 24)
+	d.keys("s")
+	d.sees("Why do you need")
+	d.send(tea.PasteMsg{Content: strings.Repeat("because ", 60) + "end\n"})
+	d.sees("because end ▏")
 }

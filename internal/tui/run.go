@@ -51,7 +51,9 @@ func Run(ctx context.Context, c Client, server, project, env string, opts ...tea
 	cancel()
 	close(done)
 	<-stopped
-	for end := time.Now().Add(2 * time.Second); m.busy.Load() > 0 && time.Now().Before(end); {
+	// A deploy just confirmed still has to reach the server; all else ends
+	// with ctx.
+	for end := time.Now().Add(15 * time.Second); m.busy.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if terminated && err == nil {

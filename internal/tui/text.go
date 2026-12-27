@@ -12,7 +12,7 @@ import (
 // clean makes text from the server safe to draw on one line: escape
 // sequences are removed whole, then control characters, invisible
 // formatting (text direction, joiners) and what terminals disagree about
-// the width of (variation selectors).
+// the width of (variation selectors, skin tones).
 func clean(s string) string {
 	plain := true
 	for i := 0; i < len(s) && plain; i++ {
@@ -27,7 +27,7 @@ func clean(s string) string {
 		switch {
 		case unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r):
 			return ' '
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Variation_Selector, r):
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Variation_Selector, r) || r >= 0x1F3FB && r <= 0x1F3FF:
 			return -1
 		}
 		return r

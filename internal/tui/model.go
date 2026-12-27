@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -108,7 +107,8 @@ type Model struct {
 	have      bool // rows were loaded
 	metrics   string
 	loadedAt  time.Time
-	loadErr   string // the last refresh failed
+	loadErr   string // the last refresh of the list failed
+	detailErr string // that of the details
 	fails     int
 	sel       string // ID of the selected row
 	cur       int
@@ -129,7 +129,6 @@ type Model struct {
 
 	gen     int // of refreshes
 	pending int
-	failed  string // of the refresh running
 	stop    context.CancelFunc
 	lastKey time.Time
 }
@@ -239,7 +238,6 @@ func (m *Model) refresh() tea.Cmd {
 	m.stop = cancel
 	m.gen++
 	gen, now := m.gen, m.now()
-	m.failed = ""
 	var cmds []tea.Cmd
 	load := func(f func(context.Context) tea.Msg) { cmds = append(cmds, m.do(ctx, f)) }
 	sc := m.scope
@@ -276,19 +274,11 @@ func (m *Model) refresh() tea.Cmd {
 }
 
 // loaded counts a refresh's answers; after the last one it sets the next.
-func (m *Model) loaded(err error) tea.Cmd {
-	if err != nil {
-		m.failed = err.Error()
-	}
+func (m *Model) loaded() tea.Cmd {
 	if m.pending--; m.pending > 0 {
 		return nil
 	}
 	m.stop()
-	if m.loadErr = m.failed; m.failed != "" {
-		m.fails++
-	} else {
-		m.fails, m.loadedAt = 0, m.now()
-	}
 	return m.after(m.interval(), tickMsg{m.gen})
 }
 
@@ -326,22 +316,32 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.gen != m.gen {
 			return nil
 		}
-		if msg.err == nil {
+		// The list is what is fresh or stale; the rest has its own marks.
+		if msg.err != nil {
+			m.loadErr = msg.err.Error()
+			m.fails++
+		} else {
+			m.loadErr, m.fails, m.loadedAt = "", 0, m.now()
 			m.rows, m.rowsScope, m.have, m.metrics = makeRows(msg.usage.Rows), msg.scope, true, clean(msg.usage.MetricsError)
 			m.keepRow(true)
 		}
-		return m.loaded(msg.err)
+		return m.loaded()
 	case detailMsg:
 		if msg.gen != m.gen {
 			return nil
 		}
-		if msg.err == nil && msg.t == m.detail {
+		switch {
+		case msg.t != m.detail:
+		case msg.err != nil:
+			m.detailErr = msg.err.Error()
+		default:
+			m.detailErr = ""
 			m.info = &msg.detail
 			if m.instance() < 0 {
 				m.inst = "" // gone: not another one in its place
 			}
 		}
-		return m.loaded(msg.err)
+		return m.loaded()
 	case userMsg:
 		if msg.gen != m.gen {
 			return nil
@@ -349,7 +349,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.err == nil {
 			m.user = User{clean(msg.user.Name), clean(msg.user.Role)}
 		}
-		return m.loaded(msg.err)
+		return m.loaded()
 	case projectsMsg:
 		if msg.gen != m.gen {
 			return nil
@@ -360,7 +360,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.projects, m.projectsAt, m.projectErr = msg.list, m.now(), ""
 			m.buildSide()
 		}
-		return m.loaded(msg.err)
+		return m.loaded()
 	case alertsMsg:
 		if msg.gen != m.gen {
 			return nil
@@ -374,7 +374,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		default:
 			m.alertsErr = msg.err.Error()
 		}
-		return m.loaded(nil) // the count says it itself
+		return m.loaded()
 	case askMsg:
 		return m.answer(msg)
 	case opMsg:
@@ -411,7 +411,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 // buildSide lists the projects and environments, keeping the cursor.
 func (m *Model) buildSide() {
 	at := m.scope
-	if m.sideCur < len(m.side) {
+	if len(m.side) > 1 { // projects were loaded
 		at = m.side[m.sideCur].scope
 	}
 	total := 0
@@ -620,7 +620,7 @@ func (m *Model) listKey(k tea.KeyPressMsg, s string) tea.Cmd {
 		return nil
 	}
 	if s == "enter" {
-		m.view, m.detail, m.info, m.inst, m.page, m.note = screenDetail, r.Target, nil, "", 0, note{}
+		m.view, m.detail, m.info, m.detailErr, m.inst, m.page, m.note = screenDetail, r.Target, nil, "", "", 0, note{}
 		return m.refresh()
 	}
 	return m.action(s, r.Target, "")
@@ -991,11 +991,4 @@ func (m *Model) closeLogs() {
 		m.logs.cancel()
 		m.logs = nil
 	}
-}
-
-func (q *question) String() string {
-	if q.input {
-		return fmt.Sprintf("%s\n> %s▏", q.text, q.value)
-	}
-	return q.text
 }

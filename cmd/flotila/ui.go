@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -240,6 +241,10 @@ func (u uiClient) Logs(ctx context.Context, t tui.Target, inst string, each func
 	}
 	return c.instanceLogs(ctx, recordKind(t), t.ID, pick, "", 16<<10, true, func(in instance, line string) {
 		each(logPrefix(in, len(pick)) + line)
+	}, func(in instance, err error) {
+		if len(pick) > 1 && ctx.Err() == nil { // the others go on
+			each(logPrefix(in, len(pick)) + "no logs: " + err.Error())
+		}
 	})
 }
 
@@ -261,15 +266,17 @@ func (u uiClient) Rollback(ctx context.Context, id, build, reason string, say fu
 // follow starts a deploy and waits for its build and rollout, as flotila
 // deploy -wait does.
 func (u uiClient) follow(ctx context.Context, id, reason string, say func(string), method, path string, body any) (string, error) {
-	c := u.with(ctx, reason)
-	before := c.jobVersion(id)
+	// Quitting ends the wait, not the change the user said yes to.
+	w := u.with(context.WithoutCancel(ctx), reason)
+	before := w.jobVersion(id)
 	var r struct {
 		BuildID string `json:"build_id"`
 		EvalID  string `json:"eval_id"`
 	}
-	if err := send(c, method, path, body, &r); err != nil {
+	if err := send(w, method, path, body, &r); err != nil {
 		return "", err
 	}
+	c := u.with(ctx, reason)
 	if r.BuildID != "" && r.EvalID == "" {
 		say("build " + r.BuildID + " is running")
 		if err := c.pollBuild(id, r.BuildID, func() {}); err != nil {
@@ -296,7 +303,18 @@ func (u uiClient) ShellNeedsReason(ctx context.Context, t tui.Target) (bool, err
 	return ask && info.Grant == nil && strings.TrimSpace(os.Getenv(reasonEnv)) == "", nil
 }
 
-func (u uiClient) Shell(ctx context.Context, t tui.Target, instance, reason string) error {
+func (u uiClient) Shell(ctx context.Context, t tui.Target, inst, reason string) error {
+	// Ctrl-C while it connects; the session itself gets it as a key.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	err := u.shell(ctx, t, inst, reason)
+	if errors.Is(err, context.Canceled) {
+		return errors.New("the shell was cancelled")
+	}
+	return err
+}
+
+func (u uiClient) shell(ctx context.Context, t tui.Target, inst, reason string) error {
 	c := u.with(ctx, reason)
 	kind := recordKind(t)
 	info, err := c.sessionAccess(kind, t.ID)
@@ -313,20 +331,20 @@ func (u uiClient) Shell(ctx context.Context, t tui.Target, instance, reason stri
 	if err := c.sessionGranted(kind, t.ID, reason, minutes, false); err != nil {
 		return err
 	}
-	if instance == "" {
+	if inst == "" {
 		ins, err := c.instancesOf(kind, t.ID, "")
 		if err != nil {
 			return err
 		}
-		if instance = firstRunning(ins, ""); instance == "" {
+		if inst = firstRunning(ins, ""); inst == "" {
 			return errors.New("no running instance")
 		}
 	}
-	fmt.Fprintf(os.Stderr, "Shell in %s, instance %s; exit returns to the list.\n", plain(t.Name), plain(instance))
-	err = c.terminal(recordPath(kind, t.ID, "/exec?"+url.Values{"alloc": {instance}}.Encode()))
+	fmt.Fprintf(os.Stderr, "Shell in %s, instance %s; exit returns to the list.\n", plain(t.Name), plain(inst))
+	err = c.terminal(recordPath(kind, t.ID, "/exec?"+url.Values{"alloc": {inst}}.Encode()))
 	// What a program in the session may have left on: mouse reports,
-	// colours, a hidden cursor.
-	fmt.Print("\r\n\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[0m\x1b[?25h")
+	// focus reports, keypad modes, colours, a hidden cursor.
+	fmt.Print("\r\n\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?1l\x1b>\x1b[0m\x1b[?25h")
 	var refused dialError
 	var status exitCode
 	switch {

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -175,5 +176,38 @@ func TestUILogs(t *testing.T) {
 				t.Fatal("a stream runs on")
 			}
 		}
+	}
+}
+
+// Quitting right after yes still sends the deploy.
+func TestUIDeploySentWhenQuitting(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{"PATCH /api/apps/shop--prod--web": `{"eval_id":"e"}`})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := uiFor(t).Deploy(ctx, "shop--prod--web", false, "", func(string) {}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.body["PATCH /api/apps/shop--prod--web"], "restarted") {
+		t.Fatal(f.calls)
+	}
+}
+
+// Ctrl-C ends a shell that does not connect.
+func TestUIShellInterrupted(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	t.Setenv("FLOTILA_URL", srv.URL)
+	t.Setenv("FLOTILA_TOKEN", "tok")
+	go func() {
+		<-asked
+		syscall.Kill(syscall.Getpid(), syscall.SIGINT)
+	}()
+	err := uiFor(t).Shell(context.Background(), tui.Target{Kind: tui.KindApp, ID: "shop--prod--web"}, "", "")
+	if err == nil || err.Error() != "the shell was cancelled" {
+		t.Fatal(err)
 	}
 }

@@ -93,7 +93,7 @@ func (c *client) sessionGranted(kind, id, reason string, minutes int, noWait boo
 	req := ""
 	if info.Request != nil {
 		req = info.Request.ID
-		fmt.Fprintf(os.Stderr, "Waiting for request %s to be approved…\n", req)
+		fmt.Fprintf(os.Stderr, "Waiting for request %s to be approved…\n", plain(req))
 	} else {
 		if reason == "" {
 			return usagef("environment %s is protected: sessions need an approved request; give -reason \"…\" to ask for one", info.Environment)
@@ -103,7 +103,7 @@ func (c *client) sessionGranted(kind, id, reason string, minutes int, noWait boo
 			return err
 		}
 		req = a.ID
-		fmt.Fprintf(os.Stderr, "Asked for approval of sessions in %s for %d min (request %s): an admin of the project approves it on the Access page or with `flotila access approve %s`.\n", id, minutes, req, req)
+		fmt.Fprintf(os.Stderr, "Asked for approval of sessions in %s for %d min (request %s): an admin of the project approves it on the Access page or with `flotila access approve %s`.\n", id, minutes, plain(req), plain(req))
 	}
 	if noWait {
 		return approvalError{msg: fmt.Sprintf("request %s waits for approval; run the command again once it is approved", req)}

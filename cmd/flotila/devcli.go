@@ -1112,7 +1112,7 @@ func cmdLogs(args []string) error {
 			return
 		}
 		fmt.Println(logPrefix(in, len(running)) + line)
-	})
+	}, nil)
 }
 
 // logPrefix names a line's instance when there are several.
@@ -1124,8 +1124,9 @@ func logPrefix(in instance, n int) string {
 }
 
 // instanceLogs streams the logs of several instances at once, calling each
-// for one line at a time, until all of them end or ctx does (no error).
-func (c *client) instanceLogs(ctx context.Context, kind, id string, ins []instance, task string, tail int, follow bool, each func(in instance, line string)) error {
+// for one line at a time and failed (or nil) for one that cannot be read,
+// until all of them end or ctx does (no error).
+func (c *client) instanceLogs(ctx context.Context, kind, id string, ins []instance, task string, tail int, follow bool, each func(in instance, line string), failed func(instance, error)) error {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	errs := make(chan error, len(ins))
@@ -1140,6 +1141,11 @@ func (c *client) instanceLogs(ctx context.Context, kind, id string, ins []instan
 			body, err := c.stream(ctx, recordPath(kind, id, "/logs?"+q.Encode()))
 			if err != nil {
 				errs <- err
+				if failed != nil {
+					mu.Lock()
+					defer mu.Unlock()
+					failed(in, err)
+				}
 				return
 			}
 			defer body.Close()
@@ -1323,7 +1329,7 @@ func (c *client) terminal(path string) error {
 		}
 		if json.Unmarshal(b, &msg) == nil {
 			if msg.Recording != "" {
-				fmt.Fprintf(os.Stderr, "flotila: this session is recorded (%s)\r\n", msg.Recording)
+				fmt.Fprintf(os.Stderr, "flotila: this session is recorded (%s)\r\n", plain(msg.Recording))
 				continue
 			}
 			if msg.Error != "" {
