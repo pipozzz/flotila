@@ -27,7 +27,7 @@ func TestCompletionCoversCommands(t *testing.T) {
 		}
 	}
 	for name := range completions {
-		if !isCLI([]string{"flotila", name}) {
+		if devCommands[name] == nil && !slices.Contains(cliCommands, name) {
 			t.Errorf("completions names %q, which is no command", name)
 		}
 	}
@@ -63,7 +63,7 @@ func parseFlagDefs(t *testing.T) []srcFlags {
 		}
 		for _, d := range af.Decls {
 			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil || fd.Name.Name == "newAppFlags" || fd.Name.Name == "projectFlag" {
+			if !ok || fd.Body == nil || fd.Name.Name == "newAppFlags" || fd.Name.Name == "projectFlag" || fd.Name.Name == "jsonFlag" {
 				continue
 			}
 			s := srcFlags{fn: fd.Name.Name, flags: map[string]bool{}}
@@ -101,6 +101,8 @@ func parseFlagDefs(t *testing.T) []srcFlags {
 						}
 					case "projectFlag":
 						s.flags["p"] = true
+					case "jsonFlag":
+						s.flags["json"] = false
 					case "addSessionFlags":
 						s.flags["reason"], s.flags["minutes"], s.flags["no-wait"] = true, true, false
 					}
@@ -209,6 +211,53 @@ func TestCompletionFlagsMatchSource(t *testing.T) {
 	}
 }
 
+// noJSON: the commands without -json, and why.
+var noJSON = map[string]string{
+	"login": "asks and stores the token on this machine", "logout": "only this machine's config",
+	"link": "only this directory's link", "unlink": "only this directory's link",
+	"ci-token": "prints one token", "help": "text for a person", "completion": "prints a shell script",
+	"open": "opens a browser, or prints one address", "init": "asks and writes flotila.yaml",
+	"exec": "a terminal", "proxy": "a tunnel until it is stopped", "addon connect": "a database client through a tunnel",
+	"dev": "runs a local command", "cp": "copies files (- is a tar stream)",
+	"api":     "prints the API's answer as it is",
+	"upgrade": "replaces this binary (version -json tells what is new)", "self-update": "upgrade by another name",
+	"import compose": "writes flotila.yaml", "import docker-run": "writes flotila.yaml", "import heroku": "writes flotila.yaml",
+	"import render": "writes flotila.yaml", "import kubernetes": "writes flotila.yaml",
+	"templates index": "writes index.json", "templates keygen": "writes a key file",
+	"snapshot keygen": "writes a key file", "snapshot encrypt": "a file in, a file out", "snapshot decrypt": "a file in, a file out",
+	"snapshot check": "prints one word", "snapshot copy-binary": "copies this binary",
+}
+
+// Every command that reads or changes something has -json.
+func TestEveryCommandHasJSON(t *testing.T) {
+	seen := map[string]bool{}
+	var walk func(prefix string, m map[string]*compSpec)
+	walk = func(prefix string, m map[string]*compSpec) {
+		for name, c := range m {
+			path := strings.TrimSpace(prefix + " " + name)
+			walk(path, c.subs)
+			if c.flags == "" && len(c.args) == 0 && len(c.subs) > 0 {
+				continue // only its subcommands do something
+			}
+			_, has := c.flagMap()["json"]
+			_, exempt := noJSON[path]
+			seen[path] = true
+			switch {
+			case !has && !exempt:
+				t.Errorf("%q has no -json: add jsonFlag, or a reason to noJSON", path)
+			case has && exempt:
+				t.Errorf("%q has -json, but noJSON names it", path)
+			}
+		}
+	}
+	walk("", completions)
+	for path := range noJSON {
+		if !seen[path] {
+			t.Errorf("noJSON names %q, which is no command", path)
+		}
+	}
+}
+
 func fakeFetch(kind string) []string {
 	return map[string][]string{
 		"app":     {"shop/prod/web", "shop/prod/worker", "blog/prod/ghost"},
@@ -226,14 +275,14 @@ func TestComplete(t *testing.T) {
 		{[]string{"dep"}, []string{"deploy", "deploys"}},
 		{[]string{"d"}, []string{"deploy", "deploys", "dev", "doctor", "domains"}},
 		{[]string{"__"}, nil},
-		{[]string{"deploy", "-"}, []string{"-a", "-at", "-cancel", "-debounce", "-dir", "-image", "-no-cache", "-note", "-once-healthy", "-ref", "-scheduled", "-wait", "-watch"}},
+		{[]string{"deploy", "-"}, []string{"-a", "-at", "-cancel", "-debounce", "-dir", "-image", "-json", "-no-cache", "-note", "-once-healthy", "-ref", "-scheduled", "-wait", "-watch"}},
 		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
 		{[]string{"deploy", "-a", "x", "-dir", ""}, []string{":dirs"}},
 		{[]string{"deploy", "-wait", ""}, nil},
 		{[]string{"addon", ""}, []string{"backup", "connect", "create", "delete", "dump", "edit", "import", "list", "pin", "query", "refresh", "restore", "schema", "unpin", "upgrade", "users"}},
 		{[]string{"addon", "dump", ""}, []string{"shop/prod/pg"}},
 		{[]string{"addon", "dump", "-o", ""}, []string{":files"}},
-		{[]string{"addon", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
+		{[]string{"addon", "dump", "-"}, []string{"-backup", "-json", "-masked", "-o", "-unmasked"}},
 		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "import", "keep", "list", "matrix", "rollback", "rotate", "schedule", "set", "stale", "unset"}},
 		{[]string{"env", "set", "-a", "shop/prod/web", ""}, nil},
 		{[]string{"env", "diff", "-p", "shop", "s"}, []string{"staging"}},

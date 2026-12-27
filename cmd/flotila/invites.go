@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -39,6 +38,7 @@ func cmdInvites(args []string) error {
 	bindings := fs.String("bind", "", "create: roles in single projects, e.g. shop=admin,blog=deployer")
 	teams := fs.String("teams", "", "create: teams the account joins (comma-separated)")
 	twofa := fs.Bool("2fa", false, "create: the invitee must set up two-factor sign-in")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -52,6 +52,9 @@ func cmdInvites(args []string) error {
 		var list []cliInvite
 		if err := c.getJSON("/api/invites", &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Println("no invites: flotila invites create ROLE [-email ADDRESS]")
@@ -99,7 +102,7 @@ func cmdInvites(args []string) error {
 			for _, kv := range strings.Split(*bindings, ",") {
 				p, r, ok := strings.Cut(kv, "=")
 				if !ok {
-					return fmt.Errorf("-bind %q: PROJECT=ROLE", kv)
+					return usagef("-bind %q: PROJECT=ROLE", kv)
 				}
 				bs = append(bs, map[string]string{"project": p, "role": r})
 			}
@@ -112,6 +115,9 @@ func cmdInvites(args []string) error {
 		}
 		if err := c.doJSON("POST", "/api/invites", body, &out); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Println(out.URL)
 		msg := fmt.Sprintf("\nInvite %s as %s, expires %s. The link works once and is shown only now.", out.Invite.ID, out.Invite.Role, dayOr(out.Invite.Expires, ""))
@@ -126,10 +132,13 @@ func cmdInvites(args []string) error {
 		if _, _, err := c.do("DELETE", "/api/invites/"+url.PathEscape(pos[1]), nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("revoked invite %s\n", pos[1])
 		return nil
 	}
-	return errors.New("invites: want nothing (list), create ROLE or revoke ID")
+	return usagef("invites: want nothing (list), create ROLE or revoke ID")
 }
 
 func orDash(s string) string {

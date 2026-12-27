@@ -123,7 +123,7 @@ func cmdInit(args []string) error {
 	write := fs.String("o", "flotila.yaml", "file to write (empty: none)")
 	noCreate := fs.Bool("no-create", false, "only write the file")
 	yes := fs.Bool("y", false, "do not ask; defaults and flags")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	abs, err := filepath.Abs(*dir)
@@ -191,7 +191,7 @@ func cmdInit(args []string) error {
 		p.Stack.DB = ""
 	case kind != "":
 		if _, ok := app.Kinds[kind]; !ok {
-			return fmt.Errorf("-db: no database kind %q", kind)
+			return usagef("-db: no database kind %q", kind)
 		}
 		p.Stack.DB = kind
 	case st.DB != "" && interactive:

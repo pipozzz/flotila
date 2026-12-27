@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,13 +19,13 @@ import (
 func cmdVersion(args []string) error {
 	fs := flag.NewFlagSet("version", flag.ContinueOnError)
 	check := fs.Bool("check", false, "show whether a newer release is published (the control plane's daily check); exit 1 when one is")
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 0 {
-		return errors.New("usage: flotila version [-check] [-json]")
+		return usagef("usage: flotila version [-check] [-json]")
 	}
 	out := versionInfo{CLI: server.Version}
 	c, cerr := newClient()

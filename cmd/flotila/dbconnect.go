@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -32,7 +31,7 @@ func cmdDBConnect(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("addon connect: want DB (project/environment/name)")
+		return usagef("addon connect: want DB (project/environment/name)")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -31,7 +29,7 @@ func appsDeployKey(args []string) error {
 	a := newAppFlags("apps deploy-key", false)
 	rotate := a.fs.Bool("rotate", false, "make a new deploy key (add it to the git host, then remove the old one there)")
 	pin := a.fs.Bool("pin", false, "pin the git host's current key again (after it changed on purpose)")
-	asJSON := a.fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -39,7 +37,7 @@ func appsDeployKey(args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 || (*rotate && *pin) {
-		return fmt.Errorf("usage: flotila apps deploy-key [-a] APP [-rotate|-pin] [-json]")
+		return usagef("usage: flotila apps deploy-key [-a] APP [-rotate|-pin] [-json]")
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -62,7 +60,7 @@ func appsDeployKey(args []string) error {
 		return err
 	}
 	if *asJSON {
-		return json.NewEncoder(os.Stdout).Encode(v)
+		return c.printAnswer()
 	}
 	printDeployKey(v)
 	return nil

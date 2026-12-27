@@ -2612,6 +2612,13 @@ made meanwhile, reopened with the error on top; fields taken out that the
 server would keep are sent cleared (`clearedValues`); a project through its
 PUT; `addon create -link`; `cmd/flotila/records.go`,
 docs/guide/cli.md#create-edit-and-delete).
+CLI output for scripts (#905: every command takes `-json` through
+`jsonFlag` or is in the `noJSON` list of completion_test.go; one document
+on stdout, `c.printAnswer()` passes the API's answer through, text goes
+through `say`/`sayf` (stderr with -json); errors carry the exit code:
+`usagef` 2, `approvalError` (a held 202, made in `doHeader`) 3,
+`exitCode(n)`, mapped only in `exitStatus`; `cmd/flotila/output.go`,
+docs/guide/cli.md#scripts).
 
 What is planned next: the open GitHub issues.
 

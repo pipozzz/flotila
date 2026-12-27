@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -34,10 +33,10 @@ func cmdAPI(args []string) error {
 		name, value, ok := strings.Cut(s, ":")
 		name = strings.TrimSpace(name)
 		if !ok || name == "" {
-			return errors.New(`want "Name: value"`)
+			return usagef(`want "Name: value"`)
 		}
 		if strings.EqualFold(name, "Authorization") {
-			return errors.New("the CLI's own token is sent; choose another with FLOTILA_TOKEN")
+			return usagef("the CLI's own token is sent; choose another with FLOTILA_TOKEN")
 		}
 		hdr.Add(name, strings.TrimSpace(value))
 		return nil
@@ -63,7 +62,7 @@ func cmdAPI(args []string) error {
 	case 2:
 		method, pos = strings.ToUpper(pos[0]), pos[1:]
 	default:
-		return errors.New(apiUsage)
+		return usagef(apiUsage)
 	}
 	p := pos[0]
 	if err := checkAPIPath(p); err != nil {
@@ -101,7 +100,21 @@ func cmdAPI(args []string) error {
 		}
 		return fmt.Errorf("HTTP %s", resp.Status)
 	}
-	return writeAPIBody(os.Stdout, resp)
+	if resp.StatusCode != http.StatusAccepted {
+		return writeAPIBody(os.Stdout, resp)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(b))
+	if err := writeAPIBody(os.Stdout, resp); err != nil {
+		return err
+	}
+	if _, held := heldAnswer(b); held {
+		return exitCode(exitApproval)
+	}
+	return nil
 }
 
 // checkAPIPath accepts only paths of the configured server's API: the
@@ -109,14 +122,14 @@ func cmdAPI(args []string) error {
 func checkAPIPath(p string) error {
 	u, err := url.Parse(p)
 	if err != nil {
-		return fmt.Errorf("bad path %q", p)
+		return usagef("bad path %q", p)
 	}
 	// u.Path is decoded, so %2e%2e counts as "..".
 	if u.IsAbs() || u.Host != "" || !strings.HasPrefix(p, "/api/") || !strings.HasPrefix(path.Clean(u.Path), "/api/") {
-		return fmt.Errorf("want a path of the server's API, /api/..., not %q", p)
+		return usagef("want a path of the server's API, /api/..., not %q", p)
 	}
 	if strings.Contains(p, "#") {
-		return errors.New("the path contains #; write it as %23")
+		return usagef("%s", "the path contains #; write it as %23")
 	}
 	return nil
 }

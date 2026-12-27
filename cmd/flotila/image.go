@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -33,23 +32,23 @@ type imageInfo struct {
 // cmdImage: flotila image inspect IMAGE [-p project] [-json]
 func cmdImage(args []string) error {
 	if len(args) == 0 || args[0] != "inspect" {
-		return errors.New("usage: flotila image inspect IMAGE [-p PROJECT] [-json]")
+		return usagef("usage: flotila image inspect IMAGE [-p PROJECT] [-json]")
 	}
 	fs := flag.NewFlagSet("image inspect", flag.ContinueOnError)
 	project := fs.String("p", "", "the project the image is for (images of the build registry need it)")
-	asJSON := fs.Bool("json", false, "print the whole answer as JSON")
+	asJSON := jsonFlag(fs)
 	rest := args[1:]
 	var image string
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		image, rest = rest[0], rest[1:]
 	}
-	if err := fs.Parse(rest); err != nil {
+	if err := parseFlags(fs, rest); err != nil {
 		return err
 	}
 	if image == "" && fs.NArg() == 1 {
 		image = fs.Arg(0)
 	} else if image == "" || fs.NArg() != 0 {
-		return errors.New("usage: flotila image inspect IMAGE [-p PROJECT] [-json]")
+		return usagef("usage: flotila image inspect IMAGE [-p PROJECT] [-json]")
 	}
 	c, err := newClient()
 	if err != nil {

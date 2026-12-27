@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -100,6 +99,7 @@ func cmdTokens(args []string) error {
 	allowIP := fs.String("allow-ip", "", "create, allow: only from these addresses or CIDRs (comma-separated; allow without it: anywhere)")
 	scope := fs.String("scope", "", "create, narrow: only for this work (comma-separated: read, deploy, env, logs, exec, addons, admin)")
 	days := fs.Int("days", 30, "unused: idle for at least this many days")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -118,6 +118,9 @@ func cmdTokens(args []string) error {
 		var list []cliToken
 		if err := c.getJSON(base, &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Println("no tokens: flotila tokens create NAME [-expires 90d]")
@@ -171,6 +174,9 @@ func cmdTokens(args []string) error {
 		if err := c.doJSON("POST", base, body, &out); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Println(out.Token)
 		fmt.Fprintf(os.Stderr, "\nToken %s (%s), expires %s. Shown only now.\n", pos[1], out.ID, dayOr(out.ExpiresAt, "never"))
 		return nil
@@ -178,6 +184,9 @@ func cmdTokens(args []string) error {
 		var out cliToken
 		if err := c.doJSON("PATCH", base+"/"+url.PathEscape(pos[1]), map[string]any{"allow_ips": splitList(*allowIP)}, &out); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(out.AllowIPs) == 0 {
 			fmt.Printf("token %s: usable from anywhere\n", pos[1])
@@ -189,12 +198,18 @@ func cmdTokens(args []string) error {
 		if _, _, err := c.do("DELETE", base+"/"+url.PathEscape(pos[1]), nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("revoked token %s\n", pos[1])
 		return nil
 	case len(pos) == 1 && pos[0] == "unused":
 		var list []cliToken
 		if err := c.getJSON(fmt.Sprintf("/api/tokens/unused?days=%d", *days), &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Printf("no token has been idle for %d days\n", *days)
@@ -219,6 +234,9 @@ func cmdTokens(args []string) error {
 		if err := c.getJSON(base, &list); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tNAME\tUSES\tSCOPES USED\tPROJECTS USED\tSUGGESTED")
 		for _, t := range list {
@@ -242,6 +260,9 @@ func cmdTokens(args []string) error {
 		}
 		if err := c.getJSON("/api/tokens/"+url.PathEscape(pos[1])+"/usage", &out); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		u := out.Usage
 		fmt.Printf("token %s (%s) of %s: %s, %d days of history\n", out.Token.Name, out.Token.ID, out.User, u.usageText(), u.HistoryDays)
@@ -276,10 +297,13 @@ func cmdTokens(args []string) error {
 		if err := c.doJSON("PATCH", base+"/"+url.PathEscape(pos[1]), body, &out); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("token %s: scopes %s, projects %s\n", pos[1], orAll(out.Scopes, "all"), orAll(out.Projects, "all"))
 		return nil
 	}
-	return errors.New("tokens: want nothing (list), create NAME, allow ID, revoke ID, unused, usage [ID] or narrow ID")
+	return usagef("tokens: want nothing (list), create NAME, allow ID, revoke ID, unused, usage [ID] or narrow ID")
 }
 
 // splitList: comma-separated values without blanks (never nil).

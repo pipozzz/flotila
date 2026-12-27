@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -24,7 +23,7 @@ func cmdDBQuery(args []string) error {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	write := fs.Bool("write", false, "run as the superuser (the project's admins)")
 	explain := fs.String("explain", "", "the plan instead of the rows: plan or analyze (runs it, rolled back)")
-	asJSON := fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(fs)
 	asCSV := fs.Bool("csv", false, "print the rows as CSV")
 	saved := fs.String("saved", "", "run a saved or built-in query by name or ID")
 	list := fs.Bool("list", false, "list the database's saved and built-in queries")
@@ -36,13 +35,13 @@ func cmdDBQuery(args []string) error {
 		return err
 	}
 	if (*saved != "" || *list) && len(pos) != 1 {
-		return errors.New("addon query: want DB with -saved or -list")
+		return usagef("addon query: want DB with -saved or -list")
 	}
 	if *saved == "" && !*list && len(pos) != 2 {
-		return errors.New("addon query: want DB SQL (or - to read it from stdin)")
+		return usagef("addon query: want DB SQL (or - to read it from stdin)")
 	}
 	if len(params) > 0 && *saved == "" {
-		return errors.New("addon query: -p goes with -saved")
+		return usagef("addon query: -p goes with -saved")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -74,7 +73,7 @@ func cmdDBQuery(args []string) error {
 			return fmt.Errorf("addon query: no saved query %q for %s (-list shows them)", *saved, id)
 		}
 		if *write {
-			return errors.New("addon query: a saved query runs with its own write flag; leave out -write")
+			return usagef("addon query: a saved query runs with its own write flag; leave out -write")
 		}
 		if q.Write {
 			if err := c.sessionReady("addons", id, sf); err != nil {
@@ -99,7 +98,7 @@ func cmdDBQuery(args []string) error {
 		sql = string(b)
 	}
 	if *explain != "" && *explain != "plan" && *explain != "analyze" {
-		return errors.New("addon query: -explain plan or analyze")
+		return usagef("addon query: -explain plan or analyze")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -183,7 +182,7 @@ func (p *paramFlags) String() string { return "" }
 func (p *paramFlags) Set(v string) error {
 	k, val, ok := strings.Cut(v, "=")
 	if !ok || k == "" {
-		return errors.New("want name=value")
+		return usagef("want name=value")
 	}
 	if *p == nil {
 		*p = paramFlags{}

@@ -58,29 +58,24 @@ select the server (or what flotila login stored); FLOTILA_INSECURE=true
 skips TLS verification (tests).
 In the file, ${NAME} is replaced by the environment variable NAME (missing
 ones are an error); write $${ for a literal ${.
+-json prints the API's answer as one JSON document on stdout.
+Exit codes: 0 done, 1 failed, 2 wrong usage, 3 waiting for an approval.
 `
 
 func isCLI(args []string) bool {
 	if len(args) < 2 {
 		return false
 	}
-	_, dev := devCommands[args[1]]
-	return dev || slices.Contains(cliCommands, args[1])
+	// The server takes flags only: a word is a command (an unknown one is
+	// cli's to refuse).
+	return args[1] != "" && !strings.HasPrefix(args[1], "-")
 }
 
 // cliCommands: the commands cli handles itself (the rest are devCommands).
 var cliCommands = []string{"export", "plan", "apply", "import", "templates", "help"}
 
 func runCLI(args []string) int {
-	if err := cli(args); err != nil {
-		var ec exitCode
-		if errors.As(err, &ec) {
-			return int(ec)
-		}
-		fmt.Fprintln(os.Stderr, "flotila:", err)
-		return 1
-	}
-	return 0
+	return exitStatus(cli(args))
 }
 
 func cli(args []string) error {
@@ -96,33 +91,44 @@ func cli(args []string) error {
 	if cmd == "templates" {
 		return templatesCmd(args[2:])
 	}
+	if !slices.Contains(cliCommands, cmd) {
+		return usagef("unknown command %q (flotila help lists them)", cmd)
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	file := fs.String("f", "flotila.yaml", "project file")
 	out := fs.String("o", "", "output file (export; default stdout)")
 	prune := fs.Bool("prune", false, "delete apps and databases the file does not name")
 	yes := fs.Bool("yes", false, "apply without asking")
+	asJSON := jsonFlag(fs)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage+devUsage) }
 	rest := args[2:]
 	var project string
 	if cmd == "export" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		project, rest = rest[0], rest[1:]
 	}
-	if err := fs.Parse(rest); err != nil {
+	if err := parseFlags(fs, rest); err != nil {
 		return err
 	}
 	if cmd == "export" && project == "" && fs.NArg() > 0 {
 		project = fs.Arg(0)
 	}
-	if cmd == "help" || (cmd == "export" && project == "") {
+	if cmd == "help" {
 		fmt.Fprint(os.Stderr, cliUsage+devUsage)
 		return nil
+	}
+	if cmd == "export" && project == "" {
+		return usagef("usage: flotila export PROJECT [-o FILE] [-json]")
 	}
 	c, err := newClient()
 	if err != nil {
 		return err
 	}
 	if cmd == "export" {
-		b, _, err := c.do("GET", "/api/projects/"+url.PathEscape(project)+"/export", nil)
+		path := "/api/projects/" + url.PathEscape(project) + "/export"
+		if *asJSON {
+			path += "?format=json"
+		}
+		b, _, err := c.do("GET", path, nil)
 		if err != nil {
 			return err
 		}
@@ -155,10 +161,13 @@ func cli(args []string) error {
 	}
 	printPlan(pl)
 	if cmd == "plan" || len(pl.Changes) == 0 {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return nil
 	}
 	if !*yes {
-		fmt.Print("\nApply these changes? Only 'yes' is accepted: ")
+		sayf("\nApply these changes? Only 'yes' is accepted: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
 			return errors.New("not applied")
@@ -177,29 +186,34 @@ func cli(args []string) error {
 	}
 	var res cliPlan
 	json.Unmarshal(b, &res)
-	fmt.Println()
+	if *asJSON {
+		if err := printBody(b); err != nil {
+			return err
+		}
+	}
+	say()
 	held := 0
 	for _, ch := range res.Changes {
 		switch {
 		case ch.Approval != "":
 			held++
-			fmt.Printf("  waits   %s %s (%s): approval %s\n", ch.Kind, ch.ID, ch.Action, ch.Approval)
+			sayf("  waits   %s %s (%s): approval %s\n", ch.Kind, ch.ID, ch.Action, ch.Approval)
 		case ch.Done:
-			fmt.Printf("  done    %s %s (%s)\n", ch.Kind, ch.ID, ch.Action)
+			sayf("  done    %s %s (%s)\n", ch.Kind, ch.ID, ch.Action)
 		case ch.Error != "":
-			fmt.Printf("  FAILED  %s %s: %s\n", ch.Kind, ch.ID, ch.Error)
+			sayf("  FAILED  %s %s: %s\n", ch.Kind, ch.ID, ch.Error)
 		default:
-			fmt.Printf("  skipped %s %s\n", ch.Kind, ch.ID)
+			sayf("  skipped %s %s\n", ch.Kind, ch.ID)
 		}
 	}
 	if code != http.StatusOK {
 		return errors.New("apply stopped at the first failure")
 	}
 	if held > 0 {
-		fmt.Printf("\n%d change(s) in protected environments wait for an approval (Approvals page, or flotila approvals).\n", held)
-		return nil
+		sayf("\n%d change(s) in protected environments wait for an approval (Approvals page, or flotila approvals).\n", held)
+		return exitCode(exitApproval)
 	}
-	fmt.Println("\nApplied. Deployments roll out in Nomad now; follow them in the UI.")
+	say("\nApplied. Deployments roll out in Nomad now; follow them in the UI.")
 	return nil
 }
 
@@ -207,7 +221,7 @@ func cli(args []string) error {
 func importCompose(args []string) error {
 	if len(args) == 0 || args[0] != "compose" {
 		fmt.Fprint(os.Stderr, cliUsage)
-		return errors.New("import: compose, docker-run, heroku or render")
+		return usagef("import: compose, docker-run, heroku or render")
 	}
 	fs := flag.NewFlagSet("import compose", flag.ContinueOnError)
 	file := fs.String("f", "", "compose file (default compose.yaml, compose.yml, docker-compose.yml or docker-compose.yaml)")
@@ -216,7 +230,7 @@ func importCompose(args []string) error {
 	out := fs.String("o", "", "output file (default stdout)")
 	sizes := fs.Bool("size-presets", false, "round CPU and memory up to the nearest default size preset (xs-xl)")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	if *file == "" {
@@ -227,7 +241,7 @@ func importCompose(args []string) error {
 			}
 		}
 		if *file == "" {
-			return errors.New("no compose.yaml or docker-compose.yml here; give one with -f")
+			return usagef("no compose.yaml or docker-compose.yml here; give one with -f")
 		}
 	}
 	raw, err := os.ReadFile(*file)
@@ -266,14 +280,14 @@ func templatesCmd(args []string) error {
 	}
 	if len(args) == 0 || (args[0] != "index" && args[0] != "keygen") {
 		fmt.Fprint(os.Stderr, cliUsage)
-		return errors.New("templates: index, keygen or save")
+		return usagef("templates: index, keygen or save")
 	}
 	fs := flag.NewFlagSet("templates "+args[0], flag.ContinueOnError)
 	dir := fs.String("dir", ".", "registry repository (templates/<name>/template.yaml)")
 	key := fs.String("key", "", "private key file (from keygen) to sign index.json")
 	out := fs.String("o", "flotila-templates.key", "keygen: private key file")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	if args[0] == "keygen" {
@@ -326,6 +340,7 @@ func templatesSave(args []string) error {
 	replace := a.fs.Bool("replace", false, "replace a custom template of that name")
 	out := a.fs.String("o", "", "write the YAML to this file (- for stdout) instead of saving it")
 	a.fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -333,7 +348,7 @@ func templatesSave(args []string) error {
 	if len(pos) == 1 {
 		*a.app = pos[0]
 	} else if len(pos) > 1 {
-		return errors.New("templates save: one app")
+		return usagef("templates save: one app")
 	}
 	id, err := a.appID()
 	if err != nil {
@@ -355,6 +370,9 @@ func templatesSave(args []string) error {
 	}
 	for _, n := range res.Notes {
 		fmt.Fprintln(os.Stderr, "note:", n)
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	switch {
 	case *out == "-":
@@ -393,27 +411,27 @@ func printPlan(pl cliPlan) {
 		if len(c.Fields) > 0 {
 			line += "  (" + strings.Join(c.Fields, ", ") + ")"
 		}
-		fmt.Println(line)
+		say(line)
 		if c.Policy != nil {
 			for _, m := range c.Policy.Deny {
-				fmt.Println("    policy (denied):", m)
+				say("    policy (denied):", m)
 				denied++
 			}
 			for _, m := range c.Policy.Warn {
-				fmt.Println("    policy (warning):", m)
+				say("    policy (warning):", m)
 			}
 		}
 	}
 	for _, note := range pl.Notes {
-		fmt.Println("  note:", note)
+		say("  note:", note)
 	}
 	if len(pl.Changes) == 0 {
-		fmt.Println("No changes: the project matches the file.")
+		say("No changes: the project matches the file.")
 		return
 	}
-	fmt.Printf("\nPlan: %d to create, %d to change, %d to delete.\n", n["create"], n["update"], n["delete"])
+	sayf("\nPlan: %d to create, %d to change, %d to delete.\n", n["create"], n["update"], n["delete"])
 	if denied > 0 {
-		fmt.Printf("%d policy violation(s) deny changes: apply stops at the first one.\n", denied)
+		sayf("%d policy violation(s) deny changes: apply stops at the first one.\n", denied)
 	}
 }
 
@@ -470,6 +488,7 @@ type client struct {
 	http        *http.Client
 	stream      func(ctx context.Context, path string) (io.ReadCloser, error)
 	tls         *tls.Config
+	last        []byte // the body of the last answer (printAnswer)
 }
 
 // newClient: FLOTILA_URL and FLOTILA_TOKEN, else what login stored.
@@ -628,6 +647,7 @@ func (c *client) doHeader(method, path string, body []byte, hdr map[string]strin
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
+	c.last = b
 	if resp.StatusCode == http.StatusPreconditionFailed {
 		return b, resp.StatusCode, fmt.Errorf("%s (HTTP 412; nothing was changed: run the command again)", apiError(b))
 	}
@@ -638,15 +658,9 @@ func (c *client) doHeader(method, path string, body []byte, hdr map[string]strin
 		return b, resp.StatusCode, fmt.Errorf("%s (HTTP %d)", apiError(b), resp.StatusCode)
 	}
 	if resp.StatusCode == http.StatusAccepted {
-		// A protected environment: nothing changed yet.
-		var h struct {
-			Message  string `json:"message"`
-			Approval *struct {
-				ID string `json:"id"`
-			} `json:"approval"`
-		}
-		if json.Unmarshal(b, &h) == nil && h.Approval != nil {
-			return b, resp.StatusCode, fmt.Errorf("%s; it is applied when approved (flotila approvals)", h.Message)
+		// Held for an approval: nothing changed yet.
+		if msg, held := heldAnswer(b); held {
+			return b, resp.StatusCode, approvalError{msg, b}
 		}
 	}
 	return b, resp.StatusCode, nil
@@ -664,6 +678,9 @@ func (c *client) doJSON(method, path string, body, v any) error {
 	out, _, err := c.do(method, path, b)
 	if err != nil {
 		return err
+	}
+	if v == nil || len(out) == 0 { // e.g. a 204 of a DELETE
+		return nil
 	}
 	return json.Unmarshal(out, v)
 }

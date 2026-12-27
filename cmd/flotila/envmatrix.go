@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -147,13 +146,13 @@ func cmdEnvMatrix(args []string) error {
 	}
 	fs := flag.NewFlagSet("env matrix", flag.ContinueOnError)
 	project := projectFlag(fs)
-	asJSON := fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 1 {
-		return errors.New("env matrix: want [-p PROJECT] [APP] (APP: a name, project/env/name, or the linked app)")
+		return usagef("env matrix: want [-p PROJECT] [APP] (APP: a name, project/env/name, or the linked app)")
 	}
 	arg := ""
 	if len(pos) == 1 {
@@ -161,7 +160,7 @@ func cmdEnvMatrix(args []string) error {
 	}
 	name := matrixTarget(project, arg)
 	if name == "" || *project == "" {
-		return errors.New("env matrix: want [-p PROJECT] [APP] (APP: a name, project/env/name, or the linked app)")
+		return usagef("env matrix: want [-p PROJECT] [APP] (APP: a name, project/env/name, or the linked app)")
 	}
 	return envMatrixShow(*project, name, *asJSON)
 }
@@ -194,6 +193,7 @@ func cmdEnvMatrixCopy(args []string) error {
 	from := fs.String("from", "", "the environment to copy the value from")
 	to := fs.String("to", "", "environments to copy to, comma-separated (default: every other one with the app)")
 	dry := fs.Bool("dry-run", false, "only show what would change")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -206,7 +206,7 @@ func cmdEnvMatrixCopy(args []string) error {
 		key, name = pos[1], matrixTarget(project, pos[0])
 	}
 	if name == "" || key == "" || *project == "" || *from == "" {
-		return errors.New("env matrix copy: want [-p PROJECT] -from ENV [-to ENV,...] [-dry-run] [APP] KEY (KEY or service:KEY)")
+		return usagef("env matrix copy: want [-p PROJECT] -from ENV [-to ENV,...] [-dry-run] [APP] KEY (KEY or service:KEY)")
 	}
 	body := map[string]any{"app": name, "key": key, "from": *from, "dry_run": *dry}
 	if *to != "" {
@@ -232,7 +232,12 @@ func cmdEnvMatrixCopy(args []string) error {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
 	}
-	failed := 0
+	if *asJSON {
+		if err := printBody(raw); err != nil {
+			return err
+		}
+	}
+	failed, held := 0, 0
 	for _, r := range out.Results {
 		line := fmt.Sprintf("%-16s %s", r.Environment, r.Status)
 		if r.Approval != "" {
@@ -241,13 +246,19 @@ func cmdEnvMatrixCopy(args []string) error {
 		if r.Error != "" {
 			line += ": " + r.Error
 		}
-		if r.Status == "failed" {
+		switch r.Status {
+		case "failed":
 			failed++
+		case "pending approval":
+			held++
 		}
-		fmt.Println(line)
+		say(line)
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d of %d failed", failed, len(out.Results))
+	}
+	if held > 0 {
+		return exitCode(exitApproval)
 	}
 	return nil
 }

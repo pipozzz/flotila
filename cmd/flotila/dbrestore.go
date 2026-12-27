@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -31,15 +30,16 @@ func cmdDBRestore(args []string) error {
 	from := fs.String("from", "", "the database whose backup it is (default DB; same kind)")
 	cp := fs.Bool("copy", false, "the snapshot in the second repository")
 	nowait := fs.Bool("nowait", false, "start it and return")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 || (!*list && len(tables) == 0) {
-		return errors.New("addon restore: want DB SNAPSHOT|latest -table T [-table T] [-original [-replace]] [-from DB] [-copy] [-nowait], or DB SNAPSHOT -list (whole restores: the UI or the API)")
+		return usagef("addon restore: want DB SNAPSHOT|latest -table T [-table T] [-original [-replace]] [-from DB] [-copy] [-nowait], or DB SNAPSHOT -list (whole restores: the UI or the API)")
 	}
 	if *replace && !*original {
-		return errors.New("addon restore: -replace needs -original")
+		return usagef("addon restore: -replace needs -original")
 	}
 	id, snap := dashID(pos[0]), pos[1]
 	src := id
@@ -97,6 +97,9 @@ func cmdDBRestore(args []string) error {
 		if err := c.doJSON("GET", path, nil, &out); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		for _, t := range out.Tables {
 			fmt.Println(t)
 		}
@@ -122,13 +125,16 @@ func cmdDBRestore(args []string) error {
 		return err
 	}
 	for _, t := range out.Tables {
-		fmt.Printf("%s -> %s\n", t.Table, t.As)
+		sayf("%s -> %s\n", t.Table, t.As)
 	}
 	if out.PreRestoreTag != "" {
-		fmt.Printf("the live tables are backed up first (tag %s)\n", out.PreRestoreTag)
+		sayf("the live tables are backed up first (tag %s)\n", out.PreRestoreTag)
 	}
-	fmt.Printf("restore %s started\n", out.RestoreID)
+	sayf("restore %s started\n", out.RestoreID)
 	if *nowait {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return nil
 	}
 	for deadline := time.Now().Add(2 * time.Hour); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
@@ -145,8 +151,11 @@ func cmdDBRestore(args []string) error {
 		}
 		switch st.Status {
 		case "succeeded":
-			fmt.Print(restoreSummary(st.Logs))
-			fmt.Println("restore succeeded")
+			sayf("%s", restoreSummary(st.Logs))
+			say("restore succeeded")
+			if *asJSON {
+				return c.printAnswer()
+			}
 			return nil
 		case "failed":
 			fmt.Fprint(os.Stderr, st.Logs)

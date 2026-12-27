@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -36,7 +35,7 @@ func cmdEnvStale(args []string) error {
 	project := projectFlag(fs)
 	appArg := fs.String("a", "", "app: project/environment/name (every key's age)")
 	all := fs.Bool("all", false, "every secret key with its age, not only the stale ones")
-	asJSON := fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -44,7 +43,7 @@ func cmdEnvStale(args []string) error {
 	if len(pos) == 1 && *appArg == "" {
 		*project = pos[0]
 	} else if len(pos) > 0 {
-		return errors.New("env stale: want [-p PROJECT] [-all] or -a APP")
+		return usagef("env stale: want [-p PROJECT] [-all] or -a APP")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -59,7 +58,7 @@ func cmdEnvStale(args []string) error {
 		path = appPath(id, "/env/ages")
 	} else {
 		if *project == "" {
-			return errors.New("env stale: which project? -p PROJECT (or -a APP)")
+			return usagef("env stale: which project? -p PROJECT (or -a APP)")
 		}
 		path = "/api/projects/" + url.PathEscape(*project) + "/stale-secrets"
 		if *all {

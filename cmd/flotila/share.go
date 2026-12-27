@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -40,7 +39,7 @@ type shareItem struct {
 // lists the caller's (or a project's) links and revokes one.
 func cmdShare(args []string) error {
 	if len(args) == 0 {
-		return errors.New(shareUsage)
+		return usagef(shareUsage)
 	}
 	verb := args[0]
 	a := newAppFlags("share", false)
@@ -58,7 +57,7 @@ func cmdShare(args []string) error {
 	expires := a.fs.String("expires", "24h", "how long the link works: 1h to 7d")
 	public := a.fs.Bool("public", false, "anyone with the link (when an admin allows public shares); default: signed-in members of the project")
 	title := a.fs.String("title", "", "the page's title (default: generated)")
-	asJSON := a.fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args[1:])
 	if err != nil {
 		return err
@@ -74,7 +73,7 @@ func cmdShare(args []string) error {
 	switch verb {
 	case "list":
 		if len(pos) != 0 {
-			return errors.New(shareUsage)
+			return usagef(shareUsage)
 		}
 		path := "/api/shares"
 		if *project != "" {
@@ -93,16 +92,19 @@ func cmdShare(args []string) error {
 		return nil
 	case "revoke":
 		if len(pos) != 1 {
-			return errors.New(shareUsage)
+			return usagef(shareUsage)
 		}
 		if _, _, err := c.do("DELETE", "/api/shares/"+url.PathEscape(pos[0]), nil); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Printf("share %s revoked\n", pos[0])
 		return nil
 	case "logs":
 		if len(pos) != 0 {
-			return errors.New(shareUsage)
+			return usagef(shareUsage)
 		}
 		q := map[string]string{"range": *rng, "limit": strconv.Itoa(*limit), "service": *service, "level": *level, "q": *text, "trace": *trace}
 		p, e := *project, *env
@@ -113,7 +115,7 @@ func cmdShare(args []string) error {
 			}
 			parts := strings.Split(id, "--")
 			if len(parts) != 3 {
-				return fmt.Errorf("app %s: give it as project/environment/name", id)
+				return usagef("app %s: give it as project/environment/name", id)
 			}
 			p, e, q["app"] = parts[0], parts[1], parts[2]
 		} else if *a.app != "" {
@@ -125,7 +127,7 @@ func cmdShare(args []string) error {
 				}
 				e, name = parts[1], parts[2]
 			} else if len(parts) != 1 {
-				return fmt.Errorf("app %s: give its name or project/environment/name", name)
+				return usagef("app %s: give its name or project/environment/name", name)
 			}
 			q["app"] = name
 		}
@@ -138,7 +140,7 @@ func cmdShare(args []string) error {
 		body["kind"], body["project"], body["query"] = "logs", p, q
 	case "trace":
 		if len(pos) != 1 || *project == "" {
-			return errors.New(shareUsage)
+			return usagef(shareUsage)
 		}
 		body["kind"], body["project"], body["trace_id"] = "trace", *project, pos[0]
 		if *start != "" {
@@ -152,17 +154,17 @@ func cmdShare(args []string) error {
 		body["kind"], body["app"] = verb, id
 		if verb == "error" {
 			if len(pos) != 1 {
-				return errors.New(shareUsage)
+				return usagef(shareUsage)
 			}
 			body["group"] = pos[0]
 		} else {
 			if len(pos) != 0 {
-				return errors.New(shareUsage)
+				return usagef(shareUsage)
 			}
 			body["from"], body["to"] = *from, *to
 		}
 	default:
-		return errors.New(shareUsage)
+		return usagef(shareUsage)
 	}
 	var res struct {
 		Share     shareItem `json:"share"`
@@ -179,8 +181,7 @@ func cmdShare(args []string) error {
 		return err
 	}
 	if *asJSON {
-		os.Stdout.Write(append(out, '\n'))
-		return nil
+		return printBody(out)
 	}
 	if err := json.Unmarshal(out, &res); err != nil {
 		return err

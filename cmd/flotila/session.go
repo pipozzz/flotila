@@ -78,7 +78,7 @@ func (c *client) sessionReady(kind, id string, f sessionFlags) error {
 	}
 	if !info.RequireApproval || info.Grant != nil {
 		if info.RequireReason && reason == "" && info.Grant == nil {
-			return errors.New("this project asks why: give -reason \"…\" (or " + reasonEnv + ")")
+			return usagef("this project asks why: give -reason \"…\" (or " + reasonEnv + ")")
 		}
 		return nil
 	}
@@ -88,7 +88,7 @@ func (c *client) sessionReady(kind, id string, f sessionFlags) error {
 		fmt.Fprintf(os.Stderr, "Waiting for request %s to be approved…\n", req)
 	} else {
 		if reason == "" {
-			return fmt.Errorf("environment %s is protected: sessions need an approved request; give -reason \"…\" to ask for one", info.Environment)
+			return usagef("environment %s is protected: sessions need an approved request; give -reason \"…\" to ask for one", info.Environment)
 		}
 		var a cliAccess
 		if err := c.doJSON("POST", "/api/access", map[string]any{"kind": "session", "target": id, "minutes": *f.minutes, "reason": reason}, &a); err != nil {
@@ -98,7 +98,7 @@ func (c *client) sessionReady(kind, id string, f sessionFlags) error {
 		fmt.Fprintf(os.Stderr, "Asked for approval of sessions in %s for %d min (request %s): an admin of the project approves it on the Access page or with `flotila access approve %s`.\n", id, *f.minutes, req, req)
 	}
 	if *f.noWait {
-		return fmt.Errorf("request %s waits for approval; run the command again once it is approved", req)
+		return approvalError{msg: fmt.Sprintf("request %s waits for approval; run the command again once it is approved", req)}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

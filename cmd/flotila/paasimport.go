@@ -6,7 +6,6 @@ package main
 // flotila import compose.
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -54,7 +53,7 @@ func importHeroku(args []string) error {
 	branch := fs.String("branch", "", "branch (default: the directory's current branch)")
 	out := fs.String("o", "", "output file (default stdout)")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if dir == "" && fs.NArg() > 0 {
@@ -97,7 +96,7 @@ func importRender(args []string) error {
 	branch := fs.String("branch", "", "branch for services without branch")
 	out := fs.String("o", "", "output file (default stdout)")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	file = firstOf(*f, file)
@@ -110,7 +109,7 @@ func importRender(args []string) error {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return errors.New("no render.yaml here; give the Blueprint's path")
+			return usagef("no render.yaml here; give the Blueprint's path")
 		}
 		return err
 	}
@@ -144,7 +143,7 @@ func importKubernetes(args []string) error {
 	env := fs.String("env", "production", "environment")
 	out := fs.String("o", "", "output file (default stdout)")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if first != "" {
@@ -152,7 +151,7 @@ func importKubernetes(args []string) error {
 	}
 	files = append(files, fs.Args()...)
 	if len(files) == 0 {
-		return errors.New("name the manifests: flotila import kubernetes -f manifests.yaml (a directory, or - for stdin)")
+		return usagef("name the manifests: flotila import kubernetes -f manifests.yaml (a directory, or - for stdin)")
 	}
 	var data []byte
 	for _, f := range files {

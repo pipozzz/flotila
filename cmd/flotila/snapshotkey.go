@@ -26,7 +26,7 @@ const ageHeader = "age-encryption.org/v1"
 // (which the control plane holds) does not open it. The files are the
 // standard age format: `age -d -i key.txt` decrypts them as well.
 func cmdSnapshot(args []string) error {
-	usage := errors.New("usage: flotila snapshot keygen [-o FILE] | encrypt -r RECIPIENT [-o OUT] [IN] | decrypt -i IDENTITY [-o OUT] [IN] | check [IN] | copy-binary PATH")
+	usage := usagef("usage: flotila snapshot keygen [-o FILE] | encrypt -r RECIPIENT [-o OUT] [IN] | decrypt -i IDENTITY [-o OUT] [IN] | check [IN] | copy-binary PATH")
 	if len(args) < 1 {
 		return usage
 	}
@@ -84,7 +84,7 @@ func cmdSnapshot(args []string) error {
 		return writeOutput(*out, func(w io.Writer) error { return encryptTo(w, in, r) })
 	default: // decrypt
 		if *identity == "" {
-			return errors.New("decrypt needs -i IDENTITY")
+			return usagef("decrypt needs -i IDENTITY")
 		}
 		ids, err := readIdentities(*identity)
 		if err != nil {
@@ -177,7 +177,7 @@ func openInput(pos []string) (io.Reader, func(), error) {
 		}
 		return f, func() { f.Close() }, nil
 	}
-	return nil, nil, errors.New("one input file at most")
+	return nil, nil, usagef("one input file at most")
 }
 
 // writeOutput writes to stdout, or to a file created next to out and

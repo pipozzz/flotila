@@ -33,7 +33,7 @@ type undoPlan struct {
 func cmdUndo(args []string) error {
 	a := newAppFlags("undo", false)
 	dry := a.fs.Bool("dry-run", false, "only show what would be undone")
-	asJSON := a.fs.Bool("json", false, "print the API's answer")
+	asJSON := jsonFlag(a.fs)
 	if _, err := parseInterleaved(a.fs, args); err != nil {
 		return err
 	}
@@ -56,6 +56,9 @@ func cmdUndo(args []string) error {
 		printUndo(&p)
 	}
 	if *dry {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return nil
 	}
 	body, _ := json.Marshal(map[string]string{"etag": p.ETag})
@@ -67,9 +70,7 @@ func cmdUndo(args []string) error {
 		return err
 	}
 	if *asJSON {
-		os.Stdout.Write(out)
-		fmt.Println()
-		return nil
+		return printBody(out)
 	}
 	var res struct {
 		Status   string   `json:"status"`

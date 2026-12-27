@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -41,13 +40,13 @@ func cmdActivity(args []string) error {
 	kinds := a.fs.String("kinds", "", "only these kinds: deploy, build, env, scale, restart, alert, incident, approval, cron, notes, other")
 	n := a.fs.Int("n", 50, "how many items (1-200)")
 	before := a.fs.String("before", "", "continue from the cursor a previous page printed")
-	asJSON := a.fs.Bool("json", false, "print the answer as JSON (with its next cursor)")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 1 {
-		return errors.New(activityUsage)
+		return usagef(activityUsage)
 	}
 	if len(pos) == 1 {
 		*a.app = pos[0]

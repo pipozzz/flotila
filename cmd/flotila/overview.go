@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -56,7 +55,7 @@ func newTable(w io.Writer) *tabwriter.Writer { return tabwriter.NewWriter(w, 0, 
 func parseNoArgs(fs *flag.FlagSet, args []string) error {
 	pos, err := parseInterleaved(fs, args)
 	if err == nil && len(pos) > 0 {
-		err = fmt.Errorf("%s: unexpected argument %q", fs.Name(), pos[0])
+		err = usagef("%s: unexpected argument %q", fs.Name(), pos[0])
 	}
 	return err
 }
@@ -77,7 +76,7 @@ type cliDeploy struct {
 // cmdDeploys: flotila deploys [-a APP] [-json], the app's deploy history.
 func cmdDeploys(args []string) error {
 	a := newAppFlags("deploys", false)
-	asJSON := a.fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(a.fs)
 	if err := parseNoArgs(a.fs, args); err != nil {
 		return err
 	}
@@ -158,7 +157,7 @@ type domainOverview struct {
 func cmdDomains(args []string) error {
 	fs := flag.NewFlagSet("domains", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := jsonFlag(fs)
 	if err := parseNoArgs(fs, args); err != nil {
 		return err
 	}
@@ -283,7 +282,7 @@ type cliAlerts struct {
 // cmdAlerts: flotila alerts [-json], the firing alerts (cluster admins).
 func cmdAlerts(args []string) error {
 	fs := flag.NewFlagSet("alerts", flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "print the answer as JSON (with pending alerts, rules and silences)")
+	asJSON := jsonFlag(fs)
 	if err := parseNoArgs(fs, args); err != nil {
 		return err
 	}
@@ -368,13 +367,13 @@ const incidentsUsage = "usage: flotila incidents [-p PROJECT] [-json] | flotila 
 func cmdIncidents(args []string) error {
 	fs := flag.NewFlagSet("incidents", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
-	asJSON := fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 && (len(pos) != 2 || (pos[0] != "ack" && pos[0] != "resolve") || *project != "") {
-		return errors.New(incidentsUsage)
+		return usagef(incidentsUsage)
 	}
 	c, err := newClient()
 	if err != nil {
@@ -469,7 +468,7 @@ type cliCosts struct {
 func cmdCosts(args []string) error {
 	fs := flag.NewFlagSet("costs", flag.ContinueOnError)
 	project := projectFlag(fs)
-	asJSON := fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(fs)
 	if err := parseNoArgs(fs, args); err != nil {
 		return err
 	}
@@ -478,7 +477,7 @@ func cmdCosts(args []string) error {
 		*project, _, _ = strings.Cut(id, app.Sep)
 	}
 	if *project == "" {
-		return errors.New("costs: which project? (-p PROJECT)")
+		return usagef("costs: which project? (-p PROJECT)")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -555,7 +554,7 @@ type cliHistory struct {
 func cmdMetrics(args []string) error {
 	a := newAppFlags("metrics", false)
 	rng := a.fs.String("range", "1h", "1h, 6h, 24h, 7d or 15d")
-	asJSON := a.fs.Bool("json", false, "print the answer as JSON (every chart with its points)")
+	asJSON := jsonFlag(a.fs)
 	if err := parseNoArgs(a.fs, args); err != nil {
 		return err
 	}

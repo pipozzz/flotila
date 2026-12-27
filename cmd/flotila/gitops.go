@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -45,12 +44,13 @@ func cmdGitOps(args []string) error {
 	fs := flag.NewFlagSet("gitops", flag.ContinueOnError)
 	apply := fs.Bool("apply", false, "sync: also apply drift (admin, mode apply)")
 	runs := fs.Int("runs", 5, "how many recent runs to show")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 || len(pos) > 2 || (len(pos) == 2 && pos[1] != "sync") {
-		return errors.New("gitops: want PROJECT or PROJECT sync [-apply]")
+		return usagef("gitops: want PROJECT or PROJECT sync [-apply]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -68,6 +68,9 @@ func cmdGitOps(args []string) error {
 		}
 	} else if err := c.getJSON(path, &g); err != nil {
 		return err
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	if g.Config == nil {
 		fmt.Printf("%s does not follow a file in git (set it up in the project's settings or PUT %s)\n", g.Project, path)

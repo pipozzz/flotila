@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -18,6 +17,7 @@ func cmdDBBackup(sub string, args []string) error {
 	pin := fs.Bool("pin", false, "pin the backup's snapshots (retention keeps them)")
 	note := fs.String("note", "", "why it is pinned")
 	cp := fs.Bool("copy", false, "the snapshot in the second repository")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -28,9 +28,9 @@ func cmdDBBackup(sub string, args []string) error {
 	}
 	if len(pos) != want {
 		if sub == "backup" {
-			return errors.New("addon backup: want DB [-pin] [-note TEXT]")
+			return usagef("addon backup: want DB [-pin] [-note TEXT]")
 		}
-		return fmt.Errorf("db %s: want DB SNAPSHOT [-copy]", sub)
+		return usagef("db %s: want DB SNAPSHOT [-copy]", sub)
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -54,9 +54,9 @@ func cmdDBBackup(sub string, args []string) error {
 			return err
 		}
 		if *pin {
-			fmt.Printf("backup of %s started (%s); its snapshots are pinned when it ends\n", id, out.Job)
+			sayf("backup of %s started (%s); its snapshots are pinned when it ends\n", id, out.Job)
 		} else {
-			fmt.Printf("backup of %s started\n", id)
+			sayf("backup of %s started\n", id)
 		}
 	case "pin":
 		var out struct {
@@ -65,7 +65,7 @@ func cmdDBBackup(sub string, args []string) error {
 		if err := c.doJSON("POST", base+"/"+url.PathEscape(pos[1])+"/pin", map[string]any{"note": *note, "repo": repo}, &out); err != nil {
 			return err
 		}
-		fmt.Printf("pinned %s of %s\n", out.Snapshot, id)
+		sayf("pinned %s of %s\n", out.Snapshot, id)
 	case "unpin":
 		q := ""
 		if repo != "" {
@@ -74,7 +74,10 @@ func cmdDBBackup(sub string, args []string) error {
 		if _, _, err := c.do("DELETE", base+"/"+url.PathEscape(pos[1])+"/pin"+q, nil); err != nil {
 			return err
 		}
-		fmt.Printf("unpinned %s of %s; retention applies to it again\n", pos[1], id)
+		sayf("unpinned %s of %s; retention applies to it again\n", pos[1], id)
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	return nil
 }

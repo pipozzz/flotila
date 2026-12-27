@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -39,7 +38,7 @@ func trashID(s string) (project, id string, err error) {
 	if parts := strings.Split(s, app.Sep); len(parts) == 3 {
 		return parts[0], s, nil
 	}
-	return "", "", fmt.Errorf("%q: give project/environment/name", s)
+	return "", "", usagef("%q: give project/environment/name", s)
 }
 
 func cutTarget(s string) (p, e, n string, ok bool) {
@@ -55,7 +54,7 @@ func cutTarget(s string) (p, e, n string, ok bool) {
 // trash_days.
 func cmdTrash(args []string) error {
 	fs := flag.NewFlagSet("trash", flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "list: print JSON")
+	asJSON := jsonFlag(fs)
 	data := fs.Bool("data", false, "purge: delete the volumes (data) too")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -65,7 +64,7 @@ func cmdTrash(args []string) error {
 		pos = []string{"list", pos[0]}
 	}
 	if len(pos) != 2 {
-		return errors.New("usage: flotila trash [list] PROJECT | restore PROJECT/ENV/NAME | purge PROJECT/ENV/NAME [-data]")
+		return usagef("usage: flotila trash [list] PROJECT | restore PROJECT/ENV/NAME | purge PROJECT/ENV/NAME [-data]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -82,9 +81,7 @@ func cmdTrash(args []string) error {
 			return err
 		}
 		if *asJSON {
-			os.Stdout.Write(b)
-			fmt.Println()
-			return nil
+			return printBody(b)
 		}
 		if err := json.Unmarshal(b, &out); err != nil {
 			return err
@@ -125,6 +122,9 @@ func cmdTrash(args []string) error {
 			if _, _, err := c.do("POST", path+"/restore", nil); err != nil {
 				return err
 			}
+			if *asJSON {
+				return c.printAnswer()
+			}
 			fmt.Printf("%s restored\n", pos[1])
 			return nil
 		}
@@ -134,8 +134,11 @@ func cmdTrash(args []string) error {
 		if _, _, err := c.do("DELETE", path, nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("%s purged\n", pos[1])
 		return nil
 	}
-	return fmt.Errorf("trash: unknown action %q (list, restore, purge)", pos[0])
+	return usagef("trash: unknown action %q (list, restore, purge)", pos[0])
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -43,36 +42,36 @@ type deleteImpact struct {
 }
 
 func printImpact(d *deleteImpact) {
-	fmt.Printf("Deleting %s %s:\n", d.Kind, strings.ReplaceAll(d.ID, "--", "/"))
+	sayf("Deleting %s %s:\n", d.Kind, strings.ReplaceAll(d.ID, "--", "/"))
 	if len(d.Contents) > 0 {
-		fmt.Println("  removes:")
+		say("  removes:")
 		for _, c := range d.Contents {
-			fmt.Printf("    %s %s\n", c.Kind, strings.ReplaceAll(c.ID, "--", "/"))
+			sayf("    %s %s\n", c.Kind, strings.ReplaceAll(c.ID, "--", "/"))
 		}
 	}
 	if len(d.Dependents) > 0 {
-		fmt.Println("  depends on it:")
+		say("  depends on it:")
 		for _, x := range d.Dependents {
-			fmt.Printf("    %s %s: %s\n", x.Kind, strings.ReplaceAll(x.ID, "--", "/"), x.Detail)
+			sayf("    %s %s: %s\n", x.Kind, strings.ReplaceAll(x.ID, "--", "/"), x.Detail)
 		}
 	}
 	if d.Trash != nil {
-		fmt.Printf("  moves to the trash for %d day(s), restorable until %s\n", d.Trash.Days, d.Trash.Until.Local().Format("2006-01-02 15:04"))
+		sayf("  moves to the trash for %d day(s), restorable until %s\n", d.Trash.Days, d.Trash.Until.Local().Format("2006-01-02 15:04"))
 	}
 	for _, s := range d.Destroyed {
-		fmt.Println("  destroyed:", s)
+		say("  destroyed:", s)
 	}
 	for _, s := range d.Kept {
-		fmt.Println("  kept:", s)
+		say("  kept:", s)
 	}
 	if d.Cost != nil && d.Cost.Monthly > 0 {
-		fmt.Printf("  saves about %.2f %s a month\n", d.Cost.Monthly, d.Cost.Currency)
+		sayf("  saves about %.2f %s a month\n", d.Cost.Monthly, d.Cost.Currency)
 	}
 	if d.Approval != nil {
-		fmt.Println("  approval:", d.Approval.Message)
+		say("  approval:", d.Approval.Message)
 	}
 	if d.Freeze != nil {
-		fmt.Println("  freeze:", d.Freeze.Message)
+		say("  freeze:", d.Freeze.Message)
 	}
 }
 
@@ -117,7 +116,7 @@ func confirmDelete(d *deleteImpact, name string, yes bool) error {
 		return nil
 	}
 	if d.Confirm {
-		fmt.Printf("Something depends on it. Type %s to delete: ", name)
+		sayf("Something depends on it. Type %s to delete: ", name)
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != name {
 			return errors.New("not deleted")

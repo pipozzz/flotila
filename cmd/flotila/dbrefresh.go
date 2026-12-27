@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -35,12 +34,13 @@ func cmdDBRefresh(args []string) error {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	status := fs.Bool("status", false, "print the setting and the last runs")
 	nowait := fs.Bool("nowait", false, "start it and return")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("addon refresh: want DB [-status] [-nowait]")
+		return usagef("addon refresh: want DB [-status] [-nowait]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -64,31 +64,34 @@ func cmdDBRefresh(args []string) error {
 		if err := c.getJSON(base, &v); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		if v.Refresh == nil {
-			fmt.Println("no refresh set (refresh.from in the database's settings)")
+			say("no refresh set (refresh.from in the database's settings)")
 		} else {
-			fmt.Printf("from %s", v.Refresh.From)
+			sayf("from %s", v.Refresh.From)
 			if v.Refresh.Schedule != "" {
-				fmt.Printf(", schedule %q (next %s)", v.Refresh.Schedule, v.Next.Local().Format(time.DateTime))
+				sayf(", schedule %q (next %s)", v.Refresh.Schedule, v.Next.Local().Format(time.DateTime))
 			} else {
-				fmt.Print(", on demand only")
+				sayf(", on demand only")
 			}
 			if v.Refresh.Mask {
-				fmt.Print(", masked")
+				sayf(", masked")
 			}
 			if v.Refresh.StopApps {
-				fmt.Print(", linked apps paused")
+				sayf(", linked apps paused")
 			}
-			fmt.Println()
+			say()
 		}
 		if v.Protected {
-			fmt.Println("the environment is protected: refreshes are refused")
+			say("the environment is protected: refreshes are refused")
 		}
 		if v.Running != nil {
-			fmt.Println("running:", refreshLine(*v.Running))
+			say("running:", refreshLine(*v.Running))
 		}
 		for _, r := range v.Runs {
-			fmt.Println(refreshLine(r))
+			say(refreshLine(r))
 		}
 		return nil
 	}
@@ -99,8 +102,11 @@ func cmdDBRefresh(args []string) error {
 		return err
 	}
 	id := started.Running.ID
-	fmt.Printf("refresh %s from %s started\n", id, started.Running.Source)
+	sayf("refresh %s from %s started\n", id, started.Running.Source)
 	if *nowait {
+		if *asJSON {
+			return c.printAnswer()
+		}
 		return nil
 	}
 	last := ""
@@ -111,7 +117,7 @@ func cmdDBRefresh(args []string) error {
 		}
 		if v.Running != nil && v.Running.ID == id {
 			if line := v.Running.Status + " " + v.Running.Reason; line != last {
-				fmt.Println(refreshLine(*v.Running))
+				say(refreshLine(*v.Running))
 				last = line
 			}
 			continue
@@ -120,9 +126,12 @@ func cmdDBRefresh(args []string) error {
 			if r.ID != id {
 				continue
 			}
-			fmt.Println(refreshLine(r))
+			say(refreshLine(r))
 			if r.Status != "succeeded" {
 				return fmt.Errorf("refresh %s failed", id)
+			}
+			if *asJSON {
+				return printJSON(r)
 			}
 			return nil
 		}

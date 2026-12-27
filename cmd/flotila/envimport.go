@@ -20,12 +20,13 @@ func cmdEnvImport(args []string) error {
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
 	replace := a.fs.Bool("replace", false, "also remove the variables the file does not set")
 	dry := a.fs.Bool("dry-run", false, "show what would change, change nothing")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("env import: one .env file (or - for stdin)")
+		return usagef("env import: one .env file (or - for stdin)")
 	}
 	var raw []byte
 	if pos[0] == "-" {
@@ -58,7 +59,7 @@ func cmdEnvImport(args []string) error {
 		}
 	}
 	if *group != "" && *a.service != "" {
-		return errors.New("env import: -s names a service of an app (-a), not of an env group")
+		return usagef("env import: -s names a service of an app (-a), not of an env group")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -98,16 +99,16 @@ func cmdEnvImport(args []string) error {
 		if k.Credential != "" {
 			note = "  (looks like " + k.Credential + ": treated as a secret)"
 		}
-		fmt.Printf("%s %-32s line %d%s\n", mark, k.Key, k.Line, note)
+		sayf("%s %-32s line %d%s\n", mark, k.Key, k.Line, note)
 	}
 	for _, k := range p.Missing {
 		if *replace {
 			changes++
-			fmt.Printf("- %s\n", k)
+			sayf("- %s\n", k)
 		}
 	}
 	if len(p.Missing) > 0 && !*replace {
-		fmt.Printf("kept (not in the file; -replace removes them): %s\n", strings.Join(p.Missing, ", "))
+		sayf("kept (not in the file; -replace removes them): %s\n", strings.Join(p.Missing, ", "))
 	}
 	for _, d := range p.Duplicates {
 		var ls []string
@@ -126,11 +127,17 @@ func cmdEnvImport(args []string) error {
 		return errors.New("env import: the file sets no variables")
 	}
 	if changes == 0 {
-		fmt.Println("Nothing to change.")
+		if *asJSON {
+			return printBody(out)
+		}
+		say("Nothing to change.")
 		return nil
 	}
 	if *dry {
-		fmt.Printf("Dry run: %d change(s), nothing saved.\n", changes)
+		if *asJSON {
+			return printBody(out)
+		}
+		sayf("Dry run: %d change(s), nothing saved.\n", changes)
 		return nil
 	}
 	imp := map[string]any{"dotenv": string(raw), "remove_missing": *replace}
@@ -142,11 +149,14 @@ func cmdEnvImport(args []string) error {
 	if err != nil {
 		return err
 	}
+	if *asJSON {
+		return c.printAnswer()
+	}
 	msg := deployedMsg(out)
 	if *group != "" {
 		msg = groupMsg(out)
 	}
-	fmt.Printf("Imported %d change(s); %s\n", changes, msg)
+	sayf("Imported %d change(s); %s\n", changes, msg)
 	printWarnings(out)
 	return nil
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -38,7 +37,7 @@ func cmdNodes(args []string) error {
 		return cmdNodeMeta(args[1:])
 	}
 	if len(args) == 0 || args[0] != "maintenance" {
-		return errors.New(nodesUsage)
+		return usagef(nodesUsage)
 	}
 	fs := flag.NewFlagSet("nodes maintenance", flag.ContinueOnError)
 	node := fs.String("node", "", "list: only this node's windows (ID or name)")
@@ -47,6 +46,7 @@ func cmdNodes(args []string) error {
 	reason := fs.String("reason", "", "add: why (shown on the Cluster page and in notifications)")
 	deadline := fs.Duration("deadline", 10*time.Minute, "add: the drain's deadline: what has not moved by then is stopped (0: at once)")
 	force := fs.Bool("force", false, "add: drain even when no other node can take its work")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args[1:])
 	if err != nil {
 		return err
@@ -64,6 +64,9 @@ func cmdNodes(args []string) error {
 		}
 		if err := c.getJSON(path, &list); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		if len(list) == 0 {
 			fmt.Println("no maintenance windows: flotila nodes maintenance add NODE -duration 2h")
@@ -83,7 +86,7 @@ func cmdNodes(args []string) error {
 		return tw.Flush()
 	case len(pos) == 2 && pos[0] == "add":
 		if *duration == "" {
-			return errors.New("add: -duration is required (e.g. 2h)")
+			return usagef("add: -duration is required (e.g. 2h)")
 		}
 		id, err := nodeID(c, pos[1])
 		if err != nil {
@@ -105,6 +108,9 @@ func cmdNodes(args []string) error {
 		if err := c.doJSON("POST", "/api/cluster/nodes/"+url.PathEscape(id)+"/maintenance", body, &out); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("maintenance %s of %s: %s to %s\n", out.ID, out.NodeName, dayOr(out.Start, ""), dayOr(out.End, ""))
 		return nil
 	case len(pos) == 2 && pos[0] == "end":
@@ -112,16 +118,22 @@ func cmdNodes(args []string) error {
 		if err := c.doJSON("POST", "/api/cluster/maintenance/"+url.PathEscape(pos[1])+"/end", nil, &out); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("maintenance %s of %s: %s\n", out.ID, out.NodeName, out.Status)
 		return nil
 	case len(pos) == 2 && pos[0] == "cancel":
 		if _, _, err := c.do("DELETE", "/api/cluster/maintenance/"+url.PathEscape(pos[1]), nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("maintenance %s cancelled\n", pos[1])
 		return nil
 	}
-	return errors.New(nodesUsage)
+	return usagef(nodesUsage)
 }
 
 // nodeID finds a node by ID, ID prefix or name.
@@ -172,13 +184,13 @@ func parseNodeMetaArgs(args []string) (set map[string]string, unset []string, er
 	for _, a := range args {
 		if k, v, ok := strings.Cut(a, "="); ok {
 			if k == "" {
-				return nil, nil, fmt.Errorf("%q: key=value", a)
+				return nil, nil, usagef("%q: key=value", a)
 			}
 			set[k] = v
 		} else if k, ok := strings.CutSuffix(a, "-"); ok && k != "" {
 			unset = append(unset, k)
 		} else {
-			return nil, nil, fmt.Errorf("%q: key=value sets a key, key- removes it", a)
+			return nil, nil, usagef("%q: key=value sets a key, key- removes it", a)
 		}
 	}
 	return set, unset, nil
@@ -188,13 +200,13 @@ func parseNodeMetaArgs(args []string) (set map[string]string, unset []string, er
 func cmdNodeMeta(args []string) error {
 	fs := flag.NewFlagSet("nodes meta", flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "change reserved keys (flotila_*, connect.*) too")
-	asJSON := fs.Bool("json", false, "print the meta as JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		return errors.New(nodesUsage)
+		return usagef(nodesUsage)
 	}
 	c, err := newClient()
 	if err != nil {
@@ -207,14 +219,6 @@ func cmdNodeMeta(args []string) error {
 	path := "/api/cluster/nodes/" + url.PathEscape(id) + "/meta"
 	var out cliNodeMeta
 	if len(pos) == 1 {
-		if *asJSON {
-			body, _, err := c.do("GET", path, nil)
-			if err != nil {
-				return err
-			}
-			os.Stdout.Write(body)
-			return nil
-		}
 		if err := c.getJSON(path, &out); err != nil {
 			return err
 		}
@@ -226,6 +230,9 @@ func cmdNodeMeta(args []string) error {
 		if err := c.doJSON("PATCH", path, map[string]any{"set": set, "unset": unset, "confirm": *yes}, &out); err != nil {
 			return err
 		}
+	}
+	if *asJSON {
+		return c.printAnswer()
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "KEY\tVALUE\tSOURCE")

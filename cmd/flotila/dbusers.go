@@ -21,7 +21,7 @@ func cmdDBUsers(args []string) error {
 	role := fs.String("role", "readonly", "readonly, readwrite or owner")
 	schema := fs.String("schema", "", "postgres: limit the user to this schema (default public)")
 	withDB := fs.Bool("rotate-with-db", false, "the database's password rotation rotates this user too")
-	asJSON := fs.Bool("json", false, "print the answer as JSON")
+	asJSON := jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -35,7 +35,7 @@ func cmdDBUsers(args []string) error {
 		want = 1
 	}
 	if len(pos) != want {
-		return errors.New("addon users: want [list] DB, create DB NAME [-role R] [-schema S] [-rotate-with-db], rotate DB NAME or delete DB NAME")
+		return usagef("addon users: want [list] DB, create DB NAME [-role R] [-schema S] [-rotate-with-db], rotate DB NAME or delete DB NAME")
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -72,8 +72,7 @@ func cmdDBUsers(args []string) error {
 			return err
 		}
 		if *asJSON {
-			fmt.Println(string(raw))
-			return nil
+			return printBody(raw)
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
@@ -111,13 +110,14 @@ func cmdDBUsers(args []string) error {
 		if _, _, err := c.do("DELETE", base+"/"+url.PathEscape(pos[1]), nil); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("dropped %s of %s (its sessions ended)\n", pos[1], id)
 		return nil
 	}
 	if *asJSON {
-		b, _ := json.MarshalIndent(made, "", "  ")
-		fmt.Println(string(b))
-		return nil
+		return c.printAnswer()
 	}
 	fmt.Printf("user      %s (%s)\npassword  %s\n", made.User.User, made.User.Role, made.Password)
 	if u := made.Connection["url"]; u != "" {

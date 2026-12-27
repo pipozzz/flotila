@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,7 +20,7 @@ func importDockerRun(args []string) error {
 	env := fs.String("env", "production", "environment")
 	out := fs.String("o", "", "output file (default stdout)")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	cmd, err := dockerRunArg(fs.Args(), os.Stdin)
@@ -64,7 +63,7 @@ func dockerRunArg(args []string, stdin io.Reader) (string, error) {
 			return "", err
 		}
 		if strings.TrimSpace(string(b)) == "" {
-			return "", errors.New("usage: flotila import docker-run 'docker run …' (or the command on stdin)")
+			return "", usagef("usage: flotila import docker-run 'docker run …' (or the command on stdin)")
 		}
 		return string(b), nil
 	case len(args) == 1:

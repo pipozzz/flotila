@@ -63,7 +63,7 @@ func newRecord(c *client, kind, target string) (*record, error) {
 	r := &record{c: c, kind: kind, project: target, id: target}
 	if kind == "project" {
 		if target == "" || strings.Contains(target, "/") {
-			return nil, fmt.Errorf("%q: give a project's name", target)
+			return nil, usagef("%q: give a project's name", target)
 		}
 		return r, nil
 	}
@@ -242,16 +242,18 @@ func (r *record) apply(raw []byte, pl cliPlan) (done bool, err error) {
 		return false, jerr
 	}
 	var failed []string
+	held := false
 	for _, ch := range res.Changes {
 		what := ch.Kind + " " + strings.ReplaceAll(ch.ID, app.Sep, "/")
 		switch {
 		case ch.Error != "":
 			failed = append(failed, what+": "+ch.Error)
 		case ch.Approval != "":
-			fmt.Printf("%s waits for approval %s (flotila approvals)\n", what, ch.Approval)
+			held = true
+			sayf("%s waits for approval %s (flotila approvals)\n", what, ch.Approval)
 		case ch.Done:
 			done = true
-			fmt.Printf("%s: %sd\n", what, ch.Action)
+			sayf("%s: %sd\n", what, ch.Action)
 		}
 	}
 	switch {
@@ -259,6 +261,14 @@ func (r *record) apply(raw []byte, pl cliPlan) (done bool, err error) {
 		return done, retryErr{strings.Join(failed, "\n")}
 	case err != nil:
 		return done, retryErr{err.Error()}
+	}
+	if jsonOut {
+		if err := printBody(b); err != nil {
+			return done, err
+		}
+	}
+	if held {
+		return done, exitCode(exitApproval)
 	}
 	return done, nil
 }
@@ -274,6 +284,7 @@ func recordEdit(kind string, args []string) error {
 	cmd := recordCmds[kind] + " edit"
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "save without asking")
+	jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -287,7 +298,7 @@ func recordEdit(kind string, args []string) error {
 		pos = []string{id}
 	}
 	if len(pos) != 1 {
-		return fmt.Errorf("usage: flotila %s %s [-yes]", cmd, targetHint(kind))
+		return usagef("usage: flotila %s %s [-yes]", cmd, targetHint(kind))
 	}
 	c, err := newClient()
 	if err != nil {
@@ -354,14 +365,17 @@ func (r *record) edit(yes bool) error {
 		if err == nil {
 			if reflect.DeepEqual(entry, r.base) {
 				os.Remove(path)
-				fmt.Println("No changes.")
+				say("No changes.")
+				if jsonOut {
+					return printJSON(map[string]any{"changes": []any{}})
+				}
 				return nil
 			}
 			err = r.update(entry, yes, path)
 		}
-		if err == nil {
+		if err == nil || isHeld(err) {
 			os.Remove(path)
-			return nil
+			return err
 		}
 		var retry retryErr
 		if !errors.As(err, &retry) && !errors.As(err, &conflict) || !stdinTTY() {
@@ -435,7 +449,7 @@ func runEditor(path string) error {
 		f := strings.Fields(ed)
 		cmd = exec.Command(f[0], append(f[1:], path)...)
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, textOut(), os.Stderr
 	return cmd.Run()
 }
 
@@ -519,23 +533,11 @@ func (r *record) putProject(entry map[string]any, etag string) error {
 	if err != nil {
 		return asRetry(err, code)
 	}
-	if !printHeld(b, code) {
-		fmt.Printf("project %s: updated\n", r.project)
+	if jsonOut {
+		return printBody(b)
 	}
+	fmt.Printf("project %s: updated\n", r.project)
 	return nil
-}
-
-// printHeld prints what a change held for a second admin waits for.
-func printHeld(b []byte, code int) bool {
-	if code != http.StatusAccepted {
-		return false
-	}
-	var h struct {
-		Message string `json:"message"`
-	}
-	json.Unmarshal(b, &h)
-	fmt.Println(h.Message)
-	return true
 }
 
 // changedPaths lists what differs between two entries: "path: old → new".
@@ -615,7 +617,7 @@ func onlyFile(fs *flag.FlagSet, allowed ...string) error {
 		}
 	})
 	if len(bad) > 0 {
-		return fmt.Errorf("-f describes everything: put %s in the file", strings.Join(bad, ", "))
+		return usagef("-f describes everything: put %s in the file", strings.Join(bad, ", "))
 	}
 	return nil
 }
@@ -650,12 +652,13 @@ func appsCreate(args []string) error {
 	domain := fs.String("domain", "", "domain (auto: a name under the cluster's apps domain)")
 	size := fs.String("size", "", "size preset (default: the platform's defaults)")
 	file := fs.String("f", "", "the app as YAML, the shape apps edit shows (- for stdin)")
+	jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 || (*image == "") == (*file == "") {
-		return errors.New("usage: flotila apps create PROJECT/ENV/NAME -image IMAGE [-port N] [-domain D] [-size S] | -f FILE")
+		return usagef("usage: flotila apps create PROJECT/ENV/NAME -image IMAGE [-port N] [-domain D] [-size S] | -f FILE")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -699,12 +702,13 @@ func addonCreate(args []string) error {
 	size := fs.String("size", "", "size preset (default: the kind's defaults)")
 	link := fs.String("link", "", "link it to this app of the environment")
 	file := fs.String("f", "", "the add-on as YAML, the shape addon edit shows (- for stdin)")
+	jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 || (*kind == "") == (*file == "") {
-		return errors.New("usage: flotila addon create PROJECT/ENV/NAME -kind KIND [-version V] [-size S] [-link APP] | -f FILE [-link APP]")
+		return usagef("usage: flotila addon create PROJECT/ENV/NAME -kind KIND [-version V] [-size S] [-link APP] | -f FILE [-link APP]")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -743,12 +747,13 @@ func projectsCreate(args []string) error {
 	envs := fs.String("e", "production", "environments, comma-separated")
 	desc := fs.String("description", "", "description")
 	file := fs.String("f", "", "the project as YAML, the shape projects edit shows (- for stdin)")
+	jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: flotila projects create PROJECT [-e ENV,ENV] [-description TEXT] | -f FILE")
+		return usagef("usage: flotila projects create PROJECT [-e ENV,ENV] [-description TEXT] | -f FILE")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -873,12 +878,13 @@ func recordDelete(kind string, args []string) error {
 	cmd := recordCmds[kind] + " delete"
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "do not ask for the name")
+	jsonFlag(fs)
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 { // never the implicit app
-		return fmt.Errorf("usage: flotila %s %s [-yes]", cmd, targetHint(kind))
+		return usagef("usage: flotila %s %s [-yes]", cmd, targetHint(kind))
 	}
 	c, err := newClient()
 	if err != nil {
@@ -907,18 +913,18 @@ func recordDelete(kind string, args []string) error {
 		if sys.DeleteImpact {
 			printImpact(&d)
 		}
-		fmt.Printf("Type %s to delete it: ", r.label())
+		sayf("Type %s to delete it: ", r.label())
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != r.label() {
 			return errors.New("not deleted")
 		}
 	}
-	b, code, err := c.do("DELETE", r.apiPath(), nil)
+	b, _, err := c.do("DELETE", r.apiPath(), nil)
 	if err != nil {
 		return err
 	}
-	if printHeld(b, code) {
-		return nil
+	if jsonOut {
+		return printBody(b)
 	}
 	printWarnings(b)
 	fmt.Printf("deleted %s %s\n", r.noun(), r.label())
@@ -932,18 +938,22 @@ func recordDelete(kind string, args []string) error {
 
 // printProjectJSON prints a list answer, only the project's records when
 // one is given.
-func printProjectJSON(b []byte, project string) error {
+func printProjectJSON(b []byte, project string) error { return printListJSON(b, "project", project) }
+
+// printListJSON prints an answer's list, only the entries whose field has
+// the value want ("": all).
+func printListJSON(b []byte, field, want string) error {
 	var all []json.RawMessage
 	if err := json.Unmarshal(b, &all); err != nil {
 		return err
 	}
 	out := []json.RawMessage{}
 	for _, x := range all {
-		var p struct {
-			Project string `json:"project"`
-		}
-		json.Unmarshal(x, &p)
-		if project == "" || p.Project == project {
+		var m map[string]json.RawMessage
+		var v string
+		json.Unmarshal(x, &m)
+		json.Unmarshal(m[field], &v)
+		if want == "" || v == want {
 			out = append(out, x)
 		}
 	}
@@ -954,8 +964,8 @@ func printProjectJSON(b []byte, project string) error {
 func addonList(args []string) error {
 	fs := flag.NewFlagSet("addon list", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	asJSON := jsonFlag(fs)
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	c, err := newClient()

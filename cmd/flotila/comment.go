@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -43,7 +42,7 @@ func cmdComment(args []string) error {
 	incident := a.fs.String("incident", "", "an incident, by its ID")
 	edit := a.fs.Int("edit", 0, "edit your comment N to TEXT")
 	del := a.fs.Int("delete", 0, "delete comment N (yours, or any as an admin of the project)")
-	asJSON := a.fs.Bool("json", false, "print the thread as JSON")
+	asJSON := jsonFlag(a.fs)
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -73,7 +72,7 @@ func cmdComment(args []string) error {
 		set++
 	}
 	if set != 1 || len(pos) > 1 || (*edit > 0 && *del > 0) {
-		return errors.New(commentUsage)
+		return usagef(commentUsage)
 	}
 	text := strings.Join(pos, " ")
 	if text == "-" {
@@ -94,20 +93,29 @@ func cmdComment(args []string) error {
 		if err := c.doJSON("DELETE", path+"/"+strconv.Itoa(*del), nil, &one); err != nil {
 			return err
 		}
+		if *asJSON {
+			return c.printAnswer()
+		}
 		fmt.Printf("comment %d deleted\n", one.ID)
 		return nil
 	case *edit > 0:
 		if text == "" {
-			return errors.New(commentUsage)
+			return usagef(commentUsage)
 		}
 		if err := c.doJSON("PATCH", path+"/"+strconv.Itoa(*edit), map[string]string{"text": text}, &one); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Printf("comment %d edited\n", one.ID)
 		return nil
 	case text != "":
 		if err := c.doJSON("POST", path, map[string]string{"text": text}, &one); err != nil {
 			return err
+		}
+		if *asJSON {
+			return c.printAnswer()
 		}
 		fmt.Printf("comment %d added\n", one.ID)
 		return nil
