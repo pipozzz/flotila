@@ -1075,10 +1075,26 @@ flotila addon unpin shop/production/main 4f2a91c0          # the project's admin
 
 `-pin` pins the backup's snapshots when it ends (in both repositories with
 `backup.copy`); `pin` pins a snapshot that exists (an ID or its short ID
-from the Backups tab). Retention keeps pinned snapshots until they are
+from `flotila addon backups` or the Backups tab). Retention keeps pinned snapshots until they are
 unpinned. See [Pinned backups](/guide/database-backups#pinned-backups).
 
-## Restoring single tables
+`flotila addon backups shop/production/main` lists the snapshots, newest
+first, with their short IDs, sizes and pins (`-copy` for the second
+repository).
+
+## Restoring a backup
+
+```sh
+flotila addon restore shop/staging/main latest -all               # the whole database, asks first
+flotila addon restore shop/staging/main latest -all -from shop/production/main
+```
+
+`-all` replaces the data of the database with the backup (the project's
+admins). What was written since the backup is lost unless you run
+`flotila addon backup` first. It asks for the database's name; `-yes` skips
+that.
+
+### Restoring single tables
 
 ```sh
 flotila addon restore shop/production/main latest -list           # the tables in the newest backup

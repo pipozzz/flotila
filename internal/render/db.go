@@ -121,6 +121,12 @@ func dbTask(d *app.Database, varID string) *api.Task {
 	switch d.Kind {
 	case "postgres":
 		task.Env = map[string]string{"POSTGRES_USER": app.DBUser, "POSTGRES_DB": d.Name}
+		if v := app.PostgresMajor(d.Version); v == 0 || v >= 18 {
+			// The images of 18+ keep the data in /var/lib/postgresql/<major>/docker
+			// and refuse to start with a volume at the old place, unless PGDATA
+			// names it. Older versions do without: their jobs stay as they are.
+			task.Env["PGDATA"] = k.DataDir
+		}
 		env = "POSTGRES_PASSWORD"
 		if args := d.PGArgs(); args != nil { // the image's CMD with options
 			task.SetConfig("args", append([]string{"postgres"}, args...))

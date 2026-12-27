@@ -263,6 +263,43 @@ func (s *Server) failUpgrade(d *app.Database, msg string) error {
 	return s.store.PutDB(d)
 }
 
+// dbCannotStart says why a database that never got healthy will not: the
+// newest instance failed (after its restarts) and so did one before it.
+// Empty while it may still come up.
+func (s *Server) dbCannotStart(id string) string {
+	job, _, err := s.nomad.Jobs().Info(id, nil)
+	if err != nil {
+		return ""
+	}
+	allocs, _, err := s.nomad.Jobs().Allocations(id, false, nil)
+	if err != nil || !startsFailed(allocs) {
+		return ""
+	}
+	e := explainFrom(job, *job.Version, nil, nil, allocs)
+	if e.Kind == "" {
+		return "its instances fail"
+	}
+	why := e.Reason
+	if lines := s.lastLogLines(e.alloc, e.task, 5); e.alloc != "" && len(lines) > 0 {
+		why += "; its log ends with: " + strings.Join(lines, " ")
+	}
+	return why
+}
+
+// startsFailed: at least two instances failed and none runs or waits.
+func startsFailed(allocs []*api.AllocationListStub) bool {
+	failed := 0
+	for _, a := range allocs {
+		switch a.ClientStatus {
+		case api.AllocClientStatusFailed:
+			failed++
+		case api.AllocClientStatusRunning, api.AllocClientStatusPending:
+			return false
+		}
+	}
+	return failed >= 2
+}
+
 func (s *Server) stepUpgrade(d *app.Database) error {
 	u := d.Upgrade
 	if time.Since(u.Created) > upgradeTimeout {
@@ -286,7 +323,13 @@ func (s *Server) stepUpgrade(d *app.Database) error {
 		u.Status = "starting"
 		return s.store.PutDB(d)
 	case "starting":
-		if !s.dbHealthy(d.ID) || !s.dbHealthy(src.ID) {
+		if !s.dbHealthy(d.ID) {
+			if why := s.dbCannotStart(d.ID); why != "" {
+				return s.failUpgrade(d, "the new database does not start: "+why)
+			}
+			return nil
+		}
+		if !s.dbHealthy(src.ID) {
 			return nil
 		}
 		creds := map[string]string{}

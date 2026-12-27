@@ -77,7 +77,7 @@ func cmdDBConnect(args []string) error {
 	errc := make(chan error, 1)
 	pctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() { errc <- runProxy(pctx, []string{pos[0], "-p", "0"}, func(a net.Addr) { addrc <- a }) }()
+	go func() { errc <- serveProxy(pctx, []string{pos[0], "-p", "0"}, func(a net.Addr) { addrc <- a }, true) }()
 	var addr net.Addr
 	select {
 	case addr = <-addrc:
@@ -92,7 +92,10 @@ func cmdDBConnect(args []string) error {
 	}
 	var cmd *exec.Cmd
 	if !*printOnly {
-		cmd = dbClient(kind, host, port, user, pw, dbName)
+		if cmd = dbClient(kind, host, port, user, pw, dbName); cmd == nil {
+			fmt.Fprintf(os.Stderr, "%s is not installed here: use the URL below with a client of yours, or flotila addon query.\n",
+				map[string]string{"postgres": "psql", "mysql": "mysql (or mariadb)"}[kind])
+		}
 	}
 	if cmd == nil {
 		scheme := map[string]string{"postgres": "postgres", "mysql": "mysql"}[kind]

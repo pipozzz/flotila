@@ -556,6 +556,13 @@ flotila addon query shop/production/main -list`,
 				examples: `flotila addon backup shop/production/main -pin -note "before 2.0"`,
 				flags:    "pin note= json", args: []string{"addon"},
 			},
+			"backups": {
+				line:     "the backups' snapshots, newest first",
+				usage:    "DB [-copy] [-json]",
+				about:    "The IDs that restore, dump -backup and pin take.",
+				examples: "flotila addon backups shop/production/main",
+				flags:    "copy json", args: []string{"addon"},
+			},
 			"pin": {
 				line:     "keep a snapshot, with a note",
 				usage:    "DB SNAPSHOT [-note TEXT] [-copy]",
@@ -578,14 +585,15 @@ flotila addon users create shop/production/main metabase -role readonly -schema 
 				flags: "role=readonly|readwrite|owner schema= rotate-with-db json", args: []string{"list|create|rotate|delete", "addon"},
 			},
 			"restore": {
-				line:  "restore chosen tables of a backup (admins)",
-				usage: "DB SNAPSHOT|latest -table T[,T] [-original [-replace]] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -list",
+				line:  "restore a backup, whole or chosen tables (admins)",
+				usage: "DB SNAPSHOT|latest -table T[,T] [-original [-replace]] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -all [-yes] [-from DB] [-copy] [-nowait]\nDB SNAPSHOT|latest -list",
 				about: `The tables arrive as <table>_restored_<time> next to the others, or under their
 own names with -original (-replace: their rows, backed up first). -list prints
-the snapshot's tables. Whole restores: the UI or the API.`,
+the snapshot's tables. -all replaces the whole database with the backup.`,
 				examples: `flotila addon restore shop/production/main latest -list
-flotila addon restore shop/production/main latest -table orders`,
-				flags: "table= list original replace from= copy nowait json", args: []string{"addon"},
+flotila addon restore shop/production/main latest -table orders
+flotila addon restore shop/staging/main latest -all`,
+				flags: "table= all yes list original replace from= copy nowait json", args: []string{"addon"},
 			},
 			"refresh": {
 				line:     "fill DB from its refresh source's backup (admins)",
