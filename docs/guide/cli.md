@@ -165,6 +165,8 @@ flotila logs -f                            # every running instance, prefixed
 flotila logs -s worker -n 65536            # one service, the last 64 KiB
 flotila exec                               # a shell in the first running instance
 flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from status)
+flotila exec -- node -v                    # one command, its exit status passed on
+flotila exec -- cat big.csv > big.csv      # in a pipe or script: no terminal, stderr apart
 flotila logs -task otel -f                 # a sidecar or init task of the service
 flotila exec -task otel                    # a shell in a running sidecar
 flotila exec -reason "INC-142: stuck queue"  # why (a project may require it)

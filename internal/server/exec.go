@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,8 +22,9 @@ import (
 // Browser <-> flotila protocol on the websocket:
 //   binary frames carry terminal bytes (stdin up, stdout/stderr down);
 //   text frames carry JSON control messages:
-//     up:   {"resize": {"cols": 120, "rows": 30}}
-//     down: {"exit": 0} or {"error": "..."}
+//     up:   {"resize": {"cols": 120, "rows": 30}} or {"eof": true} (stdin ends)
+//     down: {"exit": 0}, {"error": "..."} or, without a terminal,
+//           {"stderr": "<base64>"}
 // The browser cannot set an Authorization header on a websocket, so a UI
 // signed in with an API token sends it as the subprotocol "bearer.<token>"
 // (never echoed back); a session cookie needs no extra step.
@@ -50,7 +53,26 @@ func bearerSubprotocol(r *http.Request) string {
 	return ""
 }
 
-// exec opens an interactive shell in one instance of an app or database.
+// execCommandHeader on the upgrade's answer says that ?cmd= was taken: a
+// client must not send a command's input to an older server's shell.
+const execCommandHeader = "X-Flotila-Command"
+
+// execCommand reads ?cmd= (one per word; none is a shell) and ?tty=false.
+func execCommand(q url.Values) (cmd []string, tty bool, err error) {
+	cmd, tty = q["cmd"], q.Get("tty") != "false"
+	switch n := len(strings.Join(cmd, " ")); {
+	case len(cmd) > 0 && cmd[0] == "":
+		return nil, false, errors.New("cmd: the command is empty")
+	case len(cmd) > 256 || n > 16<<10:
+		return nil, false, errors.New("cmd: at most 256 words and 16 KiB")
+	case len(cmd) == 0 && !tty:
+		return nil, false, errors.New("tty=false needs a command (cmd)")
+	}
+	return cmd, tty, nil
+}
+
+// exec opens an interactive shell in one instance of an app or database,
+// or runs the command ?cmd=…&cmd=… there, with tty=false without a terminal.
 // With ?run=<job> of an interactive run it runs that run's command instead,
 // and removes the run when the session ends.
 func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +81,21 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd, alloc, runJob := shell, r.URL.Query().Get("alloc"), ""
+	own, tty, err := execCommand(r.URL.Query())
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	what, respHeader := "terminal", http.Header(nil)
+	if len(own) > 0 {
+		cmd, what = own, "command "+truncate(strconv.Quote(strings.Join(own, " ")), 300)
+		respHeader = http.Header{execCommandHeader: {"1"}}
+	}
 	if run := r.URL.Query().Get("run"); run != "" {
+		if len(own) > 0 {
+			httpErr(w, 422, errors.New("cmd: a run has its own command"))
+			return
+		}
 		j, err := s.runJob(job, run)
 		if err != nil || task != "app" {
 			httpErr(w, 404, errors.New("not a run of this app"))
@@ -93,13 +129,17 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project, target := s.auditTarget(r)
-	rc := s.startRecording(fmt.Sprintf("%s in %s (allocation %s)%s", who(r).Name, target, al.ID[:8], sessionNote(r)))
+	title := fmt.Sprintf("%s in %s (allocation %s)", who(r).Name, target, al.ID[:8])
+	if len(own) > 0 {
+		title += "; " + what
+	}
+	rc := s.startRecording(title + sessionNote(r))
 	rc.forApp(r)
 	if rc == nil && s.requireRecording(project) {
 		httpErr(w, 412, fmt.Errorf("terminals in project %s must be recorded, and the central logs that keep recordings are not running", project))
 		return
 	}
-	conn, err := upgrader.Upgrade(w, r, nil)
+	conn, err := upgrader.Upgrade(w, r, respHeader)
 	if err != nil {
 		return // Upgrade already answered
 	}
@@ -114,7 +154,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
 	start := time.Now()
 	slog.Info("audit", "user", id.Name, "via", id.Via, "method", "EXEC", "path", r.URL.Path, "alloc", al.ID[:8])
-	s.audit(id.Name, "EXEC", r, http.StatusSwitchingProtocols, "terminal in allocation "+al.ID[:8]+sessionNote(r))
+	s.audit(id.Name, "EXEC", r, http.StatusSwitchingProtocols, what+" in allocation "+al.ID[:8]+sessionNote(r))
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -141,6 +181,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stdinR, stdinW := io.Pipe()
+	defer stdinR.Close() // ends a write no command reads any more
 	sizes := make(chan api.TerminalSize, 4)
 
 	// Reader: browser -> stdin / resize. Ends the session when the socket closes.
@@ -164,8 +205,15 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 			}
 			var msg struct {
 				Resize *struct{ Cols, Rows int } `json:"resize"`
+				EOF    bool                      `json:"eof"`
 			}
-			if json.Unmarshal(b, &msg) == nil && msg.Resize != nil && msg.Resize.Cols > 0 && msg.Resize.Rows > 0 {
+			if json.Unmarshal(b, &msg) != nil {
+				continue
+			}
+			if msg.EOF {
+				stdinW.Close()
+			}
+			if msg.Resize != nil && msg.Resize.Cols > 0 && msg.Resize.Rows > 0 {
 				if rc != nil {
 					rc.resize(msg.Resize.Cols, msg.Resize.Rows)
 				}
@@ -193,7 +241,19 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	out := wsWriter{send: send, rec: rc}
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, true, cmd, stdinR, out, out, sizes, nil)
+	errOut := out
+	if !tty {
+		errOut.send = func(_ int, b []byte) error {
+			j, _ := json.Marshal(map[string][]byte{"stderr": b})
+			return send(websocket.TextMessage, j)
+		}
+	}
+	var code int
+	if tty {
+		code, err = s.nomad.Allocations().Exec(ctx, al, task, true, cmd, stdinR, out, errOut, sizes, nil)
+	} else {
+		code, err = s.execFull(ctx, al, task, cmd, stdinR, out, errOut)
+	}
 	if rc != nil {
 		if ferr := rc.finish(); ferr != nil {
 			slog.Warn("recording: write", "id", rc.id, "err", ferr)

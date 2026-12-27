@@ -193,7 +193,7 @@ func (s *Server) execOutFor(ctx context.Context, al *api.Allocation, task string
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out, errOut bytes.Buffer
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errOut, nil, nil)
+	code, err := s.execFull(ctx, al, task, cmd, nil, &out, &errOut)
 	if err != nil {
 		return "", err
 	}

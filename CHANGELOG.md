@@ -13,6 +13,30 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-27
+
+### Breaking / action needed
+
+- Nothing to do. `flotila exec -- CMD` needs both the CLI and the control
+  plane of this release: `flotila upgrade` updates the CLI.
+
+### Added
+
+- `flotila exec -- CMD ARGS...` runs one command in a running instance and
+  passes on its exit status. In a pipe or a script it gets no terminal: stdin
+  is passed to it and stderr stays apart. The command is in the audit log
+  (#936).
+
+### Fixed
+
+- `flotila cp` and the file downloads in the terminal failed with "unexpected
+  EOF" on files over about a megabyte, and a big answer of the SQL console or
+  a database's insights could lose its end: Nomad drops the end of a command's
+  output when the command finishes (#936).
+- *Re-render now* on the Components page, and the platform jobs' re-render
+  after an upgrade, no longer wait up to 10 minutes after an earlier finished
+  run ("another replica is re-rendering") (#936).
+
 ## [0.69.0] - 2026-12-27
 
 Upgrade if you build apps with Railpack and run commands of more than one

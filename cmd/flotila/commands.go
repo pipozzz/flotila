@@ -222,10 +222,15 @@ flotila logs search -saved checkout-errors`,
 			},
 		}},
 	"exec": {
-		line:     "a shell in a running instance",
-		usage:    "[-a APP] [-s SERVICE] [-i INSTANCE] [-task T] [-reason R]",
-		examples: "flotila exec -a shop/production/web -s worker",
-		flags:    "a=app s= i= task= reason= minutes= no-wait",
+		line:  "a shell or a command in a running instance",
+		usage: "[-a APP] [-s SERVICE] [-i INSTANCE] [-task T] [-reason R] [-- CMD ARGS...]",
+		about: `Without CMD a shell. CMD's exit status is passed on; in a pipe or a script it
+gets no terminal, stdin is passed to it and stderr stays apart. One argument
+with spaces is a shell line. flotila run starts a new container instead.`,
+		examples: `flotila exec -a shop/production/web -s worker
+flotila exec -a shop/production/web -- node -v
+flotila exec -a shop/production/web -- "ls -la | head"`,
+		flags: "a=app s= i= task= reason= minutes= no-wait",
 	},
 	"proxy": {
 		line:  "a local port tunnelled to a database or a service",

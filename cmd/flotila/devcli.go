@@ -825,9 +825,10 @@ func cmdExec(args []string) error {
 	inst := a.fs.String("i", "", "instance (from status; default the first running)")
 	task := a.fs.String("task", "", "a sidecar of the service (default: the app's own task)")
 	sf := addSessionFlags(a.fs)
-	if err := parseNoArgs(a.fs, args); err != nil {
+	if err := parseFlags(a.fs, args); err != nil {
 		return err
 	}
+	cmd := runCommand(a.fs.Args())
 	id, err := a.appID()
 	if err != nil {
 		return err
@@ -853,8 +854,26 @@ func cmdExec(args []string) error {
 	if *task != "" {
 		q.Set("task", *task)
 	}
-	return c.terminal(appPath(id, "/exec?"+q.Encode()))
+	kind := shellSession
+	if len(cmd) > 0 {
+		q["cmd"], kind = cmd, commandTTY
+		// In a pipe or a script: the output as it is, stderr apart.
+		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			q.Set("tty", "false")
+			kind = commandPipe
+		}
+	}
+	return c.terminal(appPath(id, "/exec?"+q.Encode()), kind)
 }
+
+// What an exec websocket carries.
+type sessionKind int
+
+const (
+	shellSession sessionKind = iota // a shell or an interactive run
+	commandTTY                      // one command in a terminal
+	commandPipe                     // one command without a terminal
+)
 
 // dialError is a session the server refused: its status and message.
 type dialError struct {
@@ -866,7 +885,7 @@ func (e dialError) Error() string { return e.err }
 
 // terminal connects the local terminal to an exec websocket; the remote
 // command's exit status becomes an exitCode.
-func (c *client) terminal(path string) error {
+func (c *client) terminal(path string, kind sessionKind) error {
 	u, _ := url.Parse(c.base + path)
 	u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
 	d := websocket.Dialer{Subprotocols: []string{"flotila"}, HandshakeTimeout: 30 * time.Second, TLSClientConfig: c.tls}
@@ -882,9 +901,12 @@ func (c *client) terminal(path string) error {
 	}
 	defer conn.Close()
 	defer context.AfterFunc(c.context(), func() { conn.Close() })()
+	if kind != shellSession && res.Header.Get("X-Flotila-Command") == "" {
+		return errors.New("exec: this control plane opens only a shell: upgrade it to 0.70 or newer to run a command")
+	}
 
 	fd := int(os.Stdin.Fd())
-	if term.IsTerminal(fd) {
+	if kind != commandPipe && term.IsTerminal(fd) {
 		old, err := term.MakeRaw(fd)
 		if err != nil {
 			return err
@@ -941,13 +963,23 @@ func (c *client) terminal(path string) error {
 				return
 			}
 			if err != nil {
+				if kind == commandPipe && err == io.EOF {
+					send(websocket.TextMessage, []byte(`{"eof":true}`))
+				}
 				return
 			}
 		}
 	}()
+	nl := "\r\n"
+	if kind == commandPipe {
+		nl = "\n"
+	}
 	for {
 		typ, b, err := conn.ReadMessage()
 		if err != nil {
+			if kind != shellSession { // a script must not take it for a success
+				return errors.New("exec: the connection closed before the command ended")
+			}
 			return nil // closed
 		}
 		if typ == websocket.BinaryMessage {
@@ -958,10 +990,15 @@ func (c *client) terminal(path string) error {
 			Exit      *int   `json:"exit"`
 			Error     string `json:"error"`
 			Recording string `json:"recording"`
+			Stderr    []byte `json:"stderr"`
 		}
 		if json.Unmarshal(b, &msg) == nil {
+			if len(msg.Stderr) > 0 {
+				os.Stderr.Write(msg.Stderr)
+				continue
+			}
 			if msg.Recording != "" {
-				fmt.Fprintf(os.Stderr, "flotila: this session is recorded (%s)\r\n", plain(msg.Recording))
+				fmt.Fprintf(os.Stderr, "flotila: this session is recorded (%s)%s", plain(msg.Recording), nl)
 				continue
 			}
 			if msg.Error != "" {
@@ -2038,7 +2075,7 @@ func cmdRun(args []string) error {
 		if rs.done() {
 			return fmt.Errorf("run %s ended before the terminal opened (%s): an interactive run needs sleep in the image", rs.ID, rs.Status)
 		}
-		return c.terminal(appPath(id, "/exec?run="+url.QueryEscape(rs.Job)))
+		return c.terminal(appPath(id, "/exec?run="+url.QueryEscape(rs.Job)), shellSession)
 	}
 	// Follow the output until the run ends, then give the stream a moment
 	// to deliver the rest.
