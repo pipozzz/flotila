@@ -13,6 +13,56 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-27
+
+What an app links to is now called an **add-on**: databases, but also S3,
+NATS, RabbitMQ, Redpanda, Meilisearch and Qdrant.
+
+### Breaking / action needed
+
+- "Database" is renamed to "add-on" in everything public (#902):
+  - API: `/api/dbs/...` is `/api/addons/...`, `/api/db-params/{kind}` is
+    `/api/addon-params/{kind}`; answers say `addon`, `addons` and
+    `addon_kind`, and the kind of such a record is `addon`. The old paths
+    are gone: change scripts that call them.
+  - `flotila.yaml` and app specs: `addons: [{addon: main}]`, also in
+    `depends_on`, `autoscale.metric.queue`, `previews.data`, dashboard
+    panels and quotas. The old keys are still read, only the new ones are
+    written.
+  - CLI: `flotila db ...` is `flotila addon ...`. Upgrade the CLI together
+    with the server (`flotila upgrade`): an older one calls the old paths.
+  - Terraform: `flotila_database` is `flotila_addon` (resource and data
+    source), `flotila_database_user` is `flotila_addon_user`, an app's
+    `databases` is `addons`. Move existing state with `terraform state rm`
+    and `terraform import`.
+  - MCP tools are `list_addons`, `addon_schema`, `addon_explain` and
+    `addon_saved_query`. The token scope `db` is `addons`; existing tokens
+    and CI rules keep working.
+- Do not change apps while the replicas are being upgraded, and do not go
+  back to 0.64 after a change: 0.64 does not know the new keys and would
+  see an app saved by 0.65 without its links. To go back, restore the
+  backup made before the upgrade.
+- App approvals waiting during the upgrade may show as stale and need
+  `force`; database deletes waiting for a second admin have to be asked
+  for again. `#/dbs/...` links in messages already sent no longer open.
+- Unchanged: job names, IDs, volumes, backups, env names such as
+  `DATABASE_URL`, and the `db_*` events and alerts.
+
+### Added
+
+- Index advice has a Create index button for the project's admin: the
+  server builds `CREATE INDEX CONCURRENTLY` from the checked table and
+  columns, `POST /api/addons/{id}/insights/indexes/advice/create` (#897).
+- Terraform: a service's `cache` and `geo`, an app's `env_schema`, a
+  project's `costs.anomalies` (#898).
+- The UI calls the group "Add-ons" and names each record by what it is, a
+  database or a service (#896, #902).
+
+### Fixed
+
+- An empty `env_schema` counted as a change, so a token without the `env`
+  scope got a 403 on every apply (#898).
+
 ## [0.64.0] - 2026-12-26
 
 Catch a cost jump the same day, prove volume backups restore, and put a
