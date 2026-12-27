@@ -13,10 +13,17 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-27
+
+PostgreSQL 18, and backups from the CLI: what running flotila by hand found.
+
 ### Breaking / action needed
 
 - `PATCH /api/apps/{id}` answers 422 for a field that an app, a service or a
   cron entry does not have; it used to answer 200 and ignore it (#924).
+- PostgreSQL 18 databases created with an earlier release never started: save
+  them again after the upgrade, or delete them and repeat the upgrade to 18
+  (#927).
 
 ### Added
 
