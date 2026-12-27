@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -131,5 +132,31 @@ func TestDesiredAppBasicAuth(t *testing.T) {
 	}
 	if _, _, err := desiredApp(entry("short"), nil, "s--production--rss", "s", "production", "rss", nil, nil); err == nil {
 		t.Fatal("short password: no error")
+	}
+}
+
+// An emptied list of a project's settings reaches its PUT, which keeps a
+// missing one (#913).
+func TestProjectBodyEmptyLists(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		want bool
+	}{{`{"protected":[],"freezes":[],"policies":[]}`, true}, {`{}`, false}} {
+		var d struct {
+			Protected []app.ProtectedEnv `json:"protected"`
+			Freezes   []app.Freeze       `json:"freezes"`
+			Policies  []app.Policy       `json:"policies"`
+		}
+		if err := json.Unmarshal([]byte(tc.file), &d); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(app.Project{Name: "p", Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies})
+		var got map[string]any
+		json.Unmarshal(b, &got)
+		for _, k := range []string{"protected", "freezes", "policies"} {
+			if _, ok := got[k]; ok != tc.want {
+				t.Errorf("%s: %s sent: %v (%s)", tc.file, k, ok, b)
+			}
+		}
 	}
 }

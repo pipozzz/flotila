@@ -258,3 +258,25 @@ func TestAsCodeEdges(t *testing.T) {
 		t.Errorf("bad env key: %d", code)
 	}
 }
+
+// Env variables named like the fields scrubSecrets removes stay (#913).
+func TestAsCodeEnvNamedToken(t *testing.T) {
+	s := asCodeServer(t)
+	a, err := s.store.Get("shop--production--web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Env = map[string]string{"token": "s3cret-token", "password": "s3cret-pw", "secret": "true"}
+	a.Services[0].Env = map[string]string{"token": "s3cret-svc"}
+	if err := s.store.Put(a); err != nil {
+		t.Fatal(err)
+	}
+	code, res, raw := asCodeCall(t, s, "root-token", `{"kind":"app","id":"shop--production--web"}`)
+	if code != 200 {
+		t.Fatal(code, raw)
+	}
+	noSecret(t, raw, "s3cret-token", "s3cret-pw", "s3cret-svc")
+	if n := strings.Count(res.YAML, "token: null"); n != 2 || !strings.Contains(res.YAML, "password: null") {
+		t.Errorf("env variables missing:\n%s", res.YAML)
+	}
+}
