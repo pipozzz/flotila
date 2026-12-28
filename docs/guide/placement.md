@@ -63,6 +63,8 @@ have their own node anyway) decides where its data volume is created:
 the roomiest node of the pool. The data stays on that node, so the pool
 cannot change once the database exists; clone the database into a new
 one instead. Services with volumes keep their pool for the same reason.
+Cluster autoscaling never removes a node that holds a volume
+([why](/guide/autoscaling#how-it-decides)).
 
 ```json
 PUT /api/addons/shop--production--db

@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/autoscale"
+	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -390,6 +391,7 @@ func (s *Server) autoscalingOnce(ctx context.Context) {
 type poolState struct {
 	nodes   map[string]*api.NodeListStub // by name, in the pool
 	allocs  map[string]int               // node ID -> running allocations
+	volumes map[string]int               // node ID -> volumes with data on it
 	obs     autoscale.Observed
 	servers []autoscale.Server
 }
@@ -415,6 +417,20 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 	var removing []store.Removal
 	for _, rm := range g.Removing {
 		n := ps.nodes[rm.Name]
+		if act && ps.volumes[rm.NodeID] > 0 {
+			// Data came to the node meanwhile (or an older flotila picked
+			// it): it stays.
+			if n != nil && n.Drain {
+				if _, err := s.nomad.Nodes().UpdateDrainOpts(rm.NodeID, &api.DrainOptions{MarkEligible: true}, nil); err != nil {
+					g.Event("error", "keeping server %s: %v", rm.Name, err)
+					removing = append(removing, rm)
+					continue
+				}
+				n.Drain, n.SchedulingEligibility = false, api.NodeSchedulingEligible
+			}
+			g.Event("kept", "server %s stays: it holds the data of %d volume(s)", rm.Name, ps.volumes[rm.NodeID])
+			continue
+		}
 		overdue := now.After(rm.Since.Add(time.Duration(g.DrainDeadline)*time.Second + 5*time.Minute))
 		if act && (n == nil || !n.Drain || overdue) {
 			if err := c.Delete(ctx, g.Name, rm.ServerID); err != nil {
@@ -447,6 +463,7 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 		case n != nil && n.Status == "ready":
 		case now.Sub(sv.Created) < joinTimeout:
 			ps.obs.Joining++
+		case n != nil && ps.volumes[n.ID] > 0: // down, but its disk has data: only a person may delete it
 		case act:
 			why := "did not join within 20 minutes"
 			if n != nil {
@@ -466,7 +483,7 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 	var victim *api.NodeListStub
 	for name, n := range ps.nodes {
 		st := nodeStatus(n)
-		gn := store.GroupNode{Name: name, NodeID: n.ID, Status: st, Allocs: ps.allocs[n.ID]}
+		gn := store.GroupNode{Name: name, NodeID: n.ID, Status: st, Allocs: ps.allocs[n.ID], Volumes: ps.volumes[n.ID]}
 		if sv, ok := made[name]; ok {
 			gn.ServerID, gn.ServerType = sv.ID, sv.Type
 		}
@@ -475,7 +492,9 @@ func (s *Server) runGroup(ctx context.Context, g *store.ScalingGroup, c cloud, a
 			continue
 		}
 		ps.obs.Ready++
-		if gn.ServerID != "" && !isRemoving(name) {
+		// Volumes live on their node's disk: deleting the server would delete
+		// the data, so a node with any is never removed.
+		if gn.ServerID != "" && gn.Volumes == 0 && !isRemoving(name) {
 			ps.obs.Removable++
 			if victim == nil || ps.allocs[n.ID] < ps.allocs[victim.ID] || (ps.allocs[n.ID] == ps.allocs[victim.ID] && n.Name < victim.Name) {
 				victim = n
@@ -543,6 +562,44 @@ func nodeStatus(n *api.NodeListStub) string {
 	return "ready"
 }
 
+// nodeVolumes counts the volumes with data per node ID. The aliases of the
+// platform's own jobs hold none.
+func (s *Server) nodeVolumes(ctx context.Context) (map[string]int, error) {
+	out := map[string]int{}
+	for _, ns := range []string{"default", render.SystemNamespace} {
+		vols, _, err := s.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, (&api.QueryOptions{Namespace: ns}).WithContext(ctx))
+		if err != nil {
+			return nil, fmt.Errorf("volumes: %w", err)
+		}
+		for _, v := range vols {
+			if v.PluginID != render.AliasPlugin {
+				out[v.NodeID]++
+			}
+		}
+	}
+	return out, nil
+}
+
+// autoscaledNodes are the IDs of the nodes autoscaling groups made.
+func (s *Server) autoscaledNodes() map[string]bool {
+	out := map[string]bool{}
+	if s.store == nil {
+		return out
+	}
+	gs, err := s.store.ListGroups()
+	if err != nil {
+		slog.Warn("autoscaling: list", "err", err)
+	}
+	for _, g := range gs {
+		for _, n := range g.Status.Nodes {
+			if n.ServerID != "" && n.NodeID != "" {
+				out[n.NodeID] = true
+			}
+		}
+	}
+	return out
+}
+
 // observePool reads the pool's nodes, what their allocations reserve, the
 // evaluations blocked for room in it, and the group's servers.
 func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud) (*poolState, error) {
@@ -563,6 +620,9 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 	}).WithContext(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("allocations: %w", err)
+	}
+	if ps.volumes, err = s.nodeVolumes(ctx); err != nil {
+		return nil, err
 	}
 	used := map[string][2]int64{}
 	for _, a := range allocs {

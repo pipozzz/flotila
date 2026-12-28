@@ -164,13 +164,23 @@ made is drained (system jobs stay, the deadline is `drain_deadline_seconds`).
 When the drain is done, the server is deleted and the node purged from
 Nomad.
 
+**Nodes with data stay.** A database or a service with a volume keeps its
+data on its node's disk, so the group never removes a server that holds a
+volume, not even when it is down: the group page shows it as *holds data,
+kept*. New volumes go to nodes the group did not make while one of them has
+at least 20% of its CPU and memory free. To let the group shrink, move the
+data (clone the database into another pool, then delete the old one). For
+databases, nodes of your own or a [pool](/guide/placement#databases)
+without autoscaling is the better home.
+
 **Check now** (`POST /api/autoscaling/{name}/check`) runs a check at once;
 `?dry_run=true` only reports what it would do.
 
 ## Deleting a group
 
 A group with servers cannot be deleted: set `min` and `max` to 0, wait
-until its servers are removed, then delete it.
+until its servers are removed, then delete it. Servers that hold data stay
+until their databases and volumes are deleted.
 
 ## Security
 

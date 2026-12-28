@@ -83,6 +83,7 @@ type GroupNode struct {
 	ServerType string `json:"server_type,omitempty"`
 	Status     string `json:"status"` // ready | joining | draining | down | ineligible
 	Allocs     int    `json:"allocs"`
+	Volumes    int    `json:"volumes,omitempty"` // with data: the group never removes the node
 }
 
 // Removal is a node being drained before its server is deleted.
