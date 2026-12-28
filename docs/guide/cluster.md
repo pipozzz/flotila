@@ -293,6 +293,10 @@ there are fewer than three (add `--server` for a fourth and fifth) and
 says so. The dialog cannot print that command itself: it gives access to
 the cluster's keys, which stay on the servers.
 
+The first machine ran both replicas of flotila's control plane. A few
+minutes after another machine joins, flotila moves one of them there, so
+the UI and deploys keep working when either machine fails.
+
 For **More capacity**, choose the node pool and whether the machine runs
 the edge (public ports 80 and 443, [edge DNS](/guide/edge#edge-dns)). The
 dialog prints a command; run it as root on the new machine: bootstrap.sh

@@ -15,6 +15,9 @@ the full text with links to the docs.
 
 ### Fixed
 
+- After more machines join, one of the two **control plane** replicas moves
+  off the first machine by itself. Until now both stayed there, and losing
+  that machine took the UI with it until Nomad started them elsewhere.
 - The preflight of `bootstrap.sh` warns when the domain already points at
   servers that are not in the cluster yet: Let's Encrypt may check any of
   them and stops issuing the certificate after five failures.
