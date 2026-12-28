@@ -13,6 +13,17 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.75.3] - 2026-12-28
+
+Canary deploys behave when a machine is lost in the middle of one.
+
+### Breaking / action needed
+
+- An app with a canary service and `auto_promote_seconds` next to rolling
+  services now promotes by itself, as documented. A version that has been
+  waiting is promoted right after the upgrade: abort it first if you do not
+  want it.
+
 ### Fixed
 
 - **Automatic promotion** works for an app that also has services without
