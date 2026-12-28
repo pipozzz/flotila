@@ -13,6 +13,12 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- `bootstrap.sh --join-command` (and other runs that end early) no longer
+  finish with `curl: (23) Failure writing output to destination`. The message
+  was harmless: the printed command worked.
+
 ## [0.74.0] - 2026-12-28
 
 Adding a machine no longer asks you to know what a server and a client are.
