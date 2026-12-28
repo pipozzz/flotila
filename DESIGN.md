@@ -4285,9 +4285,14 @@ bootstrap.sh) applies them with iptables.
   nodes the receiver sees only the sender node's address (Docker
   masquerades container traffic), so it cannot tell two projects on that
   node apart. So the check runs on the sending node, where the source is
-  still the container's own bridge address: the hook is `DOCKER-USER -i
+  still the container's own bridge address: the hook is `-i
   docker0|br-+|nomad -j FLOTILA-ISO` (traffic that starts in a local
-  container). `FLOTILA-ISO` sends a packet to a project's chain when its
+  container) in two chains. `DOCKER-USER` sees connections to other nodes
+  and, with `bridge-nf-call-iptables` on (the agent loads `br_netfilter`),
+  to neighbours on the same bridge. `INPUT` sees connections to a published
+  port of the container's own node: Docker's DNAT skips packets from its
+  bridge and leaves them to docker-proxy. That hook must stay before the
+  host firewall's chain, which accepts containers. `FLOTILA-ISO` sends a packet to a project's chain when its
   destination is a protected endpoint: a local container of that project
   (after Docker's DNAT, all its ports, also container to container on the
   bridge) or `<node address>:<dynamic port>` of one of its allocations on
@@ -4333,9 +4338,8 @@ bootstrap.sh) applies them with iptables.
 - **Off is clean, a reboot is repaired.** Mode off writes a document
   saying so and every agent removes its hooks and chains. Rules live in
   the kernel only; after a reboot or a Docker restart the agent sees its
-  hook missing and loads them again (until then: open). Nothing touches
-  `INPUT` (Nomad, Consul, SSH, the edge's ports) or the host firewall's
-  chains; only connections a container starts are filtered, and
+  hook missing and loads them again (until then: open). Nomad, Consul, SSH,
+  the edge's ports and the host firewall's chains are not touched; only connections a container starts are filtered, and
   established ones are never cut (restart an app to drop old
   connections).
 - **Audit first.** `audit` loads the same rules with `RETURN` instead of

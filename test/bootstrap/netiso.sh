@@ -89,6 +89,13 @@ reach() {
   out=$(nomad alloc exec -namespace "$2" -task "$3" "$1" sh -c "printf 'PING\r\n' | timeout 4 nc $4 $5" 2>/dev/null | head -c 20 || true)
   case $out in -NOAUTH* | +PONG* | -ERR*) echo yes ;; *) echo no ;; esac
 }
+# The same from a container on the cache's own node.
+cache_ip() { docker exec "$A_NODE" sh -c 'docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" $(docker ps -q --filter label=com.hashicorp.nomad.job_name=nia--prod--cache | head -1)'; }
+neighbour() { # ADDR PORT
+  local out
+  out=$(docker exec "$A_NODE" docker run --rm busybox:1.36 sh -c "printf 'PING\r\n' | timeout 4 nc $1 $2" 2>/dev/null | head -c 20 || true)
+  case $out in -NOAUTH* | +PONG* | -ERR*) echo yes ;; *) echo no ;; esac
+}
 edge() { docker exec bs1 curl -sk -m 5 -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1/"; }
 matrix() { # WANT-for-cross-project
   check "nia web → nia cache (own link)" "$(reach "$AW" default app "$A_ADDR" "$A_PORT")" yes
@@ -96,6 +103,8 @@ matrix() { # WANT-for-cross-project
   check "nib web → nia cache (other project)" "$(reach "$BW" default app "$A_ADDR" "$A_PORT")" "$1"
   check "nia web → nib cache (other project)" "$(reach "$AW" default app "$B_ADDR" "$B_PORT")" "$1"
   check "platform job → nia cache" "$(reach "$PL" flotila-system t "$A_ADDR" "$A_PORT")" yes
+  check "unknown job → nia cache, by the node's address" "$(neighbour "$A_ADDR" "$A_PORT")" "$1"
+  check "unknown container → nia cache, on the bridge" "$(neighbour "$(cache_ip)" 6379)" "$1"
   check "unknown job → nia cache" "$(reach "$OT" default t "$A_ADDR" "$A_PORT")" "$1"
   check "edge → nia web" "$(edge nia.bs.localhost)" 200
   check "edge → nib web" "$(edge nib.bs.localhost)" 200
@@ -133,7 +142,7 @@ check "new nia web → nia cache" "$(reach "$AW" default app "$A_ADDR" "$A_PORT"
 
 echo "==> Docker restart on $A_NODE"
 docker exec "$A_NODE" systemctl restart docker
-hooked() { docker exec "$A_NODE" iptables -C DOCKER-USER -i docker0 -j FLOTILA-ISO; }
+hooked() { docker exec "$A_NODE" iptables -C DOCKER-USER -i docker0 -j FLOTILA-ISO && docker exec "$A_NODE" iptables -C INPUT -i docker0 -j FLOTILA-ISO; }
 wait_for 180 "hook back on $A_NODE" hooked
 # The restart counts against the database's restart attempts (2 in 30
 # minutes): run this script at most twice in half an hour.

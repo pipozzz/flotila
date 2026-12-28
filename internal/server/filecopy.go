@@ -181,7 +181,7 @@ func (s *Server) statCopy(ctx context.Context, al *api.Allocation, task, p strin
 	}
 	var out, errOut limitedBuffer
 	out.max, errOut.max = 4096, 4096
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, []string{"/bin/sh", "-c", statScript, "sh", p, arg}, strings.NewReader(""), &out, &errOut, nil, nil)
+	code, err := s.execFull(ctx, al, task, []string{"/bin/sh", "-c", statScript, "sh", p, arg}, nil, &out, &errOut)
 	if err != nil {
 		if m := strings.ToLower(err.Error()); strings.Contains(m, "not found") || strings.Contains(m, "no such file") {
 			return st, errNoTar
@@ -441,7 +441,7 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 	}()
 	var errOut limitedBuffer
 	errOut.max = 4096
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, []string{"tar", "-xf", "-", "-C", p}, pr, io.Discard, &errOut, nil, nil)
+	code, err := s.execFull(ctx, al, task, []string{"tar", "-xf", "-", "-C", p}, pr, io.Discard, &errOut)
 	pr.CloseWithError(errors.New("tar ended"))
 	serr := <-sanErr
 	status := 200

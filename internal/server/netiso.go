@@ -31,7 +31,7 @@ import (
 const (
 	netisoLease       = 20 * time.Second
 	netisoMaxTrusted  = 20
-	netisoAgentMin    = 2 // the agent version that applies the rules
+	netisoAgentMin    = 3 // the agent version that applies the rules
 	netisoStaleReport = 10 * time.Minute
 )
 

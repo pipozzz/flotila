@@ -67,7 +67,7 @@ job (`<project>--…`) cannot be trusted: projects never trust each other.
 ## Requirements
 
 - The **node agent** on every node (`flotila-agent`, installed by
-  `bootstrap.sh` on clusters with TLS), version 2 or newer: run
+  `bootstrap.sh` on clusters with TLS), version 3 or newer: run
   `bootstrap.sh` of this release on each node, or a
   [rolling upgrade](/guide/cluster#upgrades). The first node's re-run also
   updates the agents' ACL policy (they need to read
@@ -86,8 +86,10 @@ The control plane computes one document for the cluster every 5 seconds:
 each job's group (a project, the platform, or apps from before projects)
 and every project port (`<node address>:<port>`). The agent on each node
 reads it, finds its own containers through Docker's labels, and loads
-iptables rules into a `FLOTILA-ISO` chain hooked into `DOCKER-USER` for
-traffic that starts in a local container:
+iptables rules into a `FLOTILA-ISO` chain for traffic that starts in a
+local container. The chain is hooked into `DOCKER-USER` (other nodes, and
+neighbours on the same bridge, for which the agent loads the kernel module
+`br_netfilter`) and into `INPUT` (ports of the container's own node):
 
 - connections to a project's port (on any node), or to a local container
   of the project, go to the project's chain;
@@ -105,7 +107,7 @@ agent after a reboot, a Docker restart or a change by hand.
 
 - **New containers and ports.** A new container is classified within about
   2 seconds; until then its first connection attempts to its project's
-  ports on other nodes are dropped and TCP retries them (a slower connect,
+  ports are dropped and TCP retries them (a slower connect,
   not an error). A new allocation's ports are open to everyone until the
   next document (a few seconds).
 - **Existing connections** opened before enforce stay up; restart the apps

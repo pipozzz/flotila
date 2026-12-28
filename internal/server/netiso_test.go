@@ -190,7 +190,7 @@ func TestNetworkIsolation(t *testing.T) {
 
 	// An agent's report: in sync, its counters by project.
 	if err := s.store.PutVar("default", "flotila/cluster/netiso/nodes/n1", map[string]string{"state": "applied", "mode": "audit",
-		"hash": r.Hash, "containers": "3", "unknown": "0", "blocked": netiso.Chain("p:shop") + " 7," + netiso.Chain("p:gone") + " 2", "agent": "2",
+		"hash": r.Hash, "containers": "3", "unknown": "0", "blocked": netiso.Chain("p:shop") + " 7," + netiso.Chain("p:gone") + " 2", "agent": "3",
 		"time": time.Now().UTC().Format(time.RFC3339)}); err != nil {
 		t.Fatal(err)
 	}

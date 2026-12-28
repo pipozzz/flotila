@@ -13,15 +13,45 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.75.5] - 2026-12-28
+
+Network isolation between projects also holds on one machine.
+
+### Breaking / action needed
+
+- If you use **network isolation**, upgrade every node (an upgrade from the
+  Cluster page does it; otherwise run `bootstrap.sh` of this release on each
+  one). Until then the Cluster page lists the nodes with the old agent, and
+  containers on them can reach other projects' containers on the same node.
+
+### Security
+
+- With network isolation on *Enforce*, a container could still connect to
+  another project's apps and databases **running on the same node**, through
+  the node's address or the container's own. Only connections between nodes
+  were blocked. Both ways are checked now, and counted in *Audit*.
+
+### Fixed
+
+- The node agent could stop following **network isolation** changes after it
+  was restarted (`bootstrap.sh` does it when the agent changed): the node
+  kept its old rules until the next restart, whatever the setting said.
+- About one in a hundred **commands in a running instance** never started,
+  yet was reported as done with exit code 0 and no output: `flotila exec --
+  CMD`, `flotila cp` uploads, the SQL console, and what flotila runs in a
+  database itself (users, password rotation, maintenance). flotila now
+  notices and runs such a command again, never twice.
+
 ## [0.75.4] - 2026-12-28
 
 Losing one server no longer restarts what runs on healthy machines.
 
 ### Breaking / action needed
 
-- Run `bootstrap.sh` of this release again on every node, one after another
-  (servers first), to get the heartbeat fix below: it is in the nodes'
-  configuration, which an upgrade from the UI does not change.
+- The heartbeat fix below is in the nodes' configuration. An upgrade from
+  the Cluster page writes it on every node; if you upgrade by hand, run
+  `bootstrap.sh` of this release on every node, one after another (servers
+  first).
 
 ### Fixed
 
