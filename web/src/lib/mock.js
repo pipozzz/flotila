@@ -5592,9 +5592,9 @@ function netisoView() {
   ]
   const unknown = freshMock || netiso.trusted_jobs.includes('ops/backup-agent') ? [] : ['ops/backup-agent']
   const nodes = cluster.nodes.map((n, i) => {
-    const agent = n.agent && n.status === 'ready' && n.name !== 'gpu-l4-1' ? '2' : n.agent ? '1' : ''
+    const agent = n.agent && n.status === 'ready' && n.name !== 'gpu-l4-1' ? '3' : n.agent ? '1' : ''
     const v = { id: n.id, name: n.name, address: n.address, status: n.status, agent, state: '', in_sync: false, containers: 0, unknown: 0, blocked: {} }
-    if (agent === '2') {
+    if (agent === '3') {
       Object.assign(v, { state: on ? 'applied' : 'off', mode: on ? netiso.mode : undefined, in_sync: true, containers: on ? 4 + i * 3 : 0, unknown: on && i === 0 ? 1 : 0, time: ago(20 + i * 7) })
       if (on && i === 0) v.blocked = { shop: 30 }
       if (on && i === 2) v.blocked = { shop: 12, data: 3 }

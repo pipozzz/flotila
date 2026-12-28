@@ -29,7 +29,7 @@ func agentFuncs(t *testing.T) string {
 		b.Write(l)
 		b.WriteString("\n")
 	}
-	for _, fn := range []string{"netiso_valid", "netiso_render"} {
+	for _, fn := range []string{"netiso_valid", "netiso_render", "netiso_first"} {
 		f := regexp.MustCompile(`(?ms)^` + fn + `\(\) \{.*?^\}\n`).Find(src)
 		if f == nil {
 			t.Fatalf("%s not found in bootstrap.sh", fn)
@@ -154,5 +154,29 @@ func TestNetisoAgentRender(t *testing.T) {
 	os.WriteFile(doc, []byte("flotila-netiso 2\n"), 0o600)
 	if _, err := run(`netiso_valid "$1"`, doc); err == nil {
 		t.Error("netiso_valid accepted another version")
+	}
+}
+
+// Connections to a port of the same node pass INPUT (docker-proxy): the
+// isolation has to come before the host firewall accepts them.
+func TestNetisoFirstInInput(t *testing.T) {
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("no awk")
+	}
+	fns := agentFuncs(t)
+	iso := "-A INPUT -i nomad -j FLOTILA-ISO\n-A INPUT -i br-+ -j FLOTILA-ISO\n-A INPUT -i docker0 -j FLOTILA-ISO\n"
+	fw := "-A INPUT -j FLOTILA-IN\n"
+	for in, want := range map[string]bool{
+		"-P INPUT ACCEPT\n" + iso + fw:                               true,
+		"-P INPUT ACCEPT\n" + iso:                                    true,
+		"-P INPUT ACCEPT\n" + fw + iso:                               false,
+		"-P INPUT ACCEPT\n" + fw:                                     false,
+		"-P INPUT ACCEPT\n-A INPUT -i docker0 -j FLOTILA-ISO\n" + fw: false,
+	} {
+		c := exec.Command("sh", "-c", fns+"netiso_first")
+		c.Stdin = strings.NewReader(in)
+		if got := c.Run() == nil; got != want {
+			t.Errorf("netiso_first = %v, want %v for\n%s", got, want, in)
+		}
 	}
 }

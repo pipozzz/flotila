@@ -1993,7 +1993,7 @@ install_agent() {
 # Versions must be x.y.z. FLOTILA_AGENT_SCRIPT/FLOTILA_AGENT_ARGS in
 # /etc/flotila/agent.env override the script and add options (tests).
 set -u
-AGENT_VERSION=2
+AGENT_VERSION=3
 # shellcheck disable=SC1091
 . /etc/flotila/agent.env
 LIB=/var/lib/flotila-agent
@@ -2117,6 +2117,10 @@ NETISO_RULE_RE='^-A FLOTILA-ISO(-[0-9A-F]{8})? (-m conntrack --ctstate RELATED,E
 NETISO_GROUP_RE='(platform|legacy|p:[a-z][a-z0-9-]{0,62})'
 NETISO_LINE_RE='^(flotila-netiso 1|mode (audit|enforce)|project [a-z][a-z0-9]*(-[a-z0-9]+)*|job [A-Za-z0-9_.~:-]{1,128}/[A-Za-z0-9_.~:@-]{1,256} GROUP|alloc [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} GROUP|chain FLOTILA-ISO-[0-9A-F]{8} GROUP)$'
 NI_INDEX=0 NI_MODE=off NI_HASH='' NI_KEY='' NI_IDS='' NI_REPORTED=0 NI_STATE=''
+# Files of this process alone: a curl left over from the agent before a
+# restart may still write its answer.
+rm -f "$LIB"/netiso.var* "$LIB"/netiso.hdr*
+NI_VAR=$LIB/netiso.var.$$ NI_HDR=$LIB/netiso.hdr.$$
 
 # netiso_valid DOC: every line in the grammar
 netiso_valid() {
@@ -2174,8 +2178,21 @@ netiso_render() {
 
 ipt() { iptables -w "$@"; }
 netiso_chains() { iptables -w -S 2>/dev/null | sed -n 's/^-N \(FLOTILA-ISO-[0-9A-F]*\)$/\1/p'; }
+# Two hooks: DOCKER-USER sees a container's connections to other nodes and,
+# with bridge-nf-call-iptables, to its neighbours on the bridge; INPUT the
+# ones to a port of this node, which Docker's NAT leaves to docker-proxy.
+netiso_first() { # the INPUT rules (stdin) check containers before anything else
+	awk '/^-A / { if (/ -j FLOTILA-ISO$/) n++; else exit } END { exit n != 3 }'
+}
 netiso_hooked() {
 	for i in docker0 br-+ nomad; do ipt -C DOCKER-USER -i "$i" -j FLOTILA-ISO 2>/dev/null || return 1; done
+	ipt -S INPUT | netiso_first && netiso_bridged
+}
+netiso_bridged() { [ "$(cat /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null)" = 1 ]; }
+netiso_unhook() { # CHAIN
+	for i in docker0 br-+ nomad; do
+		while ipt -C "$1" -i "$i" -j FLOTILA-ISO 2>/dev/null; do ipt -D "$1" -i "$i" -j FLOTILA-ISO; done
+	done
 }
 # netiso_blocked: packets that reached each project chain's last rule:
 # the totals kept over re-applies plus the live counters ("chain n").
@@ -2189,9 +2206,8 @@ netiso_blocked() {
 	} | awk '{ s[$1] += $2 } END { for (c in s) if (s[c] > 0) print c, s[c] }' | sort
 }
 netiso_off() {
-	for i in docker0 br-+ nomad; do
-		while ipt -C DOCKER-USER -i "$i" -j FLOTILA-ISO 2>/dev/null; do ipt -D DOCKER-USER -i "$i" -j FLOTILA-ISO; done
-	done
+	netiso_unhook DOCKER-USER
+	netiso_unhook INPUT
 	cs="$(netiso_chains) $(iptables -w -S FLOTILA-ISO >/dev/null 2>&1 && echo FLOTILA-ISO)"
 	for c in $cs; do ipt -F "$c"; done
 	for c in $cs; do ipt -X "$c"; done
@@ -2210,9 +2226,18 @@ netiso_apply() {
 	for i in docker0 br-+ nomad; do
 		ipt -C DOCKER-USER -i "$i" -j FLOTILA-ISO 2>/dev/null || ipt -I DOCKER-USER 1 -i "$i" -j FLOTILA-ISO
 	done
+	if ! ipt -S INPUT | netiso_first; then # also after flotila-firewall put its chain first
+		netiso_unhook INPUT
+		for i in docker0 br-+ nomad; do ipt -I INPUT 1 -i "$i" -j FLOTILA-ISO; done
+	fi
 	for c in $(netiso_chains); do
 		grep -qx ":$c - \[0:0\]" "$LIB/netiso.rules" || { ipt -F "$c"; ipt -X "$c"; }
 	done
+	if ! netiso_bridged; then
+		modprobe br_netfilter 2>/dev/null || true
+		sysctl -qw net.bridge.bridge-nf-call-iptables=1 2>/dev/null || true
+		netiso_bridged || { NI_ERR='containers of this node reach each other unchecked: the kernel module br_netfilter cannot be loaded'; return 1; }
+	fi
 	NI_ERR=''
 }
 # netiso_report STATE: flotila/cluster/netiso/nodes/<node id>
@@ -2231,16 +2256,16 @@ netiso_report() {
 netiso_step() {
 	w=30
 	[ "$NI_MODE" = off ] || w=2
-	code=$(apiraw "/v1/var/flotila/cluster/netiso/rules?index=$NI_INDEX&wait=${w}s" -o "$LIB/netiso.var" -D "$LIB/netiso.hdr") || code=000
-	idx=$(tr -d '\r' <"$LIB/netiso.hdr" 2>/dev/null | awk 'tolower($1) == "x-nomad-index:" { print $2 }')
+	code=$(apiraw "/v1/var/flotila/cluster/netiso/rules?index=$NI_INDEX&wait=${w}s" -o "$NI_VAR" -D "$NI_HDR") || code=000
+	idx=$(tr -d '\r' <"$NI_HDR" 2>/dev/null | awk 'tolower($1) == "x-nomad-index:" && $2 ~ /^[0-9]+$/ { i = $2 } END { print i }')
 	case $code in
 	200)
 		[ -z "$idx" ] || NI_INDEX=$idx
-		m=$(jq -r '.Items.mode // "off"' "$LIB/netiso.var")
+		m=$(jq -r '.Items.mode // "off"' "$NI_VAR")
 		if [ "$m" = off ]; then
 			NI_MODE=off
-		elif h=$(jq -r '.Items.hash // empty' "$LIB/netiso.var") && [ "$h" != "$NI_HASH" ]; then
-			if jq -r '.Items.rules // empty' "$LIB/netiso.var" | base64 -d 2>/dev/null | gzip -dc >"$LIB/netiso.doc.new" 2>/dev/null &&
+		elif h=$(jq -r '.Items.hash // empty' "$NI_VAR") && [ "$h" != "$NI_HASH" ]; then
+			if jq -r '.Items.rules // empty' "$NI_VAR" | base64 -d 2>/dev/null | gzip -dc >"$LIB/netiso.doc.new" 2>/dev/null &&
 				netiso_valid "$LIB/netiso.doc.new"; then
 				mv "$LIB/netiso.doc.new" "$LIB/netiso.doc"
 				NI_HASH=$h NI_MODE=$m
@@ -2253,6 +2278,7 @@ netiso_step() {
 		;;
 	404) NI_MODE=off ;;
 	*) # Nomad unreachable, or an ACL policy from before isolation (403)
+		NI_INDEX=0
 		sleep 10
 		return
 		;;

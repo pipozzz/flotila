@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +69,33 @@ func TestExecWhole(t *testing.T) {
 		if code, err := execWhole(context.Background(), noShell, []string{"echo", "x"}, in, &out, io.Discard); code != 0 || err != nil || out.String() != "x\n" {
 			t.Errorf("no shell: %d %v %q", code, err, out.String())
 		}
+	}
+	// Nomad sometimes answers "0" at once for a command that has not
+	// started: it is tried again, and runs once.
+	for _, in := range []io.Reader{nil, strings.NewReader("in")} {
+		file, tries := filepath.Join(t.TempDir(), "runs"), 0
+		early := func(ctx context.Context, cmd []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+			if tries++; tries < 3 { // the shell runs, but nobody hears of it
+				ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+				defer cancel()
+				localRun(ctx, cmd, stdin, io.Discard, io.Discard)
+				return 0, nil
+			}
+			return localRun(ctx, cmd, stdin, stdout, stderr)
+		}
+		var out bytes.Buffer
+		code, err := execWhole(context.Background(), early, []string{"sh", "-c", "echo run >>" + file + "; cat; echo x"}, in, &out, io.Discard)
+		want := "x\n"
+		if in != nil {
+			want = "inx\n"
+		}
+		if runs, _ := os.ReadFile(file); code != 0 || err != nil || out.String() != want || string(runs) != "run\n" {
+			t.Errorf("lost start: %d %v %q, runs %q", code, err, out.String(), runs)
+		}
+	}
+	never := func(context.Context, []string, io.Reader, io.Writer, io.Writer) (int, error) { return 0, nil }
+	if _, err := execWhole(context.Background(), never, []string{"echo", "x"}, nil, io.Discard, io.Discard); err == nil {
+		t.Error("a command that never started is not a success")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
