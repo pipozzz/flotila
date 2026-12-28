@@ -13,8 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-28
+
+A lost machine no longer takes the build registry with it, and a cluster may
+mix x86 and ARM machines.
+
 ### Breaking / action needed
 
+- Before you add the first machine of another architecture (ARM to x86, or
+  the reverse), deploy your apps once more: that keeps them on the machines
+  their images were built for.
 - In a cluster of more than one machine the health check *Build registry*
   now warns while the registry is bound to one of them. Builds work as
   before.
@@ -31,6 +39,8 @@ the full text with links to the docs.
 - Saving other storage or another domain for an installed build registry
   applies at once, no reinstall needed. Images on its disk are copied to a
   new bucket.
+- **Show N more pages** at the end of the sidebar shows the pages that are
+  not set up or empty yet, instead of only saying they are in the search.
 
 ### Fixed
 
