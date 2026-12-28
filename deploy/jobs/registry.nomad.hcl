@@ -89,6 +89,18 @@ job "flotila-registry" {
       size    = var.disk_mb
     }
 
+    # Bound to a machine, its images are there: after an outage the same
+    # instance starts again with them. Without this Nomad gives it up for
+    # lost and starts an empty one on the machine that came back.
+    dynamic "disconnect" {
+      for_each = var.address != "" ? ["8760h"] : []
+      content {
+        lost_after = disconnect.value
+        replace    = false
+        reconcile  = "keep_original"
+      }
+    }
+
     update {
       max_parallel = 1
       auto_revert  = true

@@ -67,7 +67,8 @@ With `auto_promote_seconds`, the control plane promotes the new version
 once its instances have all been healthy that long and no
 [alert](/guide/notifications#alerts) of the app fires. An alert that fires meanwhile
 (`error_rate`, `latency_high`, `crash_loop`, `service_down`, … for the
-app) aborts the deployment instead. Each action is written to the
+app) aborts the deployment instead; one that was firing before the
+deployment started does not, so a fix can go out during an incident. Each action is written to the
 [event log](/guide/events) as an `audit` event by `auto-promote`. The
 promotion waits for every staged service of the app: one without
 `auto_promote_seconds` holds the whole deployment for a hand.

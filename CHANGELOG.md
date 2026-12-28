@@ -21,6 +21,17 @@ the full text with links to the docs.
 - The preflight of `bootstrap.sh` warns when the domain already points at
   servers that are not in the cluster yet: Let's Encrypt may check any of
   them and stops issuing the certificate after five failures.
+- The **build registry** keeps its images when its machine goes down and
+  comes back. Nomad used to start an empty one there. An installed registry
+  gets this with the upgrade.
+- An app with a **release command** and a canary deploy no longer redeploys
+  in a loop after the canary was aborted: aborting puts back the version
+  that runs.
+- **Automatic promotion** ignores alerts that were firing before the
+  deployment, and the *Service down* alert does not count instances a
+  staged version adds only after its promotion.
+- A plan of `flotila.yaml` names unknown settings at any depth
+  (`failover.after`), not only at the top.
 
 ## [0.75.0] - 2026-12-28
 

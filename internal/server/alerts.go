@@ -267,7 +267,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	} else {
 		maintained := s.maintainedNodes() // in a maintenance window: muted
 		for _, n := range nodes {
-			if n.Status == "down" && n.SchedulingEligibility != "ineligible" && !maintained[n.ID] {
+			if nodeDown(n.Status) && n.SchedulingEligibility != "ineligible" && !maintained[n.ID] {
 				d := fmt.Sprintf("node %s (%s) stopped responding; its instances move to other nodes", n.Name, n.Address)
 				out = append(out, observation{kind: "node_down", target: n.ID, name: "node " + n.Name, detail: func(float64) string { return d }})
 			}
@@ -293,6 +293,9 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		}
 		for _, tg := range job.TaskGroups {
 			want, run := ptrInt(tg.Count), j.JobSummary.Summary[ptrStr(tg.Name)].Running
+			if run < want {
+				want = s.stagedCount(j.ID, ptrStr(tg.Name), want)
+			}
 			if want > 0 && run < want {
 				d := fmt.Sprintf("service %s: %d of %d instances running", ptrStr(tg.Name), run, want)
 				add("service_down", j.ID+"/"+ptrStr(tg.Name), j.ID, 0, func(float64) string { return d })

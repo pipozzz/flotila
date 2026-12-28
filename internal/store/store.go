@@ -150,6 +150,13 @@ func (s *Store) PreviousSpec(id string) (*app.App, error) {
 	return &a, nil
 }
 
+// awaitsRelease: a stored spec whose release command has not run for its
+// image yet, so no job was made from it.
+func awaitsRelease(spec string) bool {
+	var a app.App
+	return json.Unmarshal([]byte(spec), &a) == nil && a.NeedsRelease()
+}
+
 // Put stores the app spec and its env. Env goes to nomad/jobs/<id>, which
 // Nomad workload identity lets the app's own tasks read — and nobody else.
 // envVersion is what EnvVersion (the job's flotila.env meta) is after a
@@ -213,8 +220,9 @@ func (s *Store) Put(a *app.App) error {
 		return err
 	}
 	// The spec this one replaces (PreviousSpec): what aborting a canary
-	// deployment puts back.
-	if old != nil && old.Items["spec"] != "" && old.Items["spec"] != string(b) {
+	// deployment puts back. One still waiting for its release command was
+	// never deployed: the one before it stays.
+	if old != nil && old.Items["spec"] != "" && old.Items["spec"] != string(b) && !awaitsRelease(old.Items["spec"]) {
 		items["previous"] = old.Items["spec"]
 	} else if old != nil && old.Items["previous"] != "" {
 		items["previous"] = old.Items["previous"]

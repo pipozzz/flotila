@@ -357,7 +357,7 @@ func (s *Server) addNodeMaint(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("deadline_seconds: 0 to 86400 (0: stop allocations at once)"))
 		return
 	}
-	if n.Status == "down" {
+	if nodeDown(n.Status) {
 		httpErr(w, 409, fmt.Errorf("node %s is down", n.Name))
 		return
 	}

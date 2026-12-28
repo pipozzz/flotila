@@ -426,7 +426,8 @@ func (s *Server) canaryOnce(now time.Time) {
 }
 
 // autoCanary: services with auto_promote_seconds whose new instances are
-// all healthy. An alert of the app firing aborts; otherwise, once every
+// all healthy. An alert of the app that started firing with the
+// deployment aborts it; otherwise, once every
 // such service has waited its time, the deployment is promoted.
 func (s *Server) autoCanary(a *app.App, now time.Time) {
 	v, dep, err := s.canaryState(a)
@@ -448,7 +449,7 @@ func (s *Server) autoCanary(a *app.App, now time.Time) {
 	if !auto {
 		return
 	}
-	if alert := s.appAlert(a); alert != "" {
+	if alert := s.appAlert(a, time.Unix(0, dep.CreateTime)); alert != "" {
 		if err := s.abort(a, "alert: "+alert); err != nil {
 			slog.Warn("canary auto abort", "app", a.ID, "err", err)
 			return
@@ -468,18 +469,56 @@ func (s *Server) autoCanary(a *app.App, now time.Time) {
 		Path: "/api/apps/" + a.ID + "/canary/promote", Status: 200, Detail: fmt.Sprintf("version %d promoted", dep.JobVersion)})
 }
 
-// appAlert: a firing (not silenced) alert of the app, "" if none.
-func (s *Server) appAlert(a *app.App) string {
+// appAlert: a firing (not silenced) alert of the app whose condition began
+// after since, "" if none. One from before is not the new version's doing
+// (it may well be the fix).
+func (s *Server) appAlert(a *app.App, since time.Time) string {
 	st, _, err := s.store.NotifyState()
 	if err != nil || st == nil {
 		return ""
 	}
 	for _, k := range slices.Sorted(maps.Keys(st.Firing)) {
 		al := st.Firing[k]
-		if al.Silenced || al.Name != a.ID {
+		if al.Silenced || al.Name != a.ID || !al.Since.After(since) {
 			continue
 		}
 		return al.Event + ": " + al.Detail
 	}
 	return ""
+}
+
+// stagedCount: how many instances of a group should run now. While its new
+// version waits for a promotion only the canaries run beside the stable
+// version's instances, so a count that goes up is not reached yet.
+func (s *Server) stagedCount(id, group string, want int) int {
+	dep, err := s.stagedDeployment(id)
+	if err != nil || dep == nil {
+		return want
+	}
+	if g := dep.TaskGroups[group]; g == nil || g.DesiredCanaries == 0 || g.Promoted {
+		return want
+	}
+	versions, _, _, err := s.nomad.Jobs().Versions(id, false, nil)
+	if err != nil {
+		return want
+	}
+	return min(want, stableCount(versions, dep.JobVersion, group, want))
+}
+
+// stableCount: the group's count in the newest stable version before
+// version (def without one).
+func stableCount(versions []*api.Job, version uint64, group string, def int) int {
+	count, newest, found := def, uint64(0), false
+	for _, j := range versions {
+		if j.Version == nil || j.Stable == nil || !*j.Stable || *j.Version >= version || (found && *j.Version < newest) {
+			continue
+		}
+		newest, found, count = *j.Version, true, 0
+		for _, tg := range j.TaskGroups {
+			if ptrStr(tg.Name) == group {
+				count = ptrInt(tg.Count)
+			}
+		}
+	}
+	return count
 }

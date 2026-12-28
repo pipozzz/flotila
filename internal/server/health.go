@@ -219,7 +219,7 @@ func checkVersions(cl clusterView, err error) healthCheck {
 		nomad[sv.Version] = append(nomad[sv.Version], "server "+sv.Name)
 	}
 	for _, n := range cl.Nodes {
-		if n.Status == "down" {
+		if nodeDown(n.Status) {
 			continue
 		}
 		nomad[n.Nomad] = append(nomad[n.Nomad], n.Name)
@@ -267,7 +267,7 @@ func checkNodes(cl clusterView, err error) healthCheck {
 	ready := 0
 	for _, n := range cl.Nodes {
 		switch {
-		case n.Status == "down" || n.Status == "disconnected":
+		case nodeDown(n.Status):
 			down = append(down, n.Name)
 		case !n.DockerOK:
 			docker = append(docker, n.Name)

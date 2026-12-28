@@ -198,6 +198,57 @@ func unknownKeys(m map[string]any) []string {
 	return out
 }
 
+// nestedOutside are the keys inside v's settings (failover: {after: 60s})
+// that name no JSON field, at any depth; v's own keys are keysOutside's.
+// Free-form maps and types that read themselves are left alone.
+func nestedOutside(t reflect.Type, prefix string, v any) []string {
+	m, _ := v.(map[string]any)
+	if m == nil {
+		return nil
+	}
+	var out []string
+	for _, f := range reflect.VisibleFields(t) {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "" || name == "-" || m[name] == nil {
+			continue
+		}
+		ft := f.Type
+		list := ft.Kind() == reflect.Slice
+		if list {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft.Kind() != reflect.Struct || reflect.PointerTo(ft).Implements(reflect.TypeFor[json.Unmarshaler]()) || reflect.PointerTo(f.Type).Implements(reflect.TypeFor[json.Unmarshaler]()) {
+			continue
+		}
+		check := func(at string, x any) {
+			out = append(out, keysOutside(ft, at, x)...)
+			out = append(out, nestedOutside(ft, at, x)...)
+		}
+		if !list {
+			check(prefix+name+".", m[name])
+			continue
+		}
+		xs, _ := m[name].([]any)
+		for i, x := range xs {
+			at := strconv.Itoa(i)
+			if e, _ := x.(map[string]any); e["name"] != nil {
+				at = fmt.Sprint(e["name"])
+			}
+			check(prefix+name+"."+at+".", x)
+		}
+	}
+	return out
+}
+
+// uniq sorts and drops repeats.
+func uniq(ks []string) []string {
+	slices.Sort(ks)
+	return slices.Compact(ks)
+}
+
 // keysOutside are v's keys that name no JSON field of t, after prefix.
 func keysOutside(t reflect.Type, prefix string, v any) []string {
 	m, _ := v.(map[string]any)
