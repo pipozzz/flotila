@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -81,6 +82,18 @@ func TestMergedAppOldLinkKeys(t *testing.T) {
 	}
 	if len(a.Databases) != 1 || a.Databases[0].DB != "p--e--b" {
 		t.Fatalf("links = %+v", a.Databases)
+	}
+}
+
+func TestNestedOutside(t *testing.T) {
+	var db, web map[string]any
+	json.Unmarshal([]byte(`{"kind":"postgres","failover":{"after":"60s","after_seconds":60},"params":{"any":"1"}}`), &db)
+	json.Unmarshal([]byte(`{"services":[{"name":"web","env":{"ANY":"x"},"health":{"pth":"/"},"volumes":[{"name":"d","pth":"/d"}]}]}`), &web)
+	if got := nestedOutside(reflect.TypeFor[app.Database](), "", db); fmt.Sprint(got) != "[failover.after]" {
+		t.Error(got)
+	}
+	if got := nestedOutside(reflect.TypeFor[app.App](), "", web); fmt.Sprint(got) != "[services.web.health.pth services.web.volumes.d.pth]" {
+		t.Error(got)
 	}
 }
 

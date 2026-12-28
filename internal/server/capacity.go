@@ -211,7 +211,7 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 func groupRoom(g *store.ScalingGroup, stubs []*api.NodeListStub) bool {
 	n := 0
 	for _, st := range stubs {
-		if cmp.Or(st.NodePool, app.DefaultPool) == g.NodePool && st.Status != "down" {
+		if cmp.Or(st.NodePool, app.DefaultPool) == g.NodePool && !nodeDown(st.Status) {
 			n++
 		}
 	}

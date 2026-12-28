@@ -794,7 +794,8 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			if err := wantNotes.take(d.Environments[e].Databases[n], "addon", dbID); err != nil {
 				return nil, fmt.Errorf("database %s/%s: %w", e, n, err)
 			}
-			if ks := keysOutside(reflect.TypeFor[app.Database](), "", d.Environments[e].Databases[n]); len(ks) > 0 {
+			entry := d.Environments[e].Databases[n]
+			if ks := append(keysOutside(reflect.TypeFor[app.Database](), "", entry), nestedOutside(reflect.TypeFor[app.Database](), "", entry)...); len(ks) > 0 {
 				pl.Notes = append(pl.Notes, "add-on "+dbID+": unknown field "+strings.Join(ks, ", ")+" (ignored)")
 			}
 			var want app.Database
@@ -886,7 +887,8 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			if err := wantNotes.take(d.Environments[e].Apps[n], "app", appID); err != nil {
 				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
 			}
-			if ks := unknownKeys(d.Environments[e].Apps[n]); len(ks) > 0 {
+			entry := d.Environments[e].Apps[n]
+			if ks := uniq(append(unknownKeys(entry), nestedOutside(reflect.TypeFor[app.App](), "", entry)...)); len(ks) > 0 {
 				pl.Notes = append(pl.Notes, "app "+appID+": unknown field "+strings.Join(ks, ", ")+" (ignored)")
 			}
 			body, want, err := desiredApp(d.Environments[e].Apps[n], cur, appID, d.Project, e, n, dbIDs, kinds)

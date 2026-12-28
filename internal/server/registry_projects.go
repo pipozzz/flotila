@@ -263,6 +263,22 @@ func registryJobHasACL(job *api.Job) bool {
 	return false
 }
 
+// registryJobKeepsDisk: the registered registry job, when bound to a
+// machine (bound), waits for that machine after an outage: Nomad would
+// otherwise replace the instance there with an empty one and its images
+// would be gone.
+func registryJobKeepsDisk(job *api.Job, bound bool) bool {
+	if job == nil || !bound {
+		return true
+	}
+	for _, tg := range job.TaskGroups {
+		if tg.Disconnect == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // registryProjectsMode: whether builds and apps use per-project logins
 // in the managed registry now, and why not. m: the managed registry's
 // record (nil: none).
@@ -438,14 +454,15 @@ func (s *Server) reconcileRegistryProjects() error {
 
 // upgradeRegistryJob registers this release's registry job (same values,
 // images that follow the release moved) when the running one cannot
-// render per-project access; once per control-plane version.
+// render per-project access or loses its images with an outage of its
+// machine; once per control-plane version.
 func (s *Server) upgradeRegistryJob(m *managedRegistry) error {
 	if m.Upgraded == Version {
 		return nil
 	}
 	c, _ := componentByKey("registry")
 	job := s.installedJob(c)
-	if job == nil || registryJobHasACL(job) {
+	if job == nil || (registryJobHasACL(job) && registryJobKeepsDisk(job, m.Address != "")) {
 		return nil
 	}
 	m.Upgraded = Version // tried once, whatever happens
@@ -460,10 +477,10 @@ func (s *Server) upgradeRegistryJob(m *managedRegistry) error {
 	for _, v := range s.componentForm(c, src, job).Variables {
 		values[v.Name] = v.Value
 	}
-	if _, err := s.installComponent(c, values, "flotila (per-project registry users)"); err != nil {
+	if _, err := s.installComponent(c, values, "flotila (this release's registry job)"); err != nil {
 		return err
 	}
-	s.emit(store.Event{Time: time.Now().UTC(), Type: "jobs_rerendered", Name: Version, User: "flotila", Detail: "build registry re-registered for per-project users"})
+	s.emit(store.Event{Time: time.Now().UTC(), Type: "jobs_rerendered", Name: Version, User: "flotila", Detail: "build registry re-registered with this release's job"})
 	return nil
 }
 

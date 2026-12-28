@@ -288,6 +288,7 @@ func fakeRegistryNomad(t *testing.T, job **api.Job) (*api.Client, func()) {
 func registryJobWith(tmpl string) *api.Job {
 	j := api.NewServiceJob("flotila-registry", "flotila-registry", "", 50)
 	tg := api.NewTaskGroup("registry", 1)
+	tg.Disconnect = &api.DisconnectStrategy{}
 	tg.Tasks = []*api.Task{{Name: "registry", Templates: []*api.Template{{EmbeddedTmpl: &tmpl}}}}
 	j.TaskGroups = []*api.TaskGroup{tg}
 	return j

@@ -97,7 +97,7 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 		return
 	}
 	down := time.Unix(pn.StatusUpdatedAt, 0)
-	if pn.Status != api.NodeStatusDown || now.Sub(down) < time.Duration(d.Failover.AfterSeconds)*time.Second {
+	if !nodeDown(pn.Status) || now.Sub(down) < time.Duration(d.Failover.AfterSeconds)*time.Second {
 		return
 	}
 	// The replicas that run on live nodes, and how much WAL each has.

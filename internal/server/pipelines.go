@@ -160,7 +160,7 @@ func jobCount(groups []*api.TaskGroup) int {
 // reason; "" when nothing does).
 func (s *Server) stageConditions(st app.PipelineStage, a *app.App, version uint64) (string, string) {
 	if !st.AllowAlerts {
-		if al := s.appAlert(a); al != "" {
+		if al := s.appAlert(a, time.Time{}); al != "" {
 			return "alert", "firing alert " + al
 		}
 	}

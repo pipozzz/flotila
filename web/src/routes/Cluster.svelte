@@ -40,7 +40,7 @@
   const nodes = $derived(c?.nodes ?? [])
   const ready = $derived(nodes.filter((n) => n.status === 'ready').length)
   const leader = $derived(c?.servers?.find((s) => s.leader))
-  const versions = $derived([...new Set(nodes.filter((n) => n.status !== 'down').map((n) => n.nomad_version))].sort())
+  const versions = $derived([...new Set(nodes.filter((n) => n.status === 'ready').map((n) => n.nomad_version))].sort())
   const totals = $derived(nodes.filter((n) => n.status === 'ready').reduce((a, n) => ({ cpu: a.cpu + n.cpu, cpuUsed: a.cpuUsed + n.cpu_used, mem: a.mem + n.memory_mb, memUsed: a.memUsed + n.memory_used_mb }), { cpu: 0, cpuUsed: 0, mem: 0, memUsed: 0 }))
   const share = (used, total) => (total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0)
   const gb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${mb} MB`)
@@ -264,7 +264,7 @@
                   {#if n.status === 'ready'}
                     <button type="button" class="btn-ghost h-8 text-[12.5px]" title="Labels such as zone=a for placement (node meta)" onclick={() => metaDlg?.edit(n)}>Meta</button>
                   {/if}
-                  {#if n.status === 'down'}
+                  {#if n.status === 'down' || n.status === 'disconnected'}
                     <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => { removeOf = n; removeOpen = true }} disabled={!!busy}>Remove</button>
                   {:else if n.drain || !n.eligible}
                     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy}

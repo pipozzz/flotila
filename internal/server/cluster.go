@@ -284,6 +284,13 @@ func (s *Server) nodeEligibility(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"node": n.Name, "eligible": *body.Eligible})
 }
 
+// nodeDown: the node stopped answering. Nomad calls it "disconnected"
+// while an instance there waits for its machine (a disconnect block: the
+// build registry bound to one), else "down".
+func nodeDown(status string) bool {
+	return status == api.NodeStatusDown || status == api.NodeStatusDisconnected
+}
+
 // removeNode forgets a node that is down (its machine was shut down or
 // lost). A running node would register again: drain it and shut it down
 // first. Servers leave Raft with their own agent, not here.
@@ -292,7 +299,7 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 	if n == nil {
 		return
 	}
-	if n.Status != "down" {
+	if !nodeDown(n.Status) {
 		httpErr(w, 409, fmt.Errorf("node %s is %s: drain it, shut the machine down, then remove it once it is down", n.Name, n.Status))
 		return
 	}
