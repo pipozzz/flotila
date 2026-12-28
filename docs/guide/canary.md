@@ -70,8 +70,9 @@ once its instances have all been healthy that long and no
 app) aborts the deployment instead; one that was firing before the
 deployment started does not, so a fix can go out during an incident. Each action is written to the
 [event log](/guide/events) as an `audit` event by `auto-promote`. The
-promotion waits for every staged service of the app: one without
-`auto_promote_seconds` holds the whole deployment for a hand.
+promotion waits for every canary or blue-green service of the app: one
+without `auto_promote_seconds` holds the whole deployment for a hand.
+Services with a rolling deploy go along.
 
 The alerts measure the service as a whole, old and new instances
 together: with a small canary weight a failing new version moves the

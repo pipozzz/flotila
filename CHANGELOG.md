@@ -13,6 +13,18 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Automatic promotion** works for an app that also has services without
+  a canary (a worker): these held the promotion back forever.
+- After a canary is aborted, the return to the stable version finishes by
+  itself. It could wait for a promotion as if it were a new version, and
+  aborting that put the rejected version back into the app's settings.
+- Only alerts about how the app runs abort an automatic promotion, not for
+  example a job changed by hand.
+- Nomad going back to an earlier version right after an upgrade of flotila
+  is no longer reported as a **job changed outside flotila**.
+
 ## [0.75.2] - 2026-12-28
 
 One more fix from repeating the outage tests on 0.75.1.

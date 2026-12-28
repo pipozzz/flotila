@@ -44,7 +44,7 @@ func TestAppAlertSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &app.App{ID: "w"}
-	if s.appAlert(a, at.Add(-time.Minute)) == "" || s.appAlert(a, at.Add(time.Minute)) != "" {
+	if s.appAlert(a, at.Add(-time.Minute), canaryAlerts) == "" || s.appAlert(a, at.Add(time.Minute), nil) != "" || s.appAlert(a, time.Time{}, []string{"metric"}) != "" {
 		t.Fatal("an alert from before the deployment counts, or one after it does not")
 	}
 }
@@ -84,5 +84,25 @@ func TestKeepState(t *testing.T) {
 	keepState(prev, &app.App{Image: "web:2", Released: "web:2", Build: "b2"})
 	if prev.Build != "b2" || prev.Image != "web:1" || prev.NeedsRelease() {
 		t.Fatalf("%+v", prev)
+	}
+}
+
+// A worker that rolls beside a canary does not hold its promotion; a
+// canary without auto_promote_seconds does.
+func TestPromoteDue(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	a := &app.App{Services: []app.Service{
+		{Name: "web", Deploy: &app.DeployStrategy{Strategy: app.StrategyCanary}}, {Name: "api", Deploy: &app.DeployStrategy{Strategy: app.StrategyBlueGreen}}, {Name: "worker"}}}
+	web, worker := canaryService{Service: "web", AutoPromote: 60, PromoteAt: at(-time.Minute)}, canaryService{Service: "worker"}
+	if auto, due := promoteDue(a, []canaryService{web, worker}, now); !auto || !due {
+		t.Fatal("the worker holds the promotion", auto, due)
+	}
+	if auto, due := promoteDue(a, []canaryService{web, {Service: "api"}, worker}, now); !auto || due {
+		t.Fatal("promoted without a hand", auto, due)
+	}
+	web.PromoteAt = at(time.Minute)
+	if _, due := promoteDue(a, []canaryService{web, worker}, now); due {
+		t.Fatal("promoted too early")
 	}
 }
