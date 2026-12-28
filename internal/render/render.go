@@ -707,7 +707,7 @@ const (
 	BuildCPU         = 1000
 	BuildMemoryMB    = 2048
 	BuildMinCPU      = 100
-	BuildMinMemoryMB = 384
+	BuildMinMemoryMB = 256
 )
 
 // CacheTag is the build registry tag holding an app's BuildKit cache.

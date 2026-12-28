@@ -431,7 +431,7 @@ findings (`-all` with the ignored ones), and
 
 A build reserves 2 GiB of memory and 1000 MHz. Where no node has that much
 free (a 4 GB server has about 1 GB beside the platform), it reserves what
-the emptiest node has, at least 384 MB, and may still use up to 2 GiB while
+the emptiest node has, at least 256 MB, and may still use up to 2 GiB while
 the node has it. A build no node has room for stays *queued* and the Builds
 tab and `flotila builds` say what it waits for; it starts by itself once
 something is scaled down or a node joins.

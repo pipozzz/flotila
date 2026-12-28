@@ -45,7 +45,7 @@ from the job files in `deploy/jobs` and the jobs flotila renders:
 | Autoscaler + Prometheus (`flotila-autoscaler`) | one node | 200 + 100 | 384 + 64 MB | 1.5 GB, 15 days of metrics history |
 | Raft snapshot (`flotila-snapshot`) | hourly at :15, while it runs | 300 | 320 MB (up to 512) | |
 | Database or app backup | per schedule, while it runs | 200 | 256 MB (up to 512) | |
-| Git build | per build, while it runs | 1000 | 2 GB; what the emptiest node has free, at least 384 MB, where that is less | |
+| Git build | per build, while it runs | 1000 | 2 GB; what the emptiest node has free, at least 256 MB, where that is less | |
 | Build registry (`flotila-registry`, zot) | the first node, unless `--no-registry` | 300 | 384 MB | 2 GB without S3 (grows with your builds) |
 | Image scan (Trivy) | while it runs | 500 | 384 MB (up to 1 GB) | |
 | Tracing (opt-in): store + collector on every node | | 300 + 100 per node | 512 MB + 128 MB per node | 4.5 GB |

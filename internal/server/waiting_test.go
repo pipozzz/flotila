@@ -57,3 +57,16 @@ func TestWaitingReason(t *testing.T) {
 		t.Errorf("not blocked: %q", got)
 	}
 }
+
+// A running build stopped for a newer one did not succeed.
+func TestReplacedBuildStatus(t *testing.T) {
+	al := &api.AllocationListStub{ClientStatus: "complete", DesiredStatus: "stop", TaskStates: map[string]*api.TaskState{
+		"build": {State: "dead", Events: []*api.TaskEvent{{Type: api.TaskStarted}, {Type: api.TaskTerminated}, {Type: api.TaskKilled}}}}}
+	if got := allocBuildStatus(al); got != "skipped" {
+		t.Errorf("killed: %s", got)
+	}
+	al.TaskStates["build"].Events = al.TaskStates["build"].Events[:2]
+	if got := allocBuildStatus(al); got != "succeeded" {
+		t.Errorf("finished: %s", got)
+	}
+}

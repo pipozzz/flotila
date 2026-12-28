@@ -26,6 +26,7 @@ environments:
           ref: main
           context: examples/hello
           watch_paths: ["examples/hello/**"]
+          secret_scan: {ignore: ["cmd/", "docs/", "internal/", "test/", "web/", "terraform-provider-flotila/", "*.md"]} # test data of flotila itself
         env:
           APP_VERSION: "1"           # change it to deploy a new version (a canary)
         addons:                   # DATABASE_URL and REDIS_URL

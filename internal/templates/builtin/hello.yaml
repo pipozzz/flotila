@@ -24,6 +24,7 @@ apps:
       ref: "${ref}"
       context: examples/hello
       watch_paths: ["examples/hello/**"]
+      secret_scan: {ignore: ["cmd/", "docs/", "internal/", "test/", "web/", "terraform-provider-flotila/", "*.md"]}
     env:
       APP_VERSION: "1"
     addons:

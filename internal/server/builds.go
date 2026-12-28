@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -183,7 +184,7 @@ type buildView struct {
 	ID       string `json:"id"`
 	Ref      string `json:"ref"`
 	Image    string `json:"image"`
-	Status   string `json:"status"` // queued | running | succeeded | failed
+	Status   string `json:"status"` // queued | running | succeeded | failed | skipped
 	Deployed bool   `json:"deployed"`
 	// Cache: how the build used the registry cache: registry, fresh
 	// (rebuilt without importing it) or off; empty for older builds.
@@ -269,6 +270,9 @@ func (s *Server) builds(name string) ([]buildView, error) {
 				b.Finished = ts.FinishedAt.UTC()
 			}
 		}
+		if b.Status == "skipped" {
+			b.Reason = "stopped: a newer build took its place"
+		}
 		if rc != nil && rc.Build == b.ID && rc.Error != "" && b.Status == "succeeded" {
 			b.Status, b.Error = "failed", rc.Path+": "+rc.Error
 		}
@@ -289,7 +293,15 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	return out, nil
 }
 
-func allocBuildStatus(al *api.AllocationListStub) string { return allocTaskStatus(al, "build") }
+// allocBuildStatus is a build's state: allocTaskStatus, or skipped when it
+// was stopped for a newer one (Nomad calls that allocation complete).
+func allocBuildStatus(al *api.AllocationListStub) string {
+	if ts := al.TaskStates["build"]; ts != nil && al.ClientStatus == "complete" && al.DesiredStatus == "stop" &&
+		slices.ContainsFunc(ts.Events, func(e *api.TaskEvent) bool { return e.Type == api.TaskKilled }) {
+		return "skipped"
+	}
+	return allocTaskStatus(al, "build")
+}
 
 // allocTaskStatus is a one-shot allocation's state: running, succeeded or
 // failed (its task failed, or the allocation did).
