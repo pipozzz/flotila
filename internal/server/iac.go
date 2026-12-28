@@ -1252,7 +1252,7 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 			return nil, nil, err
 		}
 	}
-	if err := a.Validate(); err != nil {
+	if err := a.AutoDomainsNamed().Validate(); err != nil {
 		return nil, nil, err
 	}
 	return body, &a, nil

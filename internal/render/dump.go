@@ -197,6 +197,6 @@ echo "flotila: masked dump written"`,
 		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}")
 	t.Env = map[string]string{"DBHOST": "127.0.0.1", "DBPORT": fmt.Sprint(app.Kinds[d.Kind].Port)}
 	t.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(jobID)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(t, 500, 512)
 	return []*api.Task{db, t}, nil
 }

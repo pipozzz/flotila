@@ -160,3 +160,17 @@ func TestProjectBodyEmptyLists(t *testing.T) {
 		}
 	}
 }
+
+// domains: [auto] in a file passes the plan's validation; the name is
+// worked out after it.
+func TestDesiredAppAutoDomain(t *testing.T) {
+	var e map[string]any
+	remarshal(map[string]any{"image": "web:1", "services": []any{map[string]any{"name": "web", "port": 80, "domains": []any{"auto"}}}}, &e)
+	_, want, err := desiredApp(e, nil, "s--production--web", "s", "production", "web", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := want.Services[0].Domains; len(got) != 1 || got[0] != "auto" {
+		t.Fatalf("domains %v", got)
+	}
+}

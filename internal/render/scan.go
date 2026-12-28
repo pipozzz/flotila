@@ -115,7 +115,7 @@ exit 0`, scanner, ScanLinesMax, ScanPackagesMax)
 		DestPath:     ptr("secrets/docker/config.json"),
 		ChangeMode:   ptr("noop"),
 	}}
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(1024)}
+	burst(t, 500, 1024)
 	tg.Tasks = []*api.Task{t}
 	return job
 }

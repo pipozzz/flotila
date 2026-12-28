@@ -126,7 +126,7 @@ func shTask(image, what, script string) *api.Task {
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
 		SetConfig("args", batchScript(literal("set -e; echo \"flotila: restoring "+what+"\"; "+script+"; echo 'flotila: restore finished'")))
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(t, 500, 512)
 	return t
 }
 

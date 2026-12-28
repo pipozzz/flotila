@@ -29,7 +29,9 @@ type backupStatusView struct {
 	// LastSuccess: the time of the newest run that completed.
 	LastSuccess string `json:"last_success,omitempty"`
 	Running     bool   `json:"running,omitempty"`
-	Next        string `json:"next,omitempty"`
+	// Waiting: why the run in progress has not started: no node has room.
+	Waiting string `json:"waiting,omitempty"`
+	Next    string `json:"next,omitempty"`
 	// Stale: no success within twice the schedule's interval (and the
 	// schedule has run at least twice since the database's job exists).
 	Stale bool `json:"stale,omitempty"`
@@ -74,6 +76,11 @@ func (s *Server) getBackupStatus(w http.ResponseWriter, r *http.Request) {
 		kids = slices.DeleteFunc(kids, func(k *api.JobListStub) bool { return k.ID != run })
 	}
 	backupRuns(&v, kids, since, time.Now())
+	for _, k := range kids {
+		if k.Status == "pending" && v.Waiting == "" {
+			v.Waiting = s.waitsForRoom(k.ID)
+		}
+	}
 	writeJSON(w, v)
 }
 

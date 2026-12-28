@@ -12,9 +12,13 @@ environments:
     addons:
       hello-db:
         kind: postgres
+        cpu: 100
+        memory_mb: 192
         backup: {schedule: "0 3 * * *"}
       hello-redis:
         kind: redis
+        cpu: 100
+        memory_mb: 64
     apps:
       hello:
         source:
@@ -39,7 +43,7 @@ environments:
             count: 2
             domains: ["${HELLO_DOMAIN}"]
             health_path: /healthz
-            memory_mb: 128
+            memory_mb: 64
             metrics: {}              # /metrics on the web port
             deploy:
               strategy: canary       # a new version gets a quarter of the traffic first
@@ -50,7 +54,7 @@ environments:
               latency: {percentile: 95, ms: 500}
           - name: worker
             command: [worker]
-            memory_mb: 128
+            memory_mb: 64
             metrics: {port: 9090}
             shutdown: {timeout: 30s} # finishes the job it holds
             autoscale:

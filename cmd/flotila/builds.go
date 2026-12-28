@@ -68,6 +68,9 @@ func cmdBuilds(args []string) error {
 		}
 		if e.Kind == "" {
 			fmt.Printf("Build %s is %s.\n", e.Build, e.Status)
+			if e.Summary != "" {
+				fmt.Println("  " + e.Summary)
+			}
 			return nil
 		}
 		fmt.Printf("Build %s failed (%s)\n%s\n", e.Build, e.Kind, e.text())

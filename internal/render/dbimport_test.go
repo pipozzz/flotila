@@ -52,7 +52,7 @@ func TestImportJob(t *testing.T) {
 			t.Fatalf("%s: fetch writes no %s", kind, DumpFile[kind])
 		}
 		if app.RedisLike(kind) && (len(tg.Networks) != 1 || !strings.Contains(fetch, "--rdb") || !strings.Contains(fetch, "RESTORE") ||
-			*tg.Tasks[0].Resources.MemoryMB != 1280 || !strings.Contains(fetch, app.RedisCLI(kind))) {
+			tg.Tasks[0].Config["memory_hard_limit"] != 1280 || !strings.Contains(fetch, app.RedisCLI(kind))) {
 			t.Fatalf("%s: redis %s", kind, fetch)
 		}
 	}

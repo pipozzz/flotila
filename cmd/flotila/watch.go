@@ -264,7 +264,7 @@ func (c *client) watchRound(w io.Writer, id, dir string, round int) (bool, error
 	}
 	fmt.Fprintf(w, "%d files (%.1f MiB) → build %s ", n, float64(len(data))/(1<<20), r.BuildID)
 	tick := func() { fmt.Fprint(w, ".") }
-	if err := c.pollBuild(id, r.BuildID, tick); err != nil {
+	if err := c.pollBuild(id, r.BuildID, tick, func(why string) { fmt.Fprintf(w, "\n%s\n", why) }); err != nil {
 		fmt.Fprintf(w, " failed (%s)\n", took())
 		return false, err
 	}

@@ -179,6 +179,7 @@
   $effect(() => { if (tab === 'builds' && !openBuild && builds.length) openBuild = builds[0].id })
   // A queued build has no log yet: wait, and start streaming once it runs.
   const openQueued = $derived(builds.find((b) => b.id === openBuild)?.status === 'queued')
+  const openWaits = $derived(openQueued ? builds.find((b) => b.id === openBuild)?.reason : '')
   // A push skipped by the watch paths has no log: its reason and files instead.
   const openSkipped = $derived(builds.find((b) => b.id === openBuild && b.status === 'skipped'))
   // A failed build: why, above its log (BuildExplain).
@@ -188,7 +189,7 @@
   $effect(() => {
     const b = openBuild
     if (!b) return
-    if (openQueued) { buildLog = ['Waiting for the build to start…']; return }
+    if (openQueued) { buildLog = [openWaits ? `The build is ${openWaits}.` : 'Waiting for the build to start…']; return }
     if (openSkipped) { buildLog = [`Push of ${openSkipped.ref} not built: ${openSkipped.reason}`, ...(openSkipped.files?.length ? ['', 'Changed files:', ...openSkipped.files.map((f) => '  ' + f)] : [])]; return }
     const c = new AbortController()
     buildLog = []

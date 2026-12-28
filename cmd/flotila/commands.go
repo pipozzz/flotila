@@ -948,12 +948,12 @@ flotila top -once -sort mem`,
 	},
 	"trash": {
 		line:  "deleted apps and add-ons: restore or purge",
-		usage: "[list] PROJECT [-json]\nrestore PROJECT/ENV/NAME\npurge PROJECT/ENV/NAME [-data]",
+		usage: "[list] PROJECT|-p PROJECT [-json]\nrestore PROJECT/ENV/NAME\npurge PROJECT/ENV/NAME [-data]",
 		about: `Kept for the project's trash_days. restore checks domains and edge ports again;
 purge removes one for good now (-data: its volumes too).`,
 		examples: `flotila trash shop
 flotila trash restore shop/production/web`,
-		flags: "json data", args: []string{"list|restore|purge", "project"},
+		flags: "p=project json data", args: []string{"list|restore|purge", "project"},
 	},
 	"projects": {
 		line:  "list, create, edit, archive, delete projects",

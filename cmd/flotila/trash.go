@@ -55,10 +55,14 @@ func cutTarget(s string) (p, e, n string, ok bool) {
 func cmdTrash(args []string) error {
 	fs := flag.NewFlagSet("trash", flag.ContinueOnError)
 	asJSON := jsonFlag(fs)
+	project := fs.String("p", "", "list: the project")
 	data := fs.Bool("data", false, "purge: delete the volumes (data) too")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
+	}
+	if *project != "" && (len(pos) == 0 || len(pos) == 1 && pos[0] == "list") {
+		pos = []string{"list", *project}
 	}
 	if len(pos) == 1 && pos[0] != "list" {
 		pos = []string{"list", pos[0]}

@@ -89,3 +89,16 @@ func shellJoin(words []string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// burst sizes the task of a one-off platform job (a backup, a restore, a
+// scan): it may use up to limit MB but reserves only part of it, so it
+// finds a place on a small server whose memory is mostly reserved (most
+// runs need far less than the limit).
+func burst(t *api.Task, cpu, limit int) {
+	reserve := 256
+	if limit > 512 {
+		reserve = 384
+	}
+	t.Resources = &api.Resources{CPU: ptr(cpu), MemoryMB: ptr(reserve)}
+	t.SetConfig("memory_hard_limit", limit)
+}

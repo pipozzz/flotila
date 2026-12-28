@@ -72,7 +72,7 @@ func VolumeDrillJob(a *app.App) *api.Job {
 		tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
 		t := resticTask("drill", "", repoCreds)
 		t.SetConfig("args", batchScript(literal(volumeDrillScript(a.ID, sv.Name))))
-		t.Resources = &api.Resources{CPU: ptr(300), MemoryMB: ptr(512)}
+		burst(t, 300, 512)
 		tg.Tasks = []*api.Task{t}
 		job.TaskGroups = append(job.TaskGroups, tg)
 	}

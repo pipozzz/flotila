@@ -9,9 +9,13 @@ params:
 addons:
   "${name}-db":
     kind: postgres
+    cpu: 100
+    memory_mb: 192
     backup: {schedule: "0 3 * * *"}
   "${name}-redis":
     kind: redis
+    cpu: 100
+    memory_mb: 64
 apps:
   "${name}":
     labels: {template: hello}
@@ -37,7 +41,7 @@ apps:
         count: 2
         domains: ["${domain}"]
         health_path: /healthz
-        memory_mb: 128
+        memory_mb: 64
         metrics: {}
         deploy:
           strategy: canary
@@ -48,7 +52,7 @@ apps:
           latency: {percentile: 95, ms: 500}
       - name: worker
         command: [worker]
-        memory_mb: 128
+        memory_mb: 64
         metrics: {port: 9090}
         shutdown: {timeout: 30s}
         autoscale:

@@ -39,23 +39,23 @@ from the job files in `deploy/jobs` and the jobs flotila renders:
 |---|---|---|---|---|
 | OS, Docker, Nomad, Consul (Nomad's `reserved`, set by bootstrap.sh) | every node | 500 on a server, 250 on a client | 640 MB + 1/32 of RAM on a server, 384 MB + 1/32 on a client | about 3 GB for packages and images |
 | Control plane (`flotila`) | 2 replicas, spread over nodes | 2 × 200 | 2 × 128 MB | |
-| Edge: Caddy + uptime probe (`flotila-edge`) | every edge node | 300 + 50 | 256 + 32 MB | |
+| Edge: Caddy + uptime probe (`flotila-edge`) | every edge node | 300 + 50 | 384 + 32 MB | |
 | Log collector (`flotila-log-collector`) | every node | 100 | 128 MB | |
 | Central logs (`flotila-logs`) | one node | 300 | 512 MB | 8.5 GB (`LOGS_MAX_DISK_MB` 8000 + 500), 7 days |
 | Autoscaler + Prometheus (`flotila-autoscaler`) | one node | 200 + 100 | 384 + 64 MB | 1.5 GB, 15 days of metrics history |
-| Raft snapshot (`flotila-snapshot`) | hourly at :15, while it runs | 200 + 200 | 256 + 512 MB | |
-| Database or app backup | per schedule, while it runs | 200 + 200 | 256 + 512 MB | |
-| Git build | per build, while it runs | 1000 | 2 GB | |
+| Raft snapshot (`flotila-snapshot`) | hourly at :15, while it runs | 300 | 320 MB (up to 512) | |
+| Database or app backup | per schedule, while it runs | 200 | 256 MB (up to 512) | |
+| Git build | per build, while it runs | 1000 | 2 GB; what the emptiest node has free, at least 384 MB, where that is less | |
 | Build registry (`flotila-registry`, zot) | the first node, unless `--no-registry` | 300 | 384 MB | 2 GB without S3 (grows with your builds) |
-| Image scan (Trivy) | while it runs | 500 | 1 GB | |
+| Image scan (Trivy) | while it runs | 500 | 384 MB (up to 1 GB) | |
 | Tracing (opt-in): store + collector on every node | | 300 + 100 per node | 512 MB + 128 MB per node | 4.5 GB |
 | Profiling (opt-in) | one node | 300 | 768 MB | 4.5 GB |
 
-A default install reserves **2 GB** on its first node before any app
+A default install reserves **2.1 GB** on its first node before any app
 (control plane, edge, collector, central logs, autoscaler and the build
-registry), **2.8 GB** with backups (a snapshot running). bootstrap.sh's
+registry), **2.4 GB** with backups (a snapshot running). bootstrap.sh's
 preflight prints the same sum for your server. Every further edge node
-adds 416 MB (edge + collector), a node without the edge 128 MB. On small
+adds 544 MB (edge + collector), a node without the edge 128 MB. On small
 servers `CENTRAL_LOGS=false APP_AUTOSCALING=false` leave out 1.1 GB and
 `--no-registry` another 384 MB (then no git builds)
 ([What it needs](/guide/install#what-it-needs)).
@@ -67,16 +67,16 @@ Then add your apps. The defaults, so you can count before you tune:
 | What | Default reservation | Extra while it changes |
 |---|---|---|
 | A service (web or worker) | 200 MHz, 256 MB per instance; 2 instances unless you set `count` (1 with volumes) | +1 instance during a deploy (it starts the new one first); blue-green doubles it; a service with volumes stops the old one first, no extra |
-| Postgres, MariaDB | 500 MHz, 512 MB | a backup +768 MB; a restore drill runs a copy of it for a few minutes |
+| Postgres, MariaDB | 500 MHz, 512 MB | a backup +256 MB; a restore drill runs a copy of it for a few minutes |
 | MySQL | 500 MHz, 768 MB | the same |
 | MongoDB, Qdrant | 500 MHz, 1 GB | the same |
 | Redis, Valkey | 500 MHz, 256 MB | the same |
 | ClickHouse | 500 MHz, 1.5 GB | the same |
-| A git build | | 1000 MHz, 2 GB for each build running at once |
+| A git build | | 1000 MHz, 2 GB (less on a small node) for each build running at once |
 
 An example: a shop with a web service (2 × 256 MB), a worker with `count: 1` (256 MB),
 Postgres (512 MB) and Redis (256 MB) reserves 1.5 GB, and briefly 2 GB
-more while it builds and 768 MB while it backs up.
+more while it builds and 256 MB while it backs up.
 
 **Plan for N+1.** With three nodes, everything must still fit on two:
 otherwise losing a node is survived on paper only, and the instances it

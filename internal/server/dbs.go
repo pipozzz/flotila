@@ -672,7 +672,7 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 func (s *Server) syncDBBackupJob(d *app.Database) error {
 	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
-		if err := s.purgeJob(id, sysW); err != nil {
+		if err := s.purgeWithRuns(id, sysW); err != nil {
 			return err
 		}
 		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)

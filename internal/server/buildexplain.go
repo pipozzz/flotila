@@ -369,6 +369,7 @@ func (s *Server) explainBuildView(name string, b *buildView) *buildExplanation {
 	id := b.ID
 	e := buildExplanation{Build: id, Status: b.Status}
 	if b.Status != "failed" {
+		e.Summary = b.Reason // a queued one: what it waits for
 		return &e
 	}
 	if b.Error != "" { // built, but its repository config file was refused

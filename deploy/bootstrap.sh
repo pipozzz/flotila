@@ -964,11 +964,11 @@ for p in ca-certificates curl jq iproute2 openssl iptables; do dpkg -s "$p" >/de
 # stops here with its fix (--skip-preflight: a warning); warnings only print.
 #
 # Memory and CPU the platform jobs reserve (resources blocks in deploy/jobs):
-# control plane 2 x 128 MB / 200 MHz (flotila.nomad.hcl), edge 256 + 32 MB /
+# control plane 2 x 128 MB / 200 MHz (flotila.nomad.hcl), edge 384 + 32 MB /
 # 350 MHz on edge nodes (edge.nomad.hcl, caddy + probe), autoscaler with
 # Prometheus 384 + 64 MB / 300 MHz, central logs 512 MB / 300 MHz plus the
 # collector 128 MB / 100 MHz on every node, the hourly Raft snapshot
-# 256 + 64 + 512 MB / 500 MHz while it runs (with backups), tracing 512 + 128 MB,
+# 320 MB / 300 MHz while it runs (with backups), tracing 512 + 128 MB,
 # profiling 768 MB (opt-in), the build registry 384 MB / 300 MHz (zot,
 # registry.nomad.hcl; --no-registry leaves it out). Disk: the logs store's
 # sticky ephemeral disk (LOGS_MAX_DISK_MB + 500), the metrics history
@@ -984,12 +984,12 @@ platform_mem() { # MB the platform jobs reserve on this node
 		m=256
 		! logs_on || m=$((m + 512))
 		! autoscaling_on || m=$((m + 448))
-		! backups_on || m=$((m + 832))
+		! backups_on || m=$((m + 320))
 		! registry_on || m=$((m + 384))
 		[ "${TRACING:-}" != true ] || m=$((m + 640))
 		[ "${PROFILING:-}" != true ] || m=$((m + 768))
 	fi
-	[ "$EDGE" != true ] || m=$((m + 288))
+	[ "$EDGE" != true ] || m=$((m + 416))
 	! logs_on || m=$((m + 128))
 	echo "$m"
 }

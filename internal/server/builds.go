@@ -113,6 +113,7 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 	}
 	o := s.buildOpts()
 	o.NoCache, o.By = noCache, by
+	s.sizeBuild(&o)
 	if !noCache { // a rebuild from scratch scans every file
 		o.ScanBase = s.secretScanBase(a)
 	}
@@ -190,8 +191,9 @@ type buildView struct {
 	// Error: why a succeeded build was not deployed (its repository
 	// config file was invalid); Status is then "failed".
 	Error string `json:"error,omitempty"`
-	// Reason and Files: why a push was skipped (status "skipped": no
-	// changed file matched source.watch_paths) and some of its files.
+	// Reason: why a queued build has not started (no node has room), or
+	// with Files why a push was skipped (status "skipped": no changed file
+	// matched source.watch_paths) and some of its files.
 	Reason string   `json:"reason,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	// Started and Finished: when the build was asked for (or its task
@@ -275,6 +277,15 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	// Newest first by job version: IDs started in the same second sort by
 	// their random suffix.
 	sort.Slice(out, func(i, j int) bool { return out[i].version > out[j].version })
+	if len(out) > 0 && out[0].Status == "queued" {
+		out[0].Reason = s.waitsForRoom(id)
+	}
+	for i := range out {
+		// One build job per app: the next build took its place.
+		if i > 0 && out[i].Status == "queued" {
+			out[i].Status, out[i].Reason = "skipped", "a newer build took its place before it started"
+		}
+	}
 	return out, nil
 }
 

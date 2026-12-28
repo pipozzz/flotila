@@ -1661,7 +1661,8 @@ func (c *client) jobVersion(id string) int64 {
 func (c *client) waitBuild(id, build string) error {
 	fmt.Fprintf(os.Stderr, "Build %s: waiting", build)
 	defer fmt.Fprintln(os.Stderr)
-	err := c.pollBuild(id, build, func() { fmt.Fprint(os.Stderr, ".") })
+	err := c.pollBuild(id, build, func() { fmt.Fprint(os.Stderr, ".") },
+		func(why string) { fmt.Fprintf(os.Stderr, "\n  %s\nStill waiting", why) })
 	if err == nil {
 		fmt.Fprint(os.Stderr, ": succeeded")
 	}
@@ -1669,10 +1670,12 @@ func (c *client) waitBuild(id, build string) error {
 }
 
 // pollBuild waits for a build to finish, calling tick after each look at
-// it: nil when it succeeded, the failure with its explanation otherwise.
-func (c *client) pollBuild(id, build string, tick func()) error {
+// it: nil when it succeeded, the failure with its explanation otherwise. note
+// gets why a queued one has not started, once per reason.
+func (c *client) pollBuild(id, build string, tick func(), note func(string)) error {
+	told := ""
 	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); {
-		var bs []struct{ ID, Status string }
+		var bs []struct{ ID, Status, Reason string }
 		if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
 			return err
 		}
@@ -1681,6 +1684,13 @@ func (c *client) pollBuild(id, build string, tick func()) error {
 				continue
 			}
 			switch b.Status {
+			case "queued":
+				if b.Reason != "" && b.Reason != told {
+					told = b.Reason
+					note(b.Reason)
+				}
+			case "skipped":
+				return fmt.Errorf("build %s did not run: %s", build, b.Reason)
 			case "succeeded":
 				c.built = ":" + build
 				return nil

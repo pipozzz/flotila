@@ -81,11 +81,12 @@ Where the numbers come from: the Nomad client keeps part of the host for
 the OS, Docker, Nomad and Consul (`reserved` in `/etc/nomad.d/nomad.hcl`:
 640 MB + 1/32 of the memory on a server, 384 MB + 1/32 on a client; CPU
 500/250 MHz), and the platform jobs reserve, on the first node: the control
-plane 2 × 128 MB, the edge 288 MB, the autoscaler with its Prometheus
+plane 2 × 128 MB, the edge 416 MB, the autoscaler with its Prometheus
 448 MB, central logs 512 MB + the collector 128 MB on every node, the
-build registry 384 MB, and with backups the hourly snapshot 768 MB while
-it runs. That is 2 GB (2.8 GB with backups) before any app; on a 4 GB
-server about 1 GB stays for apps and databases. Disk: the logs store keeps
+build registry 384 MB, and with backups the hourly snapshot 320 MB while
+it runs. That is 2.1 GB (2.4 GB with backups) before any app; on a 4 GB
+server about 0.9 GB stays for apps, databases, builds and backups: enough
+to try flotila (the demo app fits), 8 GB is the better start for real use. Disk: the logs store keeps
 8.5 GB (`LOGS_MAX_DISK_MB`, default 8000, + 500), the metrics history
 1.5 GB and the build registry's images 2 GB (more as apps are built; or an
 S3 bucket), plus about 3 GB of packages and images. Nodes installed by an older bootstrap.sh keep no

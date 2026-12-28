@@ -1668,7 +1668,7 @@ func (s *Server) syncBackup(a *app.App) error {
 		return err
 	}
 	if a.Backup == nil {
-		if err := s.purgeJob(id, sys); err != nil {
+		if err := s.purgeWithRuns(id, sys); err != nil {
 			return err
 		}
 		return s.store.DeleteBackupSource(render.SystemNamespace, id)

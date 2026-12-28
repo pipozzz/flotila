@@ -427,6 +427,15 @@ warn|block` makes a project's git apps scan at least that way.
 findings (`-all` with the ignored ones), and
 `GET /api/apps/{id}/secret-scans` answers them for the newest 20 builds.
 
+## Memory of a build
+
+A build reserves 2 GiB of memory and 1000 MHz. Where no node has that much
+free (a 4 GB server has about 1 GB beside the platform), it reserves what
+the emptiest node has, at least 384 MB, and may still use up to 2 GiB while
+the node has it. A build no node has room for stays *queued* and the Builds
+tab and `flotila builds` say what it waits for; it starts by itself once
+something is scaled down or a node joins.
+
 ## When a build fails
 
 A failed build says why at the top of its log on the app's **Builds** tab:
@@ -445,7 +454,7 @@ scope).
 | `platform` | the build node cannot build a platform of `source.platforms` | QEMU binfmt handlers on the build nodes ([multi-platform builds](#multi-platform-builds)) |
 | `build_secret` | a secret or argument the Dockerfile asks for is missing | `source.build_secrets`/`build_args` ([build arguments and secrets](#build-arguments-and-secrets)) |
 | `disk_full` | the build node ran out of disk | free disk on the node, a `.dockerignore` |
-| `oom` | the build ran out of its 2 GiB of memory (exit code 137, or an out of memory error) | fewer parallel jobs, `NODE_OPTIONS=--max-old-space-size=1536` as a build argument, or build in CI |
+| `oom` | the build ran out of memory: it may use 2 GiB, or less when its node has less left (exit code 137, or an out of memory error) | fewer parallel jobs, `NODE_OPTIONS=--max-old-space-size=1536` as a build argument, or build in CI |
 | `push` | the image could not be pushed to the build registry | the registry's address and login on the Components page ([the build registry](#the-build-registry)) |
 | `base_image` | a `FROM` image does not exist, needs a login or was rate-limited | the image and tag, credentials for its host under [Registries](/guide/registries) |
 | `dependencies` | installing dependencies failed (npm, pnpm, yarn, pip, poetry, Go modules, Bundler, Composer, Cargo, apt) | the lock file, the package versions, a private package's token as a build secret |

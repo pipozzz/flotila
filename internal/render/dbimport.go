@@ -151,7 +151,7 @@ echo "%[1]sthe source has $(wc -l < /alloc/data/src.tsv) tables"
 		// The key copy fills a throwaway server of the database's size.
 		mem = max(mem, d.MemoryMB+256)
 	}
-	ft.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(mem)}
+	burst(ft, 500, mem)
 	ft.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
 
 	load := "set -e\n"
@@ -170,7 +170,7 @@ awk -F '\t' 'NR == FNR { n[$1] = $2; next } { b = ($1 in n) ? n[$1] : "-"; print
 		SetConfig("image", d.Image()).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
 		SetConfig("args", batchScript(literal(load)))
-	rt.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(rt, 500, 512)
 	rt.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(ownVar(id) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}

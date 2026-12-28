@@ -279,7 +279,7 @@ func (u uiClient) follow(ctx context.Context, id, reason string, say func(string
 	c := u.with(ctx, reason)
 	if r.BuildID != "" && r.EvalID == "" {
 		say("build " + r.BuildID + " is running")
-		if err := c.pollBuild(id, r.BuildID, func() {}); err != nil {
+		if err := c.pollBuild(id, r.BuildID, func() {}, func(why string) { say("build " + r.BuildID + ": " + why) }); err != nil {
 			return "", err
 		}
 	}
