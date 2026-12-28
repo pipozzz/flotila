@@ -161,7 +161,9 @@ curl -fsSL https://flotila.dev/v<version>/bootstrap.sh | sudo sh -s -- \
   --join 10.0.0.2 --join-token '<24 h>' --pin 'sha256//<server key hash>'
 ```
 
-Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
+Nodes 2 and 3 become servers, later ones clients (`--server` and `--client`
+choose), and each says which it became; [what the two are
+for](/guide/cluster#add-a-node). Also,
 every node is an edge unless `--no-edge`. A new join command:
 `... | sudo sh -s -- --join-command` on the first node. Other flags:
 `--version`, `--private-ip`, `--cpu-total-compute`, `--acme-staging`,

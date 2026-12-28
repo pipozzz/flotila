@@ -13,6 +13,23 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-28
+
+Adding a machine no longer asks you to know what a server and a client are.
+
+### Breaking / action needed
+
+- Nothing beyond the usual upgrade.
+
+### Added
+
+- **Add node** asks what the machine is for: *Survive a failure* (it joins as
+  a server) or *More capacity* (a client), and starts with the one the
+  cluster needs (#946).
+- While a cluster has fewer than three servers, the Cluster page says what
+  losing a machine would stop and how many more to add.
+- `bootstrap.sh` prints what a joining machine becomes and why.
+
 ## [0.73.0] - 2026-12-28
 
 flotila was installed on a new 4 GB ARM server and used there from the first

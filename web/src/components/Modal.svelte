@@ -21,7 +21,9 @@
   const shown = (e) => e.getClientRects().length > 0 && !e.closest('[inert],[hidden]')
   function trap(e) {
     if (e.key !== 'Tab') return
-    const all = [...dlg.querySelectorAll(focusable)].filter(shown)
+    // Of a radio group only the checked one is a tab stop.
+    const stop = (e) => e.type !== 'radio' || e.checked || !dlg.querySelector(`input[type=radio][name="${CSS.escape(e.name)}"]:checked`)
+    const all = [...dlg.querySelectorAll(focusable)].filter((e) => shown(e) && stop(e))
     if (!all.length) return
     const first = all[0], last = all.at(-1)
     if (e.shiftKey && (document.activeElement === first || document.activeElement === dlg)) { e.preventDefault(); last.focus() }

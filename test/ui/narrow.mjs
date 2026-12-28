@@ -69,6 +69,7 @@ const dialogs = [
   { name: 'new project', page: 'overview', open: 'New project' },
   { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
   { name: 'db delete', page: 'database', open: 'Delete' },
+  { name: 'add node', page: 'cluster', open: 'Add node' },
   { name: 'env rotate', page: 'app-config', open: 'Rotate ' },
 ]
 if (opt.list) {

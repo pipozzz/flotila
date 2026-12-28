@@ -5514,6 +5514,8 @@ const cluster = {
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
   scheduler: { algorithm: 'binpack', memory_oversubscription: mockOversub, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
+// A new cluster is one machine (?mock&fresh).
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')) Object.assign(cluster, { nodes: cluster.nodes.slice(0, 1), servers: cluster.servers.slice(0, 1), quorum: 1, failure_tolerance: 0, pools: ['default'] })
 // Capacity per pool (Cluster page) from the ready, eligible nodes, with a
 // 30-day trend that grows; the batch pool has only its autoscaling group.
 const capNodes = () => cluster.nodes.filter((n) => n.status === 'ready' && n.eligible && !n.drain)

@@ -80,7 +80,17 @@
   }
 
   let addOpen = $state(false)
-  let add = $state({ pool: 'default', edge: false })
+  // What the new machine is for: 'survive' = a server (it keeps a copy of the
+  // cluster's state), 'capacity' = a client. Three servers survive one failure.
+  let add = $state({ purpose: 'capacity', pool: 'default', edge: false })
+  const servers = $derived(c?.servers?.length ?? 0)
+  const missing = $derived(c && !c.servers_error && servers > 0 ? Math.max(0, 3 - servers) : 0)
+  const resilience = $derived(
+    !missing ? ''
+      : servers === 2 ? 'Two servers do not survive a failure: when either is lost, apps on the other keep running, but nothing can be changed. Add one more machine.'
+      : nodes.length > 1 ? 'One server manages this cluster: when it is lost, apps on the other machines keep running, but nothing can be changed. Add two more servers.'
+      : 'Everything runs on one machine: when it is lost, everything stops. Add two more machines to survive a failure.')
+  const serverCommand = 'curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --join-command'
   let join = $state(null)
   let joining = $state(false)
   async function makeJoin(e) {
@@ -88,7 +98,7 @@
     joining = true
     try { join = await api.joinCommand({ pool: add.pool.trim() || 'default', edge: add.edge }) } catch (e) { toast(e.message, 'bad') } finally { joining = false }
   }
-  function openAdd() { add = { pool: 'default', edge: false }; join = null; addOpen = true }
+  function openAdd() { add = { purpose: missing ? 'survive' : 'capacity', pool: 'default', edge: false }; join = null; addOpen = true }
 </script>
 
 <div class="mx-auto max-w-6xl">
@@ -112,6 +122,12 @@
   {#if c === null}
     {#if error}<ErrorState {error} retry={load} what="the cluster" class="mt-6" />{:else}<Skeleton kind="cards" rows={4} h="h-24" cols="sm:grid-cols-2 lg:grid-cols-4" class="mt-6" /><Skeleton rows={4} class="mt-4" />{/if}
   {:else}
+    {#if resilience}
+      <div class="mt-6 flex flex-wrap items-center gap-3 rounded-lg bg-warn/10 px-4 py-3 text-[13px]" role="note">
+        <Icon name="alert" class="size-4 shrink-0 text-warn" />
+        <p class="min-w-0 flex-1 basis-60">{resilience}</p>
+      </div>
+    {/if}
     <!-- Summary -->
     <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div class="card p-4">
@@ -311,11 +327,28 @@
 <Modal bind:open={addOpen} title="Add a node">
   {#snippet children()}
     {#if !c?.join_available}
-      <p>flotila prints join commands for clusters made with <code class="mono">bootstrap.sh</code> v0.3.0 or newer (with TLS). Run bootstrap.sh again on the first node to store the join settings, or print a command there:</p>
-      <pre class="mono mt-3 overflow-x-auto rounded-lg bg-surface-2 p-3 text-[12px]">sudo sh bootstrap.sh --join-command</pre>
+      <p>Other machines cannot join this cluster yet. They reach the first machine over a private network (the provider's, WireGuard or Tailscale), so it needs an address there. Run this on it with that address:</p>
+      <pre class="mono mt-3 overflow-x-auto rounded-lg bg-surface-2 p-3 text-[12px]">curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --private-ip &lt;its private address&gt;</pre>
+      <p class="mt-3 text-[12px] text-faint">Then open this dialog again. <a class="text-accent hover:underline" href="https://flotila.dev/guide/install#growing-past-one-server" target="_blank" rel="noreferrer">Growing past one server</a></p>
     {:else if !join}
-      <form id="join-form" class="grid gap-4 text-ink" onsubmit={makeJoin}>
-        <p class="text-[13px] text-muted">A fresh Debian or Ubuntu machine on the cluster's private network joins as a client node: bootstrap.sh installs Docker, Nomad and Consul and connects it over verified TLS.</p>
+      <form id="join-form" class="grid grid-cols-[minmax(0,1fr)] gap-4 text-ink" onsubmit={makeJoin}>
+        <fieldset class="grid gap-2">
+          <legend class="mb-1.5 text-[13px] font-medium">What is it for?</legend>
+          <label class="flex items-start gap-2 text-[13px]"><input type="radio" class="mt-0.5" name="j-purpose" value="survive" bind:group={add.purpose} /><span><span class="font-medium">Survive a failure</span><span class="block text-[12px] text-faint">Runs apps and keeps a copy of the cluster's state (a server). {missing ? `${missing} more to survive losing a machine.` : 'Three survive losing one, five survive two.'}</span></span></label>
+          <label class="flex items-start gap-2 text-[13px]"><input type="radio" class="mt-0.5" name="j-purpose" value="capacity" bind:group={add.purpose} /><span><span class="font-medium">More capacity</span><span class="block text-[12px] text-faint">Only runs apps (a client). Any number of them.</span></span></label>
+        </fieldset>
+        <p class="text-[13px] text-muted">Use a fresh Debian or Ubuntu machine on the cluster's private network.</p>
+        {#if add.purpose === 'survive'}
+          <div>
+            <p class="text-[13px]">1. Run this on the first machine, the one flotila was installed on:</p>
+            <div class="relative mt-2">
+              <pre class="mono whitespace-pre-wrap rounded-lg bg-surface-2 p-3 pr-10 text-[11.5px] leading-relaxed">{serverCommand}</pre>
+              <div class="absolute right-1.5 top-1.5"><Copy text={serverCommand} label="Copy the command" /></div>
+            </div>
+            <p class="mt-3 text-[13px]">2. It prints a command. Run that on the new machine{#if !missing}, with <code class="mono">--server</code> added at its end{/if}.</p>
+            <p class="mt-3 text-[12px] text-faint">flotila cannot print the second command here: it gives access to the cluster's keys, which stay on the servers.</p>
+          </div>
+        {:else}
         <Field label="Node pool" id="j-pool" hint="Apps and autoscaling groups can target a pool; most clusters use default.">
           <input id="j-pool" class="input mono" bind:value={add.pool} list="j-pools" autocomplete="off" spellcheck="false" />
           <datalist id="j-pools">{#each c.pools as p (p)}<option value={p}></option>{/each}</datalist>
@@ -324,7 +357,7 @@
           <Toggle id="j-edge" label="Run the edge on it" bind:checked={add.edge} />
           <label for="j-edge" class="text-[13px]">Run the edge on it <span class="text-faint">(public ports 80 and 443; it joins edge DNS)</span></label>
         </span>
-        <p class="text-[12px] text-faint">Servers (Raft members) join with a command from the first node: <code class="mono">bootstrap.sh --join-command</code>.</p>
+        {/if}
       </form>
     {:else}
       <p class="text-[13px]">Run this as root on the new machine. It is valid until {new Date(join.expires).toLocaleString()} and works for one or more machines; the node appears here once it registers.</p>
@@ -339,7 +372,7 @@
     {/if}
   {/snippet}
   {#snippet footer()}
-    {#if c?.join_available && !join}
+    {#if c?.join_available && !join && add.purpose === 'capacity'}
       <button type="button" class="btn-ghost" onclick={() => (addOpen = false)}>Cancel</button>
       <button type="submit" form="join-form" class="btn-primary" disabled={joining}>{joining ? 'Making…' : 'Make join command'}</button>
     {:else}
