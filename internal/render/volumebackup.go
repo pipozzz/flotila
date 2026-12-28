@@ -60,7 +60,7 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		t := api.NewTask("restic", "docker").
 			SetConfig("image", resticImage).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{script})
+			SetConfig("args", batchScript(script))
 		var binds []string
 		for _, l := range vols {
 			dir := "/data/" + svc + "/" + l.Volume
@@ -117,7 +117,7 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		`restic cat snapshot ` + snapshot + ` >/dev/null; ` + // fails without the repository or snapshot
 		strings.Join(steps, "; ") + `; echo 'flotila: restore finished'`
 	t := resticTask("restore", "", repoCreds+optVar(id))
-	t.SetConfig("args", []string{"set -e; " + script})
+	t.SetConfig("args", batchScript("set -e; "+script))
 	if len(binds) > 0 {
 		t.SetConfig("volumes", binds)
 	}

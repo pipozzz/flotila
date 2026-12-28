@@ -102,7 +102,8 @@ func humanize(name string) string {
 		}
 		b.WriteRune(c)
 	}
-	return addonWord.ReplaceAllString(b.String(), "${1}dd-on")
+	out := strings.Replace(b.String(), " c i ", " CI ", 1)
+	return addonWord.ReplaceAllString(out, "${1}dd-on")
 }
 
 var addonWord = regexp.MustCompile(`\b([Aa])ddon`)

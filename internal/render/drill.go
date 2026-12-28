@@ -199,7 +199,7 @@ echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
 	drill := api.NewTask("drill", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)})
+		SetConfig("args", batchScript(literal(script)))
 	if !app.RedisLike(d.Kind) {
 		drill.SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}")
 	}

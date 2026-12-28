@@ -52,7 +52,7 @@ func TestAppJobSidecars(t *testing.T) {
 		!strings.Contains(*migrate.Templates[2].EmbeddedTmpl, `"nomad/jobs/shop--prod--api/web/migrate"`) || migrate.Consul == nil {
 		t.Errorf("migrate templates %d", len(migrate.Templates))
 	}
-	if migrate.Config["command"] != "sh" || migrate.Config["args"].([]string)[1] != "echo $${DATABASE_URL} >/alloc/x" {
+	if migrate.Config["command"] != "sh" || !strings.Contains(migrate.Config["args"].([]string)[1], "\necho $${DATABASE_URL} >/alloc/x\n") {
 		t.Errorf("migrate command %v %v", migrate.Config["command"], migrate.Config["args"])
 	}
 	if _, ok := migrate.Config["auth"]; !ok {

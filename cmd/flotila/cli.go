@@ -98,12 +98,20 @@ func dispatch(words []string) error {
 		return templatesCmd(rest)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	file := fs.String("f", "flotila.yaml", "project file")
-	out := fs.String("o", "", "output file (export; default stdout)")
-	prune := fs.Bool("prune", false, "delete apps and databases the file does not name")
-	yes := fs.Bool("yes", false, "apply without asking")
+	// Each command takes (and its help lists) only its own flags.
+	var file, out, project string
+	var prune, yes bool
+	if cmd == "export" {
+		fs.StringVar(&out, "o", "", "output file (default stdout)")
+		fs.StringVar(&project, "p", "", "the project (or the first argument)")
+	} else {
+		fs.StringVar(&file, "f", "flotila.yaml", "project file")
+		fs.BoolVar(&prune, "prune", false, "delete apps and add-ons the file does not name")
+	}
+	if cmd == "apply" {
+		fs.BoolVar(&yes, "yes", false, "apply without asking")
+	}
 	asJSON := jsonFlag(fs)
-	var project string
 	if cmd == "export" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		project, rest = rest[0], rest[1:]
 	}
@@ -132,23 +140,23 @@ func dispatch(words []string) error {
 		if err != nil {
 			return err
 		}
-		if *out == "" {
+		if out == "" {
 			_, err = os.Stdout.Write(b)
 			return err
 		}
-		return os.WriteFile(*out, b, 0o644)
+		return os.WriteFile(out, b, 0o644)
 	}
 
-	raw, err := os.ReadFile(*file)
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
 	doc, err := interpolate(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w", *file, err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
 	q := url.Values{}
-	if *prune {
+	if prune {
 		q.Set("prune", "true")
 	}
 	b, _, err := c.do("POST", "/api/plan?"+q.Encode(), doc)
@@ -166,7 +174,7 @@ func dispatch(words []string) error {
 		}
 		return nil
 	}
-	if !*yes {
+	if !yes {
 		sayf("\nApply these changes? Only 'yes' is accepted: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
@@ -225,11 +233,19 @@ func importCompose(args []string) error {
 	fs := flag.NewFlagSet("import compose", flag.ContinueOnError)
 	file := fs.String("f", "", "compose file (default compose.yaml, compose.yml, docker-compose.yml or docker-compose.yaml)")
 	project := fs.String("project", "", "flotila project (default: the compose file's name)")
+	fs.StringVar(project, "p", "", "short for -project")
 	env := fs.String("env", "production", "environment")
+	fs.StringVar(env, "e", "production", "short for -env")
 	out := fs.String("o", "", "output file (default stdout)")
 	sizes := fs.Bool("size-presets", false, "round CPU and memory up to the nearest default size preset (xs-xl)")
-	if err := parseFlags(fs, args[1:]); err != nil {
+	pos, err := parseInterleaved(fs, args[1:])
+	if err != nil {
 		return err
+	}
+	if len(pos) == 1 && *file == "" {
+		*file = pos[0]
+	} else if len(pos) > 0 {
+		return errArgs
 	}
 	if *file == "" {
 		for _, f := range []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"} {

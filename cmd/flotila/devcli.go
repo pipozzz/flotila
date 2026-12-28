@@ -303,7 +303,7 @@ func cmdApps(args []string) error {
 		if a.Paused != nil {
 			a.Status = "paused"
 		}
-		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, a.Status, a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
+		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, addonState(a.Status, a.Running, a.Count), a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
 	}
 	return tw.Flush()
 }
@@ -575,7 +575,7 @@ func appsClone(args []string) error {
 		if l.Status == "linked" {
 			sayf("  link %s -> %s\n", strings.ReplaceAll(l.From, "--", "/"), strings.ReplaceAll(l.To, "--", "/"))
 		} else {
-			sayf("  link %s dropped: no database of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
+			sayf("  link %s dropped: no add-on of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
 		}
 	}
 	if len(res.EnvKeys) > 0 && !res.EnvValues {

@@ -142,7 +142,7 @@
         </select>
       </Field>
       <Field label="Name" id="inb-name">
-        <input id="inb-name" class="input mono" bind:value={f.name} disabled={!!edit} placeholder="prometheus" required pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" maxlength="30" />
+        <input id="inb-name" class="input mono" bind:value={f.name} disabled={!!edit} placeholder="prometheus" required pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" maxlength="30" />
       </Field>
     </div>
     <Field label="Sender" id="inb-format">

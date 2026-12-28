@@ -26,7 +26,7 @@ API.
 
 ## 1. Before you start
 
-**A server.** A fresh Debian 12/13 or Ubuntu 22.04/24.04 machine, amd64
+**A server.** A fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 machine, amd64
 or arm64, that you can SSH into as root (or with sudo), with a **public
 IPv4 address**. That is all the network it needs: a server without a
 private address becomes a single node, with Nomad and Consul on an

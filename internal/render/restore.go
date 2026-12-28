@@ -65,7 +65,7 @@ func resticTask(name, script string, tmpl string) *api.Task {
 	t := api.NewTask(name, "docker").
 		SetConfig("image", resticImage).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{"set -e; " + script})
+		SetConfig("args", batchScript("set -e; "+script))
 	t.Templates = []*api.Template{{EmbeddedTmpl: ptr(tmpl), DestPath: ptr("secrets/restic.env"), Envvars: ptr(true)}}
 	t.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
 	return t
@@ -125,7 +125,7 @@ func shTask(image, what, script string) *api.Task {
 	t := api.NewTask("restore", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal("set -e; echo \"flotila: restoring " + what + "\"; " + script + "; echo 'flotila: restore finished'")})
+		SetConfig("args", batchScript(literal("set -e; echo \"flotila: restoring "+what+"\"; "+script+"; echo 'flotila: restore finished'")))
 	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
 	return t
 }

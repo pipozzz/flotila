@@ -13,7 +13,7 @@ survives what, and a pre-launch checklist.
 
 ## One server
 
-The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04 server
+The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server
 (amd64 or arm64, a KVM VPS is fine) with a public IPv4 address and nothing
 else. Point a DNS name at it (an `A` record, e.g. `admin.example.com` →
 the server's address), then:
@@ -139,7 +139,7 @@ page's join command are not available.
 
 ## A cluster
 
-A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, sizes
+A fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (amd64 or arm64, sizes
 [above](#what-it-needs)) with a private address (private network, WireGuard
 or Tailscale). First node:
 

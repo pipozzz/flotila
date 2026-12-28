@@ -990,7 +990,7 @@ func recordDelete(kind string, args []string) error {
 	printWarnings(b)
 	fmt.Printf("deleted %s %s\n", r.noun(), r.label())
 	if d.Trash != nil {
-		fmt.Printf("in the trash until %s: flotila trash restore %s\n", d.Trash.Until.Local().Format("2006-01-02 15:04"), r.label())
+		fmt.Printf("in the trash until %s: flotila trash restore %s (an admin of the project)\n", d.Trash.Until.Local().Format("2006-01-02 15:04"), r.label())
 	}
 	return nil
 }
@@ -1021,7 +1021,7 @@ func printListJSON(b []byte, field, want string) error {
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
-// addonState is the job's status, or down/degraded when its servers do not
+// addonState is the state of an add-on or an app: the job's status, or down/degraded when its servers do not
 // run (as the UI and flotila ui say it).
 func addonState(status string, running, want int) string {
 	switch {

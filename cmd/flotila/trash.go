@@ -50,7 +50,7 @@ func cutTarget(s string) (p, e, n string, ok bool) {
 }
 
 // cmdTrash: flotila trash [list] PROJECT | restore P/E/NAME | purge
-// P/E/NAME: deleted apps and databases the project keeps for its
+// P/E/NAME: deleted apps and add-ons the project keeps for its
 // trash_days.
 func cmdTrash(args []string) error {
 	fs := flag.NewFlagSet("trash", flag.ContinueOnError)
@@ -90,7 +90,7 @@ func cmdTrash(args []string) error {
 			if out.TrashDays == 0 {
 				fmt.Println("the trash is off: deletes are final (trash_days 0)")
 			} else {
-				fmt.Printf("the trash is empty (deleted apps and databases stay %d days)\n", out.TrashDays)
+				fmt.Printf("the trash is empty (deleted apps and add-ons stay %d days)\n", out.TrashDays)
 			}
 			return nil
 		}

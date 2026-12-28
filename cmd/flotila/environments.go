@@ -71,7 +71,7 @@ func cmdEnvironment(sub string, args []string) error {
 				sayf("  %s %s: %s\n", x.Kind, x.ID, x.Error)
 			}
 		}
-		sayf("created %s/%s from %s: %d apps and databases", project, name, *from, len(out.Created)-failed)
+		sayf("created %s/%s from %s: %d apps and add-ons", project, name, *from, len(out.Created)-failed)
 		if failed > 0 {
 			sayf(", %d failed", failed)
 		}
@@ -107,7 +107,7 @@ func cmdEnvironment(sub string, args []string) error {
 		}
 		if !*yes {
 			if err := previewDelete(c, base+"/"+url.PathEscape(name)+q, project+"/"+name,
-				fmt.Sprintf("Tear down %s/%s with all its apps and databases?", project, name)); err != nil {
+				fmt.Sprintf("Tear down %s/%s with all its apps and add-ons?", project, name)); err != nil {
 				return err
 			}
 		}
@@ -117,7 +117,7 @@ func cmdEnvironment(sub string, args []string) error {
 		if *asJSON {
 			return c.printAnswer()
 		}
-		sayf("deleted %s/%s (%d apps and databases)\n", project, name, len(out.Deleted))
+		sayf("deleted %s/%s (%d apps and add-ons)\n", project, name, len(out.Deleted))
 		return nil
 	}
 	if *asJSON {

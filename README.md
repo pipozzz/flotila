@@ -73,7 +73,7 @@ The full tour: [flotila.dev](https://flotila.dev/).
 
 ## Quick start
 
-A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 4 GB
+A fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (amd64 or arm64, 4 GB
 of memory and 20 GB of disk or more) with ports 80 and 443 open and DNS
 for the UI's domain pointing at it:
 

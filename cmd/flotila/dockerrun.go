@@ -17,7 +17,9 @@ import (
 func importDockerRun(args []string) error {
 	fs := flag.NewFlagSet("import docker-run", flag.ContinueOnError)
 	project := fs.String("project", "", "flotila project (default: the container's name)")
+	fs.StringVar(project, "p", "", "short for -project")
 	env := fs.String("env", "production", "environment")
+	fs.StringVar(env, "e", "production", "short for -env")
 	out := fs.String("o", "", "output file (default stdout)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

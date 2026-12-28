@@ -64,6 +64,29 @@ const (
 	activityScans    = 10 // EventsBefore calls per page (each reads at most 20 segments: the whole log)
 )
 
+// activityWrites: what a write about an app was, by its method and the
+// route's first part under /api/apps/{id}.
+var activityWrites = map[string]string{
+	"POST clone":       "Cloned",
+	"POST build":       "Build started",
+	"POST source":      "Source uploaded",
+	"POST release":     "Release command retried",
+	"POST undo":        "Last change undone",
+	"POST sleep":       "Put to sleep",
+	"POST wake":        "Woken up",
+	"POST cron":        "Cron run started",
+	"POST runs":        "One-off run started",
+	"DELETE runs":      "One-off run stopped",
+	"POST hooks":       "Deploy hook created",
+	"DELETE hooks":     "Deploy hook deleted",
+	"POST scheduled":   "Deploy scheduled",
+	"DELETE scheduled": "Scheduled deploy cancelled",
+	"POST backups":     "Backup started",
+	"POST restore":     "Restore started",
+	"PUT files":        "Files copied in",
+	"DELETE images":    "Build image deleted",
+}
+
 // activityCursor is where a page ends.
 type activityCursor struct {
 	Time time.Time
@@ -282,7 +305,9 @@ func activityEvent(e *store.Event, a *app.App, covered time.Time) (ActivityItem,
 		case e.Method == http.MethodPost && (rest == "/pause" || rest == "/resume"):
 			return it, false // app_paused, app_resumed
 		default:
-			set("change", e.Method+" "+cmp.Or(rest, "/"), "")
+			seg, _, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
+			title := activityWrites[e.Method+" "+seg]
+			set("change", cmp.Or(title, e.Method+" "+cmp.Or(rest, "/")), "")
 		}
 		it.Detail = ""
 		// The audit's change set (#827): the paths that changed.

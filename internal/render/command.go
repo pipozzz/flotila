@@ -1,7 +1,9 @@
 package render
 
 import (
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/nomad/api"
@@ -25,6 +27,51 @@ func setCommand(t *api.Task, shell bool, entrypoint, command []string) {
 			t.SetConfig("args", literalAll(command[1:]))
 		}
 	}
+}
+
+// Nomad stops reading a container's output the moment it exits (Docker
+// driver, seen with Nomad 2.1.1): what a command printed just before its
+// end is cut off, or missing altogether when it ran for milliseconds, and
+// that is where a failed command says why. A container that lives a second
+// longer loses nothing, so the shell scripts of batch jobs end with one.
+
+// batchScript is the args of a batch task flotila writes a script for
+// (entrypoint /bin/sh -c): the script in a subshell, so its set -e, exit
+// and traps work as written, then the second.
+func batchScript(script string) []string {
+	return []string{"(\n" + script + "\n)\nc=$?; sleep 1; exit $c"}
+}
+
+// setBatchCommand is setCommand for a command that ends (release, cron,
+// run, an init or post_stop task). One that runs through a shell gets the second too; for any other
+// command there is no telling whether its image has a shell.
+func setBatchCommand(t *api.Task, shell bool, entrypoint, command []string) {
+	if shell && entrypoint == nil && len(command) > 0 {
+		line := command[0]
+		if len(command) > 1 {
+			line = "exec " + shellJoin(command)
+		}
+		t.SetConfig("command", literal(lingering(line)))
+		return
+	}
+	words := slices.Concat(entrypoint, command)
+	if len(words) == 3 && isShell(words[0]) && words[1] == "-c" {
+		if n := len(command); n > 0 {
+			command = append(slices.Clone(command[:n-1]), lingering(command[n-1]))
+		}
+	}
+	setCommand(t, shell, entrypoint, command)
+}
+
+func isShell(cmd string) bool {
+	return slices.Contains([]string{"sh", "bash", "ash", "dash"}, path.Base(cmd))
+}
+
+// lingering is a shell line that runs line, passes a stop signal on to it,
+// and ends a second after it with its exit code.
+func lingering(line string) string {
+	return "(\n" + line + "\n) & p=$!; s=; trap 's=1; kill -TERM $p' TERM INT\n" +
+		"wait $p; c=$?; [ -z \"$s\" ] || { wait $p; c=$?; }; sleep 1; exit $c"
 }
 
 // sidecarShell: a sidecar without an image of its own runs the app's.

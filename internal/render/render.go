@@ -478,7 +478,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	if entry == nil {
 		entry = a.BatchEntrypoint()
 	}
-	setCommand(task, a.ShellEntrypoint, entry, c.Command)
+	setBatchCommand(task, a.ShellEntrypoint, entry, c.Command)
 	task.Resources = &api.Resources{CPU: ptr(c.CPU), MemoryMB: ptr(c.MemoryMB)}
 	if len(a.RunEnv()) > 0 {
 		task.Templates = []*api.Template{{
@@ -608,7 +608,7 @@ func (b *backup) dump(image, script, extra string) {
 	t := api.NewTask("dump", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{"set -e; " + script}).
+		SetConfig("args", batchScript("set -e; "+script)).
 		SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
 	t.Templates = b.templates(extra)
 	if extra != "" {
@@ -636,7 +636,7 @@ func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
 	if copy {
 		script += `; echo "flotila: copying to the second repository"; (` + CopyRepoEnv + run + forget + `)`
 	}
-	b.restic.SetConfig("args", []string{script})
+	b.restic.SetConfig("args", batchScript(script))
 	b.restic.Env = map[string]string{"NODE": "${node.unique.name}"}
 	b.tg.Tasks = append(b.tg.Tasks, b.restic)
 	b.job.TaskGroups = []*api.TaskGroup{b.tg}
@@ -799,7 +799,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)}).
+		SetConfig("args", batchScript(literal(script))).
 		SetConfig("security_opt", []string{"seccomp=unconfined", "apparmor=unconfined"})
 	if o.HostNetwork {
 		task.SetConfig("network_mode", "host")

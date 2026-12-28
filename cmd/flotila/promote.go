@@ -50,18 +50,18 @@ type cmpItem struct {
 }
 
 // describe a change for the terminal: env keys without values.
-func (c cmpChange) String() string {
+func (c cmpChange) line(from, to string) string {
 	switch c.Kind {
 	case "only_from":
 		if c.From == "" {
-			return fmt.Sprintf("  - %s: only in from", c.Path)
+			return fmt.Sprintf("  - %s: only in %s", c.Path, from)
 		}
-		return fmt.Sprintf("  - %s: %s (only in from)", c.Path, c.From)
+		return fmt.Sprintf("  - %s: %s (only in %s)", c.Path, c.From, from)
 	case "only_to":
 		if c.To == "" {
-			return fmt.Sprintf("  + %s: only in to", c.Path)
+			return fmt.Sprintf("  + %s: only in %s", c.Path, to)
 		}
-		return fmt.Sprintf("  + %s: %s (only in to)", c.Path, c.To)
+		return fmt.Sprintf("  + %s: %s (only in %s)", c.Path, c.To, to)
 	}
 	if c.From == "" && c.To == "" {
 		return fmt.Sprintf("  ~ %s: values differ", c.Path)
@@ -135,13 +135,13 @@ func cmdEnvDiff(args []string) error {
 		}
 		fmt.Printf("\n%s:\n", a.Name)
 		for _, ch := range a.Changes {
-			fmt.Println(ch)
+			fmt.Println(ch.line(from, to))
 		}
 	}
 	if len(out.Databases) > 0 {
 		fmt.Println()
 		tw = tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintf(tw, "DATABASE\tSTATUS\t%s\t%s\n", strings.ToUpper(from), strings.ToUpper(to))
+		fmt.Fprintf(tw, "ADD-ON\tSTATUS\t%s\t%s\n", strings.ToUpper(from), strings.ToUpper(to))
 		db := func(s *cmpSide) string {
 			if s == nil {
 				return "-"
@@ -158,7 +158,7 @@ func cmdEnvDiff(args []string) error {
 			}
 			fmt.Printf("\n%s:\n", d.Name)
 			for _, ch := range d.Changes {
-				fmt.Println(ch)
+				fmt.Println(ch.line(from, to))
 			}
 		}
 	}
