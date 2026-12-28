@@ -1132,6 +1132,11 @@ preflight() {
 		elif [ -n "$PUBLIC_IP" ] && ! printf ' %s ' "$ips" | grep -q " $PUBLIC_IP "; then
 			pf warn "DNS: $DOMAIN resolves to $ips, not to this server ($PUBLIC_IP)" \
 				"point the A record at $PUBLIC_IP (expected behind a CDN, a load balancer or NAT)"
+		elif [ "$MODE" = init ] && [ -n "$FRESH" ] && [ -n "$PUBLIC_IP" ] && [ "$ips" != "$PUBLIC_IP" ]; then
+			# Let's Encrypt asks any of them: five refusals and it issues
+			# nothing for the name for up to an hour.
+			pf warn "DNS: $DOMAIN also points at other servers: $ips" \
+				"until those are nodes of this cluster, leave only $PUBLIC_IP: the certificate check may reach any of them, and Let's Encrypt stops trying after 5 failures an hour"
 		else
 			pf ok "DNS: $DOMAIN -> $ips"
 		fi

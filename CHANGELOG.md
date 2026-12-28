@@ -13,6 +13,12 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- The preflight of `bootstrap.sh` warns when the domain already points at
+  servers that are not in the cluster yet: Let's Encrypt may check any of
+  them and stops issuing the certificate after five failures.
+
 ## [0.75.0] - 2026-12-28
 
 A lost machine no longer takes the build registry with it, and a cluster may
