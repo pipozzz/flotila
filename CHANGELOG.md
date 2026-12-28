@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixed
+
+- An app built from **git** stays on the version that runs after its canary
+  is aborted or its [verification](https://flotila.dev/guide/verification)
+  fails: the build that was just rejected was deployed again. After a failed
+  verification the release command does not run again for the old image.
+
 ## [0.75.1] - 2026-12-28
 
 Fixes found by crashing the machines of a real cluster one after another.

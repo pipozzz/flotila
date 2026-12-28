@@ -274,6 +274,7 @@ func (s *Server) abort(a *app.App, why string) error {
 	if err != nil {
 		return err
 	}
+	keepState(prev, cur)
 	prev.Env, prev.EnvVersion = cur.Env, cur.EnvVersion
 	for i := range prev.Services { // the services' env stays too
 		if sv := cur.Service(prev.Services[i].Name); sv != nil {

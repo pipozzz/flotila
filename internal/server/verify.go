@@ -441,6 +441,16 @@ func verifyRequest(ctx context.Context, addr string, sv *app.Service) error {
 	return sv.Verify.Accepts(resp.StatusCode, bytes.ToValidUTF8(body, nil))
 }
 
+// keepState: a record put back after a failed deploy (a verification, an
+// aborted canary) keeps the state the control plane tracks as it is now:
+// above all the last build handled, or the build that just failed would be
+// deployed again. Released stays the record's own: its image was deployed.
+func keepState(prev, cur *app.App) {
+	prev.Build = cur.Build
+	prev.Scheduled, prev.Sleeping, prev.Slept = cur.Scheduled, cur.Sleeping, cur.Slept
+	prev.Paused, prev.PausedCounts, prev.Resumed = cur.Paused, cur.PausedCounts, cur.Resumed
+}
+
 // verifyRollback puts back the app record the previous deploy deployed
 // and deploys it.
 func (s *Server) verifyRollback(rec *store.Verification, reason string) {
@@ -460,9 +470,7 @@ func (s *Server) verifyRollback(rec *store.Verification, reason string) {
 		rec.Reason += "; rollback: " + err.Error()
 		return
 	}
-	// State the control plane keeps stays as it is now.
-	prev.Scheduled, prev.Sleeping, prev.Slept, prev.Released = cur.Scheduled, cur.Sleeping, cur.Slept, cur.Released
-	prev.Paused, prev.PausedCounts, prev.Resumed = cur.Paused, cur.PausedCounts, cur.Resumed
+	keepState(&prev, cur)
 	rollingBack.Store(rec.App, true)
 	defer rollingBack.Delete(rec.App)
 	if err := s.store.Put(&prev); err != nil {

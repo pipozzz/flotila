@@ -76,3 +76,13 @@ func TestRegistryJobKeepsDisk(t *testing.T) {
 		t.Fatal("this release's job registered again")
 	}
 }
+
+// The build a failed deploy came from counts as handled: the reconciler
+// must not deploy it again.
+func TestKeepState(t *testing.T) {
+	prev := &app.App{Image: "web:1", Released: "web:1", Build: "b1", Release: []string{"migrate"}}
+	keepState(prev, &app.App{Image: "web:2", Released: "web:2", Build: "b2"})
+	if prev.Build != "b2" || prev.Image != "web:1" || prev.NeedsRelease() {
+		t.Fatalf("%+v", prev)
+	}
+}
