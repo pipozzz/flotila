@@ -8878,7 +8878,7 @@ export function registryProjectMock(method, pj) {
   return { enabled: true, host: regMock.address || regMock.domain, repositories: [`${pj}--**`], push_user: `prj-${pj}-push`, pull_user: `prj-${pj}-pull`, ...r }
 }
 export function registryMock(method, p, body) {
-  const view = () => ({ ...regMock, active: regMock.address || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')),
+  const view = () => ({ survive: false, ...regMock, active: (!regMock.survive && regMock.address) || regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')),
     project_users: regMock.username ? { enabled: true, projects: projects.length } : { enabled: false, reason: 'no managed build registry', projects: 0 } })
   if (method === 'GET') return view()
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(body.domain ?? '') && (body.domain || !regMock.address)) fail(422, 'domain: a host name such as registry.example.com')
@@ -8888,6 +8888,14 @@ export function registryMock(method, p, body) {
     if (!body.bucket) fail(422, 'no bucket: the registry keeps images on its node\'s disk')
     if (body.bucket === 'nope') fail(422, 'storage check failed: write: 404 Not Found: NoSuchBucket: The specified bucket does not exist')
     return { status: 'ok' }
+  }
+  if (body.survive && !body.domain) fail(422, 'survive: needs a domain, the one address that stays when the registry moves to another machine')
+  if (body.survive && !body.bucket) fail(422, 'survive: needs an S3 bucket: images on a machine\'s disk are lost with it')
+  if (body.survive !== undefined && body.survive !== !!regMock.survive) {
+    regMock.survive = body.survive
+    regMock.move = { step: 'registry', error: 'waiting for the registry to start (its images are copied to the bucket first)' }
+    setTimeout(() => { regMock.move = { step: 'apps', left: 2 } }, 4000)
+    setTimeout(() => { delete regMock.move }, 9000)
   }
   Object.assign(regMock, { domain: body.domain, endpoint: body.endpoint ?? '', region: body.region ?? '', bucket: body.bucket ?? '',
     access_key_set: body.bucket ? regMock.access_key_set || !!body.access_key : false, secret_key_set: body.bucket ? regMock.secret_key_set || !!body.secret_key : false })

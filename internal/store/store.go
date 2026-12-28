@@ -34,6 +34,29 @@ type Store struct {
 	leaseHook func(path string, held bool, until time.Time)
 	// specs caches the job drift records (jobdrift.go).
 	specs *jobSpecCache
+	// image, when set, gives the name an image is pulled by now (OnImage).
+	image func(ref string) string
+}
+
+// OnImage sets f to be applied to the image names of app and deploy
+// records as they are read: the build registry's images change their host
+// when it moves (server/registry_float.go). Set it before the loops start.
+func (s *Store) OnImage(f func(ref string) string) { s.image = f }
+
+// currentImages applies OnImage to every image name of a's record.
+func (s *Store) currentImages(a *app.App) {
+	if s.image == nil {
+		return
+	}
+	a.Image, a.Released = s.image(a.Image), s.image(a.Released)
+	if a.Signature != nil {
+		a.Signature.Image = s.image(a.Signature.Image)
+	}
+	for i := range a.Services {
+		for j := range a.Services[i].Sidecars {
+			a.Services[i].Sidecars[j].Image = s.image(a.Services[i].Sidecars[j].Image)
+		}
+	}
 }
 
 func New(c *api.Client) *Store {
@@ -66,6 +89,7 @@ func (s *Store) getApp(id string, q *api.QueryOptions) (*app.App, error) {
 	}
 	a.ID = id
 	a.Normalize()
+	s.currentImages(&a)
 	if err := s.loadFiles(&a, q); err != nil {
 		return nil, err
 	}
@@ -99,6 +123,7 @@ func (s *Store) GetSpec(id string) (*app.App, error) {
 	}
 	a.ID = id
 	a.Normalize()
+	s.currentImages(&a)
 	return &a, nil
 }
 
@@ -121,6 +146,7 @@ func (s *Store) PreviousSpec(id string) (*app.App, error) {
 	}
 	a.ID = id
 	a.Normalize()
+	s.currentImages(&a)
 	return &a, nil
 }
 

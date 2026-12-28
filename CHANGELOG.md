@@ -13,6 +13,25 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- In a cluster of more than one machine the health check *Build registry*
+  now warns while the registry is bound to one of them. Builds work as
+  before.
+
+### Added
+
+- The build registry can **survive a machine failure**: with its images in
+  an S3 bucket and a domain, Nomad starts it on another machine. flotila
+  copies the images from the disk and deploys the apps built here again
+  under the new name, without new builds.
+
+### Changed
+
+- Saving other storage or another domain for an installed build registry
+  applies at once, no reinstall needed. Images on its disk are copied to a
+  new bucket.
+
 ### Fixed
 
 - `bootstrap.sh --join-command` (and other runs that end early) no longer

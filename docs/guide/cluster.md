@@ -47,7 +47,7 @@ and says what to do about each:
 | Components | degraded, or older than this release | down |
 | Platform jobs | the backup, drill and WAL jobs not yet [re-rendered](/guide/upgrading#platform-jobs) for this version (a cluster without apps or databases has none), or some could not be | |
 | Jobs changed outside flotila | | a job flotila renders was [changed by someone with Nomad access](/guide/hardening#jobs-changed-outside-flotila) and neither restored nor accepted |
-| Build registry | | `/v2/` not reachable or 5xx |
+| Build registry | bound to one machine in a cluster of more ([how to free it](/guide/builds#surviving-a-machine-failure)) | `/v2/` not reachable or 5xx |
 | Control plane token | expires within 14 days, a management token, ACLs off | expired |
 | Two-factor sign-in | an admin with a password and no TOTP or passkey (the finding says whether the [two-factor policy](/guide/sign-in#two-factor-policy) limits them or they are in its grace period) | |
 | Dormant accounts and unused tokens | without a [dormancy policy](/guide/sign-in#dormant-accounts-and-unused-tokens): an account or API token unused for 90 days; with one: not applied for 3 hours, or the only enabled admin is dormant | |

@@ -136,12 +136,15 @@ type Server struct {
 
 	// The registry's project users reconcile (registry_projects.go).
 	regUsers registryUsersClock
+	regHosts registryHosts           // where the build registry's images are (registry_float.go)
+	regProbe func(host string) error // tests: instead of asking the registry
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
 	st := store.New(c)
 	st.OnLease(cp.noteLease)
 	s := &Server{nomad: c, store: st, token: token, build: build}
+	st.OnImage(s.currentImage)
 	s.initOutbound()
 	return s
 }

@@ -340,7 +340,7 @@
                     <dt class="text-faint">Builds push to</dt>
                     <dd>{#if reg.active}<span class="mono">{reg.active}</span>{:else}<span class="text-muted">nowhere yet: builds are off</span>{/if}</dd>
                     <dt class="text-faint">Managed registry</dt>
-                    <dd>{#if reg.component?.installed}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />Installed</span>{:else}<span class="text-muted">Not installed</span>{/if}{reg.address || reg.domain ? ` · ${reg.address || reg.domain}` : ''}</dd>
+                    <dd>{#if reg.component?.installed}<span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3" />Installed</span>{:else}<span class="text-muted">Not installed</span>{/if}{reg.active ? ` · ${reg.active}` : ''}</dd>
                   </dl>
                   {#if !reg.env_registry && (!reg.active || !reg.component?.installed)}
                     <div class="mt-3 max-w-xl"><InstallRegistry onready={() => { loadReg(); loadSetup() }} /></div>

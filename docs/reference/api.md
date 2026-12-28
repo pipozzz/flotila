@@ -356,10 +356,15 @@ PUT    /api/components/{key}     {"variables"}: install, change or update from t
 GET    /api/registry             the managed build registry (zot): domain, private "address" (set by
                                  bootstrap.sh/install.sh), push login user, S3 endpoint, region,
                                  bucket, whether keys are set, where builds push, "project_users"
-                                 {enabled, reason, projects} (admin)
-PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:
-                                 storage and domain (optional with an address); generates the push
-                                 and read-only pull logins once (keys and passwords write-only)
+                                 {enabled, reason, projects}, "survive" (it may start on another
+                                 machine) and, while that is being switched, "move" {step registry
+                                 or apps, left, error: what it waits for} (admin)
+PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key",
+                                 "survive"}: storage and domain (optional with an address); generates
+                                 the push and read-only pull logins once (keys and passwords
+                                 write-only). An installed registry is registered again with them.
+                                 "survive" needs a bucket and a domain (422); omitted keeps it. 409
+                                 while a build runs and the bucket changes
 POST   /api/registry/test        same body → write and delete a test object in the bucket
 GET    /api/registry/retention   build image retention: keep_images (0 = default_keep_images, 20),
                                  off, registry, last_run {last, apps, deleted, freed, total_deleted,

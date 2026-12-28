@@ -251,7 +251,7 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	}
 	out := []buildView{}
 	for _, v := range versions {
-		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version,
+		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: s.currentImage(v.Meta["flotila.image"]), Status: "queued", version: *v.Version,
 			config: v.Meta["flotila.config"], Cache: v.Meta["flotila.cache"], By: v.Meta["flotila.by"]}
 		if b.ID == "" {
 			continue
@@ -707,7 +707,7 @@ func (s *Server) reconcileOnce() {
 		if err != nil || job.Version == nil {
 			continue
 		}
-		image, buildID := job.Meta["flotila.image"], job.Meta["flotila.build"]
+		image, buildID := s.currentImage(job.Meta["flotila.image"]), job.Meta["flotila.build"]
 		if image == "" || buildID == a.Build || image == a.Image {
 			continue
 		}

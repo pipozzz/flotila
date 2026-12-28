@@ -24,7 +24,7 @@ your database backups rebuild a lost cluster from nothing
 | No backup repository | databases and volumes are not backed up, and losing the servers loses flotila's state | [checklist](#pre-launch-checklist): a repository and a restore drill |
 | One server | when it is down, everything is down; Raft has no spare | [topologies](#topologies): three servers |
 | A database's node dies | a database's data lives on one node's disk: it is down until the node returns or you restore it | replicas with automatic failover for the important ones |
-| The build registry on a node's disk (bootstrap.sh's default) | images are lost with that node, and apps cannot be rescheduled to a node that never pulled them | the registry on S3 |
+| The build registry on a node's disk (bootstrap.sh's default) | images are lost with that node, and apps cannot be rescheduled to a node that never pulled them | [the registry freed from its machine](/guide/builds#surviving-a-machine-failure) |
 | The cluster is full | Nomad places by reservations: a deploy, a build or a backup waits with "No room" | [sizing](#sizing) with headroom |
 | Nobody is told | a node or a backup fails silently | [monitoring](#monitoring-flotila-itself): a channel, on-call, an outside check |
 
@@ -193,9 +193,10 @@ skipped there is due now.
   and one [disaster recovery](/guide/disaster-recovery) rehearsal on spare
   machines. A backup you have never restored is a hope.
 - **A third server** (or a deliberate decision to live with one).
-- **The build registry on S3** (**Components → Build registry →
-  Storage and login**), if you build from git: bootstrap.sh puts it on the
-  first node's disk.
+- **A build registry that [survives a machine
+  failure](/guide/builds#surviving-a-machine-failure)** (**Components →
+  Build registry → Storage and login**), if you build from git:
+  bootstrap.sh binds it to the first node and its disk.
 - **An alert channel** under **Notifications** (Slack, email,
   PagerDuty, Opsgenie, ...) with [what to route](#what-to-route), and
   [on-call](/guide/notifications#on-call-and-escalation) with an

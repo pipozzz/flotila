@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,7 @@ type managedRegistry struct {
 	// Upgraded: the control-plane version that last re-registered the
 	// registry job for per-project users (once per version).
 	Upgraded string `json:"upgraded,omitempty"`
+	registryFloat
 }
 
 // Host is where builds push and nodes pull ("" = nowhere yet).
@@ -75,10 +77,7 @@ func (m *managedRegistry) Host() string {
 	if m == nil {
 		return ""
 	}
-	if m.Address != "" {
-		return m.Address
-	}
-	return m.Domain
+	return cond(m.addr() != "", m.addr(), m.Domain)
 }
 
 // validPrivateAddr: an IPv4 address in a private range (RFC 1918 or
@@ -106,7 +105,7 @@ func validPrivateAddr(a string) error {
 // HTTP anywhere else (a public address on an --allow-public cluster).
 func (s *Server) checkRegistryVars(domain, a string) error {
 	if domain == "" && a == "" {
-		if m, err := s.managedRegistry(); err != nil || m == nil || m.Address == "" {
+		if m, err := s.managedRegistry(); err != nil || m == nil || m.addr() == "" {
 			return errors.New("domain: required (the registry has no private address)")
 		}
 	}
@@ -116,7 +115,7 @@ func (s *Server) checkRegistryVars(domain, a string) error {
 	}
 	want := ""
 	if m != nil {
-		want = m.Address
+		want = m.addr()
 	}
 	if a == want {
 		return nil
@@ -125,6 +124,9 @@ func (s *Server) checkRegistryVars(domain, a string) error {
 		if err := validPrivateAddr(a); err != nil {
 			return err
 		}
+	}
+	if want == "" && m != nil && m.Floating {
+		return errors.New("address: leave it empty: the registry may run on any machine (turn off Survive a machine failure to bind it to one)")
 	}
 	if want == "" {
 		return errors.New("address: set by bootstrap.sh (--registry-address) or install.sh (REGISTRY_ADDRESS), not here; leave it empty")
@@ -156,7 +158,7 @@ func (s *Server) buildOpts() render.BuildOpts {
 	}
 	o := s.build
 	if m, err := s.managedRegistry(); err == nil && m.Host() != "" {
-		o.Registry, o.Insecure = m.Host(), m.Address != ""
+		o.Registry, o.Insecure = m.Host(), m.addr() != ""
 	}
 	return o
 }
@@ -174,6 +176,10 @@ type managedRegistryView struct {
 	EnvRegistry string        `json:"env_registry,omitempty"`
 	Active      string        `json:"active"` // where builds push now ("" = builds off)
 	Component   componentView `json:"component"`
+	// Survive: the registry may move to another machine when its own
+	// fails; Move is how far a switch got (nil: done).
+	Survive bool              `json:"survive"`
+	Move    *registryMoveView `json:"move,omitempty"`
 	// ProjectUsers: per-project logins (registry_projects.go).
 	ProjectUsers registryProjectsSummary `json:"project_users"`
 }
@@ -196,6 +202,7 @@ func (s *Server) managedRegistryState() (managedRegistryView, error) {
 		SecretKey: items["REGISTRY_STORAGE_S3_SECRETKEY"] != "", EnvRegistry: s.build.Registry, Active: s.buildOpts().Registry}
 	if m, err := s.managedRegistry(); err == nil && m != nil {
 		v.Domain, v.Address, v.Username = m.Domain, m.Address, m.Username
+		v.Survive, v.Move = m.Survive, m.moveView()
 	}
 	c, _ := componentByKey("registry")
 	v.Component = s.componentState(c)
@@ -220,6 +227,9 @@ type registryBody struct {
 	Bucket    string  `json:"bucket"`
 	AccessKey *string `json:"access_key"` // omitted = keep
 	SecretKey *string `json:"secret_key"`
+	// Survive: images in the bucket, reached by the domain, so the
+	// registry can run on any machine; omitted = keep.
+	Survive *bool `json:"survive"`
 }
 
 // storage is the S3 settings the body asks for, stored keys filling in
@@ -325,6 +335,29 @@ func (s *Server) putManagedRegistry(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	survive := m.Survive
+	if b.Survive != nil {
+		survive = *b.Survive
+	}
+	if survive {
+		if err := s.checkSurvive(r.Context(), m, b.Domain, c, items); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
+	oldBucket, oldEndpoint := items["REGISTRY_STORAGE_S3_BUCKET"], items["REGISTRY_STORAGE_S3_REGIONENDPOINT"]
+	reg, _ := componentByKey("registry")
+	installed := s.installedJob(reg) != nil
+	if installed && c.Bucket != "" && oldBucket != c.Bucket {
+		// A push during the switch could end up in neither storage.
+		if busy, err := s.buildsRunning(); err != nil {
+			httpErr(w, 502, err)
+			return
+		} else if busy {
+			httpErr(w, 409, errors.New("a build is running and pushes to the registry: save again when it is done"))
+			return
+		}
+	}
 	set := map[string]string{
 		"REGISTRY_STORAGE_S3_BUCKET": c.Bucket, "REGISTRY_STORAGE_S3_REGION": c.Region,
 		"REGISTRY_STORAGE_S3_REGIONENDPOINT": c.Endpoint, "REGISTRY_STORAGE_S3_ACCESSKEY": c.AccessKey,
@@ -338,12 +371,24 @@ func (s *Server) putManagedRegistry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	oldHost := m.Host()
+	domainMoved := m.Domain != b.Domain
 	m.Domain = b.Domain
+	if m.Survive != survive {
+		m.Survive, m.MoveError = survive, ""
+	}
 	if err := s.applyManagedRegistry(m, oldHost, items); err != nil {
 		httpErr(w, 502, err)
 		return
 	}
-	slog.Info("managed registry settings", "domain", m.Domain, "address", m.Address, "s3", c.Bucket != "", "user", who(r).Name)
+	// A running registry takes them at once: new storage is registered
+	// again, so what is on the disk is copied to the bucket before it starts.
+	if installed && (domainMoved || oldBucket != c.Bucket || oldEndpoint != c.Endpoint) {
+		if err := s.registerRegistry(m, who(r).Name); err != nil {
+			httpErr(w, 502, fmt.Errorf("the settings are saved, registering the registry failed: %w", err))
+			return
+		}
+	}
+	slog.Info("managed registry settings", "domain", m.Domain, "address", m.Address, "s3", c.Bucket != "", "survive", m.Survive, "user", who(r).Name)
 	v, err := s.managedRegistryState()
 	if err != nil {
 		httpErr(w, 502, err)
@@ -395,10 +440,14 @@ func (s *Server) applyManagedRegistry(m *managedRegistry, oldHost string, items 
 	if err := s.store.PutVar("default", registryVarPath, items); err != nil {
 		return err
 	}
+	host := m.Host()
+	if oldHost != "" && host != "" && oldHost != host { // apps follow (registry_float.go)
+		m.Past = append(slices.DeleteFunc(m.Past, func(h string) bool { return h == oldHost || h == host }), oldHost)
+		m.Moving = true
+	}
 	if err := s.putManagedRecord(m); err != nil {
 		return err
 	}
-	host := m.Host()
 	if host == "" {
 		return nil
 	}
@@ -423,6 +472,9 @@ func (s *Server) applyManagedRegistry(m *managedRegistry, oldHost string, items 
 func (s *Server) putManagedRecord(m *managedRegistry) error {
 	mb, _ := json.Marshal(m)
 	_, _, err := s.nomad.Variables().Create(&api.Variable{Path: managedRegistryPath, Items: api.VariableItems{"registry": string(mb)}}, nil)
+	if err == nil {
+		s.regHosts.set(m)
+	}
 	return err
 }
 
@@ -462,7 +514,8 @@ func (s *Server) managedRegistryOnce() {
 		return
 	}
 	setup := m.Password == "" || m.PullPassword == "" || m.Install
-	if !setup && !s.registryUsersDueNow(time.Now()) {
+	moving := m.Moving || m.Survive != m.Floating
+	if !setup && !moving && !s.registryUsersDueNow(time.Now()) {
 		return
 	}
 	now := time.Now()
@@ -477,6 +530,9 @@ func (s *Server) managedRegistryOnce() {
 	}
 	if err := s.reconcileRegistryProjects(); err != nil {
 		slog.Warn("managed registry: project users", "err", err)
+	}
+	if moving {
+		s.moveRegistry()
 	}
 }
 
@@ -496,9 +552,7 @@ func (s *Server) setupManagedRegistry() error {
 	if !m.Install {
 		return nil
 	}
-	c, _ := componentByKey("registry")
-	values := map[string]string{"domain": m.Domain, "address": m.Address}
-	if _, err := s.installComponent(c, values, "install.sh"); err != nil {
+	if err := s.registerRegistry(m, "install.sh"); err != nil {
 		return fmt.Errorf("install: %w", err)
 	}
 	m.Install = false

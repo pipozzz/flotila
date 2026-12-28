@@ -251,7 +251,7 @@ func Verify(ctx context.Context, c *registry.Client, image string, p Policy) (*V
 		}
 		// Like cosign, the payload's reference must name this repository
 		// (a signature copied from another image does not count).
-		if ref := pp.Critical.Identity.DockerReference; ref != "" && repository(ref) != repo {
+		if ref := pp.Critical.Identity.DockerReference; ref != "" && repository(ref) != repo && (c.Current == nil || repository(c.Current(ref)) != repo) {
 			continue
 		}
 		if cert := l.Annotations[CertificateAnnotation]; cert != "" {
