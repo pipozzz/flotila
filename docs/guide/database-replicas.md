@@ -112,8 +112,8 @@ PUT /api/addons/shop--production--main
 - **Which replica.** Of the replicas running on live nodes, the one that
   received the most WAL. It promotes itself as after a manual promote.
 - **Fencing.** Every member's allocation has
-  `disconnect { stop_on_client_after = "20s" }`: a Nomad client that has
-  lost the servers for 20 s stops the old primary itself, so it takes no
+  `disconnect { stop_on_client_after = "40s" }`: a Nomad client that has
+  lost the servers for 40 s stops the old primary itself, so it takes no
   more writes before the failover. Its Consul check also stops passing,
   so links move off it.
 - **Lost writes.** Commits the replica had not received when the primary

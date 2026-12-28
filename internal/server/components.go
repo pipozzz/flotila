@@ -192,6 +192,9 @@ func (s *Server) componentState(c componentDef) componentView {
 	if err != nil {
 		v.Error = err.Error()
 	}
+	if v.Type == "system" {
+		allocs = newestPerNode(allocs, v.JobVersion)
+	}
 	nodes := map[string]bool{}
 	for _, a := range allocs {
 		if a.JobVersion != v.JobVersion {
@@ -219,6 +222,19 @@ func (s *Server) componentState(c componentDef) componentView {
 		v.Health = "ok"
 	}
 	return v
+}
+
+// newestPerNode keeps the newest instance of each group on each node: a
+// failed one that Nomad replaced on its node stays listed as wanted.
+func newestPerNode(allocs []*api.AllocationListStub, version uint64) []*api.AllocationListStub {
+	newest := map[[2]string]*api.AllocationListStub{}
+	for _, a := range allocs {
+		k := [2]string{a.NodeID, a.TaskGroup}
+		if a.JobVersion == version && (newest[k] == nil || a.CreateIndex > newest[k].CreateIndex) {
+			newest[k] = a
+		}
+	}
+	return slices.Collect(maps.Values(newest))
 }
 
 // legacyComponentWarning: a component found in the namespace an older

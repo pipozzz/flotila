@@ -374,6 +374,16 @@ The **Network isolation** card turns on firewall rules between projects
 (off, audit, enforce), with a dry run per project and the state of each
 node's agent. See [Network isolation](/guide/network-isolation).
 
+## When a node dies
+
+Nomad calls a node down 40-50 seconds after its last heartbeat and starts
+its instances elsewhere; traffic leaves them earlier, when their Consul
+checks fail. The wait covers the case that the lost machine was the server
+through which another node sent its heartbeats: that node needs up to 25
+seconds to notice and use another server. `bootstrap.sh` sets both sides:
+`heartbeat_grace = "30s"` on the servers and `net.ipv4.tcp_retries2 = 5`
+in `/etc/sysctl.d/90-flotila.conf` on every node.
+
 ## Remove a node
 
 Drain the node, shut the machine down, and once it shows as down,

@@ -13,6 +13,28 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.75.4] - 2026-12-28
+
+Losing one server no longer restarts what runs on healthy machines.
+
+### Breaking / action needed
+
+- Run `bootstrap.sh` of this release again on every node, one after another
+  (servers first), to get the heartbeat fix below: it is in the nodes'
+  configuration, which an upgrade from the UI does not change.
+
+### Fixed
+
+- When a **server dies**, Nomad no longer takes a healthy node for lost
+  too. A node whose heartbeats went through the dead server needed up to 40
+  seconds to notice, the other servers waited 20: everything on that node
+  was stopped and started again.
+- A database with automatic **failover** stops itself after 40 seconds
+  without the servers instead of 20, for the same reason. Existing
+  databases get it with their next save.
+- The Components page no longer shows the **edge** as degraded after an
+  instance failed and was replaced on its node.
+
 ## [0.75.3] - 2026-12-28
 
 Canary deploys behave when a machine is lost in the middle of one.

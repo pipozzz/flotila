@@ -131,3 +131,18 @@ func TestHCLVarFile(t *testing.T) {
 		}
 	}
 }
+
+func TestNewestPerNode(t *testing.T) {
+	al := func(id, node, group string, version, index uint64) *api.AllocationListStub {
+		return &api.AllocationListStub{ID: id, NodeID: node, TaskGroup: group, JobVersion: version, CreateIndex: index}
+	}
+	got := newestPerNode([]*api.AllocationListStub{al("failed", "n1", "caddy", 2, 5), al("now", "n1", "caddy", 2, 9), al("old", "n1", "caddy", 1, 10),
+		al("probe", "n1", "probe", 2, 5), al("other", "n2", "caddy", 2, 5)}, 2)
+	ids := map[string]bool{}
+	for _, a := range got {
+		ids[a.ID] = true
+	}
+	if len(got) != 3 || !ids["now"] || !ids["probe"] || !ids["other"] {
+		t.Fatal(ids)
+	}
+}
