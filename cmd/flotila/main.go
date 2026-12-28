@@ -193,6 +193,7 @@ func main() {
 	go srv.Rerender(ctx, 5*time.Minute)
 	go srv.BackupRepos(ctx, 15*time.Second)
 	go srv.JobDrift(ctx, time.Minute)
+	go srv.SpreadReplicas(ctx, time.Minute)
 	go srv.ManagedRegistry(ctx, 15*time.Second)
 	go srv.IdempotencyKeys(ctx, 10*time.Minute)
 	go func() {

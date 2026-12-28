@@ -154,6 +154,11 @@ configures them for one node that grows to three servers (gossip encryption,
 Nomad ACLs, strict client introduction, mTLS between all agents, a host
 firewall), installs flotila from the latest release
 (`ghcr.io/pipozzz/flotila`, `flotila-caddy`) and makes the node an edge.
+Point the domain at this node alone for now and add the other nodes' `A`
+records once they have joined: Let's Encrypt may check any address the
+name has, and after five failed checks in an hour it issues nothing for a
+while.
+
 Then it prints how to sign in and the command for the next node:
 
 ```sh
