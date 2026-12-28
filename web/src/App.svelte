@@ -72,7 +72,7 @@
   import { route, href } from './lib/router.svelte.js'
   import { appHealth, dbHealth } from './lib/format.js'
   import { applyTheme } from './lib/theme.svelte.js'
-  import { navSections, allowed, setUp, sectionOf, loadCollapsed, saveCollapsed } from './lib/nav.js'
+  import { navSections, allowed, setUp, sectionOf, loadCollapsed, saveCollapsed, loadShowAll, saveShowAll } from './lib/nav.js'
   import { pins, loadPins, recents, remember, pinUrl, pinLabel, pinIcon } from './lib/pins.svelte.js'
   import { startDesktop, stopDesktop } from './lib/desktopnotify.svelte.js'
 
@@ -208,7 +208,10 @@
     untrack(() => { if (id && collapsed.includes(id)) { collapsed = collapsed.filter((x) => x !== id); saveCollapsed(collapsed) } })
   })
   // Pages left out because their part is not set up or has nothing yet (in the palette).
-  const hidden = $derived(navSections.flatMap((sec) => sec.items.filter((it) => allowed(sec, it) && !it.quiet && !setUp(it) && !it.match(cur))))
+  // The sidebar's last button shows them too.
+  let showAll = $state(loadShowAll())
+  function toggleAll() { showAll = !showAll; saveShowAll(showAll) }
+  const hidden = $derived(navSections.flatMap((sec) => sec.items.filter((it) => allowed(sec, it) && !it.quiet && !setUp(it) && (showAll || !it.match(cur)))))
   const hiddenCount = $derived(hidden.length)
   const hiddenTitles = $derived(hidden.map((it) => it.title).join(', '))
   // What is set up changes rarely: read again on navigation, at most once a minute.
@@ -339,7 +342,7 @@
           {/each}
         </ul>
         {#each navSections as sec (sec.id)}
-          {@const items = sec.items.filter((it) => allowed(sec, it) && (setUp(it) || it.match(cur)))}
+          {@const items = sec.items.filter((it) => allowed(sec, it) && (setUp(it) || it.match(cur) || showAll && !it.quiet))}
           {#if items.length}
             {@const badges = items.map((it) => it.badge?.()).filter(Boolean)}
             {@render sectionHead(sec.id, sec.title, null, badges)}
@@ -351,7 +354,7 @@
                   <a href={it.to()} aria-current={here ? 'page' : undefined}
                     class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {here ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
                     <Icon name={it.icon} /> <span class="flex-1 truncate">{it.title}</span>
-                    {#if !setUp(it) && !it.quiet}<span class="text-[11px] text-faint" title="{it.empty ? 'Nothing here yet' : 'Not set up yet'}: shown while open, otherwise in search (⌘K)">{it.empty ? 'none yet' : 'not set up'}</span>{/if}
+                    {#if !setUp(it) && !it.quiet}<span class="text-[11px] text-faint" title="{it.empty ? 'Nothing here yet' : 'Not set up yet'}">{it.empty ? 'none yet' : 'not set up'}</span>{/if}
                     {#if b}<span class="rounded-full px-1.5 text-[11px] font-semibold {b.tone === 'ok' ? 'bg-ok/15 text-ok' : 'bg-info/15 text-info'}" title={b.title}>{b.n}</span>{/if}
                   </a>
                 </li>
@@ -361,7 +364,7 @@
         {/each}
         {#if hiddenCount}
           <p class="mt-4 px-2.5 text-[11.5px] leading-snug text-faint">
-            <button type="button" class="hover:text-ink" onclick={() => (paletteOpen = true)} title={hiddenTitles}>{hiddenCount} more {hiddenCount === 1 ? 'page' : 'pages'} not set up or empty yet: search (⌘K)</button>
+            <button type="button" class="text-left hover:text-ink" onclick={toggleAll} title="{hiddenTitles}: not set up or empty yet">{showAll ? 'Hide' : 'Show'} {hiddenCount} {showAll ? 'unused' : 'more'} {hiddenCount === 1 ? 'page' : 'pages'}</button>
           </p>
         {/if}
       </nav>

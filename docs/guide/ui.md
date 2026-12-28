@@ -60,10 +60,11 @@ empty: **Rollouts** and **Watches** until there is a rollout or an image
 watch you can see, **On-call** until a project you can see has a schedule
 or an escalation policy, **Incidents** until it has an incident. The facts come from `GET /api/system` (`features`, read again at
 most once a minute as you move around); when one cannot be read the page is
-shown. A left-out page stays one search away: the command palette lists
-every page, and the sidebar's footnote says how many are left out. Open
-one and it shows in the sidebar while you are there, marked "not set up"
-(or "none yet" for the pages that list what exists). Approvals and Access also show up while something waits
+shown. **Show N more pages** at the end of the sidebar shows the left-out pages in
+their sections, marked "not set up" (or "none yet" for the pages that list
+what exists); the browser remembers it until **Hide N unused pages**. The
+command palette always lists every page, and a page you open shows in the
+sidebar while you are there. Approvals and Access also show up while something waits
 there. What your role may open is unchanged: the Admin section is for
 admins only.
 

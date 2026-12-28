@@ -74,3 +74,12 @@ export function loadCollapsed() {
 export function saveCollapsed(list) {
   try { localStorage.setItem(KEY, JSON.stringify(list)) } catch {}
 }
+
+// "Show N more pages": pages not set up or empty in the sidebar too, per browser.
+const ALL_KEY = 'flotila-nav-all'
+export function loadShowAll() {
+  try { return localStorage.getItem(ALL_KEY) === '1' } catch { return false }
+}
+export function saveShowAll(on) {
+  try { on ? localStorage.setItem(ALL_KEY, '1') : localStorage.removeItem(ALL_KEY) } catch {}
+}

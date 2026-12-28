@@ -31,6 +31,8 @@ the full text with links to the docs.
 - Saving other storage or another domain for an installed build registry
   applies at once, no reinstall needed. Images on its disk are copied to a
   new bucket.
+- **Show N more pages** at the end of the sidebar shows the pages that are
+  not set up or empty yet, instead of only saying they are in the search.
 
 ### Fixed
 
