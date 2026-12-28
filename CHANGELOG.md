@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.75.2] - 2026-12-28
+
+One more fix from repeating the outage tests on 0.75.1.
+
+### Breaking / action needed
+
+- Nothing to do beyond the usual upgrade.
+
 ### Fixed
 
 - An app built from **git** stays on the version that runs after its canary
