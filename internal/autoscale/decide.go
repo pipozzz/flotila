@@ -17,7 +17,7 @@ type Limits struct {
 type Observed struct {
 	Ready       int     // ready, eligible nodes in the pool (manual + autoscaled)
 	Joining     int     // servers created that have not joined yet
-	Removable   int     // ready nodes this group created (it removes only those)
+	Removable   int     // ready nodes this group created that hold no data (it removes only those)
 	CPU, Memory float64 // percent of the ready nodes' capacity reserved by allocations
 	Blocked     int     // evaluations waiting for room in this pool
 }
@@ -60,7 +60,7 @@ func Decide(l Limits, o Observed) (desired int, act Action, why string) {
 		case (o.CPU >= float64(l.UpCPU) || o.Memory >= float64(l.UpMemory)) && desired < l.Max:
 			desired++
 		case o.Blocked == 0 && o.CPU <= float64(l.DownCPU) && o.Memory <= float64(l.DownMemory) &&
-			desired > l.Min && o.Ready > 1 && fitsWithOneLess(l, o):
+			desired > l.Min && o.Ready > 1 && o.Removable > 0 && fitsWithOneLess(l, o):
 			desired--
 		}
 	}
@@ -70,7 +70,7 @@ func Decide(l Limits, o Observed) (desired int, act Action, why string) {
 	case o.Ready > desired && o.Removable > 0:
 		return desired, Down, fmt.Sprintf("%d node(s), desired %d (CPU %.0f%%, memory %.0f%%)", o.Ready, desired, o.CPU, o.Memory)
 	case o.Ready > desired:
-		return desired, None, fmt.Sprintf("%d node(s), desired %d, but the extra ones were not made by this group", o.Ready, desired)
+		return desired, None, fmt.Sprintf("%d node(s), desired %d, but the extra ones hold data or were not made by this group", o.Ready, desired)
 	}
 	return desired, None, fmt.Sprintf("at desired %d (CPU %.0f%%, memory %.0f%%)", desired, o.CPU, o.Memory)
 }

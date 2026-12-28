@@ -1,4 +1,5 @@
 <script>
+  import { plural } from '../lib/plural.js'
   // One autoscaling group: the pool's nodes (which ones it made), reserved
   // CPU and memory against its thresholds, what it decided and did.
   import ErrorState from '../components/ErrorState.svelte'
@@ -137,7 +138,8 @@
                 <tr>
                   <th scope="row" class="mono px-5 py-3 text-left text-[12.5px] font-medium">{n.name}</th>
                   <td class="px-5 py-3"><span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium {s.tone}"><span class="size-1.5 rounded-full {s.dot}"></span>{s.label}</span>
-                    {#if leaving}<span class="ml-1.5 text-[12px] text-warn">being removed</span>{/if}</td>
+                    {#if leaving}<span class="ml-1.5 text-[12px] text-warn">being removed</span>{/if}
+                    {#if n.server_id && n.volumes}<span class="ml-1.5 text-[12px] text-muted" title="{plural(n.volumes, 'volume')} on its disk: the group never removes this server. Move or delete the data first.">holds data, kept</span>{/if}</td>
                   <td class="px-5 py-3 tabular-nums text-muted">{n.node_id ? n.allocs : '—'}</td>
                   <td class="px-5 py-3 text-[12.5px] text-muted">{n.server_id ? `this group (${n.server_type || providers[groupProvider(g)].server} #${n.server_id})` : 'you (never removed)'}</td>
                 </tr>

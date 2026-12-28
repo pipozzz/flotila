@@ -4185,7 +4185,7 @@ const groups = [{
       { name: 'fl-1', node_id: 'a1', status: 'ready', allocs: 9 },
       { name: 'fl-2', node_id: 'a2', status: 'ready', allocs: 8 },
       { name: 'fl-3', node_id: 'a3', status: 'ready', allocs: 7 },
-      { name: 'workers-3f2a1c', node_id: 'b1', server_id: '58212345', server_type: 'cpx32', status: 'ready', allocs: 6 },
+      { name: 'workers-3f2a1c', node_id: 'b1', server_id: '58212345', server_type: 'cpx32', status: 'ready', allocs: 6, volumes: 1 },
     ] },
   events: [
     { time: minsAgo(42), type: 'scale_up', message: 'server workers-3f2a1c created (3 node(s), desired 4 (CPU 84%, memory 61%, 0 blocked))' },

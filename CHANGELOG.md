@@ -19,7 +19,8 @@ Adding a machine no longer asks you to know what a server and a client are.
 
 ### Breaking / action needed
 
-- Nothing beyond the usual upgrade.
+- An autoscaling group no longer shrinks below the servers that hold data.
+  Its page shows them; move or delete the data to let them go.
 
 ### Added
 
@@ -29,6 +30,13 @@ Adding a machine no longer asks you to know what a server and a client are.
 - While a cluster has fewer than three servers, the Cluster page says what
   losing a machine would stop and how many more to add.
 - `bootstrap.sh` prints what a joining machine becomes and why.
+
+### Fixed
+
+- Cluster autoscaling could remove a server that held a database's or a
+  service's volume, and the data with it. Servers with volumes are now never
+  removed, not even when they are down, and new volumes prefer nodes
+  autoscaling did not make (#948).
 
 ## [0.73.0] - 2026-12-28
 

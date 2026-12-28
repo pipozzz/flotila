@@ -988,8 +988,13 @@ func (s *Server) placedNode(p *app.Placement, ok func(nodeID string) bool) strin
 	return s.roomiestNodeIn(app.DefaultPool, ok)
 }
 
+// roomyShare: a node with this much of its CPU and memory free has room
+// for a new volume's job.
+const roomyShare = 0.2
+
 // roomiestNodeIn is the node of a pool with the most CPU and memory free
-// ("" = none fits).
+// ("" = none fits). Volumes go to nodes autoscaling did not make while one
+// has room: a volume keeps its node from being removed.
 func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string {
 	nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{Params: map[string]string{"resources": "true"}})
 	if err != nil {
@@ -1010,6 +1015,8 @@ func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string
 		}
 	}
 	best, bestFree := "", -1.0
+	own, ownFree := "", roomyShare
+	autoscaled := s.autoscaledNodes()
 	for _, n := range nodes {
 		if n.Status != "ready" || n.SchedulingEligibility != "eligible" || n.Drain || n.NodeResources == nil || ok != nil && !ok(n.ID) ||
 			cmp.Or(n.NodePool, app.DefaultPool) != pool {
@@ -1030,8 +1037,11 @@ func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string
 		if free > bestFree {
 			best, bestFree = n.ID, free
 		}
+		if free >= ownFree && !autoscaled[n.ID] {
+			own, ownFree = n.ID, free
+		}
 	}
-	return best
+	return cmp.Or(own, best)
 }
 
 // poolOf names the pool a placement asks for (the default one if none).
