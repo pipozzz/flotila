@@ -376,6 +376,7 @@ const dialogs = [
   { name: 'save list view', page: 'environment-list', open: 'Save view…' },
   { name: 'add user', page: 'users', open: 'Add user' },
   { name: 'add node', page: 'cluster', open: 'Add node' },
+  { name: 'build registry', page: 'components', open: 'Storage and login' },
   { name: 'app delete', page: 'app-config', open: 'Delete' },
   { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
   { name: 'db delete', page: 'database', open: 'Delete' },

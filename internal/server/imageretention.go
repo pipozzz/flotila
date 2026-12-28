@@ -131,8 +131,8 @@ func (s *Server) recordUses() (imageUses, map[string]*app.App, error) {
 	}
 	for _, e := range trashed {
 		if a, err := e.App(); err == nil {
-			u.add(a.Image, "the image of app "+e.ID+" (in the trash)")
-			u.add(a.ImageRef(), "the image of app "+e.ID+" (in the trash)")
+			u.add(s.currentImage(a.Image), "the image of app "+e.ID+" (in the trash)")
+			u.add(s.currentImage(a.ImageRef()), "the image of app "+e.ID+" (in the trash)")
 		}
 	}
 	return u, apps, nil
@@ -171,7 +171,7 @@ func (s *Server) ownUses(a *app.App, u imageUses) error {
 			for _, tg := range v.TaskGroups {
 				for _, t := range tg.Tasks {
 					if img, ok := t.Config["image"].(string); ok {
-						u.add(img, "running")
+						u.add(s.currentImage(img), "running")
 					}
 				}
 			}

@@ -62,6 +62,9 @@ func (s *Store) Deploys(app string) ([]*Deploy, error) {
 			continue
 		}
 		r.Spec = json.RawMessage(v.Items["spec"])
+		if s.image != nil {
+			r.Image = s.image(r.Image)
+		}
 		out = append(out, &r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
@@ -146,6 +149,13 @@ func (s *Store) ImageCommit(app, image string) string {
 	items, err := s.GetVar("default", commitsPrefix+app)
 	if err != nil || items == nil {
 		return ""
+	}
+	if s.image != nil && items[image] == "" { // noted under the registry's earlier host
+		for k, v := range items {
+			if s.image(k) == image {
+				items[image] = v
+			}
+		}
 	}
 	sha, _, _ := strings.Cut(items[image], " ")
 	return sha

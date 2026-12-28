@@ -58,6 +58,9 @@ type Client struct {
 	MaxPages int // default 30 (30 000 tags)
 	// Auth returns the credentials stored for a host ("" if none).
 	Auth func(host string) (username, password string)
+	// Current gives the name an image has now (nil: as written): images
+	// signed under the build registry's earlier host still count.
+	Current func(image string) string
 }
 
 // defaultHTTP reaches registries on private networks (the build

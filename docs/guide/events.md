@@ -55,6 +55,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/database-backups#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
 | `backup_repository_changed` | an admin set, changed or removed the [backup repository](/guide/database-backups#the-backup-repository) (`detail`: the address, a password in it masked) |
 | `job_drift_restored`, `job_drift_accepted` | an admin restored flotila's version of a job [changed outside flotila](/guide/hardening#jobs-changed-outside-flotila), or kept the change (`name` is the job) |
+| `registry_moved` | build images got a new host: the build registry was [freed from its machine](/guide/builds#surviving-a-machine-failure) or bound to it again |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |

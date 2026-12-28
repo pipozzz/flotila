@@ -956,6 +956,13 @@ func (s *Server) checkRegistry(ctx context.Context) healthCheck {
 		return c
 	}
 	c.Finding = fmt.Sprintf("%s answers (%d)", host, resp.StatusCode)
+	if m, err := s.managedRegistry(); err == nil && m != nil && m.addr() != "" && s.build.Registry == "" {
+		if nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{AllowStale: true}); err == nil && len(nodes) > 1 {
+			c.Status = "warn"
+			c.Finding += "; it runs on one machine only: while that is down nothing builds, and apps built here cannot start on another machine"
+			c.Hint = "turn on Survive a machine failure in the build registry's settings (Components page)"
+		}
+	}
 	return c
 }
 

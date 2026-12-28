@@ -90,7 +90,7 @@ func (s *Server) componentDefaults(c componentDef) map[string]string {
 		return map[string]string{"caddy_image": deploy.EdgeImage()}
 	case "registry":
 		if m, err := s.managedRegistry(); err == nil && m.Host() != "" {
-			return map[string]string{"domain": m.Domain, "address": m.Address}
+			return map[string]string{"domain": m.Domain, "address": m.addr()}
 		}
 	}
 	return nil

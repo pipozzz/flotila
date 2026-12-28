@@ -62,6 +62,7 @@ const pages = [
   { name: 'account', route: '#/account' },
   { name: 'users', route: '#/users' },
   { name: 'cluster', route: '#/cluster' },
+  { name: 'components', route: '#/components' },
 ]
 // Dialogs that must fill the screen: the page and the button that opens it
 // (text or aria-label prefix; menu: the "⋯" menu holding it).
@@ -70,6 +71,7 @@ const dialogs = [
   { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
   { name: 'db delete', page: 'database', open: 'Delete' },
   { name: 'add node', page: 'cluster', open: 'Add node' },
+  { name: 'build registry', page: 'components', open: 'Storage and login' },
   { name: 'env rotate', page: 'app-config', open: 'Rotate ' },
 ]
 if (opt.list) {

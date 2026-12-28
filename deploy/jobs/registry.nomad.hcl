@@ -9,6 +9,10 @@
 # (fixed members, a shared cache); a restart pauses builds and new pulls
 # for a moment, running apps are not affected.
 #
+# Surviving a machine: with a bucket and var.domain alone (no address) Nomad
+# may start it anywhere ("Survive a machine failure" in its settings,
+# internal/server/registry_float.go).
+#
 # Reached at var.address, a private IP:port of a node (bootstrap.sh: the
 # first node's private address, port 5000): the job runs on the node with
 # that IP and binds the port there, plain HTTP inside the cluster's private
@@ -56,9 +60,15 @@ variable "image" {
   default = "ghcr.io/project-zot/zot:v2.1.24"
 }
 
+variable "copy_image" {
+  type        = string
+  default     = "rclone/rclone:1.71.2"
+  description = "Copies the images from the disk to the bucket when S3 storage is turned on."
+}
+
 job "flotila-registry" {
   datacenters = ["*"]
-  meta = { flotila = "registry" }
+  meta        = { flotila = "registry" }
 
   group "registry" {
     count = 1
@@ -113,6 +123,68 @@ job "flotila-registry" {
         type     = "tcp"
         interval = "10s"
         timeout  = "2s"
+      }
+    }
+
+    # Images kept on the disk until S3 storage was turned on: into the
+    # bucket (zot keeps the same files in both), then off the disk. Nothing
+    # to do on every other start. A failed copy keeps the disk and is tried
+    # again.
+    task "copy" {
+      driver = "docker"
+
+      lifecycle {
+        hook = "prestart"
+      }
+
+      config {
+        image      = var.copy_image
+        entrypoint = ["/bin/sh", "-c"]
+        args = [<<-EOT
+          set -e
+          dir=/alloc/data/zot
+          [ -n "$BUCKET" ] && [ -d "$dir" ] || exit 0
+          [ -n "$(find "$dir" -name index.json | head -n 1)" ] || exit 0
+          echo "copying the registry's images from this machine to the bucket $BUCKET"
+          touch /tmp/rclone.conf
+          rclone --config /tmp/rclone.conf copy "$dir" "s3:$BUCKET/zot/zot" --ignore-existing --exclude '/meta.db*' --transfers 4 --stats 30s --stats-one-line -v
+          rm -rf "$dir"
+          echo "done"
+        EOT
+        ]
+      }
+
+      template {
+        destination = "secrets/s3.env"
+        env         = true
+        change_mode = "noop"
+        data        = <<-EOT
+        {{ if nomadVarExists "nomad/jobs/flotila-registry" }}{{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ scratch.Set .K .V }}{{ end }}{{ end }}{{ end }}
+        {{- if scratch.Key "REGISTRY_STORAGE_S3_BUCKET" }}
+        BUCKET={{ scratch.Get "REGISTRY_STORAGE_S3_BUCKET" | toJSON }}
+        RCLONE_CONFIG_S3_TYPE=s3
+        RCLONE_CONFIG_S3_NO_CHECK_BUCKET=true
+        RCLONE_CONFIG_S3_REGION={{ if scratch.Key "REGISTRY_STORAGE_S3_REGION" }}{{ scratch.Get "REGISTRY_STORAGE_S3_REGION" | toJSON }}{{ else }}us-east-1{{ end }}
+        {{- if scratch.Key "REGISTRY_STORAGE_S3_REGIONENDPOINT" }}
+        RCLONE_CONFIG_S3_PROVIDER=Other
+        RCLONE_CONFIG_S3_FORCE_PATH_STYLE=true
+        RCLONE_CONFIG_S3_ENDPOINT={{ scratch.Get "REGISTRY_STORAGE_S3_REGIONENDPOINT" | toJSON }}
+        {{- else }}
+        RCLONE_CONFIG_S3_PROVIDER=AWS
+        {{- end }}
+        {{- if scratch.Key "REGISTRY_STORAGE_S3_ACCESSKEY" }}
+        RCLONE_CONFIG_S3_ACCESS_KEY_ID={{ scratch.Get "REGISTRY_STORAGE_S3_ACCESSKEY" | toJSON }}
+        RCLONE_CONFIG_S3_SECRET_ACCESS_KEY={{ scratch.Get "REGISTRY_STORAGE_S3_SECRETKEY" | toJSON }}
+        {{- else }}
+        RCLONE_CONFIG_S3_ENV_AUTH=true
+        {{- end }}
+        {{- end }}
+        EOT
+      }
+
+      resources {
+        cpu    = 300
+        memory = 256
       }
     }
 

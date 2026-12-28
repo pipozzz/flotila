@@ -28,8 +28,8 @@ it on the first node, so `git push` builds work on a fresh cluster:
   (`/etc/docker/daemon.json`, reloaded without stopping containers); nodes
   that join get the address with the join bundle (`--registry-address` sets
   it by hand, e.g. on nodes joined before this release).
-- Images are kept on that node's disk; move them to an S3 bucket below to
-  survive the node's loss.
+- Images are kept on that node's disk. To keep building when that node
+  fails, see [Surviving a machine failure](#surviving-a-machine-failure).
 - `--no-registry` leaves it out (no git builds until you install it on the
   Components page); `--registry` on a later run installs it again. It is
   never put on a public address: with `--allow-public` set it up with a
@@ -66,6 +66,44 @@ variable `nomad/jobs/flotila-registry`:
   [signatures](/guide/signatures) and the registry's catalog.
 - `flotila-pull` reads every repository. It is the registry's entry in
   [Registries](/guide/registries); image scans pull with it.
+
+### Surviving a machine failure
+
+bootstrap.sh binds the registry to the first node: its disk keeps the
+images and its private address is in every image's name. While that node is
+down nothing builds, and an app built here starts on another machine only if
+that machine pulled the image before.
+
+With more than one machine, turn on **Components → Build registry → Storage
+and login → Survive a machine failure**. It needs:
+
+- **an S3 bucket**, outside these machines. The registry's files must not
+  depend on a machine of the cluster;
+- **a domain**, which replaces the address in the images' names. Point it at
+  every edge node ([Edge DNS](/guide/edge#edge-dns) keeps such a record): a
+  record of one machine fails with it.
+
+The registry is still one instance. When its machine fails, Nomad starts it
+on another one; builds and pulls wait until then, running apps do not
+notice.
+
+flotila makes the switch in the background and the Components page shows how
+far it is:
+
+1. The registry restarts on its machine, copies the images from the disk to
+   the bucket and serves the domain. Builds and pulls pause meanwhile.
+2. Once the domain answers and no build runs, builds push to the domain and
+   the registry is no longer bound to the machine.
+3. Apps built here are deployed again one at a time with the image's new
+   name: the same image, without a new build and without running the
+   [release command](/guide/concepts#release-command) again. The deploy is a rolling one
+   even for a service with a canary or blue-green strategy.
+
+If the domain does not answer, it stays at the first step and says why;
+builds keep the address. If the registry's machine is already lost, the
+switch does not wait for it, but only images that were in the bucket are
+there. Turning it off binds the registry to its address again, with the
+images still in the bucket.
 
 ### Logins per project
 
