@@ -245,6 +245,8 @@ func blockedPlacement(e *explanation, job *api.Job, evals []*api.Evaluation) boo
 		e.Hint = "a static port the service needs is taken on every node: TCP ports and host networking need a free node"
 	case len(filtered) > 0 && strings.Contains(filtered[0].key, "volume"):
 		e.Hint = "the service's volume lives on one node, which cannot take it now: free that node or check it is up"
+	case len(filtered) > 0 && strings.Contains(filtered[0].key, "cpu.arch"):
+		e.Hint = "the image was not built for these nodes' processor: add their platform to the app's source.platforms (or take a multi-platform image), or add a node of the image's architecture"
 	case len(filtered) > 0:
 		e.Hint = "check the service's placement (node pool, spread and constraints) against the nodes on the Cluster page"
 	case m.NodesEvaluated == 0:

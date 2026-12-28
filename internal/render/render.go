@@ -699,6 +699,10 @@ type BuildOpts struct {
 	// CPU and MemoryMB: what the build reserves (0: BuildCPU and
 	// BuildMemoryMB). It may use up to BuildMemoryMB whatever it reserves.
 	CPU, MemoryMB int
+	// Archs: the build must run on a node of one of these architectures
+	// (nil: any); PreferArch: it rather runs on one of this.
+	Archs      []string
+	PreferArch string
 }
 
 // A build's size: the full reservation, and the least it is given where a
@@ -794,6 +798,12 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		job.Meta["flotila.platforms"] = strings.Join(ps, ",")
 	}
 
+	if c := archsConstraint(o.Archs); c != nil {
+		job.Constraints = append(job.Constraints, c)
+	}
+	if o.PreferArch != "" {
+		job.Affinities = append(job.Affinities, &api.Affinity{LTarget: "${attr.cpu.arch}", Operand: "=", RTarget: o.PreferArch, Weight: ptr(int8(100))})
+	}
 	tg := api.NewTaskGroup("build", 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}

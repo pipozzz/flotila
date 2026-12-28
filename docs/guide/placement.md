@@ -39,6 +39,10 @@ services:
   `flotila nodes meta NODE zone=fsn1` without touching the config
   ([node meta](/guide/cluster#node-meta)).
 
+In a cluster of x86 and ARM machines an app also stays on the nodes its
+image was built for
+([one architecture in a mixed cluster](/guide/builds#one-architecture-in-a-mixed-cluster)).
+
 A [global service](/guide/concepts#global-services) runs one instance on
 every node of its pool; it takes `pool` alone (no `prefer` or `spread`).
 

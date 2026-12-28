@@ -34,6 +34,10 @@ the full text with links to the docs.
 
 ### Fixed
 
+- In a cluster of **x86 and ARM machines** an app no longer starts on a
+  machine its image was not built for. Builds without `source.platforms`
+  run on the architecture the app's volumes and node pool need. Apps get
+  this with their next deploy.
 - `bootstrap.sh --join-command` (and other runs that end early) no longer
   finish with `curl: (23) Failure writing output to destination`. The message
   was harmless: the printed command worked.

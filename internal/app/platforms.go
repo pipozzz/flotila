@@ -69,12 +69,24 @@ func (a *App) BuildPlatforms() []string {
 }
 
 // Archs are the node architectures (cpu.arch) that run the app's image,
-// sorted and unique; nil: any (an image built for the build node's
-// platform, or an image the app names).
+// sorted and unique: those of source.platforms, else what the image itself
+// says (ImageArchs); nil: any.
 func (a *App) Archs() []string {
+	if ps := a.BuildPlatforms(); len(ps) > 0 {
+		return ArchsOf(ps)
+	}
+	return a.ImageArchs
+}
+
+// ArchsOf are the node architectures of the platforms ("linux/arm64/v8"),
+// sorted and unique; platforms of other systems and unknown ones are left
+// out.
+func ArchsOf(platforms []string) []string {
 	var out []string
-	for _, p := range a.BuildPlatforms() {
-		if ar := PlatformArch[p]; ar != "" && !slices.Contains(out, ar) {
+	for _, p := range platforms {
+		os, rest, _ := strings.Cut(p, "/")
+		ar, _, _ := strings.Cut(rest, "/")
+		if os == "linux" && PlatformOf(ar) != "" && !slices.Contains(out, ar) {
 			out = append(out, ar)
 		}
 	}

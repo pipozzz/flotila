@@ -346,8 +346,9 @@ apps:
 
 - **Platforms**: at most 4 of `linux/amd64`, `linux/arm64`, `linux/arm/v7`,
   `linux/arm/v6`, `linux/386`, `linux/ppc64le`, `linux/s390x` and
-  `linux/riscv64`. Without `platforms` a build makes an image for the build
-  node's own platform, and the app may run on any node, as before.
+  `linux/riscv64`. Without `platforms` a build makes an image for the
+  build node's own architecture, and the app runs on nodes of that one: see
+  [below](#one-architecture-in-a-mixed-cluster).
 - **Placement**: the app's services (and its cron jobs, release command and
   one-off runs) run only on nodes whose architecture is one of the
   platforms' (Nomad's `${attr.cpu.arch}`: `amd64`, `arm64`, `arm`, ...).
@@ -388,13 +389,32 @@ apps:
   of a multi-platform build is about the index's digest and lists its
   platforms.
 - An app that [deploys another app's builds](#apps-that-deploy-another-app-s-builds)
-  takes no `platforms` of its own and gets no architecture constraint: pin
-  it with a [placement](/guide/placement) pool when its source app's
-  platforms do not cover every node.
+  takes no `platforms` of its own: it runs on nodes of the architectures
+  its source app's image was built for.
 
 Set them in the app form under *Build settings* → *Platforms*, in `flotila.yaml`, or in
 Terraform (`source.platforms`). Changing them takes effect with the next
 build: until then the running image is the earlier one.
+
+### One architecture in a mixed cluster
+
+An app without `platforms` works in a cluster of x86 and ARM machines too;
+it just uses the machines of one kind:
+
+- **The app** runs only on nodes of the architecture its image was built
+  for. flotila reads it from the image at each deploy. An app deployed by
+  an earlier release gets this with its next deploy, so redeploy your apps
+  before you add the first machine of another architecture.
+- **The build** runs where the app can: on the architecture of its volumes
+  and of its [node pool](/guide/placement). When both would do, it prefers
+  the one most of the app's nodes have, so the app has the most machines to
+  move to when one fails.
+- A build is refused when no node that builds has the architecture the app
+  needs, with the platform to set.
+
+Images from other registries are treated the same way once the cluster has
+more than one architecture: an image without a version for ARM stays on the
+x86 nodes. Set `platforms` when the app should run on every machine.
 
 ## Build provenance
 

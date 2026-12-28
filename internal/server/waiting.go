@@ -89,7 +89,12 @@ func (s *Server) sizeBuild(o *render.BuildOpts) {
 		return
 	}
 	full := app.CapDemand{CPU: render.BuildCPU, MemoryMB: render.BuildMemoryMB}
-	o.CPU, o.MemoryMB = buildSize(snap.nodesFor("", false), snap.grows(app.DefaultPool, full) != "")
+	nodes := snap.nodesFor("", false)
+	if len(o.Archs) > 0 {
+		archs := s.nodeArchs()
+		nodes = slices.DeleteFunc(nodes, func(n app.CapNode) bool { return !slices.Contains(o.Archs, archs[n.ID].arch) })
+	}
+	o.CPU, o.MemoryMB = buildSize(nodes, snap.grows(app.DefaultPool, full) != "")
 }
 
 // buildSize is a build's reservation: the full one where it fits, else the

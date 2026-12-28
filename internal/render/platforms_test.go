@@ -80,6 +80,15 @@ func TestArchConstraint(t *testing.T) {
 	if c := has(AppJob(a).TaskGroups[0].Constraints); c != "" {
 		t.Fatalf("no platforms: %s", c)
 	}
+	a.ImageArchs = []string{"amd64"} // what the image itself says
+	if c := has(AppJob(a).TaskGroups[0].Constraints); c != "= amd64" {
+		t.Fatalf("image's architecture: %q", c)
+	}
+	a.ImageArchs = nil
+	b := BuildJob(a, "b1", "main", BuildOpts{Registry: "reg:5000", Archs: []string{"arm64"}, PreferArch: "arm64"})
+	if c := has(b.Constraints); c != "= arm64" || len(b.Affinities) != 1 || b.Affinities[0].RTarget != "arm64" {
+		t.Fatalf("build: %q %v", c, b.Affinities)
+	}
 	a.Source.Platforms = []string{"linux/arm64"}
 	if c := has(AppJob(a).TaskGroups[0].Constraints); c != "= arm64" {
 		t.Fatalf("one: %q", c)

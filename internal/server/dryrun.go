@@ -194,6 +194,7 @@ func (s *Server) planImpact(a, old *app.App, follow *app.App) deployImpact {
 	a.EnvVersion = v
 	a.WaitLinks = s.startingLinks(a)
 	s.resolveAppDepends(a)
+	s.setImageArchs(a)
 	job := render.AppJob(a)
 	if cur != nil { // autoscaled counts stay as they are (registerApp)
 		keepScaledCounts(a, job, cur)
