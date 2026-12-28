@@ -681,7 +681,7 @@ func (s *Server) checkCapacity(ctx context.Context) healthCheck {
 	if err != nil {
 		return unknownCheck(id, cat, title, err)
 	}
-	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "guide/cluster#capacity"}
+	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/cluster#capacity"}
 	var full []string
 	for _, pc := range poolCapacities(snap) {
 		if pc.Nodes == 0 || pc.Grows != "" {

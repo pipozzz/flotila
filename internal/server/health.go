@@ -529,6 +529,14 @@ func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 			}
 			certs.Status = "fail"
 			problems = append(problems, c.Domain+": untrusted"+cond(c.ACMEError != "", " ("+firstLine(c.ACMEError)+")", ""))
+		case "missing":
+			if c.ACMEError == "" { // new, or its app does not run yet: nothing went wrong
+				certs.Status = worse(certs.Status, "warn")
+				problems = append(problems, c.Domain+": no certificate yet (the edge gets one once the app runs)")
+				break
+			}
+			certs.Status = "fail"
+			problems = append(problems, c.Domain+": missing ("+firstLine(c.ACMEError)+")")
 		default:
 			certs.Status = "fail"
 			problems = append(problems, c.Domain+": "+c.Status+cond(c.ACMEError != "", " ("+firstLine(c.ACMEError)+")", ""))

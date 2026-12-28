@@ -13,6 +13,56 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-28
+
+flotila was installed on a new 4 GB ARM server and used there from the first
+sign-in to a restored backup. This release fixes what got in the way.
+
+### Breaking / action needed
+
+- Run `bootstrap.sh` again to upgrade (as usual): it also updates the control
+  plane's ACL policy, without which the backup repository cannot be removed.
+- Backup, restore, drill, scan and build jobs reserve less memory than they
+  may use (a backup 256 MB, up to 512). They now start on nodes where they
+  used to wait; a node whose memory is really used up can hit its limit
+  during one. The backup jobs are registered again after the upgrade.
+- Deleting an app or add-on, or turning its backups off, also stops its
+  backup and cron runs in progress.
+- `flotila plan`, `apply` and `export` refuse flags that did nothing there.
+
+### Added
+
+- `bootstrap.sh` supports Ubuntu 26.04.
+- A build, backup or restore that waits because no node has room says so, with
+  what it needs: on the Builds tab, the database page, in `flotila builds` and
+  `flotila deploy -wait`.
+- `-p` and `-e` for `flotila import`, `-p` for `flotila export` and
+  `flotila trash`; `flotila import compose FILE`.
+
+### Fixed
+
+- Git builds never started on a 4 GB server: they asked for 2 GB of free
+  memory. A build now reserves what the emptiest node has (at least 256 MB)
+  and may still use 2 GB. The demo app fits such a server too.
+- A new database or app with a volume could stay down for good: its job was
+  registered before the node had reported the volume.
+- The last lines of a short run (release command, cron entry, one-off run,
+  build, backup) were cut off or missing. A command that runs without a shell
+  can still lose them.
+- A running backup of a deleted database held its memory for good.
+- `domains: [auto]` in `flotila.yaml` was refused by plan and apply.
+- The backup repository could not be removed (403).
+- A build stopped for a newer one was reported as succeeded, and one replaced
+  before it started stayed queued forever.
+- `bootstrap.sh` waits until the new version has taken over before it prints
+  the health checks, and says when it did not start.
+- A new cluster no longer has an empty project `default`, which hid the
+  first-run screens.
+- A domain whose app does not run yet no longer fails the *Certificates*
+  health check.
+- An invalid pattern in the deploy hook and inbound alert forms, reported by
+  current browsers.
+
 ## [0.72.0] - 2026-12-27
 
 Every page of the UI was walked in a browser against a live cluster with a
