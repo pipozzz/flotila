@@ -141,6 +141,13 @@ Development:
 EOF
 }
 
+# Piped from curl (sh -s), the shell reads this script as it runs: leaving before
+# its end closes the pipe and curl prints "(23) Failure writing output". Read the
+# rest first; the exit status stays.
+case ${0##*/} in
+sh | dash | bash) [ -t 0 ] || trap 'cat >/dev/null || :' EXIT ;;
+esac
+
 die() { echo "bootstrap: $*" >&2; exit 1; }
 log() { echo "==> $*"; }
 warn() { echo "warning: $*" >&2; }
