@@ -162,7 +162,7 @@ func progressFrom(in progressIn) progressView {
 	ro := progressStep{Key: "rollout", Status: "pending"}
 	switch {
 	case dropped:
-		ro.Status, ro.Detail = "failed", "build "+b.ID+" was not deployed: its approval was rejected or a policy refused it (see Events)"
+		ro.Status, ro.Detail = "failed", "build "+b.ID+" is not deployed: its canary was aborted, its verification failed, its approval was rejected or a policy refused it (see Events)"
 	case fresh || releasing:
 	case in.dep == nil:
 		ro.Status = "skipped"
