@@ -113,6 +113,11 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 	}
 	o := s.buildOpts()
 	o.By = starter(r)
+	if err := s.placeBuild(a, &o); err != nil {
+		os.Remove(path)
+		httpErr(w, 422, err)
+		return
+	}
 	s.sizeBuild(&o)
 	job := render.UploadBuildJob(a, id, ref, s.sourceURL+"/api/sources/"+token, o)
 	if _, _, err := s.nomad.Jobs().Register(job, sysW); err != nil {

@@ -83,6 +83,10 @@ type App struct {
 	// command is one string (set by the control plane before each render,
 	// server/shellentry.go).
 	ShellEntrypoint bool `json:"-"`
+	// ImageArchs: the node architectures the image runs on, read from its
+	// registry by the control plane for each deploy; nil: any, or unknown
+	// (Archs, platforms.go).
+	ImageArchs []string `json:"-"`
 	// FirstVersion: the app has no job yet (set by the control plane for
 	// each deploy); its services get at least FirstStartTimeout.
 	FirstVersion bool `json:"-"`

@@ -287,6 +287,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.setImageArchs(a)
 	if _, _, err := s.nomad.Jobs().Register(render.RunJob(a, run), nil); err != nil {
 		s.removeRunVars(id)
 		httpErr(w, 502, err)

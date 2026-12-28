@@ -81,6 +81,7 @@ func (s *Server) startRelease(a *app.App, retry bool) error {
 	if err := s.store.PutVar("default", render.LinkPath(id, render.ReleaseGroup), appAddrItems(a, links)); err != nil {
 		return err
 	}
+	s.setImageArchs(a)
 	if _, _, err := s.nomad.Jobs().Register(render.ReleaseJob(a, strconv.Itoa(attempt)), nil); err != nil {
 		return err
 	}

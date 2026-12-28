@@ -27,6 +27,12 @@ type archCache struct {
 	mu    sync.Mutex
 	at    time.Time
 	pools map[string]map[string]bool // pool -> cpu.arch -> true
+	nodes map[string]nodeArch        // node ID ->
+}
+
+type nodeArch struct {
+	pool, arch string
+	ready      bool // and eligible
 }
 
 // poolArchs are the architectures (cpu.arch) of each pool's nodes.
@@ -40,7 +46,7 @@ func (s *Server) poolArchs(fresh bool) (map[string]map[string]bool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("nomad nodes: %w", err)
 	}
-	out := map[string]map[string]bool{}
+	out, nodes := map[string]map[string]bool{}, map[string]nodeArch{}
 	for _, st := range stubs {
 		n, _, err := s.nomad.Nodes().Info(st.ID, &api.QueryOptions{AllowStale: true})
 		if err != nil || n.Attributes["cpu.arch"] == "" {
@@ -51,15 +57,17 @@ func (s *Server) poolArchs(fresh bool) (map[string]map[string]bool, error) {
 			out[pool] = map[string]bool{}
 		}
 		out[pool][n.Attributes["cpu.arch"]] = true
+		nodes[st.ID] = nodeArch{pool: pool, arch: n.Attributes["cpu.arch"],
+			ready: st.Status == "ready" && st.SchedulingEligibility == "eligible" && !st.Drain}
 	}
-	s.archs.pools, s.archs.at = out, time.Now()
+	s.archs.pools, s.archs.nodes, s.archs.at = out, nodes, time.Now()
 	return out, nil
 }
 
 // checkPlatforms refuses source.platforms none of whose architectures a
 // service's pool (or, preferred, the pool or default) has a node of.
 func (s *Server) checkPlatforms(a *app.App) error {
-	archs := a.Archs()
+	archs := app.ArchsOf(a.BuildPlatforms())
 	if len(archs) == 0 {
 		return nil
 	}
@@ -86,17 +94,22 @@ func (s *Server) checkPlatforms(a *app.App) error {
 	}
 }
 
+// servicePools are the node pools the service's instances may run in.
+func servicePools(sv app.Service) []string {
+	p := sv.Placement
+	switch {
+	case p == nil || p.Pool == "" || p.Pool == app.DefaultPool:
+		return []string{app.DefaultPool}
+	case p.Prefer:
+		return []string{app.DefaultPool, p.Pool}
+	}
+	return []string{p.Pool}
+}
+
 // platformRefusal is the service's refusal (nil: a node of its pools runs
 // one of archs, or the pools are unknown).
 func platformRefusal(a *app.App, sv app.Service, archs []string, have map[string]map[string]bool, scaled map[string]bool) error {
-	pools := []string{app.DefaultPool}
-	if p := sv.Placement; p != nil && p.Pool != "" && p.Pool != app.DefaultPool {
-		if p.Prefer {
-			pools = append(pools, p.Pool)
-		} else {
-			pools = []string{p.Pool}
-		}
-	}
+	pools := servicePools(sv)
 	var seen []string
 	for _, pool := range pools {
 		if scaled[pool] {

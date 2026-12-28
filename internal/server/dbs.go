@@ -599,6 +599,9 @@ func (s *Server) awaitVolume(id string, state api.HostVolumeState) {
 // ensureAppVolumes creates the volumes of each service, all of a service's
 // on the node of its first.
 func (s *Server) ensureAppVolumes(a *app.App) error {
+	if slices.ContainsFunc(a.Services, func(sv app.Service) bool { return len(sv.Volumes) > 0 }) {
+		s.setImageArchs(a) // a new volume goes where the image runs
+	}
 	for _, sv := range a.Services {
 		if err := s.ensureServiceVolumes(a, sv); err != nil {
 			return fmt.Errorf("service %s: %w", sv.Name, err)
@@ -617,9 +620,17 @@ func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
 			break
 		}
 	}
-	if node == "" && len(sv.Volumes) > 0 && sv.Placement != nil && sv.Placement.Pool != "" {
-		if node = s.placedNode(sv.Placement, nil); node == "" {
-			return fmt.Errorf("no ready node in pool %s for the service's volumes", sv.Placement.Pool)
+	placed := sv.Placement != nil && sv.Placement.Pool != ""
+	archs := a.Archs()
+	if node == "" && len(sv.Volumes) > 0 && (placed || len(archs) > 0) {
+		var ok func(string) bool
+		of := ""
+		if nodes := s.nodeArchs(); len(archs) > 0 && len(nodes) > 0 {
+			ok = func(id string) bool { return slices.Contains(archs, nodes[id].arch) }
+			of = " of architecture " + strings.Join(archs, " or ")
+		}
+		if node = s.placedNode(sv.Placement, ok); node == "" && (placed || ok != nil) {
+			return fmt.Errorf("no ready node%s in pool %s for the service's volumes", of, poolOf(sv.Placement))
 		}
 	}
 	for _, v := range sv.Volumes {

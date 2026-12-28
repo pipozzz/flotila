@@ -67,9 +67,10 @@ func spreads(p *app.Placement) []*api.Spread {
 }
 
 // archConstraint keeps a group on nodes of an architecture the app's
-// image was built for (source.platforms; app/platforms.go); nil: any.
-func archConstraint(a *app.App) *api.Constraint {
-	archs := a.Archs()
+// image was built for (app/platforms.go); nil: any.
+func archConstraint(a *app.App) *api.Constraint { return archsConstraint(a.Archs()) }
+
+func archsConstraint(archs []string) *api.Constraint {
 	switch len(archs) {
 	case 0:
 		return nil

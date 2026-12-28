@@ -86,6 +86,7 @@ func (s *Server) registerAppJob(a *app.App) (*api.JobRegisterResponse, error) {
 	}
 	a.WaitLinks = s.startingLinks(a)
 	s.resolveAppDepends(a)
+	s.setImageArchs(a)
 	for range 5 {
 		job := render.AppJob(a)
 		scaled := false

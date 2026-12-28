@@ -114,6 +114,9 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 	}
 	o := s.buildOpts()
 	o.NoCache, o.By = noCache, by
+	if err := s.placeBuild(a, &o); err != nil {
+		return "", err
+	}
 	s.sizeBuild(&o)
 	if !noCache { // a rebuild from scratch scans every file
 		o.ScanBase = s.secretScanBase(a)
