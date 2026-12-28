@@ -356,10 +356,13 @@ type DBFailoverRecord struct {
 }
 
 // FenceSeconds: a member's Nomad client stops it after this long without
-// the servers. Failover waits longer (MinFailoverSeconds), so the old
-// primary has stopped before another member is promoted.
+// the servers. A server that dies costs a healthy node up to about 25 s
+// (its client talked to that one), which must not stop its database. The
+// servers call a node down after its heartbeat TTL (10 s or more) and the
+// grace (30 s, bootstrap.sh), failover waits MinFailoverSeconds on top:
+// the old primary has stopped before another member is promoted.
 const (
-	FenceSeconds       = 20
+	FenceSeconds       = 40
 	MinFailoverSeconds = 30
 	MaxFailoverRecords = 10
 )

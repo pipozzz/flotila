@@ -1661,6 +1661,15 @@ fi
 systemctl restart flotila-docker-link.service ||
 	warn "flotila-docker-link.service failed: the log collector and CrowdSec agents cannot read Docker here (host volume flotila-docker)"
 
+# A connection to a machine that died without a word is given up after about
+# 13 s, not 15 minutes: Nomad and Consul then use another server. Only the
+# host's own connections, containers have their settings.
+tmp=$(mktemp)
+echo "# Written by flotila bootstrap.sh
+net.ipv4.tcp_retries2 = 5" >"$tmp"
+install_file "$tmp" /etc/sysctl.d/90-flotila.conf 0644 || true
+sysctl -q -p /etc/sysctl.d/90-flotila.conf || warn "sysctl net.ipv4.tcp_retries2 could not be set"
+
 # --- Nomad -------------------------------------------------------------------
 tmp=$(mktemp)
 {
@@ -1711,6 +1720,9 @@ server {
   encrypt          = "$NOMAD_KEY"
   # Reschedule work of a dead leader's node after 30s, not 5m.
   failover_heartbeat_ttl = "30s"
+  # A node may have been heartbeating through the server that died: time to
+  # notice and reach another one (Nomad's 10s took healthy nodes for lost).
+  heartbeat_grace = "30s"
   server_join {
     retry_join = [$join_list]
   }

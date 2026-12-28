@@ -4880,7 +4880,7 @@ save or deploy.
   both halves of Patroni's design from Nomad instead of adding a DCS: the
   quorum is the Nomad servers' (a node is down only when the Raft majority
   says so), and the fence is the client's `disconnect.stop_on_client_after`
-  (20 s), shorter than the shortest failover wait (30 s), so a partitioned
+  (40 s), shorter than the heartbeat grace plus the shortest failover wait (70 s), so a partitioned
   primary has stopped before another member is promoted. The control plane
   only reads the node status and writes `PRIMARY`, the same as a manual
   promote, under a lease. The candidate is the replica with the highest
