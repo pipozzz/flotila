@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.75.1] - 2026-12-28
+
+Fixes found by crashing the machines of a real cluster one after another.
+
+### Breaking / action needed
+
+- The first upgrade registers the build registry's job once more. If the
+  images an app runs were lost in an earlier outage of the registry's
+  machine, build that app again.
+
 ### Fixed
 
 - After more machines join, one of the two **control plane** replicas moves
