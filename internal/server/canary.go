@@ -65,7 +65,8 @@ type canaryView struct {
 }
 
 // stagedDeployment: the job's running deployment that waits for promotion
-// of some task group (nil if none).
+// of some task group (nil if none). One that goes back to a stable version
+// after an abort is not a new version to decide on (goesBack).
 func (s *Server) stagedDeployment(id string) (*api.Deployment, error) {
 	dep, _, err := s.nomad.Jobs().LatestDeployment(id, nil)
 	if err != nil || dep == nil || dep.Status != "running" {
@@ -73,10 +74,25 @@ func (s *Server) stagedDeployment(id string) (*api.Deployment, error) {
 	}
 	for _, g := range dep.TaskGroups {
 		if g.DesiredCanaries > 0 && !g.Promoted {
+			if back, err := s.goesBack(dep); err != nil || back {
+				return nil, err
+			}
 			return dep, nil
 		}
 	}
 	return nil, nil
+}
+
+// goesBack: the deployment is Nomad's own return to the last stable
+// version (auto_revert). It copies that version with its stable mark; a
+// version flotila registers gets the mark only when its deployment
+// succeeded.
+func (s *Server) goesBack(dep *api.Deployment) (bool, error) {
+	job, _, err := s.nomad.Jobs().Info(dep.JobID, nil)
+	if err != nil {
+		return false, err
+	}
+	return job.Version != nil && *job.Version == dep.JobVersion && job.Stable != nil && *job.Stable, nil
 }
 
 // canaryWeights reads CANARY_WEIGHTS: consul service name → weight.
@@ -399,6 +415,17 @@ func (s *Server) canaryOnce(now time.Time) {
 		if !waiting {
 			continue
 		}
+		if back, err := s.goesBack(d); err != nil {
+			slog.Warn("canary: job", "app", d.JobID, "err", err)
+		} else if back {
+			// An instance of the aborted version is replaced (one that had
+			// moved from a lost node): nothing to decide. Nomad refuses
+			// until the replacement is healthy.
+			if _, _, err := s.nomad.Deployments().PromoteAll(d.ID, nil); err != nil {
+				slog.Debug("canary: promote the stable version", "app", d.JobID, "err", err)
+			}
+			continue
+		}
 		a, err := s.store.Get(d.JobID)
 		if err != nil {
 			continue
@@ -426,17 +453,14 @@ func (s *Server) canaryOnce(now time.Time) {
 	}
 }
 
-// autoCanary: services with auto_promote_seconds whose new instances are
-// all healthy. An alert of the app that started firing with the
-// deployment aborts it; otherwise, once every
-// such service has waited its time, the deployment is promoted.
-func (s *Server) autoCanary(a *app.App, now time.Time) {
-	v, dep, err := s.canaryState(a)
-	if err != nil || dep == nil {
-		return
-	}
-	auto, due := false, true
-	for _, c := range v.Services {
+// promoteDue: whether the staged services promote by themselves (auto),
+// and each has waited its time (due). One by hand holds all of them.
+func promoteDue(a *app.App, services []canaryService, now time.Time) (auto, due bool) {
+	due = true
+	for _, c := range services {
+		if sv := a.Service(c.Service); sv != nil && !sv.Staged() {
+			continue // rolling: it goes along with the staged ones
+		}
 		if c.AutoPromote == 0 {
 			due = false // one by hand: the whole deployment waits
 			continue
@@ -447,10 +471,23 @@ func (s *Server) autoCanary(a *app.App, now time.Time) {
 			due = false
 		}
 	}
+	return auto, due
+}
+
+// autoCanary: services with auto_promote_seconds whose new instances are
+// all healthy. An alert of the app that started firing with the
+// deployment aborts it; otherwise, once every such service has waited its
+// time, the deployment is promoted.
+func (s *Server) autoCanary(a *app.App, now time.Time) {
+	v, dep, err := s.canaryState(a)
+	if err != nil || dep == nil {
+		return
+	}
+	auto, due := promoteDue(a, v.Services, now)
 	if !auto {
 		return
 	}
-	if alert := s.appAlert(a, time.Unix(0, dep.CreateTime)); alert != "" {
+	if alert := s.appAlert(a, time.Unix(0, dep.CreateTime), canaryAlerts); alert != "" {
 		if err := s.abort(a, "alert: "+alert); err != nil {
 			slog.Warn("canary auto abort", "app", a.ID, "err", err)
 			return
@@ -470,17 +507,22 @@ func (s *Server) autoCanary(a *app.App, now time.Time) {
 		Path: "/api/apps/" + a.ID + "/canary/promote", Status: 200, Detail: fmt.Sprintf("version %d promoted", dep.JobVersion)})
 }
 
-// appAlert: a firing (not silenced) alert of the app whose condition began
+// canaryAlerts are the alerts that say something about how a new version
+// runs (not a certificate, a budget or a job changed by hand).
+var canaryAlerts = append([]string{"check_down", "slo_fast_burn", "slo_slow_burn", "memory_high", "log_match", "error_new", "metric"}, app.VerifyAlertKinds...)
+
+// appAlert: a firing (not silenced) alert of the app of these kinds (nil:
+// any) whose condition began
 // after since, "" if none. One from before is not the new version's doing
 // (it may well be the fix).
-func (s *Server) appAlert(a *app.App, since time.Time) string {
+func (s *Server) appAlert(a *app.App, since time.Time, kinds []string) string {
 	st, _, err := s.store.NotifyState()
 	if err != nil || st == nil {
 		return ""
 	}
 	for _, k := range slices.Sorted(maps.Keys(st.Firing)) {
 		al := st.Firing[k]
-		if al.Silenced || al.Name != a.ID || !al.Since.After(since) {
+		if al.Silenced || al.Name != a.ID || !al.Since.After(since) || (kinds != nil && !slices.Contains(kinds, al.Event)) {
 			continue
 		}
 		return al.Event + ": " + al.Detail

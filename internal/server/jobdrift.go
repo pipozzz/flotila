@@ -84,9 +84,18 @@ func u64(p *uint64) uint64 {
 	return *p
 }
 
+// submitted: when the job was registered (0: unknown). Nomad sets it and
+// copies it when it goes back to a version by itself.
+func submitted(j *api.Job) int64 {
+	if j.SubmitTime == nil {
+		return 0
+	}
+	return *j.SubmitTime
+}
+
 // knownOf: the known entry of a job as read from Nomad.
 func knownOf(j *api.Job, by string, now time.Time) store.KnownSpec {
-	return store.KnownSpec{Hash: jobHash(j), Index: u64(j.JobModifyIndex), Version: u64(j.Version), Format: hashFormat(), At: now, By: by}
+	return store.KnownSpec{Hash: jobHash(j), Index: u64(j.JobModifyIndex), Version: u64(j.Version), Format: hashFormat(), Submitted: submitted(j), At: now, By: by}
 }
 
 // driftTarget is a job flotila renders from a record.
@@ -302,7 +311,7 @@ func (s *Server) checkDrift(t driftTarget, rec *store.JobSpec, now time.Time) er
 	known := slices.Clone(rec.Known)
 	if slices.ContainsFunc(known, func(k store.KnownSpec) bool { return k.Format != hashFormat() }) {
 		// Hashed by another version: again from the versions in Nomad's
-		// history; one no longer there is dropped.
+		// history; one no longer there is known by its time alone.
 		vs, err := history()
 		if err != nil {
 			return err
@@ -316,6 +325,8 @@ func (s *Server) checkDrift(t driftTarget, rec *store.JobSpec, now time.Time) er
 			if i := slices.IndexFunc(vs, func(v *api.Job) bool { return u64(v.JobModifyIndex) == k.Index }); i >= 0 {
 				k.Hash, k.Format = jobHash(vs[i]), hashFormat()
 				again = append(again, k)
+			} else if k.Submitted != 0 {
+				again = append(again, k) // still recognized by its time
 			}
 		}
 		if len(again) == 0 {
@@ -324,7 +335,9 @@ func (s *Server) checkDrift(t driftTarget, rec *store.JobSpec, now time.Time) er
 		known = again
 	}
 	h := jobHash(live)
-	clean := slices.ContainsFunc(known, func(k store.KnownSpec) bool { return k.Hash == h })
+	clean := slices.ContainsFunc(known, func(k store.KnownSpec) bool {
+		return k.Hash == h || (k.Submitted != 0 && k.Submitted == submitted(live)) // a revert to it
+	})
 	if !clean {
 		if live.SubmitTime != nil && now.Sub(time.Unix(0, *live.SubmitTime)) < driftGrace {
 			return nil // flotila may be recording it right now

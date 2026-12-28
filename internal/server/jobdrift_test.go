@@ -285,7 +285,7 @@ func TestJobDriftLoop(t *testing.T) {
 	if r := rec(); r.Drift != nil {
 		t.Fatal("drift reported within the grace")
 	}
-	evil.SubmitTime = new(old.UnixNano())
+	evil.SubmitTime = new(old.Add(time.Minute).UnixNano())
 	run()
 	r := rec()
 	if r.Drift == nil || r.Drift.Version != 3 || r.Drift.Token != "0123456789abcdef" || r.Drift.Base == nil || *r.Drift.Base != 2 || n.diffBase != 2 {
@@ -371,5 +371,47 @@ func TestJobDriftLoop(t *testing.T) {
 	run()
 	if r := rec(); r != nil {
 		t.Fatalf("record kept %+v", r)
+	}
+}
+
+// Nomad going back to a version registered before an upgrade of flotila,
+// gone from its history: known by the time it was submitted.
+func TestJobDriftRevertAfterUpgrade(t *testing.T) {
+	s, n := newDriftServer(t)
+	old, now := time.Now().UTC().Add(-3*time.Hour), time.Now().UTC()
+	n.register(defaultNS, "web", old, setImage("web:1"))
+	s.noteJob(defaultNS, "web", "app", "web")
+	n.register(defaultNS, "web", old.Add(time.Hour), setImage("web:2"))
+	s.noteJob(defaultNS, "web", "app", "web")
+	if _, err := s.store.UpdateJobSpec(defaultNS, "web", func(j *store.JobSpec) bool {
+		for i := range j.Known {
+			j.Known[i].Format, j.Known[i].Hash = "1:old", "old"
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func() *store.JobDrift {
+		t.Helper()
+		recs, err := s.store.ListJobSpecs()
+		if err != nil || len(recs) != 1 {
+			t.Fatal(recs, err)
+		}
+		if err := s.checkDrift(driftTarget{defaultNS, "web", "app", "web"}, recs[0], now); err != nil {
+			t.Fatal(err)
+		}
+		recs, _ = s.store.ListJobSpecs()
+		return recs[0].Drift
+	}
+	n.register(defaultNS, "web", old, setImage("web:1")) // the revert
+	n.mu.Lock()
+	n.versions[defaultNS+"/web"] = n.versions[defaultNS+"/web"][1:]
+	n.mu.Unlock()
+	if d := check(); d != nil {
+		t.Fatalf("a revert reported as drift: %+v", d)
+	}
+	n.register(defaultNS, "web", now.Add(-time.Hour), setImage("evil:1"))
+	if check() == nil {
+		t.Fatal("a change by hand not reported")
 	}
 }

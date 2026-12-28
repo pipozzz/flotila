@@ -36,10 +36,14 @@ type KnownSpec struct {
 	// Index: the job's JobModifyIndex then, and the hash's format (the
 	// control-plane version that computed it: another one computes it
 	// again from that version in Nomad's history).
-	Index   uint64    `json:"index"`
-	Version uint64    `json:"version"`
-	Format  string    `json:"format,omitempty"`
-	At      time.Time `json:"at"`
+	Index   uint64 `json:"index"`
+	Version uint64 `json:"version"`
+	Format  string `json:"format,omitempty"`
+	// Submitted: when Nomad took the registration (unix nanoseconds).
+	// Nomad copies it when it goes back to that version by itself, so an
+	// auto-revert is recognized after an upgrade of flotila too.
+	Submitted int64     `json:"submitted,omitempty"`
+	At        time.Time `json:"at"`
 	// By: "" flotila registered it, "baseline" the job was found so when
 	// it was first tracked, else the admin who accepted it as drift.
 	By string `json:"by,omitempty"`
