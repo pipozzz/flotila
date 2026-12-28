@@ -274,13 +274,31 @@ From the CLI: `flotila nodes meta NODE key=value key-`
 
 ## Add a node
 
-**Add node** prints a command for a fresh Debian or Ubuntu machine on the
-cluster's private network. Run it as root there: bootstrap.sh installs
-Docker, Nomad and Consul and joins the machine as a client node over
-verified TLS. Choose its node pool, and whether it runs the edge (public
-ports 80 and 443, [edge DNS](/guide/edge#edge-dns)).
+**Add node** asks what the new machine is for. Both kinds run apps, and
+both are a fresh Debian or Ubuntu machine on the cluster's private network.
 
-The command is valid for 24 hours (the dialog shows until when) and can
+| | Survive a failure | More capacity |
+|---|---|---|
+| Joins as | a server | a client |
+| Keeps a copy of the cluster's state | yes | no |
+| How many | 3 in total (5 survive two failures) | any number |
+| Command | from the first machine | from the dialog |
+
+Until the cluster has three servers, the Cluster page says what losing one
+would stop, and the dialog starts with **Survive a failure**. Run the
+command it shows on the first machine
+(`curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --join-command`);
+it prints the command for the new machine, which joins as a server while
+there are fewer than three (add `--server` for a fourth and fifth) and
+says so. The dialog cannot print that command itself: it gives access to
+the cluster's keys, which stay on the servers.
+
+For **More capacity**, choose the node pool and whether the machine runs
+the edge (public ports 80 and 443, [edge DNS](/guide/edge#edge-dns)). The
+dialog prints a command; run it as root on the new machine: bootstrap.sh
+installs Docker, Nomad and Consul and joins it over verified TLS.
+
+This command is valid for 24 hours (the dialog shows until when) and can
 join several machines. It carries secrets that let a machine join the
 cluster: share it only with whoever sets up the machine. Both are made for
 this command: a join token flotila signs (bootstrap.sh logs it in as a
@@ -291,8 +309,8 @@ the dialog says so: run bootstrap.sh there again (see
 [Cluster autoscaling](/guide/autoscaling#security)).
 
 It needs the join settings that bootstrap.sh v0.3.0 or newer stores on
-clusters with TLS (`flotila/cluster/join`). New Nomad **servers** join
-with a command from the first node: `bootstrap.sh --join-command`.
+clusters with TLS (`flotila/cluster/join`) and a private address on the
+first node ([Growing past one server](/guide/install#growing-past-one-server)).
 
 [Cluster autoscaling](/guide/autoscaling) adds and removes client nodes
 on its own.

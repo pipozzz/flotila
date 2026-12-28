@@ -1380,12 +1380,20 @@ if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
 			die "cannot reach Nomad at $JOIN:4646 (private network, firewall?)"
 	fi
 	SERVERS=$(printf '%s' "$peers" | jq -r '.[] | sub(":[0-9]+$"; "")' | tr '\n' ' ')
+	n=$(printf '%s' "$peers" | jq length)
 	if [ -n "$O_ROLE" ]; then
-		ROLE=$O_ROLE
-	elif [ "$(printf '%s' "$peers" | jq length)" -lt 3 ]; then
-		ROLE=server
+		ROLE=$O_ROLE why="as asked with --$O_ROLE"
+	elif [ "$n" -lt 3 ]; then
+		ROLE=server why="three servers survive the failure of one"
 	else
-		ROLE=client
+		ROLE=client why="the cluster has $n servers already"
+	fi
+	if [ "$ROLE" = server ]; then
+		of=''
+		[ "$n" -ge 3 ] || of=" of 3"
+		log "joining as server $((n + 1))$of: it runs apps and keeps a copy of the cluster's state ($why)"
+	else
+		log "joining as a client: it only runs apps ($why)"
 	fi
 fi
 [ -z "$SERVERS" ] || case " $SERVERS " in *" $JOIN "*) ;; *) SERVERS="$JOIN $SERVERS" ;; esac
@@ -2828,6 +2836,6 @@ echo
 # fails, 3 survive one failure.
 servers=$(ncurl /v1/status/peers | jq length 2>/dev/null) || servers=''
 case $servers in
-1) echo "One server so far: add two more nodes (they join as servers) to survive a failed one." ;;
-2) echo "With 2 servers, losing either stops changes: add the third soon." ;;
+1) echo "One server so far: when it fails, it takes the cluster with it. Add two more machines to survive a failure." ;;
+2) echo "Two servers so far: when either fails, nothing can be changed. Add one more machine to survive a failure." ;;
 esac
