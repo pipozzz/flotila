@@ -541,12 +541,15 @@ func (s *Server) ensureVolume(d *app.Database) error {
 	return err
 }
 
+const volumeReadyTimeout = 15 * time.Second
+
 // ensureVol creates the dynamic host volume unless it exists and returns
 // its node. node pins a new volume (an app's volumes must share a node);
 // uid, if set, owns the directory.
 func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 	if v, err := s.findVolume(name); err != nil || v != nil {
 		if v != nil {
+			s.awaitVolume(v.ID, v.State)
 			return v.NodeID, nil
 		}
 		return "", err
@@ -574,7 +577,23 @@ func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	s.awaitVolume(resp.Volume.ID, resp.Volume.State)
 	return resp.Volume.NodeID, nil
+}
+
+// awaitVolume waits until the node has reported a new volume. A job
+// registered before that finds no node with its volume, and Nomad does not
+// look again when the volume appears: the job would wait forever.
+func (s *Server) awaitVolume(id string, state api.HostVolumeState) {
+	for deadline := time.Now().Add(volumeReadyTimeout); state != api.HostVolumeStateReady && state != api.HostVolumeStateUnavailable && time.Now().Before(deadline); {
+		time.Sleep(200 * time.Millisecond)
+		if v, _, err := s.nomad.HostVolumes().Get(id, &api.QueryOptions{Namespace: "default"}); err == nil {
+			state = v.State
+		}
+	}
+	if state != api.HostVolumeStateReady {
+		slog.Warn("a volume is not ready", "volume", id, "state", state)
+	}
 }
 
 // ensureAppVolumes creates the volumes of each service, all of a service's
@@ -653,7 +672,7 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 func (s *Server) syncDBBackupJob(d *app.Database) error {
 	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
-		if err := s.purgeJob(id, sysW); err != nil {
+		if err := s.purgeWithRuns(id, sysW); err != nil {
 			return err
 		}
 		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)

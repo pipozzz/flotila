@@ -303,7 +303,7 @@ func cmdApps(args []string) error {
 		if a.Paused != nil {
 			a.Status = "paused"
 		}
-		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, a.Status, a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
+		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, addonState(a.Status, a.Running, a.Count), a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
 	}
 	return tw.Flush()
 }
@@ -575,7 +575,7 @@ func appsClone(args []string) error {
 		if l.Status == "linked" {
 			sayf("  link %s -> %s\n", strings.ReplaceAll(l.From, "--", "/"), strings.ReplaceAll(l.To, "--", "/"))
 		} else {
-			sayf("  link %s dropped: no database of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
+			sayf("  link %s dropped: no add-on of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
 		}
 	}
 	if len(res.EnvKeys) > 0 && !res.EnvValues {
@@ -1661,7 +1661,8 @@ func (c *client) jobVersion(id string) int64 {
 func (c *client) waitBuild(id, build string) error {
 	fmt.Fprintf(os.Stderr, "Build %s: waiting", build)
 	defer fmt.Fprintln(os.Stderr)
-	err := c.pollBuild(id, build, func() { fmt.Fprint(os.Stderr, ".") })
+	err := c.pollBuild(id, build, func() { fmt.Fprint(os.Stderr, ".") },
+		func(why string) { fmt.Fprintf(os.Stderr, "\n  %s\nStill waiting", why) })
 	if err == nil {
 		fmt.Fprint(os.Stderr, ": succeeded")
 	}
@@ -1669,10 +1670,12 @@ func (c *client) waitBuild(id, build string) error {
 }
 
 // pollBuild waits for a build to finish, calling tick after each look at
-// it: nil when it succeeded, the failure with its explanation otherwise.
-func (c *client) pollBuild(id, build string, tick func()) error {
+// it: nil when it succeeded, the failure with its explanation otherwise. note
+// gets why a queued one has not started, once per reason.
+func (c *client) pollBuild(id, build string, tick func(), note func(string)) error {
+	told := ""
 	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); {
-		var bs []struct{ ID, Status string }
+		var bs []struct{ ID, Status, Reason string }
 		if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
 			return err
 		}
@@ -1681,6 +1684,13 @@ func (c *client) pollBuild(id, build string, tick func()) error {
 				continue
 			}
 			switch b.Status {
+			case "queued":
+				if b.Reason != "" && b.Reason != told {
+					told = b.Reason
+					note(b.Reason)
+				}
+			case "skipped":
+				return fmt.Errorf("build %s did not run: %s", build, b.Reason)
 			case "succeeded":
 				c.built = ":" + build
 				return nil

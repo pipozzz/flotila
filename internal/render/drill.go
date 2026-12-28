@@ -199,7 +199,7 @@ echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
 	drill := api.NewTask("drill", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)})
+		SetConfig("args", batchScript(literal(script)))
 	if !app.RedisLike(d.Kind) {
 		drill.SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}")
 	}
@@ -211,7 +211,7 @@ echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
 		drill.Env["BUCKET"] = d.Name
 	}
 	drill.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
-	drill.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(drill, 500, 512)
 	if app.RedisLike(d.Kind) {
 		drill.Resources.MemoryMB = ptr(max(512, d.MemoryMB))
 	}

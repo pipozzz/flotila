@@ -20,7 +20,7 @@ func TestRepoCheckJob(t *testing.T) {
 	}
 	c := RepoCheckJob(RepoCopy, "@daily", 0)
 	cs := c.TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
-	if !strings.Contains(cs, CopyRepoEnv) || strings.Contains(cs, "read-data-subset") || !strings.HasSuffix(cs, "restic check --retry-lock 30m") {
+	if !strings.Contains(cs, CopyRepoEnv) || strings.Contains(cs, "read-data-subset") || !strings.Contains(cs, "restic check --retry-lock 30m\n") {
 		t.Fatalf("copy script %s", cs)
 	}
 	if !strings.Contains(*c.TaskGroups[0].Tasks[0].Templates[0].EmbeddedTmpl, `nomad/jobs/flotila-repocheck-copy`) || c.Meta["flotila.read_data_percent"] != "0" {

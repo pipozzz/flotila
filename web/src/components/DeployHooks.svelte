@@ -123,7 +123,7 @@
   {#if can.deploy(id)}
     <form class="mt-2 flex flex-wrap items-center gap-2" onsubmit={create}>
       <label class="sr-only" for="hook-name">Name of a new deploy hook</label>
-      <input id="hook-name" class="input mono h-8 w-48" bind:value={name} placeholder="ci" maxlength="40" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" autocomplete="off" />
+      <input id="hook-name" class="input mono h-8 w-48" bind:value={name} placeholder="ci" maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" autocomplete="off" />
       {#if !git}
         <label class="sr-only" for="hook-tags">Tag filter (globs)</label>
         <input id="hook-tags" class="input mono h-8 w-44" bind:value={tags} placeholder="tags: v* (optional)" autocomplete="off" title="Space-separated globs; the hook deploys only matching tags" />

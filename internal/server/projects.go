@@ -23,7 +23,8 @@ import (
 )
 
 // migrateProjects registers the projects and environments that older
-// records name only as labels, and gives a new install a first project.
+// records name only as labels. A new install starts without a project: the
+// Setup page and the empty Overview ask for the first one by name.
 func (s *Server) migrateProjects() error {
 	seen := map[[2]string]bool{}
 	ids, err := s.store.List()
@@ -42,12 +43,6 @@ func (s *Server) migrateProjects() error {
 		if d, err := s.store.GetDB(id); err == nil {
 			seen[[2]string{d.Project, d.Environment}] = true
 		}
-	}
-	if len(seen) == 0 {
-		if ps, err := s.store.ListProjects(); err != nil || len(ps) > 0 {
-			return err
-		}
-		seen[[2]string{"default", "production"}] = true
 	}
 	for pe := range seen {
 		if err := s.store.EnsureEnvironment(pe[0], pe[1]); err != nil {

@@ -80,7 +80,7 @@ func cmdUndo(args []string) error {
 	for _, w := range res.Warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
-	fmt.Println("Undone:", res.Status)
+	fmt.Println("Undone.")
 	return nil
 }
 

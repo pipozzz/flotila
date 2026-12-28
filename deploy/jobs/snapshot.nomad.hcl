@@ -134,8 +134,9 @@ job "flotila-snapshot" {
     task "restic" {
       driver = "docker"
       config {
-        image      = "restic/restic:0.17.3"
-        entrypoint = ["/bin/sh", "-c"]
+        image             = "restic/restic:0.17.3"
+        memory_hard_limit = 512
+        entrypoint        = ["/bin/sh", "-c"]
         # With a recipient the snapshot is replaced by its age encryption
         # (same path, so a restore finds it where older snapshots are; the
         # age header tells them apart).
@@ -169,7 +170,7 @@ job "flotila-snapshot" {
       }
       resources {
         cpu    = 200
-        memory = 512
+        memory = 256 # may use memory_hard_limit
       }
     }
   }

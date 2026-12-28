@@ -132,7 +132,7 @@
         {:else}
           <span class="flex items-center gap-1.5 {backup.stale ? 'text-warn' : 'text-muted'}">{#if backup.stale}<Icon name="alert" class="size-3.5 shrink-0" />{/if}No backup yet</span>
         {/if}
-        <span class="block text-[12px] text-muted">{#if backup.running}running now{:else if backup.next}next {inTime(backup.next)}{/if}{#if keep(backup.retention)}{' '}· keeps {keep(backup.retention)}{/if}{#if backup.pitr}{' '}· PITR{/if}</span>
+        <span class="block text-[12px] text-muted">{#if backup.waiting}<span class="text-warn">{backup.waiting}</span>{:else if backup.running}running now{:else if backup.next}next {inTime(backup.next)}{/if}{#if keep(backup.retention)}{' '}· keeps {keep(backup.retention)}{/if}{#if backup.pitr}{' '}· PITR{/if}</span>
       </a>
     {/if}
     </dd>

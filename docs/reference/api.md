@@ -1413,7 +1413,8 @@ GET    /api/apps/{id}/builds/{build}/explain  why a failed build failed, from th
                                  and the build task's events: {"build","status","kind":
                                  "dockerfile_missing|stack_unknown|git|platform|build_secret|disk_full|
                                  oom|push|base_image|dependencies|compile|timeout|repo_config|start|
-                                 lost|unknown" ("" while the build has not failed),"summary","hint",
+                                 lost|unknown" ("" while the build has not failed),"summary" (of a queued
+                                 build: what it waits for),"hint",
                                  "docs" (the guide's section),"lines" (at most 20 matching log lines,
                                  secrets masked like the build log; logs scope)}; see
                                  [When a build fails](/guide/builds#when-a-build-fails)
@@ -2392,7 +2393,8 @@ GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, b
                                  started it, or who asked for an approved one; none for
                                  pushes, hooks and loops; its deploy is recorded for them), error (a succeeded
                                  build whose repository config was invalid: status failed),
-                                 provenance (signed|unsigned|failed, none before provenance);
+                                 provenance (signed|unsigned|failed, none before provenance),
+                                 reason (a queued build: why it has not started yet);
                                  pushes skipped by source.watch_paths: status "skipped",
                                  reason, files (some of the changed paths; newest 20 kept);
                                  a follower (source.from_app): its source app's builds, deployed
@@ -2682,8 +2684,9 @@ GET    /api/addons/{id}/backups/status  backups at a glance (viewer, no restic r
                                  "pitr","repository" (the primary repository is set),"last":
                                  {"job","status":"succeeded"|"failed","time"} (the newest
                                  finished run),"last_success","running","next" (the next
-                                 scheduled time),"stale" (no success within twice the
-                                 schedule's interval)}; the database page's summary;
+                                 scheduled time),"waiting" (why the run in progress has not
+                                 started: no node has room),"stale" (no success within twice
+                                 the schedule's interval)}; the database page's summary;
                                  ?run=<job> (from POST …/backups): that run only
 POST   /api/addons/{id}/backups/{snapshot}/pin  {"note","repo":""|"copy"}: tag the snapshot
                                  flotila-pinned (retention keeps it) and record the note

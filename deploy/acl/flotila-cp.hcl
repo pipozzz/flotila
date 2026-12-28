@@ -25,7 +25,7 @@ namespace "flotila-system" {
     # repository credentials (nomad/jobs) a restore copies (server/pitr.go)
     path "nomad/jobs/flotila-wal-*"     { capabilities = ["read", "write", "list", "destroy"] }
     # and the new password of a key rotation (server/backuprepos.go)
-    path "nomad/jobs"                   { capabilities = ["read", "write"] }
+    path "nomad/jobs"                   { capabilities = ["read", "write", "destroy"] }
     # backup repository checks and key rotation: the second repository's
     # keys and the rotation's passwords for one job (server/backuprepos.go)
     path "nomad/jobs/flotila-repocheck-*" { capabilities = ["read", "write", "list", "destroy"] }

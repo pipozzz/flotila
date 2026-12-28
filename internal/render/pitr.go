@@ -170,7 +170,7 @@ cat >> "$V/postgresql.auto.conf" <<'EOF'
 echo "flotila: $(ls "$W" | wc -l) WAL files, $(du -sh "$V" | cut -f1) restored; Postgres replays to %[3]s on its first start"`,
 		o.DB, o.Base, target, d.ID, WALTag(o.DB), walDir, recoveryConf(data, o.Time))), ownVar(id))
 	t.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr("/pgdata")}}
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(t, 500, 512)
 	tg.Tasks = []*api.Task{t}
 	return job
 }

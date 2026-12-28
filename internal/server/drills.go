@@ -27,15 +27,7 @@ func (s *Server) syncDrill(d *app.Database) error {
 	if d.Backup == nil || d.Backup.Drill == nil {
 		// Its runs too: a database re-created under the name must not
 		// record them as its own.
-		kids, _, _ := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: id + "/"})
-		for _, j := range kids {
-			if j.ParentID == id {
-				if err := s.purgeJob(j.ID, sysW); err != nil {
-					return err
-				}
-			}
-		}
-		if err := s.purgeJob(id, sysW); err != nil {
+		if err := s.purgeWithRuns(id, sysW); err != nil {
 			return err
 		}
 		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)

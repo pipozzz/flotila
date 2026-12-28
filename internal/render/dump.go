@@ -85,7 +85,7 @@ func DumpJob(d *app.Database, dumpID, snapshot string, masked bool) (*api.Job, e
 		dump = api.NewTask("dump", "docker").
 			SetConfig("image", resticImage).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{"set -e; " + fetchDump(which, file)}).
+			SetConfig("args", batchScript("set -e; "+fetchDump(which, file))).
 			SetLifecycle(&api.TaskLifecycle{Hook: "prestart"})
 		dump.Templates = []*api.Template{{EmbeddedTmpl: ptr(repoCreds), DestPath: ptr("secrets/backup.env"), Envvars: ptr(true)}}
 		dump.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
@@ -193,10 +193,10 @@ echo "flotila: masked dump written"`,
 	t := api.NewTask("mask", "docker").
 		SetConfig("image", d.Image()).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)}).
+		SetConfig("args", batchScript(literal(script))).
 		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}")
 	t.Env = map[string]string{"DBHOST": "127.0.0.1", "DBPORT": fmt.Sprint(app.Kinds[d.Kind].Port)}
 	t.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(jobID)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(t, 500, 512)
 	return []*api.Task{db, t}, nil
 }

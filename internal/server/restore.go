@@ -442,6 +442,9 @@ func (s *Server) waitOneShot(jobID, key, val string, timeout time.Duration) (*ap
 			}
 		}
 	}
+	if why := s.waitsForRoom(jobID); why != "" {
+		return nil, errors.New("the job that reads the backup repository is " + why)
+	}
 	return nil, errors.New("timed out waiting for restic")
 }
 

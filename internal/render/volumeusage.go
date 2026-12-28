@@ -79,7 +79,7 @@ exit 0`
 		t := api.NewTask("du", "docker").
 			SetConfig("image", image).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{literal(script)})
+			SetConfig("args", batchScript(literal(script)))
 		if len(binds) > 0 {
 			t.SetConfig("volumes", binds)
 		}

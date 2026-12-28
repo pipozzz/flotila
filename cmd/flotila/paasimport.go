@@ -48,7 +48,9 @@ func importHeroku(args []string) error {
 	dir, args := positional(args)
 	fs := flag.NewFlagSet("import heroku", flag.ContinueOnError)
 	project := fs.String("project", "", "flotila project (default: app.json's name)")
+	fs.StringVar(project, "p", "", "short for -project")
 	env := fs.String("env", "production", "environment")
+	fs.StringVar(env, "e", "production", "short for -env")
 	repo := fs.String("repo", "", "repository (when app.json names none; default: the directory's git remote)")
 	branch := fs.String("branch", "", "branch (default: the directory's current branch)")
 	out := fs.String("o", "", "output file (default stdout)")
@@ -90,7 +92,9 @@ func importRender(args []string) error {
 	fs := flag.NewFlagSet("import render", flag.ContinueOnError)
 	f := fs.String("f", "", "Blueprint file (default render.yaml)")
 	project := fs.String("project", "", "flotila project (default: the Blueprint's project)")
+	fs.StringVar(project, "p", "", "short for -project")
 	env := fs.String("env", "production", "environment")
+	fs.StringVar(env, "e", "production", "short for -env")
 	repo := fs.String("repo", "", "repository for services without repo (default: the file's directory's git remote)")
 	branch := fs.String("branch", "", "branch for services without branch")
 	out := fs.String("o", "", "output file (default stdout)")
@@ -138,7 +142,9 @@ func importKubernetes(args []string) error {
 	var files fileList
 	fs.Var(&files, "f", "manifest file, directory or - for stdin (repeatable)")
 	project := fs.String("project", "", "flotila project (default: the manifests' namespace)")
+	fs.StringVar(project, "p", "", "short for -project")
 	env := fs.String("env", "production", "environment")
+	fs.StringVar(env, "e", "production", "short for -env")
 	out := fs.String("o", "", "output file (default stdout)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

@@ -32,15 +32,7 @@ const volumeDrillCheck = "restic restore succeeds; restored files and bytes with
 func (s *Server) syncVolumeDrill(a *app.App) error {
 	id := render.VolumeDrillJobID(a.ID)
 	if a.Backup == nil || a.Backup.Kind != app.BackupVolumes || a.Backup.Drill == nil {
-		kids, _, _ := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: id + "/"})
-		for _, j := range kids {
-			if j.ParentID == id {
-				if err := s.purgeJob(j.ID, sysW); err != nil {
-					return err
-				}
-			}
-		}
-		return s.purgeJob(id, sysW)
+		return s.purgeWithRuns(id, sysW)
 	}
 	_, _, err := s.nomad.Jobs().Register(render.Stamp(render.VolumeDrillJob(a)), sysW)
 	if err == nil {

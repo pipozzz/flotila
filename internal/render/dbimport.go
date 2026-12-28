@@ -144,14 +144,14 @@ echo "%[1]sthe source has $(wc -l < /alloc/data/src.tsv) tables"
 	ft := api.NewTask("fetch", "docker").
 		SetConfig("image", d.Image()).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(fetch)}).
+		SetConfig("args", batchScript(literal(fetch))).
 		SetLifecycle(&api.TaskLifecycle{Hook: "prestart"})
 	mem := 512
 	if app.RedisLike(d.Kind) {
 		// The key copy fills a throwaway server of the database's size.
 		mem = max(mem, d.MemoryMB+256)
 	}
-	ft.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(mem)}
+	burst(ft, 500, mem)
 	ft.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
 
 	load := "set -e\n"
@@ -169,8 +169,8 @@ awk -F '\t' 'NR == FNR { n[$1] = $2; next } { b = ($1 in n) ? n[$1] : "-"; print
 	rt := api.NewTask("restore", "docker").
 		SetConfig("image", d.Image()).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(load)})
-	rt.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+		SetConfig("args", batchScript(literal(load)))
+	burst(rt, 500, 512)
 	rt.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(ownVar(id) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}

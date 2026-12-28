@@ -50,7 +50,7 @@ func TablesJob(d *app.Database, req, snapshot string) *api.Job {
 	list := api.NewTask("list", "docker").
 		SetConfig("image", d.Image()).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{"set -e; " + script})
+		SetConfig("args", batchScript("set -e; "+script))
 	list.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
 	tg.Tasks = []*api.Task{fetch, list}
 	tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
@@ -88,7 +88,7 @@ DBPORT={{ .Port }}
 		pre := api.NewTask("predump", "docker").
 			SetConfig("image", d.Image()).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{"set -e; " + preDumpScript(d, names)})
+			SetConfig("args", batchScript("set -e; "+preDumpScript(d, names)))
 		pre.Resources = &api.Resources{CPU: ptr(300), MemoryMB: ptr(256)}
 		pre.Templates = []*api.Template{{EmbeddedTmpl: dbEnv[0].EmbeddedTmpl, DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
 		pre.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})

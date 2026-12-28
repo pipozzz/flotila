@@ -149,7 +149,7 @@ More in [Concepts](/guide/concepts) and the [design notes](/reference/design).
 
 ## Quick start
 
-On a fresh Debian 12/13 or Ubuntu 22.04/24.04 server (4 GB of memory or
+On a fresh Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (4 GB of memory or
 more) with DNS for `admin.example.com` pointing at it:
 
 ```sh

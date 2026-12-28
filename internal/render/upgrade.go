@@ -90,8 +90,8 @@ echo "%[1]scheck passed"`, UpgradeLine)
 	t := api.NewTask("copy", "docker").
 		SetConfig("image", dst.Image()).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)})
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+		SetConfig("args", batchScript(literal(script)))
+	burst(t, 500, 512)
 	t.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(ownVar(id) + fmt.Sprintf(`{{ range service %q }}SRCHOST={{ .Address }}
 SRCPORT={{ .Port }}

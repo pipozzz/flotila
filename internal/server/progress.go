@@ -106,7 +106,7 @@ func progressFrom(in progressIn) progressView {
 		st := progressStep{Key: "build", Build: b.ID, Started: b.Started, Finished: b.Finished, Logs: b.logs}
 		switch b.Status {
 		case "queued":
-			st.Status, st.Detail = "running", "queued: waiting for a build slot"
+			st.Status, st.Detail = "running", orDefault(b.Reason, "queued")
 		case "running":
 			st.Status, st.Detail = "running", "building "+b.Ref
 		case "failed":

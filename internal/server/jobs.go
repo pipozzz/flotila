@@ -30,6 +30,31 @@ func (s *Server) purgeJob(id string, w *api.WriteOptions) error {
 	return nil
 }
 
+// purgeWithRuns removes a periodic or parameterized job and then its runs.
+// Nomad leaves the runs of a removed job alone, and one still waiting for
+// its variable or for room would hold its resources for good.
+func (s *Server) purgeWithRuns(id string, w *api.WriteOptions) error {
+	if err := s.purgeJob(id, w); err != nil {
+		return err
+	}
+	q := &api.QueryOptions{Prefix: id + "/"}
+	if w != nil {
+		q.Namespace = w.Namespace
+	}
+	kids, _, err := s.nomad.Jobs().List(q)
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+	for _, j := range kids {
+		if j.ParentID == id {
+			if err := s.purgeJob(j.ID, w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // waitEval waits until an evaluation is no longer pending (or the wait runs
 // out: purging is then no worse than before).
 func (s *Server) waitEval(id string, w *api.WriteOptions) {

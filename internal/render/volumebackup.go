@@ -60,7 +60,7 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		t := api.NewTask("restic", "docker").
 			SetConfig("image", resticImage).
 			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{script})
+			SetConfig("args", batchScript(script))
 		var binds []string
 		for _, l := range vols {
 			dir := "/data/" + svc + "/" + l.Volume
@@ -76,7 +76,7 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		t.Env = map[string]string{"NODE": "${node.unique.name}"}
 		// No variable of its own (no SOURCE): only the repository's.
 		t.Templates = []*api.Template{{EmbeddedTmpl: ptr(repoCreds + optVar(id)), DestPath: ptr("secrets/backup.env"), Envvars: ptr(true)}}
-		t.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(512)}
+		burst(t, 200, 512)
 		tg.Tasks = []*api.Task{t}
 		job.TaskGroups = append(job.TaskGroups, tg)
 	}
@@ -117,14 +117,14 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		`restic cat snapshot ` + snapshot + ` >/dev/null; ` + // fails without the repository or snapshot
 		strings.Join(steps, "; ") + `; echo 'flotila: restore finished'`
 	t := resticTask("restore", "", repoCreds+optVar(id))
-	t.SetConfig("args", []string{"set -e; " + script})
+	t.SetConfig("args", batchScript("set -e; "+script))
 	if len(binds) > 0 {
 		t.SetConfig("volumes", binds)
 	}
 	for _, l := range mounts {
 		aliasMount(tg, t, "vol-"+l.Volume, l.Alias, "/data/"+svc+"/"+l.Volume, false)
 	}
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	burst(t, 500, 512)
 	tg.Tasks = []*api.Task{t}
 	return job
 }

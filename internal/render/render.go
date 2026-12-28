@@ -2,6 +2,7 @@
 package render
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"maps"
@@ -478,7 +479,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	if entry == nil {
 		entry = a.BatchEntrypoint()
 	}
-	setCommand(task, a.ShellEntrypoint, entry, c.Command)
+	setBatchCommand(task, a.ShellEntrypoint, entry, c.Command)
 	task.Resources = &api.Resources{CPU: ptr(c.CPU), MemoryMB: ptr(c.MemoryMB)}
 	if len(a.RunEnv()) > 0 {
 		task.Templates = []*api.Template{{
@@ -582,7 +583,7 @@ func newBackup(id, tag, schedule string) *backup {
 		SetConfig("image", resticImage).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"})
 	b.restic.Templates = b.templates("")
-	b.restic.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(512)}
+	burst(b.restic, 200, 512)
 	return b
 }
 
@@ -608,7 +609,7 @@ func (b *backup) dump(image, script, extra string) {
 	t := api.NewTask("dump", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{"set -e; " + script}).
+		SetConfig("args", batchScript("set -e; "+script)).
 		SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
 	t.Templates = b.templates(extra)
 	if extra != "" {
@@ -636,7 +637,7 @@ func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
 	if copy {
 		script += `; echo "flotila: copying to the second repository"; (` + CopyRepoEnv + run + forget + `)`
 	}
-	b.restic.SetConfig("args", []string{script})
+	b.restic.SetConfig("args", batchScript(script))
 	b.restic.Env = map[string]string{"NODE": "${node.unique.name}"}
 	b.tg.Tasks = append(b.tg.Tasks, b.restic)
 	b.job.TaskGroups = []*api.TaskGroup{b.tg}
@@ -695,7 +696,19 @@ type BuildOpts struct {
 	// ScanBase: the commit of the app's last build whose secret scan was
 	// clean: the scan reads only files changed since then ("" all files).
 	ScanBase string
+	// CPU and MemoryMB: what the build reserves (0: BuildCPU and
+	// BuildMemoryMB). It may use up to BuildMemoryMB whatever it reserves.
+	CPU, MemoryMB int
 }
+
+// A build's size: the full reservation, and the least it is given where a
+// full one fits nowhere.
+const (
+	BuildCPU         = 1000
+	BuildMemoryMB    = 2048
+	BuildMinCPU      = 100
+	BuildMinMemoryMB = 256
+)
 
 // CacheTag is the build registry tag holding an app's BuildKit cache.
 const CacheTag = "buildcache"
@@ -799,7 +812,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)}).
+		SetConfig("args", batchScript(literal(script))).
 		SetConfig("security_opt", []string{"seccomp=unconfined", "apparmor=unconfined"})
 	if o.HostNetwork {
 		task.SetConfig("network_mode", "host")
@@ -833,7 +846,11 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	if upload == "" {
 		task.Templates = append(task.Templates, sshTemplates(a)...)
 	}
-	task.Resources = &api.Resources{CPU: ptr(1000), MemoryMB: ptr(2048)}
+	cpu, mem := cmp.Or(o.CPU, BuildCPU), cmp.Or(o.MemoryMB, BuildMemoryMB)
+	if mem < BuildMemoryMB {
+		task.SetConfig("memory_hard_limit", BuildMemoryMB)
+	}
+	task.Resources = &api.Resources{CPU: ptr(cpu), MemoryMB: ptr(mem)}
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job

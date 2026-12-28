@@ -109,6 +109,12 @@ flotila records every run before that: a loop on one control-plane replica
 its output (up to 10 lines of stdout and of stderr). A run is written when it
 starts and once more when it ends.
 
+Nomad stops reading a container's output the moment it exits, so a command
+that prints and ends at once can lose its last lines. flotila keeps commands
+that run through a shell (a shell line, `["sh", "-c", "…"]`) alive for one
+more second, and nothing is lost; for a program started directly, wrap it
+the same way when its last words matter.
+
 ```
 GET /api/apps/shop--production--web/cron/cleanup/runs?limit=50&status=failed
 {"name": "cleanup", "since": "2026-12-01T09:00:00Z", "max_duration": "1m", "grace": "5m",

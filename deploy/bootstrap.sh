@@ -1,5 +1,5 @@
 #!/bin/sh
-# flotila bootstrap: a bare Debian 12/13 or Ubuntu 22.04/24.04 server (amd64,
+# flotila bootstrap: a bare Debian 12/13 or Ubuntu 22.04/24.04/26.04 server (amd64,
 # arm64) -> Docker + Nomad + Consul (+ flotila on the first node).
 #
 #   curl -fsSL https://flotila.dev/bootstrap.sh \
@@ -925,9 +925,9 @@ DIST=$(. /etc/os-release && echo "$ID")
 # shellcheck disable=SC1091
 CODENAME=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
 case "$DIST:$CODENAME" in
-debian:bookworm | debian:trixie | ubuntu:jammy | ubuntu:noble) ;;
+debian:bookworm | debian:trixie | ubuntu:jammy | ubuntu:noble | ubuntu:resolute) ;;
 debian:* | ubuntu:*) warn "untested release $DIST ${CODENAME:-?}, continuing" ;;
-*) die "unsupported OS: $DIST (Debian 12/13 or Ubuntu 22.04/24.04)" ;;
+*) die "unsupported OS: $DIST (Debian 12/13 or Ubuntu 22.04/24.04/26.04)" ;;
 esac
 ARCH=$(dpkg --print-architecture)
 case $ARCH in amd64 | arm64) ;; *) die "unsupported architecture: $ARCH" ;; esac
@@ -964,11 +964,11 @@ for p in ca-certificates curl jq iproute2 openssl iptables; do dpkg -s "$p" >/de
 # stops here with its fix (--skip-preflight: a warning); warnings only print.
 #
 # Memory and CPU the platform jobs reserve (resources blocks in deploy/jobs):
-# control plane 2 x 128 MB / 200 MHz (flotila.nomad.hcl), edge 256 + 32 MB /
+# control plane 2 x 128 MB / 200 MHz (flotila.nomad.hcl), edge 384 + 32 MB /
 # 350 MHz on edge nodes (edge.nomad.hcl, caddy + probe), autoscaler with
 # Prometheus 384 + 64 MB / 300 MHz, central logs 512 MB / 300 MHz plus the
 # collector 128 MB / 100 MHz on every node, the hourly Raft snapshot
-# 256 + 64 + 512 MB / 500 MHz while it runs (with backups), tracing 512 + 128 MB,
+# 320 MB / 300 MHz while it runs (with backups), tracing 512 + 128 MB,
 # profiling 768 MB (opt-in), the build registry 384 MB / 300 MHz (zot,
 # registry.nomad.hcl; --no-registry leaves it out). Disk: the logs store's
 # sticky ephemeral disk (LOGS_MAX_DISK_MB + 500), the metrics history
@@ -984,12 +984,12 @@ platform_mem() { # MB the platform jobs reserve on this node
 		m=256
 		! logs_on || m=$((m + 512))
 		! autoscaling_on || m=$((m + 448))
-		! backups_on || m=$((m + 832))
+		! backups_on || m=$((m + 320))
 		! registry_on || m=$((m + 384))
 		[ "${TRACING:-}" != true ] || m=$((m + 640))
 		[ "${PROFILING:-}" != true ] || m=$((m + 768))
 	fi
-	[ "$EDGE" != true ] || m=$((m + 288))
+	[ "$EDGE" != true ] || m=$((m + 416))
 	! logs_on || m=$((m + 128))
 	echo "$m"
 }
@@ -2693,6 +2693,17 @@ flotila_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?pa
 log "waiting for flotila (pulls images)"
 wait_for 600 "flotila to pass its health check" flotila_up ||
 	warn "flotila is not healthy yet: nomad job status flotila"
+# An upgrade: the old replicas answer until the new ones took over one by one.
+deploy_state() { nomad operator api /v1/job/flotila/deployment 2>/dev/null </dev/null | jq -r '.Status // "none"' 2>/dev/null || echo unknown; }
+flotila_settled() { case $(deploy_state) in running | pending) return 1 ;; esac; }
+sleep 3 # Nomad makes the deployment a moment after the job is registered
+if ! flotila_settled; then
+	log "waiting for the new replicas to take over"
+	wait_for 900 "every flotila replica to run this version" flotila_settled ||
+		warn "the replicas are still being replaced: nomad job status flotila"
+fi
+[ "$(deploy_state)" != failed ] ||
+	warn "this version of flotila did not start; the one before keeps running: nomad job status flotila, nomad alloc logs -job flotila"
 if [ -n "$reg" ]; then
 	registry_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila-registry?passing' | jq length)" -gt 0 ]; }
 	log "waiting for the build registry ($reg)"
@@ -2733,8 +2744,12 @@ else
 	echo "            ssh -L 8080:${api_addr:-<flotila address>} root@${pub:-<this server>}   then http://localhost:8080"
 	echo "            (or run this again with --domain admin.example.com --email you@example.com)"
 fi
-echo "  Sign in   with the install token: sudo cat $ETC/flotila-token"
-echo "            the Setup page then creates your admin account (with two-factor sign-in)"
+if [ "$(fapi /api/login/hint | jq -r .no_users 2>/dev/null)" = false ]; then
+	echo "  Sign in   with your account (the install token: sudo cat $ETC/flotila-token)"
+else
+	echo "  Sign in   with the install token: sudo cat $ETC/flotila-token"
+	echo "            the Setup page then creates your admin account (with two-factor sign-in)"
+fi
 echo "  CLI       flotila login https://${DOMAIN:-<domain>}"
 [ "$ACME_STAGING" != true ] || echo "  Note      Let's Encrypt STAGING: browsers will not trust the certificates (--acme-production to switch)."
 echo

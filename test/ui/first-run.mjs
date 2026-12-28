@@ -69,6 +69,10 @@ if (screens) mkdirSync(screens, { recursive: true })
 // cluster (or other names: FIRST_RUN_SUFFIX).
 const sfx = process.env.FIRST_RUN_SUFFIX ?? ''
 const names = { admin: 'ada' + sfx, project: 'demo' + sfx, app: 'status', db: 'main', apps: process.env.FIRST_RUN_APPS_DOMAIN || 'apps.example.com' }
+// Own domains of the app: one label under the apps domain on a real node
+// (its wildcard DNS record covers them, so they get certificates).
+const own = (label) => real ? `${label}${sfx}.${names.apps}` : `${label}.example.com`
+const domains = { app: own(names.app), www: own('www-' + names.app) }
 const password = 'correct-horse-battery-staple'
 
 let base, server
@@ -417,7 +421,7 @@ try {
     signedIn = true
     await click('Sign in and set up')
     await see('Set up flotila')
-    await see('0 of 6 done or skipped')
+    await see(real ? /^[0-3] of 6 done or skipped$/ : '0 of 6 done or skipped')
     await see('Get started')
     await see('Make it production-ready')
   })
@@ -461,11 +465,13 @@ try {
     await see('production')
     await fill('Environments', 'staging')
     await key('Enter')
-    await see('No apps domain yet')
-    await click('Set the apps domain')
-    await fill('Apps domain', names.apps)
-    await click('Save')
-    await see(`Apps domain: ${names.apps}`)
+    if (!real || !(await page(`document.body.innerText.includes(${q('It gets an address under *.' + names.apps)})`))) { // not set by bootstrap.sh --apps-domain
+      await see('No apps domain yet')
+      await click('Set the apps domain')
+      await fill('Apps domain', names.apps)
+      await click('Save')
+      await see(`Apps domain: ${names.apps}`)
+    }
     await see(`It gets an address under *.${names.apps}`)
     await click('Pick a template')
     await see('New from template')
@@ -481,26 +487,26 @@ try {
     const auto = `${names.app}-production-${names.project}.${names.apps}`
     await retry(async () => (await page(`document.getElementById('tp-p-domain')?.value`)) === auto ? {} : { error: 'no domain under the apps domain filled in' }, 'the generated domain')
     await see('Under the cluster\'s apps domain: works at once')
-    await fill('Domain', `${names.app}.example.com`)
+    await fill('Domain', domains.app)
     await click('Preview')
     await see('Secrets left empty get a new random value')
     await click('Deploy', { within: 'Preview' })
     await see(`Uptime Kuma ${names.app} is deploying`)
-    await see(`Open https://${names.app}.example.com to create the admin account.`)
+    await see(`Open https://${domains.app} to create the admin account.`)
   })
 
   await step('Add a second domain', async () => {
     await click('More actions')
     await click('Edit settings')
     await see('Review and deploy')
-    await fill('Domains', `www.${names.app}.example.com`)
+    await fill('Domains', domains.www)
     await key('Enter')
     await click('Review and deploy')
     await see('Review changes')
     await see('services[web].domains')
     await click('Save and deploy', { within: 'Review changes' })
     await see('Saved, deploying…')
-    await see(`www.${names.app}.example.com`)
+    await see(domains.www)
   })
 
   await step('The production checklist on the overview', async () => {
@@ -515,8 +521,10 @@ try {
     await click('Set up the backup repository')
     await see('Use storage at another provider than the servers')
     await fill('Repository', process.env.FIRST_RUN_REPO || 's3:https://s3.example.com/flotila-backups')
-    await fill('S3 access key', process.env.FIRST_RUN_REPO_KEY || 'AKIAEXAMPLE')
-    await fill('S3 secret key', process.env.FIRST_RUN_REPO_SECRET || 'example-secret-key')
+    if (!process.env.FIRST_RUN_REPO?.startsWith('rest:')) {
+      await fill('S3 access key', process.env.FIRST_RUN_REPO_KEY || 'AKIAEXAMPLE')
+      await fill('S3 secret key', process.env.FIRST_RUN_REPO_SECRET || 'example-secret-key')
+    }
     await click('Save and test')
     await see('Store the repository password')
     await click('I have stored the password')
@@ -587,7 +595,7 @@ try {
   await step('Change one variable on the Settings tab', async () => {
     await click('Settings')
     await click('Add variable')
-    await fill('Name', 'FEATURE_FLAG')
+    await fill('Name', 'FEATURE_FLAG', { within: 'Add and deploy' })
     await fill('Value', 'on')
     await click('Add and deploy')
     await see('Added FEATURE_FLAG on the app: deploying')

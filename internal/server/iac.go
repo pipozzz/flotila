@@ -1053,7 +1053,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	for _, id := range gone {
 		switch {
 		case !prune:
-			pl.Notes = append(pl.Notes, "database "+id+" is not in the file (kept; --prune deletes it, its data stays on disk)")
+			pl.Notes = append(pl.Notes, "add-on "+id+" is not in the file (kept; --prune deletes it, its data stays on disk)")
 		case !admin:
 			return nil, fmt.Errorf("deleting database %s needs the admin role", id)
 		default:
@@ -1252,7 +1252,7 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 			return nil, nil, err
 		}
 	}
-	if err := a.Validate(); err != nil {
+	if err := a.AutoDomainsNamed().Validate(); err != nil {
 		return nil, nil, err
 	}
 	return body, &a, nil

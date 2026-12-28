@@ -28,7 +28,7 @@ func ReleaseJob(a *app.App, attempt string) *api.Job {
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
 	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
-	setCommand(task, a.ShellEntrypoint, a.BatchEntrypoint(), a.Release)
+	setBatchCommand(task, a.ShellEntrypoint, a.BatchEntrypoint(), a.Release)
 	// The resources of the app's first service: a release does what the
 	// app does (load its code, talk to its databases).
 	cpu, mem := 200, 256

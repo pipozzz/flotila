@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -137,6 +138,26 @@ func labelChars(s string) string {
 
 // ErrNoAppsDomain: "auto" without an apps domain.
 var ErrNoAppsDomain = errors.New(`domain "auto" needs the cluster's apps domain (Edge page, or PUT /api/cluster/apps-domain)`)
+
+// AutoDomainsNamed is the app with a stand-in name for each "auto" domain,
+// to validate one whose names are not worked out yet (a plan).
+func (a *App) AutoDomainsNamed() *App {
+	if !a.HasAutoDomain() {
+		return a
+	}
+	c := *a
+	c.Services = slices.Clone(a.Services)
+	for i := range c.Services {
+		sv := &c.Services[i]
+		sv.Domains = slices.Clone(sv.Domains)
+		for j, d := range sv.Domains {
+			if strings.EqualFold(strings.TrimSpace(d), AutoDomain) {
+				sv.Domains[j] = "auto-" + sv.Name + ".example.com"
+			}
+		}
+	}
+	return &c
+}
 
 // HasAutoDomain: some service asks for the generated name.
 func (a *App) HasAutoDomain() bool {

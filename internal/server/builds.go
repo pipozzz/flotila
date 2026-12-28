@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -113,6 +114,7 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool, by string)
 	}
 	o := s.buildOpts()
 	o.NoCache, o.By = noCache, by
+	s.sizeBuild(&o)
 	if !noCache { // a rebuild from scratch scans every file
 		o.ScanBase = s.secretScanBase(a)
 	}
@@ -182,7 +184,7 @@ type buildView struct {
 	ID       string `json:"id"`
 	Ref      string `json:"ref"`
 	Image    string `json:"image"`
-	Status   string `json:"status"` // queued | running | succeeded | failed
+	Status   string `json:"status"` // queued | running | succeeded | failed | skipped
 	Deployed bool   `json:"deployed"`
 	// Cache: how the build used the registry cache: registry, fresh
 	// (rebuilt without importing it) or off; empty for older builds.
@@ -190,8 +192,9 @@ type buildView struct {
 	// Error: why a succeeded build was not deployed (its repository
 	// config file was invalid); Status is then "failed".
 	Error string `json:"error,omitempty"`
-	// Reason and Files: why a push was skipped (status "skipped": no
-	// changed file matched source.watch_paths) and some of its files.
+	// Reason: why a queued build has not started (no node has room), or
+	// with Files why a push was skipped (status "skipped": no changed file
+	// matched source.watch_paths) and some of its files.
 	Reason string   `json:"reason,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	// Started and Finished: when the build was asked for (or its task
@@ -267,6 +270,9 @@ func (s *Server) builds(name string) ([]buildView, error) {
 				b.Finished = ts.FinishedAt.UTC()
 			}
 		}
+		if b.Status == "skipped" {
+			b.Reason = "stopped: a newer build took its place"
+		}
 		if rc != nil && rc.Build == b.ID && rc.Error != "" && b.Status == "succeeded" {
 			b.Status, b.Error = "failed", rc.Path+": "+rc.Error
 		}
@@ -275,10 +281,27 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	// Newest first by job version: IDs started in the same second sort by
 	// their random suffix.
 	sort.Slice(out, func(i, j int) bool { return out[i].version > out[j].version })
+	if len(out) > 0 && out[0].Status == "queued" {
+		out[0].Reason = s.waitsForRoom(id)
+	}
+	for i := range out {
+		// One build job per app: the next build took its place.
+		if i > 0 && out[i].Status == "queued" {
+			out[i].Status, out[i].Reason = "skipped", "a newer build took its place before it started"
+		}
+	}
 	return out, nil
 }
 
-func allocBuildStatus(al *api.AllocationListStub) string { return allocTaskStatus(al, "build") }
+// allocBuildStatus is a build's state: allocTaskStatus, or skipped when it
+// was stopped for a newer one (Nomad calls that allocation complete).
+func allocBuildStatus(al *api.AllocationListStub) string {
+	if ts := al.TaskStates["build"]; ts != nil && al.ClientStatus == "complete" && al.DesiredStatus == "stop" &&
+		slices.ContainsFunc(ts.Events, func(e *api.TaskEvent) bool { return e.Type == api.TaskKilled }) {
+		return "skipped"
+	}
+	return allocTaskStatus(al, "build")
+}
 
 // allocTaskStatus is a one-shot allocation's state: running, succeeded or
 // failed (its task failed, or the allocation did).

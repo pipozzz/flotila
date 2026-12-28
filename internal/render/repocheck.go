@@ -75,7 +75,7 @@ func RepoCheckJob(repo, schedule string, percent int) *api.Job {
 	}
 	t := resticTask("restic", RepoCheckScript(repo, percent), tmpl)
 	// The index and, for the data read, the packs pass through memory.
-	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(1024)}
+	burst(t, 500, 1024)
 	tg.Tasks = []*api.Task{t}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job

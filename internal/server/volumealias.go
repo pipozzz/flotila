@@ -104,7 +104,7 @@ func (s *Server) ensureAlias(existing map[string]*api.HostVolumeStub, name, node
 		if err != nil {
 			return "", fmt.Errorf("volume alias %s: %w", name, err)
 		}
-		if resp.Volume.HostPath != "" {
+		if resp.Volume.HostPath != "" && resp.Volume.State == api.HostVolumeStateReady {
 			return resp.Volume.HostPath, nil
 		}
 		id = resp.Volume.ID
