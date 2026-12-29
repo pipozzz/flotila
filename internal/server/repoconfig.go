@@ -99,6 +99,7 @@ func (s *Server) deployWithConfig(r *http.Request, a *app.App, b buildView, hand
 	default:
 		var applied *app.RepoConfigState
 		if merged, applied, err = app.ApplyRepoConfig(a, raw); err == nil {
+			merged.KeepAutoSize(a)
 			applied.Build, applied.Path = b.ID, b.config
 			st = applied
 		}

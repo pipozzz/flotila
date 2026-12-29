@@ -205,6 +205,9 @@ type Service struct {
 	// memory oversubscription, memory_max on the task; memory.go). 0 = the
 	// reservation is the limit.
 	MemoryMaxMB int `json:"memory_max_mb,omitempty"`
+	// AutoSize lets flotila set MemoryMB and CPU between bounds
+	// (autosize.go); the values here are the current ones.
+	AutoSize *AutoSize `json:"auto_size,omitempty"`
 	// GPU: devices the app task asks Nomad for; DiskMB: the group's
 	// ephemeral disk, 0 = Nomad's default (gpu.go).
 	GPU    *GPU `json:"gpu,omitempty"`
@@ -681,6 +684,7 @@ func (sv *Service) validate() []error {
 	if sv.Autoscale != nil {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
+	errs = append(errs, sv.validateAutoSize(pre)...)
 	errs = append(errs, sv.validateGPU(pre)...)
 	errs = append(errs, sv.validateShutdown(pre)...)
 	errs = append(errs, sv.validateContainer(pre)...)

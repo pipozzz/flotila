@@ -11,6 +11,9 @@
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import AutoSizeFields from './form/AutoSizeFields.svelte'
+  import { autoSizeForm, autoSizeBody, autoSizeError, autoSizeText } from '../lib/autosize.js'
+  import { ago } from '../lib/format.js'
   import { loadPresets, presetLabel } from '../lib/sizes.js'
 
   let { id = '', project = '', onchange = () => {} } = $props()
@@ -63,6 +66,29 @@
       if (e.held) dlg = false
     } finally { busy = false }
   }
+
+  // Self-adjusting size (auto_size): bounds set, changed or turned off.
+  let auto = $state(null) // the service
+  let autoOpen = $state(false)
+  let bounds = $state({})
+  const askAuto = (s) => { auto = s; bounds = autoSizeForm(s.auto_size, s.cpu.reserved, s.memory.reserved); autoOpen = true }
+  const autoErr = $derived(auto && autoOpen ? autoSizeError(bounds, auto.cpu.reserved, auto.memory.reserved) : '')
+  async function saveAuto(on) {
+    busy = true
+    try {
+      // A merge patch: null drops bounds that were turned off.
+      const z = on ? { min_memory_mb: null, max_memory_mb: null, min_cpu: null, max_cpu: null, ...autoSizeBody(bounds) } : null
+      await api.patchApp(auto.app, { services: { [auto.service]: { auto_size: z } } })
+      toast(on ? `${auto.service} adjusts its size: ${autoSizeText(autoSizeBody(bounds))}` : `${auto.service} keeps its size`)
+      autoOpen = false
+      await load()
+      onchange()
+    } catch (e) {
+      toast(e.message, e.held ? 'ok' : 'bad', 6000)
+      if (e.held) autoOpen = false
+    } finally { busy = false }
+  }
+  const kindWord = { raised: 'Raised', lowered: 'Lowered', undone: 'Went back' }
 </script>
 
 <section class="card {project ? 'mt-6' : ''} p-5" aria-labelledby="h-rs-{id || project}">
@@ -119,12 +145,20 @@
               {/each}
               <td class="px-3 py-2">
                 <span class="chip {tone[s.verdict]}">{label[s.verdict]}</span>
+                {#if s.auto_size}
+                  <span class="chip" title="flotila sets the size within these bounds">Automatic {autoSizeText(s.auto_size)}</span>
+                  {#if s.auto_state?.last}{@const l = s.auto_state.last}<span class="mt-0.5 block text-[11.5px] text-muted">{kindWord[l.kind]} {ago(l.at)} from {l.from_cpu} MHz, {mb(l.from_memory_mb)}: {l.reason}</span>{/if}
+                  {#if s.auto_state?.error}<span class="mt-0.5 block text-[11.5px] text-bad">Not changed: {s.auto_state.error}</span>{/if}
+                {/if}
                 {#each [s.cpu, s.memory] as x, i (i)}{#if x.reason && (x.verdict !== 'unknown' || i === 0)}<span class="block text-[11.5px] text-muted">{x.reason}</span>{/if}{/each}
                 {#if s.preset && s.preset !== s.current_preset}<span class="block text-[11.5px] text-muted">Size <span class="uppercase">{s.current_preset || 'custom'}</span> → <span class="font-medium uppercase text-ink">{s.preset}</span></span>{/if}
               </td>
               <td class="px-3 py-2 text-right">
-                {#if (s.verdict === 'under' || s.verdict === 'over') && can.deploy(s.app)}
+                {#if !s.auto_size && (s.verdict === 'under' || s.verdict === 'over') && can.deploy(s.app)}
                   <button type="button" class="btn-outline h-7 px-2.5 text-[12px]" onclick={() => { pick = s; dlg = true }}><Icon name="check" class="size-3" />Apply</button>
+                {/if}
+                {#if can.deploy(s.app) && (s.auto_size || !s.memory.reserved_max && !s.autoscaled)}
+                  <button type="button" class="btn-ghost h-7 px-2.5 text-[12px]" aria-label="{s.auto_size ? 'Change the automatic size of' : 'Adjust automatically:'} {s.service}" onclick={() => askAuto(s)}>{s.auto_size ? 'Change' : 'Automatic…'}</button>
                 {/if}
               </td>
             </tr>
@@ -151,6 +185,18 @@
       <button type="button" class="btn-ghost" onclick={() => (dlg = false)}>Cancel</button>
       {#if preset && preset.name !== pick.current_preset}<button type="button" class="btn-outline" disabled={busy} onclick={() => apply(true)} title={presetLabel(preset)}>Use size <span class="uppercase">{preset.name}</span></button>{/if}
       <button type="button" class="btn-primary" disabled={busy} onclick={() => apply()}>{busy ? 'Applying…' : 'Apply'}</button>
+    </div>
+  {/if}
+</Modal>
+
+<Modal bind:open={autoOpen} title="Automatic size of {auto?.service}">
+  {#if auto}
+    <p class="text-[13.5px] text-muted">flotila raises the memory when an instance runs out of it, and fits memory and CPU to the use at most once a day, within these bounds. A smaller size that fails is undone. Each change is a deploy; a service with volumes is only raised, after it ran out of memory.</p>
+    <div class="mt-4"><AutoSizeFields bind:v={bounds} id="rs-auto" error={autoErr} /></div>
+    <div class="mt-5 flex flex-wrap justify-end gap-2">
+      {#if auto.auto_size}<button type="button" class="btn-ghost mr-auto" disabled={busy} onclick={() => saveAuto(false)}>Turn off</button>{/if}
+      <button type="button" class="btn-ghost" onclick={() => (autoOpen = false)}>Cancel</button>
+      <button type="button" class="btn-primary" disabled={busy || !!autoErr} onclick={() => saveAuto(true)}>{busy ? 'Saving…' : auto.auto_size ? 'Save' : 'Turn on'}</button>
     </div>
   {/if}
 </Modal>

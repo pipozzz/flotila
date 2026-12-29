@@ -25,6 +25,7 @@
   import AppMetrics from '../components/AppMetrics.svelte'
   import Verification from '../components/Verification.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
+  import { autoSizeText } from '../lib/autosize.js'
   import SLOCard from '../components/SLOCard.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
@@ -688,6 +689,7 @@
                     {:else}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB</span>{/if}
                   {/if}
                   {#if s.gpu}<span class="chip" title="GPUs per instance">{s.gpu.count}× {s.gpu.vendor ? `${s.gpu.vendor} ` : ''}GPU{s.gpu.model ? ` · ${s.gpu.model}` : ''}</span>{/if}
+                  {#if s.auto_size}<span class="chip" title="flotila sets the size within these bounds (Metrics → Right-sizing)">size {autoSizeText(s.auto_size)}</span>{/if}
                   {#if s.disk_mb}<span class="chip" title="Ephemeral disk per instance">disk {s.disk_mb} MB</span>{/if}
                   {#if hardeningLabel(s.container)}<span class="chip" title="Hardening: {hardeningSummary(s.container)}"><Icon name="shield" class="size-3" />{hardeningLabel(s.container)}</span>{/if}
                   {#if containerSummary(s.container)}<span class="chip" title="Container options: {containerSummary(s.container)}"><Icon name="box" class="size-3" />{containerSummary(s.container).split(' · ').slice(0, 2).join(' · ')}</span>{/if}

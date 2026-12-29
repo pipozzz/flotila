@@ -81,6 +81,7 @@ Required:
 Optional:
 
 - `allow_ips` (List of String) IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed).
+- `auto_size` (Attributes) Let flotila set the service's memory and CPU within these bounds (docs: Right-sizing). cpu and memory_mb are the size to start with: a size flotila chose within the bounds is no difference, but another change to the app sends them again. (see [below for nested schema](#nestedatt--services--auto_size))
 - `autoscale` (Attributes) The Nomad Autoscaler keeps the instances between min and max; targets are per instance, the busiest wins. (see [below for nested schema](#nestedatt--services--autoscale))
 - `basic_auth` (Attributes List) HTTP basic auth at the edge. (see [below for nested schema](#nestedatt--services--basic_auth))
 - `cache` (Attributes) Response cache at the edge (docs: Edge, HTTP cache): GET and HEAD responses are kept as long as their Cache-Control allows, ttl when they say nothing, never with no-store, private or Set-Cookie; each deploy starts with an empty cache. Needs domains. (see [below for nested schema](#nestedatt--services--cache))
@@ -130,6 +131,17 @@ Optional:
 - `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window, and/or watch the app's alerts; too many failed rounds in a row, or an alert that fires, roll the app back to its previous config (docs: Deploy verification). A path needs port. (see [below for nested schema](#nestedatt--services--verify))
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))
 - `waf` (Attributes) Web application firewall at the edge: the OWASP Core Rule Set through Coraza (docs: Edge, Web application firewall). Needs domains and edge image 2.11-5 or later. (see [below for nested schema](#nestedatt--services--waf))
+
+<a id="nestedatt--services--auto_size"></a>
+### Nested Schema for `services.auto_size`
+
+Optional:
+
+- `max_cpu` (Number) Most CPU, MHz.
+- `max_memory_mb` (Number) Most memory, MB.
+- `min_cpu` (Number) Least CPU, MHz. Without CPU bounds the CPU stays.
+- `min_memory_mb` (Number) Least memory, MB. Without memory bounds the memory stays.
+
 
 <a id="nestedatt--services--autoscale"></a>
 ### Nested Schema for `services.autoscale`

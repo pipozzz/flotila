@@ -166,6 +166,7 @@ func main() {
 	go srv.Digests(ctx, time.Minute)
 	go srv.CostReports(ctx, 10*time.Minute)
 	go srv.IdleApps(ctx, 10*time.Minute)
+	go srv.AutoSizes(ctx, time.Minute)
 	go srv.ErrorTracking(ctx, 30*time.Second)
 	go srv.Shares(ctx, 10*time.Minute)
 	go srv.DomainExpiry(ctx, 10*time.Minute)

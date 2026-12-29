@@ -2055,6 +2055,7 @@ function appDetail(id) {
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
+        ...(s.id === 'blog--production--ghost' ? { auto_size: { min_memory_mb: 256, max_memory_mb: 2048 } } : {}),
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] }, waf: { mode: 'block', exclude: [920350] },
           headers: { set: { 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': "default-src 'self'; img-src * data:" }, remove: ['Server', 'X-Powered-By'], security: { include_subdomains: true } },
@@ -3112,7 +3113,8 @@ function rightsize(a, range) {
     const ps = sizeRec?.presets ?? defaultSizes
     const cur = ps.find((x) => x.cpu === cpu && x.memory_mb === mem && Math.max(mx, mem) <= Math.max(x.memory_max_mb || 0, x.memory_mb))
     const near = verdict === 'unknown' ? null : (ps.filter((x) => x.cpu >= c.suggested && x.memory_mb >= m.suggested).sort((x, y) => x.cpu + x.memory_mb - y.cpu - y.memory_mb)[0] ?? ps.at(-1))
-    return { app: a.id, service: sv.name, count: sv.count ?? 1, cpu: c, memory: m, oom_kills: oom, throttled: 0, hours, verdict, autoscaled: !!sv.autoscale || undefined, current_preset: cur?.name, preset: near?.name }
+    const auto = sv.auto_size && { auto_size: sv.auto_size, auto_state: { last: { at: new Date(Date.now() - 26 * 3600e3).toISOString(), kind: 'raised', from_cpu: cpu, from_memory_mb: Math.max(sv.auto_size.min_memory_mb || 128, Math.round(mem / 1.5)), cpu, memory_mb: mem, reason: 'ran out of memory' } } }
+    return { ...auto, app: a.id, service: sv.name, count: sv.count ?? 1, cpu: c, memory: m, oom_kills: oom, throttled: 0, hours, verdict, autoscaled: !!sv.autoscale || undefined, current_preset: cur?.name, preset: near?.name }
   })
   return out
 }

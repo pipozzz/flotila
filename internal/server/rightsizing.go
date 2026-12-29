@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 // Right-sizing (app.Rightsize): each service's reservation against what
@@ -35,6 +36,10 @@ type serviceSize struct {
 	Verdict   string       `json:"verdict"`
 	// Autoscaled: Count is the current count; the quota counts the max.
 	Autoscaled bool `json:"autoscaled,omitempty"`
+	// Auto: the service adjusts its size within these bounds; AutoState:
+	// its last change (autosize.go).
+	Auto      *app.AutoSize       `json:"auto_size,omitempty"`
+	AutoState *store.AutoSizeMark `json:"auto_state,omitempty"`
 	// CurrentPreset: the size preset the reservation matches ("" none);
 	// Preset: the nearest preset that holds the suggestion (#834).
 	CurrentPreset string `json:"current_preset,omitempty"`
@@ -102,6 +107,10 @@ func (s *Server) appSizes(ctx context.Context, prom string, a *app.App, rng time
 	}
 	out := []serviceSize{}
 	presets := s.sizePresetsFor(a.Project)
+	var auto *store.AutoSizeState
+	if slices.ContainsFunc(a.Services, func(sv app.Service) bool { return sv.AutoSize != nil }) {
+		auto, _ = s.store.GetAutoSize(a.ID)
+	}
 	for _, sv := range a.Services {
 		// As rendered: a record may leave the defaults out.
 		sv.CPU, sv.MemoryMB = cmp.Or(sv.CPU, app.DefaultCPU), cmp.Or(sv.MemoryMB, app.DefaultMemoryMB)
@@ -115,6 +124,9 @@ func (s *Server) appSizes(ctx context.Context, prom string, a *app.App, rng time
 		size := serviceSize{App: a.ID, Service: g, Count: sv.Count, CPU: c, Memory: m, OOMKills: u.OOMKills,
 			Throttled: u.Throttled, Hours: u.Hours, Verdict: app.Verdict(c, m), Autoscaled: sv.Autoscale != nil,
 			CurrentPreset: app.MatchPreset(presets, sv.CPU, sv.MemoryMB, sv.MemoryMaxMB)}
+		if size.Auto = sv.AutoSize; auto != nil && sv.AutoSize != nil {
+			size.AutoState = auto.Services[g]
+		}
 		if size.Verdict != app.SizeUnknown {
 			if p, ok := app.NearestPreset(presets, c.Suggested, m.Suggested); ok {
 				size.Preset = p.Name

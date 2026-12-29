@@ -74,6 +74,48 @@ batch job, or one that has not seen its peak traffic in the window,
 needs more than its last two weeks show. Use the 14-day window for
 services with weekly cycles.
 
+## Automatic sizes
+
+A service can adjust its size itself, within bounds you set: **Automatic…**
+next to it in the Right-sizing table, or *Adjust the size automatically*
+under Runtime in the app's form.
+
+```json
+{"services": {"web": {"auto_size": {"min_memory_mb": 128, "max_memory_mb": 1024,
+                                    "min_cpu": 100, "max_cpu": 1000}}}}
+```
+
+Leave out a pair to leave that resource alone. `cpu` and `memory_mb` are the
+current size and must be within the bounds.
+
+- **Out of memory**: within a minute or two the memory grows by half, up to
+  the bound.
+- **Otherwise at most once a day**: the size follows the suggestions above,
+  from the use since the last change (at most a week). It gets smaller only
+  with three days of metrics, and by at most half at a time.
+- **A smaller size that fails is undone**: when an instance runs out of
+  memory within a week, or the deploy does not turn healthy. flotila then
+  tries no smaller size for two weeks. A bigger size that does not deploy
+  (no node has room) is undone too.
+- **A service with volumes** is only raised, after it ran out of memory: it
+  runs as one instance, so each change is a short outage.
+
+Each change is a deploy by `autosize:<project>` in the app's deploy history,
+with an `app_resized` [event](/guide/events). Quotas and policies apply, and
+a change they refuse is shown in the table. A [freeze](/guide/freezes), a
+running deploy, a pause or a lockdown holds it. In a [protected
+environment](/guide/approvals) turning it on needs the approval; changes
+within the bounds then do not.
+
+It does not go together with `memory_max_mb` (for the memory) or with
+autoscaling on CPU or memory. Without the metrics history only running out
+of memory changes the size.
+
+In `flotila.yaml`, a [GitOps](/guide/gitops) file and a repository's own
+configuration, `cpu` and `memory_mb` are the size to start with: applying the
+file keeps a size flotila chose within the bounds. A `PUT` or `PATCH` that
+names a size sets it. Turn it off with `"auto_size": null`.
+
 ## API
 
 ```
@@ -95,6 +137,11 @@ failed). A service:
   "oom_kills": 0, "throttled": 0, "hours": 168, "verdict": "over"
 }
 ```
+
+A service with [automatic sizes](#automatic-sizes) also has `auto_size` (its
+bounds) and `auto_state`: `last` (`at`, `kind` raised, lowered or undone, the
+sizes before and after, `reason`, `hold`: no smaller size before) and `error`,
+why the last change was refused.
 
 `verdict` is `under` when either resource is too small, else `over` when
 either is too big, else `ok`, or `unknown`. Without the metrics history
