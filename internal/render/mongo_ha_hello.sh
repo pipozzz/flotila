@@ -3,6 +3,7 @@
 # base64 (server/mongoha.go reads the members from it). A plain connection:
 # mongosh would take a second of CPU and 100 MB each time, and this runs
 # every few seconds.
+# shellcheck disable=SC3025,SC2016 # run by bash; $db is a field's name
 exec 3<>/dev/tcp/127.0.0.1/27017 || exit 1
 printf '\x34\0\0\0\1\0\0\0\0\0\0\0\xdd\7\0\0\0\0\0\0\0\x1f\0\0\0\x10hello\0\1\0\0\0\2$db\0\6\0\0\0admin\0\0' >&3
 n=$(head -c4 <&3 | od -An -tu4) || exit 1
