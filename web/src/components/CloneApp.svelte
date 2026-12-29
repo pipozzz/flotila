@@ -8,6 +8,7 @@
   import { can, fleet, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { onOpen } from '../lib/follow.svelte.js'
 
   let { id, app, envKeys = [], open = $bindable(false) } = $props()
 
@@ -27,8 +28,7 @@
   const webServices = $derived((app?.services ?? []).filter((s) => s.port && !s.tcp_port && !s.udp_port))
   const same = $derived(project === app?.project && environment === app?.environment && (name || app?.name) === app?.name)
 
-  $effect(() => {
-    if (!open) return
+  onOpen(() => open, () => {
     project = app?.project ?? ''
     environment = (fleet.projects.find((p) => p.name === project)?.environments ?? []).find((e) => e !== app?.environment) ?? app?.environment ?? ''
     name = app?.name ?? ''

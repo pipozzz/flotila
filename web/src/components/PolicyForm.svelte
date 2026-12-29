@@ -7,6 +7,7 @@
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { onOpen } from '../lib/follow.svelte.js'
 
   // schedules: all visible schedules; users, channels: names ([] = type them).
   let { open = $bindable(false), policy = null, schedules = [], users = [], channels = [], onsaved = () => {} } = $props()
@@ -15,8 +16,7 @@
   let tried = $state(false)
   let saving = $state(false)
   const blankLevel = (first) => ({ delay_minutes: first ? 0 : 15, targets: [{ type: 'schedule', name: '' }] })
-  $effect(() => {
-    if (!open) return
+  onOpen(() => open, () => {
     const p = policy
     f = p
       ? { project: p.project, name: p.name, repeat: p.repeat ?? 0, levels: p.levels.map((l) => ({ delay_minutes: l.delay_minutes, targets: l.targets.map((t) => ({ ...t })) })) }

@@ -34,6 +34,7 @@
   import DeployFreezes from '../components/DeployFreezes.svelte'
   import EnvSchedules from '../components/EnvSchedules.svelte'
   import { untilText } from '../lib/freeze.js'
+  import { follow } from '../lib/follow.svelte.js'
   import Policies from '../components/Policies.svelte'
   import ImageSignatures from '../components/ImageSignatures.svelte'
   import AccessPolicy from '../components/AccessPolicy.svelte'
@@ -245,7 +246,7 @@
     const pe = pp.protected?.find((x) => x.environment === e)
     return [e, { on: !!pe, approvers: pe?.approvers ?? '', required: pe?.required || 1 }]
   }))
-  $effect(() => { if (p) { const v = protFrom(p); untrack(() => (prot = v)) } })
+  follow(() => p && protFrom(p), (v) => { if (v) prot = v })
   const protList = $derived(Object.entries(prot).filter(([, v]) => v.on).map(([environment, v]) => ({ environment, ...(v.approvers.trim() ? { approvers: v.approvers.trim() } : {}), ...(+v.required > 1 ? { required: +v.required } : {}) })))
   const protChanged = $derived(!!p && JSON.stringify(protList) !== JSON.stringify((p.protected ?? []).map((x) => ({ environment: x.environment, ...(x.approvers ? { approvers: x.approvers } : {}), ...(x.required > 1 ? { required: x.required } : {}) }))))
   async function saveProt(e) {

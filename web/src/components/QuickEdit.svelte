@@ -15,6 +15,7 @@
   import { sys } from '../lib/system.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { offerUndo } from '../lib/undo.js'
+  import { onOpen } from '../lib/follow.svelte.js'
 
   // edit: null (closed) or { what: 'size' | 'domains', service: <the record's> }.
   let { id, edit = $bindable(null), onchange = () => {} } = $props()
@@ -27,8 +28,7 @@
   let presets = $state({ presets: defaultPresets, currency: '' })
   const s = $derived(edit?.service)
 
-  $effect(() => {
-    if (!edit) return
+  onOpen(() => edit, () => {
     ;({ cpu = 0, memory_mb: mem = 0, memory_max_mb: limit = 0 } = edit.service)
     domains = [...(edit.service.domains ?? [])]
     err = ''; open = true

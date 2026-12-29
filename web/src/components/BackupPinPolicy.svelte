@@ -5,11 +5,12 @@
   import Icon from './Icon.svelte'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(backups, message); {} removes it
   let busy = $state(false)
   let max = $state(0)
-  $effect(() => { max = p.backups?.max_pinned ?? 10 })
+  follow(() => p.backups?.max_pinned ?? 10, (v) => { max = v })
   const changed = $derived(Number(max) !== (p.backups?.max_pinned ?? 10))
   async function submit(e) {
     e.preventDefault()

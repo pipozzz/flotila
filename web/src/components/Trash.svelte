@@ -12,6 +12,7 @@
   import { can, refresh } from '../lib/data.svelte.js'
   import { ago, dbNoun, isService } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(trash_days, message)
   const project = $derived(p.name)
@@ -23,7 +24,7 @@
   $effect(() => { project; load() })
 
   let days = $state(7)
-  $effect(() => { days = p.trash_days ?? 7 })
+  follow(() => p.trash_days ?? 7, (v) => { days = v })
   const changed = $derived(Number(days) !== (p.trash_days ?? 7))
   let saving = $state(false)
   async function saveDays(e) {

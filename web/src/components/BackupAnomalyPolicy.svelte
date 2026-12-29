@@ -7,12 +7,13 @@
   import HelpLink from './HelpLink.svelte'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(backups, message)
   let busy = $state(false)
   let off = $state(false), shrink = $state(50), slow = $state(3), failures = $state(3)
   const cur = $derived(p.backups?.anomaly ?? {})
-  $effect(() => { off = !!cur.off; shrink = cur.shrink_percent || 50; slow = cur.slow_factor || 3; failures = cur.failures || 3 })
+  follow(() => cur, () => { off = !!cur.off; shrink = cur.shrink_percent || 50; slow = cur.slow_factor || 3; failures = cur.failures || 3 })
   const changed = $derived(off !== !!cur.off || Number(shrink) !== (cur.shrink_percent || 50) || Number(slow) !== (cur.slow_factor || 3) || Number(failures) !== (cur.failures || 3))
   const admin = $derived(can.admin(p.name))
   async function submit(e) {

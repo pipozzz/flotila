@@ -14,6 +14,7 @@
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { plural } from '../lib/plural.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(secrets, message): the whole secrets policy
   const formats = ['', 'hex', 'HEX', 'alnum', 'digits', 'base64', 'base64url', 'uuid']
@@ -23,14 +24,11 @@
   let err = $state(null)
   const editable = $derived(can.admin(p.name))
   const envs = $derived(p.environments.filter((e) => !e.startsWith('pr-') && !e.startsWith('br-')))
-  $effect(() => {
-    rules = (p.secrets?.auto_rotate ?? []).map((r) => ({ patterns: [...(r.patterns ?? [])], every_days: r.every_days, environments: [...(r.environments ?? [])], format: r.format ?? '' }))
+  follow(() => p.secrets?.auto_rotate ?? [], (list) => {
+    rules = list.map((r) => ({ patterns: [...(r.patterns ?? [])], every_days: r.every_days, environments: [...(r.environments ?? [])], format: r.format ?? '' }))
   })
   const load = () => api.secretRotations(p.name).then((r) => { prev = r; err = null }).catch((x) => { err = x })
-  $effect(() => {
-    void p.secrets
-    load()
-  })
+  follow(() => [p.name, p.secrets], load)
   const patErr = (v) => (/^[A-Za-z0-9_*?]{1,64}$/.test(v) ? '' : 'letters, digits, _, * and ?')
   const fmtErr = (f) => !f || /^(hex|HEX|alnum|digits|base64|base64url|uuid)(:\d{1,4})?$/.test(f)
   const add = () => { rules = [...rules, { patterns: [], every_days: 30, environments: [], format: '' }] }

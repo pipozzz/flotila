@@ -8,6 +8,7 @@
   import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { weekdays, toLocalInput, fromLocalInput, browserZone } from '../lib/oncall.js'
+  import { onOpen } from '../lib/follow.svelte.js'
 
   // schedule: the one to edit (null = new); users: names to pick from
   // ([] = type them).
@@ -17,8 +18,7 @@
   let f = $state({ project: '', name: '', time_zone: '', layers: [] })
   let tried = $state(false)
   let saving = $state(false)
-  $effect(() => {
-    if (!open) return
+  onOpen(() => open, () => {
     const sc = schedule
     f = sc
       ? { project: sc.project, name: sc.name, time_zone: sc.time_zone ?? '', layers: (sc.layers ?? []).map((l) => ({
