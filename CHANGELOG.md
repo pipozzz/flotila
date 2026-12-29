@@ -13,6 +13,10 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-29
+
+A steadier home for databases.
+
 ### Breaking / action needed
 
 - **Databases and autoscaling.** New databases and volumes no longer go to
