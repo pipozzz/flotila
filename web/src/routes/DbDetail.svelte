@@ -61,7 +61,7 @@
   import DbConnect from '../components/DbConnect.svelte'
   import { connectKinds } from '../lib/connstrings.js'
 
-  let { id, tab, note = '' } = $props()
+  let { id, tab, note = '', move = '', member = 0 } = $props()
   const sum = $derived(fleet.dbs.find((d) => d.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
@@ -190,6 +190,8 @@
   // Connect (#797): connection strings for clients and frameworks.
   let connectOpen = $state(false)
   let moveOpen = $state(false)
+  let asked = '' // a link with ?move=<node> opens the dialog once
+  $effect(() => { if (move && canMove && asked !== move) { asked = move; moveOpen = true } })
   const canMove = $derived(can.admin(id) && ['postgres', 'mysql', 'mariadb', 'mongodb'].includes(detail?.addon?.kind) && (!detail.addon.move || detail.addon.move.status === 'stopped') && !upgrading && (!origin || origin.status === 'ready'))
   let tempKey = $state(0)
   const canConnect = $derived(can.deploy(id) && connectKinds.includes(sum?.kind ?? detail?.addon?.kind))
@@ -408,7 +410,7 @@
         </section>
         {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind)}<DbHealth {id} class="lg:col-span-2" />{/if}
         <VolumeSizes kind="addons" {id} class="lg:col-span-2" />
-        {#if detail?.addon && (canMove || detail.addon.move || detail.addon.moves)}<DbMove {id} db={detail.addon} node={sum?.node} {noun} bind:open={moveOpen} onchange={load} />{/if}
+        {#if detail?.addon && (canMove || detail.addon.move || detail.addon.moves)}<DbMove {id} db={detail.addon} node={sum?.node} {noun} to={move === '*' ? '' : move} server={member} bind:open={moveOpen} onchange={load} />{/if}
         {#if detail?.addon?.replicas}<Replicas {id} kind={detail.addon.kind} failover={detail.addon.failover} failovers={detail.addon.failovers ?? []} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">
