@@ -369,7 +369,11 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			d.Placement = old.Placement
 		}
 		if poolOf(old.Placement) != poolOf(d.Placement) {
-			httpErr(w, 422, errors.New("placement: the database's data lives on a node of its pool; the pool changes with a move (POST /api/addons/"+old.ID+"/move)"))
+			how := "create a new one there and restore a backup into it"
+			if slices.Contains(app.MoveKinds, old.Kind) {
+				how = "move it (POST /api/addons/" + old.ID + "/move)"
+			}
+			httpErr(w, 422, errors.New("placement: the pool cannot change in the settings, the data lives on a node of it: "+how))
 			return
 		}
 		// Omitted keeps them; removing one would break tables that use it.
