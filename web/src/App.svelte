@@ -545,7 +545,7 @@
         {:else if cur.name === 'dashboards'}
           {#key cur.project}<Dashboards project={cur.project} id={cur.id} />{/key}
         {:else if cur.name === 'project' && can.admin(cur.project)}
-          {#key cur.project}<Project project={cur.project} section={cur.section} card={cur.card} app={cur.app} />{/key}
+          {#key cur.project}<Project project={cur.project} section={cur.section} card={cur.card} app={cur.app} all={cur.all} />{/key}
         {:else if cur.name === 'account'}
           <Account />
         {:else if cur.name === 'inbox'}

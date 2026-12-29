@@ -244,6 +244,12 @@ links from elsewhere (an app's env groups, a license policy, an
 environment's schedule) land on the card. The command palette finds every
 section and card by name: type "Freezes", "Budget" or "Webhooks".
 
+A section shows the features the project uses. The others, such as freezes,
+image signatures or log drains, are listed under **More features** at its
+end, each with a line on what it does: click one to open it. A link to a
+card or the command palette opens it too, and `?all` at the end of a
+section's address shows every card.
+
 ## The Overview
 
 The headline counts what needs your attention: apps and databases that are

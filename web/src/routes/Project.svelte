@@ -6,7 +6,8 @@
   // env and secrets, deploy safety (approvals, freezes, policies...),
   // previews, cost and usage, notifications, integrations, danger zone.
   import EmptyState from '../components/EmptyState.svelte'
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import ConflictDialog from '../components/ConflictDialog.svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
   import SecretStores from '../components/SecretStores.svelte'
@@ -67,9 +68,9 @@
   import { toast } from '../lib/toast.svelte.js'
   import { useDraft } from '../lib/drafts.svelte.js'
   import DraftBanner from '../components/DraftBanner.svelte'
-  import { settingsSections, settingsSection, sectionOfCard } from '../lib/projectSettings.js'
+  import { settingsSections, settingsSection, sectionOfCard, holds } from '../lib/projectSettings.js'
 
-  let { project, section = '', card = '', app = '' } = $props()
+  let { project, section = '', card = '', app = '', all = false } = $props()
   // The section shown: the route's, the one holding the route's card, or
   // General (also for the old #/p/<project>/settings).
   const sec = $derived(settingsSections.find((x) => x.id === section) ?? sectionOfCard(card) ?? settingsSection(''))
@@ -78,10 +79,38 @@
   $effect(() => {
     const id = card
     if (!id || !p || !sec) return
+    untrack(() => open(id))
     const t = setTimeout(() => document.getElementById('ps-' + id)?.scrollIntoView({ block: 'start' }), 50)
     return () => clearTimeout(t)
   })
   const p = $derived(fleet.projects.find((x) => x.name === project))
+
+  // Cards of features the project does not use are left out and listed
+  // under "More features" (lib/projectSettings.js). A card once shown stays
+  // for the visit, so that removing the last item does not take it away.
+  const opened = new SvelteSet() // <project>/<card>
+  const loaded = new SvelteSet() // the same, asked the server
+  const open = (id) => opened.add(`${project}/${id}`)
+  $effect(() => {
+    if (!p) return
+    const pj = p, name = project
+    for (const c of sec.cards) {
+      const k = `${name}/${c.id}`
+      if (c.used && holds(c.used(pj))) untrack(() => opened.add(k))
+      else if (c.load && !untrack(() => loaded.has(k) || opened.has(k)))
+        // An error shows the card, which says what is wrong.
+        c.load(name).then(holds, () => true).then((on) => { if (on) opened.add(k); loaded.add(k) })
+    }
+  })
+  const shown = (id) => all || opened.has(`${project}/${id}`)
+  const more = $derived(sec.cards.filter((c) => c.add && !shown(c.id) && (!c.load || loaded.has(`${project}/${c.id}`))))
+  async function addCard(id) {
+    open(id)
+    await tick()
+    const el = document.getElementById('ps-' + id)
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView({ block: 'start' })
+  }
   const isPreview = (e) => /^pr-\d+$/.test(e) || e.startsWith('br-')
   const isBranchPreview = (e) => e.startsWith('br-')
   const count = (e) => (p?.apps?.[e] ?? 0) + (p?.addons?.[e] ?? 0)
@@ -414,22 +443,30 @@
         <div id="ps-service-map" class="scroll-mt-16">
           <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
         </div>
-        <div id="ps-schedules" class="scroll-mt-16">
+        {#if shown('schedules')}
+        <div id="ps-schedules" class="scroll-mt-16 outline-none" tabindex="-1">
           <EnvSchedules {project} environments={p.environments.filter((e) => !isPreview(e))} protectedEnvs={(p.protected ?? []).map((x) => x.environment)} bind:schedules={envScheds} />
         </div>
-        <div id="ps-pinned-backups" class="scroll-mt-16">
+        {/if}
+        {#if shown('pinned-backups')}
+        <div id="ps-pinned-backups" class="scroll-mt-16 outline-none" tabindex="-1">
           <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
         </div>
-        <div id="ps-backup-anomalies" class="scroll-mt-16">
+        {/if}
+        {#if shown('backup-anomalies')}
+        <div id="ps-backup-anomalies" class="scroll-mt-16 outline-none" tabindex="-1">
           <BackupAnomalyPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
         </div>
+        {/if}
       {:else if sec.id === 'domains'}
         <div id="ps-domains" class="scroll-mt-16">
           <ProjectDomains {project} />
         </div>
-        <div id="ps-certificates" class="scroll-mt-16">
+        {#if shown('certificates')}
+        <div id="ps-certificates" class="scroll-mt-16 outline-none" tabindex="-1">
           {#if can.admin(project)}<Certificates {project} />{/if}
         </div>
+        {/if}
       {:else if sec.id === 'env'}
         <div id="ps-env-groups" class="scroll-mt-16">
           <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
@@ -437,23 +474,30 @@
         <div id="ps-env-matrix" class="scroll-mt-16">
           <EnvMatrix {project} environments={p.environments.filter((e) => !isPreview(e))} {app} />
         </div>
-        <div id="ps-secret-stores" class="scroll-mt-16">
+        {#if shown('secret-stores')}
+        <div id="ps-secret-stores" class="scroll-mt-16 outline-none" tabindex="-1">
           <SecretStores {project} />
         </div>
+        {/if}
         <div id="ps-sealed" class="scroll-mt-16">
           <SealedValues {project} />
         </div>
-        <div id="ps-stale-secrets" class="scroll-mt-16">
+        {#if shown('stale-secrets')}
+        <div id="ps-stale-secrets" class="scroll-mt-16 outline-none" tabindex="-1">
           <StaleSecrets {p} save={(secrets, msg) => put({ secrets }, msg)} />
         </div>
-        <div id="ps-secret-rotation" class="scroll-mt-16">
+        {/if}
+        {#if shown('secret-rotation')}
+        <div id="ps-secret-rotation" class="scroll-mt-16 outline-none" tabindex="-1">
           <SecretRotation {p} save={(secrets, msg) => put({ secrets }, msg)} />
         </div>
+        {/if}
       {:else if sec.id === 'safety'}
         <div id="ps-security" class="scroll-mt-16">
           <ProjectSecurity {project} environments={p.environments.filter((e) => !isPreview(e))} />
         </div>
-        <div id="ps-approvals" class="scroll-mt-16">
+        {#if shown('approvals')}
+        <div id="ps-approvals" class="scroll-mt-16 outline-none" tabindex="-1">
           <form class="card mt-6 p-5" onsubmit={saveProt} novalidate aria-labelledby="h-prot">
             <div class="flex items-start gap-4">
               <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="check" class="size-5" /></span>
@@ -484,28 +528,41 @@
             <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={protBusy || !protChanged}>{protBusy ? 'Saving…' : 'Save approvals'}</button></div>
           </form>
         </div>
-        <div id="ps-freezes" class="scroll-mt-16">
+        {/if}
+        {#if shown('freezes')}
+        <div id="ps-freezes" class="scroll-mt-16 outline-none" tabindex="-1">
           <DeployFreezes {p} save={(freezes, msg) => put({ freezes }, msg)} />
         </div>
-        <div id="ps-policies" class="scroll-mt-16">
+        {/if}
+        {#if shown('policies')}
+        <div id="ps-policies" class="scroll-mt-16 outline-none" tabindex="-1">
           <Policies list={p.policies ?? []} envs={p.environments.filter((e) => !isPreview(e))} project={p.name} save={(policies, msg) => put({ policies }, msg)}
             intro="Rules every app and database save in this project must pass, on top of the global ones on the System page: allowed registries, tagged or pinned images, a minimum of instances, verified deploys, size limits, backups. A deny policy refuses a save that breaks it; a warn policy lets it through and says so. flotila plan lists what a change would break." />
         </div>
-        <div id="ps-signatures" class="scroll-mt-16">
+        {/if}
+        {#if shown('signatures')}
+        <div id="ps-signatures" class="scroll-mt-16 outline-none" tabindex="-1">
           <ImageSignatures {p} save={(signatures, msg) => put({ signatures }, msg)} />
         </div>
-        <div id="ps-pipeline" class="scroll-mt-16">
+        {/if}
+        {#if shown('pipeline')}
+        <div id="ps-pipeline" class="scroll-mt-16 outline-none" tabindex="-1">
           <ReleasePipeline {p} environments={p.environments.filter((e) => !isPreview(e))} save={(pipeline, msg) => put({ pipeline }, msg)} />
         </div>
-        <div id="ps-access" class="scroll-mt-16">
+        {/if}
+        {#if shown('access')}
+        <div id="ps-access" class="scroll-mt-16 outline-none" tabindex="-1">
           <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
         </div>
+        {/if}
         <div id="ps-access-review" class="scroll-mt-16">
           {#if can.admin(project)}<AccessReview {project} />{/if}
         </div>
-        <div id="ps-terminal" class="scroll-mt-16">
+        {#if shown('terminal')}
+        <div id="ps-terminal" class="scroll-mt-16 outline-none" tabindex="-1">
           <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
         </div>
+        {/if}
       {:else if sec.id === 'previews'}
         <div id="ps-previews" class="scroll-mt-16">
           <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv" {@attach pvDraft.track}>
@@ -659,28 +716,42 @@
           <ProjectDORA {project} />
         </div>
       {:else if sec.id === 'notify'}
-        <div id="ps-digest" class="scroll-mt-16">
+        {#if shown('digest')}
+        <div id="ps-digest" class="scroll-mt-16 outline-none" tabindex="-1">
           <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
         </div>
-        <div id="ps-webhooks" class="scroll-mt-16">
+        {/if}
+        {#if shown('webhooks')}
+        <div id="ps-webhooks" class="scroll-mt-16 outline-none" tabindex="-1">
           <Webhooks {project} />
         </div>
-        <div id="ps-badges" class="scroll-mt-16">
+        {/if}
+        {#if shown('badges')}
+        <div id="ps-badges" class="scroll-mt-16 outline-none" tabindex="-1">
           <Badges {project} />
         </div>
-        <div id="ps-shares" class="scroll-mt-16">
+        {/if}
+        {#if shown('shares')}
+        <div id="ps-shares" class="scroll-mt-16 outline-none" tabindex="-1">
           <ShareLinks {project} />
         </div>
+        {/if}
       {:else if sec.id === 'integrations'}
-        <div id="ps-ci" class="scroll-mt-16">
+        {#if shown('ci')}
+        <div id="ps-ci" class="scroll-mt-16 outline-none" tabindex="-1">
           <CITrust {project} />
         </div>
-        <div id="ps-log-drains" class="scroll-mt-16">
+        {/if}
+        {#if shown('log-drains')}
+        <div id="ps-log-drains" class="scroll-mt-16 outline-none" tabindex="-1">
           <LogDrains {project} environments={p.environments.filter((e) => !isPreview(e))} />
         </div>
-        <div id="ps-gitops" class="scroll-mt-16">
+        {/if}
+        {#if shown('gitops')}
+        <div id="ps-gitops" class="scroll-mt-16 outline-none" tabindex="-1">
           <GitOps {project} />
         </div>
+        {/if}
         <div id="ps-registry" class="scroll-mt-16">
           <ProjectRegistry {project} />
         </div>
@@ -700,6 +771,20 @@
             </div>
           </section>
         </div>
+      {/if}
+      {#if more.length}
+        <section class="mt-6 rounded-xl border border-dashed border-line p-5" aria-labelledby="h-more">
+          <h2 id="h-more" class="text-[14px] font-semibold">More features</h2>
+          <p class="mt-0.5 text-[12.5px] text-muted">Not set up in this project.</p>
+          <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+            {#each more as c (c.id)}
+              <li><button type="button" class="flex h-full w-full items-start gap-2.5 rounded-lg border border-line bg-surface px-3 py-2.5 text-left hover:bg-surface-2" onclick={() => addCard(c.id)}>
+                <Icon name="plus" class="mt-0.5 size-3.5 shrink-0 text-accent" />
+                <span class="min-w-0"><span class="block text-[13px] font-medium">{c.title}</span><span class="block text-[12.5px] text-muted">{c.add}</span></span>
+              </button></li>
+            {/each}
+          </ul>
+        </section>
       {/if}
     </div>
   </div>
