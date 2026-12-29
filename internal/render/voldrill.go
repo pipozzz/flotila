@@ -52,7 +52,7 @@ echo "flotila: drill passed"`, appID, svc, ServiceTag, DrillLine)
 // drill schedule. It reads only the backup repository's credentials.
 func VolumeDrillJob(a *app.App) *api.Job {
 	id := VolumeDrillJobID(a.ID)
-	job := api.NewBatchJob(id, id, "", 30)
+	job := api.NewBatchJob(id, id, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "drill", "flotila.app": a.ID}

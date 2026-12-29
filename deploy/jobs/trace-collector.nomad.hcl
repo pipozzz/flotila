@@ -19,6 +19,7 @@ variable "image" {
 }
 
 job "flotila-trace-collector" {
+  priority = 55 # above apps, below databases (render/priority.go)
   namespace   = "flotila-system"
   datacenters = ["*"]
   type        = "system"

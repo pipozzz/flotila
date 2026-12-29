@@ -91,6 +91,29 @@ the default pool. Existing databases stay where their data is: clone one
 to move it. A [`node_pools` policy](/guide/policies#node-pools) must allow
 the pool to the projects that create databases.
 
+### Databases come first
+
+A database can only run on the node its data is on; an app can run
+anywhere. When a database needs to start and its node is full (after a
+restart, say, when apps took its memory), Nomad stops as many app
+instances there as it needs and places them on other nodes. If no other
+node has room for them, they wait instead of the database.
+
+Apps with a volume, backups and flotila's own services never make room,
+and apps never take each other's. A **new** database on a full node pushes
+apps away too: the save's *Capacity* warning says when it does not fit.
+
+In our test a database that needed 1.8 GB on a full machine was running 16
+seconds later; one app instance moved, the others and a platform service
+stayed.
+
+This is Nomad's preemption for service jobs. The installer turns it on
+once; **Cluster** shows it as *databases first*. To turn it off:
+
+```sh
+nomad operator scheduler set-config -preempt-service-scheduler=false
+```
+
 ## API
 
 ```

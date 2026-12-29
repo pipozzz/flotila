@@ -201,6 +201,15 @@ EDGE_IMAGE=${EDGE_IMAGE:-ghcr.io/pipozzz/flotila-caddy:$(cat caddy/VERSION)}
 nomad job run -detach -var "caddy_image=$EDGE_IMAGE" jobs/edge.nomad.hcl
 nomad job run -detach -var "image=$FLOTILA_IMAGE" -var "domain=${FLOTILA_DOMAIN:-}" \
   -var "registry=${FLOTILA_REGISTRY:-}" -var "registry_insecure=${FLOTILA_REGISTRY_INSECURE:-false}" jobs/flotila.nomad.hcl
+# A database can only run where its data is: let Nomad move apps out of its
+# way. Set once, so turning it off by hand lasts.
+if ! nomad var get flotila/preemption >/dev/null 2>&1; then
+  if nomad operator scheduler set-config -preempt-service-scheduler=true >/dev/null; then
+    nomad var put flotila/preemption set=true >/dev/null
+  else
+    echo "install.sh: could not turn on preemption for service jobs; databases may wait for room (docs: /guide/placement#databases-come-first)" >&2
+  fi
+fi
 echo "flotila installed. Mark edge nodes with client meta flotila_edge=true."
 echo "Metrics in the UI, app autoscaling and alerts need \`telemetry { publish_allocation_metrics = true, publish_node_metrics = true, prometheus_metrics = true }\` on Nomad agents."
 echo "Sign in with the API token (FLOTILA_TOKEN), then add users under Users."

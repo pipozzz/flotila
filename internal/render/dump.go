@@ -105,7 +105,7 @@ func DumpJob(d *app.Database, dumpID, snapshot string, masked bool) (*api.Job, e
 		SetConfig("args", []string{fmt.Sprintf(`set -e; %s%sls -l /alloc/data; touch %s; sleep %d`, check, gz, DumpReady, DumpHoldSeconds)})
 	hold.Resources = &api.Resources{CPU: ptr(50), MemoryMB: ptr(32)}
 
-	job := api.NewBatchJob(id, id, "", 40)
+	job := api.NewBatchJob(id, id, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "dump", "flotila.app": d.ID, "flotila.dump": dumpID}

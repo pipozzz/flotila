@@ -60,7 +60,7 @@ DBPORT={{ .Port }}
 // has, and a new alloc first fetches the latest WAL snapshot.
 func WALJob(d *app.Database) *api.Job {
 	id := WALJobID(d.ID)
-	job := api.NewServiceJob(id, id, "", 40)
+	job := api.NewServiceJob(id, id, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "wal", "flotila.app": d.ID}

@@ -61,7 +61,7 @@ func RepoCheckScript(repo string, percent int) string {
 // RepoCheckJob renders the periodic check of a repository.
 func RepoCheckJob(repo, schedule string, percent int) *api.Job {
 	id := RepoCheckJobID(repo)
-	job := api.NewBatchJob(id, id, "", 30)
+	job := api.NewBatchJob(id, id, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "repocheck", "flotila.repo": repo, "flotila.read_data_percent": fmt.Sprint(percent)}

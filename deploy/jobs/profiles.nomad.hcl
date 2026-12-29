@@ -42,6 +42,7 @@ variable "max_disk_mb" {
 }
 
 job "flotila-profiles" {
+  priority = 55 # above apps, below databases (render/priority.go)
   namespace   = "flotila-system"
   datacenters = ["*"]
   meta = { flotila = "profiles" }

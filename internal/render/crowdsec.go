@@ -40,7 +40,7 @@ func stickyDisk(mb int) *api.EphemeralDisk {
 // ephemeral disk, the bouncer key and the machine password from its
 // variable (BOUNCER_KEY_edge, AGENT_PASSWORD, optional ENROLL_KEY).
 func CrowdSecLAPI(o CrowdSecOpts) *api.Job {
-	job := api.NewServiceJob(CrowdSecLAPIJob, CrowdSecLAPIJob, "", 70)
+	job := api.NewServiceJob(CrowdSecLAPIJob, CrowdSecLAPIJob, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "crowdsec"}
@@ -72,7 +72,7 @@ func CrowdSecLAPI(o CrowdSecOpts) *api.Job {
 // flotila-docker (group agent-docker-volume) or, on nodes without it, a
 // bind mount (group agent).
 func CrowdSecAgent(o CrowdSecOpts) *api.Job {
-	job := api.NewSystemJob(CrowdSecAgentJob, CrowdSecAgentJob, "", 70)
+	job := api.NewSystemJob(CrowdSecAgentJob, CrowdSecAgentJob, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "crowdsec"}

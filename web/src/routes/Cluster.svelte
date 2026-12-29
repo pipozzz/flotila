@@ -163,6 +163,7 @@
         {#if c.scheduler}
           <p class="mt-1 text-[12px] text-faint" title={c.scheduler.hint ? `Turn it on: ${c.scheduler.hint}` : 'Services may burst above their reserved memory (memory_max_mb)'}>
             Scheduler {c.scheduler.algorithm || 'binpack'} · memory oversubscription <span class={c.scheduler.memory_oversubscription ? 'text-ok' : 'text-muted'}>{c.scheduler.memory_oversubscription ? 'on' : 'off'}</span>
+            · <span title={c.scheduler.preemption ? 'A database without room on its node takes the room of apps, which move to other nodes' : 'Databases wait for room on their node. Turn it on: nomad operator scheduler set-config -preempt-service-scheduler=true'}>databases first <span class={c.scheduler.preemption ? 'text-ok' : 'text-muted'}>{c.scheduler.preemption ? 'on' : 'off'}</span></span>
           </p>
         {/if}
       </div>
