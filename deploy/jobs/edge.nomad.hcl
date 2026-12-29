@@ -239,6 +239,12 @@ job "flotila-edge" {
       template {
         destination = "local/Caddyfile"
         change_mode = "script"
+        # Nomad's default waits 5 s for more changes: that long an instance
+        # that is gone keeps getting requests and a waking app none.
+        wait {
+          min = "2s"
+          max = "10s"
+        }
         change_script {
           command       = "/usr/bin/caddy"
           args          = ["reload", "--config", "/local/Caddyfile", "--adapter", "caddyfile"]

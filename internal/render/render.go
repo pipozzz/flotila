@@ -61,6 +61,9 @@ var (
 	CheckInterval  = 10 * time.Second
 )
 
+// WakeCheckInterval is the check interval of a service that sleeps.
+const WakeCheckInterval = 2 * time.Second
+
 func ptr[T any](v T) *T { return &v }
 
 // literal escapes a string of a task's driver config, which Nomad reads as
@@ -278,6 +281,15 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 		if sv.Check != nil {
 			checks = []api.ServiceCheck{healthCheck(&sv)}
+		}
+		if sv.SleepAfter != "" && (sv.Check == nil || sv.Check.Interval == "") {
+			// A visitor waits for the first check when it wakes. Not where
+			// failed checks restart it: that counts them.
+			for i := range checks {
+				if checks[i].CheckRestart == nil {
+					checks[i].Interval = WakeCheckInterval
+				}
+			}
 		}
 		meta := edgeMeta(&sv)
 		var canaryTags []string

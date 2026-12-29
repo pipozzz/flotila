@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,8 +65,45 @@ func (s *Server) failoverOnce(ctx context.Context, now time.Time) {
 	}
 }
 
+// failoverCause is why the database has to leave its primary's node n, ""
+// when it does not: the node has been down for after seconds, or it is
+// drained (planned: a maintenance window, a drain by hand, a group that
+// scales in), which stops the primary for as long as the drain holds.
+// Nomad forgets the drain's strategy once everything has moved; LastDrain
+// and the ineligible node stay.
+func failoverCause(n *api.Node, stopped bool, after int, now time.Time) (reason string, planned bool) {
+	if nodeDown(n.Status) {
+		down := time.Unix(n.StatusUpdatedAt, 0)
+		if now.Sub(down) < time.Duration(after)*time.Second {
+			return "", false
+		}
+		return fmt.Sprintf("node %s down since %s", n.Name, down.UTC().Format(time.RFC3339)), false
+	}
+	if n.LastDrain == nil || n.SchedulingEligibility == api.NodeSchedulingEligible {
+		return "", false
+	}
+	if n.DrainStrategy != nil || n.LastDrain.Status == api.DrainStatusComplete && stopped {
+		return fmt.Sprintf("node %s is drained", n.Name), true
+	}
+	return "", false
+}
+
+// keptUp: member m replicated from the primary with little lag when that
+// was last measured, shortly before the drain began or after it. The
+// primary of a drained node is stopped cleanly and sends a replica that
+// follows it the rest; one that did not follow must not take over from a
+// primary that has all the data and comes back.
+func keptUp(h *store.DBHealth, m int, drain time.Time) bool {
+	if h == nil || h.Measured.Before(drain.Add(-3*time.Minute)) {
+		return false
+	}
+	return slices.ContainsFunc(h.Replicas, func(r store.ReplicaLag) bool {
+		return r.Member == m && r.Streaming && r.Error == "" && r.Seconds <= 30
+	})
+}
+
 // failoverDB promotes a replica of d if its primary's node has been down
-// for the database's failover time.
+// for the database's failover time, or at once when the node is drained.
 func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time) {
 	allocs, _, err := s.nomad.Jobs().Allocations(d.ID, false, nil)
 	if err != nil {
@@ -98,9 +136,15 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 	if pn == nil {
 		return
 	}
-	down := time.Unix(pn.StatusUpdatedAt, 0)
-	if !nodeDown(pn.Status) || now.Sub(down) < time.Duration(d.Failover.AfterSeconds)*time.Second {
+	reason, planned := failoverCause(pn, primary.ClientStatus == "complete" || primary.DesiredStatus == "stop", d.Failover.AfterSeconds, now)
+	if reason == "" {
 		return
+	}
+	var health *store.DBHealth
+	if planned {
+		if health, err = s.store.GetDBHealth(d.ID); err != nil {
+			return
+		}
 	}
 	// The replicas that run on live nodes, and how much each received.
 	var cands []failoverCandidate
@@ -109,7 +153,11 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 		if m < 0 || m == d.Primary || a.ClientStatus != "running" || a.DesiredStatus != "run" {
 			continue
 		}
-		if n := node(a.NodeID); n == nil || n.Status != api.NodeStatusReady {
+		n := node(a.NodeID)
+		if n == nil || n.Status != api.NodeStatusReady {
+			continue
+		}
+		if planned && (n.SchedulingEligibility != api.NodeSchedulingEligible || !keptUp(health, m, pn.LastDrain.StartedAt)) {
 			continue
 		}
 		al, _, err := s.nomad.Allocations().Info(a.ID, nil)
@@ -124,12 +172,14 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 		}
 	}
 	to, ok := pickFailover(cands)
+	if !ok && planned {
+		return // the primary comes back with its node, with all its data
+	}
 	if !ok {
 		slog.Warn("failover: the primary's node is down and no replica can take over", "db", d.ID, "node", pn.Name)
 		return
 	}
 	from := d.Primary
-	reason := fmt.Sprintf("node %s down since %s", pn.Name, down.UTC().Format(time.RFC3339))
 	d.Failovers = append(d.Failovers, app.DBFailoverRecord{Time: now, From: from, To: to, Reason: reason})
 	if len(d.Failovers) > app.MaxFailoverRecords {
 		d.Failovers = d.Failovers[len(d.Failovers)-app.MaxFailoverRecords:]

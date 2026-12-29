@@ -13,6 +13,29 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-29
+
+Databases stay up during node maintenance, and sleeping apps wake faster.
+
+### Breaking / action needed
+
+- Nothing for clusters upgraded from the Cluster page. Otherwise update the
+  edge on the Components page to get the faster routing changes.
+
+### Added
+
+- **Node maintenance and drains** no longer take down a Postgres, MySQL or
+  MariaDB add-on with replicas and `failover`: a replica on another node that
+  kept up is promoted as soon as the primary's node is drained. Before, the
+  database was away for the whole window.
+
+### Changed
+
+- A sleeping app that starts quickly answers in about half the time: its
+  health is checked every 2 s (unless `health.interval` is set) from its next
+  deploy on.
+- The edge applies changes of instances after 2 s instead of 5 s.
+
 ## [0.76.0] - 2026-12-29
 
 Automatic failover for MySQL and MariaDB.
@@ -24,9 +47,9 @@ Automatic failover for MySQL and MariaDB.
   replica on the database page. Replicas copied by earlier releases may lack
   the users of apps with their own database user (see Fixed).
 
-- **Sleeping apps** (`sleep_after`): update the edge on the Components page.
-  Until then every app that falls asleep or wakes restarts Caddy on each
-  edge node.
+- **Sleeping apps** (`sleep_after`): an upgrade from the Cluster page also
+  updates the edge; otherwise update it on the Components page. Until then
+  every app that falls asleep or wakes restarts Caddy on each edge node.
 
 ### Added
 

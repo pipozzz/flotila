@@ -4888,7 +4888,10 @@ save or deploy.
   primary has stopped before another member is promoted. The control plane
   only reads the node status and writes `PRIMARY`, the same as a manual
   promote, under a lease. The candidate is the replica with the highest
-  received LSN. A Nomad agent that dies while Docker keeps Postgres running
+  received LSN. A drained node counts as gone at once (its primary cannot
+  move and stops), but then the old primary has all the data and returns, so
+  only a replica that followed it in the last health measurement is promoted.
+  A Nomad agent that dies while Docker keeps Postgres running
   is not fenced; its Consul check (a TTL kept by Nomad) fails and links
   move, which covers new connections only. Members on a single node are allowed (with a warning), so
   the integration test and small clusters work.

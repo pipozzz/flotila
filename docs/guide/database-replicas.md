@@ -109,6 +109,12 @@ PUT /api/addons/shop--production--main
 - **When.** After the primary's node has been down for `after_seconds`
   (30-3600, default 60). A crashed Postgres or a restarted allocation is
   not a failover: Nomad restarts it on the same node.
+- **A drained node.** [Maintenance](/guide/cluster#scheduled-maintenance)
+  or a drain stops the primary for as long as it lasts, so a replica on
+  another node is promoted at once, without waiting `after_seconds`: the
+  database is away for seconds. Only a replica that kept up when it was last
+  measured (each minute) qualifies; otherwise the primary stays the primary
+  and returns with its node.
 - **Which replica.** Of the replicas running on live nodes, the one that
   received the most (WAL; MySQL and MariaDB: transactions). It promotes itself as after a manual promote.
 - **Fencing.** Every member's allocation has
