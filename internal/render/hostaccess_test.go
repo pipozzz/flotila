@@ -294,6 +294,9 @@ func TestRenderedJobsNoHostAccess(t *testing.T) {
 		if slices.Contains(app.ReplicaKinds, kind) {
 			d.Replicas = 1
 		}
+		if kind == "mongodb" {
+			d.Replicas, d.MemberPort = 2, 11000
+		}
 		if kind == "postgres" {
 			d.Backup.PITR = true
 		}

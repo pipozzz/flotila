@@ -275,14 +275,25 @@ func (s *Server) dbPortAddress(name, group, label string) string {
 			continue
 		}
 		al, _, err := s.nomad.Allocations().Info(stub.ID, store.Stale)
-		if err != nil || al.AllocatedResources == nil {
+		if err != nil {
 			continue
 		}
-		for _, n := range al.AllocatedResources.Shared.Networks {
-			for _, p := range n.DynamicPorts {
-				if p.Label == label {
-					return fmt.Sprintf("%s:%d", n.IP, p.Value)
-				}
+		if a := allocPort(al, label); a != "" {
+			return a
+		}
+	}
+	return ""
+}
+
+// allocPort is ip:port of an allocation's port label.
+func allocPort(al *api.Allocation, label string) string {
+	if al.AllocatedResources == nil {
+		return ""
+	}
+	for _, n := range al.AllocatedResources.Shared.Networks {
+		for _, p := range append(slices.Clone(n.DynamicPorts), n.ReservedPorts...) {
+			if p.Label == label {
+				return fmt.Sprintf("%s:%d", n.IP, p.Value)
 			}
 		}
 	}
@@ -310,6 +321,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	d.Primary = 0   // set by a promote only
 	d.Failovers = nil
 	d.Updating = nil // set by a minor update only
+	d.MemberPort = 0 // assigned below
 	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
@@ -318,6 +330,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Origin, d.Primary, d.Failovers, d.Upgrade, d.Updating = old.Origin, old.Primary, old.Failovers, old.Upgrade, old.Updating
+		d.MemberPort = old.MemberPort
 		if d.Version != "" && d.Version != old.Version {
 			if m, err := s.store.GetDBUpdate(old.ID); err == nil && m.Running != nil && m.Running.Status != "waiting" {
 				httpErr(w, 409, fmt.Errorf("a minor update to %s is %s; the version changes when it is done", m.Running.To, m.Running.Status))
@@ -469,6 +482,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("apps link through the pooler: %s", strings.Join(apps, ", ")))
 			return
 		}
+	}
+	if err := s.assignMemberPort(&d); err != nil {
+		httpErr(w, 502, err)
+		return
 	}
 	d.Expect = expect
 	if err := s.store.PutDB(&d); err != nil {

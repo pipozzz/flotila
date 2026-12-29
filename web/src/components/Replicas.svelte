@@ -14,9 +14,10 @@
   // failover: the database's automatic failover settings (null: manual);
   // failovers: the latest automatic promotes, newest last. kind: postgres
   // streams WAL (lag in bytes and seconds); mysql and mariadb replicate
-  // transactions (lag in seconds).
+  // transactions (lag in seconds); mongodb elects its primary by itself.
   let { id, kind = 'postgres', failover = null, failovers = [], onchange = () => {} } = $props()
   const pg = $derived(kind === 'postgres')
+  const mongo = $derived(kind === 'mongodb')
   const flowing = $derived(pg ? 'streaming' : 'replicating')
   let m = $state(null)
   let error = $state('')
@@ -60,7 +61,7 @@
       <HelpLink class="ml-1" key="db.replicas" />
     </div>
     <span class="text-[12.5px] text-muted">Links follow the primary; a link with <span class="mono">replica</span> reads from a {flowing} replica. Backups are taken from a replica.</span>
-    <span class="inline-flex items-center gap-1.5 text-[12.5px] {failover ? 'text-ok' : 'text-muted'}"><Icon name={failover ? 'check' : 'shield'} class="size-3.5" />{failover ? `Automatic failover after ${failover.after_seconds} s with the primary's node down` : 'Manual failover: promote a replica when the primary is lost'}</span>
+    <span class="inline-flex items-center gap-1.5 text-[12.5px] {failover || mongo ? 'text-ok' : 'text-muted'}"><Icon name={failover || mongo ? 'check' : 'shield'} class="size-3.5" />{mongo ? 'The members elect a new primary by themselves; two of the three must run' : failover ? `Automatic failover after ${failover.after_seconds} s with the primary's node down` : 'Manual failover: promote a replica when the primary is lost'}</span>
   </div>
   {#if failovers.length}
     <ul class="border-b border-line px-5 py-2 text-[12.5px]" aria-label="Automatic failovers">
@@ -99,11 +100,13 @@
 </section>
 
 <Modal bind:open title={pick?.what === 'promote' ? `Make member ${pick?.member} the primary?` : `Copy member ${pick?.member}'s data again?`}>
-  {#if pick?.what === 'promote'}
+  {#if pick?.what === 'promote' && mongo}
+    <p>The current primary steps down once this member has its last writes, and apps reconnect within seconds. Nothing is copied again and no write is lost.</p>
+  {:else if pick?.what === 'promote'}
     <p>Apps reconnect to it within seconds. The current primary, if it runs, hands over its last {pg ? 'WAL' : 'transactions'} first, then restarts as a replica and copies the data from the new primary.</p>
     <p class="mt-2">If the current primary is down, writes it made after this member's last received {pg ? 'WAL' : 'transaction'} are lost (the lag above), and its data is replaced when its node comes back.</p>
   {:else}
-    <p>The replica drops its data and copies the whole database from the primary again. Use it when the replica stopped {flowing} (it fell too far behind{pg ? '' : ', or the primary no longer has the binary logs it needs'}).</p>
+    <p>The replica drops its data and copies the whole database from the primary again. Use it when the replica stopped {flowing} (it fell too far behind{pg ? '' : mongo ? ', or the primary no longer has the operations it needs' : ', or the primary no longer has the binary logs it needs'}).</p>
   {/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>

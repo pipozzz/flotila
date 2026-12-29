@@ -224,12 +224,15 @@
   if (editing) loadDB()
 
   // Kinds with replicas, and the versions they need (as the API checks).
-  const replicaKind = $derived(['postgres', 'mysql', 'mariadb'].includes(kind))
+  const replicaKind = $derived(['postgres', 'mysql', 'mariadb', 'mongodb'].includes(kind))
+  // MongoDB: always three servers, which elect a primary by themselves.
+  const mongoSet = $derived(kind === 'mongodb')
   function replicaVersionError(kind, tag) {
     const v = (tag.match(/^[0-9.]*/)[0] || '0').split('.').map((n) => +n || 0)
     if (kind === 'postgres' && v[0] < 13) return 'Replicas need a tag starting with the Postgres major, 13 or newer.'
     if (kind === 'mysql' && (v[0] < 8 || (v[0] === 8 && v[1] === 0 && v.length > 2 && v[2] < 26))) return 'Replicas need a tag starting with the MySQL version, 8.0.26 or newer.'
     if (kind === 'mariadb' && (v[0] < 10 || (v[0] === 10 && v.length > 1 && v[1] < 5))) return 'Replicas need a tag starting with the MariaDB version, 10.5 or newer.'
+    if (kind === 'mongodb' && v[0] < 5) return 'Replicas need a tag starting with the MongoDB version, 5.0 or newer.'
     return ''
   }
   const errors = $derived.by(() => {
@@ -274,7 +277,7 @@
     if (kind === 'postgres' && ext) b.extensions = [ext]
     if (kind === 'postgres') b.pg_extensions = pgExt.filter((e) => !['vector', 'postgis', 'timescaledb'].includes(e) || e === ext)
     if (replicaKind && replicas) b.replicas = replicas
-    if (replicaKind && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
+    if (replicaKind && !mongoSet && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (insightKinds.includes(kind)) b.insights = insights
     if (kind === 'mongodb' && slowms.trim()) b.profile = { slowms: +slowms }
     if (paramKinds.includes(kind)) b.params = paramsBody()
@@ -384,8 +387,8 @@
     it('ext', 'Extension image', 'More settings · Extensions', 'd-ext', 'pgvector postgis timescaledb vector', 'extensions', pg)
     it('pgext', 'Extensions in the database', 'More settings · Extensions', 'd-pgext', 'pg_trgm uuid citext hstore pgcrypto create extension', 'extensions', pg)
     it('ha', 'High availability', 'High availability', 'd-ha', 'ha replica standby cluster failover')
-    it('rep', 'Replicas', 'High availability', 'd-rep', 'replica standby read-only ha', '', replicaKind && replicas > 0)
-    it('fo', 'Automatic failover', 'High availability', 'd-failover', 'failover promote ha', '', replicaKind && replicas > 0)
+    it('rep', 'Replicas', 'High availability', 'd-rep', 'replica standby read-only ha', '', replicaKind && !mongoSet && replicas > 0)
+    it('fo', 'Automatic failover', 'High availability', 'd-failover', 'failover promote ha', '', replicaKind && !mongoSet && replicas > 0)
     it('pooler', 'Connection pooler', 'More settings · Connection pooler', 'd-pool-on', 'pgbouncer pool connections', 'pooler', pg)
     const c = 'More settings · Configuration and insights'
     it('maxmem', 'maxmemory', c, 'd-maxmem', 'memory limit eviction', 'config', redisLike(kind))
@@ -406,7 +409,7 @@
   // Highly available = a replica that takes over by itself.
   function setHA(v) {
     if (v === 'one') replicas = 0
-    else if (!replicas) { replicas = 1; failoverOn = true }
+    else if (!replicas) { replicas = mongoSet ? 2 : 1; failoverOn = !mongoSet }
   }
   const pickSetting = (x) => { if (x.grp) dbOpen[x.grp] = true }
 
@@ -488,10 +491,14 @@
       <div id="d-ha" tabindex="-1" class="mt-4">
         <Choice label="High availability" bind:value={() => (replicas > 0 ? 'ha' : 'one'), setHA} options={[
           { value: 'one', icon: 'server', title: 'One server', sub: 'The database is down until its machine is back.' },
-          { value: 'ha', icon: 'layers', title: 'Highly available', sub: 'Copies on other machines; one takes over by itself.' },
+          { value: 'ha', icon: 'layers', title: 'Highly available', sub: mongoSet ? 'Three servers on three machines (a replica set); another takes over by itself.' : 'Copies on other machines; one takes over by itself.' },
         ]} />
       </div>
-      {#if replicas > 0}
+      {#if replicas > 0 && mongoSet}
+        <p class="mt-4 max-w-xl text-[12.5px] text-muted">When the primary's machine fails, the other two elect a new one in about ten seconds. Two of the three must run. Each takes the memory and CPU above, on its own volume, so the cluster needs three machines with room for it.</p>
+        <p class="mt-2 max-w-xl text-[12.5px] text-muted">Transactions and change streams work too, as they need a replica set.</p>
+        {#if replicas0 === 0 && editing}<p class="mt-2 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database once; the others then copy its data.</p>{/if}
+      {:else if replicas > 0}
         <div class="mt-5 grid gap-5 sm:grid-cols-2">
           <Field label="Replicas" id="d-rep" error={err('replicas')} hint="Each takes the memory and CPU above, on its own volume.">
             <Stepper id="d-rep" bind:value={replicas} min={1} max={2} />
@@ -514,7 +521,7 @@
         {#if replicas0 === 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
       {:else if err('replicas')}<p class="mt-2 text-[12px] text-bad" role="alert">{err('replicas')}</p>{/if}
     {:else}
-      <p id="d-ha" tabindex="-1" class="mt-1 max-w-xl text-[13px] text-muted">{dbKind[kind].label} runs on one server here: when its machine fails, it is down until the machine is back{noBackup ? '' : ', or until you restore a backup into a new one'}. Replicas with automatic failover are there for Postgres, MySQL and MariaDB.</p>
+      <p id="d-ha" tabindex="-1" class="mt-1 max-w-xl text-[13px] text-muted">{dbKind[kind].label} runs on one server here: when its machine fails, it is down until the machine is back{noBackup ? '' : ', or until you restore a backup into a new one'}. Replicas that take over are there for Postgres, MySQL, MariaDB and MongoDB.</p>
     {/if}
   </section>
 

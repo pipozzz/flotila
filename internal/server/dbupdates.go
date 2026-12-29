@@ -470,6 +470,13 @@ func (s *Server) updateStep(d *app.Database, run *store.UpdateRun, now time.Time
 			return false
 		}
 		if run.Status == "replicas" {
+			if why := s.mongoNotReady(d); why != "" {
+				if now.After(run.StepStarted.Add(updateStepLimit)) {
+					return fail(why)
+				}
+				run.Reason = "waiting: " + why
+				return false
+			}
 			return s.updateApply(d.ID, run, now, fail)
 		}
 		return finish("succeeded", "")
@@ -485,8 +492,8 @@ func (s *Server) updateApply(id string, run *store.UpdateRun, now time.Time, fai
 		run.Reason = "reading the database: " + err.Error()
 		return false
 	}
-	if run.Status != "replicas" && d.HA() && len(d.ReplicaMembers()) > 0 {
-		d.Updating = &app.DBMemberUpdate{Version: run.To, Members: d.ReplicaMembers()}
+	if next := nextUpdateMembers(d, run); len(next) > 0 {
+		d.Updating = &app.DBMemberUpdate{Version: run.To, Members: next}
 		run.Status = "replicas"
 	} else {
 		d.Version, d.Updating = run.To, nil
@@ -499,6 +506,28 @@ func (s *Server) updateApply(id string, run *store.UpdateRun, now time.Time, fai
 	run.JobVersion, run.StepStarted, run.Reason = v, now, ""
 	slog.Info("db update: "+run.Status, "db", id, "to", run.To, "job_version", v)
 	return false
+}
+
+// nextUpdateMembers are the members that run the new tag after the next
+// step, none when only the primary is left: all replicas at once, but
+// MongoDB's one by one (two of three down leave no primary).
+func nextUpdateMembers(d *app.Database, run *store.UpdateRun) []int {
+	if !d.HA() || d.Kind != "mongodb" && run.Status == "replicas" {
+		return nil
+	}
+	if d.Kind != "mongodb" {
+		return d.ReplicaMembers()
+	}
+	var done []int
+	if run.Status == "replicas" && d.Updating != nil {
+		done = d.Updating.Members
+	}
+	for _, m := range d.ReplicaMembers() {
+		if !slices.Contains(done, m) {
+			return append(slices.Clone(done), m)
+		}
+	}
+	return nil
 }
 
 // updateRevert puts the update's old tag back into the record and the job.

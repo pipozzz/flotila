@@ -1496,7 +1496,9 @@ function putDB(id, b) {
   }
   // Taken off the list: left installed (never dropped on a save).
   for (const e of prev?.pg_extensions ?? []) if (b.pg_extensions && !b.pg_extensions.includes(e) && pgContrib.includes(e)) (pgExtLeft[id] ??= []).includes(e) || pgExtLeft[id].push(e)
-  if (b.replicas && !['postgres', 'mysql', 'mariadb'].includes(b.kind)) fail(422, 'replicas: only for postgres, mysql, mariadb')
+  if (b.replicas && !['postgres', 'mysql', 'mariadb', 'mongodb'].includes(b.kind)) fail(422, 'replicas: only for postgres, mysql, mariadb, mongodb')
+  if (b.kind === 'mongodb' && b.replicas && b.replicas !== 2) fail(422, 'replicas: MongoDB needs 2 (three servers): it takes a majority to elect a primary, and one of two servers is none')
+  if (b.kind === 'mongodb' && b.failover) fail(422, 'failover: not for mongodb: with replicas its servers elect a new primary by themselves')
   if (b.failover && !b.replicas) fail(422, 'failover: needs replicas (postgres, mysql, mariadb with replicas >= 1)')
   if (b.pooler && b.kind !== 'postgres') fail(422, 'pooler: only for postgres')
   if (prev?.pooler && !b.pooler) {

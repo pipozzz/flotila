@@ -178,3 +178,48 @@ func TestHAMemberImages(t *testing.T) {
 		}
 	}
 }
+
+func TestMongoSetJob(t *testing.T) {
+	d := &app.Database{ID: "shop--production--docs", Project: "shop", Environment: "production", Name: "docs", Kind: "mongodb",
+		Replicas: 2, MemberPort: 11003, Profile: &app.MongoProfile{SlowMS: 100}}
+	d.Defaults()
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	j := DBJob(d)
+	if len(j.TaskGroups) != 3 {
+		t.Fatalf("groups: %d", len(j.TaskGroups))
+	}
+	for i, tg := range j.TaskGroups {
+		n := tg.Networks[0]
+		if len(n.DynamicPorts) != 0 || len(n.ReservedPorts) != 1 || n.ReservedPorts[0].Value != 11003+i || n.ReservedPorts[0].To != 27017 {
+			t.Errorf("member %d ports: %+v", i, n)
+		}
+		args := tg.Tasks[0].Config["args"].([]string)
+		if !strings.Contains(args[0], "--replSet") || args[1] != "flotila" || args[2] != "--profile=1" {
+			t.Errorf("member %d args: %q", i, args[1:])
+		}
+		if c := tg.Services[0].Checks[1]; !strings.Contains(c.Args[1], `^primary|`) || strings.Contains(c.Args[1], "role.env") {
+			t.Errorf("member %d primary check: %s", i, c.Args[1])
+		}
+	}
+	// Back to one server: still a set, on the same port.
+	d.Replicas = 0
+	j = DBJob(d)
+	if len(j.TaskGroups) != 1 || j.TaskGroups[0].Networks[0].ReservedPorts[0].Value != 11003 {
+		t.Errorf("one server: %+v", j.TaskGroups[0].Networks[0])
+	}
+	d.Replicas = 1
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "MongoDB needs 2") {
+		t.Errorf("one replica: %v", err)
+	}
+	d.Replicas, d.Failover = 2, &app.DBFailover{AfterSeconds: 60}
+	if err := d.Validate(); err == nil {
+		t.Error("failover accepted")
+	}
+	// One that never had replicas keeps its job.
+	d.Replicas, d.Failover, d.MemberPort = 0, nil, 0
+	if tg := DBJob(d).TaskGroups[0]; len(tg.Networks[0].DynamicPorts) != 1 || tg.Tasks[0].Config["entrypoint"] != nil {
+		t.Errorf("single server changed: %+v", tg.Networks[0])
+	}
+}

@@ -36,6 +36,9 @@ func DBJob(d *app.Database) *api.Job {
 		}
 	} else {
 		job.TaskGroups = []*api.TaskGroup{dbGroup(d, "db", d.VolumeName())}
+		if d.MongoSet() {
+			mongoMember(d, job.TaskGroups[0], 0)
+		}
 	}
 	if d.Kind == "postgres" && d.Pooler != nil {
 		job.TaskGroups = append(job.TaskGroups, poolerGroup(d))
@@ -564,7 +567,13 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 			pw = fmt.Sprintf(`(slice %s 24)`, pw)
 		}
 	default:
-		url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, k.URLQuery, pw)
+		query := k.URLQuery
+		if l.Kind == "mongodb" && l.Replica {
+			// Drivers find the whole set from any member and then read
+			// from the primary, unless told otherwise.
+			query += "&readPreference=secondaryPreferred"
+		}
+		url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, query, pw)
 	}
 	parts = map[string]string{
 		"host":     `.Address`,
