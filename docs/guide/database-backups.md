@@ -517,7 +517,10 @@ A failed check raises the `backup_check_failed` [alert](/guide/notifications#ale
 (resolved by the next check that succeeds) and fails the `backups`
 [health check](/guide/cluster#health-checks). The runs are kept in
 flotila's own variables (`flotila/backup-checks/<repo>`). A check waits
-(`--retry-lock 30m`) while a backup's forget holds the repository's lock.
+(`--retry-lock 30m`) while a backup's forget holds the repository's lock. Every job
+that reads or writes the repository waits for the others in the same way
+and first removes locks left by a run that was killed with its machine
+(those not refreshed for 30 minutes).
 
 ### Rotating a repository's key
 

@@ -152,5 +152,7 @@ func RepoTestScript(init bool) string {
 func RepoTestJob(req string, init bool) *api.Job {
 	job, tg := oneShot(RepoTestJobID, map[string]string{"flotila": "repotest", "flotila.repo": RepoPrimary, "flotila.req": req, "flotila.init": fmt.Sprint(init)})
 	tg.Tasks = []*api.Task{resticTask("restic", RepoTestScript(init), repoCreds)}
+	// A wrong address must fail at once: no unlock first.
+	tg.Tasks[0].SetConfig("args", batchScript("set -e; "+RepoTestScript(init)))
 	return job
 }

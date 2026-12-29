@@ -54,7 +54,7 @@ func VolumeBackupJob(a *app.App, locs []VolumeLoc) *api.Job {
 		tags := fmt.Sprintf(`--tag %s --tag %s%s`, a.ID, ServiceTag, svc)
 		// Groups run at the same time: the first run's init may race
 		// (retried), prunes wait for each other's lock.
-		script := fmt.Sprintf(`set -e; restic cat config >/dev/null 2>&1 || restic init || restic cat config >/dev/null; `+
+		script := fmt.Sprintf(`set -e; `+ResticLocks+`restic cat config >/dev/null 2>&1 || restic init || restic cat config >/dev/null; `+
 			StatsBackup(`--host flotila %[1]s --tag "`+NodeTag+`$NODE" /data/%[2]s`)+
 			`restic forget --retry-lock 10m --host flotila %[1]s --keep-daily %[3]d `+KeepPinned+` --prune`, tags, svc, b.KeepDaily)
 		t := api.NewTask("restic", "docker").
@@ -117,7 +117,7 @@ func VolumeRestoreJob(a *app.App, restoreID, snapshot, svc string, locs []Volume
 		`restic cat snapshot ` + snapshot + ` >/dev/null; ` + // fails without the repository or snapshot
 		strings.Join(steps, "; ") + `; echo 'flotila: restore finished'`
 	t := resticTask("restore", "", repoCreds+optVar(id))
-	t.SetConfig("args", batchScript("set -e; "+script))
+	t.SetConfig("args", batchScript("set -e; "+ResticLocks+script))
 	if len(binds) > 0 {
 		t.SetConfig("volumes", binds)
 	}
