@@ -3,8 +3,10 @@ package render
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
@@ -221,5 +223,40 @@ func TestMongoSetJob(t *testing.T) {
 	d.Replicas, d.Failover, d.MemberPort = 0, nil, 0
 	if tg := DBJob(d).TaskGroups[0]; len(tg.Networks[0].DynamicPorts) != 1 || tg.Tasks[0].Config["entrypoint"] != nil {
 		t.Errorf("single server changed: %+v", tg.Networks[0])
+	}
+}
+
+// A replica set's URL names every member; a single server's only that one.
+func TestMongoLinkHosts(t *testing.T) {
+	a := &app.App{ID: "shop--production--web", Databases: []app.DBLink{{DB: "shop--production--docs", Name: "docs", Kind: "mongodb", Env: "MONGODB_URL"}}}
+	type inst struct {
+		Address string
+		Port    int
+	}
+	type v struct{ Value string }
+	for want, services := range map[string]map[string][]inst{
+		"a:1,b:2,c:3": {"shop--production--docs--ro|any": {{"a", 1}, {"b", 2}, {"c", 3}}}, // no primary right now
+		"a:9":         {"shop--production--docs": {{"a", 9}}},
+		"":            {},
+	} {
+		tpl, err := template.New("").Funcs(template.FuncMap{
+			"nomadVar": func(string) map[string]v { return map[string]v{"shop--production--docs": {"pw"}} },
+			"service":  func(n string) []inst { return services[n] },
+			"toJSON":   func(s string) string { return strconv.Quote(s) },
+		}).Parse(*linkTemplate(a, "p").EmbeddedTmpl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := tpl.Execute(&b, nil); err != nil {
+			t.Fatal(err)
+		}
+		line := ""
+		if want != "" {
+			line = `MONGODB_URL="mongodb://app:pw@` + want + `/docs?authSource=admin"`
+		}
+		if got := strings.TrimSpace(b.String()); got != line {
+			t.Errorf("got %q, want %q", got, line)
+		}
 	}
 }

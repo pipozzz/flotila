@@ -224,8 +224,9 @@ data of a new member is copied by itself. What differs:
   (`w: "majority"`), so a write the app got an answer to survives the loss
   of one machine. With two machines lost the last server only answers
   reads (`readPreference`), until one of them is back.
-- **Links.** The URL names the primary, and drivers find the other members
-  from it. A link with `"replica": true` adds
+- **Links.** The URL names all three servers and drivers find the primary
+  themselves, so a new primary does not restart the app. (A link's *parts*,
+  such as the host alone, follow the primary and do.) A link with `"replica": true` adds
   `readPreference=secondaryPreferred`. Transactions and change streams work.
 - **Fixed ports.** The members listen on three ports of 11000-11999 (host
   ports on the private network), since their addresses are part of the

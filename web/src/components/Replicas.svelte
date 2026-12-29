@@ -60,7 +60,7 @@
       <h2 id="h-rep" class="inline text-[14px] font-semibold">Replicas</h2>
       <HelpLink class="ml-1" key="db.replicas" />
     </div>
-    <span class="text-[12.5px] text-muted">Links follow the primary; a link with <span class="mono">replica</span> reads from a {flowing} replica. Backups are taken from a replica.</span>
+    <span class="text-[12.5px] text-muted">{#if mongo}Links name all members, so apps find the primary themselves; a link with <span class="mono">replica</span> reads from a replica.{:else}Links follow the primary; a link with <span class="mono">replica</span> reads from a {flowing} replica.{/if} Backups are taken from a replica.</span>
     <span class="inline-flex items-center gap-1.5 text-[12.5px] {failover || mongo ? 'text-ok' : 'text-muted'}"><Icon name={failover || mongo ? 'check' : 'shield'} class="size-3.5" />{mongo ? 'The members elect a new primary by themselves; two of the three must run' : failover ? `Automatic failover after ${failover.after_seconds} s with the primary's node down` : 'Manual failover: promote a replica when the primary is lost'}</span>
   </div>
   {#if failovers.length}

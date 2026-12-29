@@ -567,13 +567,14 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 			pw = fmt.Sprintf(`(slice %s 24)`, pw)
 		}
 	default:
-		query := k.URLQuery
-		if l.Kind == "mongodb" && l.Replica {
-			// Drivers find the whole set from any member and then read
-			// from the primary, unless told otherwise.
-			query += "&readPreference=secondaryPreferred"
+		url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, k.URLQuery, pw)
+		if l.Kind == "mongodb" { // after mongoHosts
+			query := k.URLQuery
+			if l.Replica {
+				query += "&readPreference=secondaryPreferred"
+			}
+			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s/%s%s" %s $h`, k.Scheme, dbUser, dbName, query, pw)
 		}
-		url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, query, pw)
 	}
 	parts = map[string]string{
 		"host":     `.Address`,
@@ -593,6 +594,14 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 	return url, parts
 }
 
+// mongoHosts sets $h to the hosts of a MongoDB link's URL: every member of
+// a replica set, passing or not, so the URL stays the same when another one
+// becomes the primary (drivers find it themselves); else the one server.
+func mongoHosts(l app.DBLink) string {
+	return fmt.Sprintf(`{{ $h := "" }}{{ range service "%s|any" }}{{ if $h }}{{ $h = printf "%%s,%%s:%%d" $h .Address .Port }}{{ else }}{{ $h = printf "%%s:%%d" .Address .Port }}{{ end }}{{ end }}`+
+		`{{ if not $h }}{{ range service %q }}{{ $h = printf "%%s:%%d" .Address .Port }}{{ end }}{{ end }}`, app.ReplicaService(l.DB), l.DB)
+}
+
 // linkTemplate renders each linked database's URL from its current Consul
 // address and the password in LinkPath. A moved/restarted database changes
 // the address, so instances restart (spread over a splay window).
@@ -607,6 +616,10 @@ func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, path)
 	for _, l := range links {
 		url, parts := linkExprs(a, l)
+		if l.Kind == "mongodb" && l.Env != "" {
+			fmt.Fprintf(&b, "%s{{ if $h }}%s={{ %s | toJSON }}\n{{ end }}", mongoHosts(l), l.Env, url)
+			l.Env = ""
+		}
 		fmt.Fprintf(&b, "{{ range service %q }}", linkService(l))
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)

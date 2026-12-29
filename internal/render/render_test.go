@@ -228,7 +228,7 @@ func TestMongoDB(t *testing.T) {
 		t.Fatalf("load %q", load)
 	}
 	a := &app.App{ID: "shop--prod--web", Databases: []app.DBLink{{DB: d.ID, Name: "docs", Kind: "mongodb", Env: "MONGODB_URL"}}}
-	if tmpl := *linkTemplate(a, "p").EmbeddedTmpl; !strings.Contains(tmpl, `mongodb://app:%s@%s:%d/docs?authSource=admin`) {
+	if tmpl := *linkTemplate(a, "p").EmbeddedTmpl; !strings.Contains(tmpl, `mongodb://app:%s@%s/docs?authSource=admin`) {
 		t.Fatalf("link %s", tmpl)
 	}
 }
