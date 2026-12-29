@@ -78,6 +78,8 @@ test('unmasked text holds it, quoted for its language', () => {
   // mongosh asks for the password: never in its arguments.
   assert.equal(by('mongodb').cli, `mongosh 'mongodb://app@10.0.0.12:25432/shop?authSource=admin' -p`)
   assert.match(by('mongodb').prisma, /replica set/)
+  // Through the tunnel: only that server, not the set's other members.
+  assert.match(url(connection('mongodb', pg, { local: true })), /@127\.0\.0\.1:27017\/shop\?authSource=admin&directConnection=true$/)
 })
 
 test('JDBC values escaped for .properties', () => {

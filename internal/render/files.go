@@ -52,6 +52,10 @@ func addFiles(a *app.App, sv *app.Service, task *api.Task) {
 					continue
 				}
 				url, parts := linkExprs(a, ref.Link)
+				if ref.Link.Kind == "mongodb" && ref.Part == "" {
+					fmt.Fprintf(&b, `%s{{ if $h }}{{ %s }}{{ end }}{{ index $s %d }}`, mongoHosts(ref.Link), url, i+1)
+					continue
+				}
 				expr := url
 				if ref.Part != "" {
 					expr = parts[ref.Part]

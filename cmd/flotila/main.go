@@ -145,6 +145,7 @@ func main() {
 	go srv.LogDrainSync(ctx, time.Minute)
 	go srv.Canary(ctx, 10*time.Second)
 	go srv.DBFailover(ctx, 10*time.Second)
+	go srv.MongoSets(ctx, 10*time.Second)
 	go srv.Rotations(ctx, 30*time.Second)
 	go srv.DBMaintenance(ctx, 30*time.Second)
 	go srv.DBHealth(ctx, 30*time.Second)

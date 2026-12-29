@@ -13,6 +13,28 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-29
+
+Highly available MongoDB.
+
+### Breaking / action needed
+
+- Nothing. MongoDB add-ons without replicas are not touched.
+
+### Added
+
+- **MongoDB replica sets** (#968): `"replicas": 2`, or *Highly available* in
+  the form, runs a MongoDB add-on as three servers on three nodes that elect
+  a new primary by themselves when a machine is lost. An existing database
+  becomes one with a single restart. Transactions and change streams work
+  there too. See
+  [MongoDB replica sets](https://flotila.dev/guide/database-replicas#mongodb-replica-sets).
+
+### Changed
+
+- The Connect dialog's MongoDB URLs for `flotila proxy` have
+  `directConnection=true`, which a replica set needs through a tunnel.
+
 ### Fixed
 
 - **Backups after a killed run.** A backup stopped together with its machine

@@ -191,6 +191,12 @@ func (s *Store) TakeFailoverLease(owner string, now, until time.Time) (bool, err
 	return s.takeLease("flotila/dbfailover/lease", owner, now, until)
 }
 
+// TakeMongoSetsLease is the lease of the loop that looks after MongoDB
+// replica sets.
+func (s *Store) TakeMongoSetsLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/mongosets/lease", owner, now, until)
+}
+
 // TakeSleepLease is the lease of the loop that puts idle services to sleep.
 func (s *Store) TakeSleepLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease("flotila/sleep/lease", owner, now, until)

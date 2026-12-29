@@ -45,8 +45,8 @@ token scope `db`.
   [point-in-time recovery](/guide/database-replicas#point-in-time-recovery),
   and run [replicas](/guide/database-replicas#postgres-replicas) on other
   nodes with [automatic failover](/guide/database-replicas#automatic-failover)
-  (also MySQL and MariaDB:
-  [their replicas](/guide/database-replicas#mysql-and-mariadb-replicas)).
+  (also [MySQL and MariaDB](/guide/database-replicas#mysql-and-mariadb-replicas)
+  and [MongoDB](/guide/database-replicas#mongodb-replica-sets)).
 - **Version changes.** A major version change (`16` → `17`) needs a dump
   and restore, which a [major version upgrade](/guide/database-replicas#major-version-upgrades)
   does into a new database; minor ones are a new image tag, found and
@@ -187,7 +187,7 @@ Redis and Valkey: a tab per format, each with a copy button.
 | URL | `postgres://…`, `mysql://…`, `mongodb://…?authSource=admin`, `redis://…/0` |
 | Client | the `psql`, `mysql`, `mariadb`, `mongosh`, `redis-cli` or `valkey-cli` command; the password goes in `PGPASSWORD`, `MYSQL_PWD` or `REDISCLI_AUTH` (out of the process list, but in your shell history unless it skips lines starting with a space), mongosh asks for it |
 | JDBC | URL, user and password (postgres, MySQL, MariaDB) |
-| Prisma | `DATABASE_URL` for `.env` and the `datasource` block (not for Redis/Valkey; MongoDB writes need a replica set, which flotila does not run) |
+| Prisma | `DATABASE_URL` for `.env` and the `datasource` block (not for Redis/Valkey; MongoDB writes need a [replica set](/guide/database-replicas#mongodb-replica-sets)) |
 | SQLAlchemy / Django | an engine URL and `DATABASES` (PyMongo, redis-py for the others) |
 | Node | `pg`, `mysql2`, `mongodb` or `ioredis` |
 | Go | pgx, go-sql-driver/mysql, the mongo driver or go-redis |
@@ -259,6 +259,7 @@ This page used to hold everything about databases. The sections now live here:
 - [Postgres replicas](/guide/database-replicas#postgres-replicas)
 - [Automatic failover](/guide/database-replicas#automatic-failover)
 - [MySQL and MariaDB replicas](/guide/database-replicas#mysql-and-mariadb-replicas)
+- [MongoDB replica sets](/guide/database-replicas#mongodb-replica-sets)
 - [Connection pooler](/guide/database-replicas#connection-pooler)
 - [Point-in-time recovery](/guide/database-replicas#point-in-time-recovery)
 - [Major version upgrades](/guide/database-replicas#major-version-upgrades)

@@ -78,8 +78,9 @@ first write.
 - The default is `8.2`: `mongo:8.0` refuses to start on Linux kernels 6.19
   to 7.0.13 ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)),
   which newer distributions ship.
-- One instance, no replica set: transactions and change streams, which need
-  a replica set, are not available.
+- One server by default. Transactions and change streams need a replica
+  set: `"replicas": 2` makes it one, on three nodes
+  ([MongoDB replica sets](/guide/database-replicas#mongodb-replica-sets)).
 
 ## libSQL
 

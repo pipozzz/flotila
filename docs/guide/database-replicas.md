@@ -18,6 +18,7 @@ PUT /api/addons/shop--production--main
 | --- | --- |
 | [Postgres replicas](#postgres-replicas) | streaming replicas on other nodes, [promote](#promote) and [automatic failover](#automatic-failover) (MySQL and MariaDB too) |
 | [MySQL and MariaDB replicas](#mysql-and-mariadb-replicas) | the same with GTID replication |
+| [MongoDB replica sets](#mongodb-replica-sets) | three servers that elect a primary by themselves |
 | [Connection pooler](#connection-pooler) | PgBouncer in front of postgres for many short connections |
 | [Point-in-time recovery](#point-in-time-recovery) | a postgres database restored to any moment, not just the nightly dump |
 | [Major version upgrades](#major-version-upgrades) | `16` → `17`: a new database filled by a copy, checked, then switched |
@@ -25,7 +26,7 @@ PUT /api/addons/shop--production--main
 
 In the UI: **High availability** in the add-on's form, or *make it highly
 available* on its page. *Highly available* is one replica with automatic
-failover.
+failover; for MongoDB, three servers.
 
 Replication lag is measured and alerted on by
 [database health](/guide/notifications#database-health).
@@ -196,6 +197,57 @@ What differs:
   that stopped applying them (an error in the replication) is not: resync
   it.
 - **No pooler**: `pooler` is Postgres only.
+
+## MongoDB replica sets
+
+A `mongodb` add-on (5.0 or newer) with `"replicas": 2` runs as a MongoDB
+replica set: three servers, each on its own volume on another node.
+
+```
+PUT /api/addons/shop--production--docs
+{"kind": "mongodb", "memory_mb": 1024, "replicas": 2,
+ "backup": {"schedule": "0 3 * * *"}}
+```
+
+It works like the others where it can: the
+members are on the database page with **Promote** and **Resync**, and the
+data of a new member is copied by itself. What differs:
+
+- **Always three servers.** Electing a primary takes a majority. With two
+  servers the loss of either would leave none, so `replicas` is 2 or 0.
+- **MongoDB elects the primary**, not flotila: about ten seconds after the
+  primary's machine is lost, at once when it is
+  [drained](/guide/cluster#scheduled-maintenance). There is no `failover`
+  setting. A new primary is recorded in `failovers` and sent as
+  `db_failover`. In our test a drain stopped writes for under a second. A
+  machine that vanished stopped them for 27 seconds: MongoDB elected a new
+  primary after 11, and the driver took the rest to give up on the dead
+  connection.
+- **Writes** wait for a majority of the servers by default
+  (`w: "majority"`), so a write the app got an answer to survives the loss
+  of one machine. With two machines lost the last server only answers
+  reads (`readPreference`), until one of them is back.
+- **Links.** The URL names all three servers and drivers find the primary
+  themselves, so a new primary does not restart the app. (A server that
+  leaves for maintenance, or a link's *parts* such as the host alone, do.)
+  A link with `"replica": true` adds
+  `readPreference=secondaryPreferred`. Transactions and change streams work.
+- **Fixed ports.** The members listen on three ports of 11000-11999 (host
+  ports on the private network), since their addresses are part of the
+  set's configuration.
+- **Promote** hands the primary's role over: the old one steps down once
+  the member has its last writes. Nothing is copied.
+- **From your machine** (`flotila proxy`) add `directConnection=true` to
+  the URL, as the Connect dialog does: the tunnel leads to one server.
+- **Changing the version or memory by hand** restarts all three at once
+  (about half a minute without writes). A
+  [minor update](#minor-version-updates) goes one server at a time.
+- **Health alerts** (`db_replication_lag` and the others) are for the SQL
+  engines; the lag of each member is on the database page.
+
+A single server becomes a replica set with one restart and keeps its data.
+Back at `"replicas": 0` (promote member 0 first, if another one is the
+primary) it stays a set of one: apps that use transactions keep working.
 
 ## Connection pooler
 

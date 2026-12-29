@@ -39,9 +39,13 @@ export function connection(kind, creds, { local = false, pool = false, password 
     host: local ? '127.0.0.1' : host,
     port: local ? (pool ? POOL_PORT : proxyPorts[kind] ?? 0) : port,
     database: c.database ?? '',
+    // The tunnel leads to one server: a driver must not go looking for the
+    // other members of a replica set.
+    direct: local && kind === 'mongodb',
   }
 }
 
+const mongoQuery = (c) => 'authSource=admin' + (c.direct ? '&directConnection=true' : '')
 const isRedis = (k) => k === 'redis' || k === 'valkey'
 const isMy = (k) => k === 'mysql' || k === 'mariadb'
 const enc = encodeURIComponent
@@ -64,7 +68,7 @@ export function url(c, { mask = false, scheme } = {}) {
     case 'mariadb':
       return `${scheme ?? 'mysql'}://${enc(c.user)}:${p}@${hostport(c)}/${enc(c.database)}`
     case 'mongodb':
-      return `${scheme ?? 'mongodb'}://${enc(c.user)}:${p}@${hostport(c)}/${enc(c.database)}?authSource=admin`
+      return `${scheme ?? 'mongodb'}://${enc(c.user)}:${p}@${hostport(c)}/${enc(c.database)}?${mongoQuery(c)}`
     case 'redis':
     case 'valkey':
       return `${scheme ?? 'redis'}://${enc(c.user || 'default')}:${p}@${hostport(c)}/0`
@@ -88,7 +92,7 @@ function cli(c, mask) {
     case 'valkey':
       return `REDISCLI_AUTH=${p} ${c.kind === 'valkey' ? 'valkey-cli' : 'redis-cli'} -h ${c.host} -p ${c.port} --user ${sq(c.user || 'default')}`
     case 'mongodb':
-      return `mongosh ${sq(`mongodb://${enc(c.user)}@${hostport(c)}/${enc(c.database)}?authSource=admin`)} -p`
+      return `mongosh ${sq(`mongodb://${enc(c.user)}@${hostport(c)}/${enc(c.database)}?${mongoQuery(c)}`)} -p`
   }
   return ''
 }
@@ -110,7 +114,7 @@ function jdbc(c, mask) {
 function prisma(c, mask) {
   const provider = c.kind === 'postgres' ? 'postgresql' : c.kind === 'mongodb' ? 'mongodb' : 'mysql'
   return [
-    ...(c.kind === 'mongodb' ? ['# Prisma needs a MongoDB replica set for writes; this database is a single server.'] : []),
+    ...(c.kind === 'mongodb' ? ['# Prisma writes only to a MongoDB replica set: a highly available database.'] : []),
     '# .env',
     `DATABASE_URL="${url(c, { mask, scheme: c.kind === 'postgres' ? 'postgresql' : undefined })}"`,
     '',

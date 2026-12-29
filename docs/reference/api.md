@@ -2487,7 +2487,8 @@ PUT    /api/addons/{id}           If-Match: 412 when the database changed since 
                                  "pg_extensions_note"), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":
                                  "0 5 * * 0","check":"<optional>"}} (restore drills),
-                                 "replicas":1 (0-2 replicas: Postgres 13+ streaming,
+                                 "replicas":1 (0-2 replicas; mongodb 5.0+ 0 or 2,
+                                 a replica set without "failover": Postgres 13+ streaming,
                                  MySQL 8.0.26+ and MariaDB 10.5+ GTID replication; 422
                                  when it would remove the primary member, 409 while apps
                                  link to the replicas and it goes to 0) → {"addon","eval_id",

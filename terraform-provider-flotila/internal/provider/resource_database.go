@@ -215,7 +215,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attrs["pg_extensions"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Postgres: extensions created in the database with CREATE EXTENSION IF NOT EXISTS, from the allow list btree_gin, btree_gist, citext, fuzzystrmatch, hstore, intarray, ltree, pg_stat_statements, pg_trgm, pgcrypto, tablefunc, unaccent, uuid-ossp (plus the image's extension: vector, postgis or timescaledb). Removing one leaves it installed; the project's admin drops it in the UI or with DELETE /api/addons/{id}/extensions/{name}."}
 	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
-		Description: "Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/addons/{id}/promote."}
+		Description: "Postgres, MySQL, MariaDB, MongoDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication, MongoDB 5.0+ a replica set that elects its primary, always 2), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/addons/{id}/promote."}
 	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Daily (or cron) restic backups.",
 		Attributes: map[string]schema.Attribute{
 			"schedule":   schema.StringAttribute{Required: true, Description: "Cron, e.g. \"0 3 * * *\"."},

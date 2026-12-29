@@ -226,8 +226,9 @@ type Database struct {
 	// Upgrade: the database was created by a major version upgrade of
 	// another one (set by the platform, never by a PUT).
 	Upgrade *DBUpgrade `json:"upgrade,omitempty"`
-	// Replicas (postgres, mysql, mariadb): standbys that replicate from
-	// the primary (Postgres streaming, MySQL/MariaDB GTID replication),
+	// Replicas (postgres, mysql, mariadb, mongodb): standbys that replicate
+	// from the primary (Postgres streaming, MySQL/MariaDB GTID replication,
+	// a MongoDB replica set, always with two),
 	// each on its own volume (another node when there is one). They serve
 	// the read-only endpoint (service <id>--ro) and the backups; one can
 	// be promoted.
@@ -235,6 +236,9 @@ type Database struct {
 	// Primary is the member that runs as the primary (0: the first, set by
 	// a promote, never by a PUT).
 	Primary int `json:"primary,omitempty"`
+	// MemberPort (mongodb with replicas): the first of the members' fixed
+	// ports (set by the platform, never by a PUT).
+	MemberPort int `json:"member_port,omitempty"`
 	// Pooler (postgres): PgBouncer in front of the primary (service
 	// <id>--pool), for links with "pooled".
 	Pooler *DBPooler `json:"pooler,omitempty"`
@@ -402,7 +406,23 @@ const PoolerPort = 6432
 const MaxReplicas = 2
 
 // ReplicaKinds are the kinds that can run replicas.
-var ReplicaKinds = []string{"postgres", "mysql", "mariadb"}
+var ReplicaKinds = []string{"postgres", "mysql", "mariadb", "mongodb"}
+
+// FailoverKinds are those whose primary flotila replaces (failover);
+// MongoDB's members elect one by themselves.
+var FailoverKinds = []string{"postgres", "mysql", "mariadb"}
+
+// Replica set members listen on fixed ports, so their addresses in the
+// set's configuration stay true after a restart: MemberPort for member 0,
+// the next ones for the others.
+const (
+	MemberPortMin = 11000
+	MemberPortMax = 11999
+)
+
+// MongoSet reports whether the MongoDB server runs as a replica set. One
+// that had replicas stays a set (of one).
+func (d *Database) MongoSet() bool { return d.Kind == "mongodb" && d.MemberPort > 0 }
 
 // HA reports whether the database runs replicas.
 func (d *Database) HA() bool { return d.Replicas > 0 && slices.Contains(ReplicaKinds, d.Kind) }
@@ -529,6 +549,10 @@ func (d *Database) replicaVersionErr() error {
 	case "mariadb":
 		if v[0] < 10 || v[0] == 10 && at(1) >= 0 && at(1) < 5 {
 			return fmt.Errorf("replicas: need a version tag starting with the MariaDB version, 10.5 or newer (got %q)", d.Version)
+		}
+	case "mongodb":
+		if v[0] < 5 { // acknowledges writes by a majority from 5 on
+			return fmt.Errorf("replicas: need a version tag starting with the MongoDB version, 5.0 or newer (got %q)", d.Version)
 		}
 	}
 	return nil
@@ -798,6 +822,8 @@ func (d *Database) Validate() error {
 			errs = append(errs, fmt.Errorf("replicas: only for %s", strings.Join(ReplicaKinds, ", ")))
 		} else if d.Replicas < 0 || d.Replicas > MaxReplicas {
 			errs = append(errs, fmt.Errorf("replicas: 0-%d", MaxReplicas))
+		} else if d.Kind == "mongodb" && d.Replicas != 2 {
+			errs = append(errs, errors.New("replicas: MongoDB needs 2 (three servers): it takes a majority to elect a primary, and one of two servers is none"))
 		} else if err := d.replicaVersionErr(); err != nil {
 			errs = append(errs, err)
 		}
@@ -810,8 +836,10 @@ func (d *Database) Validate() error {
 	errs = append(errs, d.validateUpdates()...)
 	errs = append(errs, d.validateParams()...)
 	if f := d.Failover; f != nil {
-		if !d.HA() {
-			errs = append(errs, fmt.Errorf("failover: needs replicas (%s with replicas >= 1)", strings.Join(ReplicaKinds, ", ")))
+		if d.Kind == "mongodb" {
+			errs = append(errs, errors.New("failover: not for mongodb: with replicas its servers elect a new primary by themselves"))
+		} else if !d.HA() {
+			errs = append(errs, fmt.Errorf("failover: needs replicas (%s with replicas >= 1)", strings.Join(FailoverKinds, ", ")))
 		}
 		if f.AfterSeconds < MinFailoverSeconds || f.AfterSeconds > 3600 {
 			errs = append(errs, fmt.Errorf("failover.after_seconds: %d-3600", MinFailoverSeconds))

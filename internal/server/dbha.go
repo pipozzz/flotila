@@ -67,7 +67,7 @@ func (s *Server) ensureDBVolumes(d *app.Database) (string, error) {
 // syncDBRole writes the primary's group into the database's variable (the
 // members read it) for a database with replicas.
 func (s *Server) syncDBRole(d *app.Database) error {
-	if !d.HA() {
+	if !d.HA() || d.Kind == "mongodb" { // MongoDB's members agree among themselves
 		return nil
 	}
 	return s.store.SetDBVars(d.ID, map[string]string{render.PrimaryKey: app.MemberGroup(d.Primary)})
@@ -150,7 +150,7 @@ func (s *Server) dbMembers(ctx context.Context, d *app.Database) []dbMember {
 		}
 		m := &out[i]
 		m.Alloc, m.Node, m.Status = stub.ID[:8], stub.NodeName, stub.ClientStatus
-		if stub.ClientStatus != "running" {
+		if stub.ClientStatus != "running" || d.Kind == "mongodb" {
 			continue
 		}
 		al, _, err := s.nomad.Allocations().Info(stub.ID, store.Stale)
@@ -179,6 +179,9 @@ func (s *Server) dbMembers(ctx context.Context, d *app.Database) []dbMember {
 		}
 		m.LagBytes, _ = strconv.ParseInt(f[2], 10, 64)
 		m.LagSeconds, _ = strconv.ParseFloat(f[3], 64)
+	}
+	if d.Kind == "mongodb" {
+		s.fillMongoMembers(ctx, d, out)
 	}
 	return out
 }
@@ -268,7 +271,11 @@ func (s *Server) promoteDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old := d.Primary
-	if err := s.setPrimary(d, n); err != nil {
+	set := s.setPrimary
+	if d.Kind == "mongodb" {
+		set = func(d *app.Database, n int) error { return s.promoteMongo(r.Context(), d, n) }
+	}
+	if err := set(d, n); err != nil {
 		httpErr(w, 502, err)
 		return
 	}
@@ -292,7 +299,12 @@ func (s *Server) resyncDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("member %d is the primary; only a replica can copy the data again", n))
 		return
 	}
-	if err := s.store.SetDBVars(d.ID, map[string]string{render.ResyncKey(app.MemberGroup(n)): strconv.FormatInt(time.Now().UnixNano(), 36)}); err != nil {
+	if d.Kind == "mongodb" {
+		if err := s.resyncMongo(r.Context(), d, n); err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+	} else if err := s.store.SetDBVars(d.ID, map[string]string{render.ResyncKey(app.MemberGroup(n)): strconv.FormatInt(time.Now().UnixNano(), 36)}); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

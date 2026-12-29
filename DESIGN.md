@@ -4919,6 +4919,20 @@ save or deploy.
   Postgres; the candidate is the replica with the most received
   transactions, counted from its GTID sets (`gtidCount`): replicas of one
   primary hold prefixes of one history, so comparing counts is enough.
+- **MongoDB replica sets** (`render/mongo_ha_*.sh`, `server/mongoha.go`)
+  keep the members, the services and the primary's name in the variable,
+  but the engine decides who is the primary: its election is majority-based
+  and keeps acknowledged writes, which an outside promote cannot promise.
+  So there are always three members, no `failover`, and flotila follows: a
+  loop under a lease asks each member for its `hello` (a raw message over
+  `/dev/tcp`, since mongosh costs a second of CPU) and records a new
+  primary. The same loop puts the set together, one member per
+  reconfiguration as MongoDB requires; it starts a set only when all three
+  say there is none, so a member with a new disk joins instead of starting
+  a set of its own. The members' addresses are in the set's configuration
+  and drivers use them, hence fixed host ports and not Nomad's dynamic ones,
+  which change with every allocation. The members' shared key is the
+  password's hash: a second secret would need a place and a rotation.
 - **Postgres connection pooler** (`pooler`, `render/pooler.go`): PgBouncer
   as the task group `pool` of the database's job, not a sidecar of a
   member: it has no volume, so it can run on any node and survives the

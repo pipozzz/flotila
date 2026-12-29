@@ -10,7 +10,8 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// Databases with replicas (postgres, mysql, mariadb). Every member is a task group with its own volume
+// Databases with replicas (postgres, mysql, mariadb; mongodb's at the end
+// of the file, which elects its primary itself). Every member is a task group with its own volume
 // and runs the same start script; which one is the primary is not in the
 // job but in the database's variable (PrimaryKey), so a promote changes no
 // job: the members' templates see the new value and their change script
@@ -81,19 +82,27 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 	if d.Kind != "postgres" {
 		primary, replica, roleScript = myRoleChecks(d.Kind)
 	}
+	primaryCheck := `p=$(sed -n 's/^PRIMARY=//p' /secrets/role.env); [ -n "$p" ] || p=db
+[ "$p" = "$NOMAD_GROUP_NAME" ] && ` + primary + ` || exit 2`
+	if d.Kind == "mongodb" {
+		primaryCheck, replica = mongoIs("primary")+" || exit 2", mongoIs("secondary")
+	}
 	tags := []string{DBTag, "flotila.kind=" + d.Kind, "flotila.member=" + group}
 	tg.Services = []*api.Service{{
 		Name: d.ID, PortLabel: "db", Provider: "consul", Tags: tags,
 		Checks: []api.ServiceCheck{
 			{Type: "tcp", Interval: CheckInterval, Timeout: 3 * time.Second},
-			roleCheck("primary", `p=$(sed -n 's/^PRIMARY=//p' /secrets/role.env); [ -n "$p" ] || p=db
-[ "$p" = "$NOMAD_GROUP_NAME" ] && `+primary+` || exit 2`),
+			roleCheck("primary", primaryCheck),
 		},
 	}, {
 		Name: app.ReplicaService(d.ID), PortLabel: "db", Provider: "consul", Tags: tags,
 		Checks: []api.ServiceCheck{roleCheck("replicating", replica+" || exit 2")},
 	}}
 
+	if d.Kind == "mongodb" {
+		mongoMember(d, tg, i)
+		return tg
+	}
 	task := tg.Tasks[0]
 	onChange := &api.ChangeScript{Command: ptr("/bin/sh"), Args: []string{"/local/role.sh"}, Timeout: ptr(5 * time.Minute), FailOnError: ptr(false)}
 	task.Templates = append(task.Templates, haTemplates(d, group, roleScript)...)
@@ -211,6 +220,39 @@ func myMember(d *app.Database, tg *api.TaskGroup, i int) {
 	args := append([]string{literal(myHAStart), "flotila", server, fmt.Sprintf("--server-id=%d", i+1), "--log-bin=binlog", "--relay-log=relay-bin"}, opts...)
 	t.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
 	t.SetConfig("args", args)
+}
+
+//go:embed mongo_ha_start.sh
+var mongoHAStart string
+
+//go:embed mongo_ha_hello.sh
+var mongoHAHello string
+
+// MongoHello runs a MongoDB member's hello script (role|answer).
+var MongoHello = []string{"bash", "/local/hello.sh"}
+
+func mongoIs(role string) string { return `bash /local/hello.sh | grep -q "^` + role + `|"` }
+
+// mongoMember makes the group member i of a MongoDB replica set: a fixed
+// port and the start script. The control plane puts the members together
+// (server/mongoha.go).
+func mongoMember(d *app.Database, tg *api.TaskGroup, i int) {
+	n := tg.Networks[0]
+	n.DynamicPorts = nil
+	n.ReservedPorts = []api.Port{{Label: "db", Value: d.MemberPort + i, To: app.Kinds[d.Kind].Port}}
+	t := tg.Tasks[0]
+	args := []string{literal(mongoHAStart), "flotila"}
+	if opts := d.MongoArgs(); opts != nil {
+		args = append(args, opts[1:]...) // without "mongod"
+	}
+	t.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	t.SetConfig("args", args)
+	t.Templates = append(t.Templates, &api.Template{
+		EmbeddedTmpl: ptr(mongoHAHello),
+		DestPath:     ptr("local/hello.sh"),
+		ChangeMode:   ptr("noop"),
+		LeftDelim:    ptr("[[flotila["), RightDelim: ptr("]flotila]]"),
+	})
 }
 
 // haTemplates are the role file (PRIMARY, RESYNC) and the role script, in

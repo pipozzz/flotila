@@ -3,8 +3,10 @@ package render
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
@@ -175,6 +177,86 @@ func TestHAMemberImages(t *testing.T) {
 		}
 		if got := tg.Tasks[0].Config["image"]; got != want {
 			t.Fatalf("member %d: %v, want %s", i, got, want)
+		}
+	}
+}
+
+func TestMongoSetJob(t *testing.T) {
+	d := &app.Database{ID: "shop--production--docs", Project: "shop", Environment: "production", Name: "docs", Kind: "mongodb",
+		Replicas: 2, MemberPort: 11003, Profile: &app.MongoProfile{SlowMS: 100}}
+	d.Defaults()
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	j := DBJob(d)
+	if len(j.TaskGroups) != 3 {
+		t.Fatalf("groups: %d", len(j.TaskGroups))
+	}
+	for i, tg := range j.TaskGroups {
+		n := tg.Networks[0]
+		if len(n.DynamicPorts) != 0 || len(n.ReservedPorts) != 1 || n.ReservedPorts[0].Value != 11003+i || n.ReservedPorts[0].To != 27017 {
+			t.Errorf("member %d ports: %+v", i, n)
+		}
+		args := tg.Tasks[0].Config["args"].([]string)
+		if !strings.Contains(args[0], "--replSet") || args[1] != "flotila" || args[2] != "--profile=1" {
+			t.Errorf("member %d args: %q", i, args[1:])
+		}
+		if c := tg.Services[0].Checks[1]; !strings.Contains(c.Args[1], `^primary|`) || strings.Contains(c.Args[1], "role.env") {
+			t.Errorf("member %d primary check: %s", i, c.Args[1])
+		}
+	}
+	// Back to one server: still a set, on the same port.
+	d.Replicas = 0
+	j = DBJob(d)
+	if len(j.TaskGroups) != 1 || j.TaskGroups[0].Networks[0].ReservedPorts[0].Value != 11003 {
+		t.Errorf("one server: %+v", j.TaskGroups[0].Networks[0])
+	}
+	d.Replicas = 1
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "MongoDB needs 2") {
+		t.Errorf("one replica: %v", err)
+	}
+	d.Replicas, d.Failover = 2, &app.DBFailover{AfterSeconds: 60}
+	if err := d.Validate(); err == nil {
+		t.Error("failover accepted")
+	}
+	// One that never had replicas keeps its job.
+	d.Replicas, d.Failover, d.MemberPort = 0, nil, 0
+	if tg := DBJob(d).TaskGroups[0]; len(tg.Networks[0].DynamicPorts) != 1 || tg.Tasks[0].Config["entrypoint"] != nil {
+		t.Errorf("single server changed: %+v", tg.Networks[0])
+	}
+}
+
+// A replica set's URL names every member; a single server's only that one.
+func TestMongoLinkHosts(t *testing.T) {
+	a := &app.App{ID: "shop--production--web", Databases: []app.DBLink{{DB: "shop--production--docs", Name: "docs", Kind: "mongodb", Env: "MONGODB_URL"}}}
+	type inst struct {
+		Address string
+		Port    int
+	}
+	type v struct{ Value string }
+	for want, services := range map[string]map[string][]inst{
+		"a:1,b:2,c:3": {"shop--production--docs--ro|any": {{"a", 1}, {"b", 2}, {"c", 3}}}, // no primary right now
+		"a:9":         {"shop--production--docs": {{"a", 9}}},
+		"":            {},
+	} {
+		tpl, err := template.New("").Funcs(template.FuncMap{
+			"nomadVar": func(string) map[string]v { return map[string]v{"shop--production--docs": {"pw"}} },
+			"service":  func(n string) []inst { return services[n] },
+			"toJSON":   func(s string) string { return strconv.Quote(s) },
+		}).Parse(*linkTemplate(a, "p").EmbeddedTmpl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := tpl.Execute(&b, nil); err != nil {
+			t.Fatal(err)
+		}
+		line := ""
+		if want != "" {
+			line = `MONGODB_URL="mongodb://app:pw@` + want + `/docs?authSource=admin"`
+		}
+		if got := strings.TrimSpace(b.String()); got != line {
+			t.Errorf("got %q, want %q", got, line)
 		}
 	}
 }
