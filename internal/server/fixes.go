@@ -32,6 +32,25 @@ func servicesFix(a *app.App, label string, svcs map[string]any) *quickFix {
 // stepUp is half as much again, rounded up to a multiple of step.
 func stepUp(v, step int) int { return (v*3/2 + step - 1) / step * step }
 
+// raiseBounds adds to a service's patch the auto_size bounds that its new
+// cpu and memory_mb pass.
+func raiseBounds(z *app.AutoSize, patch map[string]any) map[string]any {
+	if z == nil {
+		return patch
+	}
+	up := map[string]any{}
+	if v, _ := patch["memory_mb"].(int); z.MaxMemoryMB > 0 && v > z.MaxMemoryMB {
+		up["max_memory_mb"] = v
+	}
+	if v, _ := patch["cpu"].(int); z.MaxCPU > 0 && v > z.MaxCPU {
+		up["max_cpu"] = v
+	}
+	if len(up) > 0 {
+		patch["auto_size"] = up
+	}
+	return patch
+}
+
 // memoryFix raises the memory of the named services by half: the limit of
 // a service that bursts, else the reservation. nil when there is nothing
 // to raise.
@@ -50,7 +69,7 @@ func memoryFix(a *app.App, names []string) *quickFix {
 		if to <= have {
 			continue
 		}
-		svcs[g] = map[string]any{key: to}
+		svcs[g] = raiseBounds(sv.AutoSize, map[string]any{key: to})
 		what = append(what, fmt.Sprintf("%s to %d MB", g, to))
 	}
 	if len(svcs) == 0 {
@@ -68,7 +87,7 @@ func cpuFix(a *app.App, names []string) *quickFix {
 			continue
 		}
 		to := stepUp(cmp.Or(sv.CPU, app.DefaultCPU), 50)
-		svcs[g] = map[string]any{"cpu": to}
+		svcs[g] = raiseBounds(sv.AutoSize, map[string]any{"cpu": to})
 		what = append(what, fmt.Sprintf("%s to %d MHz", g, to))
 	}
 	if len(svcs) == 0 {

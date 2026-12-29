@@ -4047,6 +4047,21 @@ databases). Right-sizing a bursting service sizes the reservation from the
 bursting. Compose maps a reservation below the limit the same way, with a
 warning that the cluster needs oversubscription on.
 
+### Automatic sizes
+A service's `auto_size` bounds let a loop change `memory_mb` and `cpu` with
+an ordinary PATCH, so validation, quotas, policies, the deploy history and
+undo work as for a person. Not an annotation the renderer reads: the record
+always says what runs. Running out of memory is read from Nomad's task
+events, not from Prometheus, so the urgent half works without the metrics
+component; only instances of the running job version count, since one of the
+old size may be killed while the new one starts. The change is recorded
+before the PATCH: a replica that dies in between leaves either a record whose
+size is not the service's (ignored) or all an undo needs. Lowering is slow
+on purpose (three days of metrics, at most half, two weeks of rest after a
+failure). A service with volumes restarts to change size, so it only grows,
+when it is down anyway. Files keep a size within the bounds; otherwise
+GitOps with self-heal and the loop would undo each other.
+
 ### GPUs and ephemeral disk per service
 A service's `gpu` is a Nomad device request on the app task, never on its
 sidecars: `<vendor>/gpu` (plain `gpu` without a vendor, so any vendor's

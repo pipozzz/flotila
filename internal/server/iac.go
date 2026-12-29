@@ -1185,6 +1185,19 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 			}
 		}
 		m["env"] = out
+		// A service that adjusts its size keeps the one flotila chose.
+		if cur != nil && m["auto_size"] != nil {
+			var in app.Service
+			if csv := cur.Service(svcName); csv != nil && csv.AutoSize != nil && remarshal(m, &in) == nil && in.AutoSize != nil {
+				cpu, mem := in.AutoSize.Keep(-1, -1, csv.CPU, csv.MemoryMB)
+				if cpu > 0 {
+					m["cpu"] = cpu
+				}
+				if mem > 0 {
+					m["memory_mb"] = mem
+				}
+			}
+		}
 		outSvcs = append(outSvcs, m)
 	}
 	body["services"] = outSvcs

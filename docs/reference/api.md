@@ -1035,6 +1035,9 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  422 with the command to turn it on while Nomad's memory
                                  oversubscription is off, unless the stored value is kept;
                                  see [Concepts](/guide/concepts#memory-above-the-reservation))
+                                 "auto_size":{"min_memory_mb","max_memory_mb","min_cpu",
+                                 "max_cpu"} (flotila sets memory and/or CPU within the bounds;
+                                 see [Automatic sizes](/guide/rightsizing#automatic-sizes))
                                  "gpu":{"count" 1-8,"vendor","model"} (GPUs per instance; 422
                                  with the ready nodes' GPUs when none can satisfy a new or changed
                                  one), "disk_mb" (ephemeral disk, 10-1048576, default Nomad's
@@ -1979,7 +1982,9 @@ GET    /api/apps/{id}/rightsizing?range=7d  the app's services: {"range","servic
                                  that bursts),"verdict","reason"},"oom_kills","throttled",
                                  "hours","verdict","current_preset","preset" (the nearest size preset
                                  that holds the suggestion)}],"savings":{"cpu","memory_mb"} (reserved)}; verdict under, over, ok or
-                                 unknown; apply with PATCH. See [Right-sizing](/guide/rightsizing)
+                                 unknown; apply with PATCH. A service with auto_size
+                                 ({min_memory_mb,max_memory_mb,min_cpu,max_cpu}) adjusts itself:
+                                 auto_size, auto_state. See [Right-sizing](/guide/rightsizing)
 GET    /api/apps/{id}/slo      services with objectives: {"services":[{"service","window","slo",
                                  "objectives":[{"kind","objective","target","good","requests",
                                  "budget_left","burn":{"5m","30m","1h","6h"},"exhausted",

@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Services that adjust their own size**: set bounds and flotila raises the
+  memory when an instance runs out of it, fits memory and CPU to the use at
+  most once a day, and undoes a smaller size that fails. Off unless you turn
+  it on. See [Automatic
+  sizes](https://flotila.dev/guide/rightsizing#automatic-sizes).
+
 ### Changed
 
 - **Shorter project settings**: a section shows only the features the project

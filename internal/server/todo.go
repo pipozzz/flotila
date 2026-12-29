@@ -341,6 +341,10 @@ func sizeTodo(apps map[string]*app.App, sizes []serviceSize) []todoItem {
 		if a == nil {
 			continue
 		}
+		// flotila adjusts it itself; only bounds that are too low need a person.
+		if z.Auto != nil && (z.Verdict != app.SizeUnder || z.Auto.Holds(z.CPU.Suggested, z.Memory.Suggested)) {
+			continue
+		}
 		switch z.Verdict {
 		case app.SizeOver:
 			over[a.Project] = append(over[a.Project], z)
@@ -351,6 +355,7 @@ func sizeTodo(apps map[string]*app.App, sizes []serviceSize) []todoItem {
 				sv["memory_max_mb"] = z.Memory.SuggestedMax
 				label += fmt.Sprintf(" (limit %d MB)", z.Memory.SuggestedMax)
 			}
+			raiseBounds(z.Auto, sv)
 			var why []string
 			if z.CPU.Verdict == app.SizeUnder {
 				why = append(why, "CPU: "+z.CPU.Reason)

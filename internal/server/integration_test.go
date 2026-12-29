@@ -27889,6 +27889,48 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 		}
 	})
 
+	run("auto size", func(t *testing.T) {
+		// A service with auto_size that is killed for memory gets more, up
+		// to its bound, as a deploy of its own; a file keeps that size.
+		root.t = t
+		id := proj + "--staging--autosize"
+		svc := func(mem int, z any) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": mem,
+				"command": []string{"sh", "-c", "sleep 25; tail /dev/zero"}, "auto_size": z}}}
+		}
+		bounds := map[string]any{"min_memory_mb": 32, "max_memory_mb": 64}
+		if e := root.must(422, "PUT", "/api/apps/"+id, svc(128, bounds)); !strings.Contains(fmt.Sprint(e), "outside its bounds") {
+			t.Fatalf("outside: %v", e)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, svc(32, bounds))
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		mem := func() any { return get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0, "memory_mb") }
+		for end := time.Now().Add(4 * time.Minute); mem() == 32.0; time.Sleep(3 * time.Second) {
+			if time.Now().After(end) {
+				itDumpJob(t, nc, id)
+				t.Fatal("not raised after an out-of-memory kill")
+			}
+			s.autoSizeOnce(context.Background(), time.Now().UTC())
+		}
+		if m := mem(); m != 48.0 {
+			t.Fatalf("memory: %v, want 48", m)
+		}
+		if st, err := s.store.GetAutoSize(id); err != nil || st.Services["worker"] == nil || st.Services["worker"].Last.Kind != app.SizeRaised {
+			t.Fatalf("state: %+v %v", st, err)
+		}
+		doc := map[string]any{"project": proj, "environments": map[string]any{"staging": map[string]any{"apps": map[string]any{"autosize": svc(32, bounds)}}}}
+		for _, c := range root.must(200, "POST", "/api/plan", doc).(map[string]any)["changes"].([]any) {
+			if get(c, "id") == id && strings.Contains(fmt.Sprint(c), "memory_mb") {
+				t.Fatalf("the plan resets the size: %v", c)
+			}
+		}
+		// Turned off: the size stays.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"worker": map[string]any{"auto_size": nil}}})
+		if m := mem(); m != 48.0 {
+			t.Fatalf("after turning it off: %v", m)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/addons/"+cache, nil) // still linked

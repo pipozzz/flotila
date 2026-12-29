@@ -151,6 +151,7 @@ var cpLoops = map[string]*cpLoop{
 	"digests":              {prefixes: []string{"digest"}, lease: "digest"},
 	"cost-reports":         {prefixes: []string{"cost report"}, lease: "cost-report"},
 	"idle-apps":            {prefixes: []string{"idle apps"}, lease: "idle"},
+	"auto-size":            {prefixes: []string{"auto size"}, lease: "auto-size"},
 	"error-tracking":       {prefixes: []string{"error tracking"}, lease: "error-tracking"},
 	"shares":               {prefixes: []string{"shares"}, lease: "shares"},
 	"template-updates":     {prefixes: []string{"template update", "template origin"}, lease: "template-updates"},

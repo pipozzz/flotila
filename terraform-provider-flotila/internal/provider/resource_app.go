@@ -77,6 +77,7 @@ type serviceModel struct {
 	MemoryMaxMB  types.Int64       `tfsdk:"memory_max_mb"`
 	GPU          *gpuModel         `tfsdk:"gpu"`
 	DiskMB       types.Int64       `tfsdk:"disk_mb"`
+	AutoSize     *autoSizeModel    `tfsdk:"auto_size"`
 	Shutdown     *shutdownModel    `tfsdk:"shutdown"`
 	Volumes      []volumeModel     `tfsdk:"volumes"`
 	Autoscale    *autoscaleModel   `tfsdk:"autoscale"`
@@ -751,6 +752,7 @@ type apiApp struct {
 		MemMaxMB   int64         `json:"memory_max_mb,omitempty"`
 		GPU        *apiGPU       `json:"gpu,omitempty"`
 		DiskMB     int64         `json:"disk_mb,omitempty"`
+		AutoSize   *apiAutoSize  `json:"auto_size,omitempty"`
 		Shutdown   *apiShutdown  `json:"shutdown,omitempty"`
 		Container  *apiContainer `json:"container,omitempty"`
 		Volumes    []struct {
@@ -987,6 +989,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"limits":      limitsSchema(),
 			"client_auth": clientAuthSchema(),
 			"gpu":         gpuSchema(),
+			"auto_size":   autoSizeSchema(),
 			"shutdown":    shutdownSchema(),
 			"container":   containerSchema(),
 			"disk_mb":     schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
@@ -1246,6 +1249,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.GPU != nil {
 			sm["gpu"] = gpuBody(s.GPU)
+		}
+		if s.AutoSize != nil {
+			sm["auto_size"] = autoSizeBody(s.AutoSize)
 		}
 		if s.Shutdown != nil && !shutdownBodyEmpty(s.Shutdown) {
 			sm["shutdown"] = shutdownBody(s.Shutdown)
@@ -1531,6 +1537,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			MemoryMaxMB:  optInt(s.MemMaxMB, p.MemoryMaxMB),
 			DiskMB:       optInt(s.DiskMB, p.DiskMB),
 			GPU:          gpuState(s.GPU, p.GPU),
+			AutoSize:     autoSizeState(s.AutoSize, p.AutoSize),
 			Shutdown:     shutdownState(s.Shutdown, p.Shutdown),
 			Container:    containerState(s.Container, p.Container),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
@@ -1539,6 +1546,9 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),
 			StartTimeout: optString(s.StartTimeout, p.StartTimeout),
 			ScheduleTZ:   optString(s.ScheduleTZ, p.ScheduleTZ),
+		}
+		if z := s.AutoSize; z != nil {
+			sm.CPU, sm.MemoryMB = startSize(s.CPU, z.MinCPU, z.MaxCPU, p.CPU), startSize(s.MemoryMB, z.MinMemoryMB, z.MaxMemoryMB, p.MemoryMB)
 		}
 		for _, en := range s.Schedule {
 			em := scheduleModel{Cron: types.StringValue(en.Cron), Count: types.Int64Null(), Min: types.Int64Null(), Max: types.Int64Null()}

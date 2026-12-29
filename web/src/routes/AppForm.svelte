@@ -15,6 +15,8 @@
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
+  import AutoSizeFields from '../components/form/AutoSizeFields.svelte'
+  import { autoSizeForm, autoSizeBody, autoSizeError } from '../lib/autosize.js'
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import ScaleMetricFields from '../components/ScaleMetricFields.svelte'
@@ -323,6 +325,7 @@
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? ((s.volumes ?? []).length ? 1 : 2), domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command), entrypoint: formatCommand(s.entrypoint),
+    asz: { on: !!s.auto_size, ...autoSizeForm(s.auto_size, s.cpu ?? 200, s.memory_mb ?? 256) },
     memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
     gpu: { on: !!s.gpu, count: s.gpu?.count ?? 1, vendor: s.gpu?.vendor ?? '', model: s.gpu?.model ?? '' },
     disk: { on: !!s.disk_mb, mb: s.disk_mb || 1024 },
@@ -654,6 +657,10 @@
       if (containerError(s.ctr)) e[`s${i}.ctr`] = containerError(s.ctr)
       if (s.sd.on && s.sd.timeout.trim() && !(durSecs(s.sd.timeout) >= 1 && durSecs(s.sd.timeout) <= 1800)) e[`s${i}.sdt`] = 'A duration from 1s to 30m, like 30s.'
       if (s.sd.on && s.sd.delay.trim() && !(durSecs(s.sd.delay) >= 0 && durSecs(s.sd.delay) <= 300)) e[`s${i}.sdd`] = 'A duration from 0s to 5m, like 5s.'
+      if (s.asz.on) {
+        const why = s.memmax.on ? 'Not together with a memory limit above the reservation.' : s.auto && (+s.as.cpu || +s.as.mem) ? 'Not together with autoscaling on CPU or memory.' : autoSizeError(s.asz, s.cpu, s.memory_mb)
+        if (why) e[`s${i}.asz`] = why
+      }
       if (s.memmax.on && !(Number.isInteger(+s.memmax.mb) && +s.memmax.mb >= +s.memory_mb && +s.memmax.mb <= 65536)) e[`s${i}.memmax`] = 'At least the memory reserved, at most 65536 MB.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
       const sp = s.web && !s.tcp ? s.path.trim() : ''
@@ -899,6 +906,7 @@
     }
     b.services = services.map((s) => {
       const o = { name: s.name, count: s.global ? 1 : +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb, ...(s.global ? { mode: 'global' } : {}) }
+      if (s.asz.on) o.auto_size = autoSizeBody(s.asz)
       if (s.memmax.on && +s.memmax.mb > +s.memory_mb) o.memory_max_mb = +s.memmax.mb
       if (s.gpu.on) o.gpu = { count: +s.gpu.count, ...(s.gpu.vendor.trim() ? { vendor: s.gpu.vendor.trim().toLowerCase() } : {}), ...(s.gpu.model.trim() ? { model: s.gpu.model.trim() } : {}) }
       if (s.disk.on) o.disk_mb = +s.disk.mb
@@ -1170,7 +1178,7 @@
     { key: 'scaling', title: 'Scaling', icon: 'scale', when: (s) => !s.volumes.length, sub: () => 'Autoscaling, scheduled instance counts' },
     { key: 'deploy', title: 'Deploy', icon: 'rocket', when: () => true, sub: (s) => [s.web && !s.tcp ? 'Start timeout' : '', s.volumes.length ? '' : 'canary and blue-green', s.web && !s.tcp && !s.volumes.length ? 'verification' : '', 'start order, graceful shutdown'].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) },
     { key: 'health', title: 'Health and metrics', icon: 'activity', when: () => true, sub: (s) => `Health check types, Prometheus metrics${s.web && !s.tcp && !s.volumes.length ? ', service level objectives' : ''}` },
-    { key: 'runtime', title: 'Runtime', icon: 'cpu', when: () => true, sub: () => 'Memory burst, GPUs, ephemeral disk, container options, service env, sidecar and init tasks' },
+    { key: 'runtime', title: 'Runtime', icon: 'cpu', when: () => true, sub: () => 'Self-adjusting size, memory burst, GPUs, ephemeral disk, container options, service env, sidecar and init tasks' },
     { key: 'files', title: 'Volumes and files', icon: 'layers', when: () => true, sub: () => 'Persistent volumes, config files' },
     { key: 'placement', title: 'Placement', icon: 'server', when: () => true, sub: () => 'Node pool, spreading instances' },
   ]
@@ -1196,7 +1204,7 @@
       add(page && !s.volumes.length && s.vf.on, 'verification'); add(Object.values(s.after).some(Boolean), 'start after'); add(s.sd.on, 'graceful shutdown')
     } else if (g === 'health') { add(s.hc.on, 'custom health check'); add(s.mx.on, 'metrics'); add(page && !s.volumes.length && s.slo.on, 'objectives') }
     else if (g === 'runtime') {
-      add(s.memmax.on, 'memory burst'); add(s.gpu.on, 'GPUs'); add(s.disk.on, 'ephemeral disk'); add(s.ctr.on, 'container options')
+      add(s.asz.on, 'self-adjusting size'); add(s.memmax.on, 'memory burst'); add(s.gpu.on, 'GPUs'); add(s.disk.on, 'ephemeral disk'); add(s.ctr.on, 'container options')
       add(s.senv.keys.length || (s.senv.mode === 'replace' && s.senv.text.trim()), 'service env'); add(s.sc.length, 'sidecar tasks')
     } else if (g === 'files') { add(s.volumes.length, 'volumes'); add(s.files.length, 'config files') }
     else if (g === 'placement') { add(s.pl.pool, 'node pool'); add(s.pl.spread, 'spreading') }
@@ -1205,7 +1213,7 @@
   // Error keys (s<i>.<key>) per group.
   const groupErrRe = {
     edge: /^(path|access|a\d+|rl|pages|hdr|h\d+|cors|lim|cache|mtls|rules|rd\d+|rw\d+|sleep)$/, scaling: /^(auto|am|sc\d+)$/, deploy: /^(dep|vf|deps|sdd|sdt)$/,
-    health: /^(hc|mx|slo)$/, runtime: /^(memmax|gpu|disk|ctr|senv|sx\d+|scs)$/, files: /^(v\d+|f\d+|files)$/, placement: /^$/,
+    health: /^(hc|mx|slo)$/, runtime: /^(asz|memmax|gpu|disk|ctr|senv|sx\d+|scs)$/, files: /^(v\d+|f\d+|files)$/, placement: /^$/,
   }
   const groupErr = (i, g) => Object.keys(errors).some((k) => k.startsWith(`s${i}.`) && groupErrRe[g].test(k.slice(`s${i}.`.length)))
   // FormGroup's props for a group of a service.
@@ -1241,6 +1249,7 @@
     ['CPU', '', 'cpu', 'size mhz resources', () => true],
     ['Memory', '', 'mem', 'size mb ram resources', () => true],
     ['Command', '', 'cmd', 'cmd entrypoint args', () => true],
+    ['Adjust the size automatically', 'runtime', 'asz', 'auto size rightsizing memory cpu oom self-adjusting', () => true],
     ['Path prefix', 'edge', 'path', 'path routing strip prefix', (s) => s.web && !s.tcp && s.domains.length],
     ['Redirect from', 'edge', 'redir', 'www redirect domains', (s) => s.web && !s.tcp],
     ['Allow only from', 'edge', 'ips', 'ip allowlist cidr access', (s) => s.web && !s.tcp],
@@ -2490,6 +2499,16 @@
                     {/if}
                     </FormGroup>
                     <FormGroup {...gp(s, i, 'runtime')} bind:open={s.grp.runtime}>
+                    <div class="sm:col-span-2">
+                      <div class="flex items-start gap-3">
+                        <Toggle id="s{s.key}-asz" bind:checked={s.asz.on} label="Adjust the size automatically" />
+                        <div class="min-w-0">
+                          <label for="s{s.key}-asz" class="text-[13px] font-medium">Adjust the size automatically</label>
+                          <p class="mt-0.5 text-[12px] text-muted">flotila raises the memory when an instance runs out of it, and fits memory and CPU to the use at most once a day. A smaller size that fails is undone. Each change is a deploy.{#if s.volumes.length}{' '}A service with volumes is only raised, after it ran out of memory.{/if}</p>
+                        </div>
+                      </div>
+                      {#if s.asz.on}<div class="mt-3"><AutoSizeFields bind:v={s.asz} id="s{s.key}-asz" error={err(`s${i}.asz`)} /></div>{/if}
+                    </div>
                     <div class="sm:col-span-2">
                       <div class="flex items-start gap-3">
                         <Toggle id="s{s.key}-mmx" bind:checked={s.memmax.on} label="Burst above the reserved memory" />

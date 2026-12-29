@@ -412,7 +412,7 @@ func promotePatch(src, dst *app.App, b promoteBody, srcCommit, dstCommit string)
 		svcs := map[string]any{}
 		for _, ds := range dst.Services {
 			ss := src.Service(ds.Name)
-			if ss == nil || (ss.CPU == ds.CPU && ss.MemoryMB == ds.MemoryMB && ss.MemoryMaxMB == ds.MemoryMaxMB) {
+			if ss == nil || ds.AutoSize != nil || (ss.CPU == ds.CPU && ss.MemoryMB == ds.MemoryMB && ss.MemoryMaxMB == ds.MemoryMaxMB) {
 				continue
 			}
 			svcs[ds.Name] = map[string]any{"cpu": ss.CPU, "memory_mb": ss.MemoryMB, "memory_max_mb": ss.MemoryMaxMB}

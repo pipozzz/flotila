@@ -1848,6 +1848,7 @@ func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string,
 	s.store.DeleteErrorGroups(name)                // error groups (errors.go)
 	s.store.DeleteDeployHooks(name)
 	s.store.DeleteSecretLeaks(name)    // printed secrets' keys (masksecrets.go)
+	s.store.DeleteAutoSize(name)       // its last self-adjusted sizes (autosize.go)
 	s.store.DeleteTemplateOrigin(name) // the template it came from (templateupdates.go)
 	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
 	if rec != nil {

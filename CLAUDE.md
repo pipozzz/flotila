@@ -416,7 +416,15 @@ status from the collectors' counters in central logs, `render/logdrains.go`,
 database and node from the autoscaler's Prometheus, `server/history.go`;
 right-sizing: reservations against 7/14 days of use, suggestions and
 Apply per service, `app/rightsize.go`, `server/rightsizing.go`,
-docs/guide/rightsizing.md); service level objectives (a web
+docs/guide/rightsizing.md#automatic-sizes: a service's `auto_size` bounds
+(memory and/or CPU): `app.NextSize` raises by half on an OOM kill of the
+running job version, else at most daily from `Rightsize`, lowers by at most
+half with 72 h of metrics, undoes a lowered size on an OOM within a week or a
+failed deploy and holds 14 days; a loop every minute under a lease sends a
+PATCH as `autosize:<project>` (project admin: no approval, freezes checked
+first), last change in `flotila/auto-size/<app>` written before the PATCH;
+files keep a size within the bounds (`KeepAutoSize`), `app_resized`;
+`app/autosize.go`, `server/autosize.go`); service level objectives (a web
 service's `slo`: availability and latency at the edge over 7d/28d, error
 budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
 `app/slo.go`, `server/slo.go`, docs/guide/slo.md); traffic analytics (an
