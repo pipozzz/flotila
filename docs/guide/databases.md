@@ -130,6 +130,11 @@ environment and the app is redeployed with it:
 | `pooled` | through the [connection pooler](/guide/database-replicas#connection-pooler) |
 | `role` | a [user of the app's own](/guide/database-users#users-per-app): `owner`, `readwrite` or `readonly` |
 
+When a database restarts in place it keeps its address, and so do its apps:
+they lose the connection for a moment and must reconnect. When the address
+changes (another primary, a new instance), its apps are restarted with the
+new one, spread over 30 seconds.
+
 ### Create and link in one go
 
 The UI links a database from either side, without leaving the form:
