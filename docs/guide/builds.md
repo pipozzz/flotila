@@ -291,7 +291,7 @@ only when it is built again. `source.base_updates` watches them:
 ```yaml
 source:
   repo: https://github.com/acme/web
-  base_updates: rebuild   # off (default), notify or rebuild
+  base_updates: rebuild   # off (default), notify or rebuild; a new app in the UI starts with notify
 ```
 
 - Every build prints its Dockerfile into the build log, and BuildKit

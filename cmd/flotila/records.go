@@ -751,7 +751,7 @@ func addonCreate(args []string) error {
 		}
 		return r.create(entry, *link)
 	}
-	entry := map[string]any{"kind": *kind}
+	entry := map[string]any{"kind": *kind, "updates": map[string]any{"minor": app.UpdatesNotify}}
 	if *version != "" {
 		entry["version"] = *version
 	}

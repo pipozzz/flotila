@@ -157,7 +157,8 @@
   let maintOn = $state(false) // postgres: scheduled VACUUM (ANALYZE) (maintenance)
   let maintSchedule = $state('0 3 * * 0')
   // Minor version updates (updates): off, notify or apply in a window.
-  let updMinor = $state('off')
+  // A new one asks to be told; an existing one keeps what it has.
+  let updMinor = $state(id ? 'off' : 'notify')
   let updCron = $state('0 3 * * 0')
   let updDuration = $state('2h')
   let updTz = $state('')

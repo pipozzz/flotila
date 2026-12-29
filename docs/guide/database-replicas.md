@@ -430,6 +430,9 @@ maintenance window:
   fields, in `time_zone`, default UTC) opens it for `duration` (15m to
   24h).
 
+Add-ons made in the UI, with `flotila init` or `flotila addon create` start
+with `notify`; `off` is the default elsewhere.
+
 (UI: the database's Settings → Minor version updates; the **Minor version
 updates** card on its Overview shows the newest tag, the window and the
 updates, with **Check now** and **Update now**.)
