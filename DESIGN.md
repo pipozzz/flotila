@@ -4908,9 +4908,14 @@ save or deploy.
   not PID 1: the start script runs the entrypoint in the background,
   forwards Nomad's stop signal and calls the role script once the server
   answers over TCP (the entrypoint's setup server does not listen there),
-  because the replica must be configured with SQL after it starts. No
-  automatic failover yet: the candidate would be chosen by GTID sets
-  instead of LSNs.
+  because the replica must be configured with SQL after it starts. The
+  users the image does not make are copied one by one (`SHOW CREATE USER`,
+  `SHOW GRANTS`) just before the dump: without them a promoted copy
+  refuses apps with a user of their own, and an `ALTER USER` from the
+  primary stops the replication. Automatic failover is the loop of
+  Postgres; the candidate is the replica with the most received
+  transactions, counted from its GTID sets (`gtidCount`): replicas of one
+  primary hold prefixes of one history, so comparing counts is enough.
 - **Postgres connection pooler** (`pooler`, `render/pooler.go`): PgBouncer
   as the task group `pool` of the database's job, not a sidecar of a
   member: it has no volume, so it can run on any node and survives the

@@ -24,3 +24,20 @@ func TestPickFailover(t *testing.T) {
 		t.Fatal("memberIndex")
 	}
 }
+
+func TestGTIDCount(t *testing.T) {
+	my := `           Retrieved_Gtid_Set: cad07394-0351-11f2-a27c-1a5deb841f5d:5-640
+            Executed_Gtid_Set: aaaaaaaa-0351-11f2-a27c-1a5deb841f5d:1-10:12,
+cad07394-0351-11f2-a27c-1a5deb841f5d:1-632
+                  Source_UUID: cad07394-0351-11f2-a27c-1a5deb841f5d`
+	if n := gtidCount("mysql", my); n != 652 {
+		t.Errorf("mysql: %d", n)
+	}
+	maria := "                 Gtid_IO_Pos: 0-1-632,2-1-5\n     Replicate_Do_Domain_Ids: \n        Seconds_Behind_Master: 0"
+	if n := gtidCount("mariadb", maria); n != 637 {
+		t.Errorf("mariadb: %d", n)
+	}
+	if gtidCount("mysql", "") != 0 || gtidCount("mariadb", "Gtid_IO_Pos: \nx 1-2-3") != 0 {
+		t.Error("counted nothing as something")
+	}
+}

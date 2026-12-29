@@ -238,7 +238,7 @@ type Database struct {
 	// Pooler (postgres): PgBouncer in front of the primary (service
 	// <id>--pool), for links with "pooled".
 	Pooler *DBPooler `json:"pooler,omitempty"`
-	// Failover (postgres with replicas): promote a replica on its own when
+	// Failover (with replicas): promote a replica on its own when
 	// the primary's node is down (see DBFailover).
 	Failover *DBFailover `json:"failover,omitempty"`
 	// Failovers are the latest automatic promotes (set by the platform,
@@ -340,7 +340,7 @@ func (d *Database) PGArgs() []string {
 }
 
 // DBFailover: when Nomad's servers have had the primary's node down for
-// AfterSeconds, the replica that received the most WAL is promoted. The
+// AfterSeconds, the replica that received the most is promoted. The
 // old primary stops on its own when its Nomad client has lost the servers
 // for FenceSeconds, so it accepts no writes by then.
 type DBFailover struct {
@@ -810,8 +810,8 @@ func (d *Database) Validate() error {
 	errs = append(errs, d.validateUpdates()...)
 	errs = append(errs, d.validateParams()...)
 	if f := d.Failover; f != nil {
-		if d.Kind != "postgres" || !d.HA() {
-			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))
+		if !d.HA() {
+			errs = append(errs, fmt.Errorf("failover: needs replicas (%s with replicas >= 1)", strings.Join(ReplicaKinds, ", ")))
 		}
 		if f.AfterSeconds < MinFailoverSeconds || f.AfterSeconds > 3600 {
 			errs = append(errs, fmt.Errorf("failover.after_seconds: %d-3600", MinFailoverSeconds))

@@ -71,7 +71,25 @@ primary() {
   pw=$(sed -n 's/^password="\(.*\)"$/\1/p' $CNF)
   printf '[client]\nuser=root\npassword="%s"\nhost=%s\nport=%s\n' "$pw" "$PRIMARY_HOST" "$PRIMARY_PORT" > /tmp/flotila-src.cnf
 }
-rq() { "$FLOTILA_CLIENT" --defaults-extra-file=/tmp/flotila-src.cnf -NBe "$1"; }
+rq() { "$FLOTILA_CLIENT" --defaults-extra-file=/tmp/flotila-src.cnf -rNBe "$1"; }
+
+# accounts prints the primary's users that the image's setup does not make
+# (the apps' own, the ones made by hand) with their password hashes and
+# rights. The copy leaves the mysql schema out; without them an app with a
+# user of its own could not sign in after a promote, and the next change of
+# such a user would stop the replication.
+accounts() {
+  more='' hex=''
+  if [ "$FLOTILA_MY" = mysql ]; then hex='SET print_identified_with_as_hex = ON;'; else more="AND is_role = 'N'"; fi
+  users=$(rq "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE user NOT IN ('', 'root', 'app', 'flotila_repl', 'healthcheck', 'mariadb.sys') AND user NOT LIKE 'mysql.%' $more") || return 1
+  [ -n "$users" ] || return 0
+  while IFS= read -r u; do
+    c=$(rq "$hex SHOW CREATE USER $u" < /dev/null) && g=$(rq "SHOW GRANTS FOR $u" < /dev/null) || return 1
+    printf '%s\n%s\n' "$c" "$g" | sed 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/$/;/'
+  done << EOF
+$users
+EOF
+}
 
 # copy loads the primary's databases (all but the system ones) and the
 # GTID position they are at. The dump goes to the volume first (it has
@@ -86,6 +104,8 @@ copy() {
   dbs=$(rq "SELECT GROUP_CONCAT(schema_name SEPARATOR ' ') FROM information_schema.schemata WHERE schema_name NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')")
   echo "flotila: copying $dbs from the primary ($PRIMARY at $PRIMARY_HOST:$PRIMARY_PORT)"
   q 'STOP REPLICA' 2>/dev/null; q 'RESET REPLICA ALL'
+  # Before the dump: a user made after it comes with the replication.
+  (umask 077; accounts > "$DATA/flotila-users.sql") || return 1
   # shellcheck disable=SC2086 # the database names are words
   if [ "$FLOTILA_MY" = mysql ]; then
     q 'RESET BINARY LOGS AND GTIDS' 2>/dev/null || q 'RESET MASTER' || return 1
@@ -98,7 +118,9 @@ copy() {
   fi || return 1
   # Not into this member's binary log: its GTIDs are the primary's.
   { echo 'SET SESSION sql_log_bin = 0;'; cat "$DATA/flotila-copy.sql"; } | "$FLOTILA_CLIENT" --defaults-extra-file=$CNF || return 1
-  rm -f "$DATA/flotila-copy.sql"
+  # -f: one right that cannot be granted here must not cost the others.
+  { echo 'SET SESSION sql_log_bin = 0;'; cat "$DATA/flotila-users.sql"; } | "$FLOTILA_CLIENT" --defaults-extra-file=$CNF -f
+  rm -f "$DATA/flotila-copy.sql" "$DATA/flotila-users.sql"
   repl_user || return 1
   echo "$PRIMARY $RESYNC" > "$DATA/flotila-replica"
   echo "flotila: copy done"

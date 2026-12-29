@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,10 +12,11 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Automatic failover of postgres databases with replicas (app.DBFailover).
+// Automatic failover of databases with replicas (app.DBFailover).
 // Nomad's servers decide that the primary's node is gone: they mark a node
 // down when it misses its heartbeats, which takes their Raft quorum, so a
 // partitioned minority cannot trigger a promote. The old primary is fenced
@@ -100,7 +102,7 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 	if !nodeDown(pn.Status) || now.Sub(down) < time.Duration(d.Failover.AfterSeconds)*time.Second {
 		return
 	}
-	// The replicas that run on live nodes, and how much WAL each has.
+	// The replicas that run on live nodes, and how much each received.
 	var cands []failoverCandidate
 	for _, a := range allocs {
 		m := memberIndex(a.TaskGroup)
@@ -114,17 +116,11 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 		if err != nil {
 			continue
 		}
-		out, err := s.execOut(ctx, al, d.Kind, []string{"psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "postgres", "-qAtc", lsnQuery})
+		got, ok, err := s.receivedBy(ctx, d, al)
 		if err != nil {
 			slog.Warn("failover: member", "db", d.ID, "member", m, "err", err)
-			continue
-		}
-		recovery, lsn, _ := strings.Cut(strings.TrimSpace(out), "|")
-		if recovery != "t" {
-			continue
-		}
-		if v, ok := parseLSN(lsn); ok {
-			cands = append(cands, failoverCandidate{member: m, lsn: v})
+		} else if ok {
+			cands = append(cands, failoverCandidate{member: m, received: got})
 		}
 	}
 	to, ok := pickFailover(cands)
@@ -147,24 +143,80 @@ func (s *Server) failoverDB(ctx context.Context, d *app.Database, now time.Time)
 		Path: "/api/addons/" + d.ID + "/promote", Status: 200, Detail: fmt.Sprintf("member %d promoted: %s", to, reason)})
 }
 
+// receivedBy is how much a member has received from the primary (postgres:
+// the WAL position; mysql, mariadb: the transactions), false when it is
+// not a replica.
+func (s *Server) receivedBy(ctx context.Context, d *app.Database, al *api.Allocation) (uint64, bool, error) {
+	if d.Kind != "postgres" {
+		out, err := s.execOut(ctx, al, d.Kind, []string{"sh", "-c", render.MyFailoverStatus(d.Kind)})
+		if err != nil {
+			return 0, false, err
+		}
+		return gtidCount(d.Kind, out), true, nil
+	}
+	out, err := s.execOut(ctx, al, d.Kind, []string{"psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "postgres", "-qAtc", lsnQuery})
+	if err != nil {
+		return 0, false, err
+	}
+	recovery, lsn, _ := strings.Cut(strings.TrimSpace(out), "|")
+	v, ok := parseLSN(lsn)
+	return v, ok && recovery == "t", nil
+}
+
+var (
+	mysqlGTID   = regexp.MustCompile(`([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?::[a-z_][a-z0-9_]*)?)((?::\d+(?:-\d+)?)+)`)
+	mariadbGTID = regexp.MustCompile(`\b(\d+)-\d+-(\d+)\b`)
+	number      = regexp.MustCompile(`\d+`)
+)
+
+// gtidCount counts the transactions a replica has from its SHOW REPLICA
+// STATUS: the last number per source (MySQL: received or executed) or
+// domain (MariaDB), added up. The replicas of one primary have the start
+// of the same history, so the higher count has more of it.
+func gtidCount(kind, status string) uint64 {
+	last := map[string]uint64{}
+	add := func(source, num string) {
+		if n, err := strconv.ParseUint(num, 10, 64); err == nil {
+			last[source] = max(last[source], n)
+		}
+	}
+	if kind == "mysql" {
+		for _, m := range mysqlGTID.FindAllStringSubmatch(status, -1) {
+			for _, n := range number.FindAllString(m[2], -1) {
+				add(m[1], n)
+			}
+		}
+	} else if _, pos, ok := strings.Cut(status, "Gtid_IO_Pos:"); ok {
+		pos, _, _ = strings.Cut(pos, "\n")
+		for _, m := range mariadbGTID.FindAllStringSubmatch(pos, -1) {
+			add(m[1], m[2])
+		}
+	}
+	var sum uint64
+	for _, n := range last {
+		sum += n
+	}
+	return sum
+}
+
 // lsnQuery prints whether the server is in recovery and the newest WAL it
 // has (received, or replayed when it has not streamed since its start).
 const lsnQuery = `SELECT CASE WHEN pg_is_in_recovery() THEN 't' ELSE 'f' END || '|' ||
  COALESCE(GREATEST(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn())::text, '')`
 
 type failoverCandidate struct {
-	member int
-	lsn    uint64
+	member   int
+	received uint64
 }
 
-// pickFailover chooses the replica with the most WAL (the fewest lost
-// writes); on a tie the lower member.
+// pickFailover chooses the replica that received the most (the fewest
+// lost writes); on a tie the lower member.
 func pickFailover(cands []failoverCandidate) (int, bool) {
 	best := -1
-	var lsn uint64
+	var most uint64
 	for _, c := range cands {
-		if best < 0 || c.lsn > lsn || c.lsn == lsn && c.member < best {
-			best, lsn = c.member, c.lsn
+		if best < 0 || c.received > most || c.received == most && c.member < best {
+			best, most = c.member, c.received
 		}
 	}
 	return best, best >= 0

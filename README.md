@@ -47,7 +47,7 @@ when flotila itself is down**.
 - **Add-ons** (databases and services): Postgres (with pgvector, PostGIS or
   TimescaleDB), MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse,
   libSQL, S3 storage, NATS, RabbitMQ, Qdrant, Meilisearch and Redpanda;
-  replicas (automatic failover for Postgres), a connection pooler, query
+  replicas with automatic failover (Postgres, MySQL, MariaDB), a connection pooler, query
   insights and a SQL console.
 - **Backups**: restic to S3-compatible storage for databases, volumes and
   the cluster's own state, retention and a second repository, Postgres

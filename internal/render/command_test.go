@@ -19,6 +19,7 @@ func TestSetCommand(t *testing.T) {
 		want           map[string]any
 	}{
 		{false, nil, []string{"node", "a.js"}, map[string]any{"command": "node", "args": []string{"a.js"}}},
+		{false, []string{"sh", "-c"}, []string{"a\nb\n"}, map[string]any{"entrypoint": []string{"sh", "-c"}, "args": []string{"a\nb\n"}}},
 		{true, nil, []string{"npm run x"}, map[string]any{"command": "npm run x"}},
 		{true, nil, []string{"node", "-e", "it's ${X}"}, map[string]any{"command": `exec node -e 'it'\''s $${X}'`}},
 		{true, []string{"/bin/tini"}, []string{"node", "a.js"}, map[string]any{"entrypoint": []string{"/bin/tini"}, "command": "node", "args": []string{"a.js"}}},

@@ -167,6 +167,18 @@ l=$(echo "$s" | sed -nE 's/^ *Seconds_Behind_(Source|Master): ([0-9]+)$/\2/p')
 echo "replica|$r|${l:-0}"`
 }
 
+// MyFailoverStatus prints a MySQL or MariaDB member's replication status
+// when it can take over for the primary: it has the copy of that primary
+// and applies what it receives. The control plane reads from it how much
+// each replica has (server.gtidCount).
+func MyFailoverStatus(kind string) string {
+	return `. /secrets/role.env; [ ! -f /tmp/flotila-copying ] || { echo "still copying the data" >&2; exit 1; }
+[ "$(cat ` + app.Kinds[kind].DataDir + `/flotila-replica 2>/dev/null)" = "${PRIMARY:-db} $RESYNC" ] || { echo "not a replica of the primary" >&2; exit 1; }
+s=$(` + myClient(kind) + ` -e 'SHOW REPLICA STATUS\G') || exit 1
+echo "$s" | grep -Eq '_SQL_Running: Yes' || { echo "does not apply what it receives (resync it)" >&2; exit 1; }
+echo "$s"`
+}
+
 // myRoleChecks are a MySQL or MariaDB member's check scripts (primary:
 // writable; replica: both replication threads run) and its role script.
 func myRoleChecks(kind string) (string, string, string) {
