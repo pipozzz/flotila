@@ -30,6 +30,10 @@ the full text with links to the docs.
 
 ### Changed
 
+- **New add-ons and git apps tell you about updates.** *Minor version updates*
+  and *Base image updates* start as *Notify* in the forms, `flotila init` and
+  `flotila addon create`; nothing updates by itself. Existing ones, the API
+  and `flotila.yaml` keep their setting.
 - **A short form for a new app.** It asks for the source, name, port,
   domains, size, add-ons and variables; *Show all settings* opens the rest.
   Port, volumes and health check come from the image, and the port, stack

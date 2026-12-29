@@ -91,7 +91,7 @@ func (p initPlan) appBody() map[string]any {
 
 // dbBody is the database init creates: the defaults, with backups.
 func (p initPlan) dbBody() map[string]any {
-	b := map[string]any{"kind": p.Stack.DB}
+	b := map[string]any{"kind": p.Stack.DB, "updates": map[string]any{"minor": app.UpdatesNotify}}
 	if bk, _ := backupEntry(p.Stack.DB, app.DefaultBackupSchedule, false); bk != nil {
 		b["backup"] = bk
 	}

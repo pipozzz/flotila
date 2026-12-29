@@ -184,7 +184,7 @@
     return () => clearTimeout(t)
   })
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: 'off', secret_scan: 'warn', secret_scan_ignore: '', known_hosts: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: id ? 'off' : 'notify', secret_scan: 'warn', secret_scan_ignore: '', known_hosts: '' })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
