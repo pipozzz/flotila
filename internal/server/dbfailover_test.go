@@ -95,3 +95,26 @@ func TestKeptUp(t *testing.T) {
 		}
 	}
 }
+
+// A replica that shuts down frees the lease at once and takes it no more.
+func TestReleaseFailover(t *testing.T) {
+	c, stop := fakeVars(t)
+	defer stop()
+	s := &Server{store: store.New(c), nomad: c}
+	if err := s.store.PutSchema(&store.Schema{Version: SchemaVersion}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if ok, err := s.store.TakeFailoverLease(replicaID, now, now.Add(time.Minute)); !ok || err != nil {
+		t.Fatalf("take: %v %v", ok, err)
+	}
+	if ok, _ := s.store.TakeFailoverLease("other", now, now.Add(time.Minute)); ok {
+		t.Fatal("two holders")
+	}
+	s.ReleaseFailover()
+	s.failoverOnce(t.Context(), time.Now().UTC())
+	later := time.Now().UTC()
+	if ok, _ := s.store.TakeFailoverLease("other", later, later.Add(time.Minute)); !ok {
+		t.Fatal("the lease is still held")
+	}
+}

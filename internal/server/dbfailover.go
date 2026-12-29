@@ -40,7 +40,26 @@ func (s *Server) DBFailover(ctx context.Context, every time.Duration) {
 	}
 }
 
-type failoverLoopState struct{ failoverMu sync.Mutex }
+type failoverLoopState struct {
+	failoverMu   sync.Mutex
+	failoverDone bool // this replica is shutting down (ReleaseFailover)
+}
+
+// ReleaseFailover ends this replica's part in the failovers and frees its
+// lease (one that ends now), so another one takes over within seconds. The
+// drain that stops a primary may stop the replica holding the lease too.
+func (s *Server) ReleaseFailover() {
+	s.failoverMu.Lock()
+	defer s.failoverMu.Unlock()
+	s.failoverDone = true
+	if s.writable() != nil {
+		return
+	}
+	now := time.Now().UTC()
+	if _, err := s.store.TakeFailoverLease(replicaID, now, now); err != nil {
+		slog.Warn("failover: release the lease", "err", err)
+	}
+}
 
 func (s *Server) failoverOnce(ctx context.Context, now time.Time) {
 	if s.writable() != nil {
@@ -48,6 +67,9 @@ func (s *Server) failoverOnce(ctx context.Context, now time.Time) {
 	}
 	s.failoverMu.Lock()
 	defer s.failoverMu.Unlock()
+	if s.failoverDone {
+		return
+	}
 	if held, err := s.store.TakeFailoverLease(replicaID, now, now.Add(time.Minute)); err != nil || !held {
 		return
 	}
