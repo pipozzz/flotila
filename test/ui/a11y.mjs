@@ -352,7 +352,7 @@ const fixed = [
   { name: 'cli-auth', route: '#/cli-auth?code=BCDF-GHJK' },
   { name: 'deploy-repo', route: '#/new?repo=https%3A%2F%2Fgithub.com%2Facme%2Fshop-config' },
   { name: 'project-settings', route: '#/p/shop/settings' },
-  ...['domains', 'env', 'safety', 'previews', 'cost', 'notify', 'integrations', 'danger'].map((x) => ({ name: `project-settings-${x}`, route: `#/p/shop/settings/${x}` })),
+  ...['general', 'domains', 'env', 'safety', 'previews', 'cost', 'notify', 'integrations', 'danger'].map((x) => ({ name: `project-settings-${x}`, route: `#/p/shop/settings/${x}?all` })),
   { name: 'environment-list', route: '#/p/shop/production?view=list&cols=type,status,instances,labels,cpu,cost,deployed&group=status&scope=project' },
   { name: 'app', route: `#/apps/${app}`, tabs: true },
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },

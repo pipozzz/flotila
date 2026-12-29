@@ -13,6 +13,13 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Changed
+
+- **Shorter project settings**: a section shows only the features the project
+  uses and lists the others under *More features*. Links and the command
+  palette still open every card. See [Project
+  settings](https://flotila.dev/guide/ui#project-settings).
+
 ## [0.81.0] - 2026-12-29
 
 Simpler pages, and one list of what to do next.

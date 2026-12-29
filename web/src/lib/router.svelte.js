@@ -16,7 +16,7 @@
 //   #/notifications          channels (admin)
 //   #/logs[?project=…&…]     central logs: search and live tail
 //   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
-//   #/p/<project>/settings[/<section>[/<card>]]  project settings (admin): sections of lib/projectSettings.js, General without one
+//   #/p/<project>/settings[/<section>[/<card>]]  project settings (admin): sections of lib/projectSettings.js, General without one; ?all shows the cards of unused features too
 //                            (?app=<name> picks the env matrix's app)
 //   #/dashboards/<project>[/<id>]  project dashboards (viewers read, deployers edit)
 //   #/tv/<project>[/<id>][?rotate=a,b&every=30s&theme=light]  a dashboard full screen for a TV (no sidebar)
@@ -50,7 +50,7 @@ function parse(h) {
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
       if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
       if (parts[3] === 'newaddon') return { name: 'dbForm', project: parts[1], env: parts[2] }
-      if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
+      if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '', all: new URLSearchParams(qs).has('all') }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '', move: new URLSearchParams(qs).get('move') ?? '', member: +(new URLSearchParams(qs).get('member') ?? 0) || 0 }

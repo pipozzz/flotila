@@ -1637,7 +1637,10 @@ in sections (`#/p/<project>/settings/<section>[/<card>]`: general, domains,
 env, safety, previews, cost, notify, integrations, danger; a rail, a select
 on narrow screens, the bare address opens General, every card in exactly one
 section of `web/src/lib/projectSettings.js`, which also gives the command
-palette an item per section and card; `routes/Project.svelte`,
+palette an item per section and card; a card with `add` is an optional feature:
+shown only while in use (`used` from the project or `load` from the server),
+else listed under "More features", opened by a click or a link to it, `?all`
+shows every card; `routes/Project.svelte`,
 docs/guide/ui.md#project-settings); page actions and keyboard shortcuts
 (the command palette's group for the open app, database, environment or
 project from `pageContext`: an app's rollback to the newest earlier deploy
