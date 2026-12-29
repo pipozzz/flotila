@@ -894,7 +894,7 @@
       </FormGroup>
       <FormGroup id="g-db-placement" title="Placement" icon="pin" sub={'Node pool of the data volume'} set={dbSet('placement')} cols={false} divided bind:open={dbOpen.placement}>
         <div class="max-w-md">
-      <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool. To change it, use Move… in the ⋯ menu of its page.' : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
+      <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool. ' + (replicaKind ? 'To change it, use Move… in the ⋯ menu of its page.' : 'To change it, create a new one there and restore a backup into it.') : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
         <div class="flex gap-2">
           <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>
             <option value="">{!editing && dbPool !== 'default' ? `${dbPool} (pool for databases)` : 'default'}</option>
