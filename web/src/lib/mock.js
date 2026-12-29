@@ -4175,6 +4175,8 @@ function deployMock(t, b) {
   return { plan: { project, changes }, notes, template: { ref: t.ref, source: t.source, version: t.version } }
 }
 
+let dbPoolMock = 'default'
+
 // ---- cluster autoscaling ----
 const minsAgo = (n) => new Date(Date.now() - n * 6e4).toISOString()
 const groups = [{
@@ -6241,8 +6243,10 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       if (n.arch && !(pl.archs ??= []).includes(n.arch)) pl.archs.push(n.arch)
       if (n.status === 'ready' && n.eligible && !n.drain) pl.ready++
     }
+    ;(by[dbPoolMock] ??= { name: dbPoolMock, nodes: 0, ready: 0 }).databases = true
     return Object.values(by)
   }
+  if (p === '/api/cluster/database-pool') { dbPoolMock = body.pool || 'default'; return { pool: dbPoolMock } }
   if (p === '/api/cluster/upgrade' && method === 'GET') { tickUpgrade(); return { upgrade: structuredClone(upgrade), latest: { nomad: '2.1.2', consul: '2.1.2', flotila: '0.5.0' }, flotila_version: '0.4.0' } }
   if (p === '/api/cluster/upgrade') {
     if (upgrade?.state === 'running') fail(409, 'an upgrade is running: wait for it, or cancel it')

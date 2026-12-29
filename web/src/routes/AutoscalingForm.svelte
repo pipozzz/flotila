@@ -46,6 +46,7 @@
   let downMem = $state(25)
   let cooldown = $state(300)
   let drain = $state(600)
+  let allowVolumes = $state(false)
   let extraArgs = $state('')
   let loading = $state(true)
   let loadError = $state(null)
@@ -108,7 +109,7 @@
       }
       min = g.min; max = g.max; desired = g.desired
       upCPU = g.scale_up_cpu; upMem = g.scale_up_memory; downCPU = g.scale_down_cpu; downMem = g.scale_down_memory
-      cooldown = g.cooldown_seconds; drain = g.drain_deadline_seconds; extraArgs = g.bootstrap_args ?? ''
+      cooldown = g.cooldown_seconds; drain = g.drain_deadline_seconds; extraArgs = g.bootstrap_args ?? ''; allowVolumes = !!g.allow_volumes
       loading = false
     }).catch((e) => { loadError = e; loading = false })
   }
@@ -156,7 +157,7 @@
             firewalls: $state.snapshot(firewalls), ssh_keys: $state.snapshot(sshKeys) } }),
       min: +min, max: +max, desired: +desired,
       scale_up_cpu: +upCPU, scale_up_memory: +upMem, scale_down_cpu: +downCPU, scale_down_memory: +downMem,
-      cooldown_seconds: +cooldown, drain_deadline_seconds: +drain, bootstrap_args: extraArgs.trim(),
+      cooldown_seconds: +cooldown, drain_deadline_seconds: +drain, bootstrap_args: extraArgs.trim(), allow_volumes: allowVolumes,
     }
     try {
       if (!editing) {
@@ -331,6 +332,10 @@
           <Field label="Desired" id="g-desired" hint="Where it is now; load moves it."><Stepper id="g-desired" bind:value={desired} min={+min} max={+max} /></Field>
           <Field label="Maximum" id="g-max"><Stepper id="g-max" bind:value={max} min={+min} max={100} /></Field>
         </div>
+        <label class="mt-5 flex items-start gap-2.5 text-[13px]">
+          <input type="checkbox" class="mt-0.5" bind:checked={allowVolumes} />
+          <span><span class="font-medium">Allow databases and volumes</span> <span class="text-muted">on its servers. Off, new ones go only to nodes of your own. A server that holds data is never removed, so the group cannot shrink below it.</span></span>
+        </label>
       </section>
 
       <section class="card p-5 sm:p-6" aria-labelledby="h-when">

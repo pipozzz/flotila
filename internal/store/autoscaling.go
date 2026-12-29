@@ -43,6 +43,10 @@ type ScalingGroup struct {
 	// ExtraArgs are more bootstrap.sh flags for new nodes, e.g.
 	// --cpu-total-compute 4000.
 	ExtraArgs string `json:"bootstrap_args,omitempty"`
+	// AllowVolumes lets new databases and volumes go to the group's nodes.
+	// Off, their data stays on nodes of your own; a node that holds data is
+	// never removed, so it would keep the group from shrinking.
+	AllowVolumes bool `json:"allow_volumes,omitempty"`
 
 	Status    GroupStatus  `json:"status"`
 	LastScale time.Time    `json:"last_scale,omitzero"`

@@ -84,7 +84,9 @@ type capSnapshot struct {
 	// ready nodes: what a new node of its autoscaling group is taken to
 	// hold at most (its cloud's sizes are not known here).
 	Biggest map[string][2]int64
-	at      time.Time
+	// Homes: the nodes new volumes may go to (nil: any).
+	Homes []string
+	at    time.Time
 }
 
 func devKey(vendor, typ, model string) string { return vendor + "/" + typ + "/" + model }
@@ -195,6 +197,14 @@ func (s *Server) readCapacity(ctx context.Context) (*capSnapshot, error) {
 		}
 		snap.Nodes = append(snap.Nodes, n)
 	}
+	if no := s.autoscaledNodes().noVolumes; len(no) > 0 {
+		snap.Homes = []string{""} // never empty: that would mean any node
+		for _, n := range snap.Nodes {
+			if !no[n.ID] {
+				snap.Homes = append(snap.Homes, n.ID)
+			}
+		}
+	}
 	sort.Slice(snap.Nodes, func(i, j int) bool { return snap.Nodes[i].Name < snap.Nodes[j].Name })
 	if gs, err := s.store.ListGroups(); err == nil {
 		for _, g := range gs {
@@ -270,8 +280,11 @@ func (snap *capSnapshot) fitJob(job string, demands []app.CapDemand, volumes map
 		}
 	}
 	for i := range demands {
-		if volumes[demands[i].Group] && len(on[demands[i].Group]) > 0 {
-			demands[i].Nodes = on[demands[i].Group]
+		if volumes[demands[i].Group] {
+			demands[i].Nodes = snap.Homes
+			if len(on[demands[i].Group]) > 0 {
+				demands[i].Nodes = on[demands[i].Group]
+			}
 		}
 	}
 	res := app.Fit(snap.nodesFor(job, true), demands)

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -580,9 +581,14 @@ func (s *Server) nodeVolumes(ctx context.Context) (map[string]int, error) {
 	return out, nil
 }
 
-// autoscaledNodes are the IDs of the nodes autoscaling groups made.
-func (s *Server) autoscaledNodes() map[string]bool {
-	out := map[string]bool{}
+// madeNodes are the IDs of the nodes autoscaling groups made: all, and
+// those of groups that keep no databases and volumes.
+type madeNodes struct{ all, noVolumes map[string]bool }
+
+// autoscaledNodes finds them by what the groups' last checks saw and, for
+// one that joined since, by its name (addNode: <group>-<6 hex digits>).
+func (s *Server) autoscaledNodes() madeNodes {
+	out := madeNodes{map[string]bool{}, map[string]bool{}}
 	if s.store == nil {
 		return out
 	}
@@ -590,14 +596,39 @@ func (s *Server) autoscaledNodes() map[string]bool {
 	if err != nil {
 		slog.Warn("autoscaling: list", "err", err)
 	}
+	if len(gs) == 0 {
+		return out
+	}
+	nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{AllowStale: true})
+	if err != nil {
+		slog.Warn("autoscaling: nodes", "err", err)
+	}
 	for _, g := range gs {
+		add := func(id string) {
+			out.all[id] = true
+			if !g.AllowVolumes {
+				out.noVolumes[id] = true
+			}
+		}
 		for _, n := range g.Status.Nodes {
 			if n.ServerID != "" && n.NodeID != "" {
-				out[n.NodeID] = true
+				add(n.NodeID)
+			}
+		}
+		for _, n := range nodes {
+			if madeName(g.Name, n.Name) && cmp.Or(n.NodePool, app.DefaultPool) == g.NodePool {
+				add(n.ID)
 			}
 		}
 	}
 	return out
+}
+
+// madeName: node is a name addNode gives a server of group.
+func madeName(group, node string) bool {
+	h, ok := strings.CutPrefix(node, group+"-")
+	b, err := hex.DecodeString(h)
+	return ok && err == nil && len(b) == 3
 }
 
 // observePool reads the pool's nodes, what their allocations reserve, the

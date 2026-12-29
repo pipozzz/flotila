@@ -75,6 +75,22 @@ PUT /api/addons/shop--production--db
 {"kind": "postgres", "placement": {"pool": "db"}}
 ```
 
+### A pool for databases
+
+Machines that run only databases keep apps from taking their CPU and
+memory. Add them with **Cluster → Add node → More capacity** in a pool of
+their own, for example `db` (two or more for
+[replicas](/guide/database-replicas), three for MongoDB). Only client
+nodes can be in a pool: the Nomad servers stay in `default`.
+
+Then choose the pool under **Cluster → Capacity → New databases go to**
+(`PUT /api/cluster/database-pool {"pool": "db"}`, admin). New databases
+that name no pool go there, also from templates, `flotila apply` and
+environment copies; `"placement": {"pool": "default"}` still puts one in
+the default pool. Existing databases stay where their data is: clone one
+to move it. A [`node_pools` policy](/guide/policies#node-pools) must allow
+the pool to the projects that create databases.
+
 ## API
 
 ```

@@ -475,7 +475,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cluster", s.need(A, s.cluster))
 	mux.HandleFunc("GET /api/health/checks", s.need(A, s.getHealthChecks))
 	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
-	mux.HandleFunc("GET /api/images/inspect", s.needAny(D, s.getImageInspect)) // an image's config: ports, volumes, user, health (?image=&project=)
+	mux.HandleFunc("PUT /api/cluster/database-pool", s.need(A, s.putDatabasePool)) // {pool}: where new databases go
+	mux.HandleFunc("GET /api/images/inspect", s.needAny(D, s.getImageInspect))     // an image's config: ports, volumes, user, health (?image=&project=)
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
 	mux.HandleFunc("GET /api/cluster/capacity", s.need(A, s.getCapacity))       // per pool, trend, forecast (capacity.go)
 	mux.HandleFunc("GET /api/cluster/control-plane", s.need(A, s.controlPlane)) // this replica's metrics
@@ -1461,8 +1462,14 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, sv := range a.Services {
+			if hadVolumes := old != nil && old.Service(sv.Name) != nil && len(old.Service(sv.Name).Volumes) > 0; len(sv.Volumes) > 0 && !hadVolumes {
+				if err := s.checkVolumeHome(sv.Placement); err != nil {
+					httpErr(w, 422, fmt.Errorf("service %s: %w", sv.Name, err))
+					return
+				}
+			}
 			if old == nil {
-				break
+				continue
 			}
 			if prev := old.Service(sv.Name); prev != nil && len(prev.Volumes) > 0 && poolOf(prev.Placement) != poolOf(sv.Placement) {
 				httpErr(w, 422, fmt.Errorf("service %s: placement: its volumes live on a node of pool %s; the pool cannot change", sv.Name, poolOf(prev.Placement)))
