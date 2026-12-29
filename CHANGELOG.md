@@ -21,12 +21,21 @@ the full text with links to the docs.
   it on. See [Automatic
   sizes](https://flotila.dev/guide/rightsizing#automatic-sizes).
 
+- **To do lists what is broken**: apps and add-ons with a firing alert (down,
+  crash loop, errors), with a button to Diagnose.
+
 ### Changed
 
 - **Shorter project settings**: a section shows only the features the project
   uses and lists the others under *More features*. Links and the command
   palette still open every card. See [Project
   settings](https://flotila.dev/guide/ui#project-settings).
+
+### Fixed
+
+- Diagnose said that every instance passes its health check while a deploy
+  still waited for one. It now says which service has not passed and offers
+  the image's port right away, not only once the deploy failed.
 
 ## [0.81.0] - 2026-12-29
 

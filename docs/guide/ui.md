@@ -269,6 +269,9 @@ would otherwise have to visit one by one, the most urgent first:
 
 - incidents that paged you, changes waiting for your
   [approval](/guide/approvals) and [access requests](/guide/access);
+- apps and add-ons that are down, crash or answer with errors, by their
+  firing [alerts](/guide/notifications); the button opens
+  [Diagnose](/guide/troubleshooting#diagnose-an-app);
 - [platform health checks](/guide/cluster) that fail or warn (cluster
   admins; while the setup checklist is open, it shows them instead);
 - a database to [move to another node](/guide/placement#move-a-database),

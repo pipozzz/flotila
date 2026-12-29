@@ -105,6 +105,36 @@ func TestTodoItems(t *testing.T) {
 	}
 }
 
+func TestAlertTodo(t *testing.T) {
+	st := &store.NotifyState{Firing: map[string]store.Alert{
+		"crash_loop/shop--production--api/web":     {Detail: "web crashed 5 times"},
+		"service_down/shop--production--api/web":   {Detail: "0 of 1 running"},
+		"latency_high/shop--production--quiet/web": {Silenced: true},
+		"secret_stale/shop--production--api/KEY":   {},
+		"db_connections/shop--production--db#mine": {Detail: "90%"},
+		"service_down/gone--production--x/web":     {},
+	}}
+	items := alertTodo(st, func(id string) (string, string, string, string, bool) {
+		if !strings.HasPrefix(id, "shop--") {
+			return "", "", "", "", false
+		}
+		link := uiAppLink(id, "diagnose")
+		if strings.HasSuffix(id, "db") {
+			link = "#/addons/" + id
+		}
+		return id[len("shop--production--"):], "shop", "production", link, true
+	})
+	sortTodo(items)
+	if len(items) != 2 || items[0].Title != "api: crash loop, service down" || items[0].Level != "fail" || items[0].Button != "Diagnose" ||
+		items[1].Title != "db: database connections" || items[1].Level != "warn" || items[1].Button != "Open" {
+		t.Fatalf("%+v", items)
+	}
+	size := todoItem{ID: "z", Kind: "size", Level: "fail", size: &serviceSize{App: "shop--production--api"}}
+	if got := dropSized(append(items, size)); len(got) != 2 || got[0].ID != "alert/shop--production--db" {
+		t.Fatalf("out of memory twice: %+v", got)
+	}
+}
+
 func TestTodoSource(t *testing.T) {
 	s := &Server{}
 	n := 0
