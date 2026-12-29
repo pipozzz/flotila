@@ -2302,6 +2302,15 @@ PUT    /api/me/notifications   {"subscriptions","quiet"}: at most 20; via email|
                                  no quiet = none; empty removes them; 422 invalid. Own only:
                                  no admin route for another user's. See [Personal
                                  notifications](/guide/notifications#personal-notifications)
+GET    /api/todo[?refresh=true]  what the caller should act on, worst first:
+                                 {"checked","items":[{"id","kind" (health | waiting | addon_update |
+                                 template_update | size | oversized | stale_secrets),"level" (fail |
+                                 warn | info),"title","detail","project","link" (#/... page),
+                                 "button","docs","fix" ({"app","label","action": patch | undo,
+                                 "patch"}: send it to PATCH /api/apps/{id} or POST .../undo)}],
+                                 "pending" (sources still being read),"errors"}. Health checks for
+                                 cluster admins; sources cached for 5 minutes (health 10) per
+                                 replica, refresh reads them now
 GET    /api/me/inbox?cursor=&limit=  the caller's in-app inbox, newest first: {"items":[{"id"
                                  (e<seq> | approval/<id> | access/<id> | incident/<id>),"seq",
                                  "time","kind" (event type, or approval_waiting | access_waiting |

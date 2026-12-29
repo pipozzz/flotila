@@ -256,6 +256,29 @@ and databases are red when one is down, amber when one is degraded, blue
 while changes are under way and green otherwise; the instances bar is green
 when every desired instance runs.
 
+### To do
+
+Above the numbers, **To do** lists what is worth acting on, from pages you
+would otherwise have to visit one by one, the most urgent first:
+
+- incidents that paged you, changes waiting for your
+  [approval](/guide/approvals) and [access requests](/guide/access);
+- [platform health checks](/guide/cluster) that fail or warn (cluster
+  admins; while the setup checklist is open, it shows them instead);
+- services that ran out of memory or need more CPU or memory than they
+  reserve ([right-sizing](/guide/rightsizing)), and per project the ones that
+  reserve more than they use;
+- [secrets older than the project allows](/guide/env) (project admins);
+- add-ons with a newer minor version, and apps with a newer version of their
+  [template](/guide/templates#update-an-app-from-its-template).
+
+Each item has a button: it opens the page where you decide, or makes the
+change at once (*Set 500 MHz, 640 MB*) with **Undo** in the message that
+follows. A change made this way is an ordinary change of the app: approvals,
+freezes, quotas and policies apply. You see only the projects you have access
+to. The list hides when there is nothing to do; *Check again* reads the
+sources now (otherwise at most every 5 minutes, health checks every 10).
+
 ## First run and the empty Overview
 
 While nobody has an account, the sign-in page opens on the install token;

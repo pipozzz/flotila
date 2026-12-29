@@ -24017,6 +24017,29 @@ spec: {selector: {app: postgres}, ports: [{port: 5432}]}
 			t.Fatalf("read scope: %v", rep)
 		}
 		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/diagnose", nil)
+
+		// The to-do list: the platform's findings only for cluster admins.
+		kinds := func(todo any) map[any]int {
+			out := map[any]int{}
+			for _, it := range get(todo, "items").([]any) {
+				out[get(it, "kind")]++
+			}
+			return out
+		}
+		var todo any
+		for i := 0; i < 10; i++ { // the health checks may take longer than one answer
+			if todo = root.must(200, "GET", "/api/todo", nil); get(todo, "pending") == nil {
+				break
+			}
+			time.Sleep(3 * time.Second)
+		}
+		t.Logf("todo: %v", todo)
+		if kinds(todo)["health"] == 0 { // a dev cluster has one server and no edge
+			t.Fatalf("no health findings: %v", todo)
+		}
+		if k := kinds(viewer.must(200, "GET", "/api/todo", nil)); k["health"] != 0 || k["oversized"] != 0 {
+			t.Fatalf("viewer: %v", k)
+		}
 	})
 
 	run("env matrix", func(t *testing.T) {

@@ -45,6 +45,8 @@ type diagCheck struct {
 	Items   []string `json:"items,omitempty"`  // per service, domain or database
 	// Links: what to read next (a firing alert's runbook: http(s) or #/).
 	Links []diagLink `json:"links,omitempty"`
+	// Fix: a change that likely helps, sent by the UI as the caller.
+	Fix *quickFix `json:"fix,omitempty"`
 }
 
 type diagLink struct {
@@ -377,8 +379,23 @@ func judgeInstances(a *app.App, job *api.Job, allocs []*api.AllocationListStub, 
 
 // ---------- the last deploy ----------
 
-func diagDeploy(_ context.Context, e *diagEnv) *diagCheck {
-	return judgeDeploy(e.a, e.s.progress(e.a, e.logs))
+func diagDeploy(ctx context.Context, e *diagEnv) *diagCheck {
+	v := e.s.progress(e.a, e.logs)
+	c := judgeDeploy(e.a, v)
+	if x := v.Explain; x != nil {
+		switch x.Kind {
+		case "oom":
+			if x.Task == "" { // a sidecar's memory is its own
+				c.Fix = memoryFix(e.a, []string{x.Service})
+			}
+		case "health_check":
+			c.Fix = e.imagePortFix(ctx, x.Service)
+		}
+	}
+	if c.Fix == nil && c.Status == "fail" {
+		c.Fix = e.undoFix()
+	}
+	return c
 }
 
 // judgeDeploy reads the deploy progress (progress.go) and its
@@ -454,7 +471,7 @@ func judgeDeploy(a *app.App, v progressView) *diagCheck {
 
 // ---------- health checks ----------
 
-func diagHealth(_ context.Context, e *diagEnv) *diagCheck {
+func diagHealth(ctx context.Context, e *diagEnv) *diagCheck {
 	allocs, err := e.allocs()
 	if isNotFound(err) {
 		return nil
@@ -465,7 +482,17 @@ func diagHealth(_ context.Context, e *diagEnv) *diagCheck {
 	if err != nil {
 		return nil // the instances check says it
 	}
-	return judgeHealth(e.a, job, allocs, e.now)
+	c := judgeHealth(e.a, job, allocs, e.now)
+	if c.Status == "fail" {
+		for _, sv := range e.a.Services {
+			if strings.Contains(c.Finding, "service "+sv.Name+":") {
+				if c.Fix = e.imagePortFix(ctx, sv.Name); c.Fix != nil {
+					break
+				}
+			}
+		}
+	}
+	return c
 }
 
 // judgeHealth: running instances of the current version the deployment
@@ -553,7 +580,13 @@ func diagMemory(ctx context.Context, e *diagEnv) *diagCheck {
 	}
 	ooms := countOOMs(allocs, e.now) // list stubs carry the task events
 	pct, perr := e.memoryUse(ctx)
-	return judgeMemory(e.a, ooms, pct, perr)
+	c := judgeMemory(e.a, ooms, pct, perr)
+	if c.Status == "fail" || c.Status == "warn" {
+		names := slices.Concat(slices.Collect(maps.Keys(ooms)), overUse(pct, 90))
+		slices.Sort(names)
+		c.Fix = memoryFix(e.a, slices.Compact(names))
+	}
+	return c
 }
 
 // countOOMs: OOM kills per service in the last hour.
@@ -679,7 +712,14 @@ func diagCPU(ctx context.Context, e *diagEnv) *diagCheck {
 		}
 		return m
 	}
-	return judgeCPU(e.a, toMap(use), toMap(thr))
+	used, throttled := toMap(use), toMap(thr)
+	c := judgeCPU(e.a, used, throttled)
+	if c.Status != "ok" {
+		names := slices.Concat(overUse(throttled, 0.1), overUse(used, 100))
+		slices.Sort(names)
+		c.Fix = cpuFix(e.a, slices.Compact(names))
+	}
+	return c
 }
 
 // judgeCPU: use in percent of the reservation and the share of time

@@ -1861,6 +1861,15 @@ functions; Diagnose tab + ⋯ menu + degraded banner + palette, Copy as
 Markdown, `flotila doctor -a APP` (exit 1 on fail), MCP `diagnose_app`;
 `server/diagnose.go`, `AppDiagnose.svelte`, `lib/diagnose.js`,
 `cmd/flotila/doctor.go`, docs/guide/troubleshooting.md);
+to do and quick fixes (`GET /api/todo`: health checks (cluster admins),
+what waits (the inbox's `waiting`), add-on and template updates, right-sizing,
+stale secrets as items with `level`, `link` and an optional `fix`; slow
+sources read in the background, cached per replica (`todoSource`), filtered by
+`identity.sees`, a size item dropped once the service changed; `quickFix`
+(`patch`|`undo`) also on Diagnose checks: memory/CPU +50%, the image's only
+other port, undo after a failed deploy; the UI sends it as the user;
+`server/todo.go`, `server/fixes.go`, `TodoList.svelte`, `QuickFix.svelte`,
+docs/guide/ui.md#to-do);
 undo of an app's last change (#728: `GET/POST /api/apps/{id}/undo`: the
 two newest deploy records, env values from the current env or the env
 history matched by hash, config files by content hash, sent as a PATCH

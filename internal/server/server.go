@@ -105,6 +105,7 @@ type Server struct {
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
 	healthCache
+	todoCache
 	sigstoreCache
 	budgetCache
 	staleSecretCache
@@ -381,6 +382,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/me/contacts/test", s.need(V, s.testContacts))
 	mux.HandleFunc("GET /api/me/notifications", s.need(V, s.getNotifyPrefs))
 	mux.HandleFunc("PUT /api/me/notifications", s.need(V, s.putNotifyPrefs))
+	mux.HandleFunc("GET /api/todo", s.need(V, s.getTodo))                             // what the caller should do next, worst first (todo.go)
 	mux.HandleFunc("GET /api/me/inbox", s.need(V, s.getInbox))                        // the in-app inbox (inbox.go)
 	mux.HandleFunc("POST /api/me/inbox/read", s.need(V, s.markInboxRead))             // {"ids"} or {"all":true}
 	mux.HandleFunc("GET /api/me/prefs", s.need(V, s.getUserPrefs))                    // own UI preferences: pins (userprefs.go)
