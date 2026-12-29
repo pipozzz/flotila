@@ -2174,7 +2174,8 @@ function diagnoseMock(id) {
       items: ['Loading plausible..', 'Starting dependencies..', '** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long'] },
     { id: 'health', title: 'Health checks', status: 'ok', finding: 'every running instance passes its health check', link: link('logs'), docs: '/guide/concepts' },
     { id: 'memory', title: 'Memory', status: 'warn', finding: 'service plausible uses 93% of its 512 MB (memory_mb)', items: ['service plausible uses 93% of its 512 MB (memory_mb)'],
-      why: 'above 100% the instance is killed', action: "raise the service's memory before it runs out (the Metrics tab's right-sizing suggests a value)", link: link('metrics'), docs: '/guide/rightsizing' },
+      why: 'above 100% the instance is killed', action: "raise the service's memory before it runs out (the Metrics tab's right-sizing suggests a value)", link: link('metrics'), docs: '/guide/rightsizing',
+      fix: { app: id, label: 'Raise the memory of plausible to 768 MB', action: 'patch', patch: { services: { plausible: { memory_mb: 768 } } } } },
     { id: 'cpu', title: 'CPU', status: 'unknown', finding: 'could not check in 8s: a source did not answer', link: link('metrics') },
     { id: 'edge', title: 'Domains at the edge', status: 'warn', finding: 'problems with DNS: stats.example.com',
       items: ['stats.example.com: stats.example.com resolves to 198.51.100.20, not to an edge node (203.0.113.10, 203.0.113.11) (expected behind a CDN or proxy); certificate ok (61 days left); route to service plausible (0 running)'],
@@ -7725,6 +7726,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/template-update$/))) return templateUpdateMock(method, decodeURIComponent(m[1]), body)
   if (p === '/api/template-updates') return templateUpdatesMock()
+  if (p === '/api/todo') return todoMock()
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scheduled(?:\/([^/]+))?$/))) return scheduledDeploysMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/hooks(?:\/([^/]+))?$/))) {
     const app = decodeURIComponent(m[1])
@@ -8178,6 +8180,21 @@ function tmplChanges(app) {
     { path: 'services[ghost].memory_mb', kind: 'changed', from: String(mem && mem !== 512 ? mem : 768), to: '640', user_changed: true, default: false },
     { path: 'services[ghost].health_path', kind: 'added', to: '"/ghost/api/admin/site/"', default: true },
   ]
+}
+// The Overview's to-do list (GET /api/todo): only from what the mock has.
+function todoMock() {
+  const plausible = apps.some((a) => a.id === 'analytics--production--plausible')
+  const sized = plausible && appDetail('analytics--production--plausible').app.services[0].memory_mb !== 512
+  const items = !apps.some((a) => a.id === 'shop--production--web') ? [] : [
+    { id: 'health/certificates', kind: 'health', level: 'fail', title: 'Certificates: 1 domain without a valid certificate', detail: "point the domain's DNS at the edge; the Edge page shows Caddy's errors", link: '#/edge', button: 'Open', docs: '/guide/edge' },
+    { id: 'approval/mock', kind: 'waiting', level: 'warn', title: 'A change of web waits for approval', detail: 'image web:1.9.0 in production, asked by jana', project: 'shop', link: '#/approvals', button: 'Decide' },
+    ...(plausible && !sized ? [{ id: 'size/analytics--production--plausible/plausible', kind: 'size', level: 'warn', title: 'plausible needs more room', detail: 'analytics / production. memory: peaked at 476 MB of 512 reserved', project: 'analytics', link: '#/apps/analytics--production--plausible/metrics', button: 'Metrics',
+      fix: { app: 'analytics--production--plausible', label: 'Set 500 MHz, 640 MB', action: 'patch', patch: { services: { plausible: { cpu: 500, memory_mb: 640 } } } } }] : []),
+    { id: 'stale-secrets/shop', kind: 'stale_secrets', level: 'warn', title: '3 secrets in shop to rotate', detail: 'Not changed for 180 days or more.', project: 'shop', link: '#/p/shop/settings/env/stale-secrets', button: 'Rotate' },
+    { id: 'addon-update/shop--production--main', kind: 'addon_update', level: 'info', title: 'main can be updated from 17.2 to 17.4', detail: 'shop / production, a minor version of postgres', project: 'shop', link: '#/addons/shop--production--main', button: 'Review' },
+    { id: 'oversized/shop', kind: 'oversized', level: 'info', title: '4 services in shop reserve more than they use', detail: 'Smaller sizes would free 900 MHz and 1024 MB for other apps.', project: 'shop', link: '#/p/shop/settings/cost/rightsizing', button: 'Review' },
+  ]
+  return { checked: new Date().toISOString(), items }
 }
 function templateUpdatesMock() {
   return Object.entries(tmplOrigins).map(([app, o]) => ({ app, project: app.split('--')[0], ref: o.ref, template: o.template, version: o.version,

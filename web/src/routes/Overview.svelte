@@ -4,6 +4,7 @@
   import NewProject from '../components/NewProject.svelte'
   import SLOList from '../components/SLOList.svelte'
   import SetupChecklist from '../components/SetupChecklist.svelte'
+  import TodoList from '../components/TodoList.svelte'
   import Copy from '../components/Copy.svelte'
   import { fleet, session, can, inEnv } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -32,7 +33,7 @@
     return [...m].map(([h, n]) => `${n} ${(healthLabel[h] ?? h).toLowerCase()}`)
   })
   const headline = $derived(
-    bad ? `${plural(bad, 'thing needs', 'things need')} your attention.`
+    bad ? `${plural(bad, 'app or add-on needs', 'apps or add-ons need')} your attention.`
     : counts.busy ? `Nothing is broken; ${plural(counts.busy, 'change is', 'changes are')} under way.`
     : 'The whole fleet is healthy.')
   // Stat bars coloured by what is wrong (the number stays the main signal):
@@ -107,6 +108,7 @@
 </div>
 
 {#if can.admin()}<SetupChecklist />{/if}
+<TodoList />
 
 <div class="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
   {#each [

@@ -32,6 +32,18 @@ to do and a link to the page where you do it. The page shows each status
 as an icon *and* a word, failures first; **Copy as Markdown** puts the
 whole checklist on the clipboard for a support ticket or an issue.
 
+Where one change is likely to help, the check has a button that makes it:
+
+- *Raise the memory* or *the CPU* by half, when a service ran out of it or is
+  close to its limit;
+- *Set the port*, when a health check fails and the image exposes exactly one
+  other port than the service has;
+- *Undo the last change*, when the last deploy failed.
+
+It is an ordinary change of the app (you need the deployer role; approvals,
+freezes, quotas and policies apply), and the message after it offers
+**Undo**.
+
 | Check | What it looks at |
 |---|---|
 | State | paused, asleep ([`sleep_after`](/guide/sleeping)), in maintenance, a volume restore or fill in progress |

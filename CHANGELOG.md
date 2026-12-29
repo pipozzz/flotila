@@ -15,6 +15,13 @@ the full text with links to the docs.
 
 ### Added
 
+- **To do on the Overview**: failing health checks, approvals and incidents
+  waiting for you, services that need more memory or CPU, stale secrets and
+  available updates in one list, each with a button. `GET /api/todo`. See
+  [To do](https://flotila.dev/guide/ui#to-do).
+- **Fixes in Diagnose**: a button raises the memory or CPU, sets the port the
+  image listens on, or undoes the change that failed to deploy. See [Diagnose
+  an app](https://flotila.dev/guide/troubleshooting#diagnose-an-app).
 - **Change size and domains in place**: on an app's Overview, without
   opening the form.
 

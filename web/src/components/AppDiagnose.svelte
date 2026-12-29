@@ -7,6 +7,7 @@
   import ErrorState from './ErrorState.svelte'
   import RunbookLink from './RunbookLink.svelte'
   import Icon from './Icon.svelte'
+  import QuickFix from './QuickFix.svelte'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
   import { diagIcon, diagTone, diagWord, sortChecks, diagMarkdown } from '../lib/diagnose.js'
@@ -64,6 +65,7 @@
               {#if c.why}<p class="mt-1 text-[12px] text-faint">Why it matters: {c.why}</p>{/if}
               {#if c.action}<p class="mt-1 text-[12.5px]"><span class="font-medium">What to do:</span> {c.action}</p>{/if}
             {/if}
+            {#if c.status !== 'ok' && c.fix}<p class="mt-1.5"><QuickFix fix={c.fix} ondone={load} /></p>{/if}
             {#if c.items?.length && !(c.items.length === 1 && c.items[0] === c.finding)}
               <details class="mt-1.5" open={c.status === 'fail'}>
                 <summary class="cursor-pointer text-[12px] text-accent">Details ({c.items.length})</summary>
