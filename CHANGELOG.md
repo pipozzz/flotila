@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-29
+
+Simpler pages, and one list of what to do next.
+
+### Breaking / action needed
+
+- Nothing to do.
+
 ### Added
 
 - **To do on the Overview**: failing health checks, approvals and incidents
@@ -39,7 +47,6 @@ the full text with links to the docs.
   Port, volumes and health check come from the image, and the port, stack
   and expected database from a git repository. See [App and database
   forms](https://flotila.dev/guide/ui#app-and-database-forms).
-
 - **Fewer tabs.** An app's page has six tabs instead of up to 17 (Overview,
   Deploys, Logs, Metrics, Run, Settings) and a database's five instead of
   up to eight; the open tab lists its pages in a second row. Every page
