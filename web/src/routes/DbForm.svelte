@@ -129,6 +129,7 @@
   let pool = $state('') // node pool (placement); fixed once the database has data
   let poolPrefer = $state(false)
   let pools = $state([])
+  const dbPool = $derived(pools.find((p) => p.databases)?.name ?? 'default') // new databases without a pool
   api.pools().then((ps) => { pools = ps }).catch(() => {})
   // Query insights: pg_stat_statements (postgres, new databases get it) or
   // performance_schema (mysql: on by default; mariadb: opt-in, costs memory).
@@ -287,7 +288,7 @@
     if (!updOff && updMinor !== 'off') b.updates = { minor: updMinor, ...(updMinor === 'apply' ? { window: { cron: updCron.trim(), duration: updDuration.trim(), ...(updTz.trim() ? { time_zone: updTz.trim() } : {}) } } : {}) }
     if (refreshOn && !noBackup) b.refresh = { from: refreshFrom, ...(refreshSchedule.trim() ? { schedule: refreshSchedule.trim() } : {}), ...(refreshMask && maskKinds.includes(kind) ? { mask: true } : {}), ...(refreshStop ? { stop_apps: true } : {}) }
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
-    if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
+    if (pool) b.placement = { pool, ...(poolPrefer && pool !== 'default' ? { prefer: true } : {}) }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(+keepWeekly ? { keep_weekly: +keepWeekly } : {}), ...(+keepMonthly ? { keep_monthly: +keepMonthly } : {}), ...(copyOn ? { copy: true } : {}), ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
@@ -896,12 +897,13 @@
       <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool: it cannot change.' : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
         <div class="flex gap-2">
           <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>
-            <option value="">default</option>
-            {#each pools.filter((p) => p.name !== 'default').concat(pool && !pools.some((p) => p.name === pool) ? [{ name: pool, ready: 0 }] : []) as p (p.name)}
+            <option value="">{!editing && dbPool !== 'default' ? `${dbPool} (pool for databases)` : 'default'}</option>
+            {#if !editing && dbPool !== 'default'}<option value="default">default</option>{/if}
+            {#each pools.filter((p) => p.name !== 'default' && (editing || p.name !== dbPool)).concat(pool && pool !== 'default' && !pools.some((p) => p.name === pool) ? [{ name: pool, ready: 0 }] : []) as p (p.name)}
               <option value={p.name}>{p.name} · {plural(p.ready, 'node')}</option>
             {/each}
           </select>
-          {#if pool}<select class="input w-32" bind:value={poolPrefer} aria-label="Required or preferred"><option value={false}>required</option><option value={true}>preferred</option></select>{/if}
+          {#if pool && pool !== 'default'}<select class="input w-32" bind:value={poolPrefer} aria-label="Required or preferred"><option value={false}>required</option><option value={true}>preferred</option></select>{/if}
         </div>
       </Field>
         </div>

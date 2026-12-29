@@ -253,7 +253,7 @@ func fitMessage(g GroupFit, d CapDemand) string {
 	}
 	where := "in pool " + g.Pool
 	if len(d.Nodes) > 0 {
-		where += " on the node with its volumes"
+		where += " on a node for its volumes"
 	}
 	m := fmt.Sprintf("%s: %d of %d instances do not fit %s (each %s)", what, g.Count-g.Placed, g.Count, where, each)
 	if g.Count == 0 || g.Largest == nil {

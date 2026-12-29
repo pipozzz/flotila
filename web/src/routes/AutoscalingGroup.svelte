@@ -96,7 +96,7 @@
       <div class="card p-4"><dt class="label">Nodes</dt><dd class="mt-1 text-[22px] font-semibold tabular-nums">{st.ready ?? 0}<span class="text-[14px] font-normal text-faint"> / {g.desired}</span></dd>
         <dd class="mt-0.5 text-[11.5px] text-faint">ready / desired{st.joining ? ` · ${st.joining} joining` : ''}</dd></div>
       <div class="card p-4"><dt class="label">Range</dt><dd class="mt-1 text-[22px] font-semibold tabular-nums">{g.min}–{g.max}</dd>
-        <dd class="mt-0.5 text-[11.5px] text-faint">cooldown {g.cooldown_seconds}s · drain {g.drain_deadline_seconds}s</dd></div>
+        <dd class="mt-0.5 text-[11.5px] text-faint">cooldown {g.cooldown_seconds}s · drain {g.drain_deadline_seconds}s{g.allow_volumes ? ' · databases allowed' : ''}</dd></div>
       {#each [['CPU reserved', st.cpu_percent, g.scale_up_cpu, g.scale_down_cpu], ['Memory reserved', st.memory_percent, g.scale_up_memory, g.scale_down_memory]] as [label, v, up, down] (label)}
         <div class="card p-4"><dt class="label">{label}</dt><dd class="mt-1 text-[22px] font-semibold tabular-nums">{pct(v)}</dd>
           <dd class="relative mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">

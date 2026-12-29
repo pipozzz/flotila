@@ -167,11 +167,17 @@ Nomad.
 **Nodes with data stay.** A database or a service with a volume keeps its
 data on its node's disk, so the group never removes a server that holds a
 volume, not even when it is down: the group page shows it as *holds data,
-kept*. New volumes go to nodes the group did not make while one of them has
-at least 20% of its CPU and memory free. To let the group shrink, move the
-data (clone the database into another pool, then delete the old one). For
-databases, nodes of your own or a [pool](/guide/placement#databases)
-without autoscaling is the better home.
+kept*. To let the group shrink, move the data (clone the database into
+another pool, then delete the old one).
+
+**New data stays off these nodes.** New databases and volumes go only to
+nodes the group did not make. When the pool has none that is ready, the
+save is refused and says so: add a node of your own or pick
+[another pool](/guide/placement#a-pool-for-databases). Tick *Allow
+databases and volumes* in the group (`"allow_volumes": true`) when its
+servers are all you have; nodes of your own are still preferred while one
+has at least 20% of its CPU and memory free. Volumes that are already
+there stay and keep working.
 
 **Check now** (`POST /api/autoscaling/{name}/check`) runs a check at once;
 `?dry_run=true` only reports what it would do.

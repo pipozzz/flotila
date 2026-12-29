@@ -379,8 +379,13 @@ GET    /api/projects/{project}/registry  the project's logins in the managed bui
 POST   /api/projects/{project}/registry/rotate  new passwords for both logins, copied to the
                                  project's apps at once (builds at their next start) → the same
                                  view; 409 while per-project users are off (project admin)
-GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, archs (the
-                                 nodes' cpu.arch, for source.platforms) (every role)
+GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, databases (new
+                                 databases go there), archs (the nodes' cpu.arch, for
+                                 source.platforms) (every role)
+PUT    /api/cluster/database-pool  {"pool":"db"} (admin): the pool of new databases that name none
+                                 ("default" turns it off; existing ones stay); 422 for a pool
+                                 without a node; event database_pool_changed; see
+                                 [A pool for databases](/guide/placement#a-pool-for-databases)
 GET    /api/images/inspect       ?image=&project= an image's config read from its registry with the
                                  stored credentials (the cluster's architecture picked from an index):
                                  digest, platform(s), size, user, working_dir, exposed_ports, volumes,
@@ -1521,7 +1526,7 @@ GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project a
 GET/PUT/DELETE /api/clouds/{name}  PUT {"provider":"hetzner"|"digitalocean","token"}: token checked with the provider, write-only (empty keeps it), provider fixed once made (omitted: kept); DELETE: 409 while a group uses it
 GET    /api/clouds/{name}/options  Hetzner: locations, server types (prices), images, networks, firewalls, SSH keys of the project; DigitalOcean ("provider":"digitalocean"): regions, sizes (prices, regions), images, VPCs, SSH keys, tags of the team
 GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluster autoscaling](/guide/autoscaling)
-GET/PUT/DELETE /api/autoscaling/{name}  PUT: "hetzner" or "digitalocean" {sizes, region, image, vpc, tags, ssh_keys} by the account's provider, checked against the project/team when "cloud" or the template change (422); another provider only without servers it made (409); DELETE: 409 while it has servers
+GET/PUT/DELETE /api/autoscaling/{name}  PUT: "hetzner" or "digitalocean" {sizes, region, image, vpc, tags, ssh_keys} by the account's provider, checked against the project/team when "cloud" or the template change (422); another provider only without servers it made (409); "allow_volumes": true lets new databases and volumes go to its servers (default false); DELETE: 409 while it has servers
 POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment
 GET    /api/addons/{id}/deployment  the same for a database

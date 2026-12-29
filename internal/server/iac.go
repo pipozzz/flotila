@@ -433,6 +433,9 @@ func canonDB(d *app.Database) map[string]any {
 	if len(d.Params) > 0 {
 		c["params"] = d.Params
 	}
+	if !d.Placement.Empty() {
+		c["placement"] = d.Placement
+	}
 	return c
 }
 
@@ -814,6 +817,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				if cur.Kind != want.Kind {
 					return nil, fmt.Errorf("database %s/%s: kind cannot change (%s → %s)", e, n, cur.Kind, want.Kind)
 				}
+				if want.Placement == nil { // omitted keeps it, as in a PUT
+					want.Placement = cur.Placement
+				}
 				if f := diff(canonDB(cur), canonDB(&want)); len(f) > 0 {
 					pl.Changes = append(pl.Changes, change{Kind: "addon", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(s.planDBViolations(policies, &want, cur))})
 					if slices.ContainsFunc(f, func(x string) bool { return strings.HasPrefix(x, "params.") }) {
@@ -823,6 +829,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			} else {
 				if _, ok := appAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("database %s/%s: an app has this name", e, n)
+				}
+				if err := s.defaultDBPool(&want); err != nil {
+					return nil, err
 				}
 				pl.Changes = append(pl.Changes, change{Kind: "addon", ID: dbID, Action: "create", body: body, Policy: violations(s.planDBViolations(policies, &want, nil))})
 			}

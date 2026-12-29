@@ -44,6 +44,7 @@ type groupModel struct {
 	ScaleDownMemory types.Int64  `tfsdk:"scale_down_memory"`
 	Cooldown        types.Int64  `tfsdk:"cooldown_seconds"`
 	DrainDeadline   types.Int64  `tfsdk:"drain_deadline_seconds"`
+	AllowVolumes    types.Bool   `tfsdk:"allow_volumes"`
 	BootstrapArgs   types.String `tfsdk:"bootstrap_args"`
 	DigitalOcean    *doModel     `tfsdk:"digitalocean"`
 }
@@ -91,6 +92,7 @@ type apiGroup struct {
 	ScaleDownMemory int64  `json:"scale_down_memory"`
 	Cooldown        int64  `json:"cooldown_seconds"`
 	DrainDeadline   int64  `json:"drain_deadline_seconds"`
+	AllowVolumes    bool   `json:"allow_volumes"`
 	BootstrapArgs   string `json:"bootstrap_args"`
 }
 
@@ -126,7 +128,9 @@ func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"scale_down_memory":      pct(25, "Reserved memory % at or below which (with CPU) a node is removed."),
 			"cooldown_seconds":       pct(300, "Seconds between changes."),
 			"drain_deadline_seconds": pct(600, "Drain deadline of a node being removed."),
-			"bootstrap_args":         schema.StringAttribute{Optional: true, Description: "More bootstrap.sh flags for new nodes."},
+			"allow_volumes": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Let new databases and volumes go to the group's servers. A server that holds data is never removed."},
+			"bootstrap_args": schema.StringAttribute{Optional: true, Description: "More bootstrap.sh flags for new nodes."},
 			"digitalocean": schema.SingleNestedAttribute{Optional: true,
 				Description: "DigitalOcean droplets (for a cloud account of provider digitalocean). Droplets get the tags flotila-autoscaling and flotila-group:<name>; only those are ever deleted.",
 				Attributes: map[string]schema.Attribute{
@@ -151,7 +155,7 @@ func (r *groupResource) write(ctx context.Context, m *groupModel) error {
 		"min": m.Min.ValueInt64(), "max": m.Max.ValueInt64(),
 		"scale_up_cpu": m.ScaleUpCPU.ValueInt64(), "scale_up_memory": m.ScaleUpMemory.ValueInt64(),
 		"scale_down_cpu": m.ScaleDownCPU.ValueInt64(), "scale_down_memory": m.ScaleDownMemory.ValueInt64(),
-		"cooldown_seconds": m.Cooldown.ValueInt64(), "drain_deadline_seconds": m.DrainDeadline.ValueInt64(),
+		"cooldown_seconds": m.Cooldown.ValueInt64(), "drain_deadline_seconds": m.DrainDeadline.ValueInt64(), "allow_volumes": m.AllowVolumes.ValueBool(),
 		"bootstrap_args": m.BootstrapArgs.ValueString(),
 	}
 	if d := m.DigitalOcean; d != nil {
@@ -209,6 +213,7 @@ func (r *groupResource) read(ctx context.Context, name string, m *groupModel) er
 	m.ScaleUpCPU, m.ScaleUpMemory = types.Int64Value(g.ScaleUpCPU), types.Int64Value(g.ScaleUpMemory)
 	m.ScaleDownCPU, m.ScaleDownMemory = types.Int64Value(g.ScaleDownCPU), types.Int64Value(g.ScaleDownMemory)
 	m.Cooldown, m.DrainDeadline = types.Int64Value(g.Cooldown), types.Int64Value(g.DrainDeadline)
+	m.AllowVolumes = types.BoolValue(g.AllowVolumes)
 	m.BootstrapArgs = optString(g.BootstrapArgs, m.BootstrapArgs)
 	return nil
 }

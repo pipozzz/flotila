@@ -599,6 +599,7 @@ var routeScopes = map[string]string{
 	"DELETE /api/crowdsec/decisions/{id}":                        scopeAdmin,
 	"DELETE /api/addons/{name}":                                  scopeAdmin,
 	"PUT /api/domain-settings":                                   scopeAdmin,
+	"PUT /api/cluster/database-pool":                             scopeAdmin,
 	"PUT /api/cluster/apps-domain":                               scopeAdmin,
 	"DELETE /api/edge/dns":                                       scopeAdmin,
 	"PUT /api/edge/dns":                                          scopeAdmin,

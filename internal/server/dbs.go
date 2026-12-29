@@ -405,6 +405,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			on := true // query statistics from the start
 			d.Insights = &on
 		}
+		if err := s.defaultDBPool(&d); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
 	default:
 		httpErr(w, 500, err)
 		return
@@ -421,6 +425,12 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	if err := s.checkPools(d.Placement); err != nil {
 		httpErr(w, 422, err)
 		return
+	}
+	if old == nil {
+		if err := s.checkVolumeHome(d.Placement); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
 	}
 	ps, err := s.policiesFor(d.Project)
 	if err != nil {
@@ -574,7 +584,11 @@ func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 	if node == "" {
 		// The job follows its volume, so put the volume where the job fits:
 		// left alone, Nomad may pick a node with no CPU or memory left.
-		node = s.roomiestNode(nil)
+		if node = s.placedNode(nil, nil); node == "" {
+			if err := s.checkVolumeHome(nil); err != nil {
+				return "", err
+			}
+		}
 	}
 	var params map[string]string
 	if uid > 0 {
@@ -1005,15 +1019,32 @@ func (s *Server) roomiestNode(ok func(nodeID string) bool) string {
 }
 
 // placedNode is where a new volume of something placed by p goes: the
-// roomiest node of its pool (a preferred pool, else the default one).
+// roomiest node of its pool (a preferred pool, else the default one) that
+// may hold volumes: one of an autoscaling group only with allow_volumes.
 func (s *Server) placedNode(p *app.Placement, ok func(nodeID string) bool) string {
+	no := s.autoscaledNodes().noVolumes
+	may := func(id string) bool { return !no[id] && (ok == nil || ok(id)) }
 	if p == nil || p.Pool == "" {
-		return s.roomiestNodeIn(app.DefaultPool, ok)
+		return s.roomiestNodeIn(app.DefaultPool, may)
 	}
-	if n := s.roomiestNodeIn(p.Pool, ok); n != "" || !p.Prefer {
+	if n := s.roomiestNodeIn(p.Pool, may); n != "" || !p.Prefer {
 		return n
 	}
-	return s.roomiestNodeIn(app.DefaultPool, ok)
+	return s.roomiestNodeIn(app.DefaultPool, may)
+}
+
+// checkVolumeHome refuses new data placed by p when the only nodes for it
+// are ones autoscaling made and may remove again.
+func (s *Server) checkVolumeHome(p *app.Placement) error {
+	if len(s.autoscaledNodes().noVolumes) > 0 && s.placedNode(p, nil) == "" && s.anyNode(p) {
+		return fmt.Errorf("placement: every ready node in pool %s was made by an autoscaling group, which does not keep data: add a node of your own (Cluster → Add node), pick another pool, or allow databases and volumes in the group", poolOf(p))
+	}
+	return nil
+}
+
+// anyNode: whether p's pools have a node at all, whoever made it.
+func (s *Server) anyNode(p *app.Placement) bool {
+	return s.roomiestNodeIn(poolOf(p), nil) != "" || p != nil && p.Prefer && s.roomiestNodeIn(app.DefaultPool, nil) != ""
 }
 
 // roomyShare: a node with this much of its CPU and memory free has room
@@ -1065,7 +1096,7 @@ func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string
 		if free > bestFree {
 			best, bestFree = n.ID, free
 		}
-		if free >= ownFree && !autoscaled[n.ID] {
+		if free >= ownFree && !autoscaled.all[n.ID] {
 			own, ownFree = n.ID, free
 		}
 	}

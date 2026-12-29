@@ -6,6 +6,7 @@
   import Sparkline from './Sparkline.svelte'
   import { plural } from '../lib/plural.js'
   import { api } from '../lib/api.js'
+  import { toast } from '../lib/toast.svelte.js'
 
   let v = $state(null)
   let error = $state('')
@@ -15,6 +16,12 @@
     const t = setInterval(() => !document.hidden && load(), 60000)
     return () => clearInterval(t)
   })
+  // Where new databases go when they name no pool.
+  let pools = $state([])
+  let dbPool = $state('default')
+  const loadPools = () => api.pools().then((ps) => { pools = ps; dbPool = ps.find((p) => p.databases)?.name ?? 'default' }).catch(() => {})
+  loadPools()
+  const setDbPool = () => api.putDatabasePool(dbPool).then(() => toast(`New databases go to pool ${dbPool}`)).catch((e) => toast(e.message, 'bad')).finally(loadPools)
   const low = $derived(v?.low_percent ?? 85)
   const tone = (p) => (p >= 95 ? 'bg-bad' : p >= low ? 'bg-warn' : 'bg-accent')
   const mb = (x) => (x >= 1024 ? `${Math.round((x / 1024) * 10) / 10} GiB` : `${Math.max(0, x)} MiB`)
@@ -79,5 +86,14 @@
     </table>
   {:else if v}
     <p class="px-5 py-4 text-[13px] text-faint">No node pool yet.</p>
+  {/if}
+  {#if pools.length > 1}
+    <div class="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-3 text-[13px]">
+      <label for="db-pool" class="font-medium">New databases go to</label>
+      <select id="db-pool" class="input h-8 w-44" bind:value={dbPool} onchange={setDbPool}>
+        {#each pools as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
+      </select>
+      <span class="text-[12px] text-faint">unless they name a pool; existing ones stay where their data is.</span>
+    </div>
   {/if}
 </section>

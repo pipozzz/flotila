@@ -92,7 +92,7 @@ func TestFitNoNodeAndVolumesAndGlobal(t *testing.T) {
 	}
 	// Bound to n2 by its volume: n1's room does not help.
 	res = Fit(capNodes(), []CapDemand{{Group: "db", Count: 1, CPU: 10, MemoryMB: 768, Nodes: []string{"b"}}})
-	if res.Fits || res.Groups[0].Largest.Name != "n2" || !strings.Contains(res.Groups[0].Message, "on the node with its volumes") {
+	if res.Fits || res.Groups[0].Largest.Name != "n2" || !strings.Contains(res.Groups[0].Message, "on a node for its volumes") {
 		t.Fatalf("volume node: %+v", res.Groups[0])
 	}
 	// Global: one per node of the pool; n2 has no room for 768 MiB.

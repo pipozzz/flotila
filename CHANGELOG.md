@@ -13,6 +13,26 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Breaking / action needed
+
+- **Databases and autoscaling.** New databases and volumes no longer go to
+  servers an autoscaling group made; without a ready node of your own in the
+  pool the save is refused. If a group's servers are all you have, tick
+  *Allow databases and volumes* in it (`allow_volumes`). Existing data stays
+  where it is.
+
+### Added
+
+- **A pool for databases.** *Cluster → Capacity → New databases go to* sends
+  new databases to a node pool of their own. See
+  [A pool for databases](https://flotila.dev/guide/placement#a-pool-for-databases).
+
+### Fixed
+
+- `flotila export` left out a database's node pool, and a major version
+  upgrade or point-in-time recovery put the new database into the default
+  pool instead of the pool of the original.
+
 ## [0.78.0] - 2026-12-29
 
 Highly available MongoDB.

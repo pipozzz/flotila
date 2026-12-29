@@ -50,6 +50,7 @@ resource "flotila_autoscaling_group" "do_workers" {
 
 ### Optional
 
+- `allow_volumes` (Boolean) Let new databases and volumes go to the group's servers. A server that holds data is never removed.
 - `bootstrap_args` (String) More bootstrap.sh flags for new nodes.
 - `cooldown_seconds` (Number) Seconds between changes.
 - `digitalocean` (Attributes) DigitalOcean droplets (for a cloud account of provider digitalocean). Droplets get the tags flotila-autoscaling and flotila-group:<name>; only those are ever deleted. (see [below for nested schema](#nestedatt--digitalocean))

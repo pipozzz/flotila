@@ -36,6 +36,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `comment_mention` | a comment mentioned a user who sees the project: `user` the mentioned user (their [inbox](/guide/notifications#in-app-inbox)) |
 | `registry_credentials_rotated` | a project admin rotated the project's [build registry logins](/guide/builds#logins-per-project) |
 | `apps_domain_changed` | an admin set, changed or turned off the [apps domain](/guide/domains#the-apps-domain) (`detail`: the new domain) |
+| `database_pool_changed` | an admin changed the [pool of new databases](/guide/placement#a-pool-for-databases) (`detail`: the pool) |
 | `hardening_changed` | an admin changed the root token's mode or the [admin allowlist](/guide/hardening#admin-ui-access) (`detail`: the new settings) |
 | `network_isolation_changed` | an admin changed the [network isolation](/guide/network-isolation) mode or its trusted jobs (`detail`: what changed) |
 | `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |
