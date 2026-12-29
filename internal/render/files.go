@@ -47,8 +47,8 @@ func addFiles(a *app.App, sv *app.Service, task *api.Task) {
 			b.WriteString(`{{ $s := parseJSON .V }}{{ index $s 0 }}`)
 			for i, ref := range dbs {
 				if ref.Addr != nil {
-					fmt.Fprintf(&b, `{{ range $i, $e := service %q }}{{ if eq $i 0 }}{{ with $e }}{{ %s }}{{ end }}{{ end }}{{ end }}{{ index $s %d }}`,
-						ref.Addr.Service, addrExpr(ref.Addr.Part, "."), i+1)
+					fmt.Fprintf(&b, `%s{{ range $i, $e := $a }}{{ if eq $i 0 }}{{ with $e }}{{ %s }}{{ end }}{{ end }}{{ end }}{{ index $s %d }}`,
+						addrInstances(ref.Addr.Service), addrExpr(ref.Addr.Part, "."), i+1)
 					continue
 				}
 				url, parts := linkExprs(a, ref.Link)
@@ -64,8 +64,8 @@ func addFiles(a *app.App, sv *app.Service, task *api.Task) {
 				if ps := app.PartService(ref.Link.DB, ref.Part); ps != "" {
 					svc = ps
 				}
-				fmt.Fprintf(&b, `{{ range $i, $e := service %q }}{{ if eq $i 0 }}{{ with $e }}{{ %s }}{{ end }}{{ end }}{{ end }}{{ index $s %d }}`,
-					svc, expr, i+1)
+				fmt.Fprintf(&b, `%s{{ range $i, $e := $a }}{{ if eq $i 0 }}{{ with $e }}{{ %s }}{{ end }}{{ end }}{{ end }}{{ index $s %d }}`,
+					addrInstances(svc), expr, i+1)
 			}
 		}
 		b.WriteString(`{{ end }}{{ end }}{{ end }}`)

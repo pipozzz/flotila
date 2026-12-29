@@ -43,6 +43,10 @@ Highly available MongoDB.
   not removed), and a restore could be refused. Jobs now remove stale locks
   themselves. Backups that run at the same time wait for each other instead
   of failing.
+- **Apps stay up while their database restarts** (#972). A database without
+  replicas that restarted in place took its apps with it: they were restarted
+  without `DATABASE_URL` and once more with it. They now keep the address and
+  reconnect. An app gets this with its next deploy.
 
 ## [0.77.0] - 2026-12-29
 

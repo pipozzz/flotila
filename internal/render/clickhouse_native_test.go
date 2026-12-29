@@ -24,10 +24,10 @@ func TestClickHouseNative(t *testing.T) {
 		EnvParts: map[string]string{"native_hostport": "CH_NATIVE", "host": "CH_HOST"}}}}
 	tmpl := *linkTemplate(a, "p").EmbeddedTmpl
 	for _, want := range []string{
-		`{{ range service "shop--prod--olap" }}CLICKHOUSE_URL={{ printf "http://app:%s@%s:%d/olap" (index $v "shop--prod--olap").Value .Address .Port | toJSON }}`,
-		`{{ range service "shop--prod--olap--native" }}CLICKHOUSE_NATIVE_URL={{ printf "clickhouse://app:%s@%s:%d/olap" (index $v "shop--prod--olap").Value .Address .Port | toJSON }}` + "\n{{ end }}",
+		addrRange("shop--prod--olap") + `CLICKHOUSE_URL={{ printf "http://app:%s@%s:%d/olap" (index $v "shop--prod--olap").Value .Address .Port | toJSON }}`,
+		addrRange("shop--prod--olap--native") + `CLICKHOUSE_NATIVE_URL={{ printf "clickhouse://app:%s@%s:%d/olap" (index $v "shop--prod--olap").Value .Address .Port | toJSON }}` + "\n{{ end }}",
 		"CH_HOST={{ .Address | toJSON }}\n",
-		`{{ range service "shop--prod--olap--native" }}CH_NATIVE={{ printf "%s:%d" .Address .Port | toJSON }}`,
+		addrRange("shop--prod--olap--native") + `CH_NATIVE={{ printf "%s:%d" .Address .Port | toJSON }}`,
 	} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("link template lacks %s\n%s", want, tmpl)

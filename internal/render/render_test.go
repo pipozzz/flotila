@@ -386,7 +386,7 @@ func TestServiceKinds(t *testing.T) {
 		`AWS_REGION={{ "garage" | toJSON }}`,
 		`BUCKET={{ "uploads" | toJSON }}`,
 		`RABBITMQ_URL={{ printf "amqp://app:%s@%s:%d/queue" (index $v "shop--prod--queue").Value .Address .Port | toJSON }}`,
-		`{{ range service "shop--prod--queue--management" }}RABBITMQ_MANAGEMENT_URL={{ printf "http://app:%s@%s:%d" (index $v "shop--prod--queue").Value .Address .Port | toJSON }}`,
+		addrRange("shop--prod--queue--management") + `RABBITMQ_MANAGEMENT_URL={{ printf "http://app:%s@%s:%d" (index $v "shop--prod--queue").Value .Address .Port | toJSON }}`,
 	} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("link template lacks %s\n%s", want, tmpl)

@@ -89,7 +89,7 @@ func TestReplicaLink(t *testing.T) {
 		{DB: "shop--production--main", Name: "main", Kind: "postgres", Env: "DATABASE_REPLICA_URL", Replica: true},
 	}}
 	s := *linkTemplate(a, "x").EmbeddedTmpl
-	if !strings.Contains(s, `range service "shop--production--main"`) || !strings.Contains(s, `range service "shop--production--main--ro"`) {
+	if !strings.Contains(s, addrRange("shop--production--main")) || !strings.Contains(s, addrRange("shop--production--main--ro")) {
 		t.Fatal(s)
 	}
 }
@@ -257,6 +257,39 @@ func TestMongoLinkHosts(t *testing.T) {
 		}
 		if got := strings.TrimSpace(b.String()); got != line {
 			t.Errorf("got %q, want %q", got, line)
+		}
+	}
+}
+
+// A single database that restarts keeps its address; with several members
+// down there is none.
+func TestLinkWhileDatabaseRestarts(t *testing.T) {
+	a := &app.App{ID: "shop--production--web", Databases: []app.DBLink{{DB: "db", Name: "main", Kind: "postgres", Env: "DATABASE_URL"}}}
+	type inst struct {
+		Address string
+		Port    int
+	}
+	type v struct{ Value string }
+	for name, c := range map[string]struct {
+		services map[string][]inst
+		want     string
+	}{
+		"healthy":            {map[string][]inst{"db": {{"a", 1}}, "db|any": {{"b", 2}, {"a", 1}}}, `DATABASE_URL="postgres://app:pw@a:1/main"`},
+		"restarting":         {map[string][]inst{"db|any": {{"a", 1}}}, `DATABASE_URL="postgres://app:pw@a:1/main"`},
+		"no primary":         {map[string][]inst{"db|any": {{"a", 1}, {"b", 2}}}, ""},
+		"not registered yet": {nil, ""},
+	} {
+		tpl := template.Must(template.New("").Funcs(template.FuncMap{
+			"nomadVar": func(string) map[string]v { return map[string]v{"db": {"pw"}} },
+			"service":  func(n string) []inst { return c.services[n] },
+			"toJSON":   func(s string) string { return strconv.Quote(s) },
+		}).Parse(*linkTemplate(a, "p").EmbeddedTmpl))
+		var b strings.Builder
+		if err := tpl.Execute(&b, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(b.String()); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
 }
