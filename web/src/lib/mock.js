@@ -1497,7 +1497,7 @@ function putDB(id, b) {
   // Taken off the list: left installed (never dropped on a save).
   for (const e of prev?.pg_extensions ?? []) if (b.pg_extensions && !b.pg_extensions.includes(e) && pgContrib.includes(e)) (pgExtLeft[id] ??= []).includes(e) || pgExtLeft[id].push(e)
   if (b.replicas && !['postgres', 'mysql', 'mariadb'].includes(b.kind)) fail(422, 'replicas: only for postgres, mysql, mariadb')
-  if (b.failover && (!b.replicas || b.kind !== 'postgres')) fail(422, 'failover: needs replicas (a postgres database with replicas >= 1)')
+  if (b.failover && !b.replicas) fail(422, 'failover: needs replicas (postgres, mysql, mariadb with replicas >= 1)')
   if (b.pooler && b.kind !== 'postgres') fail(422, 'pooler: only for postgres')
   if (prev?.pooler && !b.pooler) {
     const users = Object.entries(links).filter(([, ls]) => ls.some(([db, , o]) => db === id && o?.pooled)).map(([a]) => a)

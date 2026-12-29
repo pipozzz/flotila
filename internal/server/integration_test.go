@@ -4800,7 +4800,7 @@ done`
 			db := proj + "--staging--" + kind + "ha"
 			name := kind + "ha"
 			root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "version": "5.7", "replicas": 1})
-			root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "replicas": 1, "failover": map[string]any{}})
+			root.must(422, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "failover": map[string]any{}})
 			root.must(200, "PUT", "/api/addons/"+db, map[string]any{"kind": kind, "memory_mb": 512})
 			defer root.call("DELETE", "/api/addons/"+db+"?purge_data=true", nil)
 			waitHealthy(t, root, "addons", db, 0)
@@ -4875,7 +4875,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			}
 			waitRoles(0)
 			waitRows("db-1", "1")
-			sql("db", "INSERT INTO t VALUES (2)")
+			sql("db", "INSERT INTO t VALUES (2); CREATE USER 'made'@'%' IDENTIFIED BY 'first'; GRANT SELECT ON *.* TO 'made'@'%'")
 			waitRows("db-1", "1,2")
 			// The app's login cannot write on a replica.
 			if _, err := groupExecErr(nc, db, "db-1", kind, "sh", "-c", `MYSQL_PWD="${MYSQL_PASSWORD:-$MARIADB_PASSWORD}" `+client+` -uapp -h127.0.0.1 -e "INSERT INTO t VALUES (9)" `+name); err == nil {
@@ -4889,6 +4889,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			root.must(200, "POST", "/api/addons/"+db+"/resync", map[string]any{"member": 0})
 			time.Sleep(10 * time.Second)
 			waitRoles(1)
+			// The copy has the users made since: a change of one replicates.
+			sql("db-1", "ALTER USER 'made'@'%' IDENTIFIED BY 'second'")
+			if got := sql("db", "SHOW GRANTS FOR 'made'@'%'"); !strings.Contains(got, "SELECT") {
+				t.Fatalf("%s: the copy lacks the user's rights: %q", kind, got)
+			}
 			sql("db-1", "INSERT INTO t VALUES (4)")
 			waitRows("db", "1,2,3,4")
 		}

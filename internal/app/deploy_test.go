@@ -193,9 +193,14 @@ func TestDBReplicaVersions(t *testing.T) {
 			t.Errorf("%s %s: %v", c.kind, c.version, err)
 		}
 	}
-	d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: "mysql", Replicas: 1, Failover: &DBFailover{}}
-	d.Defaults()
-	if d.Validate() == nil {
-		t.Error("failover for mysql accepted")
+	for kind, ok := range map[string]bool{"mysql": true, "mariadb": true, "mongodb": false} {
+		d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: kind, Replicas: 1, Failover: &DBFailover{}}
+		if !ok {
+			d.Replicas = 0
+		}
+		d.Defaults()
+		if err := d.Validate(); (err == nil) != ok {
+			t.Errorf("failover for %s: %v", kind, err)
+		}
 	}
 }

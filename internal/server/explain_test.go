@@ -56,6 +56,9 @@ func TestExplain(t *testing.T) {
 		{name: "unauthorized", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskDriverFailure,
 			DriverError: "Failed to pull image: unauthorized: authentication required"})},
 			kind: "image_pull", hint: "Registries"},
+		{name: "settings", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskDriverFailure,
+			DriverError: "Failed to create container configuration for image \"web:2\" (\"sha256:40\"): command contains extra white space"})},
+			kind: "config", reason: "extra white space", hint: "command"},
 		{name: "oom", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 137,
 			Details: map[string]string{"oom_killed": "true"}})},
 			kind: "oom", reason: "ran out of memory (256 MB)"},
@@ -81,7 +84,7 @@ func TestExplain(t *testing.T) {
 			if e.Kind != c.kind || !strings.Contains(e.Reason, c.reason) || !strings.Contains(e.Hint, c.hint) {
 				t.Fatalf("got %+v", e)
 			}
-			if c.kind != "" && c.kind != "placement" && c.kind != "deadline" && c.kind != "image_pull" && e.alloc != "a1" {
+			if c.kind != "" && c.kind != "placement" && c.kind != "deadline" && c.kind != "image_pull" && c.kind != "config" && e.alloc != "a1" {
 				t.Fatalf("no instance for the logs: %+v", e)
 			}
 		})

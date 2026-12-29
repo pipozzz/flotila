@@ -264,6 +264,9 @@ func imageFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 			}
 			msg := orDefault(ev.DriverError, ev.DisplayMessage)
 			low := strings.ToLower(msg)
+			if strings.Contains(low, "container configuration") {
+				continue // the settings, whatever they say of the image (configFailure)
+			}
 			if !strings.Contains(low, "pull") && !strings.Contains(low, "image") && !strings.Contains(low, "manifest") {
 				continue
 			}
@@ -288,11 +291,14 @@ func imageFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 func configFailure(e *explanation, _ *api.Job, al *api.AllocationListStub) bool {
 	for _, ts := range al.TaskStates {
 		for _, ev := range ts.Events {
-			if ev.Type != api.TaskFailedValidation {
+			msg := orDefault(ev.ValidationError, ev.DisplayMessage)
+			if ev.Type == api.TaskDriverFailure && strings.Contains(strings.ToLower(ev.DriverError), "container configuration") {
+				msg = ev.DriverError
+			} else if ev.Type != api.TaskFailedValidation {
 				continue
 			}
 			e.Kind, e.Service = "config", al.TaskGroup
-			e.Reason = fmt.Sprintf("Nomad refused the settings of service %s: %s", al.TaskGroup, truncate(errorText(orDefault(ev.ValidationError, ev.DisplayMessage)), 300))
+			e.Reason = fmt.Sprintf("Nomad refused the settings of service %s: %s", al.TaskGroup, truncate(errorText(msg), 300))
 			e.Hint = "check the service's command, entrypoint and container options"
 			return true
 		}

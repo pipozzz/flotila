@@ -157,14 +157,27 @@ func myClient(kind string) string {
 
 // MyMemberStatus prints a MySQL or MariaDB member's role|replicating|
 // seconds behind (for the members list): a writable server that does not
-// replicate is the primary.
+// replicate is the primary, unless it is still loading its copy.
 func MyMemberStatus(kind string) string {
-	return `c="` + myClient(kind) + `"; ro=$($c -NBe 'SELECT @@global.read_only') || exit 1
+	return `[ ! -f /tmp/flotila-copying ] || { echo 'replica|false|0'; exit 0; }
+c="` + myClient(kind) + `"; ro=$($c -NBe 'SELECT @@global.read_only') || exit 1
 s=$($c -e 'SHOW REPLICA STATUS\G') || exit 1
 if [ "$ro" = 0 ] && [ -z "$s" ]; then echo 'primary|false|0'; exit 0; fi
 r=false; echo "$s" | grep -Eq '_IO_Running: Yes' && echo "$s" | grep -Eq '_SQL_Running: Yes' && r=true
 l=$(echo "$s" | sed -nE 's/^ *Seconds_Behind_(Source|Master): ([0-9]+)$/\2/p')
 echo "replica|$r|${l:-0}"`
+}
+
+// MyFailoverStatus prints a MySQL or MariaDB member's replication status
+// when it can take over for the primary: it has the copy of that primary
+// and applies what it receives. The control plane reads from it how much
+// each replica has (server.gtidCount).
+func MyFailoverStatus(kind string) string {
+	return `. /secrets/role.env; [ ! -f /tmp/flotila-copying ] || { echo "still copying the data" >&2; exit 1; }
+[ "$(cat ` + app.Kinds[kind].DataDir + `/flotila-replica 2>/dev/null)" = "${PRIMARY:-db} $RESYNC" ] || { echo "not a replica of the primary" >&2; exit 1; }
+s=$(` + myClient(kind) + ` -e 'SHOW REPLICA STATUS\G') || exit 1
+echo "$s" | grep -Eq '_SQL_Running: Yes' || { echo "does not apply what it receives (resync it)" >&2; exit 1; }
+echo "$s"`
 }
 
 // myRoleChecks are a MySQL or MariaDB member's check scripts (primary:
@@ -183,10 +196,13 @@ func myMember(d *app.Database, tg *api.TaskGroup, i int) {
 	t := tg.Tasks[0]
 	server, client, dump := "mysqld", "mysql", "mysqldump"
 	// Binary logs for a week: a replica down longer copies again.
-	opts := []string{"--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON", "--skip-replica-start", "--binlog-expire-logs-seconds=604800"}
+	// The net timeout (default a minute) bounds how long a replica takes a
+	// dead primary for a silent one, and how long its connecting thread
+	// holds up a promote; an idle primary sends heartbeats at half of it.
+	opts := []string{"--replica-net-timeout=10", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON", "--skip-replica-start", "--binlog-expire-logs-seconds=604800"}
 	if d.Kind == "mariadb" {
 		server, client, dump = "mariadbd", "mariadb", "mariadb-dump"
-		opts = []string{"--log-slave-updates=ON", "--binlog-format=ROW", "--skip-slave-start", "--expire-logs-days=7"}
+		opts = []string{"--slave-net-timeout=10", "--log-slave-updates=ON", "--binlog-format=ROW", "--skip-slave-start", "--expire-logs-days=7"}
 	}
 	opts = append(opts, d.MyArgs()...) // performance_schema
 	t.Env["FLOTILA_MY"], t.Env["FLOTILA_CLIENT"], t.Env["FLOTILA_DUMP"] = d.Kind, client, dump

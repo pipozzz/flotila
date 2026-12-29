@@ -156,6 +156,10 @@ func TestExportAndSampling(t *testing.T) {
 	if len(col.res) != 2 {
 		t.Errorf("resource: %v", col.res)
 	}
+	// Counted once the collector's answer is read, just after it has the spans.
+	for i := 0; i < 100 && tr.Stats().Exported == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if st := tr.Stats(); st.Exported != 1 || !st.Enabled {
 		t.Errorf("stats: %+v", st)
 	}

@@ -21,6 +21,10 @@ func setCommand(t *api.Task, shell bool, entrypoint, command []string) {
 	case len(command) == 0:
 	case shell && entrypoint == nil && len(command) > 1:
 		t.SetConfig("command", literal("exec "+shellJoin(command)))
+	case strings.TrimSpace(command[0]) != command[0]:
+		// A script written as a YAML block ends with a newline. The
+		// Docker driver refuses that in command, not in args.
+		t.SetConfig("args", literalAll(command))
 	default:
 		t.SetConfig("command", literal(command[0]))
 		if len(command) > 1 {

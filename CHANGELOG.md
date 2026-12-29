@@ -13,6 +13,47 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-29
+
+Automatic failover for MySQL and MariaDB.
+
+### Breaking / action needed
+
+- **MySQL and MariaDB with replicas**: after the upgrade save each such
+  database once (Edit → Save; its members restart), then **Resync** every
+  replica on the database page. Replicas copied by earlier releases may lack
+  the users of apps with their own database user (see Fixed).
+
+- **Sleeping apps** (`sleep_after`): update the edge on the Components page.
+  Until then every app that falls asleep or wakes restarts Caddy on each
+  edge node.
+
+### Added
+
+- `failover` for MySQL and MariaDB with replicas, as for Postgres: when the
+  primary's node has been down for `after_seconds`, the replica that received
+  the most transactions is promoted. In the form, the API, `flotila.yaml` and
+  Terraform.
+
+### Fixed
+
+- An app falling asleep or waking **restarted Caddy on every edge node**,
+  which dropped the open connections of all apps for a moment. The edge
+  reloads its configuration now, without a break.
+- A MySQL or MariaDB replica that was copied after apps got a database user of
+  their own (a new replica, a former primary, a resync) did not have those
+  users. After a promote the apps could not sign in, and any change of such a
+  user, a password rotation included, stopped the replication. The copy now
+  brings the users, their passwords and rights.
+- Promoting a MariaDB replica whose old primary's machine is dead took up to
+  a minute longer than needed: the replica kept trying to connect to it.
+- A former primary that is copying the data no longer shows as a second
+  primary on the database page.
+- A command written as a YAML block (`- |`) ends with a newline, which Docker
+  refused: the service never started. It runs now.
+- A container setting Docker refuses is explained as such, no longer as an
+  image that could not be pulled.
+
 ## [0.75.5] - 2026-12-28
 
 Network isolation between projects also holds on one machine.

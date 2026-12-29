@@ -252,7 +252,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Description: "Client connections the pooler accepts (10-10000)."},
 		}}
 	attrs["failover"] = schema.SingleNestedAttribute{Optional: true,
-		Description: "Postgres with replicas: automatic failover. When Nomad's servers have had the primary's node down for after_seconds, the replica with the most WAL is promoted; the old primary stops on its own after 20 s without the servers.",
+		Description: "With replicas (postgres, mysql, mariadb): automatic failover. When Nomad's servers have had the primary's node down for after_seconds, the replica that received the most is promoted; the old primary stops on its own after 40 s without the servers.",
 		Attributes: map[string]schema.Attribute{
 			"after_seconds": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(60),
 				Description: "Seconds with the primary's node down before a replica is promoted (30-3600)."},

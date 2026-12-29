@@ -16,7 +16,7 @@ PUT /api/addons/shop--production--main
 
 | Section | For |
 | --- | --- |
-| [Postgres replicas](#postgres-replicas) | streaming replicas on other nodes, [promote](#promote) and [automatic failover](#automatic-failover) |
+| [Postgres replicas](#postgres-replicas) | streaming replicas on other nodes, [promote](#promote) and [automatic failover](#automatic-failover) (MySQL and MariaDB too) |
 | [MySQL and MariaDB replicas](#mysql-and-mariadb-replicas) | the same with GTID replication |
 | [Connection pooler](#connection-pooler) | PgBouncer in front of postgres for many short connections |
 | [Point-in-time recovery](#point-in-time-recovery) | a postgres database restored to any moment, not just the nightly dump |
@@ -110,7 +110,7 @@ PUT /api/addons/shop--production--main
   (30-3600, default 60). A crashed Postgres or a restarted allocation is
   not a failover: Nomad restarts it on the same node.
 - **Which replica.** Of the replicas running on live nodes, the one that
-  received the most WAL. It promotes itself as after a manual promote.
+  received the most (WAL; MySQL and MariaDB: transactions). It promotes itself as after a manual promote.
 - **Fencing.** Every member's allocation has
   `disconnect { stop_on_client_after = "40s" }`: a Nomad client that has
   lost the servers for 40 s stops the old primary itself, so it takes no
@@ -167,8 +167,9 @@ What differs:
   it was taken at, and replicate from there. The dump goes to the
   member's own volume first. Users and grants come from the image's
   setup, the same on every member (the app's user and `root`, one
-  password per database, and `flotila_repl`); users you create yourself replicate once a
-  replica runs, but a replica copied later does not get them.
+  password per database, and `flotila_repl`). Every other user (an app's
+  own user, users made by hand) is copied with its password and rights;
+  MariaDB roles are not.
 - **Read-only.** A replica runs with `read_only` (MySQL also
   `super_read_only`): the app's user cannot write there. On MariaDB,
   `root` still can (it has `READ ONLY ADMIN`); do not.
@@ -180,8 +181,11 @@ What differs:
 - **Binary logs** are kept for 7 days: a replica that was down longer
   stops replicating (the primary no longer has what it needs); **Resync**
   copies it again.
-- **No automatic failover** and no pooler: `failover` and `pooler` are
-  Postgres only.
+- **[Automatic failover](#automatic-failover)** (`failover`) works the
+  same. The replica with the most received transactions is promoted; one
+  that stopped applying them (an error in the replication) is not: resync
+  it.
+- **No pooler**: `pooler` is Postgres only.
 
 ## Connection pooler
 

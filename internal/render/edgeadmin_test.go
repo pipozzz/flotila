@@ -2,6 +2,7 @@ package render
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -45,12 +46,31 @@ func TestEdgeAdminAllow(t *testing.T) {
 	if strings.Contains(out, "evil.example.com") || strings.Contains(admin, "not client_ip") || !strings.Contains(admin, open) {
 		t.Fatalf("bad value:\n%s", admin)
 	}
-	// Not exported to Caddy's environment.
-	src, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
+}
+
+// An item of the edge's variable that only the Caddyfile reads is kept out
+// of Caddy's environment: a change there restarts Caddy on every edge node
+// (each app that fell asleep or woke did), a change here reloads it.
+func TestEdgeEnvOnlySecrets(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "ACCESS_LOG|ADMIN_ALLOW)$") {
-		t.Error("ADMIN_ALLOW exported to Caddy's environment")
+	src := string(b)
+	m := regexp.MustCompile(`regexMatch "(\^\(ACME_EMAIL[^"]*)"`).FindStringSubmatch(src)
+	if m == nil {
+		t.Fatal("no list of items kept out of the environment")
+	}
+	out := regexp.MustCompile(m[1])
+	env := map[string]bool{"CF_API_TOKEN": true, "CROWDSEC_API_KEY": true, // read as {env.…}
+		"FLOTILA_PROBE_TOKEN": true, "FLOTILA_CONTROL_PLANE": true} // the probe group's own variable
+	read := regexp.MustCompile(`\.([A-Z][A-Z_]+)\.Value`).FindAllStringSubmatch(src, -1)
+	if len(read) < 10 {
+		t.Fatalf("items read: %v", read)
+	}
+	for _, r := range read {
+		if !env[r[1]] && !out.MatchString(r[1]) {
+			t.Errorf("a change of %s restarts Caddy", r[1])
+		}
 	}
 }

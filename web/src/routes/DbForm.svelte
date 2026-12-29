@@ -272,7 +272,7 @@
     if (kind === 'postgres' && ext) b.extensions = [ext]
     if (kind === 'postgres') b.pg_extensions = pgExt.filter((e) => !['vector', 'postgis', 'timescaledb'].includes(e) || e === ext)
     if (replicaKind && replicas) b.replicas = replicas
-    if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
+    if (replicaKind && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (insightKinds.includes(kind)) b.insights = insights
     if (kind === 'mongodb' && slowms.trim()) b.profile = { slowms: +slowms }
     if (paramKinds.includes(kind)) b.params = paramsBody()
@@ -354,7 +354,7 @@
     const add = (on, l) => { if (on) out.push(l) }
     if (g === 'retention') { add(+keepWeekly, 'weekly'); add(+keepMonthly, 'monthly'); add(copyOn, 'copy'); add(kind === 'postgres' && pitr, 'point-in-time recovery'); add(anom.off || +anom.shrink || +anom.slow || +anom.failures, 'anomaly thresholds') }
     else if (g === 'extensions' && kind === 'postgres') { add(ext, extOf(ext)?.label ?? ext); add(pgExt.length, `${pgExt.length} in the database`) }
-    else if (g === 'replicas') { add(replicaKind && replicas, `${plural(replicas, 'replica')}`); add(kind === 'postgres' && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
+    else if (g === 'replicas') { add(replicaKind && replicas, `${plural(replicas, 'replica')}`); add(replicaKind && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
     else if (g === 'config') {
       add(redisLike(kind) && (maxmemory.trim() || maxPolicy), 'memory limit'); add(kind === 'mongodb' && slowms.trim(), 'profiler')
       add(paramKinds.includes(kind) && params.some((p) => p.name), 'parameters'); add(insightKinds.includes(kind) && insights !== (kind !== 'mariadb'), insights ? 'insights on' : 'insights off'); add(kind === 'postgres' && maintOn, 'maintenance')
@@ -383,7 +383,7 @@
     it('pgext', 'Extensions in the database', 'More settings · Extensions', 'd-pgext', 'pg_trgm uuid citext hstore pgcrypto create extension', 'extensions', pg)
     const rg = `More settings · ${pg ? 'Replicas and pooling' : 'Replicas'}`
     it('rep', 'Replicas', rg, 'd-rep', 'replica standby read-only ha', 'replicas', replicaKind)
-    it('fo', 'Automatic failover', rg, 'd-failover', 'failover promote ha', 'replicas', pg && replicas > 0)
+    it('fo', 'Automatic failover', rg, 'd-failover', 'failover promote ha', 'replicas', replicaKind && replicas > 0)
     it('pooler', 'Connection pooler', rg, 'd-pool-on', 'pgbouncer pool connections', 'replicas', pg)
     const c = 'More settings · Configuration and insights'
     it('maxmem', 'maxmemory', c, 'd-maxmem', 'memory limit eviction', 'config', redisLike(kind))
@@ -614,13 +614,13 @@
       </FormGroup>
       {/if}
       {#if replicaKind}
-      <FormGroup id="g-db-replicas" title={kind === 'postgres' ? 'Replicas and pooling' : 'Replicas'} icon="server" sub={kind === 'postgres' ? 'Standbys, automatic failover, PgBouncer' : 'Read-only replicas'} set={dbSet('replicas')} error={tried && !!errors.replicas} cols={false} divided bind:open={dbOpen.replicas}>
+      <FormGroup id="g-db-replicas" title={kind === 'postgres' ? 'Replicas and pooling' : 'Replicas'} icon="server" sub={kind === 'postgres' ? 'Standbys, automatic failover, PgBouncer' : 'Read-only replicas, automatic failover'} set={dbSet('replicas')} error={tried && !!errors.replicas} cols={false} divided bind:open={dbOpen.replicas}>
         {#if replicaKind}
           <div>
             <div class="grid gap-5 sm:grid-cols-2">
               <div>
                 <p class="text-[14px] font-medium">Replicas</p>
-                <p class="mt-0.5 text-[12.5px] text-muted">{kind === 'postgres' ? 'Streaming standbys' : 'Read-only replicas (GTID replication)'}, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page.</p>
+                <p class="mt-0.5 text-[12.5px] text-muted">{kind === 'postgres' ? 'Streaming standbys' : 'Read-only replicas (GTID replication)'}, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page or let automatic failover do it.</p>
                 {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
                 {#if replicas0 === 0 && replicas > 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
               </div>
@@ -628,11 +628,11 @@
                 <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
               </Field>
             </div>
-            {#if replicas > 0 && kind === 'postgres'}
+            {#if replicas > 0}
               <div class="mt-5 flex items-start justify-between gap-4">
                 <div>
                   <p class="text-[14px] font-medium">Automatic failover</p>
-                  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">When Nomad's servers have had the primary's node down this long, the replica with the most WAL is promoted. The old primary stops on its own after 20 s without the servers, so it takes no writes by then. Writes it made that the replica had not received are lost.</p>
+                  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">When Nomad's servers have had the primary's node down this long, the replica that received the most is promoted. The old primary stops on its own after 40 s without the servers, so it takes no writes by then. Writes it made that the replica had not received are lost.</p>
                 </div>
                 <Toggle id="d-failover" bind:checked={failoverOn} label="Automatic failover" />
               </div>
