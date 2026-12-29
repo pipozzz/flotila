@@ -356,7 +356,8 @@ The main pages work on a phone (360-430 px wide) without scrolling
 sideways:
 
 - **Tabs.** The app's and database's tabs are one bar that scrolls
-  sideways on its own; the open tab is kept in view.
+  sideways on its own; the open tab is kept in view. Its pages are a
+  second row under it.
 - **Tables to cards.** The app and database list of an environment
   (List view) shows a card per row: the name, then each column you chose
   as a line with its name. The header row stays as a bar for sorting and
@@ -640,6 +641,19 @@ an API error into a title and a next step), `Skeleton.svelte` and
 `EmptyState.svelte` in `web/src/components/`.
 
 ## App and database forms
+
+**A new app** starts with a short form: where the code comes from, a name,
+the port, domains, a size, add-ons and variables. It fills in what it can
+read:
+
+- from an **image**: its port, volumes and health check
+  ([What the image says](/guide/concepts#what-the-image-says)), and a name;
+- from a **git repository** flotila can read: the stack, the port, a name,
+  and the database the code expects, added with one button.
+
+Everything else has a default. **Show all settings** opens the full form,
+and so does picking a setting in the search or adding a service. Editing an
+app always shows the full form.
 
 The app and database forms show the basic settings first. For an app
 that is the source (image or repository), and per service the name,
@@ -933,6 +947,25 @@ app**; *New add-on*, *From a template*, *Import…*, *Dashboards*,
 *Export as code* and *Project settings* in **⋯**) and so does a
 database's (**Back up now** while backups are on, else **Edit**).
 
+Below are six tabs. The open one lists its pages in a second row:
+
+| Tab | Pages |
+|---|---|
+| **Overview** | Status, [Diagnose](/guide/troubleshooting) |
+| **Deploys** | History, Builds (apps with a source), Release command, [Activity](#activity) |
+| **Logs** | Logs, Errors |
+| **Metrics** | Usage, Traffic (apps with a domain), Profiles |
+| **Run** | One-off runs, Shell, Cron |
+| **Settings** | Settings, Security, Backups (of volumes) |
+
+Pages an app has no use for are left out. Each page has its own address
+(`#/apps/<id>/builds`), and the docs name it by itself: "the Builds tab" is
+*Deploys → Builds*.
+
+On **Overview** the most common changes need no form: **−/+** for the
+instances of a service, its size (the CPU and memory chip) and its
+**Domains**. Each is one deploy that **Undo** takes back.
+
 On the **Settings** tab each card has an **Edit** link that opens the app
 form at its section (`#/apps/<id>/edit?section=source|services|cron|addons|env|backup`),
 and the Environment variables card changes one variable at a time
@@ -1055,6 +1088,9 @@ A database's **Overview** starts with a summary too, above any banner:
   running, chips for replicas and the pooler, and for PostgreSQL, MySQL
   and MariaDB the [health](/guide/notifications#database-health) measurements:
   connections against `max_connections` and the largest replica lag.
+
+The tabs are **Overview**, **Insights**, **Data** (Schema, Browser, Console
+and Shell, as the kind has them), **Backups** and **Logs**.
 
 **Back up now** stays the header's primary action. Each part is read on
 its own: one that fails says so and leaves the others.

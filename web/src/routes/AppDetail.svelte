@@ -8,6 +8,7 @@
   import Pips from '../components/Pips.svelte'
   import Labels from '../components/Labels.svelte'
   import Tabs from '../components/Tabs.svelte'
+  import QuickEdit from '../components/QuickEdit.svelte'
   import Logs from '../components/Logs.svelte'
   import Shell from '../components/Shell.svelte'
   import Backups from '../components/Backups.svelte'
@@ -142,25 +143,42 @@
   // A follower (source.from_app): its builds are that app's.
   const follows = $derived(app?.source?.from_app ?? '')
   const followers = $derived(fleet.apps.filter((a) => a.from_app === id))
-  const tabs = $derived([
-    { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
-    { key: 'metrics', label: 'Metrics', icon: 'chart', href: href.app(id, 'metrics') },
-    { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
-    ...(sys.info?.features?.logs !== false || sys.info?.features?.traces === true ? [{ key: 'errors', label: 'Errors', icon: 'alert', href: href.app(id, 'errors') }] : []),
-    { key: 'diagnose', label: 'Diagnose', icon: 'activity', href: href.app(id, 'diagnose') },
-    ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
-    ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
-    ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
-    ...(app?.services?.some((s) => s.domains?.length) ? [{ key: 'traffic', label: 'Traffic', icon: 'chart', href: href.app(id, 'traffic') }] : []),
-    { key: 'profiles', label: 'Profiles', icon: 'cpu', href: href.app(id, 'profiles') },
-    { key: 'deploys', label: 'Deploys', icon: 'rollout', href: href.app(id, 'deploys') },
-    { key: 'activity', label: 'Activity', icon: 'activity', href: href.app(id, 'activity') },
-    { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
-    ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
-    ...(app?.image ? [{ key: 'security', label: 'Security', icon: 'alert', href: href.app(id, 'security') }] : []),
-    ...(app?.backup ? [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.app(id, 'backups') }] : []),
-    { key: 'config', label: 'Settings', icon: 'settings', href: href.app(id, 'config') },
+  // Six tabs, some with pages of their own (a second row); every page keeps
+  // its address (#/apps/<id>/<page>).
+  const page = (key, label, icon) => ({ key, label, icon, href: key === 'overview' ? href.app(id) : href.app(id, key) })
+  const groups = $derived([
+    { label: 'Overview', icon: 'grid', pages: [page('overview', 'Status', 'grid'), page('diagnose', 'Diagnose', 'activity')] },
+    { label: 'Deploys', icon: 'rollout', pages: [
+      page('deploys', 'History', 'rollout'),
+      hasSource && page('builds', 'Builds', 'hammer'),
+      app?.release?.length && page('release', 'Release command', 'terminal'),
+      page('activity', 'Activity', 'activity'),
+    ].filter(Boolean) },
+    { label: 'Logs', icon: 'logs', pages: [
+      page('logs', 'Logs', 'logs'),
+      (sys.info?.features?.logs !== false || sys.info?.features?.traces === true) && page('errors', 'Errors', 'alert'),
+    ].filter(Boolean) },
+    { label: 'Metrics', icon: 'chart', pages: [
+      page('metrics', 'Usage', 'chart'),
+      app?.services?.some((s) => s.domains?.length) && page('traffic', 'Traffic', 'globe'),
+      page('profiles', 'Profiles', 'cpu'),
+    ].filter(Boolean) },
+    { label: 'Run', icon: 'play', pages: [
+      page('runs', 'One-off runs', 'play'),
+      can.deploy(id) && page('shell', 'Shell', 'terminal'),
+      app?.cron?.length && page('cron', 'Cron', 'clock'),
+    ].filter(Boolean) },
+    { label: 'Settings', icon: 'settings', pages: [
+      page('config', 'Settings', 'settings'),
+      app?.image && page('security', 'Security', 'shieldCheck'),
+      app?.backup && page('backups', 'Backups', 'shield'),
+    ].filter(Boolean) },
   ])
+  const tabs = $derived(groups.flatMap((g) => g.pages))
+
+  // Size and domains are changed in place (QuickEdit).
+  let quick = $state(null)
+  const quickDomains = (s) => can.deploy(id) && s.port > 0 && !s.tcp_port && !s.udp_port
 
   // ---- builds ----
   let builds = $state([])
@@ -414,7 +432,7 @@
 
   <div class="mt-5 empty:hidden"><PreviewData {id} kind="apps" /></div>
 
-  <div class="mt-6"><Tabs {tabs} active={tab} /></div>
+  <div class="mt-6"><Tabs {groups} active={onOverview ? 'overview' : tab} /></div>
 
   <div class="mt-6">
     {#if tab === 'logs'}
@@ -665,7 +683,10 @@
                   <h3 class="text-[15px] font-semibold">{s.name}</h3>
                   <span class="chip mono">{s.port ? ':' + s.port : 'worker'}</span>
                   {#if s.mode === 'global'}<span class="chip" title="One instance on every eligible node of its pool{live ? `: ${live.running} running on ${live.count} ${live.count === 1 ? 'node' : 'nodes'}` : ''}"><Icon name="server" class="size-3" />every node{live ? ` · ${live.running}/${live.count}` : ''}</span>{/if}
-                  {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB</span>{/if}
+                  {#if s.cpu || s.memory_mb}
+                    {#if can.deploy(id)}<button type="button" class="chip hover:text-ink" title="Change the size" aria-label="Change the size of {s.name}: {s.cpu} MHz, {s.memory_mb} MB" onclick={() => (quick = { what: 'size', service: $state.snapshot(s) })}><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB<Icon name="settings" class="size-3 text-faint" /></button>
+                    {:else}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB</span>{/if}
+                  {/if}
                   {#if s.gpu}<span class="chip" title="GPUs per instance">{s.gpu.count}× {s.gpu.vendor ? `${s.gpu.vendor} ` : ''}GPU{s.gpu.model ? ` · ${s.gpu.model}` : ''}</span>{/if}
                   {#if s.disk_mb}<span class="chip" title="Ephemeral disk per instance">disk {s.disk_mb} MB</span>{/if}
                   {#if hardeningLabel(s.container)}<span class="chip" title="Hardening: {hardeningSummary(s.container)}"><Icon name="shield" class="size-3" />{hardeningLabel(s.container)}</span>{/if}
@@ -702,9 +723,10 @@
                     {:else if can.deploy(id)}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
-                {#if s.domains?.length || s.command || s.entrypoint || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port || s.udp_port || s.extra_ports?.length}
+                {#if s.domains?.length || quickDomains(s) || s.command || s.entrypoint || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port || s.udp_port || s.extra_ports?.length}
                   <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
                     {#each s.domains ?? [] as d}<a href="https://{d}{s.path ?? ''}" target="_blank" rel="noopener" class="chip hover:text-ink" title={s.path ? `Only ${s.path} and below${s.strip_prefix ? ', the prefix stripped' : ''}` : undefined}><Icon name="globe" class="size-3" />{d}{#if s.path}<span class="text-accent">{s.path}</span>{/if}</a>{/each}
+                    {#if quickDomains(s)}<button type="button" class="chip hover:text-ink" aria-label="Change the domains of {s.name}" onclick={() => (quick = { what: 'domains', service: $state.snapshot(s) })}><Icon name={s.domains?.length ? 'settings' : 'plus'} class="size-3" />{s.domains?.length ? 'Domains' : 'Add a domain'}</button>{/if}
                     {#if s.tcp_port}<span class="chip mono" title="Plain TCP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge :{s.tcp_port} → :{s.port}</span>{/if}
                     {#if s.udp_port}<span class="chip mono" title="UDP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge udp/:{s.udp_port} → :{s.port}</span>{/if}
                     {#each s.extra_ports ?? [] as x}<span class="chip mono" title="Extra port {x.name}: reachable inside the cluster as ${'{{'}{app.name}.{s.name}--{x.name}.HOSTPORT{'}}'}{x.tcp_port || x.udp_port ? ', published at the edge' : ''}"><Icon name="server" class="size-3" />{x.name} :{x.port}{#if x.tcp_port}<span class="text-faint">· edge :{x.tcp_port}</span>{/if}{#if x.udp_port}<span class="text-faint">· edge udp/:{x.udp_port}</span>{/if}</span>{/each}
@@ -811,6 +833,7 @@
 {#if app}<EnvImport bind:open={envImportOpen} target={{ app: id, ...(envImportService ? { service: envImportService } : {}) }} label={envImportService ? `${app.name} / ${envImportService}` : app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
 {#if app}<ShowAsCode kind="app" {id} button={false} bind:open={codeOpen} />{/if}
+{#if app}<QuickEdit {id} bind:edit={quick} onchange={() => { nudge++; reload(); refresh() }} />{/if}
 {#if app}<CloneApp {id} {app} envKeys={detail?.env_keys ?? []} bind:open={cloneOpen} />{/if}
 
 <Modal bind:open={redeployOpen} title="Redeploy {app?.name}?">

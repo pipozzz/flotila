@@ -89,16 +89,22 @@
   const proxyPort = $derived(proxyPorts[detail?.addon?.kind] ?? 8080)
   // Kinds the SQL console runs queries in (POST /api/addons/{id}/query).
   const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
-  const tabs = $derived([
-    { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
-    { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
-    ...(['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq', 'qdrant', 'redpanda'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
-    ...(consoleKinds.includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
-    ...(['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.addon?.kind) && can.deploy(id) ? [{ key: 'schema', label: 'Schema', icon: 'list', href: href.db(id, 'schema') }] : []),
-    ...((sum?.kind ?? detail?.addon?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
-    ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
-    ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
-  ])
+  // Like the app page: a tab with several pages shows them in a second row.
+  const page = (key, label, icon) => ({ key, label, icon, href: key === 'overview' ? href.db(id) : href.db(id, key) })
+  const kindNow = $derived(sum?.kind ?? detail?.addon?.kind)
+  const groups = $derived([
+    [page('overview', 'Overview', 'grid')],
+    ['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq', 'qdrant', 'redpanda'].includes(kindNow) && can.deploy(id) && [page('insights', 'Insights', 'chart')],
+    [
+      ['postgres', 'mysql', 'mariadb'].includes(kindNow) && can.deploy(id) && page('schema', 'Schema', 'list'),
+      kindNow === 's3' && can.deploy(id) && page('browser', 'Browser', 'layers'),
+      consoleKinds.includes(kindNow) && can.deploy(id) && page('console', 'Console', 'code'),
+      can.admin(id) && page('shell', 'Shell', 'terminal'),
+    ].filter(Boolean),
+    !k.noBackup && [page('backups', 'Backups', 'shield')],
+    [page('logs', 'Logs', 'logs')],
+  ].filter((ps) => ps && ps.length).map((ps) => ({ label: ps.length > 1 ? 'Data' : ps[0].label, icon: ps.length > 1 ? 'db' : ps[0].icon, pages: ps })))
+  const tabs = $derived(groups.flatMap((g) => g.pages))
   let revealBtn = $state()
   async function loadCreds() {
     try {
@@ -308,7 +314,7 @@
     </section>
   {/if}
 
-  <div class="mt-6"><Tabs {tabs} active={tab} /></div>
+  <div class="mt-6"><Tabs {groups} active={tabs.some((t) => t.key === tab) ? tab : 'overview'} /></div>
 
   <div class="mt-6">
     {#if tab === 'logs'}

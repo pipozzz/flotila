@@ -47,6 +47,7 @@ const pages = [
   { name: 'app-config', route: `#/apps/${app}/config` },
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },
   { name: 'app-form', route: `#/apps/${app}/edit` },
+  { name: 'app-new', route: '#/p/shop/production/new' },
   { name: 'database', route: `#/addons/${db}`, tabs: true },
   { name: 'database-form', route: `#/addons/${db}/edit` },
   { name: 'templates', route: '#/templates' },
@@ -260,7 +261,7 @@ try {
     await js('window.scrollTo(0, 0)')
     if (pg.tabs) {
       const tabs = await js(`[...document.querySelectorAll('main [role=tablist] a[role=tab]')].map((a) => a.getAttribute('href'))`)
-      for (const h of tabs) if (!done.has(h)) queue.unshift({ name: `${pg.name}-${h.split('/').pop()}`, route: h })
+      for (const h of tabs) if (!done.has(h)) queue.unshift({ name: `${pg.base ?? pg.name}-${h.split('/').pop()}`, base: pg.base ?? pg.name, route: h, tabs: true })
       if (!wanted(pg.name)) continue
     }
     checked++
