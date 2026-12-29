@@ -102,6 +102,22 @@ func redactRepo(repo string) string {
 	return repoUserinfo.ReplaceAllString(repo, "$1:***@")
 }
 
+var errNoBucket = errors.New("repository: the bucket's name is missing: add it after the address, s3:https://host/bucket or s3:https://host/bucket/path")
+
+// s3HasBucket: an s3: address names a bucket after its host (providers show
+// the endpoint without one). True for other kinds.
+func s3HasBucket(repo string) bool {
+	rest, ok := strings.CutPrefix(repo, "s3:")
+	if !ok {
+		return true
+	}
+	if _, after, ok := strings.Cut(rest, "://"); ok {
+		rest = after
+	}
+	_, bucket, _ := strings.Cut(strings.TrimPrefix(rest, "//"), "/")
+	return strings.Trim(bucket, "/") != ""
+}
+
 // validRepo checks a new primary repository address: S3 (AWS, B2, R2,
 // MinIO, ...) or restic's REST server; the backup jobs run in containers
 // on any node, so a local path would hold each node's own backups.
@@ -119,6 +135,9 @@ func validRepo(repo string) error {
 	}
 	if !ok || len(rest) < 3 {
 		return errors.New(want)
+	}
+	if !s3HasBucket(repo) {
+		return errNoBucket
 	}
 	if strings.Contains(repo, "***") {
 		return errors.New("repository: the address has the masked password (***) in it: enter the password itself when the address changes")

@@ -37,8 +37,11 @@
   // current address (its key is rotated on Components).
   const canGenerate = $derived(!!ed && (!c?.password_set || ed.repository.trim() !== (c?.repository ?? '')))
   const pwMode = $derived(ed?.pwMode === 'generate' && canGenerate ? 'generate' : 'own')
+  // Providers show the endpoint without the bucket.
+  const noBucket = $derived(!!ed && /^s3:(https?:)?(\/\/)?[^/]*\/*$/.test(ed.repository.trim()))
   const errs = $derived(!ed ? {} : {
-    ...(!repoRe.test(ed.repository.trim()) || /["'`$\\]/.test(ed.repository) ? { repository: 'An S3 address (s3:https://host/bucket/path) or a REST server (rest:https://host/path).' } : {}),
+    ...(!repoRe.test(ed.repository.trim()) || /["'`$\\]/.test(ed.repository) ? { repository: 'An S3 address (s3:https://host/bucket/path) or a REST server (rest:https://host/path).' }
+      : noBucket ? { repository: 'The bucket\'s name is missing: add /your-bucket after the address.' } : {}),
     ...(pwMode === 'own' && !(c?.password_set && !ed.password) && ed.password.length < 8 ? { password: 'At least 8 characters.' } : {}),
     ...(ed.access_key_id.trim() && !ed.secret_access_key && !c?.secret_access_key_set ? { secret: 'Required with an access key.' } : {}),
     ...(ed.region && !/^[a-z0-9-]{1,64}$/.test(ed.region.trim()) ? { region: 'Like eu-central-1.' } : {}),

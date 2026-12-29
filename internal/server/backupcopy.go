@@ -142,6 +142,9 @@ func (s *Server) putBackupCopy(w http.ResponseWriter, r *http.Request) {
 	if strings.ContainsAny(req.Repository, " \n\"'`$\\") || len(req.Repository) > 500 {
 		errs = append(errs, "repository: a restic repository like s3:https://s3.example.com/bucket/flotila, b2:bucket:path or rest:https://host/repo")
 	}
+	if !s3HasBucket(req.Repository) {
+		errs = append(errs, errNoBucket.Error())
+	}
 	if v["password"] == "" {
 		errs = append(errs, "password: the repository's encryption password")
 	}
