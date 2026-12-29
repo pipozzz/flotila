@@ -193,6 +193,11 @@ func (s *Server) execOut(ctx context.Context, al *api.Allocation, task string, c
 
 // execOutFor is execOut with its own time limit.
 func (s *Server) execOutFor(ctx context.Context, al *api.Allocation, task string, cmd []string, limit time.Duration) (string, error) {
+	// Not only pointless: an exec into a stopped container can crash the
+	// Nomad agent (seen with 2.1.1).
+	if st := al.TaskStates[task]; st != nil && st.State != "running" {
+		return "", fmt.Errorf("%s is not running", task)
+	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out, errOut bytes.Buffer

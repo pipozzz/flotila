@@ -34,7 +34,7 @@ func TestPooledLink(t *testing.T) {
 	a := &app.App{ID: "shop--production--web", Databases: []app.DBLink{
 		{DB: "shop--production--main", Name: "main", Kind: "postgres", Env: "DATABASE_URL", Pooled: true},
 	}}
-	if s := *linkTemplate(a, "x").EmbeddedTmpl; !strings.Contains(s, `range service "shop--production--main--pool"`) {
+	if s := *linkTemplate(a, "x").EmbeddedTmpl; !strings.Contains(s, addrRange("shop--production--main--pool")) {
 		t.Fatal(s)
 	}
 }

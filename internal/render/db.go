@@ -599,7 +599,7 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 // becomes the primary (drivers find it themselves); else the one server.
 func mongoHosts(l app.DBLink) string {
 	return fmt.Sprintf(`{{ $h := "" }}{{ range service "%s|any" }}{{ if $h }}{{ $h = printf "%%s,%%s:%%d" $h .Address .Port }}{{ else }}{{ $h = printf "%%s:%%d" .Address .Port }}{{ end }}{{ end }}`+
-		`{{ if not $h }}{{ range service %q }}{{ $h = printf "%%s:%%d" .Address .Port }}{{ end }}{{ end }}`, app.ReplicaService(l.DB), l.DB)
+		`{{ if not $h }}%s{{ $h = printf "%%s:%%d" .Address .Port }}{{ end }}{{ end }}`, app.ReplicaService(l.DB), addrRange(l.DB))
 }
 
 // linkTemplate renders each linked database's URL from its current Consul
@@ -620,7 +620,7 @@ func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 			fmt.Fprintf(&b, "%s{{ if $h }}%s={{ %s | toJSON }}\n{{ end }}", mongoHosts(l), l.Env, url)
 			l.Env = ""
 		}
-		fmt.Fprintf(&b, "{{ range service %q }}", linkService(l))
+		b.WriteString(addrRange(linkService(l)))
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
 		}
@@ -628,15 +628,15 @@ func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 		// native protocol's) ranges over that service.
 		line := func(env, part, expr string) {
 			if svc := app.PartService(l.DB, part); svc != "" {
-				fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n{{ end }}", svc, env, expr)
+				fmt.Fprintf(&b, "%s%s={{ %s | toJSON }}\n{{ end }}", addrRange(svc), env, expr)
 				return
 			}
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", env, expr)
 		}
 		for _, c := range l.Companions() {
 			if c[1] == "management" { // the management API's own service
-				fmt.Fprintf(&b, `{{ range service %q }}%s={{ printf "http://%s:%%s@%%s:%%d" %s .Address .Port | toJSON }}
-{{ end }}`, app.ManagementService(l.DB), c[0], app.DBUser, parts["password"])
+				fmt.Fprintf(&b, `%s%s={{ printf "http://%s:%%s@%%s:%%d" %s .Address .Port | toJSON }}
+{{ end }}`, addrRange(app.ManagementService(l.DB)), c[0], app.DBUser, parts["password"])
 				continue
 			}
 			line(c[0], c[1], parts[c[1]])

@@ -49,8 +49,20 @@ func addrExpr(part, e string) string {
 	return fmt.Sprintf(`(printf "http://%%s:%%d" %s.Address %s.Port)`, e, e)
 }
 
+// addrInstances sets $a to the service's healthy instances. While there is
+// none, a single one that is still registered stands in: a database that
+// restarts in place keeps its address, so its apps keep running instead of
+// restarting without the variable and once more with it. Of several (a
+// database's members) nobody knows the next primary, so then there is none.
+func addrInstances(svc string) string {
+	return fmt.Sprintf(`{{ $a := service %[1]q }}{{ if not $a }}{{ $a = service "%[1]s|any" }}{{ if gt (len $a) 1 }}{{ $a = service %[1]q }}{{ end }}{{ end }}`, svc)
+}
+
+// addrRange ranges over them.
+func addrRange(svc string) string { return addrInstances(svc) + "{{ range $a }}" }
+
 // addrsTemplate renders the env values with service address references
-// from the Consul catalog: the first healthy instance of each service, the
+// from the Consul catalog: the first instance (addrInstances) of each service, the
 // text around from the link variable at path. A moved instance changes
 // the value, so the task restarts (spread over a splay window), like a
 // database link.
@@ -62,7 +74,7 @@ func addrsTemplate(addrs map[string]*app.AddrEnv, path string) *api.Template {
 		fmt.Fprintf(&b, `{{ $s := index $r %q }}`, k)
 		args := []string{"(index $s 0)"}
 		for i, ref := range a.Refs {
-			fmt.Fprintf(&b, `{{ range $i%d, $e%d := service %q }}{{ if eq $i%d 0 }}`, i, i, ref.Service, i)
+			fmt.Fprintf(&b, `%s{{ range $i%d, $e%d := $a }}{{ if eq $i%d 0 }}`, addrInstances(ref.Service), i, i, i)
 			args = append(args, addrExpr(ref.Part, fmt.Sprintf("$e%d", i)), fmt.Sprintf("(index $s %d)", i+1))
 		}
 		fmt.Fprintf(&b, "%s={{ print %s | toJSON }}\n", k, strings.Join(args, " "))

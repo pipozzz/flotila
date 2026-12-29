@@ -90,7 +90,7 @@ func TestRedpanda(t *testing.T) {
 		EnvParts: map[string]string{"hostport": "BROKER"}}}}
 	tmpl := *linkTemplate(a, "p").EmbeddedTmpl
 	for _, want := range []string{
-		`{{ range service "shop--prod--events" }}KAFKA_BROKERS={{ printf "%s:%d" .Address .Port | toJSON }}`,
+		addrRange("shop--prod--events") + `KAFKA_BROKERS={{ printf "%s:%d" .Address .Port | toJSON }}`,
 		`KAFKA_USERNAME={{ "app" | toJSON }}`,
 		`KAFKA_PASSWORD={{ (index $v "shop--prod--events").Value | toJSON }}`,
 		`KAFKA_SASL_MECHANISM={{ "SCRAM-SHA-256" | toJSON }}`,
