@@ -645,7 +645,7 @@ func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
 	tags := fmt.Sprintf(`--host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s`, b.tag, path)
 	run := init + `restic backup ` + tags + `; `
 	forget := fmt.Sprintf(`restic forget --host flotila --tag %s %s `+KeepPinned+` --prune`, b.tag, policy)
-	script := `set -e; ` + init + StatsBackup(tags) + b.also + forget
+	script := `set -e; ` + ResticLocks + init + StatsBackup(tags) + b.also + forget
 	if copy {
 		script += `; echo "flotila: copying to the second repository"; (` + CopyRepoEnv + run + forget + `)`
 	}

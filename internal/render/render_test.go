@@ -456,11 +456,11 @@ func TestBackupCopyAndRetention(t *testing.T) {
 	s = script(DBBackupJob(d))
 	if strings.Count(s, "restic backup --json --quiet --host flotila --tag shop--prod--db ") != 1 || strings.Count(s, "restic backup --host flotila --tag shop--prod--db ") != 1 ||
 		strings.Count(s, BackupStatsMark) != 1 || strings.Count(s, "--keep-monthly 12 --keep-tag flotila-pinned --prune") != 2 ||
-		!strings.Contains(s, `(`+CopyRepoEnv) || !strings.Contains(s, "--prune)\n") {
+		!strings.Contains(s, `(`+CopyRepoEnv) || !strings.Contains(s, "--prune)\n") || !strings.Contains(s, ResticLocks) {
 		t.Fatalf("copy:\n%s", s)
 	}
 	cp := CopySnapshotsJob("shop--prod--db", "r1")
-	if *cp.ID != "flotila-snapshots-shop--prod--db--copy" || !strings.HasPrefix(cp.TaskGroups[0].Tasks[0].Config["args"].([]string)[0], "(\nset -e; "+CopyRepoEnv) ||
+	if *cp.ID != "flotila-snapshots-shop--prod--db--copy" || !strings.HasPrefix(cp.TaskGroups[0].Tasks[0].Config["args"].([]string)[0], "(\nset -e; "+ResticLocks+CopyRepoEnv) ||
 		!strings.Contains(*cp.TaskGroups[0].Tasks[0].Templates[0].EmbeddedTmpl, `nomadVarExists "nomad/jobs/flotila-snapshots-shop--prod--db--copy"`) {
 		t.Fatalf("copy listing: %+v", cp.TaskGroups[0].Tasks[0])
 	}
