@@ -52,7 +52,7 @@ function parse(h) {
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
-    case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
+    case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'tv': { const q = new URLSearchParams(qs); return { name: 'tv', project: parts[1] ?? '', id: parts[2] ?? '', rotate: (q.get('rotate') ?? '').split(',').map((x) => x.trim()).filter(Boolean), every: q.get('every') ?? '', theme: q.get('theme') ?? '' } }
     case 'users': return { name: 'users' }

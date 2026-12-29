@@ -158,6 +158,7 @@
       <p class="truncate">{k.label} <span class="mono">{db?.version ?? sum?.version ?? ''}</span></p>
       {#if update?.running}<p class="text-[12px] text-info">updating to {update.running.to}</p>
       {:else if update?.available}<p class="text-[12px] text-info">{update.available} available</p>{/if}
+      {#if db && !db.replicas && ['postgres', 'mysql', 'mariadb'].includes(db.kind)}<p class="text-[12px] text-muted">one server{#if can.deploy(id)} · <a class="text-accent hover:underline" href={`${href.editDB(id)}?section=ha`}>make it highly available</a>{/if}</p>{/if}
       {#if db?.replicas || db?.pooler || connPct != null || lag != null}
         <p class="mt-1 flex flex-wrap gap-1 text-[11.5px]">
           {#if db?.replicas}<span class="chip">{db.replicas === 1 ? '1 replica' : `${db.replicas} replicas`}</span>{/if}

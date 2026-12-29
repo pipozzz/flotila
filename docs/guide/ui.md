@@ -660,7 +660,7 @@ groups named like the guide pages:
   sidecars), *Volumes and files* and *Placement*.
 - **Database:** *Retention and recovery* (weekly and monthly copies,
   the second repository, point-in-time recovery) under Backups. Under
-  More settings: *Extensions*, *Replicas and pooling*, *Configuration
+  More settings: *Extensions*, *Connection pooler*, *Configuration
   and insights*, *Credentials and masking*, *Updates and refresh* and
   *Placement*.
 
