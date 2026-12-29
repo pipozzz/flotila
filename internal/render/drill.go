@@ -115,7 +115,7 @@ case "$out" in ERR*|WRONGTYPE*|NOAUTH*|"(error)"*) echo "check failed: $out" >&2
 // output and the snapshot go to stdout behind DrillLine.
 func DrillJob(d *app.Database) *api.Job {
 	id := DrillJobID(d.ID)
-	job := api.NewBatchJob(id, id, "", 30)
+	job := api.NewBatchJob(id, id, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "drill", "flotila.app": d.ID}

@@ -33,6 +33,7 @@ variable "domain" {
 }
 
 job "flotila" {
+  priority = 55 # above apps, below databases (render/priority.go)
   datacenters = ["*"]
   meta = { flotila = "control-plane" }
 

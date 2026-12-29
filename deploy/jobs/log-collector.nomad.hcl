@@ -48,6 +48,7 @@ variable "image" {
 }
 
 job "flotila-log-collector" {
+  priority = 55 # above apps, below databases (render/priority.go)
   namespace   = "flotila-system"
   datacenters = ["*"]
   type        = "system"

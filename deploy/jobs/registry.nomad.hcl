@@ -67,6 +67,7 @@ variable "copy_image" {
 }
 
 job "flotila-registry" {
+  priority = 55 # above apps, below databases (render/priority.go)
   datacenters = ["*"]
   meta        = { flotila = "registry" }
 

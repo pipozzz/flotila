@@ -67,6 +67,18 @@ func TestPolicyCheck(t *testing.T) {
 	if v := (&Policy{Name: "b", Backups: true, MaxMemoryMB: 2048}).CheckDB(d); len(v) != 2 {
 		t.Fatalf("db: %v", v)
 	}
+	rep := &Policy{Name: "r", Replicas: true}
+	if err := rep.validate(nil, false); err != nil {
+		t.Error(err)
+	}
+	for _, c := range []struct {
+		d    Database
+		want int
+	}{{Database{Kind: "postgres"}, 1}, {Database{Kind: "mongodb", Replicas: 2}, 0}, {Database{Kind: "redis"}, 0}} {
+		if v := rep.CheckDB(&c.d); len(v) != c.want {
+			t.Errorf("replicas, %s with %d: %v", c.d.Kind, c.d.Replicas, v)
+		}
+	}
 	if v := (&Policy{Name: "b", Backups: true}).CheckDB(&Database{Kind: "meilisearch"}); len(v) != 0 {
 		t.Fatalf("kinds without backups: %v", v)
 	}

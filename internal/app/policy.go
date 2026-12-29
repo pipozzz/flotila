@@ -46,6 +46,9 @@ type Policy struct {
 	// Backups: databases (that can be backed up) and apps with volumes
 	// have a backup schedule.
 	Backups bool `json:"backups,omitempty"`
+	// Replicas: databases of a kind that can have replicas have them, so
+	// losing one node does not stop them.
+	Replicas bool `json:"replicas,omitempty"`
 	// Licenses: allowed or denied licenses of the packages in an app's
 	// images, from the image scans' SBOMs (license.go). Checked when an
 	// image is new to the app (server/licenses.go), not on every save.
@@ -242,7 +245,7 @@ func (p *Policy) validate(envs []string, global bool) error {
 			errs = append(errs, err)
 		}
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity && p.SecretScan == "" && len(p.Sizes) == 0 {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups && !p.Replicas && p.Licenses == nil && len(p.NodePools) == 0 && p.Container.empty() && !p.Capacity && p.SecretScan == "" && len(p.Sizes) == 0 {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)
@@ -435,6 +438,9 @@ func (p *Policy) CheckDB(d *Database) []string {
 	out = append(out, p.checkSizes("", d.CPU, d.MemoryMB, 0)...)
 	if p.Backups && d.Backup == nil && !Kinds[d.Kind].NoBackup {
 		out = append(out, "set a backup schedule")
+	}
+	if p.Replicas && !d.HA() && slices.Contains(ReplicaKinds, d.Kind) {
+		out = append(out, "runs as one server: make it highly available (replicas)")
 	}
 	if len(p.NodePools) > 0 {
 		for _, pool := range d.Placement.pools() {

@@ -91,6 +91,8 @@ func (s *Server) checkMemoryMax(a, old *app.App) error {
 type schedulerView struct {
 	Algorithm              string `json:"algorithm,omitempty"`
 	MemoryOversubscription bool   `json:"memory_oversubscription"`
+	// Preemption: a database without room on its node takes an app's.
+	Preemption bool `json:"preemption"`
 	// Hint: the command that turns memory oversubscription on.
 	Hint string `json:"hint,omitempty"`
 }
@@ -100,7 +102,8 @@ func (s *Server) schedulerView() (*schedulerView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &schedulerView{Algorithm: string(c.SchedulerAlgorithm), MemoryOversubscription: c.MemoryOversubscriptionEnabled}
+	v := &schedulerView{Algorithm: string(c.SchedulerAlgorithm), MemoryOversubscription: c.MemoryOversubscriptionEnabled,
+		Preemption: c.PreemptionConfig.ServiceSchedulerEnabled}
 	if !v.MemoryOversubscription {
 		v.Hint = app.MemoryOversubscriptionHint
 	}

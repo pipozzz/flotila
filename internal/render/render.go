@@ -136,7 +136,7 @@ func setEntrypoint(t *api.Task, e []string) {
 // AppJob renders the app's service job: one task group per service (a
 // global app's: a system job, global.go).
 func AppJob(a *app.App) *api.Job {
-	job := api.NewServiceJob(a.ID, a.ID, "", 50)
+	job := api.NewServiceJob(a.ID, a.ID, "", appPriority(a))
 	if a.Global() {
 		job = api.NewSystemJob(a.ID, a.ID, "", 50)
 	}
@@ -577,7 +577,7 @@ type backup struct {
 }
 
 func newBackup(id, tag, schedule string) *backup {
-	job := api.NewBatchJob(id, id, "", 40)
+	job := api.NewBatchJob(id, id, "", PriorityPlatform)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "backup", "flotila.app": tag}

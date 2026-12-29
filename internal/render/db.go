@@ -26,7 +26,7 @@ const DBTag = "flotila-db"
 // database (postgres) has replicas: then each member is a task group on its
 // own volume (haMember) and another member can be promoted.
 func DBJob(d *app.Database) *api.Job {
-	job := api.NewServiceJob(d.ID, d.ID, "", 60)
+	job := api.NewServiceJob(d.ID, d.ID, "", PriorityData)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "db", "flotila.kind": d.Kind,
 		"flotila.project": d.Project, "flotila.environment": d.Environment, "flotila.name": d.Name}

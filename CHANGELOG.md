@@ -20,12 +20,20 @@ the full text with links to the docs.
   pool the save is refused. If a group's servers are all you have, tick
   *Allow databases and volumes* in it (`allow_volumes`). Existing data stays
   where it is.
+- **Databases come first.** The upgrade turns on Nomad's preemption for
+  service jobs: when a database has no room on the node its data is on, app
+  instances there move to other nodes. See
+  [Databases come first](https://flotila.dev/guide/placement#databases-come-first)
+  for how to turn it off.
 
 ### Added
 
 - **A pool for databases.** *Cluster → Capacity → New databases go to* sends
   new databases to a node pool of their own. See
   [A pool for databases](https://flotila.dev/guide/placement#a-pool-for-databases).
+- **Policy: databases must have replicas.** The guardrail rule `replicas`
+  refuses or warns about a PostgreSQL, MySQL, MariaDB or MongoDB add-on that
+  runs as one server.
 
 ### Fixed
 

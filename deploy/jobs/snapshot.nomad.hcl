@@ -51,6 +51,7 @@ variable "flotila_image" {
 }
 
 job "flotila-snapshot" {
+  priority = 55 # above apps, below databases (render/priority.go)
   namespace   = "flotila-ops"
   type        = "batch"
   datacenters = ["*"]

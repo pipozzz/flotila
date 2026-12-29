@@ -179,6 +179,38 @@ func (s *Server) rerenderJob(pj platformJob, busySkip bool) (string, error) {
 	return rrUpdated, nil
 }
 
+// raisePlatformPriority gives components installed by an older release
+// this one's priority, so that a database never takes their room. Nomad
+// changes it in place: nothing restarts.
+func (s *Server) raisePlatformPriority() error {
+	var errs []error
+	for _, c := range components {
+		if c.Installer != "" { // out of the control plane's reach
+			continue
+		}
+		q := &api.QueryOptions{Namespace: c.Namespace}
+		j, _, err := s.nomad.Jobs().Info(c.Job, q)
+		if isNotFound(err) {
+			continue
+		} else if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", c.Job, err))
+			continue
+		}
+		if j.Stop != nil && *j.Stop || j.Priority == nil || *j.Priority != render.PriorityApp {
+			continue
+		}
+		j.Priority = new(render.PriorityPlatform)
+		opts := &api.RegisterOptions{EnforceIndex: true, ModifyIndex: *j.JobModifyIndex, PreserveCounts: true}
+		if sub, _, err := s.nomad.Jobs().Submission(c.Job, int(*j.Version), q); err == nil {
+			opts.Submission = sub // keeps the source the Components page reads
+		}
+		if _, _, err := s.nomad.Jobs().RegisterOpts(j, opts, &api.WriteOptions{Namespace: c.Namespace}); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", c.Job, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Rerender runs on every replica; the one holding the lease re-renders
 // after an upgrade.
 func (s *Server) Rerender(ctx context.Context, every time.Duration) {
@@ -269,6 +301,9 @@ func (s *Server) rerenderOnce(now time.Time, force bool, by string) (*store.Rere
 		run.Error = err.Error()
 	}
 	run.Failed = append(run.Failed, failed...)
+	if err := s.raisePlatformPriority(); err != nil {
+		run.Failed = append(run.Failed, "priority: "+err.Error())
+	}
 	for _, pj := range jobs {
 		if time.Since(now) > rerenderLease-time.Minute {
 			run.Skipped = append(run.Skipped, pj.id) // out of lease: the next run goes on

@@ -148,6 +148,7 @@ variable "https_port" {
 }
 
 job "flotila-edge" {
+  priority = 55 # above apps, below databases (render/priority.go)
   type        = "system"
   datacenters = ["*"]
   meta = { flotila = "edge" }
