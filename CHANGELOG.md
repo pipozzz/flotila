@@ -13,6 +13,24 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Added
+
+- **Change size and domains in place**: on an app's Overview, without
+  opening the form.
+
+### Changed
+
+- **A short form for a new app.** It asks for the source, name, port,
+  domains, size, add-ons and variables; *Show all settings* opens the rest.
+  Port, volumes and health check come from the image, and the port, stack
+  and expected database from a git repository. See [App and database
+  forms](https://flotila.dev/guide/ui#app-and-database-forms).
+
+- **Fewer tabs.** An app's page has six tabs instead of up to 17 (Overview,
+  Deploys, Logs, Metrics, Run, Settings) and a database's five instead of
+  up to eight; the open tab lists its pages in a second row. Every page
+  keeps its address. See [The app page](https://flotila.dev/guide/ui#the-app-page).
+
 ## [0.80.0] - 2026-12-29
 
 Databases move between machines.

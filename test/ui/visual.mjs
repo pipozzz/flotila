@@ -61,6 +61,7 @@ const pages = [
   { name: 'app-metrics', route: '#/apps/shop--production--web/metrics' },
   { name: 'app-diagnose', route: '#/apps/analytics--production--plausible/diagnose' },
   { name: 'app-form', route: '#/apps/shop--production--web/edit', narrowDark: true },
+  { name: 'app-new', route: '#/p/shop/production/new' },
   { name: 'database', route: '#/addons/shop--production--main', narrowDark: true },
   { name: 'rollouts', route: '#/rollouts' },
   { name: 'watches', route: '#/watches' },

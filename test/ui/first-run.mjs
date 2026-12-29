@@ -5,7 +5,7 @@
 // app from a template), a domain, the production checklist (backup
 // repository, the build registry installed inline), a postgres database
 // linked to the app from its form, a redis database added from the app
-// form, one env variable changed inline, a backup now, a restore
+// form, an app from a repository in the short form, its size and one env variable changed in place, a backup now, a restore
 // drill and the demo app's template. Buttons and fields are found by their visible text and
 // labels, so the wording is checked too.
 //
@@ -592,6 +592,15 @@ try {
     await see('REDIS_URL')
   })
 
+  await step('Change the size in place', async () => {
+    await click('Change the size of')
+    await click('m')
+    await click('Save and deploy')
+    await see('New size of web: deploying')
+    await noDialog()
+    await see('500 MHz')
+  })
+
   await step('Change one variable on the Settings tab', async () => {
     await click('Settings')
     await click('Add variable')
@@ -624,6 +633,20 @@ try {
     await see('Drill started')
     await see('Restored', slow)
     await see('Check: ')
+  })
+
+  // The short form reads the repository: a made-up one in the demo.
+  if (!opt.url) await step('A new app from a repository, in the short form', async () => {
+    await route(`#/p/${names.project}/production/new`)
+    await click('Git repository')
+    await fill('Repository', 'https://github.com/other/storefront')
+    await see('From the repository:')
+    await see('Address: ' + names.project + '--production--storefront')
+    await see('port 3000')
+    await click('Add the database')
+    await see('Show all settings')
+    await click('Create and deploy')
+    await see('Builds')
   })
 
   await step('The demo app in the template gallery', async () => {

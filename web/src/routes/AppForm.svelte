@@ -21,6 +21,7 @@
   import ContainerFields from '../components/ContainerFields.svelte'
   import { containerState, containerBody, containerError } from '../lib/container.js'
   import FormGroup from '../components/form/FormGroup.svelte'
+  import { stackLabel } from '../lib/deploybutton.js'
   import SettingSearch from '../components/form/SettingSearch.svelte'
   import { api } from '../lib/api.js'
   import { sys } from '../lib/system.svelte.js'
@@ -79,6 +80,12 @@
   let saving = $state(false)
   let serverError = $state('')
   let tried = $state(false)
+  // A new app starts with the few settings every app needs; all: every
+  // setting (an edit always, or once asked for).
+  let all = $state(editing)
+  // What the short form shows: the errors and the settings of the search.
+  const inShort = /^(name|image|repo|fromApp|site|siteDir|s0\.(port|tcp|udp)|link\..*|env\d+)$/
+  const shortTargets = /^(f-(name|image|from|repo|ref|builder)|s\d+-(port|tcp|udp|dom)|h-dbs|h-env)$/
   // The app's ETag when the form was filled: the save sends it as
   // If-Match, and a 412 (saved by somebody else meanwhile) opens the
   // conflict dialog.
@@ -100,7 +107,9 @@
     imgFor = ref; imgErr = ''; imgApplied = ''
     try {
       const r = await api.inspectImage(ref, project)
-      if (image.trim() === ref) imgInfo = r
+      if (image.trim() !== ref) return
+      imgInfo = r
+      if (!all) autoImg(ref)
     } catch (e) {
       if (image.trim() === ref) { imgInfo = null; imgErr = e.message }
     }
@@ -125,6 +134,55 @@
     if (h.health_path && !s.hc.on && s.health_path === '/' && h.health_path !== '/' && (!h.health_port || h.health_port === +s.port)) { s.health_path = h.health_path; done.push(`health check ${h.health_path}`) }
     imgApplied = done.length ? `Filled in: ${done.join(', ')}.` : 'Nothing to fill in: the form already has these.'
   }
+  // The short form fills the image's settings in by itself; what an earlier
+  // image filled in goes first. volumes (paths), port and health as filled.
+  let imgAuto = null
+  function autoImg(ref) {
+    const s = services[0]
+    if (!s) return
+    if (imgAuto) {
+      s.volumes = s.volumes.filter((v) => !imgAuto.volumes.includes(v.path))
+      if (+s.port === imgAuto.port) s.port = 8080
+      if (s.health_path === imgAuto.health) s.health_path = '/'
+    }
+    const before = s.volumes.map((v) => v.path), port = +s.port, health = s.health_path
+    applyImg()
+    imgAuto = { port: +s.port !== port ? +s.port : 0, health: s.health_path !== health ? s.health_path : '', volumes: s.volumes.map((v) => v.path).filter((p) => !before.includes(p)) }
+    suggestName(ref.split('@')[0].split('/').pop().split(':')[0])
+  }
+  // The name of a new app, while nobody typed one.
+  let autoName = ''
+  function suggestName(from) {
+    const n = (from ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 30).replace(/-+$/, '')
+    if (!editing && n && (!name.trim() || name === autoName) && !fleet.apps.some((a) => a.project === where.project && a.environment === where.environment && a.name === n)) name = autoName = n
+  }
+  // What the repository says (GET /api/detect, the deploy button's): the
+  // port, the stack and a database the code expects. Silent when it cannot
+  // be read; the build finds out.
+  let repoInfo = $state(null), repoFor = '', repoPort = 0
+  $effect(() => {
+    const [url, ref, dir] = [src.repo.trim(), src.ref.trim(), src.context.trim()]
+    if (all || mode !== 'git' || !/^https:\/\/[^/]+\/[^/]+\/\S+$/.test(url)) { if (mode !== 'git') { repoInfo = null; repoFor = '' } return }
+    const key = [url, ref, dir].join(' ')
+    if (key === repoFor) return
+    const t = setTimeout(async () => {
+      repoFor = key; repoInfo = null
+      try {
+        const d = await api.detectRepo({ repo: url, ...(ref ? { ref } : {}), ...(dir ? { path: dir } : {}) })
+        if (repoFor !== key) return
+        repoInfo = d
+        suggestName(d.name)
+        const s = services[0], port = d.app?.services?.[0]?.port ?? d.stack?.port
+        const st = d.stack?.static
+        if (d.stack?.builder === 'static' && st && src.builder === 'auto') {
+          src.builder = 'static'
+          site = { ...site, dir: st.dir ?? '', command: st.command ?? '', spa: !!st.spa }
+        }
+        if (s?.web && !s.tcp && port && (+s.port === 8080 || +s.port === repoPort)) s.port = repoPort = port
+      } catch { /* the build says what is wrong */ }
+    }, 600)
+    return () => clearTimeout(t)
+  })
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
   let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [], base_updates: 'off', secret_scan: 'warn', secret_scan_ignore: '', known_hosts: '' })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
@@ -1011,6 +1069,7 @@
     tried = true; serverError = ''
     if (Object.keys(errors).length) {
       // Unfold every service and group that holds an error, then scroll to the first.
+      if (Object.keys(errors).some((k) => !inShort.test(k))) all = true
       services.forEach((s, i) => {
         for (const g of svcGroups) if (groupErr(i, g.key)) { s.open = true; s.grp[g.key] = true }
         if (errors[`s${i}.name`] || errors[`s${i}.port`] || errors[`s${i}.tcp`] || errors[`s${i}.udp`] || errors[`s${i}.count`]) s.open = true
@@ -1259,6 +1318,7 @@
     return out
   })
   function pickSetting(it) {
+    if (!shortTargets.test(it.target)) all = true
     if (it.src) srcOpen[it.src] = true
     if (it.svc) {
       const s = services.find((x) => x.key === it.svc)
@@ -1285,14 +1345,14 @@
   }
   const back = editing ? href.app(id) : href.env(where.project, where.environment)
 
-  const sections = [
+  const sections = $derived([
     { id: 'sec-source', label: 'Source', key: 'source', icon: 'box' },
     { id: 'sec-services', label: 'Services', key: 'services', icon: 'layers' },
     { id: 'sec-cron', label: 'Cron jobs', key: 'cron', icon: 'clock' },
     { id: 'sec-dbs', label: 'Add-ons', key: 'addons', icon: 'db' },
     { id: 'sec-env', label: 'Variables', key: 'env', icon: 'key' },
     { id: 'sec-backup', label: 'Backup', key: 'backup', icon: 'shield' },
-  ]
+  ].filter((s) => all || !['cron', 'backup'].includes(s.key)))
 
   // A draft of the form while it is edited (#733). Never secret values:
   // env values (the app's and each service's), basic auth passwords, the
@@ -1314,6 +1374,7 @@
       })),
     }),
     restore: (d) => {
+      all = true // it may hold settings the short form does not show
       ({ name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, schema } = { name, mode, fromApp, image, release, labels, envGroups, newDb, cron, site, secretKeys, notSecretKeys, schema, ...d })
       if (d.links) links = Object.fromEntries(Object.entries(d.links).map(([db, l]) => [db, { ...l, parts: { ...noParts(), ...Object.fromEntries(Array.isArray(l.parts) ? l.parts : []) } }]))
       src = { ...src, ...d.src, token: src.token }
@@ -1326,6 +1387,12 @@
     },
   })
 </script>
+
+{#snippet nameField()}
+          <Field label="Name" id="f-name" error={err('name')} hint={editing ? 'The name is part of the app address and cannot change.' : `Address: ${where.project}--${where.environment}--${name || '…'}`}>
+            <input id="f-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="web" autocomplete="off" aria-invalid={!!err('name')} />
+          </Field>
+{/snippet}
 
 {#if loadError}
   <ErrorState error={loadError} retry={loadApp} what="the app" />
@@ -1380,9 +1447,7 @@
         </div>
         <p class="mt-1 text-[13px] text-muted">A ready image from a registry, or a build from a Git repository on every push.</p>
         <div class="mt-5 grid gap-5">
-          <Field label="Name" id="f-name" error={err('name')} hint={editing ? 'The name is part of the app address and cannot change.' : `Address: ${where.project}--${where.environment}--${name || '…'}`}>
-            <input id="f-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="web" autocomplete="off" aria-invalid={!!err('name')} />
-          </Field>
+          {#if editing}{@render nameField()}{/if}
           <Choice label="Deploy from" bind:value={mode} options={[
             { value: 'image', title: 'Docker image', sub: 'From any registry', icon: 'box' },
             { value: 'git', title: 'Git repository', sub: ghConnected.length ? 'Builds on every push' : 'BuildKit build, webhook', icon: 'branch' },
@@ -1400,7 +1465,7 @@
                 <span>{imgInfo.hints.summary.join(' · ') || 'no ports, volumes or user set'}</span>
                 {#if imgInfo.hints.runs_as_root}<span class="text-faint" title="The image does not set a USER. Container options can run it as another user.">(no USER in the image)</span>{/if}
                 {#if imgInfo.hints.port || imgInfo.hints.volumes?.length || imgInfo.hints.health_path}
-                  <button type="button" class="btn-ghost ml-auto h-7 text-[12px]" id="f-image-apply" onclick={applyImg}>Apply</button>
+                  <button type="button" class="btn-ghost ml-auto h-7 text-[12px]" id="f-image-apply" hidden={!all} onclick={applyImg}>Apply</button>
                 {/if}
                 {#if imgApplied}<span class="w-full text-faint">{imgApplied}</span>{/if}
               </div>
@@ -1505,6 +1570,7 @@
                 </Field>
               {/if}
               <div class="sm:col-span-2">
+                {#if all}
                 <FormGroup id="g-build" title="Build settings" icon="hammer" sub="Dockerfile, context, config file, watch paths, arguments and secrets, platforms, cache" set={srcSet('build')} help="app.build" error={tried && !!(errors.buildArgs || errors.buildSecrets)} bind:open={srcOpen.build}>
                   {#if src.builder !== 'static' && src.builder !== 'railpack'}
                     <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
@@ -1566,9 +1632,23 @@
                   </div>
                   <label class="flex items-center gap-2 text-[12.5px] sm:col-span-2"><input id="f-cache" type="checkbox" bind:checked={src.cache} class="accent-accent" />Reuse the build cache <span class="text-faint">(layers stored in the build registry; unchanged steps are not built again)</span></label>
                 </FormGroup>
+                {/if}
               </div>
             </div>
           {/if}
+          {#if !all && mode === 'git' && repoInfo}
+            <div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px]" id="f-repo-facts" role="status">
+              <Icon name="branch" class="size-3.5 text-faint" />
+              <span class="text-muted">From the repository:</span>
+              <span>{[stackLabel(repoInfo.stack), repoInfo.stack?.builder !== 'static' && +services[0]?.port === repoPort ? `port ${repoPort}` : ''].filter(Boolean).join(' · ')}</span>
+              {#if repoInfo.database && !newDb && !Object.values(links).some((l) => l.on)}
+                <span class="text-muted">· expects {dbKind[repoInfo.database.kind]?.label ?? repoInfo.database.kind}</span>
+                <button type="button" class="btn-outline ml-auto h-7 text-[12px]" id="f-repo-db" onclick={() => { addNewDb(); newDbKind(repoInfo.database.kind) }}>Add the database</button>
+              {/if}
+            </div>
+          {/if}
+          {#if !editing}{@render nameField()}{/if}
+          {#if all}
           <FormGroup id="g-release" title="Release and labels" icon="play" sub="A command before each new image, labels for rollouts" set={srcSet('release')} help="app.release" bind:open={srcOpen.release}>
             <Field label="Release command" id="f-release" optional hint="Runs once for every new image before it is deployed (e.g. database migrations), with this app's variables and databases. If it fails, the running version stays.">
               <input id="f-release" class="input mono" bind:value={release} placeholder="bin/rails db:migrate" autocomplete="off" />
@@ -1577,6 +1657,7 @@
               <TagInput id="f-labels" bind:values={labels} lower={false} max={maxLabels} mono placeholder="template=ghost" validate={(s) => labelError(s, labels)} />
             </Field>
           </FormGroup>
+          {/if}
         </div>
       </section>
 
@@ -1590,7 +1671,7 @@
             </div>
             <p class="mt-1 text-[13px] text-muted">Every service runs the same image with the same variables, e.g. web and worker.</p>
           </div>
-          <button type="button" class="btn-outline shrink-0" onclick={addService}><Icon name="plus" class="size-3.5" />Add service</button>
+          <button type="button" class="btn-outline shrink-0" onclick={() => { all = true; addService() }}><Icon name="plus" class="size-3.5" />Add service</button>
         </div>
         {#if err('services')}<p class="mt-2 text-[12px] text-bad" role="alert">{err('services')}</p>{/if}
         <div class="mt-4 space-y-4">
@@ -1612,9 +1693,11 @@
               </div>
               {#if s.open}
                 <div class="grid gap-5 border-t border-line p-5 sm:grid-cols-2">
+                  {#if all}
                   <Field label="Service name" id="s{s.key}-name" error={err(`s${i}.name`)}>
                     <input id="s{s.key}-name" class="input mono" bind:value={s.name} maxlength="30" placeholder="web" aria-invalid={!!err(`s${i}.name`)} />
                   </Field>
+                  {/if}
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Type</p>
                     <div class="flex h-10 rounded-lg border border-line bg-surface p-0.5" role="radiogroup" aria-label="Service type">
@@ -1635,18 +1718,21 @@
                     </Field>
                   {:else if s.web}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
-                    {#if !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check under Health and metrics."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
+                    {#if all && !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check under Health and metrics."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
                     <div class="sm:col-span-2">
                       <Field label="Domains" id="s{s.key}-dom" optional hint={isAuto(s) ? `Names under the cluster's apps domain (${sys.info.apps_domain}) work at once: no DNS record, the edge gets the certificate. Add your own domain too, or instead.` : 'Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.'}>
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
                   {/if}
+                  {#if all}
                   <Field label="Instances" id={s.global ? `s${s.key}-global` : `s${s.key}-count`} error={err(`s${i}.count`)} hint={s.global ? 'One on every eligible node of its pool (log shippers, node exporters). No host access: it runs like any other service.' : s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
                     {#if !s.global}<Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />{/if}
                     <label class="mt-1.5 flex items-center gap-2 text-[13px]"><input type="checkbox" id="s{s.key}-global" bind:checked={s.global} /> Run on every node</label>
                   </Field>
+                  {/if}
                   <SizePresetPicker id="s{s.key}-size" presets={sizeInfo.presets} currency={sizeInfo.currency} cpu={s.cpu} mem={s.memory_mb} max={s.memmax.on ? s.memmax.mb : 0} onpick={(p) => pickSize(s, p)} label="Service size" />
+                  {#if all}
                   <Field label="CPU" id="s{s.key}-cpu"><Stepper id="s{s.key}-cpu" bind:value={s.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
                   <Field label="Memory" id="s{s.key}-mem" hint={s.memmax.on ? 'Reserved: what scheduling, quotas and costs count.' : ''}><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
                   <div class="sm:col-span-2">
@@ -2597,6 +2683,7 @@
                     </Field>
                     </FormGroup>
                   </div>
+                  {/if}
                 </div>
               {/if}
             </article>
@@ -2604,6 +2691,7 @@
         </div>
       </section>
 
+      {#if all}
       <!-- Cron -->
       <section id="sec-cron" class="scroll-mt-20" aria-labelledby="h-cron">
         <div class="flex items-end justify-between gap-3">
@@ -2691,6 +2779,7 @@
           {/each}
         </div>
       </section>
+      {/if}
 
       <!-- Databases -->
       <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
@@ -2877,13 +2966,14 @@
             <TagInput id="f-nseck" bind:values={notSecretKeys} lower={false} max={200} mono placeholder="DEMO_TOKEN" validate={(k) => secretKeyError(k, notSecretKeys, secretKeys)} />
           </Field>
         </div>
-        <div class="mt-5" id="sec-env-schema">
+        {#if all}<div class="mt-5" id="sec-env-schema">
           <p class="text-[13px] font-medium">Env schema</p>
           <p class="mt-0.5 mb-2 text-[12.5px] text-muted">Keys the app needs and their formats, checked on every save. A save that leaves a required key missing is refused; an invalid value is a warning. Values from references and links are checked for presence only.</p>
           <EnvSchemaEditor bind:rows={schema} />
-        </div>
+        </div>{/if}
       </section>
 
+      {#if all}
       <!-- Backup -->
       <section id="sec-backup" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-bk">
         <div>
@@ -2932,6 +3022,13 @@
           </div>
         {/if}
       </section>
+      {/if}
+      {#if !all}
+        <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-line-strong px-5 py-4">
+          <p class="min-w-0 flex-1 text-[13px] text-muted">That is all most apps need. Instances, health checks, commands, volumes, cron jobs, backups and more have good defaults and can be set now or later.</p>
+          <button type="button" class="btn-outline" id="f-all" onclick={() => (all = true)}><Icon name="settings" class="size-3.5" />Show all settings</button>
+        </div>
+      {/if}
     </div>
   </div>
 

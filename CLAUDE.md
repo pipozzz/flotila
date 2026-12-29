@@ -1649,7 +1649,11 @@ SQL console, back up now; new app/database/template in an environment;
 one Modal that also asks for values; `.` opens the palette with that group
 alone, `g o|p|l|e|s` jump keys, `?` the list (`ShortcutHelp.svelte`), off
 while typing, with modifiers or under a dialog; `lib/shortcuts.js`,
-`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts); app page layout (#600: the Overview
+`CommandPalette.svelte`, docs/guide/ui.md#keyboard-shortcuts); app page layout (six tabs with
+their pages in a second row: `Tabs.svelte` `groups`, addresses unchanged; a
+new app's short form is `AppForm.svelte` `all = false`: a new setting belongs
+under `{#if all}` unless every app needs it, filled from the image or `GET
+/api/detect`; `QuickEdit.svelte` changes size and domains in place; #600: the Overview
 starts with `AppSummary.svelte` above the banners: domains, instances per
 service, the last deploy record from `GET /api/apps/{id}/deploys`, linked
 databases, env key count; then services, domains, databases, notes; the

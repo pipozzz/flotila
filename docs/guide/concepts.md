@@ -418,7 +418,8 @@ architecture from a multi-platform image) and shows what it found:
 
 > From the image: port 2368 · volume /var/lib/ghost/content · runs as user node  **Apply**
 
-**Apply** fills in only what is still at its default: the web service's
+A new app's short form fills these in by itself. In the full form
+**Apply** does. Either way only what is still at its default changes: the web service's
 port (from the lowest `EXPOSE`d TCP port), a volume for each `VOLUME` the
 service does not have yet (with [Fill from the image when empty](#filling-a-volume-from-the-image)
 on and the image's numeric user as the owner), and the health check path

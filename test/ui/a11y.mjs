@@ -696,15 +696,17 @@ try {
       break
     }
     const queue = [...pages]
+    const seen = new Set() // tabs lead to their pages, those back to the tabs
     while (queue.length) {
       const pg = queue.shift()
+      seen.add(pg.route)
       if (!wanted(pg.name) && !pg.tabs) continue
       await p.js(`location.hash = ${q(pg.route)}`)
       await p.settle()
       await p.js('window.scrollTo(0, 0)')
       if (pg.tabs) {
         const tabs = await p.js(`[...document.querySelectorAll('main [role=tablist] a[role=tab]')].map((a) => a.getAttribute('href'))`)
-        for (const h of tabs) if (h !== pg.route && !queue.some((x) => x.route === h)) queue.unshift({ name: `${pg.name}-${h.split('/').pop()}`, route: h })
+        for (const h of tabs) if (!seen.has(h) && !queue.some((x) => x.route === h)) queue.unshift({ name: `${pg.base ?? pg.name}-${h.split('/').pop()}`, base: pg.base ?? pg.name, route: h, tabs: true })
         if (!wanted(pg.name)) continue
       }
       pagesChecked++
