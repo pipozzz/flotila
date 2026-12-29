@@ -482,8 +482,8 @@ func diagHealth(ctx context.Context, e *diagEnv) *diagCheck {
 	if err != nil {
 		return nil // the instances check says it
 	}
-	c := judgeHealth(e.a, job, allocs, e.now)
-	if c.Status == "fail" {
+	c := judgeHealth(e.a, job, allocs, e.now, e.deploying(job))
+	if c.Status == "fail" || c.Status == "warn" {
 		for _, sv := range e.a.Services {
 			if strings.Contains(c.Finding, "service "+sv.Name+":") {
 				if c.Fix = e.imagePortFix(ctx, sv.Name); c.Fix != nil {
@@ -495,16 +495,27 @@ func diagHealth(ctx context.Context, e *diagEnv) *diagCheck {
 	return c
 }
 
-// judgeHealth: running instances of the current version the deployment
+// deploying: the deployment of the job's current version is running.
+func (e *diagEnv) deploying(job *api.Job) bool {
+	dep, _, err := e.s.nomad.Jobs().LatestDeployment(e.a.ID, &api.QueryOptions{AllowStale: true})
+	return err == nil && dep != nil && dep.Status == api.DeploymentStatusRunning && job.Version != nil && dep.JobVersion == *job.Version
+}
+
+// healthWait: how long a new instance runs before Diagnose says that it
+// has not passed its check yet.
+const healthWait = time.Minute
+
+// judgeHealth: instances of a running deployment that have not become
+// healthy yet, running instances of the current version the deployment
 // marked unhealthy, and restarts by failing checks (check_restart) in the
 // crash window.
-func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now time.Time) *diagCheck {
+func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now time.Time, deploying bool) *diagCheck {
 	c := &diagCheck{Status: "ok", Link: uiAppLink(a.ID, "logs"), Docs: "/guide/concepts"}
 	cur := uint64(0)
 	if job.Version != nil {
 		cur = *job.Version
 	}
-	unhealthy, restarted := map[string]int{}, map[string]int{}
+	unhealthy, restarted, waiting := map[string]int{}, map[string]int{}, map[string]time.Duration{}
 	running := 0
 	for _, al := range allocs {
 		if al.ClientStatus != api.AllocClientStatusRunning || al.DesiredStatus != api.AllocDesiredStatusRun {
@@ -513,6 +524,17 @@ func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now
 		running++
 		if al.JobVersion == cur && al.DeploymentStatus != nil && al.DeploymentStatus.Healthy != nil && !*al.DeploymentStatus.Healthy {
 			unhealthy[al.TaskGroup]++
+		}
+		if sv := a.Service(al.TaskGroup); deploying && al.JobVersion == cur && (al.DeploymentStatus == nil || al.DeploymentStatus.Healthy == nil) && sv != nil && (sv.Port > 0 || sv.Check != nil) {
+			var started time.Time // of its newest task
+			for _, ts := range al.TaskStates {
+				if ts != nil && ts.State == "running" && ts.StartedAt.After(started) {
+					started = ts.StartedAt
+				}
+			}
+			if d := now.Sub(started); !started.IsZero() && d >= healthWait {
+				waiting[al.TaskGroup] = max(waiting[al.TaskGroup], d)
+			}
 		}
 		for _, ts := range al.TaskStates {
 			if ts == nil {
@@ -538,12 +560,20 @@ func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now
 	for _, g := range slices.Sorted(maps.Keys(restarted)) {
 		c.Items = append(c.Items, fmt.Sprintf("service %s: restarted %d %s in %s by a failing health check", g, restarted[g], plural(restarted[g], "time"), crashWindow))
 	}
+	for _, g := range slices.Sorted(maps.Keys(waiting)) {
+		c.Items = append(c.Items, fmt.Sprintf("service %s: runs for %s and has not passed %s health check yet", g, agoDur(waiting[g]), checkTypeOf(a.Service(g))))
+	}
 	switch {
 	case len(unhealthy) > 0:
 		c.Status = "fail"
 		c.Finding = strings.Join(c.Items, "; ")
 		c.Why = "the edge sends no traffic to an instance whose check fails, and a deploy waiting for healthy instances fails"
 		c.Action = "check that the app listens on the service's port and that the health path answers 2xx/3xx (health checks send X-Forwarded-Proto: https)"
+	case len(waiting) > 0:
+		c.Status = "warn"
+		c.Finding = strings.Join(c.Items, "; ")
+		c.Why = "the deploy waits for it until the start timeout and then fails"
+		c.Action = "an app that starts slowly needs only time; otherwise check that it listens on the service's port on all addresses and that the health path answers 2xx/3xx"
 	case len(restarted) > 0:
 		c.Status = "warn"
 		c.Finding = strings.Join(c.Items, "; ")
@@ -556,6 +586,8 @@ func judgeHealth(a *app.App, job *api.Job, allocs []*api.AllocationListStub, now
 			c.Status = "unknown"
 		}
 		c.Finding = "no instance runs, so no health check does"
+	case deploying:
+		c.Finding = "no failing health check; the deploy waits for its instances"
 	default:
 		c.Finding = "every running instance passes its health check"
 	}

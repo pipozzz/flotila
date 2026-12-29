@@ -123,21 +123,33 @@ func TestJudgeHealth(t *testing.T) {
 	now := time.Now()
 	a := diagApp()
 	job := diagJob(map[string]int{"web": 2}, 5)
-	c := judgeHealth(a, job, []*api.AllocationListStub{running("web", 5, ptrB(true)), running("web", 5, ptrB(false)), running("web", 4, ptrB(false))}, now)
+	c := judgeHealth(a, job, []*api.AllocationListStub{running("web", 5, ptrB(true)), running("web", 5, ptrB(false)), running("web", 4, ptrB(false))}, now, false)
 	if c.Status != "fail" || !strings.Contains(c.Finding, "1 instance failing") {
 		t.Fatalf("unhealthy: %+v", c)
 	}
-	al := running("web", 5, ptrB(true))
+	al := running("web", 5, nil)
+	al.TaskStates = map[string]*api.TaskState{"app": {State: "running", StartedAt: now.Add(-3 * time.Minute)}}
+	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now, true); c.Status != "warn" || !strings.Contains(c.Finding, "service web: runs for 3m") {
+		t.Fatalf("not healthy yet: %+v", c)
+	}
+	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now, false); c.Status != "ok" { // no deployment to judge it
+		t.Fatalf("no deployment: %+v", c)
+	}
+	al.TaskStates["app"].StartedAt = now.Add(-20 * time.Second)
+	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now, true); c.Status != "ok" || strings.Contains(c.Finding, "every") {
+		t.Fatalf("just started: %+v", c)
+	}
+	al = running("web", 5, ptrB(true))
 	al.TaskStates = map[string]*api.TaskState{"app": {Events: []*api.TaskEvent{{Type: api.TaskRestartSignal, Time: now.Add(-time.Minute).UnixNano(), RestartReason: "healthcheck: check \"web\" unhealthy"}}}}
-	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now); c.Status != "warn" || !strings.Contains(c.Finding, "restarted 1 time") {
+	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now, false); c.Status != "warn" || !strings.Contains(c.Finding, "restarted 1 time") {
 		t.Fatalf("check_restart: %+v", c)
 	}
 	al = running("web", 5, nil)
 	al.ClientStatus = "failed"
-	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now); c.Status != "unknown" || !strings.Contains(c.Finding, "no instance runs") {
+	if c := judgeHealth(a, job, []*api.AllocationListStub{al}, now, false); c.Status != "unknown" || !strings.Contains(c.Finding, "no instance runs") {
 		t.Fatalf("nothing runs: %+v", c)
 	}
-	if c := judgeHealth(a, job, []*api.AllocationListStub{running("web", 5, ptrB(true))}, now); c.Status != "ok" {
+	if c := judgeHealth(a, job, []*api.AllocationListStub{running("web", 5, ptrB(true))}, now, false); c.Status != "ok" {
 		t.Fatalf("ok: %+v", c)
 	}
 }

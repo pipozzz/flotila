@@ -2308,7 +2308,7 @@ PUT    /api/me/notifications   {"subscriptions","quiet"}: at most 20; via email|
                                  no admin route for another user's. See [Personal
                                  notifications](/guide/notifications#personal-notifications)
 GET    /api/todo[?refresh=true]  what the caller should act on, worst first:
-                                 {"checked","items":[{"id","kind" (health | waiting | move |
+                                 {"checked","items":[{"id","kind" (health | waiting | alert | move |
                                  addon_update | template_update | size | oversized | stale_secrets),"level" (fail |
                                  warn | info),"title","detail","project","link" (#/... page),
                                  "button","docs","fix" ({"app","label","action": patch | undo,

@@ -18,7 +18,7 @@ import (
 
 // The to-do list of the Overview: what other pages already know and an
 // operator should act on, in one list, the worst first: platform health
-// checks (cluster admins), what waits for the caller (approvals, access
+// checks (cluster admins), apps and add-ons with a firing alert, what waits for the caller (approvals, access
 // requests, incidents), add-ons with a newer minor version, apps with a
 // newer template, services too small or too large for their use, and stale
 // secrets. Nothing is stored; the slow sources are cached per replica and
@@ -34,7 +34,7 @@ const (
 // todoItem is one thing to do.
 type todoItem struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"`  // health | waiting | move | addon_update | template_update | size | oversized | stale_secrets
+	Kind    string    `json:"kind"`  // health | waiting | alert | move | addon_update | template_update | size | oversized | stale_secrets
 	Level   string    `json:"level"` // fail | warn | info
 	Title   string    `json:"title"`
 	Detail  string    `json:"detail,omitempty"`
@@ -44,7 +44,8 @@ type todoItem struct {
 	Docs    string    `json:"docs,omitempty"`
 	Fix     *quickFix `json:"fix,omitempty"`
 
-	size *serviceSize // size: dropped once the service changed
+	alerts []string     // alert: the kinds
+	size   *serviceSize // size: dropped once the service changed
 }
 
 type todoView struct {
@@ -130,7 +131,7 @@ func (s *Server) getTodo(w http.ResponseWriter, r *http.Request) {
 	if id.clusterAdmin() {
 		srcs = append(srcs, source{"health", todoHealthFor, s.todoHealth})
 	}
-	v := todoView{Checked: time.Now().UTC(), Items: s.todoWaiting(id)}
+	v := todoView{Checked: time.Now().UTC(), Items: append(s.todoWaiting(id), s.todoAlerts(id)...)}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, src := range srcs {
@@ -161,13 +162,14 @@ func (s *Server) getTodo(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 	slices.Sort(v.Pending)
 	slices.Sort(v.Errors)
+	v.Items = dropSized(v.Items)
 	sortTodo(v.Items)
 	writeJSON(w, v)
 }
 
 var (
 	todoLevels = map[string]int{"fail": 0, "warn": 1, "info": 2}
-	todoKinds  = []string{"waiting", "health", "move", "size", "stale_secrets", "addon_update", "template_update", "oversized"}
+	todoKinds  = []string{"waiting", "alert", "health", "move", "size", "stale_secrets", "addon_update", "template_update", "oversized"}
 )
 
 // sortTodo: the worst first, then by kind, then by title.
@@ -200,6 +202,89 @@ func (s *Server) todoWaiting(id identity) []todoItem {
 	return out
 }
 
+// todoAlertKinds: alerts that say an app or add-on does not work or soon
+// will not, and how urgent they are. The rest (costs, secrets, backups,
+// new errors) have their own items or are news rather than work.
+var todoAlertKinds = map[string]string{
+	"service_down": "fail", "crash_loop": "fail", "error_rate": "fail", "slo_fast_burn": "fail",
+	"memory_high": "warn", "latency_high": "warn", "volume_high": "warn", "cron_missed": "warn", "backup_anomaly": "warn",
+	"db_wraparound": "fail", "db_connections": "warn", "db_long_transaction": "warn", "db_replication_lag": "warn",
+}
+
+// todoAlerts: one item per app or add-on with firing alerts (live).
+func (s *Server) todoAlerts(id identity) []todoItem {
+	st, _, err := s.store.NotifyState()
+	if err != nil {
+		return nil
+	}
+	out := alertTodo(st, func(target string) (name, project, env, link string, ok bool) {
+		if a, err := s.store.GetSpec(target); err == nil {
+			return a.Name, a.Project, a.Environment, uiAppLink(target, "diagnose"), !a.IsPaused()
+		}
+		if d, err := s.store.GetDB(target); err == nil {
+			return d.Name, d.Project, d.Environment, "#/addons/" + target, true
+		}
+		return
+	})
+	return slices.DeleteFunc(out, func(it todoItem) bool { return !id.sees(it.Project) })
+}
+
+func alertTodo(st *store.NotifyState, about func(string) (name, project, env, link string, ok bool)) []todoItem {
+	by := map[string][]string{} // app or add-on -> its firing keys
+	for k, a := range st.Firing {
+		kind, rest, _ := strings.Cut(k, "/")
+		if todoAlertKinds[kind] == "" || a.Silenced {
+			continue
+		}
+		target, _, _ := strings.Cut(rest, "#")
+		target, _, _ = strings.Cut(target, "/")
+		by[target] = append(by[target], k)
+	}
+	var out []todoItem
+	for target, keys := range by {
+		name, project, env, link, ok := about(target)
+		if !ok {
+			continue
+		}
+		it := todoItem{ID: "alert/" + target, Kind: "alert", Level: "warn", Project: project, Link: link, Button: "Open"}
+		if strings.HasPrefix(link, "#/apps/") {
+			it.Button = "Diagnose"
+		}
+		slices.Sort(keys)
+		var titles, details []string
+		for _, k := range keys {
+			kind, _, _ := strings.Cut(k, "/")
+			ak, _ := kindOf(kind)
+			titles = append(titles, strings.ToLower(ak.Title[:1])+ak.Title[1:])
+			details = append(details, st.Firing[k].Detail)
+			it.alerts = append(it.alerts, kind)
+			if todoAlertKinds[kind] == "fail" {
+				it.Level = "fail"
+			}
+		}
+		it.Title = name + ": " + strings.Join(slices.Compact(titles), ", ")
+		it.Detail = where(project, env) + ". " + strings.Join(slices.Compact(details), "; ")
+		out = append(out, it)
+	}
+	return out
+}
+
+// dropSized leaves out an app's alert item when its services ran out of
+// memory and the size item, with the fix, says all there is.
+func dropSized(items []todoItem) []todoItem {
+	oom := map[string]bool{}
+	for _, it := range items {
+		if it.Kind == "size" && it.Level == "fail" && it.size != nil {
+			oom["alert/"+it.size.App] = true
+		}
+	}
+	return slices.DeleteFunc(items, func(it todoItem) bool {
+		return oom[it.ID] && !slices.ContainsFunc(it.alerts, func(k string) bool {
+			return k != "crash_loop" && k != "service_down" && k != "memory_high"
+		})
+	})
+}
+
 // todoHealth: the platform health checks that do not pass.
 func (s *Server) todoHealth(ctx context.Context) ([]todoItem, error) {
 	var rep healthReport
@@ -208,6 +293,11 @@ func (s *Server) todoHealth(ctx context.Context) ([]todoItem, error) {
 	}
 	return healthTodo(&rep), nil
 }
+
+// healthLinks: checks whose cause is changed elsewhere than on the
+// Cluster page.
+var healthLinks = map[string]string{"registry": "#/components", "components": "#/components", "rerender": "#/components",
+	"two_factor": "#/users", "dormancy": "#/users", "lockdown": "#/users", "job_drift": "#/security"}
 
 func healthTodo(rep *healthReport) []todoItem {
 	var out []todoItem
@@ -219,6 +309,9 @@ func healthTodo(rep *healthReport) []todoItem {
 			Link: "#/cluster", Button: "Open", Docs: c.Docs}
 		if c.Category == "edge" {
 			it.Link = "#/edge"
+		}
+		if l := healthLinks[c.ID]; l != "" {
+			it.Link = l
 		}
 		out = append(out, it)
 	}
