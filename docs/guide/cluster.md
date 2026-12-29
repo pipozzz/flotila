@@ -208,6 +208,9 @@ An add-on's data lives on its node's disk, so a drained node's databases
 stop until the drain ends. One with replicas and
 [automatic failover](/guide/database-replicas#automatic-failover) moves to a
 replica on another node instead.
+The Drain dialog lists the add-ons that would stop; [move a
+database](/guide/placement#move-a-database) from there first when it should
+keep running.
 
 A Nomad server that is drained still votes in Raft: restart servers one
 at a time and wait until the cluster is healthy again before the next.

@@ -11,8 +11,9 @@
   import { ago, since } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
+  // to, server: the node and server a link asks for (the to-do list).
   // db: the record; node: where its server runs now; open: the dialog.
-  let { id, db, node = '', noun = 'database', open = $bindable(false), onchange = () => {} } = $props()
+  let { id, db, node = '', noun = 'database', to = '', server = 0, open = $bindable(false), onchange = () => {} } = $props()
   // The move just started, until the record shows it: another replica of the
   // control plane may answer with the record from a moment ago.
   let begun = $state(null)
@@ -50,6 +51,7 @@
       toPool = other.find((x) => x.databases)?.name ?? other[0]?.name ?? ''
       toNode = servers === 1 ? (nodes?.find((n) => n.name !== node)?.name ?? '') : (nodes?.[0]?.name ?? '')
       member = 0
+      if (to && (!nodes || nodes.some((n) => n.name === to))) { how = 'node'; toNode = to; member = server < servers ? server : 0 }
     } catch (e) { loadErr = e }
   }
   let was = false

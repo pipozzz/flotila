@@ -19,6 +19,9 @@ the full text with links to the docs.
   waiting for you, services that need more memory or CPU, stale secrets and
   available updates in one list, each with a button. `GET /api/todo`. See
   [To do](https://flotila.dev/guide/ui#to-do).
+- **flotila suggests moving a database** off a node whose disk fills up or
+  that takes no new work, to a node with room. The *Drain* dialog lists the
+  add-ons that would stop, with a link to move each first.
 - **Fixes in Diagnose**: a button raises the memory or CPU, sets the port the
   image listens on, or undoes the change that failed to deploy. See [Diagnose
   an app](https://flotila.dev/guide/troubleshooting#diagnose-an-app).

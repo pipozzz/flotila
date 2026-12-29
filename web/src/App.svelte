@@ -553,7 +553,7 @@
         {:else if cur.name === 'cliAuth'}
           {#key cur.code}<CliAuth code={cur.code} />{/key}
         {:else if cur.name === 'db'}
-          {#key cur.id}<DbDetail id={cur.id} tab={cur.tab} note={cur.note} />{/key}
+          {#key cur.id}<DbDetail id={cur.id} tab={cur.tab} note={cur.note} move={cur.move} member={cur.member} />{/key}
         {:else}
           <Overview />
         {/if}

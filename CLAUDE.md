@@ -1869,7 +1869,9 @@ sources read in the background, cached per replica (`todoSource`), filtered by
 (`patch`|`undo`) also on Diagnose checks: memory/CPU +50%, the image's only
 other port, undo after a failed deploy; the UI sends it as the user;
 `server/todo.go`, `server/fixes.go`, `TodoList.svelte`, `QuickFix.svelte`,
-docs/guide/ui.md#to-do);
+docs/guide/ui.md#to-do; moves off full (85%) or
+ineligible nodes, one per node, the target checked by `planTargets`:
+`server/movesuggest.go`, `#/addons/<id>?move=<node>` opens the dialog);
 undo of an app's last change (#728: `GET/POST /api/apps/{id}/undo`: the
 two newest deploy records, env values from the current env or the env
 history matched by hash, config files by content hash, sent as a PATCH

@@ -265,6 +265,10 @@ would otherwise have to visit one by one, the most urgent first:
   [approval](/guide/approvals) and [access requests](/guide/access);
 - [platform health checks](/guide/cluster) that fail or warn (cluster
   admins; while the setup checklist is open, it shows them instead);
+- a database to [move to another node](/guide/placement#move-a-database),
+  when its node's disk is 85% full or the node was taken out of service
+  (project admins); the button opens the move with a node chosen that has
+  room;
 - services that ran out of memory or need more CPU or memory than they
   reserve ([right-sizing](/guide/rightsizing)), and per project the ones that
   reserve more than they use;

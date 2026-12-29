@@ -24,6 +24,7 @@
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
+  import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let c = $state(null)
@@ -58,6 +59,9 @@
   }
   let drainOf = $state(null)
   let drainOpen = $state(false)
+  // Add-ons with one server on the node: a volume does not follow a drain.
+  const movable = ['postgres', 'mysql', 'mariadb', 'mongodb']
+  const onlyHere = $derived(drainOf ? fleet.dbs.filter((d) => d.node === drainOf.name && !d.replicas) : [])
   let deadline = $state(600)
   function drain() {
     const n = drainOf
@@ -310,6 +314,17 @@
   <select id="dr-deadline" class="input mt-1.5 w-56" bind:value={deadline}>
     <option value={600}>10 minutes</option><option value={1800}>30 minutes</option><option value={3600}>1 hour</option><option value={0}>Now (stop everything)</option>
   </select>
+  {#if onlyHere.length}
+    <div class="mt-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2.5 text-[13px]">
+      <p class="font-medium">{onlyHere.length === 1 ? 'One add-on has its data only here and stops' : `${onlyHere.length} add-ons have their data only here and stop`} until the drain ends:</p>
+      <ul class="mt-1.5 space-y-1">
+        {#each onlyHere.slice(0, 8) as d (d.id)}
+          <li class="flex flex-wrap items-baseline gap-x-2"><a class="font-medium hover:underline" href={href.db(d.id)}>{d.name}</a><span class="text-muted">{d.project} / {d.environment}</span>{#if movable.includes(d.kind)}<a class="ml-auto text-accent hover:underline" href={href.moveDb(d.id)}>Move it first…<span class="sr-only"> {d.name}</span></a>{/if}</li>
+        {/each}
+        {#if onlyHere.length > 8}<li class="text-muted">and {onlyHere.length - 8} more</li>{/if}
+      </ul>
+    </div>
+  {/if}
   {#if drainOf?.server}<p class="mt-3 text-[13px] text-warn">This node is also a Nomad server: draining moves its apps, but the server keeps voting in Raft.</p>{/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (drainOpen = false)}>Cancel</button>

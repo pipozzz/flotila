@@ -34,7 +34,7 @@ const (
 // todoItem is one thing to do.
 type todoItem struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"`  // health | waiting | addon_update | template_update | size | oversized | stale_secrets
+	Kind    string    `json:"kind"`  // health | waiting | move | addon_update | template_update | size | oversized | stale_secrets
 	Level   string    `json:"level"` // fail | warn | info
 	Title   string    `json:"title"`
 	Detail  string    `json:"detail,omitempty"`
@@ -125,6 +125,7 @@ func (s *Server) getTodo(w http.ResponseWriter, r *http.Request) {
 		{"updates", todoCacheFor, s.todoUpdates},
 		{"sizes", todoCacheFor, s.todoSizes},
 		{"secrets", todoCacheFor, s.todoSecrets},
+		{"moves", todoCacheFor, s.todoMoves},
 	}
 	if id.clusterAdmin() {
 		srcs = append(srcs, source{"health", todoHealthFor, s.todoHealth})
@@ -149,8 +150,8 @@ func (s *Server) getTodo(w http.ResponseWriter, r *http.Request) {
 				if it.Project != "" && !id.sees(it.Project) || it.size != nil && !s.sizeStands(it.size) {
 					continue
 				}
-				// These act in the project settings, which are its admins'.
-				if (it.Kind == "oversized" || it.Kind == "stale_secrets") && !id.roleIn(it.Project).Allows(auth.Admin) {
+				// These act where only the project's admins may.
+				if (it.Kind == "oversized" || it.Kind == "stale_secrets" || it.Kind == "move") && !id.roleIn(it.Project).Allows(auth.Admin) {
 					continue
 				}
 				v.Items = append(v.Items, it)
@@ -166,7 +167,7 @@ func (s *Server) getTodo(w http.ResponseWriter, r *http.Request) {
 
 var (
 	todoLevels = map[string]int{"fail": 0, "warn": 1, "info": 2}
-	todoKinds  = []string{"waiting", "health", "size", "stale_secrets", "addon_update", "template_update", "oversized"}
+	todoKinds  = []string{"waiting", "health", "move", "size", "stale_secrets", "addon_update", "template_update", "oversized"}
 )
 
 // sortTodo: the worst first, then by kind, then by title.

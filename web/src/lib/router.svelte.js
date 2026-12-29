@@ -4,6 +4,7 @@
 //                            environment map, or its list with a view (lib/listviews.js)
 //   #/apps/<id>[/<tab>]      app detail (?note=<anchor>: scrolled to that heading of the notes, a runbook link)
 //   #/addons/<id>[/<tab>]       database detail
+//   #/addons/<id>?move=<node>[&member=N]  the Move dialog with the node chosen
 //   #/p/<p>/<e>/new|newaddon create app / add-on
 //   #/apps|addons/<id>/edit     edit
 //   #/apps/<id>/edit?section=source|services|cron|addons|env|backup  the form scrolled to a section
@@ -52,7 +53,7 @@ function parse(h) {
       if (parts[2] === 'settings') return { name: 'project', project: parts[1], section: parts[3] ?? '', card: parts[4] ?? '', app: new URLSearchParams(qs).get('app') ?? '' }
       return { name: 'env', project: parts[1], env: parts[2], query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
-    case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '' }
+    case 'addons': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1], section: new URLSearchParams(qs).get('section') ?? '' } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview', note: new URLSearchParams(qs).get('note') ?? '', move: new URLSearchParams(qs).get('move') ?? '', member: +(new URLSearchParams(qs).get('member') ?? 0) || 0 }
     case 'dashboards': return { name: 'dashboards', project: parts[1] ?? '', id: parts[2] ?? '' }
     case 'tv': { const q = new URLSearchParams(qs); return { name: 'tv', project: parts[1] ?? '', id: parts[2] ?? '', rotate: (q.get('rotate') ?? '').split(',').map((x) => x.trim()).filter(Boolean), every: q.get('every') ?? '', theme: q.get('theme') ?? '' } }
     case 'users': return { name: 'users' }
@@ -180,6 +181,7 @@ export const href = {
   project: (p, section, card) => `#/p/${encodeURIComponent(p)}/settings${section ? '/' + encodeURIComponent(section) + (card ? '/' + encodeURIComponent(card) : '') : ''}`,
   dashboards: (p, id) => `#/dashboards/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
   tv: (p, id) => `#/tv/${encodeURIComponent(p)}${id ? '/' + encodeURIComponent(id) : ''}`,
+  moveDb: (id, node = '') => `#/addons/${encodeURIComponent(id)}?move=${encodeURIComponent(node || '*')}`,
   db: (id, tab) => `#/addons/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }
 export const go = (h) => { location.hash = h }
