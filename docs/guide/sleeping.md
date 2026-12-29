@@ -19,7 +19,9 @@ PUT /api/apps/shop--staging--admin
 - **The edge keeps the domains.** A sleeping service's domains stay at the
   edge (its variable's `SLEEPING` item) and are sent to the control plane.
   The first request wakes the service and gets a "Waking up" page (503,
-  `Retry-After: 5`) that reloads itself every 5 seconds; once an instance
+  `Retry-After: 5`) that reloads itself every 5 seconds (an app that starts
+  in a second is back within about 10; a sleeping service's health is
+  checked every 2 s unless its `health.interval` says otherwise); once an instance
   passes its health check, the edge proxies to it again. The request that
   woke the service is not replayed: a POST from an API client gets the 503
   and has to retry.

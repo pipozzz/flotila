@@ -704,3 +704,22 @@ func TestCronJobChained(t *testing.T) {
 		t.Fatal("a scheduled entry with after stays periodic")
 	}
 }
+
+func TestSleepingChecks(t *testing.T) {
+	for _, c := range []struct {
+		sleep string
+		check *app.HealthCheck
+		want  time.Duration
+	}{
+		{"", nil, CheckInterval},
+		{"30m", nil, WakeCheckInterval},
+		{"30m", &app.HealthCheck{Type: "http", Path: "/", Interval: "20s"}, 20 * time.Second},
+		{"30m", &app.HealthCheck{Type: "http", Path: "/", Failures: 3}, 10 * time.Second},
+	} {
+		a := &app.App{ID: "p--e--web", Image: "x:1", Services: []app.Service{{Name: "web", Port: 80, SleepAfter: c.sleep, Check: c.check}}}
+		a.Defaults()
+		if got := AppJob(a).TaskGroups[0].Services[0].Checks[0].Interval; got != c.want {
+			t.Errorf("%q %+v: %v, want %v", c.sleep, c.check, got, c.want)
+		}
+	}
+}

@@ -32,7 +32,7 @@ func TestValidRepo(t *testing.T) {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "/srv/backups", "local:/srv", "b2:bucket:path", "s3:", "s3:https://x/$(id)", "s3:https://x/ y", "rest:https://u:***@host/", "sftp:user@host:/srv", "s3:" + strings.Repeat("a", 600)} {
+	for _, bad := range []string{"", "/srv/backups", "local:/srv", "b2:bucket:path", "s3:", "s3:https://account.r2.cloudflarestorage.com", "s3:https://account.r2.cloudflarestorage.com/", "s3:s3.amazonaws.com", "s3:https://x/$(id)", "s3:https://x/ y", "rest:https://u:***@host/", "sftp:user@host:/srv", "s3:" + strings.Repeat("a", 600)} {
 		if err := validRepo(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

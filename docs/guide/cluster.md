@@ -204,6 +204,11 @@ stopped. **Cancel drain** makes the node eligible again.
 **Pause** only keeps new app instances off a node; running ones stay.
 **Resume** takes new ones again.
 
+An add-on's data lives on its node's disk, so a drained node's databases
+stop until the drain ends. One with replicas and
+[automatic failover](/guide/database-replicas#automatic-failover) moves to a
+replica on another node instead.
+
 A Nomad server that is drained still votes in Raft: restart servers one
 at a time and wait until the cluster is healthy again before the next.
 

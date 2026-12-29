@@ -1,6 +1,12 @@
 package server
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/store"
+)
 
 func TestPickFailover(t *testing.T) {
 	if _, ok := pickFailover(nil); ok {
@@ -39,5 +45,76 @@ cad07394-0351-11f2-a27c-1a5deb841f5d:1-632
 	}
 	if gtidCount("mysql", "") != 0 || gtidCount("mariadb", "Gtid_IO_Pos: \nx 1-2-3") != 0 {
 		t.Error("counted nothing as something")
+	}
+}
+
+func TestFailoverCause(t *testing.T) {
+	now := time.Now()
+	drain := func(status api.DrainStatus) *api.DrainMetadata {
+		return &api.DrainMetadata{StartedAt: now.Add(-time.Minute), Status: status}
+	}
+	ineligible, eligible := api.NodeSchedulingIneligible, api.NodeSchedulingEligible
+	for name, c := range map[string]struct {
+		n       api.Node
+		stopped bool
+		due     bool
+		planned bool
+	}{
+		"ready":               {api.Node{Status: "ready", SchedulingEligibility: eligible}, false, false, false},
+		"down, too short":     {api.Node{Status: "down", StatusUpdatedAt: now.Add(-20 * time.Second).Unix()}, true, false, false},
+		"down":                {api.Node{Status: "down", StatusUpdatedAt: now.Add(-40 * time.Second).Unix()}, true, true, false},
+		"draining":            {api.Node{Status: "ready", SchedulingEligibility: ineligible, DrainStrategy: &api.DrainStrategy{}, LastDrain: drain(api.DrainStatusDraining)}, false, true, true},
+		"drained":             {api.Node{Status: "ready", SchedulingEligibility: ineligible, LastDrain: drain(api.DrainStatusComplete)}, true, true, true},
+		"paused later":        {api.Node{Status: "ready", SchedulingEligibility: ineligible, LastDrain: drain(api.DrainStatusComplete)}, false, false, false},
+		"drain ended":         {api.Node{Status: "ready", SchedulingEligibility: eligible, LastDrain: drain(api.DrainStatusComplete)}, true, false, false},
+		"cancelled, paused":   {api.Node{Status: "ready", SchedulingEligibility: ineligible, LastDrain: drain(api.DrainStatusCanceled)}, true, false, false},
+		"rebooted for longer": {api.Node{Status: "down", StatusUpdatedAt: now.Add(-time.Hour).Unix(), LastDrain: drain(api.DrainStatusComplete)}, true, true, false},
+	} {
+		why, planned := failoverCause(&c.n, c.stopped, 30, now)
+		if (why != "") != c.due || planned != c.planned {
+			t.Errorf("%s: %q planned %v", name, why, planned)
+		}
+	}
+}
+
+func TestKeptUp(t *testing.T) {
+	drain := time.Now()
+	h := func(ago time.Duration, r store.ReplicaLag) *store.DBHealth {
+		return &store.DBHealth{Measured: drain.Add(-ago), Replicas: []store.ReplicaLag{r}}
+	}
+	ok := store.ReplicaLag{Member: 1, Streaming: true, Seconds: 1}
+	if !keptUp(h(time.Minute, ok), 1, drain) || !keptUp(h(-time.Minute, ok), 1, drain) {
+		t.Error("a replica that followed refused")
+	}
+	for name, x := range map[string]*store.DBHealth{
+		"never measured": nil, "old": h(10*time.Minute, ok), "another": h(0, store.ReplicaLag{Member: 2, Streaming: true}),
+		"stopped": h(0, store.ReplicaLag{Member: 1}), "behind": h(0, store.ReplicaLag{Member: 1, Streaming: true, Seconds: 90}),
+	} {
+		if keptUp(x, 1, drain) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// A replica that shuts down frees the lease at once and takes it no more.
+func TestReleaseFailover(t *testing.T) {
+	c, stop := fakeVars(t)
+	defer stop()
+	s := &Server{store: store.New(c), nomad: c}
+	if err := s.store.PutSchema(&store.Schema{Version: SchemaVersion}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if ok, err := s.store.TakeFailoverLease(replicaID, now, now.Add(time.Minute)); !ok || err != nil {
+		t.Fatalf("take: %v %v", ok, err)
+	}
+	if ok, _ := s.store.TakeFailoverLease("other", now, now.Add(time.Minute)); ok {
+		t.Fatal("two holders")
+	}
+	s.ReleaseFailover()
+	s.failoverOnce(t.Context(), time.Now().UTC())
+	later := time.Now().UTC()
+	if ok, _ := s.store.TakeFailoverLease("other", later, later.Add(time.Minute)); !ok {
+		t.Fatal("the lease is still held")
 	}
 }

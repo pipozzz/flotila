@@ -2592,6 +2592,7 @@ function backupRepoMock(method, p, body) {
       return backupRepoView()
     }
     if (!/^(s3|rest):\S{3,}$/.test(repo)) fail(422, 'repository: s3:https://host/bucket/path (S3, Backblaze B2, Cloudflare R2, MinIO) or rest:https://host/path (restic\'s REST server)')
+    if (/^s3:(https?:)?(\/\/)?[^/]*\/*$/.test(repo)) fail(422, 'repository: the bucket\'s name is missing: add it after the address, s3:https://host/bucket or s3:https://host/bucket/path')
     const pw = body.generate_password ? Array.from({ length: 80 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('') : ''
     if (!pw && !body.password && !backupRepo.password_set) fail(422, 'password: the repository\'s encryption password (or generate_password)')
     const warnings = backupRepo.configured && repo !== backupRepo.repository ? [`the repository changed: backups made so far stay in ${backupRepo.repository}, and restores read the new one`] : undefined

@@ -335,7 +335,7 @@ check LOGS_MAX_DISK_MB "$E_LOGS_DISK" '[1-9][0-9]{2,6}'
 # Read by the preflight's disk estimate (and install.sh).
 check TRACES_MAX_DISK_MB "${TRACES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
 check PROFILES_MAX_DISK_MB "${PROFILES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
-check --backup-repo "$O_BREPO" '(s3|rest):[A-Za-z0-9._~:/?#@!&*+,;=%-]{3,500}'
+check --backup-repo "$O_BREPO" '(s3:(https?:)?(//)?[A-Za-z0-9._:@-]+/[A-Za-z0-9]|rest:)[A-Za-z0-9._~:/?#@!&*+,;=%-]{2,500}'
 check --backup-password-file "$O_BPWFILE" '/[A-Za-z0-9._/-]+'
 check --backup-access-key "$O_BKEY" '[A-Za-z0-9+/=._-]{1,256}'
 check --backup-secret-key-file "$O_BSECRETFILE" '/[A-Za-z0-9._/-]+'

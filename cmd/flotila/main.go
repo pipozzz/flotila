@@ -198,6 +198,7 @@ func main() {
 	go srv.IdempotencyKeys(ctx, 10*time.Minute)
 	go func() {
 		<-ctx.Done()
+		srv.ReleaseFailover()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		hs.Shutdown(sctx)

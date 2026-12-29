@@ -239,6 +239,12 @@ job "flotila-edge" {
       template {
         destination = "local/Caddyfile"
         change_mode = "script"
+        # Nomad's default waits 5 s for more changes: that long an instance
+        # that is gone keeps getting requests and a waking app none.
+        wait {
+          min = "2s"
+          max = "10s"
+        }
         change_script {
           command       = "/usr/bin/caddy"
           args          = ["reload", "--config", "/local/Caddyfile", "--adapter", "caddyfile"]
@@ -871,6 +877,7 @@ job "flotila-edge" {
                 lb_try_duration 5s
                 lb_try_interval 100ms
                 flush_interval -1
+                stream_close_delay 24h
         {{- if $strip }}
                 header_up X-Forwarded-Prefix {{ $pfx }}
         {{- end }}
@@ -896,6 +903,9 @@ job "flotila-edge" {
                 lb_try_interval 100ms
                 # Stream responses as they come (live logs, SSE) instead of buffering.
                 flush_interval -1
+                # A reload (any app's deploy, sleep or wake) would close every
+                # open websocket; let them end by themselves.
+                stream_close_delay 24h
         {{- if $strip }}
                 header_up X-Forwarded-Prefix {{ $pfx }}
         {{- end }}

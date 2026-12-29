@@ -251,3 +251,16 @@ func edgeSite(t *testing.T, caddyfile, domain string) string {
 	site, _, _ := strings.Cut(rest, "\n}\n")
 	return site
 }
+
+// A reload closes every open websocket of a proxy without a close delay: each
+// proxy to an app's instances (they stream) needs one.
+func TestEdgeKeepsStreams(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	streams := strings.Count(string(b), "flush_interval -1\n")
+	if kept := strings.Count(string(b), "stream_close_delay 24h\n"); streams == 0 || kept != streams {
+		t.Errorf("%d streaming proxies, %d keep their streams on a reload", streams, kept)
+	}
+}

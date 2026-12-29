@@ -403,6 +403,9 @@ timeouts**):
 - `write_timeout`: the longest wait to send the next part of the request to
   the app (1s to 24h; default none).
 
+Open WebSockets stay up when routes change (another deploy, an app going to
+sleep); one that is still open 24 hours after the change is closed.
+
 Durations are Go's (`500ms`, `30s`, `1m30s`, `2h`) and stored in their
 short form (`90s` becomes `1m30s`). The timeouts apply to the service's own
 instances (and a canary's), not to the control plane's pages (sign-in,
