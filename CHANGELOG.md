@@ -32,6 +32,9 @@ Databases stay up during node maintenance, and sleeping apps wake faster.
 
 ### Changed
 
+- **High availability** has its own card in the add-on form (one server, or a
+  replica that takes over by itself) instead of a folded group, and the page
+  of a Postgres, MySQL or MariaDB add-on on one server links to it.
 - A sleeping app that starts quickly answers in about half the time: its
   health is checked every 2 s (unless `health.interval` is set) from its next
   deploy on.

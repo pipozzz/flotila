@@ -23,6 +23,10 @@ PUT /api/addons/shop--production--main
 | [Major version upgrades](#major-version-upgrades) | `16` → `17`: a new database filled by a copy, checked, then switched |
 | [Minor version updates](#minor-version-updates) | newer tags of the same major, noticed or applied in a window |
 
+In the UI: **High availability** in the add-on's form, or *make it highly
+available* on its page. *Highly available* is one replica with automatic
+failover.
+
 Replication lag is measured and alerted on by
 [database health](/guide/notifications#database-health).
 

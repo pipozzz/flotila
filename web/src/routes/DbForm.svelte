@@ -30,7 +30,7 @@
   import SizePresetPicker from '../components/SizePresetPicker.svelte'
   import { defaultPresets, loadPresets } from '../lib/sizes.js'
 
-  let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
+  let { id: idProp = null, project: newProject = null, env: newEnv = null, section = '' } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
   // read the props once.
   const { id, where } = untrack(() => ({
@@ -217,6 +217,8 @@
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       dbOpen = Object.fromEntries(Object.keys(dbOpen).map((g) => [g, dbSet(g).length > 0]))
       loading = false
+      // ?section=ha: the database page's link.
+      if (section === 'ha') tick().then(() => { const el = document.getElementById('d-ha'); el?.scrollIntoView({ block: 'center' }); el?.focus() })
     }).catch((e) => { loadError = e; loading = false })
   }
   if (editing) loadDB()
@@ -347,14 +349,14 @@
   // Engine, name, version, memory and the backup schedule come first; the
   // rest is folded into groups that open by themselves when the stored
   // database sets something in them.
-  let dbOpen = $state({ retention: false, extensions: false, replicas: false, config: false, security: false, updates: false, placement: false })
-  const dbErrKeys = { replicas: ['replicas'], config: ['maxmemory', 'slowms', 'maint', 'params'], updates: ['refresh', 'refreshSchedule', 'updCron', 'updDuration'] }
+  let dbOpen = $state({ retention: false, extensions: false, pooler: false, config: false, security: false, updates: false, placement: false })
+  const dbErrKeys = { config: ['maxmemory', 'slowms', 'maint', 'params'], updates: ['refresh', 'refreshSchedule', 'updCron', 'updDuration'] }
   function dbSet(g) {
     const out = []
     const add = (on, l) => { if (on) out.push(l) }
     if (g === 'retention') { add(+keepWeekly, 'weekly'); add(+keepMonthly, 'monthly'); add(copyOn, 'copy'); add(kind === 'postgres' && pitr, 'point-in-time recovery'); add(anom.off || +anom.shrink || +anom.slow || +anom.failures, 'anomaly thresholds') }
     else if (g === 'extensions' && kind === 'postgres') { add(ext, extOf(ext)?.label ?? ext); add(pgExt.length, `${pgExt.length} in the database`) }
-    else if (g === 'replicas') { add(replicaKind && replicas, `${plural(replicas, 'replica')}`); add(replicaKind && replicas && failoverOn, 'failover'); add(kind === 'postgres' && poolOn, 'pooler') }
+    else if (g === 'pooler') add(kind === 'postgres' && poolOn, 'on')
     else if (g === 'config') {
       add(redisLike(kind) && (maxmemory.trim() || maxPolicy), 'memory limit'); add(kind === 'mongodb' && slowms.trim(), 'profiler')
       add(paramKinds.includes(kind) && params.some((p) => p.name), 'parameters'); add(insightKinds.includes(kind) && insights !== (kind !== 'mariadb'), insights ? 'insights on' : 'insights off'); add(kind === 'postgres' && maintOn, 'maintenance')
@@ -381,10 +383,10 @@
     const pg = kind === 'postgres'
     it('ext', 'Extension image', 'More settings · Extensions', 'd-ext', 'pgvector postgis timescaledb vector', 'extensions', pg)
     it('pgext', 'Extensions in the database', 'More settings · Extensions', 'd-pgext', 'pg_trgm uuid citext hstore pgcrypto create extension', 'extensions', pg)
-    const rg = `More settings · ${pg ? 'Replicas and pooling' : 'Replicas'}`
-    it('rep', 'Replicas', rg, 'd-rep', 'replica standby read-only ha', 'replicas', replicaKind)
-    it('fo', 'Automatic failover', rg, 'd-failover', 'failover promote ha', 'replicas', replicaKind && replicas > 0)
-    it('pooler', 'Connection pooler', rg, 'd-pool-on', 'pgbouncer pool connections', 'replicas', pg)
+    it('ha', 'High availability', 'High availability', 'd-ha', 'ha replica standby cluster failover')
+    it('rep', 'Replicas', 'High availability', 'd-rep', 'replica standby read-only ha', '', replicaKind && replicas > 0)
+    it('fo', 'Automatic failover', 'High availability', 'd-failover', 'failover promote ha', '', replicaKind && replicas > 0)
+    it('pooler', 'Connection pooler', 'More settings · Connection pooler', 'd-pool-on', 'pgbouncer pool connections', 'pooler', pg)
     const c = 'More settings · Configuration and insights'
     it('maxmem', 'maxmemory', c, 'd-maxmem', 'memory limit eviction', 'config', redisLike(kind))
     it('maxpol', 'maxmemory-policy', c, 'd-maxpol', 'eviction lru lfu policy', 'config', redisLike(kind))
@@ -401,6 +403,11 @@
     it('pool', 'Node pool', 'More settings · Placement', 'd-pool', 'placement pool node', 'placement')
     return out
   })
+  // Highly available = a replica that takes over by itself.
+  function setHA(v) {
+    if (v === 'one') replicas = 0
+    else if (!replicas) { replicas = 1; failoverOn = true }
+  }
   const pickSetting = (x) => { if (x.grp) dbOpen[x.grp] = true }
 
   // A draft of the form while it is edited (#733); the form holds no
@@ -433,7 +440,7 @@
       <h1 class="inline text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New add-on'}</h1>
       <HelpLink class="ml-1" key="page.db" />
     </div>
-    <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password (or keys); linked apps get them automatically.</p>
+    <p class="mt-1 text-muted">On a persistent volume, on one server or with replicas. flotila generates the password (or keys); linked apps get them automatically.</p>
   </div>
   <DraftBanner {draft} kind="database" />
 
@@ -469,6 +476,46 @@
       <Field label="CPU" id="d-cpu" optional hint="MHz reserved; empty = 500."><Stepper id="d-cpu" bind:value={cpu} min={0} max={64000} step={100} suffix="MHz" /></Field>
       <Field label="Memory" id="d-mem" error={err('memory')} hint={kind === 'redpanda' ? 'The broker takes 80 % for itself; at least 512 MB.' : undefined}><Stepper id="d-mem" bind:value={memory} min={kind === 'redpanda' ? 512 : 64} max={65536} step={128} suffix="MB" /></Field>
     </div>
+  </section>
+
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-ha">
+    <div>
+      <h2 id="h-ha" class="inline text-[16px] font-semibold">High availability</h2>
+      <HelpLink class="ml-1" key="db.replicas" />
+    </div>
+    {#if replicaKind}
+      <p class="mt-1 text-[13px] text-muted">What happens when the machine this database runs on fails.</p>
+      <div id="d-ha" tabindex="-1" class="mt-4">
+        <Choice label="High availability" bind:value={() => (replicas > 0 ? 'ha' : 'one'), setHA} options={[
+          { value: 'one', icon: 'server', title: 'One server', sub: 'The database is down until its machine is back.' },
+          { value: 'ha', icon: 'layers', title: 'Highly available', sub: 'Copies on other machines; one takes over by itself.' },
+        ]} />
+      </div>
+      {#if replicas > 0}
+        <div class="mt-5 grid gap-5 sm:grid-cols-2">
+          <Field label="Replicas" id="d-rep" error={err('replicas')} hint="Each takes the memory and CPU above, on its own volume.">
+            <Stepper id="d-rep" bind:value={replicas} min={1} max={2} />
+          </Field>
+          {#if failoverOn}
+            <Field label="Take over after" id="d-fo" hint="Seconds with the machine down (30-3600). Planned maintenance moves the primary at once.">
+              <Stepper id="d-fo" bind:value={failoverAfter} min={30} max={3600} step={10} suffix="s" />
+            </Field>
+          {/if}
+        </div>
+        <div class="mt-5 flex items-start justify-between gap-4">
+          <div>
+            <p class="text-[14px] font-medium">Automatic failover</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">The replica that received the most becomes the primary; apps connect to it by the same address. The last writes a replica had not received yet are lost. Off: promote one yourself on the database page.</p>
+          </div>
+          <Toggle id="d-failover" bind:checked={failoverOn} label="Automatic failover" />
+        </div>
+        <p class="mt-3 max-w-xl text-[12.5px] text-muted">Replicas also serve read-only connections (a link with <span class="mono">replica</span>) and the backups.</p>
+        {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
+        {#if replicas0 === 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
+      {:else if err('replicas')}<p class="mt-2 text-[12px] text-bad" role="alert">{err('replicas')}</p>{/if}
+    {:else}
+      <p id="d-ha" tabindex="-1" class="mt-1 max-w-xl text-[13px] text-muted">{dbKind[kind].label} runs on one server here: when its machine fails, it is down until the machine is back{noBackup ? '' : ', or until you restore a backup into a new one'}. Replicas with automatic failover are there for Postgres, MySQL and MariaDB.</p>
+    {/if}
   </section>
 
   {#if !editing}
@@ -613,40 +660,8 @@
         </fieldset></div>
       </FormGroup>
       {/if}
-      {#if replicaKind}
-      <FormGroup id="g-db-replicas" title={kind === 'postgres' ? 'Replicas and pooling' : 'Replicas'} icon="server" sub={kind === 'postgres' ? 'Standbys, automatic failover, PgBouncer' : 'Read-only replicas, automatic failover'} set={dbSet('replicas')} error={tried && !!errors.replicas} cols={false} divided bind:open={dbOpen.replicas}>
-        {#if replicaKind}
-          <div>
-            <div class="grid gap-5 sm:grid-cols-2">
-              <div>
-                <p class="text-[14px] font-medium">Replicas</p>
-                <p class="mt-0.5 text-[12.5px] text-muted">{kind === 'postgres' ? 'Streaming standbys' : 'Read-only replicas (GTID replication)'}, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page or let automatic failover do it.</p>
-                {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
-                {#if replicas0 === 0 && replicas > 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
-              </div>
-              <Field label="Replicas" id="d-rep" error={err('replicas')} hint="Each takes the memory and CPU above.">
-                <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
-              </Field>
-            </div>
-            {#if replicas > 0}
-              <div class="mt-5 flex items-start justify-between gap-4">
-                <div>
-                  <p class="text-[14px] font-medium">Automatic failover</p>
-                  <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">When Nomad's servers have had the primary's node down this long, the replica that received the most is promoted. The old primary stops on its own after 40 s without the servers, so it takes no writes by then. Writes it made that the replica had not received are lost.</p>
-                </div>
-                <Toggle id="d-failover" bind:checked={failoverOn} label="Automatic failover" />
-              </div>
-              {#if failoverOn}
-                <div class="mt-4 max-w-xs">
-                  <Field label="Promote after" id="d-fo" hint="Seconds with the node down (30-3600).">
-                    <Stepper id="d-fo" bind:value={failoverAfter} min={30} max={3600} step={10} suffix="s" />
-                  </Field>
-                </div>
-              {/if}
-            {/if}
-          </div>
-        {/if}
-          {#if kind === 'postgres'}
+      {#if kind === 'postgres'}
+      <FormGroup id="g-db-pooler" title="Connection pooler" icon="server" sub="PgBouncer in front of the database" set={dbSet('pooler')} cols={false} divided bind:open={dbOpen.pooler}>
           <div>
             <div class="flex items-start justify-between gap-4">
               <div>
@@ -672,7 +687,6 @@
               </div>
             {/if}
           </div>
-          {/if}
       </FormGroup>
       {/if}
       {#if paramKinds.includes(kind)}
