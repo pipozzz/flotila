@@ -221,6 +221,8 @@ job "flotila-edge" {
 
       # Secrets as env, never in the Caddyfile. A change restarts Caddy
       # (staggered by splay so edge nodes do not restart at the same moment).
+      # An item only the Caddyfile reads belongs in the list below: a change
+      # of it reloads Caddy instead, without dropping a connection.
       template {
         destination = "secrets/edge.env"
         env         = true
@@ -228,7 +230,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS|ACCESS_LOG|ADMIN_ALLOW)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS|ACCESS_LOG|ADMIN_ALLOW|SLEEPING)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT

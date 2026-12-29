@@ -24,6 +24,10 @@ Automatic failover for MySQL and MariaDB.
   replica on the database page. Replicas copied by earlier releases may lack
   the users of apps with their own database user (see Fixed).
 
+- **Sleeping apps** (`sleep_after`): update the edge on the Components page.
+  Until then every app that falls asleep or wakes restarts Caddy on each
+  edge node.
+
 ### Added
 
 - `failover` for MySQL and MariaDB with replicas, as for Postgres: when the
@@ -33,6 +37,9 @@ Automatic failover for MySQL and MariaDB.
 
 ### Fixed
 
+- An app falling asleep or waking **restarted Caddy on every edge node**,
+  which dropped the open connections of all apps for a moment. The edge
+  reloads its configuration now, without a break.
 - A MySQL or MariaDB replica that was copied after apps got a database user of
   their own (a new replica, a former primary, a resync) did not have those
   users. After a promote the apps could not sign in, and any change of such a
