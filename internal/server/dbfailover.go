@@ -321,10 +321,15 @@ func memberIndex(group string) int {
 
 // setPrimary records member n as d's primary and tells the members.
 func (s *Server) setPrimary(d *app.Database, n int) error {
-	d.Primary = n
-	if err := s.store.PutDB(d); err != nil {
+	// Read again: a move (dbmove.go) may have written the record meanwhile.
+	cur, err := s.store.UpdateDB(d.ID, func(cur *app.Database) error {
+		cur.Primary, cur.Failovers = n, d.Failovers
+		return nil
+	})
+	if err != nil {
 		return err
 	}
+	*d = *cur
 	return s.syncDBRole(d)
 }
 

@@ -43,12 +43,34 @@ func DBJob(d *app.Database) *api.Job {
 	if d.Kind == "postgres" && d.Pooler != nil {
 		job.TaskGroups = append(job.TaskGroups, poolerGroup(d))
 	}
-	if d.Placement != nil {
+	if d.Move.Between() {
+		// Each server follows its volume, whatever the pool; the pooler,
+		// which has none, stays in the database's pool.
+		pools := ""
+		if d.JobPools != nil {
+			pools = *d.JobPools
+		} else if d.Placement != nil {
+			pools = d.Placement.Pool
+		}
+		job.NodePool = ptr("all")
+		setPools(job, pools)
+		for i, tg := range job.TaskGroups {
+			switch {
+			case len(tg.Volumes) == 0:
+				placeGroup(tg, d.Placement)
+			case d.Move.Holds(i):
+				tg.Count = ptr(0)
+			}
+		}
+	} else if d.Placement != nil {
 		ps := make([]*app.Placement, len(job.TaskGroups))
 		for i := range ps {
 			ps[i] = d.Placement
 		}
 		placeJob(job, ps)
+		if d.JobPools != nil {
+			setPools(job, *d.JobPools)
+		}
 	}
 	return job
 }

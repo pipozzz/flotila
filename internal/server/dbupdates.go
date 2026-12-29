@@ -292,7 +292,7 @@ func (s *Server) updatesOnce(ctx context.Context, now time.Time) {
 	}
 	for _, n := range names {
 		d, err := s.store.GetDB(n)
-		if err != nil || d.UpdatesMode() == app.UpdatesOff || d.Restoring() || d.Upgrading() || s.projectArchived(d.Project) {
+		if err != nil || d.UpdatesMode() == app.UpdatesOff || d.Restoring() || d.Upgrading() || d.Move != nil || s.projectArchived(d.Project) {
 			continue
 		}
 		if _, err := s.updateCheck(ctx, d, now, false); err != nil {
@@ -546,6 +546,11 @@ func (s *Server) registerDB(d *app.Database) (uint64, error) {
 	if err := s.store.PutDB(d); err != nil {
 		return 0, err
 	}
+	return s.registerJobOf(d)
+}
+
+// registerJobOf registers d's job; the job's version after it.
+func (s *Server) registerJobOf(d *app.Database) (uint64, error) {
 	if _, _, err := s.nomad.Jobs().Register(render.DBJob(d), nil); err != nil {
 		return 0, err
 	}

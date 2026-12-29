@@ -65,7 +65,7 @@
 
   // Markers in the window, those a few pixels apart drawn as one line in
   // the colour of the most important of them.
-  const rank = (k) => (k === 'failed' ? 3 : ['rollback', 'restore', 'failover'].includes(k) ? 2 : ['deploy', 'change', 'update', 'refresh'].includes(k) ? 1 : 0)
+  const rank = (k) => (k === 'failed' ? 3 : ['rollback', 'restore', 'failover', 'move'].includes(k) ? 2 : ['deploy', 'change', 'update', 'refresh'].includes(k) ? 1 : 0)
   const groups = $derived.by(() => {
     const out = []
     for (const m of [...markers].filter((m) => m.t >= start && m.t <= end).sort((a, b) => a.t - b.t)) {

@@ -207,3 +207,40 @@ func (s *Store) TakeSleepLease(owner string, now, until time.Time) (bool, error)
 func (s *Store) TakeScheduleLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease("flotila/schedule/lease", owner, now, until)
 }
+
+// UpdateDB reads the record from the leader, applies fn and writes it with
+// check-and-set, again on a conflict. fn's error is returned as is
+// (ErrNoChange: nothing is written).
+func (s *Store) UpdateDB(id string, fn func(*app.Database) error) (*app.Database, error) {
+	var err error
+	for range 5 {
+		var v *api.Variable
+		if v, _, err = s.c.Variables().Peek(dbPrefix+id, nil); err != nil {
+			return nil, err
+		}
+		if v == nil {
+			return nil, ErrNotFound
+		}
+		d := &app.Database{}
+		if err := json.Unmarshal([]byte(v.Items["spec"]), d); err != nil {
+			return nil, fmt.Errorf("decode %s: %w", id, err)
+		}
+		d.ID = id
+		d.Normalize()
+		if err := fn(d); errors.Is(err, ErrNoChange) {
+			return d, nil
+		} else if err != nil {
+			return nil, err
+		}
+		d.Expect = v.ModifyIndex
+		if err = s.PutDB(d); !errors.Is(err, ErrConflict) {
+			return d, err
+		}
+	}
+	return nil, err
+}
+
+// TakeDBMovesLease is the lease of the loop that moves databases.
+func (s *Store) TakeDBMovesLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/db-moves/lease", owner, now, until)
+}

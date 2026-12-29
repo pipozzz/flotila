@@ -403,8 +403,12 @@ func canonDB(d *app.Database) map[string]any {
 	if len(d.PGExtensions) > 0 {
 		c["pg_extensions"] = d.PGExtensions
 	}
-	if d.Replicas > 0 {
-		c["replicas"] = d.Replicas
+	n := d.Replicas
+	if d.Move != nil {
+		n -= d.Move.Temp // replicas for the time of a move
+	}
+	if n > 0 {
+		c["replicas"] = n
 	}
 	if d.Pooler != nil {
 		c["pooler"] = d.Pooler

@@ -27,11 +27,7 @@ func placeJob(job *api.Job, ps []*app.Placement) {
 			names = append(names, p.Pool)
 		}
 	}
-	if job.Meta == nil {
-		job.Meta = map[string]string{}
-	}
-	// Autoscaling groups count blocked evaluations per pool.
-	job.Meta["flotila.pools"] = strings.Join(names, ",")
+	setPools(job, strings.Join(names, ","))
 	if !perGroup {
 		return
 	}
@@ -40,15 +36,33 @@ func placeJob(job *api.Job, ps []*app.Placement) {
 		if i < len(ps) {
 			p = ps[i]
 		}
-		switch {
-		case p == nil || p.Pool == "" || p.Pool == app.DefaultPool && !p.Prefer:
-			tg.Constraints = append(tg.Constraints, &api.Constraint{LTarget: "${node.pool}", Operand: "=", RTarget: app.DefaultPool})
-		case p.Prefer:
-			tg.Constraints = append(tg.Constraints, &api.Constraint{LTarget: "${node.pool}", Operand: "regexp", RTarget: app.PoolRegexp(p.Pool)})
-			tg.Affinities = append(tg.Affinities, &api.Affinity{LTarget: "${node.pool}", Operand: "=", RTarget: p.Pool, Weight: ptr[int8](100)})
-		default:
-			tg.Constraints = append(tg.Constraints, &api.Constraint{LTarget: "${node.pool}", Operand: "=", RTarget: p.Pool})
-		}
+		placeGroup(tg, p)
+	}
+}
+
+// setPools notes the pools a job names ("": none): autoscaling groups count
+// blocked evaluations per pool.
+func setPools(job *api.Job, pools string) {
+	if pools == "" {
+		delete(job.Meta, "flotila.pools")
+		return
+	}
+	if job.Meta == nil {
+		job.Meta = map[string]string{}
+	}
+	job.Meta["flotila.pools"] = pools
+}
+
+// placeGroup keeps a group of a job in pool "all" in p's pool.
+func placeGroup(tg *api.TaskGroup, p *app.Placement) {
+	switch {
+	case p == nil || p.Pool == "" || p.Pool == app.DefaultPool && !p.Prefer:
+		tg.Constraints = append(tg.Constraints, &api.Constraint{LTarget: "${node.pool}", Operand: "=", RTarget: app.DefaultPool})
+	case p.Prefer:
+		tg.Constraints = append(tg.Constraints, &api.Constraint{LTarget: "${node.pool}", Operand: "regexp", RTarget: app.PoolRegexp(p.Pool)})
+		tg.Affinities = append(tg.Affinities, &api.Affinity{LTarget: "${node.pool}", Operand: "=", RTarget: p.Pool, Weight: ptr[int8](100)})
+	default:
+		tg.Constraints = append(tg.Constraints, &api.Constraint{LTarget: "${node.pool}", Operand: "=", RTarget: p.Pool})
 	}
 }
 

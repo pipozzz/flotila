@@ -75,6 +75,7 @@ export const help = {
   'db.backups': { topic: 'Backups and restore', doc: 'guide/database-backups' },
   'card.backupAnomalies': { topic: 'Backup anomalies', doc: 'guide/database-backups#backup-anomalies' },
   'db.replicas': { topic: 'Replicas and failover', doc: 'guide/database-replicas' },
+  'db.move': { topic: 'Moving a database', doc: 'guide/placement#move-a-database' },
   'db.users': { topic: 'Database users', doc: 'guide/database-users' },
   'db.params': { topic: 'Configuration parameters', doc: 'guide/database-engines#configuration-parameters' },
   'project.secretRotation': { topic: 'Scheduled secret rotation', doc: 'guide/env#scheduled-rotation' },

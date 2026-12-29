@@ -2644,6 +2644,21 @@ server goes through `clean` before it is drawn; frames in
 `internal/tui/testdata`, `go test ./internal/tui -update`;
 docs/guide/cli.md#terminal-ui).
 
+moving a database (#977: `POST /api/addons/{id}/move` admin: `{pool}`,
+`{node}` (one server) or `{member,node}`; postgres, mysql, mariadb,
+mongodb. The record's `move` (`app.DBMove`, history `moves`), a loop every
+5 s under a lease: backup, a temporary replica for one server (two for
+MongoDB), then per member, the primary last after a promote: held (group
+count 0), volume deleted and created on the target, released, copied;
+`planTargets`/`planMove` are pure. While `Move.Between()` the job runs in
+pool `all` (members follow their volumes); `job_pools` keeps the job meta
+so HA members do not all restart; `moveGate` in `need()` answers 409 to
+other changes; `store.UpdateDB` is check-and-set; a failure is undone
+before the first volume goes, else `stopped` and continued by another
+POST; Move… in the database's ⋯ menu and `DbMove.svelte`, `flotila addon
+move`, `db_moved`/`db_move_failed`; `app/dbmove.go`, `server/dbmove.go`,
+docs/guide/placement.md#move-a-database).
+
 What is planned next: the open GitHub issues.
 
 ## Build and test

@@ -1188,7 +1188,7 @@ choice for every chart.
 | Failed | red | a deploy that failed (or failed its verification) |
 | Restart | grey | a redeploy that only restarts, or an in-place restart |
 | Scale, Pause, Resume, Sleep, Wake | grey | counts or autoscaling bounds changed, the app paused or resumed, a service slept or woke |
-| Change, Restore, Update, Failover, Refresh | accent / warning | databases: a saved change, a restore, a minor version update, a failover, a refresh |
+| Change, Restore, Update, Failover, Refresh, Move | accent / warning | databases: a saved change, a restore, a minor version update, a failover, a refresh, a move to another node |
 
 Nothing new is stored: an app's markers come from its
 [deploy history](/guide/concepts) (the last 30 deploys, classified by what

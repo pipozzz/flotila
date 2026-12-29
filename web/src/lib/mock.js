@@ -1479,6 +1479,37 @@ function promoteDB(id, member) {
   return { primary: member, previous: primary }
 }
 
+// POST /api/addons/{id}/move: a few steps, then the node changed.
+const dbMoves = {}
+function moveDbMock(id, to) {
+  const d = dbs.find((x) => x.id === id) ?? fail(404, `database ${id} not found`)
+  const st = (dbMoves[id] ??= { runs: [] })
+  if (st.at) fail(409, 'the database is moving already')
+  if (to.node && to.node === d.node) fail(409, `the database is on node ${to.node} already`)
+  st.at = Date.now()
+  st.move = { id: 'mv' + st.at, to, by: 'admin', status: 'waiting', nodes: {}, started: new Date().toISOString(), ...(replicasOf(d) ? {} : { temp: 1 }) }
+  return { addon: id, move: structuredClone(st.move) }
+}
+function dbMoveState(id) {
+  const st = dbMoves[id]
+  if (!st) return {}
+  if (st.at) {
+    const s = (Date.now() - st.at) / 1000
+    const steps = [[3, 'waiting', 'waiting for the database to be healthy'], [8, 'backing_up', 'backup before the move'], [14, 'moving', 'db-1 starts and copies the data'],
+      [18, 'moving', 'db-1 takes over as the primary'], [26, 'moving', 'db starts and copies the data'], [30, 'finishing', 'removing the temporary replica']]
+    const now = steps.find(([t]) => s < t)
+    if (now) Object.assign(st.move, { status: now[1], reason: now[2] })
+    else {
+      const { id: mid, to, by, started } = st.move
+      st.runs.push({ id: mid, to, by, started, status: 'succeeded', finished: new Date().toISOString() })
+      const d = dbs.find((x) => x.id === id)
+      if (to.node && d) d.node = to.node
+      st.at = st.move = undefined
+    }
+  }
+  return { ...(st.move ? { move: structuredClone(st.move) } : {}), ...(st.runs.length ? { moves: structuredClone(st.runs) } : {}) }
+}
+
 function putDB(id, b) {
   const [project, environment, name] = id.split('--')
   const i = dbs.findIndex((d) => d.id === id)
@@ -7809,7 +7840,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (d?.upgrade) tickDBUpgrade(d)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { addon: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
+    return { addon: { ...plain, ...dbMoveState(id), cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
       ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}),
       pooler: _def ? _def.pooler : d.pooler ? { mode: 'transaction', pool_size: 20, max_clients: 1000 } : undefined,
       rotate: _def ? _def.rotate : id === 'shop--production--cache' ? { every: '30d' } : undefined,
@@ -7965,6 +7996,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/keys$/))) return mockRedisKeys(+(url.searchParams.get('db') ?? 0))
   if (method === 'GET' && (m = p.match(/^\/api\/addons\/([^/]+)\/insights\/keys\/browse$/))) return mockRedisBrowse(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/addons\/([^/]+)\/insights\/key$/))) return mockRedisKey(decodeURIComponent(m[1]), method, url.searchParams, body)
+  if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/move$/))) return moveDbMock(decodeURIComponent(m[1]), body ?? {})
   if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
   if (method === 'POST' && (m = p.match(/^\/api\/addons\/([^/]+)\/resync$/))) {
     const id = decodeURIComponent(m[1])

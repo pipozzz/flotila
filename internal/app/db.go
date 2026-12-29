@@ -279,6 +279,14 @@ type Database struct {
 	// Updating: a minor update moving the members in turn (set by the
 	// platform, never by a PUT; app/dbupdates.go).
 	Updating *DBMemberUpdate `json:"updating,omitempty"`
+	// Move: the servers are moving to other nodes; Moves: the latest
+	// finished moves, newest last. JobPools: the job's meta flotila.pools as
+	// it was before a move, kept because a new value would restart every
+	// server at once. All set by the platform, never by a PUT
+	// (app/dbmove.go).
+	Move     *DBMove        `json:"move,omitempty"`
+	Moves    []DBMoveRecord `json:"moves,omitempty"`
+	JobPools *string        `json:"job_pools,omitempty"`
 	// Params: engine configuration parameters from the kind's allow list
 	// (ParamDefs), rendered onto the server's command line after the
 	// platform's own options; changing one restarts the database

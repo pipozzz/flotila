@@ -123,6 +123,9 @@ func (s *Server) rotationStep(d *app.Database, now time.Time) {
 		s.endGrace(d, r)
 	default:
 		if iv := d.Rotate.Interval(); iv > 0 && !now.Before(r.Last.Add(iv)) {
+			if d.Move != nil {
+				return // once it has moved
+			}
 			if err := s.rotate(d, r, "schedule", now); err != nil && !errors.Is(err, errRotationBusy) {
 				slog.Warn("rotation: scheduled", "db", d.ID, "err", err)
 			}

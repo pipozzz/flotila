@@ -137,6 +137,9 @@ func (p *Placement) pools() []string {
 	return []string{p.Pool}
 }
 
+// PoolNames are the pools p allows, in order of preference.
+func (p *Placement) PoolNames() []string { return p.pools() }
+
 // BatchPool is the pool an app's cron jobs, release command and one-off
 // runs run in (render.batchPool): the pool all its services require,
 // else the default pool.

@@ -537,6 +537,7 @@ var routeScopes = map[string]string{
 	"GET /api/addons/{name}/params":                          scopeDB,
 	"GET /api/addons/{name}/pitr":                            scopeDB,
 	"POST /api/addons/{name}/pitr":                           scopeDB,
+	"POST /api/addons/{name}/move":                           scopeDB,
 	"POST /api/addons/{name}/promote":                        scopeDB,
 	"POST /api/addons/{name}/query":                          scopeDB,
 	"GET /api/addons/{name}/queries":                         scopeRead,

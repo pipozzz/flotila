@@ -379,6 +379,7 @@ const dialogs = [
   { name: 'build registry', page: 'components', open: 'Storage and login' },
   { name: 'app delete', page: 'app-config', open: 'Delete' },
   { name: 'app clone', page: 'app', menu: 'More actions', open: 'Clone…' },
+  { name: 'db move', page: 'database', menu: 'More actions', open: 'Move…' },
   { name: 'db delete', page: 'database', open: 'Delete' },
   { name: 'token revoke', page: 'account', open: 'Revoke' },
   { name: 'app pause', page: 'app', menu: 'More actions', open: 'Pause…' },

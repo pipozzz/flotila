@@ -13,6 +13,29 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-29
+
+Databases move between machines.
+
+### Breaking / action needed
+
+- Nothing to do.
+
+### Added
+
+- **Move a database** (#977): *⋯ → Move…* on a postgres, mysql, mariadb or
+  mongodb database, `flotila addon move` and `POST /api/addons/{id}/move`
+  take it to another node or node pool while it keeps working. A database
+  with one server gets a temporary replica for the time of the move; one
+  with replicas moves server by server. See [Move a
+  database](https://flotila.dev/guide/placement#move-a-database).
+
+### Fixed
+
+- A postgres database whose replicas were removed kept their replication
+  slots, which held back its WAL without a limit. The slots are dropped now,
+  also those left from before.
+
 ## [0.79.0] - 2026-12-29
 
 A steadier home for databases.

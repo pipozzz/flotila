@@ -618,6 +618,15 @@ flotila addon restore shop/staging/main latest -all`,
 				examples: "flotila addon refresh shop/staging/main",
 				flags:    "status nowait json", args: []string{"addon"},
 			},
+			"move": {
+				line:  "move DB to another node or node pool (admins)",
+				usage: "DB -pool POOL [-nowait]\nDB -node NODE [-member N] [-nowait]\nDB -continue\nDB -status",
+				about: `Copies the data there while the database keeps working (postgres, mysql,
+mariadb, mongodb) and follows the move.`,
+				examples: `flotila addon move shop/production/main -pool db
+flotila addon move shop/production/main -node db-2`,
+				flags: "pool= node= member= continue status nowait json", args: []string{"addon"},
+			},
 			"import": {
 				line:     "fill DB from an external database (admins)",
 				usage:    "DB [URL|-] [-skip-backup] [-nowait]\nDB -status\nDB -cancel",

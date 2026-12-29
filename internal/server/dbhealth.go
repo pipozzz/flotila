@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/store"
@@ -51,6 +52,7 @@ func dbHealthDB(kind string) bool {
 // running statement outside one). Backups' pg_dump (one long
 // transaction by design) and maintenance statements are left out.
 const pgHealthQuery = `SELECT json_build_object(
+ 'old_slots', (SELECT count(*) FROM pg_replication_slots WHERE slot_name LIKE 'flotila\_db%' AND NOT active),
  'connections', (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'),
  'max_connections', current_setting('max_connections')::int,
  'longest', (SELECT row_to_json(x) FROM (SELECT pid, usename AS "user", datname AS database, state,
@@ -91,6 +93,30 @@ func parsePGHealth(out string, h *store.DBHealth) error {
 	}
 	h.Connections, h.MaxConnections, h.Longest = v.Connections, v.MaxConnections, v.Longest
 	return nil
+}
+
+// pgOldSlots is how many unused replication slots of members the answer
+// counts.
+func pgOldSlots(out string) int {
+	var v struct {
+		N int `json:"old_slots"`
+	}
+	json.Unmarshal([]byte(strings.TrimSpace(out)), &v)
+	return v.N
+}
+
+// dropOldSlots drops the slots of the former replicas of a database that
+// has none any more: they would hold its WAL until the disk is full.
+func (s *Server) dropOldSlots(ctx context.Context, id string, al *api.Allocation) {
+	d, err := s.store.GetDBFresh(id)
+	if err != nil || d.HA() {
+		return // it got replicas a moment ago
+	}
+	if _, err := s.psql(ctx, d, al, `SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name LIKE 'flotila\_db%' AND NOT active`); err != nil {
+		slog.Warn("db health: drop the former replicas' slots", "db", id, "err", err)
+		return
+	}
+	slog.Info("dropped the replication slots of former replicas", "db", id)
 }
 
 // parseMyHealth reads myHealthSQL's answer into h.
@@ -154,6 +180,9 @@ func (s *Server) measureDBHealth(ctx context.Context, d *app.Database, prev *sto
 			if err := parsePGHealth(out, &m); err != nil {
 				return err
 			}
+			if !d.HA() && pgOldSlots(out) > 0 {
+				s.dropOldSlots(ctx, d.ID, al)
+			}
 		} else {
 			out, err := s.myRoot(ctx, d, al, dbHealthLimit, myHealthSQL())
 			if err != nil {
@@ -164,7 +193,7 @@ func (s *Server) measureDBHealth(ctx context.Context, d *app.Database, prev *sto
 			}
 		}
 		m.Replicas = nil
-		if d.Members() > 1 {
+		if d.Members() > 1 && d.Move == nil { // a move's copies are behind for a while
 			m.Replicas = replicaLags(d.Kind, s.dbMembers(ctx, d))
 		}
 		m.Measured = now

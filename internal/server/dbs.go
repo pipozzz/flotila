@@ -320,8 +320,9 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	d.Upgrade = nil // set by an upgrade only
 	d.Primary = 0   // set by a promote only
 	d.Failovers = nil
-	d.Updating = nil // set by a minor update only
-	d.MemberPort = 0 // assigned below
+	d.Updating = nil                            // set by a minor update only
+	d.MemberPort = 0                            // assigned below
+	d.Move, d.Moves, d.JobPools = nil, nil, nil // set by a move only (dbmove.go)
 	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
@@ -331,6 +332,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Origin, d.Primary, d.Failovers, d.Upgrade, d.Updating = old.Origin, old.Primary, old.Failovers, old.Upgrade, old.Updating
 		d.MemberPort = old.MemberPort
+		d.Move, d.Moves, d.JobPools = old.Move, old.Moves, old.JobPools
 		if d.Version != "" && d.Version != old.Version {
 			if m, err := s.store.GetDBUpdate(old.ID); err == nil && m.Running != nil && m.Running.Status != "waiting" {
 				httpErr(w, 409, fmt.Errorf("a minor update to %s is %s; the version changes when it is done", m.Running.To, m.Running.Status))
@@ -367,7 +369,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			d.Placement = old.Placement
 		}
 		if poolOf(old.Placement) != poolOf(d.Placement) {
-			httpErr(w, 422, errors.New("placement: the database's data lives on a node of its pool; the pool cannot change (clone the database instead)"))
+			httpErr(w, 422, errors.New("placement: the database's data lives on a node of its pool; the pool changes with a move (POST /api/addons/"+old.ID+"/move)"))
 			return
 		}
 		// Omitted keeps them; removing one would break tables that use it.

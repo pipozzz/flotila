@@ -892,6 +892,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/addons/{name}/extensions", s.need(D, s.getPGExtensions))
 	mux.HandleFunc("DELETE /api/addons/{name}/extensions/{ext}", s.need(A, s.dropPGExtension))
 	mux.HandleFunc("POST /api/addons/{name}/promote", s.need(A, s.promoteDB))
+	mux.HandleFunc("POST /api/addons/{name}/move", s.need(A, s.postDBMove)) // to another node or pool (dbmove.go)
 	mux.HandleFunc("POST /api/addons/{name}/resync", s.need(A, s.resyncDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.open(s.webhook))

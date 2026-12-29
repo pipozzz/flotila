@@ -198,7 +198,7 @@ func (s *Server) refreshOnce(now time.Time) {
 		return
 	}
 	for _, n := range names {
-		if d, err := s.store.GetDB(n); err == nil && d.Refresh.ScheduleOf() != "" && !s.projectArchived(d.Project) {
+		if d, err := s.store.GetDB(n); err == nil && d.Refresh.ScheduleOf() != "" && d.Move == nil && !s.projectArchived(d.Project) {
 			s.refreshSchedule(d, now)
 		}
 	}

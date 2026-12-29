@@ -230,6 +230,8 @@ func (s *Server) dbBusy(d *app.Database) string {
 		return "a restore is running"
 	case d.Upgrading():
 		return "an upgrade is running"
+	case d.Move != nil:
+		return "a move to other nodes is not finished"
 	}
 	if m, err := s.store.GetDBUpdate(d.ID); err == nil && m != nil && m.Running != nil {
 		return "a minor version update is running"
