@@ -13,6 +13,14 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-29
+
+Services that size themselves, and shorter project settings.
+
+### Breaking / action needed
+
+- Nothing to do.
+
 ### Added
 
 - **Services that adjust their own size**: set bounds and flotila raises the
@@ -20,7 +28,6 @@ the full text with links to the docs.
   most once a day, and undoes a smaller size that fails. Off unless you turn
   it on. See [Automatic
   sizes](https://flotila.dev/guide/rightsizing#automatic-sizes).
-
 - **To do lists what is broken**: apps and add-ons with a firing alert (down,
   crash loop, errors), with a button to Diagnose.
 
@@ -33,6 +40,9 @@ the full text with links to the docs.
 
 ### Fixed
 
+- **Forms no longer empty themselves.** New uptime checks, digests, secret
+  reminders, protected environments and other project settings lost what you
+  had typed when the page refreshed its data, every 10 seconds.
 - Diagnose said that every instance passes its health check while a deploy
   still waited for one. It now says which service has not passed and offers
   the image's port right away, not only once the deploy failed.

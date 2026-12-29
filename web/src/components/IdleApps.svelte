@@ -13,6 +13,7 @@
   import { ago } from '../lib/format.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(idle_days, message)
   const project = $derived(p.name)
@@ -20,10 +21,10 @@
   let error = $state('')
   let all = $state(false)
   const load = () => api.idleApps(project).then((x) => { r = x; error = '' }).catch((e) => { error = e; r = null })
-  $effect(() => { project; void p.idle_days; load() })
+  follow(() => [project, p.idle_days], load)
 
   let days = $state(14)
-  $effect(() => { days = p.idle_days ?? 14 })
+  follow(() => p.idle_days ?? 14, (v) => { days = v })
   const changed = $derived(Number(days) !== (p.idle_days ?? 14))
   let saving = $state(false)
   async function saveDays(e) {

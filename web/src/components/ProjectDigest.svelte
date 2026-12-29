@@ -12,6 +12,7 @@
   import { can } from '../lib/data.svelte.js'
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(digest, message); {} removes it
 
@@ -26,8 +27,7 @@
   let costReport = $state(false)
   let busy = $state(false)
   let known = $state([])
-  $effect(() => {
-    const d = p.digest
+  follow(() => p.digest, (d) => {
     on = !!d
     freq = d?.frequency ?? 'weekly'
     day = d?.day || 'monday'

@@ -10,6 +10,7 @@
   import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { useDraft } from '../lib/drafts.svelte.js'
+  import { onOpen } from '../lib/follow.svelte.js'
   import DraftBanner from './DraftBanner.svelte'
 
   let { open = $bindable(false), check = null, onsaved } = $props()
@@ -17,7 +18,7 @@
   let f = $state(blank())
   let tried = $state(false)
   let saving = $state(false)
-  $effect(() => { if (open) { f = check ? fromCheck(check) : blank(); tried = false } })
+  onOpen(() => open, () => { f = check ? fromCheck(check) : blank(); tried = false })
 
   function blank() {
     return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', json: [], steps: [blankStep()], dns: blankDNS(), paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any', ignoreTLS: false, certDays: 14 }

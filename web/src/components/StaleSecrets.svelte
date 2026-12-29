@@ -13,6 +13,7 @@
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { follow } from '../lib/follow.svelte.js'
 
   let { p, save } = $props() // save(secrets, message); {} removes it
   const defaults = ['*_KEY', '*_SECRET', '*_TOKEN', '*PASSWORD*']
@@ -22,16 +23,13 @@
   let busy = $state(false)
   let rep = $state(null)
   let err = $state(null)
-  $effect(() => {
+  follow(() => p.secrets, () => {
     on = !!p.secrets?.max_age_days
     days = p.secrets?.max_age_days ?? 90
     patterns = [...(p.secrets?.patterns ?? [])]
   })
   const load = () => api.staleSecrets(p.name).then((r) => { rep = r; err = null }).catch((x) => { err = x })
-  $effect(() => {
-    void p.secrets
-    load()
-  })
+  follow(() => [p.name, p.secrets], load)
   const editable = $derived(can.admin(p.name))
   const patErr = (v) => (/^[A-Za-z0-9_*?]{1,64}$/.test(v) ? '' : 'letters, digits, _, * and ?')
 

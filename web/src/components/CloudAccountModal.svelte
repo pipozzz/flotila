@@ -8,6 +8,7 @@
   import { nameError } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
   import { providers } from '../lib/autoscaling.js'
+  import { onOpen } from '../lib/follow.svelte.js'
 
   // account: name to replace its token; accountProvider: its provider.
   let { open = $bindable(false), account = null, accountProvider = 'hetzner', onsaved } = $props()
@@ -16,7 +17,7 @@
   let token = $state('')
   let saving = $state(false)
   let error = $state('')
-  $effect(() => { if (open) { token = ''; error = ''; if (!account) { provider = 'hetzner'; name = 'hetzner' } } })
+  onOpen(() => open, () => { token = ''; error = ''; if (!account) { provider = 'hetzner'; name = 'hetzner' } })
   const p = $derived(account ? accountProvider : provider)
   function pick(v) {
     if (name === provider || !name.trim()) name = v // keep a name the user typed

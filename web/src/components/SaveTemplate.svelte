@@ -8,6 +8,7 @@
   import { can, session } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { onOpen } from '../lib/follow.svelte.js'
 
   let { id, name: appName, envKeys = [], open = $bindable(false) } = $props()
 
@@ -24,8 +25,7 @@
   const admin = $derived(session.me?.role === 'admin')
 
   // Reset the choices each time the dialog opens.
-  $effect(() => {
-    if (!open) return
+  onOpen(() => open, () => {
     name = appName ?? ''
     title = ''
     includeValues = false
